@@ -1,0 +1,71 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "mint",
+  "name": "Agentix",
+  "description": "A local-first tradespace where agents trade for you across venues, under rules you set.",
+  "colors": {
+    "primary": "#2C7A72",
+    "light": "#5FBFB3",
+    "dark": "#2C7A72"
+  },
+  "favicon": "/favicon.svg",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Guide",
+        "groups": [
+          {
+            "group": "Start here",
+            "pages": [
+              "index",
+              "concepts/how-it-fits"
+            ]
+          },
+          {
+            "group": "Concepts",
+            "pages": [
+              "concepts/sector",
+              "concepts/threads",
+              "concepts/tape-and-clock",
+              "concepts/strategies",
+              "concepts/policy",
+              "concepts/agents",
+              "concepts/door",
+              "concepts/failures"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Build threads",
+        "groups": [
+          {
+            "group": "Thread authors",
+            "pages": [
+              "threads/overview",
+              "threads/manifest",
+              "threads/interfaces",
+              "threads/ui",
+              "threads/trust"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Project",
+        "groups": [
+          {
+            "group": "Project",
+            "pages": [
+              "project/roadmap",
+              "project/root-causes",
+              "project/schema",
+              "project/words",
+              "project/open-questions"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

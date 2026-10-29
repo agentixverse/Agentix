@@ -1,0 +1,931 @@
+<title>Agentix Book Map</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,400&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Layout: Velderx house map. Full-bleed spring canvas, serif caption, a right-hand notebook (bottom sheet on phones). */
+:root{--bg:#eff0ea;--ink:#1b211e;--mute:#737a72;--card:#fbfbf8;--line:#d9dbd3;--code:#f1f2ec;
+  --fact:#2c7a72;--prop:#6a58b8;--op:#c0673a;--read:#2f6f99;--edge:#a2843a;--agent:#c24f82;--good:#3f7f4d;
+  --serif:Fraunces,Georgia,serif;--sans:Inter,system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,Menlo,monospace}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#0f1311;--ink:#ecefe9;--mute:#8b9389;--card:#171c19;--line:#2a312c;--code:#1d231f;
+  --fact:#5fbfb3;--prop:#a597ea;--op:#e08a5c;--read:#6fa9d1;--edge:#d4b86a;--agent:#e27fae;--good:#83c493;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1311;--ink:#ecefe9;--mute:#8b9389;--card:#171c19;--line:#2a312c;--code:#1d231f;
+  --fact:#5fbfb3;--prop:#a597ea;--op:#e08a5c;--read:#6fa9d1;--edge:#d4b86a;--agent:#e27fae;--good:#83c493;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hidden;font-family:var(--sans);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit}
+button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.top{position:fixed;left:0;right:0;top:0;padding:calc(18px + env(safe-area-inset-top,0px)) max(20px,env(safe-area-inset-right,0px)) 0 max(20px,env(safe-area-inset-left,0px));display:flex;justify-content:space-between;align-items:center;gap:12px;pointer-events:none;z-index:3}
+.brand{font-size:11px;letter-spacing:.3em;color:var(--mute);font-weight:500}
+.tabs{display:flex;gap:4px;pointer-events:auto;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:3px}
+.tab{border:0;background:none;border-radius:999px;padding:6px 12px;font-size:12px;font-weight:500;color:var(--mute);cursor:pointer;white-space:nowrap}
+.tab.on{background:var(--ink);color:var(--bg)}
+.hint{font-size:12px;color:var(--mute)}
+svg{position:fixed;inset:0;width:100%;height:100%;touch-action:none;user-select:none}
+.name{font:500 12.5px var(--sans);fill:var(--ink);text-anchor:middle;letter-spacing:.02em;paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}
+.pilltx{font:500 10.5px var(--sans);text-anchor:middle;letter-spacing:.02em}
+.framelbl{font:600 9.5px var(--sans);letter-spacing:.22em;fill:var(--mute)}
+.envtx{font:500 10px var(--mono);text-anchor:middle;fill:var(--ink)}
+.node{cursor:grab}
+.node:active{cursor:grabbing}
+.cap{position:fixed;left:0;right:0;bottom:0;padding:0 16px calc(26px + env(safe-area-inset-bottom,0px));text-align:center;pointer-events:none;z-index:2;display:flex;flex-direction:column;align-items:center}
+.cap .t{font:300 clamp(24px,3.4vw,36px)/1.1 var(--serif);letter-spacing:-.01em;transition:opacity .3s;text-wrap:balance;max-width:620px}
+.cap .d{font-size:14px;line-height:1.45;color:var(--mute);margin-top:6px;min-height:20px;transition:opacity .3s;max-width:560px;text-wrap:balance}
+.ctl{display:flex;gap:8px;margin-top:14px;pointer-events:auto}
+.btn{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:7px 14px;font-size:12.5px;font-weight:500;cursor:pointer}
+.btn.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn.notes{display:none}
+.legend{position:fixed;left:max(20px,env(safe-area-inset-left,0px));top:calc(62px + env(safe-area-inset-top,0px));display:flex;flex-direction:column;gap:6px;font-size:11.5px;color:var(--mute);z-index:2;pointer-events:none}
+.legend span{display:flex;align-items:center;gap:8px}
+.legend svg{position:static;width:26px;height:8px}
+/* the notebook */
+#panel{position:fixed;top:0;right:0;bottom:0;width:380px;background:var(--card);border-left:1px solid var(--line);overflow-y:auto;z-index:4;
+  padding:calc(24px + env(safe-area-inset-top,0px)) max(26px,env(safe-area-inset-right,0px)) calc(28px + env(safe-area-inset-bottom,0px)) 26px;font-size:13.5px;line-height:1.55}
+#panel h2{font:400 26px/1.15 var(--serif);margin:6px 0 10px;letter-spacing:-.01em;text-wrap:balance}
+#panel h3{font-size:10.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--mute);margin:22px 0 8px;font-weight:600}
+#panel p{margin:0 0 10px}
+#panel .lede{color:var(--ink);font-size:14px}
+#panel ul,#panel ol{margin:0;padding-left:18px;display:grid;gap:5px}
+#panel ul.never li::marker{content:"✕  ";color:var(--op)}
+#panel ul.conn{list-style:none;padding:0}
+#panel dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:6px 12px}
+#panel dt{font-weight:600}
+#panel dd{margin:0;color:var(--mute)}
+.eyebrow{display:flex;align-items:center;gap:8px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--mute);font-weight:600}
+.chip{display:inline-block;border:1px solid var(--c);color:var(--c);border-radius:999px;padding:1px 9px;font-size:10.5px;letter-spacing:.06em;text-transform:none;font-weight:600}
+.refs{margin-top:22px;padding-top:14px;border-top:1px solid var(--line);font-size:12px;color:var(--mute)}
+.refs b{color:var(--ink);font-weight:600}
+.path{display:flex;align-items:center;gap:8px;font-weight:600;flex-wrap:wrap;margin-bottom:10px}
+.path i{font-style:normal;color:var(--mute)}
+.pill{display:inline-block;font:500 11.5px var(--mono);background:var(--code);border:1px solid var(--line);border-radius:6px;padding:2px 8px}
+pre.code{font:400 11.5px/1.55 var(--mono);background:var(--code);border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:12px 0 0;overflow-x:auto;white-space:pre;tab-size:2}
+pre.code .c{color:var(--mute)}
+pre.code .s{color:var(--fact)}
+pre.code .ok{color:var(--good);font-weight:500}
+pre.code .ar{color:var(--op);font-weight:500}
+.stepper{position:sticky;top:calc(-24px - env(safe-area-inset-top,0px));margin:-24px -26px 16px;padding:14px 26px 12px;background:var(--card);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:6px;z-index:1}
+.stepper .n{font:500 12px var(--mono);color:var(--mute);margin:0 auto 0 4px;font-variant-numeric:tabular-nums}
+.ib{border:1px solid var(--line);background:var(--bg);border-radius:8px;min-width:32px;height:30px;cursor:pointer;font-size:13px;padding:0 10px}
+.close{display:none}
+.table{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:13px}
+.table div:nth-child(odd){font-weight:600}
+@media (min-width:980px){.top,.cap{right:380px}}
+@media (max-width:979px){
+  #panel{top:auto;left:0;width:auto;height:50%;border-left:0;border-top:1px solid var(--line);border-radius:18px 18px 0 0;transform:translateY(102%);transition:transform .32s cubic-bezier(.2,.8,.2,1);
+    padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px));padding-top:20px}
+  #panel.open{transform:none}
+  .stepper{top:-20px;margin:-20px -20px 16px;padding:12px 20px}
+  .close{display:inline-block}
+  .btn.notes{display:inline-block}
+  .legend,.hint{display:none}
+  body.sheet .cap{opacity:0;pointer-events:none}
+  body.sheet .cap .ctl{pointer-events:none}
+}
+@media (max-width:520px){.brand{display:none}.top{justify-content:center}}
+@media (prefers-reduced-motion: reduce){#panel{transition:none}.cap .t,.cap .d{transition:none}}
+</style>
+
+<div class="top">
+  <span class="brand">AGENTIX</span>
+  <nav class="tabs" role="tablist" aria-label="Layers">
+    <button class="tab on" role="tab" data-layer="bounds" id="tab-bounds">0 · Bounds</button>
+    <button class="tab" role="tab" data-layer="book" id="tab-book">1 · The Book</button>
+  </nav>
+  <span class="hint">drag · tap · ← →</span>
+</div>
+<svg id="s" aria-label="Agentix map: the Book and everything that appends to it, proposes to it, and reads from it"></svg>
+<div class="cap">
+  <div class="t" id="ct"></div><div class="d" id="cd"></div>
+  <div class="ctl"><button class="btn primary" id="follow">Follow a payload</button><button class="btn notes" id="notes">Layer notes</button></div>
+</div>
+<div class="legend" id="legend"></div>
+<aside id="panel" aria-live="polite"></aside>
+
+<script>
+const NS = 'http://www.w3.org/2000/svg', S = document.getElementById('s');
+const mk = (t, a = {}, p = S) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); p.appendChild(e); return e; };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// ---- icons (24x24 box, stroke drawings) ----
+const ICON = {
+  user:   'M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8 M4 21c1-4 4.5-6 8-6s7 2 8 6',
+  venue:  'M6 3v18 M4 7h4v8H4z M12 5v14 M10 9h4v6h-4z M18 2v20 M16 6h4v10h-4z',
+  data:   'M3 12h3l3-7 4 14 3-7h5',
+  wallet: 'M3 7h15a3 3 0 0 1 3 3v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M3 7l12-4v4 M16 14h2',
+  model:  'M12 3v4 M12 17v4 M3 12h4 M17 12h4 M6 6l2.5 2.5 M15.5 15.5L18 18 M18 6l-2.5 2.5 M8.5 15.5L6 18',
+  ui:     'M3 5h18v14H3z M3 9h18 M6 7h.01 M8.5 7h.01',
+  door:   'M12 3l8 3v6c0 5-3.5 8-8 9c-4.5-1-8-4-8-9V6z M9 12l2 2 4-4',
+  thread: 'M3 6c6 0 6 12 12 12h6 M3 18c6 0 6-12 12-12h6',
+  block:  'M3 3h8v8H3z M13 13h8v8h-8z M11 7h4a2 2 0 0 1 2 2v4',
+  sup:    'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6',
+  log:    'M5 4h14 M5 8h14 M5 12h14 M5 16h9 M5 20h5',
+  ledger: 'M3 6h6v4H3z M15 3h6v4h-6z M15 11h6v4h-6z M15 18h6v3h-6z M9 8h3V5h3 M12 8v5h3 M12 13v6h3',
+  views:  'M4 20V4 M4 20h16 M7 16l4-5 3 3 5-7',
+  cursor: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18 M12 7v5l3 2',
+  host:   'M4 4h16v7H4z M4 13h16v7H4z M7 7.5h.01 M7 16.5h.01 M11 7.5h6 M11 16.5h6'
+};
+const KIND = {
+  append:{col:'--fact', w:1.9, dash:'none', dots:4, name:'Facts in (append)'},
+  prop:  {col:'--prop', w:1.6, dash:'6 5',  dots:3, name:'Proposals'},
+  op:    {col:'--op',   w:2.1, dash:'none', dots:4, name:'Operations out'},
+  read:  {col:'--read', w:1.4, dash:'2 6',  dots:2, name:'Reads and folds'},
+  edge:  {col:'--edge', w:1.3, dash:'none', dots:2, name:'Contact with the outside'}
+};
+const ROLE = {
+  inside:{label:'Inside the bounds', col:'--ink'}, edge:{label:'At the edge', col:'--edge'},
+  book:{label:'Part of the Book', col:'--ink'}, appends:{label:'Appends', col:'--fact'},
+  proposes:{label:'Proposes', col:'--prop'}, admits:{label:'Admits', col:'--op'}
+};
+
+// =====================================================================
+// LAYER 0 · BOUNDS
+// =====================================================================
+const BOUNDS = {
+  label:'Layer 0', title:'Bounds',
+  rest:{t:'Everything meets in the Book.', d:'Threads bring the outside world in. Blocks and the supervisor read it and propose. Only threads act back out.'},
+  frame:{ids:['book','threads','blocks','supervisor','ui'], label:'AGENTIX · ON YOUR MACHINE'},
+  ring:'book',
+  nodes:{
+    book:{name:'Book', icon:null, col:'--ink', r:58, pos:[0,0.08], role:'inside',
+      t:'The Book', d:'One per sector. An append-only log of facts, the operation ledger, and views folded from both. This is the open file that every participant works on.',
+      holds:['Facts: observations, receipts, balances, your acts','Operations and their states','Views: positions, balances, P&L, each with as_of'],
+      does:['Orders every fact with a sequence number','Wakes the blocks subscribed to a fact','Turns admitted commands into operations'],
+      never:['Lets anyone edit or delete a fact','Lets anyone write a position or a balance directly'],
+      refs:{c:'C2 C6 C7', rc:'RC2 RC5 RC11'}},
+    threads:{name:'Threads', icon:'thread', col:'--fact', r:46, pos:[-0.58,0.08], role:'inside',
+      t:'Threads', d:'The UI of a financial facility, combed back into a programming interface. Each runs in its own workerd sandbox with its scope baked into the binding.',
+      holds:['Its own venue state and storage','Its custody: delegated to the system wallet, or an internal wallet it declares','The data kinds and operations it declared at install'],
+      does:['Turns outside data into typed facts','Performs operations the ledger hands it and appends the receipts','Answers "what happened to operation X?" for recovery'],
+      never:['Calls another thread','Accepts an orb ID from a caller','Reaches the network unless it declared the hosts'],
+      refs:{c:'C1 C3', rc:'RC1 RC6 RC10'}},
+    blocks:{name:'Blocks', icon:'block', col:'--prop', r:44, pos:[-0.05,-0.62], role:'inside',
+      t:'Blocks', d:'Deterministic reflexes: sniff a candle, size a trade, watch an exit. The same code runs in a backtest and live.',
+      holds:['Declared inputs, outputs and state','Triggers: which kinds of fact wake them'],
+      does:['Read a frozen view up to the cursor','Propose commands','Ping the supervisor and wait on its answer'],
+      never:['See a fact from the future','Touch a thread directly','Run outside the sandbox'],
+      refs:{c:'C4', rc:'RC3 RC10'}},
+    supervisor:{name:'Supervisor', icon:'sup', col:'--agent', r:46, pos:[0.5,-0.42], role:'inside',
+      t:'Supervisor', d:'One continuing admin at the dashboard of a sector. Woken by a block\'s ping, by a schedule, or by you.',
+      holds:['Memory keyed by a stable ID, never a name','Open decision requests and their continuations'],
+      does:['Answers decision requests','Proposes commands within its scope','Asks you when a change goes past the terms you set'],
+      never:['Executes anything itself','Runs in a backtest: agent plus reflex is forward-only'],
+      refs:{c:'C5', rc:'RC4'}},
+    ui:{name:'UI', icon:'ui', col:'--read', r:40, pos:[0.42,0.66], role:'inside',
+      t:'UI', d:'One client of the local API, the way a VS Code window sits over its extension host. It reads views and sends your acts.',
+      holds:['Nothing authoritative'],
+      does:['Renders views with units and as_of','Renders the panels that installed threads contribute','Sends your acts through the Door as proposals'],
+      never:['Holds money state','Talks to a thread directly'],
+      refs:{c:'C1', rc:'RC1 RC11'}},
+    venues:{name:'Venues & chains', icon:'venue', col:'--edge', r:40, pos:[-1.08,-0.5], role:'edge',
+      t:'Venues & chains', d:'DEXes, lending pools, bridges and chains. They hold the real money and know nothing about Agentix.',
+      holds:['Real balances and positions'],
+      does:['Execute signed transactions','Reply, or sometimes don\'t'],
+      never:['Get trusted without a receipt the thread has parsed']},
+    data:{name:'Data & suppliers', icon:'data', col:'--edge', r:38, pos:[-1.1,0.28], role:'edge',
+      t:'Data & suppliers', d:'Price feeds, news, oracles and inference sold per call over x402. They feed strategies but never move a position.',
+      holds:['Their own formats: seconds, strings, no units'],
+      does:['Answer a data thread\'s request'],
+      never:['Write to the Book except through a thread\'s parsed fact']},
+    wallet:{name:'System wallet', icon:'wallet', col:'--edge', r:38, pos:[-0.92,0.95], role:'edge',
+      t:'System wallet', d:'The keys already on your machine. Network threads with delegated custody ask it to sign. The keys never leave the edge.',
+      holds:['Private keys'],
+      does:['Signs exactly the digest a scoped request names'],
+      never:['Hands a key to a thread','Signs for an orb outside the request\'s scope']},
+    model:{name:'Model', icon:'model', col:'--edge', r:38, pos:[1.1,-0.62], role:'edge',
+      t:'Model', d:'The language model the supervisor thinks with. A tool of the supervisor, not a participant in the Book.',
+      holds:['Nothing between invocations'],
+      does:['Returns reasoning and tool calls'],
+      never:['Writes to the Book','Sees anything outside the supervisor\'s context']},
+    user:{name:'You', icon:'user', col:'--edge', r:40, pos:[1.08,0.72], role:'edge',
+      t:'You', d:'The owner of the sector. You install threads, write blocks, set terms, and answer when the supervisor asks.',
+      holds:['The terms: reserve floor, limits, what needs your approval'],
+      does:['Approve, pause, configure, install'],
+      never:['Bypass the Door. Your acts are proposals too']}
+  },
+  links:[
+    ['data','threads','append','observations', .12],
+    ['threads','book','append','facts', .3],
+    ['book','threads','op','operations', .3],
+    ['book','blocks','read','events', .26],
+    ['blocks','book','prop','commands', .26],
+    ['blocks','supervisor','prop','ping · answer', -.1],
+    ['supervisor','model','edge','thinks with', -.08],
+    ['threads','wallet','edge','sign', -.1],
+    ['threads','venues','op','submit · receipts', .1],
+    ['book','ui','read','views', .26],
+    ['ui','book','prop','your acts', .26],
+    ['user','ui','edge','', .08]
+  ],
+  steps:[
+    {from:'data', to:'threads', tag:'raw', t:'A candle closes outside', state:'outside · untrusted',
+     a:'The candle feed, an x402 supplier, returns the 14:00 ETH/USDC candle. It speaks its own format: seconds, strings, no units.',
+     p:`// raw reply from the supplier, before Agentix touches it
+{
+  "t": 1793109600,            // seconds, not ms
+  "o": "3412.10", "h": "3421.00",
+  "l": "3409.75", "c": "3419.55",
+  "v": "81.2"                 // base or quote? the feed doesn't say
+}`},
+    {from:'threads', to:'book', tag:'fact', t:'The thread appends a fact', state:'fact · immutable',
+     a:'The candles thread parses the reply against its schema, converts time to epoch ms, attaches units, and appends one fact to the sector\'s log.',
+     p:`{
+  id: "fct_8Q2M",
+  seq: 48213,
+  kind: "observation.candle",
+  scope: { sector: "sec_7", attachment: "att_9" },
+  actor: { thread: "candles-x402@sha256:4be1…" },
+  event_time: 1793109600000,       // when it happened outside
+  available_time: 1793109600412,   // when Agentix knew
+  payload: {
+    pair: "ETH/USDC", interval: "1m",
+    open: "3412.10", high: "3421.00",
+    low: "3409.75", close: "3419.55",
+    volume: { amount: "81.2", asset: "ETH" }
+  }
+}`},
+    {from:'book', to:'blocks', tag:'event', t:'The Book wakes the sniffer', state:'event · delivered',
+     a:'The sniffer block subscribed to observation.candle for ETH/USDC. The Book advances the cursor and hands it a frozen view up to seq 48213.',
+     p:`{
+  wake: "blk_sniffer#3",
+  trigger: "fct_8Q2M",
+  cursor: { now: 1793109600412, seq: 48213 },
+  view: {
+    candles: [ /* last 50, all available_time <= now */ ],
+    position: { qty: { amount: "0", asset: "ETH" } }
+  },
+  frozen: true                     // writes to it throw
+}`},
+    {from:'blocks', to:'supervisor', tag:'decision', t:'The sniffer pings the supervisor', state:'decision · open',
+     a:'The candle broke the 20-bar high. The sniffer may not enter on its own, so it records a decision request and waits. Protective blocks keep running meanwhile.',
+     p:`{
+  id: "dec_31F",
+  kind: "decision.requested",
+  origin: "blk_sniffer#3",
+  scope: { sector: "sec_7", orb: "orb_2" },
+  question: "Breakout on ETH/USDC 1m. Enter?",
+  choices: ["enter", "skip"],
+  evidence: ["fct_8Q2M"],
+  continuation: "blk_entry#4",
+  expires_at: 1793109660412,       // stale after 60 s
+  status: "open"
+}`},
+    {from:'supervisor', to:'model', tag:'invocation', t:'The supervisor thinks', state:'invocation · running',
+     a:'One admission function starts an invocation for this sector\'s supervisor. The model sees the decision, the views as of now, and only the tools the scope allows.',
+     p:`{
+  id: "inv_77A",
+  supervisor: "sup_sec_7",
+  trigger: { decision: "dec_31F" },
+  context: {
+    memory: "mem_sup_sec_7",       // stable id, never a name
+    views_as_of: 1793109600412,
+    available_to_lend: { amount: "1840.00", asset: "USDC" }
+  },
+  tools: ["answer_decision", "read_views"],
+  state: "running"
+}`},
+    {from:'supervisor', to:'blocks', tag:'answer', t:'The answer resumes the entry block', state:'decision · answered',
+     a:'The supervisor answers "enter" with a size. The Book checks the request is still fresh, then resumes the continuation the request named.',
+     p:`{
+  kind: "decision.answered",
+  decision: "dec_31F",
+  invocation: "inv_77A",
+  answer: "enter",
+  args: { size: { amount: "0.25", asset: "ETH" } },
+  fresh: true,                     // answered before expires_at
+  resumes: "blk_entry#4"
+}`},
+    {from:'blocks', to:'book', tag:'command', t:'The entry block proposes a command', state:'command · proposed',
+     a:'Blocks never trade. The entry block proposes a command. It passes the Door, which checks scope and the reserve floor before anything exists in the ledger. Layer 1 opens this step up.',
+     p:`{
+  id: "cmd_5K1",                   // idempotency key for the proposal
+  kind: "trade.open",
+  proposed_by: { block: "blk_entry#4", decision: "dec_31F" },
+  scope: { sector: "sec_7", orb: "orb_2", attachment: "att_5" },
+  requested: {
+    pair: "ETH/USDC", side: "buy",
+    qty: { amount: "0.25", asset: "ETH", decimals: 18 },
+    phase: "entry"
+  }
+}`},
+    {from:'book', to:'threads', tag:'operation', t:'The ledger dispatches an operation', state:'operation · submitted',
+     a:'Admitted. The ledger minted the operation id before dispatch and hands it to the paper-dex thread attached to this orb. A retry would reuse this id.',
+     p:`{
+  id: "op_9D4",
+  from_command: "cmd_5K1",
+  kind: "open",
+  scope: { sector: "sec_7", orb: "orb_2", attachment: "att_5" },
+  requested: { pair: "ETH/USDC", side: "buy",
+               qty: { amount: "0.25", asset: "ETH" } },
+  attempt: 1,
+  state: "submitted"
+}`},
+    {from:'threads', to:'wallet', tag:'sign', t:'The network thread asks for a signature', state:'awaiting signature',
+     a:'The venue thread needs a signed transaction. Custody is delegated, so the Metal testnet network thread asks the system wallet. The request names the orb and the exact digest, and nothing else can be signed with it.',
+     p:`{
+  op: "op_9D4",
+  network: "metal-testnet",
+  custody: "delegated",            // "internal" = the thread holds its own keys
+  signer: "orb_2/0x4f1c…a90e",
+  sign: { type: "transaction", digest: "0x8be2…11d0" },
+  scope: { orb: "orb_2" }          // from the binding, never from the caller
+}`},
+    {from:'threads', to:'venues', tag:'tx', t:'The venue thread submits', state:'in flight',
+     a:'The signed transaction goes out with the operation id as its idempotency key. If the reply is lost, asking again with the same id cannot buy twice.',
+     p:`{
+  idempotency_key: "op_9D4",
+  venue: "paper-dex",
+  tx: "0x02f8b1…signed",
+  deadline: 1793109630000
+}`},
+    {from:'venues', to:'threads', tag:'raw', t:'The venue replies', state:'outside · untrusted',
+     a:'The venue filled the order. Like the candle, its reply is untrusted until the thread parses it.',
+     p:`{
+  "fill_ref": "op_9D4",
+  "status": "FILLED",
+  "executed": "0.25",
+  "price": "3420.10",
+  "fee": "0.51",
+  "ts": "2026-10-27T14:00:01.204Z"
+}`},
+    {from:'threads', to:'book', tag:'receipt', t:'The receipt resolves the operation', state:'operation · confirmed',
+     a:'The thread appends a receipt fact about op_9D4. The ledger moves the operation to confirmed. That state is terminal and never changes again.',
+     p:`{
+  id: "fct_8Q2T",
+  seq: 48219,
+  kind: "receipt.trade",
+  causation: "op_9D4",
+  correlation: "dec_31F",
+  actor: { thread: "paper-dex@sha256:91ac…" },
+  event_time: 1793109601204,
+  available_time: 1793109601390,
+  payload: {
+    executed_qty: { amount: "0.25", asset: "ETH" },
+    price: { amount: "3420.10", asset: "USDC" },
+    fee:   { amount: "0.51", asset: "USDC" },
+    venue_ref: "op_9D4"
+  }
+}`},
+    {from:'book', to:'ui', tag:'view', t:'Views fold, and the UI reads', state:'view · as_of',
+     a:'Position and P&L are folded from confirmed receipts. Every number carries its unit, when it was true, and how complete it is.',
+     p:`{
+  view: "position",
+  orb: "orb_2",
+  pair: "ETH/USDC",
+  qty: { amount: "0.25", asset: "ETH" },
+  avg_cost: { amount: "3420.10", asset: "USDC" },
+  unrealized: { amount: "-0.14", asset: "USDC" },
+  as_of: 1793109601390,
+  coverage: "complete",
+  trail: ["dec_31F", "cmd_5K1", "op_9D4", "fct_8Q2T"]
+}`},
+    {from:'ui', to:'user', tag:'shown', t:'You see it, and why', state:'shown',
+     a:'You see the position, the decision that led to it and the receipt behind it. Anything you do next goes back through the Door as a proposal.',
+     p:`Sniffer · ETH/USDC
+Long 0.25 ETH @ 3,420.10 USDC      as of 14:00:01 UTC
+Why      breakout on the 14:00 candle, supervisor said enter
+Receipt  paper-dex op_9D4 · fee 0.51 USDC`}
+  ],
+  notes(){ return `
+    <div class="eyebrow">Layer 0</div><h2>Bounds</h2>
+    <p class="lede">Agentix is a local API over a sector's money, the way VS Code is a host over open files. The UI is one client. Every participant works on one shared file: the sector's <b>Book</b>.</p>
+    <h3>Three verbs</h3>
+    <dl><dt style="color:var(--fact)">Append</dt><dd>Threads and the host add facts. Nobody edits them.</dd>
+    <dt style="color:var(--prop)">Propose</dt><dd>Blocks, the supervisor and you ask for something to happen.</dd>
+    <dt style="color:var(--op)">Act</dt><dd>Only threads touch the outside world, and only with an operation the ledger handed them.</dd></dl>
+    <h3>Inside the bounds</h3>
+    <p>The Book, threads and blocks (both in workerd sandboxes), the supervisor, and the UI as one client of the local API.</p>
+    <h3>At the edge</h3>
+    <p>Venues and chains, data and suppliers, the system wallet, the model, and you. Nothing at the edge writes to the Book except through a thread or the Door.</p>
+    <h3>Out of bounds for now</h3>
+    <p>Hostverse and distribution, notifications and email, and threads calling threads. That last one is a rule, not a gap: composition happens in blocks.</p>
+    <h3>The loop in one line</h3>
+    <pre class="code">outside → thread → fact → Book → block
+  → (supervisor) → command → Door
+  → operation → thread → outside
+  → receipt → Book → view → you</pre>
+    <p style="margin-top:14px;color:var(--mute)">Tap any node for what it holds, does and never does. <b style="color:var(--ink)">Follow a payload</b> walks one trade around the loop, 14 hops, with the envelope's shape at each one.</p>`; }
+};
+
+// =====================================================================
+// LAYER 1 · THE BOOK
+// =====================================================================
+const BOOK = {
+  label:'Layer 1', title:'The Book',
+  rest:{t:'Append, propose, or read.', d:'Inside the Book: a log, a ledger and views. Around it, every participant has exactly one relationship to it.'},
+  frame:{ids:['log','ledger','cursor','views'], label:'THE BOOK · ONE PER SECTOR'},
+  nodes:{
+    log:{name:'Log', icon:'log', col:'--ink', r:46, pos:[-0.42,-0.15], role:'book',
+      t:'Log', d:'Append-only facts, ordered per sector. Everything else in the Book is folded from it.',
+      holds:['Every fact as one envelope: id, seq, kind, scope, actor, causation, correlation, event_time, available_time, payload'],
+      does:['Accepts appends from threads and the host','Rejects a fact whose payload fails the schema for its kind','Rejects a fact whose scope differs from the appender\'s binding'],
+      never:['Updates or deletes a row','Accepts a fact without a scope'],
+      refs:{c:'C7', rc:'RC7 RC11'}},
+    ledger:{name:'Ledger', icon:'ledger', col:'--ink', r:46, pos:[0.42,-0.15], role:'book',
+      t:'Ledger', d:'Operations. The only place where an intent to move money lives.',
+      holds:['Operation { id, scope, kind, requested, attempt, state, receipt }','States: requested → submitted → confirmed | rejected | unknown'],
+      does:['Gets operations from the Door, never from a caller','Serializes operations per orb and pair, one lane each','Resolves an operation only from a receipt fact about the same id'],
+      never:['Changes a terminal state','Retries under a new id','Lets a journal or event failure touch an operation'],
+      refs:{c:'C2', rc:'RC2'}},
+    views:{name:'Views', icon:'views', col:'--ink', r:42, pos:[0.18,0.42], role:'book',
+      t:'Views', d:'Positions, balances, P&L, exposure, mission status. Folds of the log and the ledger, never stored truth.',
+      holds:['Money as { amount, asset, decimals }','as_of and coverage on every number'],
+      does:['Recompute from confirmed receipts with a lot-based fold','Show unknown operations as pending, not as zero'],
+      never:['Get written directly','Add USDC to USDT'],
+      refs:{c:'C7', rc:'RC8 RC11'}},
+    cursor:{name:'Cursor', icon:'cursor', col:'--ink', r:38, pos:[-0.5,0.42], role:'book',
+      t:'Cursor', d:'The readers\' "now". A reader only sees facts whose available_time is at or before it.',
+      holds:['now, in epoch ms UTC','The highest visible seq'],
+      does:['Live: follows the wall clock','Backtest: moved by replay-dex, never by the wall clock','Hands blocks a frozen copy'],
+      never:['Shows a fact before it was available'],
+      refs:{c:'C4', rc:'RC3'}},
+    threads:{name:'Threads', icon:'thread', col:'--fact', r:44, pos:[0.02,-0.9], role:'appends',
+      t:'Threads', d:'Append observations and receipts for their own scope. Receive operations from the ledger, and nothing else.',
+      holds:['A binding with the scope baked in'],
+      does:['Append observation.* and receipt.* facts','Perform dispatched operations idempotently by operation id','Answer status(op_id) during recovery'],
+      never:['Append a fact for another orb','Write to the ledger or the views'],
+      refs:{c:'C1 C3', rc:'RC1 RC2'}},
+    host:{name:'Host', icon:'host', col:'--fact', r:40, pos:[-0.66,-0.9], role:'appends',
+      t:'Host', d:'Appends the facts nobody else can: your acts, lifecycle transitions, clock ticks, refusals.',
+      holds:['One transition function per entity'],
+      does:['Records why the Door refused something','Records lifecycle transitions as facts','Runs boot recovery before admitting new work'],
+      never:['Writes a receipt on a thread\'s behalf'],
+      refs:{c:'C6', rc:'RC5 RC9'}},
+    door:{name:'Door', icon:'door', col:'--op', r:42, pos:[0.98,0.28], role:'admits',
+      t:'Door', d:'The one place a proposal becomes an operation. It checks scope and invariants at the moment of action.',
+      holds:['Scope rules','Invariants: reserve floor, phase rules, mission state'],
+      does:['Rebuilds scope from the database and checks every relationship','Checks the reserve floor, counting unknown operations as spent','Mints the operation id, then admits'],
+      never:['Trusts an ID because the caller sent it','Lets a refusal disappear: the host records it'],
+      refs:{c:'C1', rc:'RC1'}},
+    blocks:{name:'Blocks', icon:'block', col:'--prop', r:42, pos:[-0.5,1.12], role:'proposes',
+      t:'Blocks', d:'Read a frozen view through the cursor. Propose commands.',
+      holds:['Their own declared state'],
+      does:['Read through the cursor only','Propose with an idempotency key'],
+      never:['Read the views directly: that would skip the cursor']},
+    supervisor:{name:'Supervisor', icon:'sup', col:'--prop', r:42, pos:[0.12,1.12], role:'proposes',
+      t:'Supervisor', d:'Reads views and its own decision requests. Proposes commands and answers decisions.',
+      does:['Read views as of its invocation','Propose within the sector\'s scope'],
+      never:['Hold a position or balance of its own']},
+    ui:{name:'UI · you', icon:'ui', col:'--prop', r:40, pos:[0.74,1.12], role:'proposes',
+      t:'UI · you', d:'Reads views. Your acts go to the Door as proposals, like anyone else\'s.',
+      does:['Render views with as_of and coverage','Send pause, approve, configure as proposals'],
+      never:['Change a status column directly']}
+  },
+  links:[
+    ['host','log','append','append', .1],
+    ['threads','log','append','append', .1],
+    ['ledger','threads','op','dispatch', .1],
+    ['log','ledger','append','resolves', .1],
+    ['log','views','read','fold', -.1],
+    ['ledger','views','read','fold', .1],
+    ['log','cursor','read','', -.1],
+    ['cursor','blocks','read','frozen view', 0],
+    ['views','supervisor','read','', .06],
+    ['views','ui','read','', -.08],
+    ['blocks','door','prop','command', .16],
+    ['supervisor','door','prop','', .1],
+    ['ui','door','prop','your acts', .06],
+    ['door','ledger','op','admit', .1]
+  ],
+  steps:[
+    {from:'threads', to:'log', tag:'fact', t:'A fact lands in the log', state:'appended · seq 48213',
+     a:'The candles thread appends. The log checks the kind, the payload schema and the scope against the thread\'s binding, then gives it the next sequence number.',
+     p:`append(fact)
+  ✓ kind "observation.candle" is declared by this thread
+  ✓ payload parses: decimal strings, epoch ms
+  ✓ scope { sector: "sec_7", attachment: "att_9" }
+    matches the binding
+  → seq 48213, available_time 1793109600412`},
+    {from:'log', to:'cursor', tag:'now', t:'The cursor moves', state:'now = 14:00:00.412',
+     a:'Live, the wall clock moves the cursor. In a backtest, replay-dex moves it bar by bar and never reads the wall clock. Blocks can\'t tell the difference, which is the point.',
+     p:`{
+  cursor: "cur_sec_7",
+  mode: "live",                  // or "replay", driven by replay-dex
+  now: 1793109600412,
+  visible_through_seq: 48213
+}`},
+    {from:'cursor', to:'blocks', tag:'view', t:'The sniffer gets a frozen view', state:'view · frozen',
+     a:'The block receives only facts with available_time at or before now, as a frozen copy. Peeking at the next candle and mutating this one both fail here, in one place.',
+     p:`view = book.read({
+  as_of: 1793109600412,
+  kinds: ["observation.candle"],
+  pair: "ETH/USDC", last: 50
+})
+Object.isFrozen(view)        // true
+view.candles.at(-1).seq      // 48213, never more`},
+    {from:'blocks', to:'door', tag:'command', t:'The block proposes', state:'command · proposed',
+     a:'After the supervisor\'s answer (Layer 0, steps 4 to 6), the entry block proposes. A proposal carries IDs, and the Door trusts none of them.',
+     p:`{
+  id: "cmd_5K1",
+  kind: "trade.open",
+  proposed_by: { block: "blk_entry#4", decision: "dec_31F" },
+  scope: { sector: "sec_7", orb: "orb_2", attachment: "att_5" },
+  requested: { pair: "ETH/USDC", side: "buy", phase: "entry",
+               qty: { amount: "0.25", asset: "ETH", decimals: 18 } }
+}`},
+    {from:'door', to:'ledger', tag:'admit', t:'The Door admits', state:'operation · requested',
+     a:'The Door rebuilds the scope from the database and checks every relationship and invariant at the moment of action. Only then does it mint the operation id.',
+     p:`admit(cmd_5K1)
+  ✓ blk_entry#4 runs in deployment dep_3 of sec_7
+  ✓ orb_2 belongs to sec_7, att_5 is attached to orb_2
+  ✓ mission open, phase "entry" allowed
+  ✓ lane orb_2:ETH/USDC is free
+  ✓ reserve floor
+      available = 2,950.00 treasury
+                − 1,000.00 floor
+                −   110.00 outstanding advances
+                −     0.00 submitted or unknown ops
+                = 1,840.00 USDC  ≥  855.03 needed
+  → op_9D4 { state: "requested", attempt: 0 }`},
+    {from:'ledger', to:'threads', tag:'operation', t:'The ledger dispatches', state:'operation · submitted',
+     a:'Requested → submitted is written before the call leaves. If the host dies right now, boot recovery finds a submitted operation and asks the thread about it before admitting new work.',
+     p:`transition op_9D4  requested → submitted
+  WHERE state = "requested"      // one guarded transition
+dispatch(att_5, {
+  op: "op_9D4", kind: "open", attempt: 1,
+  requested: { pair: "ETH/USDC", side: "buy",
+               qty: { amount: "0.25", asset: "ETH" } }
+})`},
+    {from:'ledger', to:'threads', tag:'status?', t:'If the reply is lost', state:'operation · unknown',
+     a:'No reply by the deadline. The operation becomes unknown, never failed. Recovery asks the same thread about the same id. Agentix never sends a new trade to find out.',
+     p:`transition op_9D4  submitted → unknown   // deadline passed
+status(att_5, "op_9D4")
+  → { found: true, status: "FILLED", … }   // becomes a receipt fact
+  → { found: false }                       // → rejected; any retry
+                                           //   reuses op_9D4
+// unknown → confirmed | rejected, nothing else`},
+    {from:'threads', to:'log', tag:'receipt', t:'The receipt is appended', state:'appended · seq 48219',
+     a:'A receipt is a fact like any other: typed, scoped, ordered. It carries causation op_9D4, so anything can be traced back to the decision that started it.',
+     p:`{
+  id: "fct_8Q2T", seq: 48219,
+  kind: "receipt.trade",
+  causation: "op_9D4", correlation: "dec_31F",
+  payload: {
+    executed_qty: { amount: "0.25", asset: "ETH" },
+    price: { amount: "3420.10", asset: "USDC" },
+    fee:   { amount: "0.51", asset: "USDC" }
+  }
+}`},
+    {from:'log', to:'ledger', tag:'resolve', t:'The receipt resolves the operation', state:'operation · confirmed',
+     a:'The ledger accepts the receipt only if it names this operation, this pair and this side. Confirmed is terminal. A journal that fails to write afterwards cannot touch it.',
+     p:`resolve(op_9D4, fct_8Q2T)
+  ✓ receipt.causation == op_9D4
+  ✓ pair ETH/USDC and side buy match the request
+  ✓ executed 0.25 ≤ requested 0.25
+transition op_9D4  submitted → confirmed   // terminal`},
+    {from:'ledger', to:'views', tag:'fold', t:'Views fold', state:'view · as_of 14:00:01.390',
+     a:'Positions come from confirmed quantities by a lot-based fold. Delete every view, replay the log, and you get the same numbers.',
+     p:`{
+  view: "position", orb: "orb_2", pair: "ETH/USDC",
+  qty: { amount: "0.25", asset: "ETH" },
+  avg_cost: { amount: "3420.10", asset: "USDC" },
+  method: "average_cost",
+  as_of: 1793109601390,
+  coverage: "complete",          // no unknown ops in this lane
+  from: ["fct_8Q2T"]
+}`},
+    {from:'views', to:'supervisor', tag:'read', t:'The supervisor reads the new world', state:'read',
+     a:'At its next invocation the supervisor reads views, never the raw venue. It sees one position, the stop that armed with it, and the receipt behind both.',
+     p:`read_views({ orb: "orb_2", as_of: "latest" })
+{
+  positions: [{ pair: "ETH/USDC", qty: "0.25 ETH",
+                as_of: 1793109601390 }],
+  armed: [{ block: "blk_stop#5", trigger: "close < 3386.00" }],
+  pending_ops: []
+}`}
+  ],
+  notes(){ return `
+    <div class="eyebrow">Layer 1</div><h2>The Book</h2>
+    <p class="lede">Open the Book and it has three parts: the <b>log</b>, the <b>ledger</b> and the <b>views</b>, read through a <b>cursor</b>. Around it, every participant has exactly one relationship to it.</p>
+    <h3>Who does what</h3>
+    <div class="table">
+      <div style="color:var(--fact)">Append</div><div>Threads, the host</div>
+      <div style="color:var(--prop)">Propose</div><div>Blocks, the supervisor, you</div>
+      <div style="color:var(--op)">Admit</div><div>The Door, and only the Door</div>
+      <div style="color:var(--read)">Write views</div><div>Nobody. Views are folds</div>
+    </div>
+    <h3>Five rules</h3>
+    <ol>
+      <li>Only threads and the host append facts. Each fact is scoped and typed, and nobody edits or deletes one.</li>
+      <li>Everyone else proposes. A proposal becomes an operation only after the Door checks scope and invariants.</li>
+      <li>Operations move only along their edges. Terminal states never change, and unknown resolves only by asking the same thread about the same id.</li>
+      <li>Views are folds. Nothing writes a position, balance or P&amp;L. Replay the log and you get the same numbers.</li>
+      <li>Readers see the Book through a cursor. Live, the wall clock moves it. In a backtest, replay-dex does.</li>
+    </ol>
+    <h3>The envelope</h3>
+    <p>Every payload in Agentix rides in this shape. What changes from hop to hop is <code>kind</code> and <code>payload</code>.</p>
+    <pre class="code">{
+  id: "fct_…",               // minted by the appender
+  seq: 48213,                // position in this sector's log
+  kind: "receipt.trade",     // one schema per kind
+  scope: { sector, orb?, attachment? },
+  actor: { thread | block | supervisor | host | user },
+  causation: "op_…",         // what directly caused it
+  correlation: "dec_…",      // the journey it belongs to
+  event_time: 1793109601204,     // ms UTC, outside
+  available_time: 1793109601390, // ms UTC, when we knew
+  payload: { … }             // Money is { amount, asset, decimals }
+}</pre>
+    <h3>Where the old bugs go to die</h3>
+    <p style="color:var(--mute)">RC1 at the Door. RC2 in the ledger. RC3 at the cursor. RC5 in the host's transitions. RC7 at the log's schema check. RC8 and RC11 in the views.</p>`; }
+};
+
+const LAYERS = {bounds:BOUNDS, book:BOOK};
+
+// ---- scene ----
+const gFrame = mk('g'), gLinks = mk('g'), gFlow = mk('g'), gNodes = mk('g'), gPills = mk('g'), gEnv = mk('g');
+let L = 'bounds', D = BOUNDS, N = {}, links = [], frameEl = null, ringEl = null, env = null;
+const P = {};
+let focus = null, J = null, notesOpen = false;   // J = journey state {i, t0, playing, last}
+const wide = () => innerWidth >= 980;
+const sheetOpen = () => !wide() && (focus || J || notesOpen);
+
+function area(){
+  const W = innerWidth, H = innerHeight, w = wide() ? W - 380 : W;
+  const open = sheetOpen();
+  const h = open ? H*0.5 : H, bottom = open ? 6 : 180, top = 58;
+  return {x0:0, y0:top, w, h:h - top - bottom};
+}
+let SC = 1;
+function place(first){
+  const a = area();
+  SC = Math.max(0.5, Math.min(1, a.w/1000, (a.h + 160)/720));
+  const ids = Object.keys(D.nodes), us = ids.map(k => D.nodes[k].pos[0]), vs = ids.map(k => D.nodes[k].pos[1]);
+  const umin = Math.min(...us), umax = Math.max(...us), vmin = Math.min(...vs), vmax = Math.max(...vs);
+  const mx = 100*SC, myT = 92*SC, myB = 70*SC;
+  const sx = Math.min(440, (a.w - 2*mx)/(umax - umin)), sy = Math.min(250, Math.max(40, (a.h - myT - myB)/(vmax - vmin)));
+  const ox = a.x0 + mx + ((a.w - 2*mx) - sx*(umax - umin))/2;
+  const oy = a.y0 + myT + Math.max(0, ((a.h - myT - myB) - sy*(vmax - vmin))/2);
+  for (const k of ids){
+    const [u, v] = D.nodes[k].pos, p = P[k];
+    p.hx = ox + (u - umin)*sx; p.hy = oy + (v - vmin)*sy;
+    if (first && p.fresh){ p.x = p.hx; p.y = p.hy + 30; p.fresh = false; }
+  }
+}
+
+function build(id){
+  L = id; D = LAYERS[id]; focus = null; J = null; notesOpen = false;
+  [gFrame, gLinks, gFlow, gNodes, gPills, gEnv].forEach(g => g.replaceChildren());
+  N = {}; links = []; ringEl = null;
+  for (const k in D.nodes){ if (!P[k]) P[k] = {x:0, y:0, vx:0, vy:0, hx:0, hy:0, drag:false, fresh:true}; }
+  for (const k in P) if (!D.nodes[k]) delete P[k];
+
+  // frame (the bounds, or the Book's cover)
+  const fr = mk('rect', {rx:28, fill:'none', stroke:'var(--mute)', 'stroke-width':1.2, 'stroke-dasharray':'1 7', 'stroke-linecap':'round', opacity:.8}, gFrame);
+  const fl = mk('g', {}, gFrame);
+  const flr = mk('rect', {rx:9, height:18, fill:'var(--bg)'}, fl);
+  const flt = mk('text', {class:'framelbl'}, fl); flt.textContent = D.frame.label;
+  frameEl = {fr, fl, flr, flt};
+
+  for (const [a, b, kind, label, bend] of D.links){
+    const K = KIND[kind];
+    const path = mk('path', {fill:'none', stroke:`var(${K.col})`, 'stroke-width':K.w, 'stroke-dasharray':K.dash, 'stroke-linecap':'round', opacity:.6}, gLinks);
+    const Lk = {a, b, kind, path, bend, dots:[], label:null, on:true};
+    for (let i = 0; i < K.dots; i++) Lk.dots.push({el: mk('circle', {r: kind === 'read' || kind === 'edge' ? 2.4 : 3.1, fill:`var(${K.col})`}, gFlow), t: i/K.dots});
+    if (label){
+      const g = mk('g', {}, gPills);
+      const rect = mk('rect', {rx:9, height:18, fill:'var(--bg)', stroke:`var(${K.col})`, 'stroke-width':1}, g);
+      const tx = mk('text', {class:'pilltx', style:`fill:var(${K.col})`}, g); tx.textContent = label;
+      Lk.label = {g, rect, tx};
+    }
+    links.push(Lk);
+  }
+
+  for (const k in D.nodes){
+    const n = D.nodes[k];
+    const g = mk('g', {class:'node', 'data-id':k, tabindex:0, role:'button', 'aria-label':n.t}, gNodes);
+    const halo = mk('circle', {r:n.r + 10, fill:`var(${n.col})`, opacity:0}, g);
+    mk('circle', {r:n.r, fill:'var(--card)', stroke:`var(${n.col})`, 'stroke-width': n.role === 'edge' ? 1.2 : 1.7, 'stroke-dasharray': n.role === 'edge' ? '4 3' : 'none'}, g);
+    if (D.ring === k){
+      const ring = mk('g', {}, g);
+      mk('circle', {r:n.r - 13, fill:'none', stroke:'var(--ink)', 'stroke-width':1, 'stroke-dasharray':'3 5', opacity:.55}, ring);
+      [['--fact',0],['--op',1],['--read',2]].forEach(([c, i]) => { const a = i/3*Math.PI*2 - Math.PI/2; mk('circle', {cx:Math.cos(a)*(n.r - 13), cy:Math.sin(a)*(n.r - 13), r:5, fill:`var(${c})`}, ring); });
+      mk('circle', {r:10, fill:'var(--ink)'}, g);
+      ringEl = ring;
+    } else {
+      const ic = mk('path', {d:ICON[n.icon], fill:'none', stroke:`var(${n.col})`, 'stroke-width':1.6, 'stroke-linecap':'round', 'stroke-linejoin':'round'}, g);
+      const s = n.r*0.95/24; ic.setAttribute('transform', `translate(${-12*s},${-12*s}) scale(${s})`);
+    }
+    const nm = mk('text', {class:'name', y:n.r + 22}, g); nm.textContent = n.name;
+    g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); setFocus(focus === k ? null : k); } });
+    N[k] = {g, halo};
+  }
+
+  // the travelling envelope
+  const eg = mk('g', {opacity:0}, gEnv);
+  const ehalo = mk('circle', {r:15, fill:'var(--ink)', opacity:.12}, eg);
+  mk('circle', {r:8, fill:'var(--card)', stroke:'var(--ink)', 'stroke-width':2.2}, eg);
+  mk('circle', {r:3, fill:'var(--ink)'}, eg);
+  const tg = mk('g', {}, eg);
+  const tr = mk('rect', {rx:5, height:17, y:-30, fill:'var(--ink)'}, tg);
+  const tt = mk('text', {class:'envtx', y:-18.5, style:'fill:var(--bg)'}, tg);
+  env = {eg, ehalo, tr, tt};
+
+  document.querySelectorAll('.tab').forEach(t => { const on = t.dataset.layer === id; t.classList.toggle('on', on); t.setAttribute('aria-selected', on); });
+  renderLegend();
+  place(true);
+  applyDim();
+  caption(D.rest.t, D.rest.d);
+  renderPanel();
+  syncSheet();
+}
+
+function renderLegend(){
+  const used = [...new Set(D.links.map(l => l[2]))];
+  document.getElementById('legend').innerHTML = used.map(k => { const K = KIND[k];
+    return `<span><svg viewBox="0 0 26 8" aria-hidden="true"><path d="M1 4H25" stroke="var(${K.col})" stroke-width="${K.w}" stroke-dasharray="${K.dash}" stroke-linecap="round" fill="none"/></svg>${K.name}</span>`; }).join('');
+}
+
+// ---- focus, dimming, caption ----
+const ct = document.getElementById('ct'), cd = document.getElementById('cd');
+let capTimer = null;
+function caption(t, d){
+  ct.style.opacity = cd.style.opacity = 0; clearTimeout(capTimer);
+  capTimer = setTimeout(() => { ct.textContent = t; cd.textContent = d; ct.style.opacity = cd.style.opacity = 1; }, RM ? 0 : 150);
+}
+const linkFor = (a, b) => links.find(l => l.a === a && l.b === b) || links.find(l => l.a === b && l.b === a) || null;
+function applyDim(){
+  let keep = null, hot = new Set();
+  if (J){ const s = D.steps[J.i]; keep = new Set([s.from, s.to]); const l = linkFor(s.from, s.to); if (l) hot.add(l); }
+  else if (focus){ keep = new Set([focus]); links.forEach(l => { if (l.a === focus || l.b === focus){ keep.add(l.a); keep.add(l.b); hot.add(l); } }); }
+  for (const k in N){ const on = !keep || keep.has(k); N[k].g.style.transition = 'opacity .3s'; N[k].g.style.opacity = on ? 1 : .18;
+    N[k].halo.setAttribute('opacity', (focus === k) || (J && keep.has(k)) ? .13 : 0); }
+  links.forEach(l => { const on = !keep || hot.has(l); l.on = on;
+    l.path.style.transition = 'opacity .3s'; l.path.style.opacity = on ? (keep ? 1 : .6) : .06;
+    l.dots.forEach(d => d.el.style.opacity = on ? 1 : .05); if (l.label) l.label.g.style.opacity = on ? 1 : .1; });
+}
+function setFocus(id){
+  focus = id; J = null; notesOpen = false;
+  applyDim();
+  if (id) caption(D.nodes[id].t, D.nodes[id].d); else caption(D.rest.t, D.rest.d);
+  renderPanel(); syncSheet();
+}
+
+// ---- journey ----
+function startJourney(i = 0){ focus = null; notesOpen = false; J = {i, t0:performance.now(), playing:!RM, last:performance.now()}; showStep(); }
+function showStep(){
+  const s = D.steps[J.i]; J.t0 = performance.now(); J.last = J.t0;
+  applyDim(); caption(s.t, `${D.nodes[s.from].name} → ${D.nodes[s.to].name} · ${s.state}`);
+  renderPanel(); syncSheet();
+}
+function go(d){ if (!J) return; J.i = (J.i + d + D.steps.length) % D.steps.length; showStep(); }
+function endJourney(){ J = null; applyDim(); caption(D.rest.t, D.rest.d); renderPanel(); syncSheet(); }
+const STEP_MS = 6200;
+
+// ---- the notebook panel ----
+const panel = document.getElementById('panel');
+// light payload highlighting: strings, comments, checks and arrows
+const hilite = src => src.split('\n').map(line => {
+  const cut = [line.indexOf('//'), line.indexOf('/*')].filter(x => x >= 0).sort((a, b) => a - b)[0];
+  const code = cut === undefined ? line : line.slice(0, cut), com = cut === undefined ? '' : line.slice(cut);
+  return esc(code).replace(/&quot;(.*?)&quot;/g, '<span class="s">&quot;$1&quot;</span>')
+    .replace(/✓/g, '<span class="ok">✓</span>').replace(/→/g, '<span class="ar">→</span>')
+    + (com ? `<span class="c">${esc(com)}</span>` : '');
+}).join('\n');
+
+function list(title, arr, cls = ''){ return arr && arr.length ? `<h3>${title}</h3><ul class="${cls}">${arr.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''; }
+function renderPanel(){
+  let html = '';
+  if (J){
+    const s = D.steps[J.i], n = D.steps.length;
+    html = `<div class="stepper">
+        <button class="ib" data-act="prev" aria-label="Previous step">‹</button>
+        <button class="ib" data-act="next" aria-label="Next step">›</button>
+        <span class="n">${String(J.i + 1).padStart(2, '0')} / ${n}</span>
+        <button class="ib" data-act="play">${J.playing ? 'Pause' : 'Play'}</button>
+        <button class="ib" data-act="end">Done</button></div>
+      <div class="eyebrow">Step ${J.i + 1} of ${n} · ${esc(s.tag)}</div>
+      <h2>${esc(s.t)}</h2>
+      <div class="path">${esc(D.nodes[s.from].name)} <i>→</i> ${esc(D.nodes[s.to].name)}</div>
+      <p><span class="pill">${esc(s.state)}</span></p>
+      <p>${esc(s.a)}</p>
+      <pre class="code">${hilite(s.p)}</pre>`;
+  } else if (focus){
+    const n = D.nodes[focus], R = ROLE[n.role];
+    const conn = links.filter(l => l.a === focus || l.b === focus).map(l => {
+      const K = KIND[l.kind], out = l.a === focus, other = D.nodes[out ? l.b : l.a].name;
+      const lbl = D.links.find(x => x[0] === l.a && x[1] === l.b)[3] || K.name.toLowerCase();
+      return `<li><span class="chip" style="--c:var(${K.col})">${esc(lbl)}</span> ${out ? '→' : '←'} ${esc(other)}</li>`; }).join('');
+    html = `<div class="close-row" style="display:flex;justify-content:space-between;align-items:center">
+        <div class="eyebrow"><span class="chip" style="--c:var(${R.col})">${R.label}</span></div>
+        <button class="ib close" data-act="close">Close</button></div>
+      <h2>${esc(n.t)}</h2><p class="lede">${esc(n.d)}</p>
+      ${list('Holds', n.holds)}${list('Does', n.does)}${list('Never', n.never, 'never')}
+      <h3>Connected</h3><ul class="conn">${conn}</ul>
+      ${n.refs ? `<div class="refs">Contract <b>${n.refs.c}</b> · closes <b>${n.refs.rc}</b> from deep-validation</div>` : ''}`;
+  } else {
+    html = (wide() ? '' : `<div style="display:flex;justify-content:flex-end"><button class="ib close" data-act="close">Close</button></div>`) + D.notes();
+  }
+  panel.innerHTML = html;
+  panel.scrollTop = 0;
+}
+panel.addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const a = b.dataset.act;
+  if (a === 'prev'){ J.playing = false; go(-1); }
+  else if (a === 'next'){ J.playing = false; go(1); }
+  else if (a === 'play'){ J.playing = !J.playing; J.last = performance.now(); renderPanel(); }
+  else if (a === 'end') endJourney();
+  else if (a === 'close'){ if (J) endJourney(); else setFocus(null); notesOpen = false; syncSheet(); }
+});
+let lastSheet = null;
+function syncSheet(){
+  const open = !!sheetOpen();
+  panel.classList.toggle('open', open);
+  document.body.classList.toggle('sheet', open);
+  if (open !== lastSheet){ lastSheet = open; place(false); }
+}
+
+// ---- controls ----
+document.getElementById('follow').addEventListener('click', () => startJourney(0));
+document.getElementById('notes').addEventListener('click', () => { focus = null; J = null; notesOpen = true; applyDim(); renderPanel(); syncSheet(); });
+document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => { if (t.dataset.layer !== L){ setHash(t.dataset.layer); build(t.dataset.layer); } }));
+function setHash(id){ try { history.replaceState(null, '', '#' + id); } catch(e){} }
+addEventListener('keydown', e => {
+  if (e.target.closest && e.target.closest('input,textarea')) return;
+  if (e.key === 'ArrowRight'){ if (J){ J.playing = false; go(1); } else startJourney(0); }
+  else if (e.key === 'ArrowLeft' && J){ J.playing = false; go(-1); }
+  else if (e.key === 'Escape'){ if (J) endJourney(); else setFocus(null); }
+});
+
+// ---- drag with springs, tap to focus (Velderx) ----
+let dragging = null, downAt = null;
+const pt = e => { const r = S.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+S.addEventListener('pointerdown', e => {
+  const g = e.target.closest('.node');
+  if (!g){ if (focus || J || notesOpen){ if (J) endJourney(); else setFocus(null); } return; }
+  const id = g.dataset.id, [x, y] = pt(e);
+  dragging = {id, ox:P[id].x - x, oy:P[id].y - y, lx:x, ly:y}; downAt = [x, y, performance.now()];
+  P[id].drag = true; S.setPointerCapture(e.pointerId);
+});
+S.addEventListener('pointermove', e => {
+  if (!dragging) return; const [x, y] = pt(e), p = P[dragging.id];
+  p.vx = x - dragging.lx; p.vy = y - dragging.ly; dragging.lx = x; dragging.ly = y;
+  p.x = x + dragging.ox; p.y = y + dragging.oy;
+});
+S.addEventListener('pointerup', e => {
+  if (!dragging) return; const [x, y] = pt(e), id = dragging.id;
+  P[id].drag = false;
+  if (Math.hypot(x - downAt[0], y - downAt[1]) < 6 && performance.now() - downAt[2] < 400) setFocus(focus === id ? null : id);
+  dragging = null;
+});
+
+// ---- geometry ----
+function curve(a, b, bend){
+  const dx = b.x - a.x, dy = b.y - a.y, mx = (a.x + b.x)/2 - dy*bend, my = (a.y + b.y)/2 + dx*bend;
+  return [a.x, a.y, a.x + (mx - a.x)*2/3, a.y + (my - a.y)*2/3, b.x + (mx - b.x)*2/3, b.y + (my - b.y)*2/3, b.x, b.y];
+}
+const bez = (c, t) => { const u = 1 - t; return [u*u*u*c[0] + 3*u*u*t*c[2] + 3*u*t*t*c[4] + t*t*t*c[6], u*u*u*c[1] + 3*u*u*t*c[3] + 3*u*t*t*c[5] + t*t*t*c[7]]; };
+const ease = t => t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3)/2;
+
+// ---- animation loop ----
+let last = performance.now(), spin = 0;
+function frame(now){
+  const dt = Math.min(0.033, (now - last)/1000); last = now; if (!RM) spin += dt*0.3;
+  for (const id in P){ const p = P[id]; if (p.drag) continue;
+    const k = 60, damp = 9;
+    p.vx += ((p.hx - p.x)*k - p.vx*damp)*dt; p.vy += ((p.hy - p.y)*k - p.vy*damp)*dt;
+    p.x += p.vx*dt; p.y += p.vy*dt + (RM ? 0 : Math.sin(now/1100 + id.length)*0.12);
+  }
+  for (const id in N) N[id].g.setAttribute('transform', `translate(${P[id].x},${P[id].y}) scale(${SC})`);
+  if (ringEl) ringEl.setAttribute('transform', `rotate(${spin*57.3})`);
+
+  // frame from homes, so it stays calm while nodes are dragged
+  const ids = D.frame.ids; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (const k of ids){ const p = P[k], r = (D.nodes[k].r + 36)*SC; x0 = Math.min(x0, p.hx - r); x1 = Math.max(x1, p.hx + r); y0 = Math.min(y0, p.hy - r); y1 = Math.max(y1, p.hy + r + 14*SC); }
+  const f = frameEl; f.fr.setAttribute('x', x0); f.fr.setAttribute('y', y0); f.fr.setAttribute('width', x1 - x0); f.fr.setAttribute('height', y1 - y0);
+  const fw = f.flt.getComputedTextLength() + 20;
+  f.flr.setAttribute('x', x0 + 22); f.flr.setAttribute('y', y0 - 9); f.flr.setAttribute('width', fw);
+  f.flt.setAttribute('x', x0 + 32); f.flt.setAttribute('y', y0 + 3.5);
+
+  for (const l of links){
+    const c = curve(P[l.a], P[l.b], l.bend);
+    l.path.setAttribute('d', `M${c[0]},${c[1]} C${c[2]},${c[3]} ${c[4]},${c[5]} ${c[6]},${c[7]}`);
+    const speed = RM ? 0 : ((focus || J) && l.on ? 0.42 : 0.16);
+    for (const d of l.dots){ d.t = (d.t + dt*speed) % 1; const [x, y] = bez(c, d.t); d.el.setAttribute('cx', x); d.el.setAttribute('cy', y); }
+    if (l.label){ const [x, y] = bez(c, 0.4); const w = l.label.tx.getComputedTextLength() + 18;
+      l.label.rect.setAttribute('x', x - w/2); l.label.rect.setAttribute('y', y - 9); l.label.rect.setAttribute('width', w);
+      l.label.tx.setAttribute('x', x); l.label.tx.setAttribute('y', y + 3.6); }
+  }
+
+  // journey: the envelope rides the current hop
+  if (J){
+    if (J.playing && now - J.last > STEP_MS){ go(1); }
+    const s = D.steps[J.i], lk = linkFor(s.from, s.to);
+    const c = lk ? curve(P[lk.a], P[lk.b], lk.bend) : curve(P[s.from], P[s.to], .1);
+    const rev = lk && lk.a !== s.from;
+    const el = (now - J.t0)/1700, t = RM ? 1 : ease(Math.min(1, el % 2.4));
+    const [x, y] = bez(c, rev ? 1 - t : t);
+    env.eg.setAttribute('opacity', 1); env.eg.setAttribute('transform', `translate(${x},${y})`);
+    env.ehalo.setAttribute('r', 14 + Math.sin(now/220)*2);
+    if (env.tt.textContent !== s.tag){ env.tt.textContent = s.tag; }
+    const w = env.tt.getComputedTextLength() + 14; env.tr.setAttribute('x', -w/2); env.tr.setAttribute('width', w);
+  } else env.eg.setAttribute('opacity', 0);
+  requestAnimationFrame(frame);
+}
+addEventListener('resize', () => { lastSheet = null; syncSheet(); place(false); renderPanel(); });
+
+const start = (location.hash || '').slice(1);
+build(LAYERS[start] ? start : 'bounds');
+requestAnimationFrame(frame);
+</script>

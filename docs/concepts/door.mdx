@@ -1,0 +1,37 @@
+---
+title: "The door and actions"
+description: "The only place an action is created, and how it moves to done."
+---
+
+**An action is anything done to the outside world:** a trade, a transfer or a signature. Only the door creates one, whoever asks: the reflex, the scout, a manager, you, or policy itself.
+
+## What the door checks, in order
+
+<Steps>
+  <Step title="Scope">The asker may act for this sector; this orb belongs to this sector; this thread is on this orb. Rebuilt from the database, never trusted from the caller.</Step>
+  <Step title="Mission">It is open, and the action belongs to it.</Step>
+  <Step title="Kind">The thread declared this action kind. Anything undeclared fails closed.</Step>
+  <Step title="Policy">Every layer passes. A crash or a timeout counts as a refusal.</Step>
+  <Step title="Create">The door mints the action id and writes it as `requested` **before anything leaves the box**.</Step>
+  <Step title="Send">The action goes to the thread, which uses the id as its idempotency key at the venue.</Step>
+</Steps>
+
+## Action states
+
+```mermaid
+stateDiagram-v2
+  [*] --> requested
+  requested --> sent
+  sent --> done
+  sent --> failed
+  sent --> unknown
+  unknown --> done
+  unknown --> failed
+```
+
+- **`unknown` means the reply was lost.** It is resolved only by asking the thread about the same action id, never by sending a new trade. Until then it counts as spent.
+- `done` and `failed` are final.
+- A fill is accepted only if it names this action, pair and side. It is written as a journal entry citing the action.
+- Who started each action is recorded: `reflex`, `scout`, `manager`, `user` or `policy`.
+
+<Note>On-chain, Agentix's key store signs only for an action the door has admitted. That stops a buggy thread from moving money outside the record.</Note>

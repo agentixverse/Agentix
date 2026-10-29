@@ -1,0 +1,36 @@
+---
+title: "Words"
+description: "Agentix uses its original words. A new word has to prove no existing one covers it."
+---
+
+| Word | What it is | Where it comes from |
+|---|---|---|
+| **tradespace** | Everything one user has: templates, threads, the tradespace policy | `tradespace-service` |
+| **sector** | One shared file: a journal, actions and positions, with one scout | `sectors` |
+| **orb** | One account where money sits, made by exactly one network thread | `orbs` |
+| **thread** | An installed extension that brings a facility into Agentix | `thread_registry`, `threads` |
+| **pair / asset** | What can be traded in an orb; assets use ids like `erc20:0x…` and `native:eth` | the agentixverse thread spec |
+| **template** | A strategy as written and tested in the studio | the studio |
+| **deployment** | A template version fitted to one sector | deployment cards, `deployed_compilation_id` |
+| **block** | One unit of a strategy or policy: context, probe, condition, auto exit, threshold, pairs, checklist | the strategy model |
+| **reflex** | Blocks running with no model | `how-things-move.md` |
+| **policy** | Blocks that belong to a place: tradespace, sector, orb | "Sector Policy" |
+| **scout** | The sector's agent: go or no-go, and which deployment | the agents page |
+| **mission** | The life of one position on one orb and pair | `trade_actions` |
+| **manager** | The mission's agent, with its own memory | the agents page |
+| **journal** | The sector's append-only record | `journal_entries` |
+| **action** | Anything done to the outside world: a trade, a transfer or a signature | `trade_actions` |
+| **fill** | What a thread reports back for an action, kept in the journal | `fills` |
+| **door** | The only place an action is created | "one door" |
+| **tape** | Market history, served by the thread that trades it | `thread-tape-service` |
+| **clock** | What decides now: the wall clock live, the tape clock in tests | the strategy model |
+
+**Retired:** Book, log, ledger, views, cursor, envelope, Vault, supervisor, operation, receipt, intent (now a block's armed state), probe as a separate noun (now a block kind), attempt, workload, invocation, continuation, watcher (now the reflex).
+
+<Note>Mastra calls a conversation a "thread". That word stays inside the agent memory store; everywhere else, a thread is an Agentix thread.</Note>
+
+## Sources
+
+- `context/deep-validation.md`: the root causes RC1–RC11.
+- `agentix-retarded`: the previous app's schema, UI and host, especially `trade-door.ts`, `invariant-evaluator.ts`, `mission-population.ts`, `thread-tape-service.ts`, `threads/paper-net` and `threads/paper-dex`.
+- `agentixverse/threads`: the original thread spec and sample threads.

@@ -1,0 +1,50 @@
+---
+title: "Threads"
+description: "How liquidity, venues and data come into Agentix."
+---
+
+**A thread brings a financial facility into Agentix and acts on it.** The agent thinks, the tools route, the thread acts. Threads are to Agentix what extensions are to VS Code: installed once for the whole tradespace, then used wherever they make sense.
+
+Each thread runs in its own workerd sandbox, declares itself in a manifest, offers reads and actions, and keeps private storage that is never the source of truth for money.
+
+## Network threads bridge liquidity
+
+A network thread is whatever connects an orb to the outside: a Binance, cTrader or MT5 connection, an Ethereum or Solana network, a paper network. It decides what the orb can do.
+
+<CardGroup cols={2}>
+  <Card title="A venue connection" icon="building-columns">
+    Binance, cTrader, MT5. The orb is narrowed to that one venue. The network thread itself trades, holds balances and serves the venue's bars.
+  </Card>
+  <Card title="A chain" icon="link">
+    Ethereum, Solana. The orb can do anything possible on that network; extension threads add what it does there.
+  </Card>
+</CardGroup>
+
+- Every orb has **exactly one network thread, fixed for life.**
+- It holds the orb's custody: its own credentials (a Binance API key, a cTrader login) or Agentix's key store for on-chain wallets.
+- It reports balances, which [reconciliation](/concepts/policy) checks against actions.
+
+## Extension threads
+
+Extensions add to what an orb can do, inside its network's scope: Uniswap or Aave on Ethereum, futures on Binance, paper-dex on paper-net. Each one declares the network it requires and only goes on orbs that network made.
+
+## Data threads
+
+Data threads bring in what venues don't have: news, sentiment, research. They show up as **blocks in the studio palette**, and you put those blocks into your templates. A data thread runs in a sector only because a deployment there uses one of its blocks. It has no orb, moves no money, and never sets a price you trade on.
+
+## Paper threads
+
+Paper threads simulate liquidity behind the same interfaces as live ones, so nothing above them changes. `paper-net` + `paper-dex` is the pair Agentix ships; `gecko-paper-network` + `gecko-paper-dex` trades simulated against CoinGecko prices. A data source becomes something you can trade against by being wrapped as a paper network.
+
+## Groups
+
+Threads install together like a VS Code extension pack: a network thread plus the extensions that need it. `binance` + `binance-futures` is one group; Ethereum + Uniswap + Aave is another.
+
+## Rules
+
+1. One network thread per orb, fixed for life.
+2. An extension only goes on orbs its required network made.
+3. Threads never call other threads. They cooperate through the journal and the door.
+4. A thread reports its own P&L inside each fill. The host also works it out from fills and flags any mismatch; the thread's number is the one shown.
+
+<Card title="Build a thread" icon="code" href="/threads/overview">The manifest, standard interfaces, UI panels and trust.</Card>

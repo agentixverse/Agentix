@@ -1,0 +1,40 @@
+---
+title: "Strategies"
+description: "Templates in the studio, deployments in a sector, and the reflex that runs them."
+---
+
+A strategy exists twice: as a **template** in the studio, and as a **deployment** in a sector, which is where it runs.
+
+## Templates and blocks
+
+A template is files of prose and **blocks**. Prose carries the judgement; blocks carry mechanics that must be exact.
+
+- **Core blocks:** context, probe, condition, auto exit, threshold, pairs, checklist.
+- **Thread blocks:** installed threads add their own, like `limit-entry` or `funding-rate`.
+- **Data blocks:** data threads add blocks like `news-score`.
+
+A template must yield an **entry** (a condition over a fired probe) and an **exit** (an auto exit). Templates belong to the tradespace, so every sector can deploy any of them. The studio lists templates made in the current sector first, with a toggle for all.
+
+## The reflex
+
+The reflex runs blocks with no model: probes, conditions, auto exits, and policy thresholds. When a probe fires, it writes a `signal` entry. It is the same code in studio tests and live.
+
+## Three ways to try a strategy
+
+| Step | Where | Clock | Agents |
+|---|---|---|---|
+| Test | the studio | tape | none: reflex only, repeatable |
+| Forward test | a deployment in a paper sector | wall | scout and managers |
+| Live | a deployment in a live sector | wall | scout and managers |
+
+Tests never touch a sector. A test keeps its own scratch journal and can **borrow a sector's setup** (orbs, pairs, policy) to answer "how would this do there?". Probe tests show how price moved after a firing, never P&L. Every test lists its fidelity gaps: every way live will differ.
+
+## Deploying
+
+<Steps>
+  <Step title="The scout fits the template">It picks orbs, pairs, sizes and limits for the sector, and lists every value it chose.</Step>
+  <Step title="You approve the fill-ins">Each choice is shown on its own, so approving means something.</Step>
+  <Step title="The deployment pins the version">Template version plus the sector's values. Editing the template later doesn't change it; the deployment is offered the upgrade.</Step>
+</Steps>
+
+Changing values edits the deployment. Changing logic edits the template and makes a new version. A sector can run many deployments.

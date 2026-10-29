@@ -1,0 +1,46 @@
+---
+title: "The sector"
+description: "One shared file: a journal, actions and positions, read through one clock."
+---
+
+A sector is the file that every participant writes to or reads from, the way many VS Code extensions work on one open file.
+
+| Part | What it holds | Who writes it |
+|---|---|---|
+| **Journal** | Append-only, typed entries: signals, decisions, policy hits, fills, notes | threads, the reflex, the scout, managers, the host |
+| **Actions** | One row per thing done to the outside world, with its state | only the [door](/concepts/door) |
+| **Positions** | One per mission: the sum of that mission's own fills | nobody: they are computed |
+
+## A journal entry
+
+```js
+{
+  id: "ent_…", sector_id: "sec_7",
+  seq: 48219,                // order in this sector
+  type: "fill",              // one schema per type, checked on write
+  at: 1793109605204,         // epoch ms UTC: when it happened
+  visible_at: 1793109605390, // epoch ms UTC: when Agentix knew
+  by: { thread | reflex | scout | manager | user | host },
+  cause: "act_…",            // what led to it
+  content: { … }             // money is always { amount, asset, decimals }
+}
+```
+
+## Rules
+
+<Steps>
+  <Step title="Entries are append-only">
+    Nobody edits or deletes an entry. Each type has its own schema, checked when the entry is written.
+  </Step>
+  <Step title="Fills live in the journal">
+    A fill is a journal entry of type `fill` whose `cause` is the action id. There is no second copy that could disagree with it.
+  </Step>
+  <Step title="Positions belong to missions">
+    A position is the sum of one mission's fills, never written directly. If an orb already held 2 ETH and a mission buys and sells 0.25, the mission is flat and the orb still holds 2 ETH. The orb's balance is its network thread's report.
+  </Step>
+  <Step title="Everyone reads through the clock">
+    A reader sees only what was visible at the clock's now. See [Tape and clock](/concepts/tape-and-clock).
+  </Step>
+</Steps>
+
+<Note>Money is always `{ amount, asset, decimals }` with a string amount. Time is always epoch milliseconds in UTC. USDC is never added to USDT.</Note>

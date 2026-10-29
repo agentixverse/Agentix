@@ -1,0 +1,1781 @@
+<meta charset="utf-8">
+<title>Agentix Map</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,400&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Layout: Velderx house map. Full-bleed spring canvas, serif caption, a right-hand notebook (bottom sheet on phones). */
+:root{--bg:#eff0ea;--ink:#1b211e;--mute:#737a72;--card:#fbfbf8;--line:#d9dbd3;--code:#f1f2ec;
+  --fact:#2c7a72;--prop:#6a58b8;--op:#c0673a;--read:#2f6f99;--edge:#a2843a;--agent:#c24f82;--good:#3f7f4d;
+  --serif:Fraunces,Georgia,serif;--sans:Inter,system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,Menlo,monospace}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#0f1311;--ink:#ecefe9;--mute:#8b9389;--card:#171c19;--line:#2a312c;--code:#1d231f;
+  --fact:#5fbfb3;--prop:#a597ea;--op:#e08a5c;--read:#6fa9d1;--edge:#d4b86a;--agent:#e27fae;--good:#83c493;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1311;--ink:#ecefe9;--mute:#8b9389;--card:#171c19;--line:#2a312c;--code:#1d231f;
+  --fact:#5fbfb3;--prop:#a597ea;--op:#e08a5c;--read:#6fa9d1;--edge:#d4b86a;--agent:#e27fae;--good:#83c493;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hidden;font-family:var(--sans);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit}
+button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.top{position:fixed;left:0;right:0;top:0;padding:calc(18px + env(safe-area-inset-top,0px)) max(20px,env(safe-area-inset-right,0px)) 0 max(20px,env(safe-area-inset-left,0px));display:flex;justify-content:space-between;align-items:center;gap:12px;pointer-events:none;z-index:3}
+.brand{font-size:11px;letter-spacing:.3em;color:var(--mute);font-weight:500}
+.tabs{display:flex;gap:4px;pointer-events:auto;overflow-x:auto;max-width:calc(100vw - 40px);scrollbar-width:none;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:3px}
+.tab{border:0;background:none;border-radius:999px;padding:6px 12px;font-size:12px;font-weight:500;color:var(--mute);cursor:pointer;white-space:nowrap}
+.tab.on{background:var(--ink);color:var(--bg)}
+.hint{font-size:12px;color:var(--mute)}
+svg{position:fixed;inset:0;width:100%;height:100%;touch-action:none;user-select:none}
+.name{font:500 12.5px var(--sans);fill:var(--ink);text-anchor:middle;letter-spacing:.02em;paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}
+.pilltx{font:500 10.5px var(--sans);text-anchor:middle;letter-spacing:.02em}
+.framelbl{font:600 9.5px var(--sans);letter-spacing:.22em;fill:var(--mute)}
+.envtx{font:500 10px var(--mono);text-anchor:middle;fill:var(--ink)}
+.node{cursor:grab}
+.node:active{cursor:grabbing}
+.cap{position:fixed;left:0;right:0;bottom:0;padding:0 16px calc(26px + env(safe-area-inset-bottom,0px));text-align:center;pointer-events:none;z-index:2;display:flex;flex-direction:column;align-items:center}
+.cap .t{font:300 clamp(24px,3.4vw,36px)/1.1 var(--serif);letter-spacing:-.01em;transition:opacity .3s;text-wrap:balance;max-width:620px}
+.cap .d{font-size:14px;line-height:1.45;color:var(--mute);margin-top:6px;min-height:20px;transition:opacity .3s;max-width:560px;text-wrap:balance}
+.ctl{display:flex;gap:8px;margin-top:14px;pointer-events:auto}
+.btn{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:7px 14px;font-size:12.5px;font-weight:500;cursor:pointer}
+.btn.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn.notes{display:none}
+.legend{position:fixed;left:max(20px,env(safe-area-inset-left,0px));bottom:calc(26px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:6px;font-size:11.5px;color:var(--mute);z-index:2;pointer-events:none}
+.legend span{display:flex;align-items:center;gap:8px}
+.legend svg{position:static;width:26px;height:8px}
+/* the notebook */
+#panel{position:fixed;top:0;right:0;bottom:0;width:380px;background:var(--card);border-left:1px solid var(--line);overflow-y:auto;z-index:4;
+  padding:calc(24px + env(safe-area-inset-top,0px)) max(26px,env(safe-area-inset-right,0px)) calc(28px + env(safe-area-inset-bottom,0px)) 26px;font-size:13.5px;line-height:1.55}
+#panel h2{font:400 26px/1.15 var(--serif);margin:6px 0 10px;letter-spacing:-.01em;text-wrap:balance}
+#panel h3{font-size:10.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--mute);margin:22px 0 8px;font-weight:600}
+#panel p{margin:0 0 10px}
+#panel .lede{color:var(--ink);font-size:14px}
+#panel ul,#panel ol{margin:0;padding-left:18px;display:grid;gap:5px}
+#panel ul.never li::marker{content:"✕  ";color:var(--op)}
+#panel ul.conn{list-style:none;padding:0}
+#panel dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:6px 12px}
+#panel dt{font-weight:600}
+#panel dd{margin:0;color:var(--mute)}
+.eyebrow{display:flex;align-items:center;gap:8px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--mute);font-weight:600}
+.chip{display:inline-block;border:1px solid var(--c);color:var(--c);border-radius:999px;padding:1px 9px;font-size:10.5px;letter-spacing:.06em;text-transform:none;font-weight:600}
+.refs{margin-top:22px;padding-top:14px;border-top:1px solid var(--line);font-size:12px;color:var(--mute)}
+.refs b{color:var(--ink);font-weight:600}
+.path{display:flex;align-items:center;gap:8px;font-weight:600;flex-wrap:wrap;margin-bottom:10px}
+.path i{font-style:normal;color:var(--mute)}
+.pill{display:inline-block;font:500 11.5px var(--mono);background:var(--code);border:1px solid var(--line);border-radius:6px;padding:2px 8px}
+pre.code{font:400 11.5px/1.55 var(--mono);background:var(--code);border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:12px 0 0;overflow-x:auto;white-space:pre;tab-size:2}
+pre.code .c{color:var(--mute)}
+pre.code .s{color:var(--fact)}
+pre.code .ok{color:var(--good);font-weight:500}
+pre.code .ar{color:var(--op);font-weight:500}
+.stepper{position:sticky;top:calc(-24px - env(safe-area-inset-top,0px));margin:-24px -26px 16px;padding:14px 26px 12px;background:var(--card);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:6px;z-index:1}
+.stepper .n{font:500 12px var(--mono);color:var(--mute);margin:0 auto 0 4px;font-variant-numeric:tabular-nums}
+.ib{border:1px solid var(--line);background:var(--bg);border-radius:8px;min-width:32px;height:30px;cursor:pointer;font-size:13px;padding:0 10px}
+.close{display:none}
+.table{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:13px}
+.table div:nth-child(odd){font-weight:600}
+@media (min-width:980px){.top,.cap{right:380px}}
+@media (max-width:1399px){.hint{display:none}}
+@media (max-width:1279px){.legend{display:none}}
+@media (max-width:979px){
+  #panel{top:auto;left:0;width:auto;height:50%;border-left:0;border-top:1px solid var(--line);border-radius:18px 18px 0 0;transform:translateY(102%);transition:transform .32s cubic-bezier(.2,.8,.2,1);
+    padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px));padding-top:20px}
+  #panel.open{transform:none}
+  .stepper{top:-20px;margin:-20px -20px 16px;padding:12px 20px}
+  .close{display:inline-block}
+  .btn.notes{display:inline-block}
+  .legend,.hint{display:none}
+  body.sheet .cap{opacity:0;pointer-events:none}
+  body.sheet .cap .ctl{pointer-events:none}
+}
+@media (max-width:520px){.brand{display:none}.top{justify-content:center}}
+@media (prefers-reduced-motion: reduce){#panel{transition:none}.cap .t,.cap .d{transition:none}}
+</style>
+
+<div class="top">
+  <span class="brand">AGENTIX</span>
+  <nav class="tabs" role="tablist" aria-label="Layers">
+    <button class="tab on" role="tab" data-layer="bounds" id="tab-bounds">0 · Bounds</button>
+    <button class="tab" role="tab" data-layer="sector" id="tab-sector">1 · Sector</button>
+    <button class="tab" role="tab" data-layer="threads" id="tab-threads">2 · Threads</button>
+    <button class="tab" role="tab" data-layer="strategies" id="tab-strategies">3 · Strategies</button>
+    <button class="tab" role="tab" data-layer="policy" id="tab-policy">4 · Policy</button>
+    <button class="tab" role="tab" data-layer="agents" id="tab-agents">5 · Agents</button>
+    <button class="tab" role="tab" data-layer="breaks" id="tab-breaks">6 · Breaks</button>
+  </nav>
+  <span class="hint">drag · tap · ← →</span>
+</div>
+<svg id="s" aria-label="Agentix map: the sector and everything that writes to it, asks the door, and reads from it"></svg>
+<div class="cap">
+  <div class="t" id="ct"></div><div class="d" id="cd"></div>
+  <div class="ctl"><button class="btn primary" id="follow">Follow a payload</button><button class="btn notes" id="notes">Layer notes</button></div>
+</div>
+<div class="legend" id="legend"></div>
+<aside id="panel" aria-live="polite"></aside>
+
+<script>
+const NS = 'http://www.w3.org/2000/svg', S = document.getElementById('s');
+const mk = (t, a = {}, p = S) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); p.appendChild(e); return e; };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// ---- icons (24x24 box, stroke drawings) ----
+const ICON = {
+  user:    'M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8 M4 21c1-4 4.5-6 8-6s7 2 8 6',
+  venue:   'M6 3v18 M4 7h4v8H4z M12 5v14 M10 9h4v6h-4z M18 2v20 M16 6h4v10h-4z',
+  data:    'M3 12h3l3-7 4 14 3-7h5',
+  wallet:  'M3 7h15a3 3 0 0 1 3 3v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M3 7l12-4v4 M16 14h2',
+  model:   'M12 3v4 M12 17v4 M3 12h4 M17 12h4 M6 6l2.5 2.5 M15.5 15.5L18 18 M18 6l-2.5 2.5 M8.5 15.5L6 18',
+  ui:      'M3 5h18v14H3z M3 9h18 M6 7h.01 M8.5 7h.01',
+  door:    'M6 21V3h12v18 M3 21h18 M14.5 12h.01',
+  policy:  'M12 3l8 3v6c0 5-3.5 8-8 9c-4.5-1-8-4-8-9V6z M9 12l2 2 4-4',
+  thread:  'M3 6c6 0 6 12 12 12h6 M3 18c6 0 6-12 12-12h6',
+  reflex:  'M3 3h8v8H3z M13 13h8v8h-8z M11 7h4a2 2 0 0 1 2 2v4',
+  scout:   'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6',
+  manager: 'M4 5h16v11H9l-5 4z M8 9.5h8 M8 12.5h5',
+  tape:    'M3 6h18v12H3z M3 9.5h18 M3 14.5h18 M7 6v3.5 M11 6v3.5 M15 6v3.5 M19 6v3.5 M7 14.5V18 M11 14.5V18 M15 14.5V18 M19 14.5V18',
+  journal: 'M5 4h14 M5 8h14 M5 12h14 M5 16h9 M5 20h5',
+  actions: 'M3 6h6v4H3z M15 3h6v4h-6z M15 11h6v4h-6z M15 18h6v3h-6z M9 8h3V5h3 M12 8v5h3 M12 13v6h3',
+  positions:'M4 20V4 M4 20h16 M7 16l4-5 3 3 5-7',
+  clock:   'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18 M12 7v5l3 2',
+  store:   'M3 9l2-5h14l2 5 M3 9v11h18V9 M3 9h18 M9 13h6',
+  scan:    'M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14 M20 20l-4-4 M8 11l2 2 4-4',
+  release: 'M12 3l9 5v8l-9 5-9-5V8z M3 8l9 5 9-5 M12 13v8',
+  orb:     'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18 M3 12h18 M12 3c3 3 3 15 0 18 M12 3c-3 3-3 15 0 18',
+  bindings:'M8 4H5v16h3 M16 4h3v16h-3 M9 12h6',
+  palette: 'M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 16.5h7 M16.5 13v7',
+  test:    'M9 3h6 M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3 M7 15h10',
+  watcher: 'M12 2v3 M12 19v3 M2 12h3 M19 12h3 M12 7a5 5 0 1 0 0 10a5 5 0 1 0 0-10',
+  reconcile:'M4 7h13l-3-3 M20 17H7l3 3',
+  memory:  'M6 3h12v18l-6-4-6 4z',
+  brief:   'M7 3h10l3 3v15H4V3z M8 9h8 M8 13h8 M8 17h5',
+  host:    'M4 4h16v7H4z M4 13h16v7H4z M7 7.5h.01 M7 16.5h.01 M11 7.5h6 M11 16.5h6',
+  mission: 'M5 21V4 M5 4h11l-2 4 2 4H5',
+  template:'M6 3h9l4 4v14H6z M15 3v4h4 M9 11h3v3H9z M14 15h2v3h-2z M12 12.5h3v2.5'
+};
+const ICON_PX = 30, ICON_STROKE = 1.75;   // one icon size and weight for every node
+const KIND = {
+  append:{col:'--fact', w:1.9, dash:'none', dots:4, name:'Written to the journal'},
+  prop:  {col:'--prop', w:1.6, dash:'6 5',  dots:3, name:'Asks (signals, requests)'},
+  op:    {col:'--op',   w:2.1, dash:'none', dots:4, name:'Actions out'},
+  read:  {col:'--read', w:1.4, dash:'2 6',  dots:2, name:'Reads'},
+  edge:  {col:'--edge', w:1.3, dash:'none', dots:2, name:'Contact with the outside'}
+};
+const ROLE = {
+  inside:{label:'Inside the box', col:'--ink'}, edge:{label:'Outside the box', col:'--edge'},
+  sector:{label:'Part of the sector', col:'--ink'}, beside:{label:'Beside the sector', col:'--read'},
+  writes:{label:'Writes', col:'--fact'}, asks:{label:'Asks', col:'--prop'},
+  admits:{label:'Admits', col:'--op'}, rules:{label:'Rules', col:'--op'},
+  thread:{label:'Thread', col:'--fact'}, agent:{label:'Agent', col:'--agent'}, studio:{label:'Studio', col:'--prop'}
+};
+
+// =====================================================================
+// LAYER 0 · BOUNDS
+// =====================================================================
+const BOUNDS = {
+  label:'Layer 0', title:'Bounds',
+  rest:{t:'Everything meets in the sector.', d:'Threads bring venues in. The reflex watches, the scout starts missions, managers look after them. Every action goes through the door.'},
+  frame:{ids:['sector','threads','tape','wallet','reflex','scout','manager','door','ui'], label:'AGENTIX · INSIDE THE BOX'},
+  ring:'sector',
+  nodes:{
+    sector:{name:'Sector', icon:null, col:'--ink', r:52, pos:[0,0], role:'inside',
+      t:'Sector', d:'The shared file. A journal of what happened, the actions taken on the outside world, and positions worked out from their fills. Many deployments work on it at once, the way many extensions work on one open file.',
+      holds:['Journal: typed, append-only entries, fills among them','Actions and their states','Positions, one per mission, worked out from its fills','Policy, deployments, missions, orbs'],
+      does:['Orders every entry with a sequence number','Shows readers only what is visible at the clock\'s now','Builds the scout\'s brief from local data when a signal lands'],
+      never:['Lets anyone edit or delete an entry','Lets anyone write a position or balance directly','Stores market bars: it cites the tape'],
+      refs:{c:'journal · actions', rc:'RC2 RC5 RC7 RC8 RC11'}},
+    threads:{name:'Threads', icon:'thread', col:'--fact', r:40, pos:[-0.78,0], role:'inside',
+      t:'Threads', d:'Extensions, the way VS Code has them. A network thread bridges outside liquidity into an orb; extension threads add to what that orb can do; data threads add blocks for your strategies. Each runs in a workerd sandbox.',
+      holds:['Private storage (never money truth)','Their own keys, if the venue holds custody (Binance, MT5)'],
+      does:['Carry out actions the door admitted','Serve bars for what they trade, with from and to','Report fills, with their own P&L for the action'],
+      never:['Call another thread','Act without an admitted action id'],
+      refs:{c:'thread spec', rc:'RC1 RC6 RC10'}},
+    tape:{name:'Tape', icon:'tape', col:'--read', r:40, pos:[-0.55,-0.57], role:'inside',
+      t:'Tape', d:'Market history, served by the venue you trade on and cached in segments named by their hash. The journal cites it and never copies it.',
+      holds:['Segments { thread, uri, from, to, hash, bars }','Provenance: simulated or real'],
+      does:['Serves bars only up to the clock\'s now','Keeps a segment while something cites it'],
+      never:['Mixes one venue\'s prices into another venue\'s trades'],
+      refs:{c:'tape', rc:'RC3 RC8'}},
+    wallet:{name:'Wallet', icon:'wallet', col:'--ink', r:40, pos:[-0.55,0.57], role:'inside',
+      t:'Wallet', d:'Agentix\'s own keys, for non-custodial networks. Threads that hold custody themselves keep their own keys; trust them the way you trust a VS Code extension.',
+      holds:['Orb keys in a proper key store, never a plaintext column'],
+      does:['Signs for an orb only when the action id was admitted by the door'],
+      never:['Signs outside the record'],
+      refs:{c:'door', rc:'RC1'}},
+    reflex:{name:'Reflex', icon:'reflex', col:'--prop', r:40, pos:[0,-0.8], role:'inside',
+      t:'Reflex', d:'The blocks of every deployment, run with no model: probes, conditions, auto exits, thresholds. The same code runs in a studio test and live.',
+      holds:['Armed blocks and their state'],
+      does:['Reads bars up to now','Writes a signal when a probe fires','Fires auto exits'],
+      never:['Sees a bar from the future','Trades by itself: it asks'],
+      refs:{c:'blocks', rc:'RC3 RC10'}},
+    scout:{name:'Scout', icon:'scout', col:'--agent', r:40, pos:[0.55,-0.57], role:'inside',
+      t:'Scout', d:'One per sector, across all its orbs. When a signal lands it has about ten seconds to say go or no-go, and which deployment runs the mission. You can turn it off.',
+      holds:['Nothing between decisions: it reads the brief and the journal'],
+      does:['Judges signals that passed the policy pre-check','Picks a deployment when several fire','Fits templates to the sector when you deploy'],
+      never:['Overrides policy','Takes longer than its deadline: a miss is no-go'],
+      refs:{c:'agents', rc:'RC4'}},
+    manager:{name:'Managers', icon:'manager', col:'--agent', r:40, pos:[0.78,0], role:'inside',
+      t:'Managers', d:'One per mission, with its own memory in the Mastra DB. It watches the position and the exits it set, flags problems, and is the agent you chat with.',
+      holds:['Memory keyed by sector id and mission id, never by a name'],
+      does:['Watches its mission until fills show it flat','Answers you in chat','Proposes exits and changes through the door'],
+      never:['Acts on another mission','Closes a mission on its own word'],
+      refs:{c:'agents', rc:'RC4 RC5 RC6'}},
+    door:{name:'Door', icon:'door', col:'--op', r:40, pos:[0,0.8], role:'inside',
+      t:'Door', d:'The only place an action is created. It checks scope, the mission and every policy layer at the moment of action, then mints the action id.',
+      holds:['Nothing of its own: it reads each policy layer from the place it belongs to'],
+      does:['Writes the action as requested before anything leaves','Refuses if any check fails, crashes or times out','Journals every refusal'],
+      never:['Trusts an id because a caller sent it','Blocks a close on risk limits'],
+      refs:{c:'door · policy', rc:'RC1 RC2'}},
+    ui:{name:'UI', icon:'ui', col:'--read', r:40, pos:[0.55,0.57], role:'inside',
+      t:'UI', d:'One client of the local API: the studio, the sector, mission chats.',
+      holds:['Nothing authoritative'],
+      does:['Shows numbers with units and as_of','Shows which limits hold offline','Opens a mission\'s chat'],
+      never:['Changes state except through the door or a manager'],
+      refs:{c:'ui', rc:'RC11'}},
+    venues:{name:'Venues & chains', icon:'venue', col:'--edge', r:40, pos:[-1.42,-0.32], role:'edge',
+      t:'Venues & chains', d:'Exchanges, brokers, DEXes and chains. They hold the money, and they own the price history you trade on.',
+      holds:['Real balances and positions','Their own bars'],
+      does:['Execute orders and reply, or sometimes don\'t','Hold resting stops while Agentix is offline'],
+      never:['Get trusted until a thread has parsed the reply']},
+    data:{name:'Extra data', icon:'data', col:'--edge', r:40, pos:[-1.42,0.32], role:'edge',
+      t:'Extra data', d:'Things venues don\'t have: news, sentiment, research. A data thread brings it in as blocks for your strategies. Never the price you trade on.',
+      holds:['Their own formats'],
+      does:['Answer the data thread that reads it'],
+      never:['Set a price or move a position']},
+    model:{name:'Model', icon:'model', col:'--edge', r:40, pos:[1.42,-0.32], role:'edge',
+      t:'Model', d:'What the scout and the managers think with.',
+      holds:['Nothing between calls'],
+      does:['Returns reasoning and tool calls'],
+      never:['Writes to the sector directly']},
+    user:{name:'You', icon:'user', col:'--edge', r:40, pos:[1.42,0.32], role:'edge',
+      t:'You', d:'You install threads, write templates, set policy, deploy, and chat with managers. You can start a mission yourself.',
+      holds:['The say over trust and policy'],
+      does:['Deploy, approve, chat, start missions'],
+      never:['Bypass policy: you can change it, not slip past it']}
+  },
+  links:[
+    ['threads','venues','op','orders', .2],
+    ['venues','threads','edge','bars · replies', .3],
+    ['data','threads','edge','news', .12],
+    ['threads','tape','read','bars', -.12],
+    ['tape','reflex','read','bars ≤ now', -.14],
+    ['reflex','scout','prop','signal', -.14],
+    ['scout','model','edge','thinks', -.1],
+    ['scout','manager','prop','start mission', -.16],
+    ['manager','model','edge','', .1],
+    ['scout','door','prop','entry', 0],
+    ['manager','door','prop','exits · changes', 0],
+    ['door','threads','op','action', .18],
+    ['threads','wallet','prop','sign', .1],
+    ['threads','sector','append','fills · entries', -.16],
+    ['door','sector','append','actions', .1],
+    ['sector','manager','read','its mission', .12],
+    ['sector','ui','read','', .12],
+    ['ui','user','edge','', -.1],
+    ['user','manager','edge','chat', -.12]
+  ],
+  steps:[
+    {from:'venues', to:'threads', tag:'bars', t:'The venue serves its own history', state:'outside · untrusted',
+     a:'The 13:00 hourly ETH/USDC bar closes at 14:00. The paper-dex thread asks its own venue for the bars, with an explicit range. Prices come from the venue the trade will go to, never from another one.',
+     p:`// paper-dex answers its market resource
+read market://ETH/USDC/ohlc?interval=1h
+     &from=1792929600000&to=1793109600000
+{
+  "simulated": true,
+  "provenance": "paper-dex seeded walk",
+  "bars": [ …, [1793106000000, 3412.10, 3421.00,
+                3409.75, 3419.55, 81.2] ]
+}`},
+    {from:'threads', to:'tape', tag:'segment', t:'The bars become a tape segment', state:'cached · hashed',
+     a:'The host caches the range as one segment named by its hash. Anything that uses these bars will cite the hash instead of copying them.',
+     p:`{
+  thread: "paper-dex@1.4.0",
+  uri: "market://ETH/USDC/ohlc?interval=1h",
+  from: 1792929600000, to: 1793109600000,
+  hash: "tape#a3f2c8",
+  bars: 50,
+  visible_at: 1793109600412     // when Agentix knew
+}`},
+    {from:'tape', to:'reflex', tag:'bars ≤ now', t:'The reflex sees the close', state:'probe · fired',
+     a:'Deployment "Breakout" (template v4, fitted to this sector) watches ETH/USDC on orb Main. Its probe reads bars up to now and fires: the close broke the 20-bar high.',
+     p:`probe "breakout-20" in dep_3
+  bars ≤ now          50, last close 3419.55
+  20-bar high         3414.80
+  close > high        ✓ fired
+  condition           no mission on Main · ETH/USDC  ✓`},
+    {from:'reflex', to:'scout', tag:'signal', t:'A signal passes the pre-check and wakes the scout', state:'journal · seq 48213',
+     a:'The reflex writes a signal entry. The door is asked first, without minting and with no model: nothing halted, room under every limit, and the orb and pair are free. Only then is the scout woken.',
+     p:`{
+  id: "ent_48213", seq: 48213,
+  sector_id: "sec_7", type: "signal",
+  at: 1793109600000, visible_at: 1793109600412,
+  by: { reflex: "dep_3/breakout-20" },
+  content: {
+    orb: "orb_2", pair: "ETH/USDC", side: "buy",
+    inputs: [{ tape: "tape#a3f2c8" }],
+    precheck: "pass"
+  }
+}`},
+    {from:'scout', to:'model', tag:'brief', t:'The scout judges in seconds', state:'deciding · ≤ 10 s',
+     a:'The scout reads the sector\'s brief, built from what is already local: recent bars, positions, how much room each limit has, recent entries, and the news-score block from the crypto-news data thread. Nothing is fetched from outside.',
+     p:`{
+  scout: "sec_7", signal: "ent_48213",
+  deadline: 1793109610412,        // miss it = no-go
+  brief: {
+    tape: ["tape#a3f2c8"],
+    open_missions: 1, max_missions: 3,
+    reserve_room: { amount: "1840.00", asset: "USDC" },
+    news_score: { value: 0.62, from: "crypto-news", as_of: 1793109540000 },
+    deployments_fired: ["dep_3"]
+  },
+  brief_hash: "brief#5e01"     // stored with the decision
+}`},
+    {from:'scout', to:'manager', tag:'mission', t:'Go: a mission starts with its manager', state:'mission · live',
+     a:'The scout says go after 3.5 seconds and picks dep_3. One call starts the mission, the same call you would use from chat. Its manager gets its own memory.',
+     p:`start_mission({
+  deployment: "dep_3", orb: "orb_2", pair: "ETH/USDC",
+  started_by: "scout"
+})
+→ mission "msn_88"
+→ manager memory { resource: "sector:sec_7", conversation: "msn_88" }
+journal seq 48214  type "decision"  go · "breakout with supportive news"`},
+    {from:'scout', to:'door', tag:'entry', t:'The entry asks the door', state:'requested',
+     a:'Nothing trades yet. The entry is a request, and it carries ids the door will not trust until it has checked them itself.',
+     p:`{
+  mission: "msn_88",
+  kind: "trade",
+  orb: "orb_2", thread: "att_5",   // paper-dex on Main
+  request: { pair: "ETH/USDC", side: "buy",
+             qty: { amount: "0.25", asset: "ETH", decimals: 18 } },
+  started_by: "scout"
+}`},
+    {from:'door', to:'threads', tag:'action', t:'The door admits and dispatches', state:'action · sent',
+     a:'Scope, mission and every policy layer pass. The door mints act_9D4, writes it as requested, then sent, and only then hands it to the thread. Layer 1 opens this step up.',
+     p:`{
+  id: "act_9D4", mission: "msn_88",
+  orb: "orb_2", thread: "att_5",
+  request: { pair: "ETH/USDC", side: "buy",
+             qty: { amount: "0.25", asset: "ETH" } },
+  started_by: "scout",
+  state: "sent"
+}`},
+    {from:'threads', to:'wallet', tag:'sign', t:'The wallet signs an admitted action', state:'signing',
+     a:'This orb\'s keys are held by Agentix, so the thread asks the wallet. The wallet signs only because act_9D4 exists as an admitted action for orb_2. A Binance-style thread would use its own key instead.',
+     p:`sign({ action: "act_9D4", orb: "orb_2",
+       digest: "0x8be2…11d0" })
+  ✓ act_9D4 admitted by the door
+  ✓ act_9D4.orb == orb_2
+  → signature 0x5c1a…`},
+    {from:'threads', to:'venues', tag:'order', t:'The order goes out', state:'in flight',
+     a:'The action id travels as the idempotency key. If the reply is lost, asking again with the same id cannot buy twice.',
+     p:`{
+  idempotency_key: "act_9D4",
+  venue: "paper-dex",
+  tx: "0x02f8b1…signed",
+  deadline: 1793109634020
+}`},
+    {from:'venues', to:'threads', tag:'reply', t:'The venue replies', state:'outside · untrusted',
+     a:'Filled. Like the bars, the reply is untrusted until the thread parses it.',
+     p:`{
+  "fill_ref": "act_9D4",
+  "status": "FILLED",
+  "executed": "0.25", "price": "3420.10",
+  "fee": "0.51",
+  "ts": "2026-10-27T14:00:05.204Z"
+}`},
+    {from:'threads', to:'sector', tag:'fill', t:'The fill lands and the action is done', state:'action · done',
+     a:'The thread reports the fill with units and epoch ms. The action moves to done, which is final, and a fill entry is journaled.',
+     p:`{
+  id: "ent_48219", seq: 48219, type: "fill",
+  by: { thread: "paper-dex@1.4.0" },
+  cause: "act_9D4",
+  at: 1793109605204, visible_at: 1793109605390,
+  content: {
+    executed: { amount: "0.25", asset: "ETH", decimals: 18 },
+    price: { amount: "3420.10", asset: "USDC", decimals: 6 },
+    fee:   { amount: "0.51", asset: "USDC", decimals: 6 }
+  }
+}`},
+    {from:'sector', to:'manager', tag:'position', t:'The manager takes over', state:'watching',
+     a:'The position is worked out from fills. The manager reads its mission, arms the exits the deployment calls for, and starts watching.',
+     p:`mission msn_88 · Main · ETH/USDC
+position   0.25 ETH @ 3,420.10 USDC   as_of 14:00:05.390
+exits      stop 3,386.00 · target 3,488.30
+           stop also resting at venue   // holds offline
+risk       8.53 USDC (0.29% of treasury)`},
+    {from:'ui', to:'user', tag:'shown', t:'You see it, and can ask why', state:'shown',
+     a:'The UI shows the position and its trail. Open the mission and you are talking to its manager, which answers from the journal.',
+     p:`Breakout · Main · ETH/USDC
+Long 0.25 ETH @ 3,420.10 USDC     as of 14:00:05 UTC
+Why    breakout on the 13:00 bar; scout said go in 3.5 s
+Trail  ent_48213 → msn_88 → act_9D4 → ent_48219
+[ Chat with this mission's manager ]`}
+  ],
+  notes(){ return `
+    <div class="eyebrow">Layer 0</div><h2>Bounds</h2>
+    <p class="lede">Agentix runs on your machine the way VS Code does: many extensions (threads) and many cooks (deployments) working on one open file, the <b>sector</b>.</p>
+    <h3>Inside the box</h3>
+    <p>The sector, threads, the tape, the wallet, the reflex, the scout, managers, the door and the UI.</p>
+    <h3>Outside the box</h3>
+    <p>Venues and chains (which own their history), extra data, the model, and you.</p>
+    <h3>Who does what</h3>
+    <dl><dt style="color:var(--prop)">Reflex</dt><dd>Watches bars, fires signals and exits. No model.</dd>
+    <dt style="color:var(--agent)">Scout</dt><dd>One per sector. Go or no-go in about ten seconds, and which deployment.</dd>
+    <dt style="color:var(--agent)">Manager</dt><dd>One per mission. Watches it; you chat with it.</dd>
+    <dt style="color:var(--op)">Door</dt><dd>The only place an action is created.</dd>
+    <dt style="color:var(--fact)">Threads</dt><dd>The only things that touch venues.</dd></dl>
+    <h3>The loop in one line</h3>
+    <pre class="code">venue → thread → tape → reflex → signal
+  → policy pre-check → scout → mission
+  → door → thread → venue → fill
+  → sector → manager → you</pre>
+    <p style="margin-top:14px;color:var(--mute)">Tap any node for what it holds, does and never does. <b style="color:var(--ink)">Follow a payload</b> walks one trade, 14 hops, with the payload at each one. The full text is in the docs: <code>docs/</code>, run with <code>npm run docs</code>.</p>`; }
+};
+
+// =====================================================================
+// LAYER 1 · THE SECTOR
+// =====================================================================
+const SECTOR = {
+  label:'Layer 1', title:'The sector',
+  rest:{t:'One file, many cooks, one door.', d:'Inside the sector: a journal, actions, positions and a clock. The tape sits beside it. Policy rules the door.'},
+  frame:{ids:['journal','actions','positions','clock'], label:'THE SECTOR'},
+  nodes:{
+    journal:{name:'Journal', icon:'journal', col:'--ink', r:40, pos:[-0.4,-0.25], role:'sector',
+      t:'Journal', d:'The sector\'s append-only record: signals, decisions, refusals, fills, notes. Every entry has the same shape.',
+      holds:['{ id, sector_id, seq, type, at, visible_at, by, cause, content }','One content schema per type'],
+      does:['Checks content against its type on write','Gives each entry the next seq'],
+      never:['Updates or deletes an entry','Holds market bars: it cites tape hashes'],
+      refs:{c:'journal', rc:'RC7 RC8 RC11'}},
+    actions:{name:'Actions', icon:'actions', col:'--ink', r:40, pos:[0.4,-0.25], role:'sector',
+      t:'Actions', d:'Everything done to the outside world: trades, transfers, payments, signatures. Only the door creates one.',
+      holds:['requested → sent → done | failed | unknown','Its fill, kept as a journal entry that cites the action','started_by: reflex, scout, manager, user or policy'],
+      does:['Write requested before anything leaves','Resolve unknown only by asking about the same id'],
+      never:['Change a final state','Retry under a new id'],
+      refs:{c:'door', rc:'RC2'}},
+    positions:{name:'Positions', icon:'positions', col:'--ink', r:40, pos:[0.4,0.5], role:'sector',
+      t:'Positions', d:'One per mission: the sum of that mission\'s own fills. The orb\'s balance is separate, reported by its network thread. Mark prices come from the tape at now, stamped with as_of and their source.',
+      holds:['Money as { amount, asset, decimals }','as_of on every number'],
+      does:['Show unknown actions as pending, never as zero','Feed the scout\'s brief and the managers'],
+      never:['Get written directly','Add USDC to USDT','Count what the orb already held as part of a mission'],
+      refs:{c:'journal', rc:'RC8 RC11'}},
+    clock:{name:'Clock', icon:'clock', col:'--ink', r:40, pos:[-0.4,0.5], role:'sector',
+      t:'Clock', d:'Decides "now". Readers see only entries and bars with visible_at at or before it. Live it is the wall clock; in a studio test, the tape clock.',
+      holds:['now, in epoch ms UTC'],
+      does:['Gates the journal and the tape alike'],
+      never:['Shows anything before it was visible'],
+      refs:{c:'clock', rc:'RC3 RC8'}},
+    tape:{name:'Tape', icon:'tape', col:'--read', r:40, pos:[-1.25,0.5], role:'beside',
+      t:'Tape', d:'The venue\'s own bars, cached in segments named by hash. Beside the sector, not inside it.',
+      holds:['Segments the journal or a test still cites'],
+      does:['Serve bars through the clock'],
+      never:['Get copied into the journal']},
+    threads:{name:'Threads', icon:'thread', col:'--fact', r:40, pos:[0,-1.05], role:'writes',
+      t:'Threads', d:'Write entries and fills for their own orb or sector. Receive admitted actions, and nothing else.',
+      does:['Carry out actions by id, idempotently','Answer "what happened to act X?"'],
+      never:['Write for another orb','Touch actions or positions directly'],
+      refs:{c:'thread spec', rc:'RC1 RC2'}},
+    policy:{name:'Policy', icon:'policy', col:'--op', r:40, pos:[1.25,-0.25], role:'rules',
+      t:'Policy', d:'The list the door checks, not a gate of its own. Blocks that belong to a place: context blocks advise, threshold blocks are enforced. Layers stack and every one must pass.',
+      holds:['Tradespace: at most 20% of USDC holdings at risk','Sector: reserve floor 1,000 USDC, at most 3 missions','Orb: only ETH/USDC, at most 0.5 ETH, no weekends','Deployment: the strategy\'s own thresholds'],
+      does:['Read by the door at the moment of every action: the check that counts','Read by the same door earlier, without minting, before the scout wakes (the pre-check)','Re-checked by the reflex on every fill, tick or beat: halt or force_exit','Placed at the venue as a resting stop where it can be'],
+      never:['Stands in front of the door as a separate gate: a second gate can be walked around, and its yes goes stale','Adds two assets together without naming a price source','Gets loosened by a strategy','Gets bypassed, even by you'],
+      refs:{c:'policy', rc:'RC1 RC10'}},
+    door:{name:'Door', icon:'door', col:'--op', r:40, pos:[1.25,0.5], role:'admits',
+      t:'Door', d:'The bouncer. Policy is the list it checks. It turns a request into an action, or refuses it with a journaled reason.',
+      does:['Rebuilds scope from the database','Runs every policy layer, fail closed','Checks and mints in one step, so two requests cannot spend the same room'],
+      never:['Trusts an id from the caller','Blocks a close on risk limits'],
+      refs:{c:'door', rc:'RC1'}},
+    reflex:{name:'Reflex', icon:'reflex', col:'--prop', r:40, pos:[-0.8,1.25], role:'asks',
+      t:'Reflex', d:'Reads through the clock, writes signals, fires exits.',
+      never:['Reads positions without the clock']},
+    scout:{name:'Scout', icon:'scout', col:'--agent', r:40, pos:[0,1.25], role:'asks',
+      t:'Scout', d:'Reads the brief, says go or no-go, starts missions, asks the door for the entry.',
+      never:['Remembers anything between decisions']},
+    manager:{name:'Manager', icon:'manager', col:'--agent', r:40, pos:[0.8,1.25], role:'asks',
+      t:'Manager', d:'Reads its mission, asks the door for exits and changes, answers you.',
+      never:['Touches another mission']},
+    user:{name:'You', icon:'user', col:'--edge', r:40, pos:[1.65,1.25], role:'asks',
+      t:'You', d:'Chat with a manager, or ask the door directly. Policy applies to you too.',
+      never:['Bypass policy']}
+  },
+  links:[
+    ['threads','journal','append','entries · fills', -.4],
+    ['actions','threads','op','dispatch', .3],
+    ['threads','actions','append','fill', .3],
+    ['actions','positions','read','fold', -.12],
+    ['journal','clock','read','visible_at', -.1],
+    ['tape','clock','read','bars', .12],
+    ['clock','reflex','read','only ≤ now', .14],
+    ['reflex','scout','prop','signal', .12],
+    ['positions','scout','read','brief', .06],
+    ['positions','manager','read','', -.06],
+    ['scout','door','prop','entry', .1],
+    ['manager','door','prop','exit · change', -.1],
+    ['user','manager','edge','chat', .14],
+    ['user','door','prop','request', -.14],
+    ['policy','door','read','read at admit', .1],
+    ['door','actions','op','admit', .1]
+  ],
+  steps:[
+    {from:'tape', to:'clock', tag:'bar', t:'A bar becomes visible', state:'visible_at 14:00:00.412',
+     a:'The 13:00 bar closed at 14:00:00 and Agentix had it at 14:00:00.412. Live, the wall clock decides now. In a studio test, the tape clock moves bar by bar and never reads the wall clock.',
+     p:`{
+  clock: "wall",           // studio tests: "tape"
+  now: 1793109600412,
+  tape: "tape#a3f2c8",
+  last_visible_bar: 1793106000000
+}`},
+    {from:'clock', to:'reflex', tag:'bars ≤ now', t:'The reflex reads through the clock', state:'probe · fired',
+     a:'The probe gets only bars visible at now, as a frozen copy. Peeking at the next bar fails here, in one place, for tests and live alike.',
+     p:`bars = tape.read({ pair: "ETH/USDC", interval: "1h",
+                   last: 50, as_of: now })
+Object.isFrozen(bars)          // true
+bars.at(-1)[0]                 // 1793106000000, never later`},
+    {from:'reflex', to:'scout', tag:'signal', t:'The signal clears the pre-check', state:'journal · seq 48213',
+     a:'Before any model is called, the door is asked without minting: the same check it will run for real. If it failed, a blocked entry would be journaled and the scout would never wake.',
+     p:`precheck(ent_48213)
+  ✓ sector and orb not halted
+  ✓ missions open 1 of 3
+  ✓ Main · ETH/USDC has no mission
+  ✓ reserve room 1,840.00 USDC
+→ wake scout (deadline 10 s)`},
+    {from:'scout', to:'door', tag:'entry', t:'Go, and the entry is requested', state:'mission msn_88 · live',
+     a:'The scout said go and picked dep_3. The mission now exists, and its entry asks the door. The door checks everything again, because ten seconds is long enough for things to change.',
+     p:`{
+  mission: "msn_88", started_by: "scout",
+  orb: "orb_2", thread: "att_5",
+  request: { pair: "ETH/USDC", side: "buy",
+             qty: { amount: "0.25", asset: "ETH", decimals: 18 } }
+}`},
+    {from:'policy', to:'door', tag:'checks', t:'The door checks every policy layer', state:'checking',
+     a:'Policy is not a gate in front of the door; it is the list the door reads at the moment it acts. Scope is rebuilt from the database, then every layer runs as sandboxed threshold code. A crash or a timeout counts as a refusal. The check and the mint happen in one step, so two missions can\'t both spend the last 1,840 USDC of room.',
+     p:`admit(request)
+  ✓ msn_88 is live, in sec_7, deployment dep_3
+  ✓ orb_2 belongs to sec_7, att_5 is attached to orb_2
+  ✓ tradespace  at risk 2,055 of 12,400 USDC = 16.6% ≤ 20%
+  ✓ sector      reserve floor
+      available = 2,950.00 treasury
+                − 1,000.00 floor
+                −   110.00 outstanding advances
+                −     0.00 sent or unknown actions
+                = 1,840.00 USDC  ≥  855.03 needed
+  ✓ orb         ETH/USDC allowed · 0.25 ≤ 0.5 ETH · Tuesday
+  ✓ dep_3       risk 8.53 USDC ≤ 1% of treasury`},
+    {from:'door', to:'actions', tag:'admit', t:'The door admits', state:'action · requested',
+     a:'Only now does the action exist. It is written as requested before anything leaves the box.',
+     p:`insert action {
+  id: "act_9D4", mission: "msn_88",
+  orb: "orb_2", thread: "att_5",
+  started_by: "scout",
+  state: "requested"
+}`},
+    {from:'actions', to:'threads', tag:'dispatch', t:'The action is dispatched', state:'action · sent',
+     a:'Requested → sent is written before the call leaves. If the host dies right now, boot recovery finds a sent action and asks the thread about it before doing anything new.',
+     p:`transition act_9D4  requested → sent
+  WHERE state = "requested"      // one guarded transition
+dispatch(att_5, { action: "act_9D4", kind: "trade",
+  request: { pair: "ETH/USDC", side: "buy",
+             qty: { amount: "0.25", asset: "ETH" } } })`},
+    {from:'actions', to:'threads', tag:'status?', t:'If the reply is lost', state:'action · unknown',
+     a:'No reply by the deadline. The action becomes unknown, never failed, and counts as spent in the reserve check. Recovery asks the same thread about the same id. Agentix never sends a new trade to find out.',
+     p:`transition act_9D4  sent → unknown     // deadline passed
+status(att_5, "act_9D4")
+  → { found: true, status: "FILLED", … }   // becomes the fill
+  → { found: false }                       // → failed
+// unknown → done | failed, nothing else`},
+    {from:'threads', to:'actions', tag:'fill', t:'The fill closes the action', state:'action · done',
+     a:'The fill is accepted only if it names this action, pair and side. Done is final. The thread\'s own P&L for the action rides inside the fill, and the host checks it.',
+     p:`resolve(act_9D4, ent_48219)
+  ✓ fill.cause == act_9D4
+  ✓ ETH/USDC buy matches the request
+  ✓ executed 0.25 ≤ requested 0.25
+transition act_9D4  sent → done        // final`},
+    {from:'actions', to:'positions', tag:'fold', t:'Positions are worked out', state:'as_of 14:00:05.390',
+     a:'A mission\'s position is the sum of its own fills, so what the orb already held never counts. Delete every position, replay the fills, and you get the same numbers.',
+     p:`{
+  mission: "msn_88", orb: "orb_2", pair: "ETH/USDC",
+  qty: { amount: "0.25", asset: "ETH" },
+  avg_cost: { amount: "3420.10", asset: "USDC" },
+  mark: { amount: "3419.55", from: "tape#a3f2c8" },
+  as_of: 1793109605390,
+  pending: []                    // no unknown actions
+}`},
+    {from:'positions', to:'manager', tag:'watch', t:'The manager watches its mission', state:'mission · live',
+     a:'The manager reads only its own mission. Its exits are armed as reflex blocks, so they fire without a model, and the stop is also resting at the venue.',
+     p:`manager msn_88
+  position   0.25 ETH @ 3,420.10
+  armed      auto exit: close < 3,386.00
+             auto exit: close > 3,488.30
+  venue      stop resting at 3,386.00 (holds offline)
+  closes     only when fills show the position flat`},
+    {from:'user', to:'manager', tag:'chat', t:'You ask the manager', state:'chat',
+     a:'You open the mission and ask. The manager answers from the journal, not from memory alone, so every reason has an entry behind it.',
+     p:`you      why did we enter?
+manager  The 13:00 bar closed at 3,419.55, above the
+         20-bar high of 3,414.80 (ent_48213, tape#a3f2c8).
+         The scout said go in 3.5 s (ent_48214): news
+         score 0.62 was supportive. Stop 3,386, target
+         3,488.30. Want me to tighten the stop?`}
+  ],
+  notes(){ return `
+    <div class="eyebrow">Layer 1</div><h2>The sector</h2>
+    <p class="lede">Open a sector and it has four parts: the <b>journal</b>, <b>actions</b>, <b>positions</b> and the <b>clock</b>. The <b>tape</b> sits beside it. <b>Policy</b> rules the <b>door</b>.</p>
+    <h3>Who does what</h3>
+    <div class="table">
+      <div style="color:var(--fact)">Write</div><div>Threads, the reflex, the scout, managers, the host</div>
+      <div style="color:var(--prop)">Ask</div><div>The reflex, the scout, managers, you</div>
+      <div style="color:var(--op)">Admit</div><div>The door, and only the door</div>
+      <div style="color:var(--read)">Write positions</div><div>Nobody. They come from fills</div>
+    </div>
+    <h3>Five rules</h3>
+    <ol>
+      <li>Journal entries are typed and append-only. Nobody edits or deletes one.</li>
+      <li>Only the door creates an action, after scope and every policy layer pass.</li>
+      <li>Actions only move forward. Unknown resolves only by asking about the same id.</li>
+      <li>Positions come from fills. A mission closes only when fills show it flat.</li>
+      <li>Everyone reads through the clock: the wall clock live, the tape clock in tests.</li>
+    </ol>
+    <h3>Where policy is enforced</h3>
+    <p>Policy is the list; the door is the bouncer. The pre-check is the same door asked early, without minting, so a doomed signal never wakes the scout. Only the real check counts.</p>
+    <dl><dt>Door</dt><dd>Before every action, fail closed</dd>
+    <dt>Reflex</dt><dd>On fills, ticks, beats and balance reports: halt or force_exit. Reconcile is one of its blocks</dd>
+    <dt>Venue</dt><dd>Resting stops, so protection holds offline</dd></dl>
+    <h3>A journal entry</h3>
+    <pre class="code">{
+  id: "ent_…", sector_id: "sec_7",
+  seq: 48219,                // order in this sector
+  type: "fill",              // one schema per type
+  at: 1793109605204,         // ms UTC, when it happened
+  visible_at: 1793109605390, // ms UTC, when we knew
+  by: { thread | reflex | scout | manager | user | host },
+  cause: "act_…",            // what led to it
+  content: { … }             // money is { amount, asset, decimals }
+}</pre>`; }
+};
+
+
+// =====================================================================
+// LAYER 2 · THREADS
+// =====================================================================
+const THREADS = {
+  label:'Layer 2', title:'Threads',
+  rest:{t:'Extensions for a tradespace.', d:'Threads come from the store, get scanned and wait for your trust. A network thread bridges outside liquidity into an orb; extensions add to what the orb can do; data threads add blocks for your strategies.'},
+  frame:{ids:['network','ext'], label:'GROUP · BINANCE'},
+  nodes:{
+    store:{name:'Store', icon:'store', col:'--edge', r:40, pos:[-2.25,-0.85], role:'edge',
+      t:'Store', d:'Where threads are found: a local folder first, then a remote registry. A remote failure never breaks local threads.',
+      holds:['Packages: one thread, or a group of threads','Each release named by its content hash'],
+      does:['Lists threads with the network they bridge or require, and their author'],
+      never:['Installs anything by itself'],
+      refs:{c:'store', rc:'RC6 RC9'}},
+    scan:{name:'Scan', icon:'scan', col:'--op', r:40, pos:[-1.6,-0.85], role:'inside',
+      t:'Scan', d:'Every release is scanned before you see the trust prompt, and again on every update.',
+      holds:['Findings per release'],
+      does:['Compares hosts the code calls with hosts the manifest declares','Flags eval, dynamic imports and obfuscation','Checks dependencies against known-bad lists','Checks its UI loads no remote scripts'],
+      never:['Replaces your judgement: trust is still yours, as with VS Code extensions'],
+      refs:{c:'store', rc:'RC10'}},
+    user:{name:'You', icon:'user', col:'--edge', r:40, pos:[-0.95,-0.85], role:'edge',
+      t:'You', d:'You read the scan, the permissions and the custody, and decide whether to trust the thread.',
+      does:['Trust and install, once for the whole tradespace','Create orbs, connect accounts, put data blocks in your templates','Re-trust when an update asks for more'],
+      never:['Get asked twice for the same release']},
+    release:{name:'Release', icon:'release', col:'--fact', r:40, pos:[-0.3,-0.85], role:'inside',
+      t:'Release', d:'An installed thread: its manifest, its logic and its UI, all pinned by one content hash, installed once for the whole tradespace. A new hash is a new release.',
+      holds:['The manifest (see the panel notes)','The trust you gave it and when'],
+      does:['Makes its threads available everywhere in the tradespace','Declares their contributions'],
+      never:['Runs anything by itself: an orb or a deployment using it starts its sandbox','Changes under you: updates are new releases'],
+      refs:{c:'manifest', rc:'RC6'}},
+    bindings:{name:'Bindings', icon:'bindings', col:'--fact', r:40, pos:[1.25,0.5], role:'inside',
+      t:'Bindings', d:'What a sandboxed thread can reach, fixed when its sandbox starts: orb and sector for threads on an orb, sector only for a data thread.',
+      holds:['orb and sector ids, fixed at spawn','Storage (private, never money truth)','Fetch to declared hosts only','Signing through Agentix\'s key store, only if the network thread uses it'],
+      does:['Reject anything outside the scope'],
+      never:['Accept an orb id from the caller'],
+      refs:{c:'thread spec', rc:'RC1 RC10'}},
+    network:{name:'Network thread', icon:'thread', col:'--fact', r:40, pos:[0.5,-0.25], role:'thread',
+      t:'Network thread', d:'Bridges outside liquidity into Agentix and sets what an orb can do. A Binance, cTrader or MT5 connection narrows the orb to that one venue; an Ethereum thread opens the whole chain, and extensions add to it there. Every orb has exactly one, fixed for life.',
+      holds:['Custody: its own credentials (Binance, cTrader) or Agentix\'s key store (on-chain)','Balances and transfers, which reconciliation checks','For a venue connection: trading and the venue\'s own bars'],
+      does:['Creates the orb','Implements the standard interfaces it can: balances, transfer, trade, ohlc'],
+      never:['Shares an orb with a second network thread'],
+      refs:{c:'orbs', rc:'RC1 RC8'}},
+    ext:{name:'Extension thread', icon:'thread', col:'--fact', r:40, pos:[0.5,0.5], role:'thread',
+      t:'Extension thread', d:'Adds to what an orb can do, inside its network\'s scope: Uniswap or Aave on Ethereum, paper-dex on paper-net, futures on Binance. It declares the network it needs, so it only goes on orbs that network made.',
+      holds:['Its own action kinds, standard or not (set_leverage)','If it trades: its bars and its fill rules for tests'],
+      does:['Serves market://{base}/{quote}/ohlc with from and to, if it trades','Carries out admitted actions','Reports fills with its own P&L'],
+      never:['Goes on an orb its network did not make'],
+      refs:{c:'tape · fills', rc:'RC2 RC3'}},
+    data:{name:'Data thread', icon:'data', col:'--fact', r:40, pos:[-0.3,0.5], role:'thread',
+      t:'Data thread', d:'Brings in what venues don\'t have: news, sentiment, research. It shows up as blocks in the studio palette, and you put those blocks into your templates. It runs in a sector only because a deployment there uses one of its blocks.',
+      holds:['Its own API key, if the source needs one'],
+      does:['Contributes blocks such as news-score','Serves its history with when each item became known, so tests replay it honestly'],
+      never:['Moves money: no orb, no wallet','Sets a price you trade on']},
+    orb:{name:'Orb', icon:'orb', col:'--ink', r:40, pos:[1.25,-0.25], role:'inside',
+      t:'Orb', d:'One account. Its network thread made it and sets what it can do; extension threads add to that.',
+      holds:['Network thread (exactly one)','Extension threads on it','Orb policy'],
+      never:['Has two network threads','Sits in a paper sector unless its network thread is a paper one']},
+    contributes:{name:'Contributions', icon:'palette', col:'--prop', r:40, pos:[-1.3,0.5], role:'inside',
+      t:'Contributions', d:'What a release declares it adds to Agentix, the way a VS Code extension adds commands and views. The action kinds become the only kinds the door will admit for that thread.',
+      holds:['Blocks for the studio palette, from any thread and above all data threads','Panels from its UI: orb page, dashboard card, connect','Journal entry types with schemas','Action kinds the door can admit'],
+      does:['Appear while the thread is in use, disappear when it isn\'t'],
+      never:['Run outside the thread\'s sandbox']},
+    door:{name:'Door', icon:'door', col:'--op', r:40, pos:[0.5,1.25], role:'admits',
+      t:'Door', d:'The only way an action reaches a thread, whether the request came from an agent or a button in a thread\'s UI.',
+      never:['Dispatches an action kind the thread did not declare']},
+    tui:{name:'Thread UI', icon:'ui', col:'--fact', r:40, pos:[-0.6,1.25], role:'thread',
+      t:'Thread UI', d:'The thread\'s own panels, shipped in the release beside its logic (ui/dist). Agentix shows each one in a sandboxed frame: on the orb page, as a dashboard card, or as the connect panel where you type an API key.',
+      holds:['Built files pinned by the release hash, scanned like the logic','No state of its own: it keeps everything in its thread\'s storage'],
+      does:['Talks only to its own thread, through a bridge with the same scope as its bindings','Sends secrets you type straight to its thread\'s private storage','Turns a click into a request at the door, started_by user','Takes the theme and size from the host, so it looks native'],
+      never:['Calls the host API, another thread or another orb','Creates an action: a Buy button only asks','Fetches anything itself: data comes through its thread','Leaves its frame: no popups, no top navigation'],
+      refs:{c:'thread spec · ui', rc:'RC1 RC10'}},
+    venueX:{name:'Binance', icon:'venue', col:'--edge', r:40, pos:[2,-0.25], role:'edge',
+      t:'Binance', d:'The real exchange. It holds the money and the history.',
+      never:['Gets called by anything but its threads']}
+  },
+  links:[
+    ['store','scan','edge','package', .16],
+    ['scan','user','prop','report', .16],
+    ['user','release','prop','trust', .16],
+    ['release','network','append','install', -.3],
+    ['release','ext','append','', .15],
+    ['release','data','append','install', .12],
+    ['release','contributes','prop','declares', .16],
+    ['network','orb','append','creates', .12],
+    ['ext','orb','append','extends', -.08],
+    ['orb','bindings','read','spawn · scope', -.3],
+    ['bindings','ext','read','env', .22],
+    ['bindings','network','read','', -.22],
+    ['network','venueX','op','account · bars', -.42],
+    ['ext','venueX','op','futures orders', .12],
+    ['data','contributes','append','blocks', .12],
+    ['contributes','door','read','action kinds', 0],
+    ['door','ext','op','action', .16],
+    ['contributes','tui','append','mounts', .14],
+    ['user','tui','edge','API key · clicks', .1],
+    ['tui','bindings','prop','bridge', .12],
+    ['tui','door','prop','order', -.12]
+  ],
+  steps:[
+    {from:'store', to:'scan', tag:'package', t:'You pick a group from the store', state:'not trusted',
+     a:'The Binance group is two threads: a network thread that bridges your Binance account into Agentix, and an extension for futures. Each release is named by its content hash.',
+     p:`group "binance" 1.3.0
+  binance          network     sha256:7d1e…40a2
+  binance-futures  extension   sha256:c93b…18fe
+                   requires network binance@^1`},
+    {from:'scan', to:'user', tag:'report', t:'The scan reports before you decide', state:'scanned',
+     a:'Hosts the code calls are compared with hosts the manifest declares. Nothing hidden, nothing dynamic, no known-bad dependencies. The scan informs your trust; it does not replace it.',
+     p:`scan sha256:7d1e…40a2, sha256:c93b…18fe
+  ✓ hosts used ⊆ declared  [api.binance.com, fapi.binance.com]
+  ✓ no eval, no dynamic import, no obfuscation
+  ✓ ui/dist loads no remote scripts
+  ✓ 14 dependencies, 0 on known-bad lists
+  ! custody: thread  (it holds your API key)`},
+    {from:'user', to:'release', tag:'trust', t:'You trust it, once for the tradespace', state:'trusted',
+     a:'The prompt shows what the threads may do and where your keys will live. Binance holds the money, so the network thread holds the API key. Installed once, the group is available to every sector.',
+     p:`trust binance 1.3.0
+  permissions  storage · fetch(declared hosts)
+  actions      trade, cancel, transfer   (binance)
+               set_leverage              (binance-futures)
+  custody      thread (your API key stays in its storage)
+  contributes  2 blocks · 2 panels · 3 journal types
+→ trusted by you at 1793193600000`},
+    {from:'release', to:'network', tag:'install', t:'The network thread is installed', state:'installed',
+     a:'It bridges Binance: balances, transfers, spot trading and Binance\'s own bars, behind the standard interfaces. Nothing runs until an orb uses it.',
+     p:`{
+  thread: "binance", release: "sha256:7d1e…40a2",
+  network: { id: "binance", custody: "thread" },
+  implements: ["balances", "transfer", "trade", "ohlc"],
+  tape: { intervals: ["1m","5m","1h","4h","1d"],
+          max_range_days: 365, simulated: false },
+  test_fills: { fee_bps: 10, slippage_bps: 3, fill: "next_bar_open" }
+}`},
+    {from:'network', to:'orb', tag:'orb', t:'It creates an orb, and sets what it can do', state:'orb_5 · created',
+     a:'An orb is one account, and its network thread is fixed for life. This one connects to Binance, so the orb can do what Binance offers and nothing else. It lives in a live sector: a paper sector only takes orbs from paper network threads.',
+     p:`create orb {
+  id: "orb_5", sector: "sec_9", name: "Binance main",
+  network_thread: "binance",
+  custody: "thread",
+  key_ref: null              // the thread holds it
+}
+scope   Binance: spot · transfer · bars`},
+    {from:'release', to:'ext', tag:'install', t:'The extension follows', state:'installed',
+     a:'binance-futures needs the binance network, so it only goes on orbs that network made. Futures are more than the standard trade interface describes, so it declares its own action kind and block.',
+     p:`{
+  thread: "binance-futures", release: "sha256:c93b…18fe",
+  requires: { network: "binance@^1" },
+  implements: ["trade", "ohlc"],
+  contributes: { actions: ["set_leverage"],
+                 blocks: ["funding-rate"] }
+}`},
+    {from:'ext', to:'orb', tag:'attach', t:'It goes on the orb', state:'attached · att_12',
+     a:'An extension is attached to one orb. The check is the network: binance-futures can\'t go on an Ethereum orb or a paper one.',
+     p:`attach { id: "att_12", thread: "binance-futures", orb: "orb_5" }
+  ✓ orb_5 network is binance
+  ✓ release trusted
+→ sandbox spawned with scope { sector: "sec_9", orb: "orb_5" }`},
+    {from:'release', to:'data', tag:'install', t:'A data thread joins the palette', state:'in the palette',
+     a:'crypto-news isn\'t part of the group and needs no orb: it moves no money. It adds a news-score block to the studio palette. It runs in a sector only when a deployment there uses that block.',
+     p:`install crypto-news 2.0.1          // data thread
+palette   + "news-score" block
+history   items with visible_at, for tests
+runs      where a deployment uses news-score
+scope     { sector: "sec_7" }       // no orb, no wallet`},
+    {from:'orb', to:'bindings', tag:'spawn', t:'Using the orb spawns sandboxes and their bindings', state:'running',
+     a:'The network thread and each extension on the orb get their own sandbox, with the orb and sector baked in when it starts. A call naming another orb is refused by the binding, not by politeness.',
+     p:`workerd isolate att_12
+  env.storage   isolated to att_12
+  env.fetch     fapi.binance.com only
+  env.scope     { sector: "sec_9", orb: "orb_5" }   // fixed
+  env.wallet    absent (custody: thread)`},
+    {from:'release', to:'contributes', tag:'declares', t:'New blocks and panels appear', state:'contributed',
+     a:'The manifests declare them; they show up while the threads are in use. The studio palette gains blocks from the group and from the data thread, the orb page gains its panels, and the journal learns the new entry types.',
+     p:`blocks    "limit-entry"   (binance)
+          "funding-rate"  (binance-futures)
+          "news-score"    (crypto-news)
+panels    "connect"       (binance · setup)
+          "order-book"    (binance-futures · orb page, md)
+journal   "fill", "funding.payment", "order.resting"
+actions   "trade", "cancel", "transfer", "set_leverage"`},
+    {from:'contributes', to:'door', tag:'action kinds', t:'The door learns what it may admit', state:'kinds registered',
+     a:'Only action kinds a thread declared can be admitted for it. Anything else fails closed at the door.',
+     p:`door kinds for binance on orb_5:  trade, cancel, transfer
+door kinds for att_12:            trade, set_leverage
+kind "withdraw_all" for att_12 → refused: not declared`},
+    {from:'contributes', to:'tui', tag:'mount', t:'Its UI mounts in a sandbox', state:'mounted',
+     a:'The panel is the thread\'s own build, served from the release hash. It runs in a frame with no access to Agentix: no cookies, no host API, no network. Its only way out is a bridge bound to its own thread.',
+     p:`<iframe sandbox="allow-scripts"
+  src="thread-ui://binance-futures@c93b…/order-book">
+// no same-origin, no top navigation
+csp     connect-src 'none'   // only the bridge
+slot    orb page · orb_5 · md
+bridge  att_12 · sec_9 · orb_5   // fixed
+theme   host tokens · light | dark`},
+    {from:'user', to:'tui', tag:'API key', t:'You connect the account in the thread\'s own panel', state:'orb_5 · connected',
+     a:'The binance network thread ships the connect panel. The key you type goes over the bridge into that thread\'s private storage. The journal records that the orb connected, never the key.',
+     p:`panel → bridge  set_secret("api_key", "••••")
+bridge   binance · orb_5          ✓ own thread
+storage  binance secrets   // never sent back
+journal  seq 51002 "orb.connected" orb_5`},
+    {from:'tui', to:'bindings', tag:'bridge', t:'The panel reads through its own thread', state:'scoped',
+     a:'The order book comes from binance-futures, through the bridge, with the scope fixed at spawn. Asking about another orb fails exactly as it would for the thread itself.',
+     p:`panel → bridge  read market://BTC/USDT/book?depth=20
+  → att_12 · orb_5                    ✓ 20 levels
+panel → bridge  read balances?orb=orb_2
+  ✗ refused: outside att_12 (orb_5)
+panel → fetch("https://fapi.binance.com/…")
+  ✗ blocked by the frame's CSP`},
+    {from:'tui', to:'door', tag:'order', t:'A Buy button only asks the door', state:'requested · by you',
+     a:'You click Buy in the order-book panel. That is a request like any other: the door rebuilds scope, checks the declared kinds and every policy layer, and only then mints an action.',
+     p:`request {
+  started_by: "user", via: "panel binance-futures/order-book",
+  orb: "orb_5", thread: "att_12", kind: "trade",
+  request: { pair: "BTC/USDT", side: "buy",
+             qty: { amount: "0.002", asset: "BTC", decimals: 8 } }
+}
+admit → act_A71`},
+    {from:'door', to:'ext', tag:'action', t:'From now on, only the door calls it', state:'ready',
+     a:'Every action reaches the thread through the door, carrying an admitted action id, including the one your click asked for. The thread uses that id as the idempotency key at the exchange.',
+     p:`dispatch(att_12, {
+  action: "act_A71", kind: "trade",
+  request: { pair: "BTC/USDT", side: "buy",
+             qty: { amount: "0.002", asset: "BTC", decimals: 8 } }
+})`}
+  ],
+  notes(){ return `
+    <div class="eyebrow">Layer 2</div><h2>Threads</h2>
+    <p class="lede">The tradespace is the app and threads are its extensions, as in VS Code. Install once, use wherever it makes sense. The store scans; you decide.</p>
+    <h3>What a thread is for</h3>
+    <dl><dt>Network</dt><dd>Bridges outside liquidity into an orb and sets what it can do. A venue connection (Binance, cTrader, MT5) narrows it to one venue; a chain (Ethereum) opens the whole network. One per orb, for life.</dd>
+    <dt>Extension</dt><dd>Adds to an orb inside its network's scope: Uniswap or Aave on Ethereum, futures on Binance, paper-dex on paper-net.</dd>
+    <dt>Data</dt><dd>News, sentiment, research, as blocks you put in your templates. No orb, no money.</dd>
+    <dt>Paper</dt><dd>A network or extension that simulates behind the same interfaces: paper-net + paper-dex, or gecko-paper-* on CoinGecko prices.</dd></dl>
+    <h3>Standard, plus extras</h3>
+    <p>Standard interfaces (balances, transfer, trade, ohlc) let the reflex, the door and the agents use any thread. Anything beyond them a thread declares itself, as action kinds, blocks and panels, usually shipped in a group.</p>
+    <h3>The manifest</h3>
+    <pre class="code">{
+  name, version, author,
+  group?: "binance",
+  network?: { id, custody: "thread" | "wallet" },
+  requires?: { network: "binance@^1" },
+  implements: ["balances", "transfer",
+               "trade", "ohlc"],
+  hosts: ["api.binance.com"],
+  permissions: ["storage", "actions:trade"],
+  contributes: {
+    resources, actions, blocks,
+    panels, journal_types
+  },
+  ui?: {
+    entry: "ui/dist",
+    panels: [{ id, slot: "orb" | "dashboard"
+                     | "connect", size: "sm" | "md" | "lg" }]
+  },
+  tape?: { intervals, max_range_days, simulated },
+  test_fills?: { fee_bps, slippage_bps, fill }
+}</pre>
+    <h3>The UI side</h3>
+    <p>A thread ships its own UI beside its logic, the way the agentixverse <code>gecko-paper-dex</code> has <code>logic/</code> and <code>ui/</code>. Agentix places its panels in three slots: the orb page, a dashboard card, and the connect panel during setup.</p>
+    <dl><dt>Sandbox</dt><dd>A frame with no same-origin, no host API and no network. Only the bridge.</dd>
+    <dt>Bridge</dt><dd>Bound to its own thread, with the same scope as its bindings.</dd>
+    <dt>Secrets</dt><dd>Typed in the panel, kept in the thread's storage. Never in the journal.</dd>
+    <dt>Clicks</dt><dd>Become door requests, started_by user. Policy applies.</dd></dl>
+    <h3>Rules</h3>
+    <ol>
+      <li>One network thread per orb, fixed for life.</li>
+      <li>An extension only goes on orbs its required network made.</li>
+      <li>A data thread runs where a deployment uses its block, and never moves money.</li>
+      <li>Threads never call threads.</li>
+      <li>A release is pinned by hash; an update that asks for more needs your trust again.</li>
+      <li>Private storage is never money truth: P&amp;L rides in the fill.</li>
+      <li>A thread's UI talks only to its own thread, and a click only asks the door.</li>
+    </ol>`; }
+};
+
+// =====================================================================
+// LAYER 3 · STRATEGIES
+// =====================================================================
+const STRATS = {
+  label:'Layer 3', title:'Strategies',
+  rest:{t:'Write once, deploy anywhere.', d:'Templates live in the studio and belong to the whole tradespace. A deployment is a template fitted to one sector.'},
+  frame:{ids:['template','palette','test','report'], label:'THE STUDIO'},
+  ring:'sector',
+  nodes:{
+    user:{name:'You', icon:'user', col:'--edge', r:40, pos:[-1.25,0.95], role:'edge',
+      t:'You', d:'You describe how you trade, place blocks where the mechanics must be exact, and approve what the agent filled in.',
+      never:['Deploy unapproved fill-ins live']},
+    template:{name:'Template', icon:'template', col:'--prop', r:40, pos:[-0.55,-0.3], role:'studio',
+      t:'Template', d:'A strategy as written: files of prose and blocks. It belongs to the tradespace, so every sector can use it. Each logic change is a new version.',
+      holds:['Files: prose plus blocks','Versions, each named by a content hash','Where it was made (a filter hint, not ownership)'],
+      does:['Must yield an entry (a condition over a fired probe) and an exit (an auto exit)'],
+      never:['Belongs to one sector'],
+      refs:{c:'templates', rc:'RC3 RC6'}},
+    palette:{name:'Palette', icon:'palette', col:'--prop', r:40, pos:[-0.55,0.5], role:'studio',
+      t:'Palette', d:'The blocks you can place. Core blocks ship with Agentix; installed threads add their own.',
+      holds:['context · probe · condition · auto exit · threshold · pairs · checklist','Thread blocks, e.g. limit-entry, funding-rate','Data-thread blocks, e.g. news-score'],
+      never:['Is a closed list']},
+    tape:{name:'Tape', icon:'tape', col:'--read', r:40, pos:[0.15,-1.2], role:'beside',
+      t:'Tape', d:'History from the thread that trades the pair, over a fixed range, cited by hash.'},
+    test:{name:'Test', icon:'test', col:'--prop', r:40, pos:[0.15,-0.3], role:'studio',
+      t:'Test', d:'Runs the template\'s reflex on the tape clock. No agents, so it is repeatable. It keeps its own scratch record and never touches a sector.',
+      holds:['A scratch journal, actions and fills','The tape range and fill rules it used'],
+      does:['Probe tests: how often it fired and how price moved after','Backtests: P&L, trades, drawdown','Borrow a sector\'s setup without touching it'],
+      never:['Reads the wall clock','Writes into a sector'],
+      refs:{c:'tests', rc:'RC3 RC11'}},
+    report:{name:'Report', icon:'brief', col:'--prop', r:40, pos:[0.15,0.5], role:'studio',
+      t:'Report', d:'Results plus fidelity notes: every way the test differs from live. You read it before you deploy.'},
+    sector:{name:'Credit desk', icon:null, col:'--ink', r:52, pos:[1.25,-0.3], role:'sector',
+      t:'Sector: Credit desk', d:'A sector can hold many deployments. Its setup can be borrowed by a test.'},
+    scout:{name:'Scout', icon:'scout', col:'--agent', r:40, pos:[0.85,0.95], role:'agent',
+      t:'Scout', d:'When you deploy, the sector\'s scout fits the template to the sector and lists every value it chose.'},
+    deployment:{name:'Deployment', icon:'reflex', col:'--prop', r:40, pos:[1.25,0.5], role:'studio',
+      t:'Deployment', d:'A template version fitted to one sector: its orbs, pairs, sizes and limits. Changing values edits the deployment; changing logic edits the template.',
+      holds:['Pinned template version','The sector\'s values','Status: deployed, winding down, stopped'],
+      does:['Runs its reflex on the sector\'s orbs','Gets offered upgrades, never follows them alone'],
+      never:['Changes the template'],
+      refs:{c:'deployments', rc:'RC5 RC6'}}
+  },
+  links:[
+    ['user','template','prop','write', .1],
+    ['palette','template','read','blocks', .14],
+    ['template','test','prop','test', .1],
+    ['tape','test','read','bars', .3],
+    ['sector','test','read','borrow setup', .1],
+    ['test','report','read','results', .1],
+    ['template','scout','prop','deploy', -.1],
+    ['scout','user','prop','fill-ins', -.1],
+    ['scout','deployment','append','pinned', -.12],
+    ['deployment','sector','append','runs in', .2]
+  ],
+  steps:[
+    {from:'user', to:'template', tag:'write', t:'You write how you trade', state:'template · draft',
+     a:'Prose for the judgement, blocks where the mechanics must be exact. The template belongs to the tradespace; the studio just lists it under the sector you were in.',
+     p:`template "Breakout" (tpl_12)
+  context    "Trade clean breakouts in trending hours.
+              Skip if news is hostile."
+  probe      breakout-20      (pinned v3)
+  condition  probe fired AND no mission on the pair
+  auto exit  stop 1.0 × ATR(14) · target 2R
+  pairs      ETH/USDC`},
+    {from:'palette', to:'template', tag:'block', t:'Blocks come from the palette', state:'block placed',
+     a:'Core blocks, thread blocks and data-thread blocks sit in one palette. Installing Binance added limit-entry; installing crypto-news added news-score. Nothing about authoring changed.',
+     p:`palette
+  core     context · probe · condition · auto exit
+           threshold · pairs · checklist
+  threads  limit-entry  (binance)
+           funding-rate (binance-futures)
+  data     news-score   (crypto-news)`},
+    {from:'template', to:'test', tag:'test', t:'Test it on the tape', state:'test · running',
+     a:'The same reflex code that runs live, on the tape clock. No agents, so the result repeats exactly.',
+     p:`test {
+  template: "tpl_12@v4",
+  tape: { thread: "paper-dex", pair: "ETH/USDC", interval: "1h",
+          from: 1787702400000, to: 1793109600000 },
+  clock: "tape",
+  fills: "paper-dex test_fills (next bar open, 10 bps)"
+}`},
+    {from:'tape', to:'test', tag:'bars', t:'Bars arrive through the tape clock', state:'bar by bar',
+     a:'The test can only see bars up to its own now. It never reads the wall clock.',
+     p:`tape#91be0d  1,502 bars  hash-checked
+clock.now advances one bar at a time
+bars visible: only t + interval ≤ now`},
+    {from:'sector', to:'test', tag:'borrow', t:'Borrow a sector\'s setup', state:'borrowed (read-only)',
+     a:'To answer "how would this do in Credit desk?", the test copies that sector\'s policy, orbs and pairs. The sector itself is not touched.',
+     p:`borrow "sec_7" (Credit desk)
+  policy    reserve floor 1,000 · max 3 missions
+  orb       Main (paper-net) · ETH/USDC ≤ 0.5 ETH
+  balance   2,950 USDC starting`},
+    {from:'test', to:'report', tag:'results', t:'The report shows results and gaps', state:'report',
+     a:'Probe stats never show P&L, since a probe has no exits. The backtest shows P&L, and the fidelity notes list every way live will differ.',
+     p:`probe breakout-20   fired 41× · 58% hit +1R before −1R
+backtest            37 trades · 46% win · +6.8% · max DD −4.1%
+                    3 trades refused by policy (reserve floor)
+fidelity
+  · no scout in tests: every signal counted as "go"
+  · news-score replayed from crypto-news history (visible_at ≤ now)
+  · fills at next bar open + 10 bps (paper-dex rules)`},
+    {from:'template', to:'scout', tag:'deploy', t:'Deploy to a sector', state:'fitting',
+     a:'You press deploy on Credit desk. The scout fits the template to that sector and writes down every value it had to choose.',
+     p:`fit tpl_12@v4 → sec_7
+  orb        Main (paper-net + paper-dex)
+  size       1% risk per trade   // you never said
+  max open   1 mission per pair  // from sector policy
+  hours      all                 // template says "trending hours"`},
+    {from:'scout', to:'user', tag:'fill-ins', t:'You approve what it chose', state:'awaiting approval',
+     a:'Each choice is shown on its own, so approving means something. You change "hours" to 08:00–20:00 UTC.',
+     p:`fill-ins (3)
+  ✓ size 1% risk per trade
+  ✓ max open 1 per pair
+  ✎ hours  all → 08:00–20:00 UTC`},
+    {from:'scout', to:'deployment', tag:'pinned', t:'The deployment is pinned', state:'deployed · dep_3',
+     a:'The deployment pins template v4 plus the sector\'s values. Editing the template later does not change it.',
+     p:`{
+  id: "dep_3", sector: "sec_7",
+  template: "tpl_12@v4",           // pinned
+  values: { orb: "orb_2", pair: "ETH/USDC",
+            risk_pct: 1, hours: "08:00-20:00Z" },
+  status: "deployed"
+}`},
+    {from:'deployment', to:'sector', tag:'runs', t:'It runs in the sector, beside others', state:'live',
+     a:'A sector holds many deployments. Its reflex starts watching; the scout decides which signals become missions. When you improve the template to v5, dep_3 is offered the upgrade.',
+     p:`sec_7 deployments
+  dep_3  Breakout v4      ETH/USDC  Main
+  dep_4  Mean revert v2   ETH/USDC  Main
+  dep_6  Credit sweep v1  USDC      Main
+upgrade offered: tpl_12 v5 → dep_3 (not applied)`}
+  ],
+  notes(){ return `
+    <div class="eyebrow">Layer 3</div><h2>Strategies</h2>
+    <p class="lede">A strategy is a <b>template</b> in the studio and a <b>deployment</b> in a sector.</p>
+    <h3>Three ways to try it</h3>
+    <div class="table">
+      <div>Test</div><div>Studio · tape clock · reflex only · repeatable</div>
+      <div>Forward test</div><div>Deploy to a paper sector · wall clock · agents</div>
+      <div>Live</div><div>Deploy to a live sector</div>
+    </div>
+    <h3>Rules</h3>
+    <ol>
+      <li>Templates belong to the tradespace; any sector can deploy one.</li>
+      <li>The studio shows templates made here first, with a toggle for all.</li>
+      <li>Values change the deployment; logic changes the template and makes a version.</li>
+      <li>Deployments pin a version and are offered upgrades.</li>
+      <li>Probe tests show how price moved after a firing, never P&amp;L.</li>
+      <li>Every test lists its fidelity gaps.</li>
+    </ol>`; }
+};
+
+// =====================================================================
+// LAYER 4 · POLICY
+// =====================================================================
+const POLICY = {
+  label:'Layer 4', title:'Policy',
+  rest:{t:'Change the rules, never skip them.', d:'Policy layers stack and every one must pass. The door, the reflex and resting stops at the venue enforce them.'},
+  frame:{ids:['pTrade','pSector','pOrb','pDep'], label:'POLICY LAYERS'},
+  nodes:{
+    pTrade:{name:'Tradespace', icon:'policy', col:'--op', r:40, pos:[-1.05,-0.75], role:'rules',
+      t:'Tradespace policy', d:'Applies to every sector. Every limit names its asset.', holds:['At most 20% of USDC holdings at risk']},
+    pSector:{name:'Sector', icon:'policy', col:'--op', r:40, pos:[-1.05,-0.25], role:'rules',
+      t:'Sector policy', d:'Applies to every deployment in the sector.', holds:['Reserve floor 1,000 USDC','At most 3 missions','Daily loss 2% → halt · 3% → force_exit']},
+    pOrb:{name:'Orb', icon:'policy', col:'--op', r:40, pos:[-1.05,0.25], role:'rules',
+      t:'Orb policy', d:'Applies to anything that touches this account.', holds:['Only ETH/USDC','At most 0.5 ETH per trade','No weekend trading']},
+    pDep:{name:'Deployment', icon:'policy', col:'--op', r:40, pos:[-1.05,0.75], role:'rules',
+      t:'Deployment thresholds', d:'The strategy\'s own limits. They can tighten, never loosen.', holds:['Risk per trade ≤ 1% of treasury']},
+    door:{name:'Door', icon:'door', col:'--op', r:40, pos:[-0.3,0], role:'admits',
+      t:'Door', d:'Checks every layer before every action. A check that fails, crashes or times out refuses.',
+      does:['Fail closed','Let closes through risk limits: opposite side, no more than the position'],
+      refs:{c:'policy', rc:'RC1 RC10'}},
+    watcher:{name:'Reflex', icon:'reflex', col:'--op', r:40, pos:[0.35,-0.75], role:'rules',
+      t:'Reflex (policy blocks)', d:'Runs policy\'s threshold blocks with no model, the same way it runs a strategy\'s: on every fill, price tick, clock beat and balance report. In a studio test it runs them on the tape clock too.',
+      does:['halt: no new missions in the scope','force_exit: sends closes through the door'],
+      never:['Acts outside the door'],
+      refs:{c:'policy', rc:'RC1'}},
+    reconcile:{name:'Reconcile', icon:'reconcile', col:'--op', r:40, pos:[0.35,0.75], role:'rules',
+      t:'Reconcile', d:'A core threshold block the reflex runs on each balance report from a network thread: it compares the balance with the actions that explain it. Network threads with their own keys can move money Agentix never admitted; this is how that gets caught.',
+      does:['Journal an unexplained change and halt the orb'],
+      refs:{c:'policy', rc:'RC11'}},
+    journal:{name:'Journal', icon:'journal', col:'--ink', r:40, pos:[0.35,0], role:'sector',
+      t:'Journal', d:'Every refusal, halt and force_exit is an entry with its reason.'},
+    manager:{name:'Manager', icon:'manager', col:'--agent', r:40, pos:[-0.3,0.75], role:'agent',
+      t:'Manager', d:'Asks the door like everyone else.'},
+    thread:{name:'Threads', icon:'thread', col:'--fact', r:40, pos:[1,0], role:'thread',
+      t:'Threads', d:'Report fills and balances; carry out admitted actions; place resting stops where the venue allows.'},
+    venue:{name:'Venue', icon:'venue', col:'--edge', r:40, pos:[1,0.75], role:'edge',
+      t:'Venue', d:'Holds resting stops, which protect you while Agentix is offline.'},
+    user:{name:'You', icon:'user', col:'--edge', r:40, pos:[-0.3,-0.75], role:'edge',
+      t:'You', d:'You change policy; each change is a new version in the journal. You cannot bypass it.'}
+  },
+  links:[
+    ['pTrade','door','read','', .05],
+    ['pSector','door','read','', .03],
+    ['pOrb','door','read','', -.03],
+    ['pDep','door','read','', -.05],
+    ['thread','journal','append','fills', .1],
+    ['journal','watcher','read','re-check', .14],
+    ['watcher','door','prop','halt · force_exit', .4],
+    ['manager','door','prop','request', .1],
+    ['door','journal','append','refusals', -.12],
+    ['door','thread','op','actions', .36],
+    ['thread','reconcile','read','balances', .14],
+    ['reconcile','journal','append','unexplained', -.2],
+    ['thread','venue','op','resting stop', .1],
+    ['user','pSector','edge','change', .1],
+    ['journal','user','read','told', .22]
+  ],
+  steps:[
+    {from:'thread', to:'journal', tag:'fill', t:'A losing close lands', state:'journal · fill',
+     a:'Mission msn_91 stops out. Realized loss today is now 61.20 USDC.',
+     p:`fill act_B02  sell 0.4 ETH @ 3,301.80
+realized today (UTC)  −61.20 USDC
+treasury at 00:00     2,950.00 USDC`},
+    {from:'journal', to:'watcher', tag:'re-check', t:'The reflex re-checks', state:'threshold · violated',
+     a:'Policy thresholds are blocks, so the reflex runs them on every fill, as it runs a strategy\'s. They are pure JS in the sandbox.',
+     p:`sector threshold "daily loss"
+  loss = 61.20 / 2,950.00 = 2.07%
+  2% → halt          ✗ violated
+  3% → force_exit    ✓ not yet`},
+    {from:'watcher', to:'door', tag:'halt', t:'The sector halts new missions', state:'sector · halted',
+     a:'Halt stops new missions until the window resets. Open missions keep running under their exits.',
+     p:`policy entry {
+  type: "policy.halt", scope: "sec_7",
+  rule: "daily loss 2%", value: "2.07%",
+  until: 1793145600000          // 00:00 UTC
+}`},
+    {from:'journal', to:'user', tag:'told', t:'You are told, with the arithmetic', state:'notified',
+     a:'The halt shows on the sector with its reason and when it lifts. Nothing is hidden behind a status colour.',
+     p:`Credit desk is halted for new missions until 00:00 UTC.
+Reason: daily loss 2.07% (61.20 of 2,950.00 USDC) > 2%.
+Open missions keep their exits. Change policy →`},
+    {from:'manager', to:'door', tag:'request', t:'A manager tries to add to a position', state:'refused',
+     a:'The manager of msn_88 wants to add 0.1 ETH. Adding risk is refused while halted, and the refusal is journaled.',
+     p:`admit(add 0.1 ETH, msn_88)
+  ✗ sector halted (policy.halt until 00:00 UTC)
+→ refused · journal seq 48302`},
+    {from:'manager', to:'door', tag:'close', t:'But a close always passes risk limits', state:'admitted',
+     a:'Closing reduces risk, so risk limits never block it. Scope checks still apply.',
+     p:`admit(close 0.25 ETH, msn_88)
+  ✓ scope  ✓ mission live
+  · risk limits skipped: this action only reduces risk
+→ act_B07 requested`},
+    {from:'thread', to:'reconcile', tag:'balances', t:'A balance does not add up', state:'unexplained',
+     a:'The network thread on Binance main reports 4 USDT less than the actions explain. That orb has thread custody, so something moved money outside the door.',
+     p:`orb_5 balance report   1,196.00 USDT
+explained by actions   1,200.00 USDT
+difference             −4.00 USDT  (no action)`},
+    {from:'reconcile', to:'journal', tag:'unexplained', t:'The orb halts until you look', state:'orb_5 · halted',
+     a:'Agentix cannot stop a key it does not hold, but it can notice and stop asking that orb to do anything new.',
+     p:`policy entry {
+  type: "policy.unexplained_balance", orb: "orb_5",
+  diff: { amount: "-4.00", asset: "USDT", decimals: 6 },
+  effect: "halt orb"
+}`},
+    {from:'thread', to:'venue', tag:'stop', t:'Stops also rest at the venue', state:'holds offline',
+     a:'Where the venue supports it, force_exit levels are placed as resting orders, so they hold while your laptop sleeps. The UI marks which limits hold offline.',
+     p:`resting stop  msn_92  ETH/USDC  sell 0.3 @ 3,355.00
+offline coverage
+  ✓ stops and targets (venue)
+  ✗ daily loss, reserve floor, max missions (app only)`},
+    {from:'user', to:'pSector', tag:'change', t:'You change the policy, on the record', state:'policy v4',
+     a:'You may raise the limit. The change is a new policy version in the journal; it was never bypassed.',
+     p:`policy sec_7  v3 → v4  by you
+  daily loss  2% → 2.5%
+journal seq 48311  type "policy.changed"`}
+  ],
+  notes(){ return `
+    <div class="eyebrow">Layer 4</div><h2>Policy</h2>
+    <p class="lede">A policy is a file of blocks that belongs to a place. <b>Context</b> blocks advise the agents; <b>threshold</b> blocks are enforced.</p>
+    <h3>Where it is enforced</h3>
+    <div class="table">
+      <div>Door</div><div>Before every action. Fail closed.</div>
+      <div>Reflex</div><div>On fills, ticks, beats and balance reports: halt or force_exit. Reconcile is one of its blocks.</div>
+      <div>Venue</div><div>Resting stops that hold offline.</div>
+    </div>
+    <h3>Rules</h3>
+    <ol>
+      <li>Layers stack: tradespace, sector, orb, deployment. Every one must pass.</li>
+      <li>A strategy can tighten a policy, never loosen it.</li>
+      <li>Closes are never blocked by risk limits. A close is the opposite side, for no more than the position.</li>
+      <li>Every limit names its asset.</li>
+      <li>You can change policy; you cannot bypass it.</li>
+      <li>The UI says which limits hold offline.</li>
+    </ol>`; }
+};
+
+// =====================================================================
+// LAYER 5 · AGENTS & MISSIONS
+// =====================================================================
+const AGENTS = {
+  label:'Layer 5', title:'Agents & missions',
+  rest:{t:'Scouts start, managers keep.', d:'One scout per sector decides in seconds. One manager per mission remembers, watches, and talks with you.'},
+  frame:{ids:['mission','manager','memory'], label:'EACH MISSION', align:'right'},
+  nodes:{
+    reflex:{name:'Reflex', icon:'reflex', col:'--prop', r:40, pos:[-1.3,-0.45], role:'asks',
+      t:'Reflex', d:'Fires signals and exits with no model.'},
+    pre:{name:'Pre-check', icon:'policy', col:'--op', r:40, pos:[-0.65,-0.45], role:'rules',
+      t:'Policy pre-check', d:'The door\'s own check, asked early and without minting: halted? room under limits? orb and pair free? Fails before any model is called.'},
+    brief:{name:'Brief', icon:'brief', col:'--read', r:40, pos:[0,-1.3], role:'beside',
+      t:'Brief', d:'Built when the scout wakes, from what is already local. Nothing is fetched and nothing is kept warm. Its hash is stored with the decision, so the decision can be replayed.',
+      holds:['Recent tape for every watched pair','Open positions and missions','Room left under every limit','Recent journal entries','Values of data-thread blocks (news score)']},
+    scout:{name:'Scout', icon:'scout', col:'--agent', r:40, pos:[0,-0.45], role:'agent',
+      t:'Scout', d:'One per sector. Stateless: it decides fresh from the brief each time, within about ten seconds. A missed deadline is no-go.',
+      does:['Go or no-go','Picks a deployment when several fire','Fits templates on deploy'],
+      never:['Overrides policy','Remembers between decisions'],
+      refs:{c:'agents', rc:'RC4'}},
+    model:{name:'Model', icon:'model', col:'--edge', r:40, pos:[1.5,-0.45], role:'edge', t:'Model', d:'What both agents think with.'},
+    mission:{name:'Mission', icon:'mission', col:'--ink', r:40, pos:[0,0.55], role:'sector',
+      t:'Mission', d:'The life of one position on one orb and pair. One mission per orb and pair at a time.',
+      holds:['deployment, orb, pair, started_by','State: live → closing → closed','Its position: the sum of its own fills'],
+      does:['Closes only when fills show the position flat'],
+      refs:{c:'missions', rc:'RC5'}},
+    manager:{name:'Manager', icon:'manager', col:'--agent', r:40, pos:[0.75,0.55], role:'agent',
+      t:'Manager', d:'One per mission. Watches it, flags problems, answers you, proposes changes through the door.',
+      does:['Wakes on its mission\'s fills, its exits firing, a policy halt or flag, your chat, or a check-in you schedule'],
+      never:['Touches another mission','Calls the model on every tick: exits are reflex blocks'],
+      refs:{c:'agents', rc:'RC4 RC6'}},
+    memory:{name:'Memory', icon:'memory', col:'--agent', r:40, pos:[1.5,0.55], role:'agent',
+      t:'Memory (Mastra DB)', d:'The manager\'s own context. Keyed by ids, never names. The journal is truth; memory is the manager\'s notes.',
+      holds:['resource "sector:sec_7"','conversation "msn_88"']},
+    door:{name:'Door', icon:'door', col:'--op', r:40, pos:[-0.65,1.35], role:'admits', t:'Door', d:'Every action from either agent, or you, passes here.'},
+    journal:{name:'Journal', icon:'journal', col:'--ink', r:40, pos:[0.75,-0.45], role:'sector', t:'Journal', d:'Every decision with its reasons and tape citations.'},
+    user:{name:'You', icon:'user', col:'--edge', r:40, pos:[0.75,1.35], role:'edge',
+      t:'You', d:'Chat with any mission\'s manager. Start a mission yourself. Turn the scout off.'}
+  },
+  links:[
+    ['reflex','pre','prop','signal', .1],
+    ['pre','scout','prop','wake', .1],
+    ['brief','scout','read','brief', .1],
+    ['scout','model','edge','thinks', -.22],
+    ['scout','journal','append','decision', .1],
+    ['scout','mission','prop','start', .3],
+    ['pre','mission','prop','start (scout off)', .25],
+    ['mission','manager','prop','creates', .1],
+    ['manager','memory','read','notes', .1],
+    ['manager','model','edge','', .14],
+    ['user','manager','edge','chat', .1],
+    ['user','mission','edge','start from chat', -.2],
+    ['manager','door','prop','exits · changes', -.2],
+    ['journal','mission','read','fills', .1]
+  ],
+  steps:[
+    {from:'reflex', to:'pre', tag:'signal', t:'A signal arrives', state:'signal · seq 48213',
+     a:'Breakout fires on Main · ETH/USDC. Before any model is called, policy gets a free look.',
+     p:`signal ent_48213  dep_3 · orb_2 · ETH/USDC · buy`},
+    {from:'pre', to:'scout', tag:'wake', t:'The pre-check passes and wakes the scout', state:'deadline 10 s',
+     a:'If the pre-check failed, a blocked entry would be journaled and no model would run.',
+     p:`✓ not halted  ✓ 1 of 3 missions  ✓ pair free
+✓ reserve room 1,840.00 USDC
+→ wake scout, deadline 1793109610412`},
+    {from:'brief', to:'scout', tag:'brief', t:'The scout reads the brief', state:'reading',
+     a:'Built on the spot from local data, so nothing is fetched and nothing goes stale while waiting. Its hash goes into the decision.',
+     p:`brief sec_7 as_of 1793109600412
+  tape        tape#a3f2c8 (+ 4 other pairs)
+  missions    msn_80 SOL/USDC live
+  room        reserve 1,840.00 · missions 2
+  fired now   dep_3 Breakout
+  news-score  0.62 from crypto-news (as_of 14:00 −60 s)
+  hash        brief#5e01`},
+    {from:'scout', to:'model', tag:'think', t:'It thinks, within the deadline', state:'deciding',
+     a:'One call, one answer: go or no-go, which deployment, and why.',
+     p:`→ { decision: "go", deployment: "dep_3",
+    reason: "clean break above 20-bar high in trending
+             hours; news supportive" }
+elapsed 3.5 s`},
+    {from:'scout', to:'journal', tag:'decision', t:'The decision is journaled', state:'seq 48214',
+     a:'Every go and no-go is kept with its inputs, so "why did you skip that?" always has an answer, and history can be replayed with these decisions plugged back in.',
+     p:`{
+  seq: 48214, type: "decision", by: { scout: "sec_7" },
+  cause: "ent_48213",
+  content: { decision: "go", deployment: "dep_3",
+             inputs: [{ tape: "tape#a3f2c8" }, { news: "ent_48190" }],
+             elapsed_ms: 3498 }
+}`},
+    {from:'scout', to:'mission', tag:'start', t:'The mission starts', state:'msn_88 · live',
+     a:'One call starts every mission, whoever starts it.',
+     p:`start_mission({ deployment: "dep_3", orb: "orb_2",
+               pair: "ETH/USDC", started_by: "scout" })`},
+    {from:'pre', to:'mission', tag:'start', t:'With the scout off, the pre-check starts it directly', state:'alternative',
+     a:'Turn the scout off for a sector and the brief, the model call and the decision disappear. The pre-check still runs; if it passes, the deployment that fired starts the mission. If two fire on the same orb and pair, the earlier signal wins and the other is journaled as blocked.',
+     p:`sector sec_7  scout: off
+✓ pre-check passed
+start_mission({ …, started_by: "reflex" })`},
+    {from:'mission', to:'manager', tag:'manager', t:'A manager is created for it', state:'watching',
+     a:'The manager gets its own memory, keyed by ids. It sets out its thesis and exits in its notes.',
+     p:`manager msn_88
+  memory  { resource: "sector:sec_7", conversation: "msn_88" }
+  thesis  breakout continuation while above 3,414.80
+  exits   stop 3,386.00 · target 3,488.30`},
+    {from:'user', to:'manager', tag:'chat', t:'You chat with it', state:'chat',
+     a:'Open the mission and you are talking to its manager.',
+     p:`you      tighten the stop to break-even once we're +1R
+manager  Done as a proposal: when price reaches 3,454.20
+         (+1R) I'll move the stop to 3,420.10. Tightening
+         only reduces risk, so it doesn't need your approval.`},
+    {from:'manager', to:'door', tag:'change', t:'The change goes through the door', state:'admitted',
+     a:'Changing an exit is an action like any other. Tightening passes risk limits; loosening would need policy room.',
+     p:`admit(revise exit, msn_88)
+  stop 3,386.00 → 3,420.10 when close ≥ 3,454.20
+  ✓ reduces risk
+→ armed · journal seq 48240`},
+    {from:'user', to:'mission', tag:'start', t:'Or you start a mission from chat', state:'started_by user',
+     a:'"ETH/USDC on Main with Mean revert" uses the same call. You take the scout\'s place; policy still applies.',
+     p:`start_mission({ deployment: "dep_4", orb: "orb_2",
+               pair: "ETH/USDC", started_by: "user" })
+  ✗ refused: Main · ETH/USDC already has msn_88`},
+    {from:'journal', to:'mission', tag:'fills', t:'It closes only when fills say flat', state:'msn_88 · closed',
+     a:'The target fills. The mission closes because fills show zero, not because an agent said so. The manager writes its summary to the journal.',
+     p:`fill act_9F1  sell 0.25 ETH @ 3,488.30
+position orb_2 ETH/USDC = 0
+mission msn_88  live → closing → closed
+realized +16.02 USDC (after 1.03 fees)`}
+  ],
+  notes(){ return `
+    <div class="eyebrow">Layer 5</div><h2>Agents &amp; missions</h2>
+    <p class="lede">Two agents with narrow jobs. The <b>scout</b> decides whether a mission starts. A <b>manager</b> looks after one mission and is who you talk to.</p>
+    <div class="table">
+      <div>Scout</div><div>One per sector · stateless · ≤ 10 s · can be turned off</div>
+      <div>Manager</div><div>One per mission · own memory · chat</div>
+      <div>Mission</div><div>One per orb and pair · closes on fills</div>
+    </div>
+    <h3>One way to start a mission</h3>
+    <pre class="code">start_mission({ deployment, orb, pair,
+  started_by: "reflex" | "scout" | "user" })</pre>
+    <h3>Rules</h3>
+    <ol>
+      <li>The door is asked before the scout is woken, without minting, and again for real.</li>
+      <li>A manager wakes on events, never on every tick.</li>
+      <li>A missed scout deadline is no-go.</li>
+      <li>Every decision is journaled with its inputs.</li>
+      <li>Memory is keyed by ids, never names.</li>
+      <li>The journal is truth; a manager's memory is its notes.</li>
+    </ol>`; }
+};
+
+// =====================================================================
+// LAYER 6 · WHEN THINGS BREAK
+// =====================================================================
+const BREAKS = {
+  label:'Layer 6', title:'When things break',
+  rest:{t:'Every failure is caught once.', d:'Lost replies, crashes, hung threads, stale data, bad code. Each step shows one failure, where it is caught, and which root cause it closes.'},
+  frame:{ids:['host','door','actions','journal','tape','scout','manager','policy','threads'], label:'AGENTIX'},
+  nodes:{
+    host:{name:'Host', icon:'host', col:'--ink', r:40, pos:[-0.05,-1], role:'inside',
+      t:'Host', d:'Boots in a fixed order: schema, recovery, then new work. Nothing starts as a side effect of importing a file.',
+      refs:{c:'boot', rc:'RC9'}},
+    door:{name:'Door', icon:'door', col:'--op', r:40, pos:[-0.05,0], role:'admits', t:'Door', d:'Refuses whatever it cannot prove.'},
+    actions:{name:'Actions', icon:'actions', col:'--ink', r:40, pos:[0.55,-0.5], role:'sector', t:'Actions', d:'States only move forward. Unknown is a real state.'},
+    journal:{name:'Journal', icon:'journal', col:'--ink', r:40, pos:[0.55,0.7], role:'sector', t:'Journal', d:'Every failure leaves an entry with its reason.'},
+    threads:{name:'Threads', icon:'thread', col:'--fact', r:40, pos:[1.15,0], role:'thread', t:'Threads', d:'Answer for actions by id.'},
+    tape:{name:'Tape', icon:'tape', col:'--read', r:40, pos:[-0.75,0], role:'beside', t:'Tape', d:'Every segment has a hash and an as_of.'},
+    scout:{name:'Scout', icon:'scout', col:'--agent', r:40, pos:[-0.75,0.7], role:'agent', t:'Scout', d:'No-go when unsure, late or blind.'},
+    manager:{name:'Manager', icon:'manager', col:'--agent', r:40, pos:[-0.05,1.3], role:'agent', t:'Manager', d:'Rebuilds from the journal after a restart.'},
+    policy:{name:'Policy', icon:'policy', col:'--op', r:40, pos:[-0.75,-0.5], role:'rules', t:'Policy', d:'Threshold code runs sandboxed and fails closed.'},
+    user:{name:'You', icon:'user', col:'--edge', r:40, pos:[1.75,0.7], role:'edge', t:'You', d:'Told about every failure with its reason.'}
+  },
+  links:[
+    ['actions','threads','op','status?', .12],
+    ['host','actions','read','recover', .1],
+    ['door','threads','op','dispatch', -.12],
+    ['tape','scout','read','brief', .1],
+    ['scout','journal','append','no-go', -.1],
+    ['policy','door','read','checks', .1],
+    ['threads','actions','append','fill', .12],
+    ['threads','journal','append','flags', .1],
+    ['journal','manager','read','rebuild', .1],
+    ['journal','user','read','told', .1],
+    ['user','threads','edge','re-trust', .2],
+    ['host','door','prop','after recovery', .1]
+  ],
+  steps:[
+    {from:'actions', to:'threads', tag:'unknown', t:'A reply is lost', state:'RC2 · unknown',
+     a:'No reply by the deadline. The action becomes unknown, never failed, and counts as spent. Recovery asks the same thread about the same id.',
+     p:`act_9D4  sent → unknown
+status(att_5, "act_9D4") → { found: true, FILLED }
+act_9D4  unknown → done   // never a second order`},
+    {from:'host', to:'actions', tag:'recover', t:'The host crashes mid-dispatch', state:'RC9 · recovering',
+     a:'On boot the host brings the schema to head, then finds every sent or unknown action and asks about it, and only then admits new work.',
+     p:`boot
+  1 schema at head            ✓
+  2 recover: 2 actions sent, 0 unknown
+      act_C10 → done · act_C11 → failed (not found)
+  3 open the door to new work`},
+    {from:'host', to:'door', tag:'open', t:'The door opens only after recovery', state:'RC9',
+     a:'Until recovery finishes, the door refuses new actions. Nothing can race the cleanup.',
+     p:`door.open = false   // during recovery
+… recovery done
+door.open = true`},
+    {from:'door', to:'threads', tag:'timeout', t:'A thread hangs', state:'RC9 · thread unhealthy',
+     a:'Calls time out. The attachment is marked unhealthy and new missions on that orb stop. Exits fall back to resting stops at the venue.',
+     p:`att_5  3 timeouts in 60 s → unhealthy
+orb_2  no new missions (journaled)
+msn_88 exits: resting stop at venue ✓`},
+    {from:'tape', to:'scout', tag:'stale', t:'The data is stale', state:'RC8 · no-go',
+     a:'The brief\'s tape is older than its interval allows. The scout refuses to judge blind and says no-go.',
+     p:`brief.tape as_of 13:52:10 · now 14:00:00.412
+max age for 1h bars = 2 min   ✗ stale
+→ no-go "stale tape" (journal seq 48216)`},
+    {from:'scout', to:'journal', tag:'late', t:'The scout misses its deadline', state:'RC4 · no-go',
+     a:'The model took 11.2 seconds. Late is no-go; a missed trade costs less than a bad one.',
+     p:`decision deadline 10,000 ms · elapsed 11,204 ms
+→ no-go "deadline" (journal seq 48217)`},
+    {from:'policy', to:'door', tag:'crash', t:'Threshold code crashes', state:'RC10 · refused',
+     a:'A threshold throws. Fail closed: the action is refused, the error is journaled, and you are told which block broke.',
+     p:`threshold "exposure" (dep_4) → TypeError at line 3
+→ refused act request (fail closed)
+→ journal "policy.error" · block dep_4/threshold#2`},
+    {from:'threads', to:'actions', tag:'mismatch', t:'A fill does not match its action', state:'RC2 · flagged',
+     a:'The fill names the right action but the wrong side. It is not applied; the action stays unknown and the thread is asked again.',
+     p:`fill for act_D20  side "sell"  ≠ requested "buy"
+✗ not applied · act_D20 stays unknown
+→ status(att_5, "act_D20")`},
+    {from:'threads', to:'journal', tag:'pnl', t:'The thread\'s P&L disagrees with the host\'s', state:'RC11 · flagged',
+     a:'The thread grades its own trade; the host computes it from fills too. A mismatch is flagged; the thread\'s number stays the display figure, with the flag beside it.',
+     p:`msn_80 realized
+  thread  +12.40 USDC
+  host    +11.89 USDC  (fees 0.51 counted)
+→ flag "pnl_mismatch" −0.51`},
+    {from:'journal', to:'manager', tag:'rebuild', t:'A manager loses its memory', state:'RC4 · rebuilt',
+     a:'The memory store was wiped. The manager rebuilds its view from the journal, which is the truth; memory only held its notes.',
+     p:`manager msn_88 restart
+  memory: empty
+  rebuild from journal: decision 48214, fill 48219,
+                        exit revision 48240
+  ✓ thesis, exits and position restored`},
+    {from:'user', to:'threads', tag:'re-trust', t:'An update asks for more', state:'RC10 · paused',
+     a:'A new release of binance-futures wants a new host. It is a new hash, so it is scanned again and stays paused until you re-trust it. The old release keeps running.',
+     p:`binance-futures 1.4.0  sha256:1f0a…
+  + hosts: ["data.example-analytics.io"]   // new
+scan: ! new host · paused until you trust it
+running: 1.3.0 (unchanged)`}
+  ],
+  notes(){ return `
+    <div class="eyebrow">Layer 6</div><h2>When things break</h2>
+    <p class="lede">Each failure is caught in one place and leaves a journal entry with its reason.</p>
+    <div class="table">
+      <div>RC2</div><div>Unknown actions, mismatched fills</div>
+      <div>RC4</div><div>Scout deadline, manager rebuild</div>
+      <div>RC8</div><div>Stale tape</div>
+      <div>RC9</div><div>Boot order, hung threads</div>
+      <div>RC10</div><div>Crashing thresholds, re-trust on update</div>
+      <div>RC11</div><div>P&amp;L cross-check</div>
+    </div>
+    <h3>The rule behind all of them</h3>
+    <p>When Agentix cannot prove something, it says so and does nothing new. Unknown is a state, stale is a no-go, a crash is a refusal.</p>`; }
+};
+
+const LAYERS = {bounds:BOUNDS, sector:SECTOR, threads:THREADS, strategies:STRATS, policy:POLICY, agents:AGENTS, breaks:BREAKS};
+
+// ---- scene ----
+const gFrame = mk('g'), gLinks = mk('g'), gFlow = mk('g'), gNodes = mk('g'), gPills = mk('g'), gEnv = mk('g');
+let L = 'bounds', D = BOUNDS, N = {}, links = [], frameEl = null, ringEl = null, env = null;
+const P = {};
+let focus = null, J = null, notesOpen = false;   // J = journey state {i, t0, playing, last}
+const wide = () => innerWidth >= 980;
+const sheetOpen = () => !wide() && (focus || J || notesOpen);
+
+function area(){
+  const W = innerWidth, H = innerHeight, w = wide() ? W - 380 : W;
+  const open = sheetOpen();
+  const h = open ? H*0.5 : H, bottom = open ? 6 : 180, top = 58;
+  return {x0:0, y0:top, w, h:h - top - bottom};
+}
+let SC = 1;
+function place(first){
+  const a = area();
+  SC = Math.max(0.5, Math.min(1, a.w/1000, (a.h + 160)/720));
+  const ids = Object.keys(D.nodes), us = ids.map(k => D.nodes[k].pos[0]), vs = ids.map(k => D.nodes[k].pos[1]);
+  const umin = Math.min(...us), umax = Math.max(...us), vmin = Math.min(...vs), vmax = Math.max(...vs);
+  const mx = 100*SC, myT = 92*SC, myB = 70*SC;
+  const sx = Math.min(620, (a.w - 2*mx)/(umax - umin)), sy = Math.min(320, Math.max(40, (a.h - myT - myB)/(vmax - vmin)));
+  const ox = a.x0 + mx + ((a.w - 2*mx) - sx*(umax - umin))/2;
+  const oy = a.y0 + myT + Math.max(0, ((a.h - myT - myB) - sy*(vmax - vmin))/2);
+  for (const k of ids){
+    const [u, v] = D.nodes[k].pos, p = P[k];
+    p.hx = ox + (u - umin)*sx; p.hy = oy + (v - vmin)*sy;
+    if (first && p.fresh){ p.x = p.hx; p.y = p.hy + 30; p.fresh = false; }
+  }
+}
+
+function build(id){
+  L = id; D = LAYERS[id]; focus = null; J = null; notesOpen = false;
+  [gFrame, gLinks, gFlow, gNodes, gPills, gEnv].forEach(g => g.replaceChildren());
+  N = {}; links = []; ringEl = null;
+  for (const k in D.nodes){ if (!P[k]) P[k] = {x:0, y:0, vx:0, vy:0, hx:0, hy:0, drag:false, fresh:true}; }
+  for (const k in P) if (!D.nodes[k]) delete P[k];
+
+  // frame (the bounds, or the sector)
+  const fr = mk('rect', {rx:28, fill:'none', stroke:'var(--mute)', 'stroke-width':1.2, 'stroke-dasharray':'1 7', 'stroke-linecap':'round', opacity:.8}, gFrame);
+  const fl = mk('g', {}, gPills);   // above the links, so a wire never strikes through it
+  const flr = mk('rect', {rx:9, height:18, fill:'var(--bg)'}, fl);
+  const flt = mk('text', {class:'framelbl'}, fl); flt.textContent = D.frame.label;
+  frameEl = {fr, fl, flr, flt};
+
+  for (const [a, b, kind, label, bend] of D.links){
+    const K = KIND[kind];
+    const path = mk('path', {fill:'none', stroke:`var(${K.col})`, 'stroke-width':K.w, 'stroke-dasharray':K.dash, 'stroke-linecap':'round', opacity:.6}, gLinks);
+    const Lk = {a, b, kind, path, bend, dots:[], label:null, on:true};
+    for (let i = 0; i < K.dots; i++) Lk.dots.push({el: mk('circle', {r: kind === 'read' || kind === 'edge' ? 2.4 : 3.1, fill:`var(${K.col})`}, gFlow), t: i/K.dots});
+    if (label){
+      const g = mk('g', {}, gPills);
+      const rect = mk('rect', {rx:9, height:18, fill:'var(--bg)', stroke:`var(${K.col})`, 'stroke-width':1}, g);
+      const tx = mk('text', {class:'pilltx', style:`fill:var(${K.col})`}, g); tx.textContent = label;
+      Lk.label = {g, rect, tx};
+    }
+    links.push(Lk);
+  }
+
+  for (const k in D.nodes){
+    const n = D.nodes[k];
+    const g = mk('g', {class:'node', 'data-id':k, tabindex:0, role:'button', 'aria-label':n.t}, gNodes);
+    const halo = mk('circle', {r:n.r + 10, fill:`var(${n.col})`, opacity:0}, g);
+    mk('circle', {r:n.r, fill:'var(--card)', stroke:`var(${n.col})`, 'stroke-width': n.role === 'edge' ? 1.2 : 1.7, 'stroke-dasharray': n.role === 'edge' ? '4 3' : 'none'}, g);
+    if (D.ring === k){
+      const ring = mk('g', {}, g);
+      mk('circle', {r:n.r - 13, fill:'none', stroke:'var(--ink)', 'stroke-width':1, 'stroke-dasharray':'3 5', opacity:.55}, ring);
+      [['--fact',0],['--op',1],['--read',2]].forEach(([c, i]) => { const a = i/3*Math.PI*2 - Math.PI/2; mk('circle', {cx:Math.cos(a)*(n.r - 13), cy:Math.sin(a)*(n.r - 13), r:5, fill:`var(${c})`}, ring); });
+      mk('circle', {r:10, fill:'var(--ink)'}, g);
+      ringEl = ring;
+    } else {
+      // every icon draws at the same size and line weight, whatever the circle
+      const s = ICON_PX/24;
+      const ic = mk('path', {d:ICON[n.icon], fill:'none', stroke:`var(${n.col})`, 'stroke-width':ICON_STROKE/s, 'stroke-linecap':'round', 'stroke-linejoin':'round'}, g);
+      ic.setAttribute('transform', `translate(${-12*s},${-12*s}) scale(${s})`);
+    }
+    const nm = mk('text', {class:'name', y:n.r + 22}, g); nm.textContent = n.name;
+    g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); setFocus(focus === k ? null : k); } });
+    N[k] = {g, halo};
+  }
+
+  // the travelling envelope
+  const eg = mk('g', {opacity:0}, gEnv);
+  const ehalo = mk('circle', {r:15, fill:'var(--ink)', opacity:.12}, eg);
+  mk('circle', {r:8, fill:'var(--card)', stroke:'var(--ink)', 'stroke-width':2.2}, eg);
+  mk('circle', {r:3, fill:'var(--ink)'}, eg);
+  const tg = mk('g', {}, eg);
+  const tr = mk('rect', {rx:5, height:17, y:-30, fill:'var(--ink)'}, tg);
+  const tt = mk('text', {class:'envtx', y:-18.5, style:'fill:var(--bg)'}, tg);
+  env = {eg, ehalo, tr, tt};
+
+  document.querySelectorAll('.tab').forEach(t => { const on = t.dataset.layer === id; t.classList.toggle('on', on); t.setAttribute('aria-selected', on); });
+  renderLegend();
+  place(true);
+  applyDim();
+  caption(D.rest.t, D.rest.d);
+  renderPanel();
+  syncSheet();
+}
+
+function renderLegend(){
+  const used = [...new Set(D.links.map(l => l[2]))];
+  document.getElementById('legend').innerHTML = used.map(k => { const K = KIND[k];
+    return `<span><svg viewBox="0 0 26 8" aria-hidden="true"><path d="M1 4H25" stroke="var(${K.col})" stroke-width="${K.w}" stroke-dasharray="${K.dash}" stroke-linecap="round" fill="none"/></svg>${K.name}</span>`; }).join('');
+}
+
+// ---- focus, dimming, caption ----
+const ct = document.getElementById('ct'), cd = document.getElementById('cd');
+let capTimer = null;
+function caption(t, d){
+  ct.style.opacity = cd.style.opacity = 0; clearTimeout(capTimer);
+  capTimer = setTimeout(() => { ct.textContent = t; cd.textContent = d; ct.style.opacity = cd.style.opacity = 1; }, RM ? 0 : 150);
+}
+const linkFor = (a, b) => links.find(l => l.a === a && l.b === b) || links.find(l => l.a === b && l.b === a) || null;
+function applyDim(){
+  let keep = null, hot = new Set();
+  if (J){ const s = D.steps[J.i]; keep = new Set([s.from, s.to]); const l = linkFor(s.from, s.to); if (l) hot.add(l); }
+  else if (focus){ keep = new Set([focus]); links.forEach(l => { if (l.a === focus || l.b === focus){ keep.add(l.a); keep.add(l.b); hot.add(l); } }); }
+  for (const k in N){ const on = !keep || keep.has(k); N[k].g.style.transition = 'opacity .3s'; N[k].g.style.opacity = on ? 1 : .18;
+    N[k].halo.setAttribute('opacity', (focus === k) || (J && keep.has(k)) ? .13 : 0); }
+  links.forEach(l => { const on = !keep || hot.has(l); l.on = on;
+    l.path.style.transition = 'opacity .3s'; l.path.style.opacity = on ? (keep ? 1 : .6) : .06;
+    l.dots.forEach(d => d.el.style.opacity = on ? 1 : .05); if (l.label) l.label.g.style.opacity = on ? 1 : .1; });
+}
+function setFocus(id){
+  focus = id; J = null; notesOpen = false;
+  applyDim();
+  if (id) caption(D.nodes[id].t, D.nodes[id].d); else caption(D.rest.t, D.rest.d);
+  renderPanel(); syncSheet();
+}
+
+// ---- journey ----
+function startJourney(i = 0){ focus = null; notesOpen = false; J = {i, t0:performance.now(), playing:!RM, last:performance.now()}; showStep(); }
+function showStep(){
+  const s = D.steps[J.i]; J.t0 = performance.now(); J.last = J.t0;
+  applyDim(); caption(s.t, `${D.nodes[s.from].name} → ${D.nodes[s.to].name} · ${s.state}`);
+  renderPanel(); syncSheet();
+}
+function go(d){ if (!J) return; J.i = (J.i + d + D.steps.length) % D.steps.length; showStep(); }
+function endJourney(){ J = null; applyDim(); caption(D.rest.t, D.rest.d); renderPanel(); syncSheet(); }
+const STEP_MS = 6200;
+
+// ---- the notebook panel ----
+const panel = document.getElementById('panel');
+// light payload highlighting: strings, comments, checks and arrows
+// a comment starts a line or follows a space, so market://… stays code
+const hilite = src => src.split('\n').map(line => {
+  const m = line.match(/(^|\s)\/[\/*]/), cut = m ? m.index + m[1].length : undefined;
+  const code = cut === undefined ? line : line.slice(0, cut), com = cut === undefined ? '' : line.slice(cut);
+  return esc(code).replace(/&quot;(.*?)&quot;/g, '<span class="s">&quot;$1&quot;</span>')
+    .replace(/✓/g, '<span class="ok">✓</span>').replace(/→/g, '<span class="ar">→</span>')
+    + (com ? `<span class="c">${esc(com)}</span>` : '');
+}).join('\n');
+
+function list(title, arr, cls = ''){ return arr && arr.length ? `<h3>${title}</h3><ul class="${cls}">${arr.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''; }
+function renderPanel(){
+  let html = '';
+  if (J){
+    const s = D.steps[J.i], n = D.steps.length;
+    html = `<div class="stepper">
+        <button class="ib" data-act="prev" aria-label="Previous step">‹</button>
+        <button class="ib" data-act="next" aria-label="Next step">›</button>
+        <span class="n">${String(J.i + 1).padStart(2, '0')} / ${n}</span>
+        <button class="ib" data-act="play">${J.playing ? 'Pause' : 'Play'}</button>
+        <button class="ib" data-act="end">Done</button></div>
+      <div class="eyebrow">Step ${J.i + 1} of ${n} · ${esc(s.tag)}</div>
+      <h2>${esc(s.t)}</h2>
+      <div class="path">${esc(D.nodes[s.from].name)} <i>→</i> ${esc(D.nodes[s.to].name)}</div>
+      <p><span class="pill">${esc(s.state)}</span></p>
+      <p>${esc(s.a)}</p>
+      <pre class="code">${hilite(s.p)}</pre>`;
+  } else if (focus){
+    const n = D.nodes[focus], R = ROLE[n.role];
+    const conn = links.filter(l => l.a === focus || l.b === focus).map(l => {
+      const K = KIND[l.kind], out = l.a === focus, other = D.nodes[out ? l.b : l.a].name;
+      const lbl = D.links.find(x => x[0] === l.a && x[1] === l.b)[3] || K.name.toLowerCase();
+      return `<li><span class="chip" style="--c:var(${K.col})">${esc(lbl)}</span> ${out ? '→' : '←'} ${esc(other)}</li>`; }).join('');
+    html = `<div class="close-row" style="display:flex;justify-content:space-between;align-items:center">
+        <div class="eyebrow"><span class="chip" style="--c:var(${R.col})">${R.label}</span></div>
+        <button class="ib close" data-act="close">Close</button></div>
+      <h2>${esc(n.t)}</h2><p class="lede">${esc(n.d)}</p>
+      ${list('Holds', n.holds)}${list('Does', n.does)}${list('Never', n.never, 'never')}
+      <h3>Connected</h3><ul class="conn">${conn}</ul>
+      ${n.refs ? `<div class="refs">Spec <b>${n.refs.c}</b> · closes <b>${n.refs.rc}</b> from deep-validation</div>` : ''}`;
+  } else {
+    html = (wide() ? '' : `<div style="display:flex;justify-content:flex-end"><button class="ib close" data-act="close">Close</button></div>`) + D.notes();
+  }
+  panel.innerHTML = html;
+  panel.scrollTop = 0;
+}
+panel.addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const a = b.dataset.act;
+  if (a === 'prev'){ J.playing = false; go(-1); }
+  else if (a === 'next'){ J.playing = false; go(1); }
+  else if (a === 'play'){ J.playing = !J.playing; J.last = performance.now(); renderPanel(); }
+  else if (a === 'end') endJourney();
+  else if (a === 'close'){ if (J) endJourney(); else setFocus(null); notesOpen = false; syncSheet(); }
+});
+let lastSheet = null;
+function syncSheet(){
+  const open = !!sheetOpen();
+  panel.classList.toggle('open', open);
+  document.body.classList.toggle('sheet', open);
+  if (open !== lastSheet){ lastSheet = open; place(false); }
+}
+
+// ---- controls ----
+document.getElementById('follow').addEventListener('click', () => startJourney(0));
+document.getElementById('notes').addEventListener('click', () => { focus = null; J = null; notesOpen = true; applyDim(); renderPanel(); syncSheet(); });
+document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => { if (t.dataset.layer !== L){ setHash(t.dataset.layer); build(t.dataset.layer); } }));
+function setHash(id){ try { history.replaceState(null, '', '#' + id); } catch(e){} }
+addEventListener('hashchange', () => { const id = location.hash.slice(1); if (LAYERS[id] && id !== L) build(id); });
+addEventListener('keydown', e => {
+  if (e.target.closest && e.target.closest('input,textarea')) return;
+  if (e.key === 'ArrowRight'){ if (J){ J.playing = false; go(1); } else startJourney(0); }
+  else if (e.key === 'ArrowLeft' && J){ J.playing = false; go(-1); }
+  else if (e.key === 'Escape'){ if (J) endJourney(); else setFocus(null); }
+});
+
+// ---- drag with springs, tap to focus (Velderx) ----
+let dragging = null, downAt = null;
+const pt = e => { const r = S.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+S.addEventListener('pointerdown', e => {
+  const g = e.target.closest('.node');
+  if (!g){ if (focus || J || notesOpen){ if (J) endJourney(); else setFocus(null); } return; }
+  const id = g.dataset.id, [x, y] = pt(e);
+  dragging = {id, ox:P[id].x - x, oy:P[id].y - y, lx:x, ly:y}; downAt = [x, y, performance.now()];
+  P[id].drag = true; S.setPointerCapture(e.pointerId);
+});
+S.addEventListener('pointermove', e => {
+  if (!dragging) return; const [x, y] = pt(e), p = P[dragging.id];
+  p.vx = x - dragging.lx; p.vy = y - dragging.ly; dragging.lx = x; dragging.ly = y;
+  p.x = x + dragging.ox; p.y = y + dragging.oy;
+});
+S.addEventListener('pointerup', e => {
+  if (!dragging) return; const [x, y] = pt(e), id = dragging.id;
+  P[id].drag = false;
+  if (Math.hypot(x - downAt[0], y - downAt[1]) < 6 && performance.now() - downAt[2] < 400) setFocus(focus === id ? null : id);
+  dragging = null;
+});
+// a cancelled touch (scroll, system gesture) must let the node spring home
+S.addEventListener('pointercancel', () => { if (!dragging) return; if (P[dragging.id]) P[dragging.id].drag = false; dragging = null; });
+
+// ---- geometry ----
+function curve(a, b, bend){
+  const dx = b.x - a.x, dy = b.y - a.y, mx = (a.x + b.x)/2 - dy*bend, my = (a.y + b.y)/2 + dx*bend;
+  return [a.x, a.y, a.x + (mx - a.x)*2/3, a.y + (my - a.y)*2/3, b.x + (mx - b.x)*2/3, b.y + (my - b.y)*2/3, b.x, b.y];
+}
+const bez = (c, t) => { const u = 1 - t; return [u*u*u*c[0] + 3*u*u*t*c[2] + 3*u*t*t*c[4] + t*t*t*c[6], u*u*u*c[1] + 3*u*u*t*c[3] + 3*u*t*t*c[5] + t*t*t*c[7]]; };
+const ease = t => t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3)/2;
+
+// ---- animation loop ----
+let last = performance.now(), spin = 0;
+function frame(now){
+  const dt = Math.min(0.033, (now - last)/1000); last = now; if (!RM) spin += dt*0.3;
+  for (const id in P){ const p = P[id]; if (p.drag) continue;
+    const k = 60, damp = 9;
+    p.vx += ((p.hx - p.x)*k - p.vx*damp)*dt; p.vy += ((p.hy - p.y)*k - p.vy*damp)*dt;
+    p.x += p.vx*dt; p.y += p.vy*dt + (RM ? 0 : Math.sin(now/1100 + id.length)*0.12);
+  }
+  for (const id in N) N[id].g.setAttribute('transform', `translate(${P[id].x},${P[id].y}) scale(${SC})`);
+  if (ringEl) ringEl.setAttribute('transform', `rotate(${spin*57.3})`);
+
+  // frame from homes, so it stays calm while nodes are dragged
+  const ids = D.frame.ids; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (const k of ids){ const p = P[k], r = (D.nodes[k].r + 36)*SC; x0 = Math.min(x0, p.hx - r); x1 = Math.max(x1, p.hx + r); y0 = Math.min(y0, p.hy - r); y1 = Math.max(y1, p.hy + r + 14*SC); }
+  const f = frameEl; f.fr.setAttribute('x', x0); f.fr.setAttribute('y', y0); f.fr.setAttribute('width', x1 - x0); f.fr.setAttribute('height', y1 - y0);
+  const fw = f.flt.getComputedTextLength() + 20;
+  const fx = D.frame.align === 'right' ? x1 - 22 - fw : x0 + 22;
+  f.flr.setAttribute('x', fx); f.flr.setAttribute('y', y0 - 9); f.flr.setAttribute('width', fw);
+  f.flt.setAttribute('x', fx + 10); f.flt.setAttribute('y', y0 + 3.5);
+
+  for (const l of links){
+    const c = curve(P[l.a], P[l.b], l.bend);
+    l.path.setAttribute('d', `M${c[0]},${c[1]} C${c[2]},${c[3]} ${c[4]},${c[5]} ${c[6]},${c[7]}`);
+    const speed = RM ? 0 : ((focus || J) && l.on ? 0.42 : 0.16);
+    for (const d of l.dots){ d.t = (d.t + dt*speed) % 1; const [x, y] = bez(c, d.t); d.el.setAttribute('cx', x); d.el.setAttribute('cy', y); }
+    if (l.label){ const [x, y] = bez(c, 0.5); const w = l.label.tx.getComputedTextLength() + 18;
+      l.label.rect.setAttribute('x', x - w/2); l.label.rect.setAttribute('y', y - 9); l.label.rect.setAttribute('width', w);
+      l.label.tx.setAttribute('x', x); l.label.tx.setAttribute('y', y + 3.6); }
+  }
+
+  // journey: the envelope rides the current hop
+  if (J){
+    if (J.playing && now - J.last > STEP_MS){ go(1); }
+    const s = D.steps[J.i], lk = linkFor(s.from, s.to);
+    const c = lk ? curve(P[lk.a], P[lk.b], lk.bend) : curve(P[s.from], P[s.to], .1);
+    const rev = lk && lk.a !== s.from;
+    const el = (now - J.t0)/1700, t = RM ? 1 : ease(Math.min(1, el % 2.4));
+    const [x, y] = bez(c, rev ? 1 - t : t);
+    env.eg.setAttribute('opacity', 1); env.eg.setAttribute('transform', `translate(${x},${y})`);
+    env.ehalo.setAttribute('r', 14 + Math.sin(now/220)*2);
+    if (env.tt.textContent !== s.tag){ env.tt.textContent = s.tag; }
+    const w = env.tt.getComputedTextLength() + 14; env.tr.setAttribute('x', -w/2); env.tr.setAttribute('width', w);
+  } else env.eg.setAttribute('opacity', 0);
+  requestAnimationFrame(frame);
+}
+addEventListener('resize', () => { lastSheet = null; syncSheet(); place(false); renderPanel(); });
+
+const start = (location.hash || '').slice(1);
+build(LAYERS[start] ? start : 'bounds');
+requestAnimationFrame(frame);
+</script>

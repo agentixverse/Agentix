@@ -1,0 +1,23 @@
+---
+title: "Schema"
+description: "The tables, and what each replaces in the previous app."
+---
+
+These tables replace the previous app's 18.
+
+| Table | Holds | Replaces |
+|---|---|---|
+| `users` | the tradespace, plus its policy | `users` |
+| `sectors` | name, mode (`live` or `paper`, which limits which orbs it may hold), scout on or off, policy | `sectors` |
+| `orbs` | sector, network thread, address, key reference, policy | `orbs` |
+| `thread_registry`, `threads` | releases installed in the tradespace; which orb each network thread made and which extensions are on it | the same two tables |
+| `thread_storage` | private thread state, never money truth | the isolated and network storage tables |
+| `templates` (+ files, blocks, versions, probes) | the studio | the strategy and probe tables |
+| `deployments` | sector, template version, sector values, status | `strategies.deployed_compilation_id` |
+| `missions` | deployment, orb, pair, state, started_by | `trade_actions` |
+| `journal` | typed entries, fills among them, owned by a sector or a test | `journal_entries`, `fills` |
+| `actions` | the door's record: one row per action and its state | the execution half of `trade_actions`; `intents` (armed state now lives in the block) |
+| `tape` | cached segments, named by hash | new |
+| `tests` | studio runs, results, borrowed sector | the legacy backtest tables |
+
+Agent memory lives in the Mastra DB, keyed by id. Portfolio snapshots stop being a table: they are worked out from fills, or written as a daily journal entry.

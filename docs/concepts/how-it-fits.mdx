@@ -1,0 +1,33 @@
+---
+title: "How it fits together"
+description: "The tradespace, its sectors and orbs, and what sits outside the box."
+---
+
+```text
+┌ YOUR MACHINE ───────────────────────────────────────────────────────┐
+│ Tradespace: studio (templates, tests) · threads · tradespace policy │
+│ └ Sector: journal · actions · positions · policy · scout            │
+│    ├ Orbs: one network thread each · extensions · orb policy        │
+│    ├ Deployments: reflex blocks watching the orbs                   │
+│    └ Missions: one per orb and pair · each with a manager           │
+│ Door · key store · tape cache · clock · UI                          │
+└─────────────────────────────────────────────────────────────────────┘
+  Outside: venues & chains · extra data · the model · you
+```
+
+## Tradespace
+
+Everything one user has: every template, every installed thread, and the tradespace policy. Threads and templates live here, so every sector can use them without asking.
+
+## Sector
+
+**One shared file that many cooks work on.** A sector holds a journal, actions and positions, plus its orbs, deployments and missions. It is not a strategy and never a backtest. A sector is either **paper** or **live**: a paper sector only holds orbs made by paper network threads, so a forward test can never reach real money. See [The sector](/concepts/sector).
+
+## Orb
+
+**One account where money sits:** a Binance account, a wallet on a chain, a paper account. Every orb is made by exactly one [network thread](/concepts/threads), fixed for life, so it is always clear where its balances and data come from.
+
+## Inside and outside the box
+
+- **Inside:** everything that holds state or makes a decision. Threads run here too, each in its own workerd sandbox, and they are the only things that talk to venues.
+- **Outside:** places that hold money or data (venues, chains, news sources), the model the agents think with, and you.

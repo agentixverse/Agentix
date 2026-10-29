@@ -1,0 +1,20 @@
+---
+title: "When things break"
+description: "Every failure is caught in one place and leaves a journal entry with its reason."
+---
+
+**The rule behind all of them:** when Agentix can't prove something, it says so and does nothing new. Unknown is a state, stale is a no-go, a crash is a refusal.
+
+| Failure | Where it's caught | What happens |
+|---|---|---|
+| A reply is lost | the action becomes `unknown` | the thread is asked about the same id; never a second order |
+| The host crashes mid-send | boot recovery | every `sent` or `unknown` action is resolved before the door reopens |
+| A thread hangs | the door's timeouts | it is marked unhealthy; no new missions on that orb; resting stops at the venue still hold |
+| The tape is stale | the scout | no-go, journaled with the tape's `as_of` |
+| The scout is late | its deadline | no-go: a missed trade costs less than a bad one |
+| Threshold code crashes | the door | the action is refused, and the broken block is named |
+| A fill doesn't match its action | the door | not applied; the action stays `unknown` and the thread is asked again |
+| The thread's P&L disagrees | the host's cross-check | flagged beside the thread's number |
+| A manager loses its memory | the journal | it rebuilds its view from the journal |
+| An update asks for more | trust | the new release stays paused until you re-trust it; the old one keeps running |
+| A balance changes with no action | reconciliation | the orb halts until you look |

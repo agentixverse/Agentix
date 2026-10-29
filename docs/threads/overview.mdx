@@ -1,0 +1,52 @@
+---
+title: "Build a thread"
+description: "Bring a venue, a chain or a data source into Agentix."
+---
+
+A thread is a small program that runs in a workerd sandbox and brings one facility into Agentix. You ship it as a release: logic, an optional UI, and a manifest, pinned together by one content hash.
+
+## Pick what you are building
+
+<CardGroup cols={3}>
+  <Card title="Network thread" icon="tower-broadcast">
+    Bridges liquidity: a broker or exchange connection, or a chain. Creates orbs.
+  </Card>
+  <Card title="Extension thread" icon="puzzle-piece">
+    Adds to an orb on a network: a DEX, a lending market, futures.
+  </Card>
+  <Card title="Data thread" icon="newspaper">
+    Adds blocks for strategies: news, sentiment, research. Moves no money.
+  </Card>
+</CardGroup>
+
+A paper thread is any of these that simulates instead of touching real money, behind the same interfaces.
+
+## What your thread can do
+
+- **Reads** (MCP resources), like `market://{base}/{quote}/ohlc` or `balances`.
+- **Actions** (MCP tools), like `trade` or `transfer`. You only ever receive actions the door admitted, each with an action id to use as your idempotency key.
+- **Private storage**, scoped to your thread on its orb. Never the source of truth for money.
+- **Contributions**: blocks for the studio palette, UI panels, journal entry types and action kinds.
+
+## What your thread can't do
+
+- Call another thread.
+- Reach any host your manifest didn't declare.
+- Act for an orb other than the one it was started for. The scope is fixed when the sandbox starts.
+- Sign with Agentix's key store, unless it is the network thread and uses that custody.
+
+## A release
+
+```text
+my-thread/
+  agx.json      the manifest
+  logic/        runs in workerd
+  ui/dist/      optional panels, shown in sandboxed frames
+```
+
+<CardGroup cols={2}>
+  <Card title="The manifest" icon="file-code" href="/threads/manifest" />
+  <Card title="Standard interfaces" icon="plug" href="/threads/interfaces" />
+  <Card title="UI panels" icon="window-maximize" href="/threads/ui" />
+  <Card title="Scan and trust" icon="shield-check" href="/threads/trust" />
+</CardGroup>

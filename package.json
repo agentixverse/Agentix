@@ -1,0 +1,20 @@
+{
+  "name": "agentix",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.3",
+  "workspaces": [
+    "*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "bun run --filter @agentix/app dev",
+    "dev:app": "bun run --filter @agentix/app dev",
+    "build": "bun run --workspaces build",
+    "build:app": "bun run --filter @agentix/app build",
+    "check": "bun run --workspaces check",
+    "check:app": "bun run --filter @agentix/app check",
+    "docs": "cd docs && npx -y mint@4.2.1166 dev --port 3333",
+    "docs:check": "cd docs && npx -y mint@4.2.1166 validate && npx -y mint@4.2.1166 broken-links"
+  }
+}

@@ -1,0 +1,44 @@
+---
+title: "Agentix"
+description: "A local-first tradespace where agents trade for you across venues, under rules you set."
+---
+
+<Info>
+**These docs come first.** They describe Agentix as it is being built, so they lead the code. Every page says what it promises; the [roadmap](/project/roadmap) says what runs today.
+</Info>
+
+Agentix runs on your machine. You connect accounts on exchanges, brokers and chains, write strategies, set the rules, and let agents trade within them. When something goes wrong, Agentix says what it knows, what it doesn't, and does nothing new until it can prove what happened.
+
+## Think of VS Code
+
+| VS Code | Agentix |
+|---|---|
+| The app | The **tradespace** |
+| An open workspace | A **sector** |
+| Extensions | **Threads** |
+| Extension packs | **Groups** |
+| User snippets | **Templates** (strategies) |
+| Workspace settings | **Deployments** |
+| Chat panels | **Agents** |
+
+## The loop in one line
+
+```text
+venue → thread → tape → reflex → signal → door (early check) → scout → mission
+  → door → thread → venue → fill → journal → manager → you
+```
+
+<CardGroup cols={2}>
+  <Card title="How it fits together" icon="sitemap" href="/concepts/how-it-fits">
+    Tradespace, sectors, orbs and what sits outside the box.
+  </Card>
+  <Card title="Threads" icon="plug" href="/concepts/threads">
+    How liquidity and data come into Agentix.
+  </Card>
+  <Card title="The door" icon="door-open" href="/concepts/door">
+    The only place an action is created.
+  </Card>
+  <Card title="Build a thread" icon="code" href="/threads/overview">
+    Bring your own venue, chain or data source.
+  </Card>
+</CardGroup>

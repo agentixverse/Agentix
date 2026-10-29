@@ -1,0 +1,28 @@
+---
+title: "Standard interfaces"
+description: "What every thread of a kind offers, so Agentix can use it without knowing which one it is."
+---
+
+Standard interfaces let the reflex, the door, the agents and core blocks use any thread. Anything beyond them a thread declares itself, as its own action kinds, blocks and panels, usually shipped in a group. A generic buy and sell can't describe every facility, and the standard set grows as specs settle.
+
+| Interface | Kind | Shape |
+|---|---|---|
+| `balances` | read | balances for the orb, each `{ amount, asset, decimals }` with `as_of` |
+| `transfer` | action | moves an asset out of the orb |
+| `trade` | action | `{ pair, side, qty }`; replies with a fill |
+| `ohlc` | read | `market://{base}/{quote}/ohlc?interval&from&to`, with `from` and `to` required |
+| `status` | read | "what happened to action X?", answered by action id |
+
+## Rules for actions
+
+- Use the action id as the idempotency key. Asking again with the same id must never act twice.
+- Answer `status` for any action id you were sent, including after a restart.
+- Report each fill with units, epoch-ms time, and your own P&L for the action.
+
+## Rules for history
+
+- Serve `from`/`to` ranges exactly; never "the last N bars".
+- Mark simulated data with `simulated: true` and a `provenance` note.
+- Data threads serve items with the time each became known (`visible_at`), so tests can replay them without look-ahead.
+
+<Warning>The standard set above is the first draft. Expect it to change before the first outside thread ships.</Warning>

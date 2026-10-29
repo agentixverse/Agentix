@@ -1,0 +1,38 @@
+---
+title: "Policy"
+description: "Rules that belong to a place. Change them, never skip them."
+---
+
+A policy is a file of blocks that belongs to a place, not to a strategy. **Context blocks** advise the agents; **threshold blocks** are enforced.
+
+## Layers
+
+Every layer must pass.
+
+| Layer | Example |
+|---|---|
+| Tradespace | at most 20% of USDC holdings at risk |
+| Sector | reserve floor 1,000 USDC; at most 3 open missions |
+| Orb | only ETH/USDC; at most 0.5 ETH per trade; no weekend trading |
+| Deployment | the strategy's own thresholds |
+
+- A strategy can tighten a policy, never loosen it.
+- **Every limit names its asset.** A limit that adds different assets must name its price source and `as_of`.
+- You can change a policy. You can't bypass it, even for your own trades.
+
+## Policy is the list; the door is the bouncer
+
+Policy is not a gate in front of the door. A second gate could be walked around, and its "yes" goes stale before the door acts. So the [door](/concepts/door) checks policy and creates the action in one step: two missions can't both spend the last of the reserve.
+
+## Where it is enforced
+
+| Where | When | Effect |
+|---|---|---|
+| **Door** | before every action | refuses if a check fails, crashes or times out; the refusal is journaled |
+| **Reflex** | on every fill, tick, clock beat and balance report | `halt` stops new missions in that scope; `force_exit` sends a close through the door |
+| **Venue** | where the thread supports it | stops rest at the venue, so they hold while Agentix is offline |
+
+- **Pre-check:** before the scout wakes, the door is asked the same question without creating anything. A doomed signal costs no model call; only the real check counts.
+- **Reconciliation** is a core threshold block: a balance change with no action behind it is journaled and halts the orb.
+- **Closes are never refused by risk limits.** A close is the opposite side of the mission's position, for no more than that position.
+- The UI says which limits hold offline and which only hold while Agentix runs.

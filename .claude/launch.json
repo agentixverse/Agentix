@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "docs",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "cd docs && npx -y mint@4.2.1166 dev --port 3333"],
+      "port": 3333
+    }
+  ]
+}

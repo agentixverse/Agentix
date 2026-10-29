@@ -1,0 +1,41 @@
+---
+title: "The manifest"
+description: "agx.json: what a thread is, what it needs and what it adds."
+---
+
+The manifest extends the agentixverse `AGX.json`.
+
+```js
+{
+  name, version, author,
+  group?: "binance",
+
+  // a network thread
+  network?: { id: "binance", custody: "thread" | "wallet" },
+  // or an extension of an orb
+  requires?: { network: "binance@^1" },
+
+  implements: ["balances", "transfer", "trade", "ohlc"],
+  hosts: ["api.binance.com"],
+  permissions: ["storage", "actions:trade"],
+
+  contributes: { resources, actions, blocks, panels, journal_types },
+  ui?: { entry: "ui/dist",
+         panels: [{ id, slot: "orb" | "dashboard" | "connect",
+                    size: "sm" | "md" | "lg" }] },
+
+  tape?: { intervals, max_range_days, simulated },
+  test_fills?: { fee_bps, slippage_bps, fill: "next_bar_open" }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `network` | This is a network thread. `custody: "thread"` means it holds its own credentials; `"wallet"` means it signs through Agentix's key store. |
+| `requires` | This is an extension; it only goes on orbs made by that network. |
+| No `network` or `requires` | A data thread: no orb, no money. |
+| `implements` | The [standard interfaces](/threads/interfaces) it supports. |
+| `hosts` | The only hosts it may reach. The scan checks the code against this list. |
+| `contributes.actions` | The only action kinds the door will admit for it. |
+| `tape` | How far back it serves history, and whether it is simulated. |
+| `test_fills` | Fee and slippage rules, so a studio test fills like the real venue. |

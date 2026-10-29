@@ -1,0 +1,32 @@
+---
+title: "Tape and clock"
+description: "Market history from the venue you trade on, read only up to now."
+---
+
+## The tape
+
+**You read prices from the venue you trade on.** Whatever thread trades a pair serves that pair's history: the network thread for a venue connection, the extension for a chain.
+
+```text
+market://{base}/{quote}/ohlc?interval=1h&from=<ms>&to=<ms>
+→ { base, quote, interval, simulated, provenance, bars: [[t,o,h,l,c,v], …] }
+```
+
+- `from` and `to` are required. A "last N bars" read gives a different answer every hour, and nothing built on it can be repeated.
+- The host caches history in **segments named by their hash**: `{ thread, uri, from, to, hash, bars }`. A segment stays while something cites it.
+- **Decisions cite the tape and never copy bars:** `inputs: [{ thread, uri, from, to, tape_hash }]`.
+- Mark prices are read from the tape at now, stamped with `as_of` and their source, and never stored.
+- Data threads never provide the price you trade on. For tests they serve their own history with `visible_at`, or their blocks are disarmed and listed as a fidelity gap.
+
+## The clock
+
+The clock decides "now". A reader only sees journal entries and bars with `visible_at ≤ now`.
+
+| Where | Now is |
+|---|---|
+| Live and forward tests | the wall clock |
+| Studio tests | the tape clock, moving bar by bar |
+
+Look-ahead is blocked in one place, for the journal and the tape alike, so the same code reads the same way in tests and live.
+
+<Warning>Stale tape is a no-go. When the tape is older than its interval allows, the scout refuses to judge and journals why.</Warning>

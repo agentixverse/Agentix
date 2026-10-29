@@ -1,0 +1,15 @@
+node_modules/
+.DS_Store
+dist/
+dist-ssr/
+.tanstack/
+.nitro/
+.output/
+.vinxi/
+.wrangler/
+coverage/
+*.local
+.env
+.env.*
+!.env.example
+*.tsbuildinfo

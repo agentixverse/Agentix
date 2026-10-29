@@ -1,0 +1,25 @@
+---
+title: "UI panels"
+description: "Ship your own screens beside your logic, shown in a sandbox."
+---
+
+A thread can ship a UI beside its logic, the way agentixverse's `gecko-paper-dex` has `logic/` and `ui/`. It is part of the release: pinned by the same hash and scanned with the logic.
+
+## Slots
+
+| Slot | Where it shows |
+|---|---|
+| `orb` | on the orb's page, e.g. an order book |
+| `dashboard` | a card on the dashboard, sized `sm`, `md` or `lg` |
+| `connect` | during setup, e.g. where you type an API key |
+
+## The sandbox
+
+- Each panel runs in a frame with no same-origin, no top navigation and no network (`connect-src 'none'`).
+- Its only way out is a **bridge** bound to its own thread, with the same scope as the thread's sandbox. A read about another orb is refused there.
+- The host passes theme tokens and the slot size, so panels look native.
+
+## Secrets and clicks
+
+- An API key typed into a connect panel goes over the bridge to the thread's private storage. It is never sent back to a panel, and the journal only records that the orb connected.
+- **A button only asks.** A Buy click becomes a door request with `started_by: "user"`, checked like any other.
