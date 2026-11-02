@@ -1,16 +1,19 @@
 import type { Database } from "bun:sqlite";
-import { Refused, SectorPolicy } from "../trading/door";
+import type { Judge } from "../agents/scout";
+import { Refused, SectorPolicy, checkStart } from "../trading/door";
 import { activeHalts, liftHalt, raiseHalt } from "../trading/halts";
 import { append, nowFor, type By, type Money } from "../trading/journal";
 import { positionOf, type Mission } from "../trading/positions";
 import { raiseForceExit, type Trading } from "../trading/trading";
 import { Refusal } from "../tradespace/errors";
+import { getSector } from "../tradespace/sectors";
 import type { Block, Evaluate, Outcome } from "./blocks";
 import { storeBlock } from "./blocks";
 import { closedBy, intervalMs, isStale, type Bar } from "./tape";
 import { canonicalHash } from "../infrastructure/canonical";
 
 const REFLEX: By = { kind: "reflex" };
+const SCOUT: By = { kind: "scout" };
 const LOOKBACK = 300;
 
 export type Deployment = {
@@ -39,6 +42,8 @@ export function createReflex(deps: {
   readBars: ReadBars;
   dataDir: string;
   log: (event: string, detail?: Record<string, unknown>) => void;
+  /** The scout, for sectors that have it on. A studio test has none: it tests the reflex alone. */
+  judge?: Judge;
 }) {
   const seen = new Map<number, number>(); // deployment → newest bar evaluated
   const flights = singleFlight(deps.log);
@@ -114,6 +119,27 @@ export function createReflex(deps: {
       const r = await deps.evaluate(c.hash, { bars });
       if (r.outcome !== "fired") return blocked(`condition ${c.name}: ${r.outcome}`);
     }
+    // The rest of the pre-check is the door's own question, creating nothing. Nobody is asked
+    // about a signal the door would refuse.
+    const qty = JSON.parse(dep.qty) as Money;
+    try {
+      checkStart(d, { orb_id: dep.orb_id, pair: dep.pair, qty });
+    } catch (error) {
+      if (!(error instanceof Refused)) throw error;
+      return blocked(error.message);
+    }
+    let by: By["kind"] = "reflex";
+    if (deps.judge && getSector(d, dep.sector_id).scout_on) {
+      const j = await deps.judge(d, {
+        key, sector_id: dep.sector_id, orb_id: dep.orb_id, deployment_id: dep.id, pair: dep.pair, interval: dep.interval, qty, bar_t: barT, tape_hash: segment.hash, bars,
+      });
+      d.transaction(() => {
+        append(d, { sector_id: dep.sector_id, type: "scout.decided", by: SCOUT, cause: key, content: { key, go: j.go, reason: j.reason, brief_hash: j.brief_hash, ms: j.ms } });
+        if (!j.go) append(d, { sector_id: dep.sector_id, type: "no_go", by: SCOUT, cause: key, content: { key, reason: j.reason } });
+      }).immediate();
+      if (!j.go) return;
+      by = "scout";
+    }
     // A stop asked for while this was being checked wins: draining admits nothing new.
     if (!admitting) {
       d.transaction(() => append(d, { sector_id: dep.sector_id, type: "no_go", by: REFLEX, cause: key, content: { key, reason: "the host is stopping" } })).immediate();
@@ -121,8 +147,7 @@ export function createReflex(deps: {
     }
     try {
       await deps.trading.startMission({
-        command_id: key, orb_id: dep.orb_id, pair: dep.pair, side: "buy", qty: JSON.parse(dep.qty) as Money,
-        started_by: "reflex", deployment_id: dep.id,
+        command_id: key, orb_id: dep.orb_id, pair: dep.pair, side: "buy", qty, started_by: by, deployment_id: dep.id,
       });
     } catch (error) {
       if (!(error instanceof Refusal)) throw error; // the door journaled it as blocked

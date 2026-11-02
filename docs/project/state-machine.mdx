@@ -61,12 +61,12 @@ flowchart LR
 
 | Machine | One per | Kind | Where it lives | Who moves it | Source |
 |---|---|---|---|---|---|
-| [Signal](#signal) | probe firing | derived | journal entries that cite it | the reflex, door, scout | stated; built in Flow 05, without the scout |
+| [Signal](#signal) | probe firing | derived | journal entries that cite it | the reflex, door, scout | stated; built in Flows 05 and 06 |
 | [Door request](#door-request) | request | in memory | one transaction | the door | stated; built in Flow 04 |
 | [Mission](#mission) | position on an orb and pair | stored | `missions` | one function, on fills | stated; built in Flow 04 |
 | [Action](#action) | thing done to the outside | stored | `actions` | only the door | stated; built in Flow 04 |
 | [Position](#position) | mission | derived | the sum of its fills | nobody | stated |
-| [Manager](#manager) | mission | in memory | memory is notes; the journal is truth | events | wake rules stated; states filled in |
+| [Manager](#manager) | mission | stored | `managers`, with its conversation in Mastra's memory | events | wake rules stated; states filled in; built in Flow 06 |
 | [Block](#block) | armed block | in memory | rebuilt from the deployment | the reflex | filled in, from the previous app's intent book; built in Flow 05 |
 | [Threshold](#threshold) | threshold block and scope | derived | latest `policy` entry | the reflex | effects stated; writing on change filled in; built in Flow 05 |
 | [Halt](#halt) | scope | derived | open `halt` entries | the reflex, door, you | effect stated; set of reasons filled in; built in Flow 04 |
@@ -84,7 +84,7 @@ flowchart LR
 | [Test](#test) | studio run | stored | `tests` | the test runner | filled in; built in Flow 05 |
 | [Deployment](#deployment) | template in a sector | stored | `deployments` | the scout, you | words from the map and roadmap; meanings filled in |
 
-The tradespace, journal and policy have no lifecycle. The tradespace exists; journal and policy only grow, one entry or version at a time. The scout holds no state: its work shows up as the signal's `judging`.
+The tradespace, journal and policy have no lifecycle. The tradespace exists; journal and policy only grow, one entry or version at a time. The scout holds no state: its work shows up as the signal's `judging`, and its decision as a `scout.decided` entry citing the brief it saw.
 
 ## One round trip, machine by machine
 
@@ -218,7 +218,7 @@ stateDiagram-v2
 
 ### Manager
 
-One per mission. It handles one event at a time and queues the rest, so a chat during a run waits instead of being lost. Which events it has seen is tracked by journal `seq`, so a crash re-delivers them. A model failure is journaled and changes nothing else, since exits belong to the reflex.
+One per mission. When it wakes it reads everything that happened since it last looked, at once, and anything that arrives during the run waits for the next one. Which events it has seen is tracked by journal `seq`, so a crash re-delivers them. A model failure is journaled and changes nothing else, since exits belong to the reflex. **Built in Flow 06.** At boot, a manager that was `thinking` is `asleep` again, since nothing is thinking any more.
 
 ```mermaid
 stateDiagram-v2

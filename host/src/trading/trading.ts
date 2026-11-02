@@ -433,12 +433,12 @@ export function createTrading(deps: {
       return getMission(d, missionId)!;
     },
 
-    async armStop(missionId: number, triggerPrice: string) {
+    async armStop(missionId: number, triggerPrice: string, by: By = USER) {
       const d = db();
       if (!getMission(d, missionId)) throw new Refusal(404, `no mission ${missionId}`);
       let action: Action | null = null;
       d.transaction(() => {
-        action = admitStop(d, missionId, triggerPrice, USER);
+        action = admitStop(d, missionId, triggerPrice, by);
       }).immediate();
       if (action) await track(send((action as Action).id));
       return getMission(d, missionId)!;

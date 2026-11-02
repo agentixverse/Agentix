@@ -83,6 +83,8 @@ async function setup(env: Record<string, string> = {}, network = "paper-net", ex
 }
 async function desk(h: Host, network = "paper-net", extensions = ["fault-dex"]) {
   const sector = (await h.call("POST", "/sectors", { command_id: cmd(), name: "Desk", mode: "paper" })).body;
+  // These test the reflex alone. The scout has its own tests.
+  await h.call("PATCH", `/sectors/${sector.id}`, { scout_on: false });
   const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network, extensions })).body;
   await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", 10_000, "connected");
   return { sector, orb };

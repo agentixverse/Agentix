@@ -279,4 +279,30 @@ export const MIGRATIONS: Migration[] = [
       hasColumns(db, "tests", ["version_id", "state", "report"]);
     },
   },
+  {
+    // Flow 06. A manager per mission: where it has read the journal to, so a crash re-delivers
+    // what it hadn't finished. Its conversation lives in Mastra's memory, never here. A brief is
+    // what the scout saw, kept under its hash, as tape segments are.
+    id: "0007-agents",
+    sql: `
+      CREATE TABLE managers (
+        id         INTEGER PRIMARY KEY REFERENCES missions (id), -- one per mission, so its id
+        sector_id  INTEGER NOT NULL REFERENCES sectors (id),
+        state      TEXT NOT NULL CHECK (state IN ('asleep', 'thinking', 'ended')),
+        seen_seq   INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+      ) STRICT;
+      CREATE TABLE briefs (
+        hash       TEXT PRIMARY KEY,
+        content    TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      ) STRICT;
+      CREATE TRIGGER briefs_are_fixed BEFORE UPDATE ON briefs
+      BEGIN SELECT RAISE(ABORT, 'a brief never changes'); END;
+    `,
+    verify(db) {
+      hasColumns(db, "managers", ["id", "state", "seen_seq"]);
+      hasColumns(db, "briefs", ["hash", "content"]);
+    },
+  },
 ];

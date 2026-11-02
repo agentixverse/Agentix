@@ -21,9 +21,11 @@ These tables replace the previous app's 18. Each one arrives with the flow that 
 | `tape` | cached segments, named by hash | new |
 | `templates`, `template_versions` | a template and its versions; a version never changes | the strategy tables |
 | `tests` | studio runs: setup, state and report. A run's missions and actions live in its own scratch database, removed when it ends | the legacy backtest tables |
+| `managers` | one per mission: its state, and the journal `seq` it has read to | new |
+| `briefs` | what the scout saw for a decision, kept under its hash, as tape segments are. A brief never changes | new |
 
 A release's files live in `releases/<hash>/` in the data folder, and are checked against the hash before they run, so an orb pinned to an old release can still run it. A running sandbox's files are in `sandboxes/`, and they are removed when it stops or at the next boot.
 
 Background jobs live in a second file, `jobs.db`, owned by [bunqueue](https://bunqueue.dev), with no Redis. Every job is written with `durable: true`, because without it a crash loses jobs that were already accepted. Delivery is at least once, so a job must be safe to run twice, and money never moves from a job on its own.
 
-Agent memory lives in the Mastra DB, keyed by id. Portfolio snapshots stop being a table: they are worked out from fills, or written as a daily journal entry.
+Agent memory lives in the Mastra DB, `memory.db` in the data folder, keyed by id: resource `sector:<id>`, one conversation per mission. It is the managers' notes. What you wrote and what a manager said are journal entries too, so the record never depends on it. Portfolio snapshots stop being a table: they are worked out from fills, or written as a daily journal entry.

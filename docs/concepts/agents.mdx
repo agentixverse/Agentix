@@ -14,11 +14,13 @@ Two agents with narrow jobs.
 
 <Steps>
   <Step title="Signal">A deployment's probe fires on an orb and pair, and a `signal` entry is written.</Step>
-  <Step title="Pre-check">The door is asked without creating anything: is anything halted, is there room under every limit, is the orb and pair free, is the tape fresh? If not, a `blocked` entry is written and nothing else happens.</Step>
-  <Step title="The scout judges">It has about ten seconds. It reads the **brief**, built on the spot from local data: recent tape, open positions, room under each limit, recent entries, and data-thread block values. The brief's hash is stored with the decision. **A missed deadline is a no-go.**</Step>
+  <Step title="Pre-check">The door is asked without creating anything: is anything halted, is there room under every limit, is the orb and pair free, is the tape fresh? If not, a `blocked` entry is written and nothing else happens. The scout is never asked about a signal the door would refuse.</Step>
+  <Step title="The scout judges">It has about ten seconds. It reads the **brief**, built on the spot from local data: recent tape, open positions, room under each limit, and recent entries. The brief is kept under its hash, and the decision cites it. **A missed deadline is a no-go**, and so is an answer in the wrong shape or a model that fails.</Step>
   <Step title="The mission starts">`start_mission({ deployment, orb, pair, started_by })` creates the mission, in `opening`, and its manager.</Step>
   <Step title="The entry goes to the door">The door checks everything again, then hands the action to the thread.</Step>
 </Steps>
+
+**The scout needs a model.** Set `AGENTIX_MODEL` to `provider/model`, such as `anthropic/claude-sonnet-4-6`, with the provider's own key, or add `AGENTIX_MODEL_URL` and `AGENTIX_MODEL_KEY` for any OpenAI-compatible endpoint, Ollama among them. With no model, a scout that is on says no to every signal, and says why. Agentix turns Mastra's usage reporting off.
 
 **The scout can be turned off.** Then the deployment that fired starts the mission straight after the pre-check: faster, but nothing judges the signal. If two deployments fire on the same orb and pair, the earlier signal wins and the other is journaled as `blocked: pair busy`.
 
@@ -46,6 +48,8 @@ Signals in flight and missions that never tried their entry are dropped at a res
 ## Managers
 
 - Memory lives in the Mastra DB, with resource `sector:<id>` and the mission id as the conversation. Never names.
-- **It wakes only on events:** its mission's fills, its exits firing, a policy halt, your chat, or a check-in you schedule. Never on every tick; exits are reflex blocks.
-- Proposed changes go through the door. Tightening a stop reduces risk; loosening needs policy room.
+- **It wakes only on events:** its mission's fills, a refusal, a halt over it, your chat, and its mission closing. Never on every tick; exits are reflex blocks. Check-ins you schedule aren't built yet.
+- **You talk to it** with `POST /missions/:id/chat`, and read the conversation with `GET /missions/:id/chat`. With no model, chat is refused rather than left unanswered.
+- What a thread said word for word never reaches it: only the host's own account of what happened.
+- It can close all or part of its mission, or arm a stop, and nothing else. Each goes through the door as `manager`, so policy holds. Once its mission is closed it still answers you, and is offered nothing to act with.
 - **The journal is truth; memory is the manager's notes.** After a crash, a manager rebuilds from the journal.

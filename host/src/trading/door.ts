@@ -75,7 +75,7 @@ function requireNoHalt(db: Database, sectorId: number, orbId: number) {
  * Positions in this asset plus what entries still out could add. An `unknown` entry counts: it
  * may have happened. A position is in its entry's asset, so others never add in.
  */
-function committedOn(db: Database, orbId: number, asset: string): bigint {
+export function committedOn(db: Database, orbId: number, asset: string): bigint {
   let n = 0n;
   const missions = db.query("SELECT id FROM missions WHERE orb_id = ? AND state != 'closed'").all(orbId) as { id: number }[];
   for (const { id } of missions) {

@@ -14,6 +14,7 @@ import { activeHalts } from "../trading/halts";
 import { append, readJournal } from "../trading/journal";
 import { getMission } from "../trading/positions";
 import type { Trading } from "../trading/trading";
+import type { Managers } from "../agents/managers";
 import { Refusal } from "../tradespace/errors";
 import * as orbs from "../tradespace/orbs";
 import * as sectors from "../tradespace/sectors";
@@ -42,6 +43,7 @@ const Qty = z.strictObject({ amount: z.string().regex(/^[1-9]\d*$/), asset: text
 const StartMission = z.strictObject({ command_id: commandId, orb_id: z.number().int().positive(), pair: text, side: z.enum(["buy", "sell"]), qty: Qty });
 const CloseMission = z.strictObject({ qty: z.string().regex(/^[1-9]\d*$/).optional() });
 const ArmStop = z.strictObject({ trigger_price: z.string().regex(/^\d+(\.\d+)?$/) });
+const Chat = z.strictObject({ text: z.string().trim().min(1).max(4000) });
 const WriteOff = z.strictObject({ note: z.string().trim().min(1).max(2000) });
 const Reason = z.strictObject({ reason: z.string().trim().min(1).max(2000) });
 const Blocks = z.array(BlockInput).min(1).max(50);
@@ -68,6 +70,7 @@ export type Api = {
   capabilities: () => Record<string, Capability>;
   db: () => Database | null;
   trading: () => Trading | null;
+  managers: () => Pick<Managers, "chat" | "conversation">;
   studio: () => { dataDir: string; enqueueTest: (id: number) => Promise<void>; accept: (orb: { id: number; sector_id: number }) => Promise<void> } | null;
   sandboxes: () => unknown;
   stopSandboxes: (orbId: number, thread?: string) => Promise<void>;
@@ -195,6 +198,10 @@ export function serve(api: Api) {
       }
       case "POST /missions/:id/close":
         return json(trading().view(await trading().close(num(parts[1]), (await body(CloseMission)).qty)));
+      case "POST /missions/:id/chat":
+        return json({ seq: api.managers().chat(num(parts[1]), (await body(Chat)).text) }, 202);
+      case "GET /missions/:id/chat":
+        return json(api.managers().conversation(num(parts[1])));
       case "POST /missions/:id/stop":
         return json(trading().view(await trading().armStop(num(parts[1]), (await body(ArmStop)).trigger_price)));
       case "POST /actions/:id/write_off":

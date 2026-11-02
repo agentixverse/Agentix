@@ -2,7 +2,7 @@ export type Capability = { status: "ready" | "degraded" | "absent"; reason?: str
 
 // What actually works right now, so nothing has to pretend (RC11). Pieces that don't exist yet
 // say so and name the flow that builds them.
-export function capabilities(parts: { database: boolean; queue: boolean; threads: boolean; sandbox: Capability }): Record<string, Capability> {
+export function capabilities(parts: { database: boolean; queue: boolean; threads: boolean; sandbox: Capability; agents: Capability }): Record<string, Capability> {
   const up = (ok: boolean, what: string): Capability =>
     ok ? { status: "ready" } : { status: "absent", reason: `${what} is not open` };
   return {
@@ -14,6 +14,6 @@ export function capabilities(parts: { database: boolean; queue: boolean; threads
     sandbox: parts.sandbox,
     door: parts.threads ? { status: "ready" } : { status: "absent", reason: "the sandbox is off" },
     reflex: parts.threads ? { status: "ready" } : { status: "absent", reason: "the sandbox is off" },
-    agents: { status: "absent", reason: "built in flow 06" },
+    agents: parts.agents,
   };
 }

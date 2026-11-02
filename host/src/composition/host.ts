@@ -16,6 +16,9 @@ import { discoverReleases } from "../threads/releases";
 import { blockRunner } from "../reflex/blocks";
 import { acceptBalances, reconcileOrb } from "../reflex/reconcile";
 import { createReflex, singleFlight, type Reflex } from "../reflex/reflex";
+import { createManagers, type Managers } from "../agents/managers";
+import { toModel } from "../agents/model";
+import { createScout, noModel } from "../agents/scout";
 import { moveTest, runTest, type TestSetup } from "../reflex/studio";
 import { readSegment } from "../reflex/tape";
 import { createTrading, type Trading } from "../trading/trading";
@@ -59,6 +62,7 @@ export function createHost(config: Config, deps: Deps = {}) {
   let sandboxes: Sandboxes | null = null;
   let trading: Trading | null = null;
   let reflex: Reflex | null = null;
+  let managers: Managers | null = null;
   let reflexTimer: ReturnType<typeof setInterval> | null = null;
   const reconciling = singleFlight(log);
   let unlock: (() => void) | null = null;
@@ -118,6 +122,9 @@ export function createHost(config: Config, deps: Deps = {}) {
     trading = createTrading({ db: () => db, sandboxes: sb, log, callTimeoutMs: deps.callTimeoutMs, sweepMs: deps.sweepMs, drainMs: config.drainMs });
     const t = trading;
     const evaluate = blockRunner(sb);
+    const model = toModel(config.model);
+    const mg = createManagers({ db: () => db, model, dataDir: config.dataDir, trading: t, log });
+    managers = mg;
     // Live bars come from the thread that trades the pair, the same as any other read.
     const r = createReflex({
       db: () => db,
@@ -125,6 +132,7 @@ export function createHost(config: Config, deps: Deps = {}) {
       evaluate,
       dataDir: config.dataDir,
       log,
+      judge: model ? createScout(model, config.scoutMs) : noModel,
       readBars: async (dep, from, to) => {
         const d = db!;
         const thread = threadForOrb(d, dep.orb_id);
@@ -166,8 +174,10 @@ export function createHost(config: Config, deps: Deps = {}) {
           queue: queue !== null,
           threads: !!threads,
           sandbox: threads ? sb.capability() : { status: "absent", reason: "turned off" },
+          agents: model ? { status: "ready" } : { status: "absent", reason: "no model is set: AGENTIX_MODEL" },
         }),
       trading: () => (threads === null ? null : t),
+      managers: () => mg,
       studio: () =>
         threads === null
           ? null
@@ -188,6 +198,7 @@ export function createHost(config: Config, deps: Deps = {}) {
     const recoverers: Recoverer[] = [
       { name: "actions", run: () => t.recover() },
       { name: "signals", run: () => r.recover() },
+      { name: "managers", run: (x: Database) => mg.recover(x) },
       {
         name: "tests",
         // A test cut off by a crash is failed, and running it again costs nothing.
@@ -218,6 +229,7 @@ export function createHost(config: Config, deps: Deps = {}) {
   // Each unit on a beat runs on its own, so one slow thread delays only what depends on it.
   function beat(r: Reflex, sb: Sandboxes) {
     r.tick();
+    managers?.tick();
     const d = db;
     if (!d) return;
     for (const orb of d.query("SELECT id, sector_id FROM orbs WHERE state = 'connected'").all() as { id: number; sector_id: number }[]) {
@@ -301,7 +313,7 @@ export function createHost(config: Config, deps: Deps = {}) {
         reflex?.close();
         log("stopping", { reason });
         if (reflexTimer) clearInterval(reflexTimer);
-        const beats = Promise.allSettled([reflex?.drain(), reconciling.drain()]);
+        const beats = Promise.allSettled([reflex?.drain(), reconciling.drain(), managers?.drain()]);
         await Promise.race([beats, Bun.sleep(config.drainMs)]);
         await trading?.stop();
         await queue?.stop(config.drainMs);
