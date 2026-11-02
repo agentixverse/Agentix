@@ -60,6 +60,8 @@
               "project/roadmap",
               "project/root-causes",
               "project/state-machine",
+              "project/permutations",
+              "project/thread-ui-plan",
               "project/schema",
               "project/words",
               "project/open-questions"

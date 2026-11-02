@@ -3,7 +3,7 @@ title: "State machine"
 description: "Every thing in Agentix that has a state, what moves it, and what must always be true."
 ---
 
-{/* new words: archived asleep detached draining thinking */}
+{/* new words: asleep thinking */}
 
 <Note>
 Every move here is either **stated** by a concept page or the map, or **filled in**: no page says it, so this page picks the plain default to make the machine complete. The Source column below says which. Questions a default shouldn't answer are in [decisions still open](#decisions-still-open).
@@ -392,7 +392,7 @@ stateDiagram-v2
 
 ## Setup
 
-These move when you act, and every one refuses to erase something money still depends on.
+These move when you act, and every one refuses to erase something money still depends on. [Permutations](/project/permutations) tries every command in every state.
 
 ### Release
 
@@ -411,7 +411,7 @@ stateDiagram-v2
   superseded --> [*]
 ```
 
-Threads that ship with Agentix are trusted by shipping unless the scan flags them or an update asks for more; then they wait in `scanned` for you, and the old release keeps running. The scan reports what it didn't check. A `superseded` release stays on disk until no attachment pins it and it has no action left to answer about.
+Threads that ship with Agentix are trusted by shipping unless the scan flags them or an update asks for more; then they wait in `scanned` for you, and the old release keeps running. So does a release older than the installed one, which can't be trusted at all. The scan reports what it didn't check. A `superseded` release stays on disk until no attachment pins it and it has no action left to answer about.
 
 ### Attachment
 
@@ -591,7 +591,7 @@ The concept pages didn't have these until this page was written. Each was tested
 
 ### New words
 
-The naming rule says a new word has to prove itself. The checker lists every state word no other page uses. It searches text, so it can't see that `opening` is new as a state, or `fenced` as a term. Those two are added by hand.
+The naming rule says a new word has to prove itself. These state words were new with this page. The checker flags any state word no other page uses, so anything added later has to be declared here too.
 
 | Word | Why it's needed |
 |---|---|

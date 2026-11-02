@@ -3,7 +3,7 @@ title: "Schema"
 description: "The tables, and what each replaces in the previous app."
 ---
 
-These tables replace the previous app's 18. Each one arrives with the flow that needs it, so the database only holds what runs. What is fixed for life is enforced in the database too, and a retried command finds what it already made, by its `command_id`.
+These tables replace the previous app's 18. Each one arrives with the flow that needs it, so the database only holds what runs. What is fixed for life is enforced in the database too, and a retried command finds what it already made, by its `command_id`, compared with what it first asked for rather than what the row says now.
 
 | Table | Holds | Replaces |
 |---|---|---|
@@ -12,7 +12,7 @@ These tables replace the previous app's 18. Each one arrives with the flow that 
 | `sectors` | name, mode (`live` or `paper`, which limits which orbs it may hold, fixed for life), scout on or off, policy | `sectors` |
 | `orbs` | sector and network (both fixed for life), name, your context, address, key reference, policy | `orbs` |
 | `thread_registry`, `threads` | releases installed in the tradespace; which orb each network thread made and which extensions are on it | the same two tables |
-| `thread_storage` | private thread state, per thread and orb, never money truth | the isolated and network storage tables |
+| `thread_storage` | private thread state, per thread and orb, versioned so writers can't overwrite each other, never money truth | the isolated and network storage tables |
 | `templates` (+ files, blocks, versions, probes) | the studio | the strategy and probe tables |
 | `deployments` | sector, template version, sector values, status | `strategies.deployed_compilation_id` |
 | `missions` | deployment, orb, pair, state, started_by | `trade_actions` |

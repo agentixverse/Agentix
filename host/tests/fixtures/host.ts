@@ -27,6 +27,7 @@ const threads: ThreadCaller | null | undefined = env.CONNECT === "real"
         appendFileSync(join(config.dataDir, "connect-calls.log"), `${orb.id}\n`);
         console.log(JSON.stringify({ event: "connect-called", n, orb: orb.id }));
         if (env.CONNECT === "hang") await Bun.sleep(60_000);
+        if (env.CONNECT === "slow") await Bun.sleep(400);
         if (n <= Number(env.CONNECT_FAILS ?? 0)) throw new Error(`venue said no (${n})`);
         return { address: `0xpaper${orb.id}` };
       },
@@ -40,6 +41,11 @@ const host = createHost(config, {
     {
       name: "fixture",
       async run() {
+        if (env.ADD_FAILS) {
+          host.queue!.addRetrying = async () => {
+            throw new Error("the job file is unwell");
+          };
+        }
         if (env.ENQUEUE) {
           await host.queue!.add("note", { label: env.ENQUEUE });
           console.log(JSON.stringify({ event: "enqueued" }));

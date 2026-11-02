@@ -3,6 +3,7 @@ import { cpSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, stat
 import { join, relative } from "node:path";
 import { canonicalHash, sha256 } from "../infrastructure/canonical";
 import { move } from "../lifecycle/machine";
+import { Refusal } from "../tradespace/errors";
 import { releaseMachine, type ReleaseState } from "../lifecycle/machines";
 import { Manifest, asksForNothingNew } from "./manifest";
 import { scan, type ScanReport } from "./scan";
@@ -41,24 +42,58 @@ export function installedRelease(db: Database, name: string): Release | null {
   return r && decode(r);
 }
 
-function readFolder(dir: string): Record<string, string> {
-  const out: Record<string, string> = {};
+export type Files = Record<string, Uint8Array>;
+export const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+
+function readFolder(dir: string): Files {
+  const out: Files = {};
   const walk = (d: string) => {
     for (const f of readdirSync(d).sort()) {
       if (f.startsWith(".")) continue;
       const p = join(d, f);
       if (statSync(p).isDirectory()) walk(p);
-      else out[relative(dir, p)] = readFileSync(p, "utf8");
+      else out[relative(dir, p)] = readFileSync(p);
     }
   };
   walk(dir);
   return out;
 }
 
-/** The release's name: the manifest plus every byte of its code (RC6). */
-function hashRelease(manifest: Manifest, files: Record<string, string>): string {
-  const code = Object.fromEntries(Object.entries(files).map(([p, text]) => [p, sha256(text)]));
+/** The release's name: the manifest plus every byte, as bytes, so an image counts too (RC6). */
+function hashRelease(manifest: Manifest, files: Files): string {
+  const code = Object.fromEntries(Object.entries(files).map(([p, bytes]) => [p, sha256(bytes)]));
   return canonicalHash({ manifest, code });
+}
+
+function requireScanned(db: Database, hash: string): Release {
+  const r = byHash(db, hash);
+  if (!r) throw new Refusal(404, `no release ${hash}`);
+  if (r.state !== "scanned") throw new Refusal(409, `release ${hash.slice(0, 12)} is ${r.state}, so it isn't waiting for you`);
+  return r;
+}
+
+/** You decide. The scan informs that; it doesn't replace it. */
+export function trustRelease(db: Database, hash: string): Release {
+  return db.transaction(() => {
+    const r = requireScanned(db, hash);
+    const current = installedRelease(db, r.name);
+    if (current && Bun.semver.order(r.version, current.version) < 0) {
+      throw new Refusal(409, `${r.name} ${current.version} is installed, and a pin only moves forward (16 F05)`);
+    }
+    move(db, releaseMachine, "thread_registry", r.id, "scanned", "trusted", { trusted_by: "user" });
+    if (current) move(db, releaseMachine, "thread_registry", current.id, "installed", "superseded");
+    move(db, releaseMachine, "thread_registry", r.id, "trusted", "installed");
+    return byHash(db, hash)!;
+  }).immediate();
+}
+
+/** Final: you are never asked twice about the same hash. */
+export function declineRelease(db: Database, hash: string): Release {
+  return db.transaction(() => {
+    const r = requireScanned(db, hash);
+    move(db, releaseMachine, "thread_registry", r.id, "scanned", "declined");
+    return byHash(db, hash)!;
+  }).immediate();
 }
 
 const storedAt = (dataDir: string, hash: string) => join(dataDir, "releases", hash);
@@ -75,11 +110,11 @@ function storeRelease(dataDir: string, from: string, hash: string) {
 }
 
 /** The files of a release, proved to be the bytes it was named for (16 F04). */
-export function loadRelease(dataDir: string, hash: string): { manifest: Manifest; files: Record<string, string> } {
+export function loadRelease(dataDir: string, hash: string): { manifest: Manifest; files: Files } {
   const dir = storedAt(dataDir, hash);
   if (!existsSync(dir)) throw new Error(`release ${hash.slice(0, 12)} has no stored files`);
   const files = readFolder(dir);
-  const manifest = Manifest.parse(JSON.parse(files["agx.json"] ?? "null"));
+  const manifest = Manifest.parse(JSON.parse(text(files["agx.json"] ?? new Uint8Array())));
   if (hashRelease(manifest, files) !== hash) {
     throw new Error(`release ${hash.slice(0, 12)} doesn't match its hash; its files were changed`);
   }
@@ -90,6 +125,10 @@ export function loadRelease(dataDir: string, hash: string): { manifest: Manifest
 // it or an update asks for more. Then it stays `scanned`, waiting for you, and the old release
 // keeps running. Safe to run on every boot: a release already seen is left alone.
 export function discoverReleases(db: Database, threadsDir: string, dataDir: string, log: Log) {
+  const stored = join(dataDir, "releases");
+  if (existsSync(stored)) {
+    for (const f of readdirSync(stored)) if (f.endsWith(".partial")) rmSync(join(stored, f), { recursive: true, force: true });
+  }
   if (!existsSync(threadsDir)) return;
   for (const folder of readdirSync(threadsDir).sort()) {
     const dir = join(threadsDir, folder);
@@ -112,7 +151,7 @@ export function discoverReleases(db: Database, threadsDir: string, dataDir: stri
 function admit(
   db: Database,
   manifest: Manifest,
-  files: Record<string, string>,
+  files: Files,
   hash: string,
   log: Log
 ) {
@@ -122,11 +161,12 @@ function admit(
     )
     .get(hash, manifest.name, manifest.version, JSON.stringify(manifest), Date.now()) as { id: number };
 
-  const report = scan(manifest, files);
+  const report = scan(manifest, Object.fromEntries(Object.entries(files).map(([p, b]) => [p, text(b)])));
   move(db, releaseMachine, "thread_registry", id, "found", "scanned", { scan: JSON.stringify(report) });
 
   const current = installedRelease(db, manifest.name);
-  if (report.flags.length || (current && !asksForNothingNew(manifest, current.manifest))) {
+  const older = current !== null && Bun.semver.order(manifest.version, current.version) < 0;
+  if (report.flags.length || older || (current && !asksForNothingNew(manifest, current.manifest))) {
     log("thread-waiting", { name: manifest.name, version: manifest.version, flags: report.flags });
     return;
   }

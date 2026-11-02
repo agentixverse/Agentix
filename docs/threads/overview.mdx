@@ -25,7 +25,7 @@ A paper thread is any of these that simulates instead of touching real money, be
 
 - **Reads** (MCP resources), like `market://{base}/{quote}/ohlc` or `balances`.
 - **Actions** (MCP tools), like `trade` or `transfer`. You only ever receive actions the door admitted, each with an action id to use as your idempotency key.
-- **Private storage**, scoped to your thread on its orb, through the `HOST` binding: `env.HOST.fetch("http://host/storage")` to read, with `PUT` and a JSON body to write. Ask for it with the `storage` permission. Never the source of truth for money.
+- **Private storage**, scoped to your thread on its orb, through the `HOST` binding: `env.HOST.fetch("http://host/storage")` to read, with `PUT` and a JSON body to write. Each read gives an `etag`, and a write must send it back as `If-Match`; if something else wrote first you get a 412, so read again and retry. Ask for it with the `storage` permission. Never the source of truth for money.
 - **Contributions**: blocks for the studio palette, UI panels, journal entry types and action kinds.
 
 ## What your thread can't do

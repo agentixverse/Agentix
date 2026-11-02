@@ -1,0 +1,124 @@
+---
+title: "Permutations"
+description: "Every command against every state. A test runs each cell on a real host, so this page can't drift."
+---
+
+The [state machine](/project/state-machine) draws the moves that should happen. This page covers the rest: every command tried in every state, including the ones that should be refused.
+
+`bun run test` reads these tables and runs each cell against a real host, with real migrations and real workerd. A number is the HTTP status the cell must return. `—` means the combination can't exist.
+
+## Orb
+
+Each cell uses a fresh orb in that state.
+
+{/* table: orb */}
+| Command | `created` | `connected` | `archived` |
+|---|---|---|---|
+| read it | 200 | 200 | 200 |
+| read it, no token | 401 | 401 | 401 |
+| read balances | 200 | 200 | 409 |
+| change name and context | 200 | 200 | 409 |
+| send `sector_id` | 400 | 400 | 400 |
+| send `state` | 400 | 400 | 400 |
+| ask to connect | 200 | 200 | 409 |
+| attach an extension | 200 | 200 | 409 |
+| attach one already there | 200 | 200 | 409 |
+| attach one for another network | 400 | 400 | 409 |
+| attach a network thread | 400 | 400 | 409 |
+| attach an unknown thread | 400 | 400 | 409 |
+| detach an extension | 200 | 200 | 409 |
+| detach the network thread | 409 | 409 | 409 |
+| archive | 200 | 200 | 200 |
+| delete | 404 | 404 | 404 |
+| retry the create | 200 | 200 | 200 |
+| retry the create after a rename | 200 | 200 | 200 |
+| retry the create after attaching more | 200 | 200 | 200 |
+| same command id, different content | 409 | 409 | 409 |
+
+## Sector
+
+{/* table: sector */}
+| Command | `active` | `archived` |
+|---|---|---|
+| read it | 200 | 200 |
+| list its orbs | 200 | 200 |
+| rename | 200 | 409 |
+| turn the scout off | 200 | 409 |
+| send `mode` | 400 | 400 |
+| create an orb in it | 201 | 409 |
+| archive, no orbs | 200 | 200 |
+| archive, an orb still there | 409 | — |
+| archive, its orbs archived | 200 | — |
+| delete | 404 | 404 |
+| retry the create | 200 | 200 |
+| retry the create after a rename | 200 | — |
+| same command id, different mode | 409 | 409 |
+
+## Network thread against sector
+
+{/* table: network */}
+| Network thread | `paper` | `live` |
+|---|---|---|
+| simulated network | 201 | 400 |
+| real network | 400 | 201 |
+| extension thread | 400 | 400 |
+| data thread | 400 | 400 |
+
+## Release
+
+Each cell starts from a fresh host holding a release in that state. A release in `scanned` is an update that asks for a new host, which is the one way a shipped thread waits for you.
+
+{/* table: release */}
+| Command | `scanned` | `installed` | `superseded` | `declined` |
+|---|---|---|---|---|
+| trust it | 200 | 409 | 409 | 409 |
+| decline it | 200 | 409 | 409 | 409 |
+| trust an unknown hash | 404 | 404 | 404 | 404 |
+| trust it, no token | 401 | 401 | 401 | 401 |
+| make an orb from its name, nothing else installed | 400 | 201 | 400 | 400 |
+| run it on an orb already pinned to it | — | 200 | 200 | — |
+
+## Host
+
+Each column catches the host in that state: `recovering` with slow recovery, `draining` with a job still running.
+
+{/* table: host */}
+| Route | `recovering` | `open` | `draining` |
+|---|---|---|---|
+| `GET /health` | 200 | 200 | 200 |
+| `GET /ready` | 503 | 200 | 503 |
+| `GET /capabilities` | 200 | 200 | 200 |
+| `GET /sectors` | 200 | 200 | 200 |
+| `GET /sectors`, no token | 401 | 401 | 401 |
+| `POST /sectors` | 503 | 201 | 503 |
+| read balances | 503 | 200 | 503 |
+
+## Things that happen at the same time
+
+These can't fit a table of statuses, so each is a named test.
+
+| Permutation | Must end with |
+|---|---|
+| 20 retries of one create at once | one orb |
+| Archive an orb while its connect is in flight | `archived`, with no address |
+| Archive an orb with a running sandbox | the worker stopped |
+| Detach an extension with a running sandbox | its worker stopped; the network thread's still running |
+| Detach, then attach again right away | a fresh worker, and its storage still there |
+| 20 trades at once on one sandbox | 20 trades in its book, none lost |
+| 2 writes racing on one thread's storage | one refused, not silently overwritten |
+| A call while its worker is stopping | a fresh worker answers |
+| Downgrade in the threads folder | stays `scanned`; the installed release stays |
+| Trust an update older than what's installed | refused |
+
+## Crash points
+
+Kill the host at each of these, then boot.
+
+| Killed | Must end with |
+|---|---|
+| Between writing the token file and filling it | a new token, never an empty one that matches anything |
+| Between creating the lock and filling it | the next boot takes over |
+| While copying a release's files | a whole release, under its hash |
+| With a worker running | the worker reaped, found by its command line, so nothing has to have recorded it |
+| After committing an orb, before adding its job | connects at the next boot |
+| While adding a job fails, with the orb committed | the orb comes back, not an error |

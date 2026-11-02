@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { canonicalHash } from "../infrastructure/canonical";
 import { move } from "../lifecycle/machine";
 import { sectorMachine } from "../lifecycle/machines";
 import { Refusal } from "./errors";
@@ -20,27 +21,29 @@ export function getSector(db: Database, id: number): Sector {
 }
 
 /** Retry-safe: the same command id gives back the same sector. */
-export function createSector(db: Database, c: { command_id: string; name: string; mode: Mode }): Sector {
+export function createSector(db: Database, c: { command_id: string; name: string; mode: Mode }): { sector: Sector; created: boolean } {
+  const hash = canonicalHash({ name: c.name, mode: c.mode });
   return db.transaction(() => {
-    const seen = db.query(`SELECT ${COLUMNS} FROM sectors WHERE command_id = ?`).get(c.command_id) as Row | null;
+    const seen = db.query(`SELECT ${COLUMNS}, command_hash FROM sectors WHERE command_id = ?`).get(c.command_id) as
+      | (Row & { command_hash: string })
+      | null;
     if (seen) {
-      if (seen.name !== c.name || seen.mode !== c.mode) {
-        throw new Refusal(409, `command ${c.command_id} already made a different sector`);
-      }
-      return decode(seen);
+      if (seen.command_hash !== hash) throw new Refusal(409, `command ${c.command_id} already made a different sector`);
+      const { command_hash: _, ...row } = seen;
+      return { sector: decode(row), created: false };
     }
     const row = db
       .query(
-        `INSERT INTO sectors (user_id, command_id, name, mode, state, created_at)
-         VALUES (1, ?, ?, ?, 'active', ?) RETURNING ${COLUMNS}`
+        `INSERT INTO sectors (user_id, command_id, command_hash, name, mode, state, created_at)
+         VALUES (1, ?, ?, ?, ?, 'active', ?) RETURNING ${COLUMNS}`
       )
-      .get(c.command_id, c.name, c.mode, Date.now()) as Row;
-    return decode(row);
+      .get(c.command_id, hash, c.name, c.mode, Date.now()) as Row;
+    return { sector: decode(row), created: true };
   }).immediate();
 }
 
 export function updateSector(db: Database, id: number, c: { name?: string; scout_on?: boolean }): Sector {
-  getSector(db, id);
+  if (getSector(db, id).state === "archived") throw new Refusal(409, `sector ${id} is archived`);
   if (c.name !== undefined) db.query("UPDATE sectors SET name = ? WHERE id = ?").run(c.name, id);
   if (c.scout_on !== undefined) db.query("UPDATE sectors SET scout_on = ? WHERE id = ?").run(c.scout_on ? 1 : 0, id);
   return getSector(db, id);

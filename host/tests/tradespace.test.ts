@@ -2,7 +2,7 @@
 // stand-in is the sandbox, which doesn't exist until Flow 03.
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { canonicalHash } from "../src/infrastructure/canonical";
@@ -431,6 +431,80 @@ describe("connecting", () => {
     const caps = (await h.call("GET", "/capabilities", undefined, false)).body;
     expect(caps.orbs.status).toBe("degraded");
     expect(caps.sandbox.status).toBe("absent");
+  });
+});
+
+describe("crash points", () => {
+  test("an empty token file gets a new token, and an empty token never works", async () => {
+    const dir = tempDir();
+    writeFileSync(join(dir, "api.token"), "");
+    const h = await start(dir);
+    const token = readFileSync(join(dir, "api.token"), "utf8");
+    expect(token.length).toBeGreaterThan(32);
+    const empty = await fetch(`http://127.0.0.1:${h.port}/sectors`, { headers: { authorization: "Bearer " } });
+    expect(empty.status).toBe(401);
+  });
+
+  test("a half-written lock file doesn't block the boot", async () => {
+    const dir = tempDir();
+    writeFileSync(join(dir, "host.lock"), "");
+    await start(dir);
+  });
+
+  test("half a copied release is ignored, and the whole one is stored", async () => {
+    const dir = tempDir();
+    const a = await start(dir);
+    const hash = (await a.call("GET", "/threads")).body[0].hash;
+    await a.kill();
+    const stored = join(dir, "releases", hash);
+    rmSync(stored, { recursive: true });
+    mkdirSync(`${stored}.partial`);
+    writeFileSync(join(`${stored}.partial`, "junk"), "half");
+    await start(dir);
+    expect(existsSync(join(stored, "agx.json"))).toBe(true);
+    expect(existsSync(`${stored}.partial`)).toBe(false);
+  });
+
+  test("a worker with no record of it anywhere is reaped", async () => {
+    const dir = tempDir();
+    const a = await start(dir, { CONNECT: "real" });
+    const s = (await paperSector(a)).body;
+    const orb = (await a.call("POST", "/orbs", orbBody(s.id))).body;
+    await until(async () => (await a.call("GET", `/orbs/${orb.id}`)).body.state === "connected");
+    const [{ pid, id }] = (await a.call("GET", "/sandboxes")).body;
+    await a.kill();
+    rmSync(join(dir, "sandboxes", id, "logic"), { recursive: true, force: true });
+    await start(dir, { CONNECT: "real" });
+    let alive = true;
+    try {
+      process.kill(pid, 0);
+    } catch {
+      alive = false;
+    }
+    expect(alive).toBe(false);
+  });
+
+  test("if adding the job fails, the committed orb still comes back, and the next boot connects it", async () => {
+    const dir = tempDir();
+    const a = await start(dir, { CONNECT: "ok", ADD_FAILS: "1" });
+    const s = (await paperSector(a)).body;
+    const res = await a.call("POST", "/orbs", orbBody(s.id));
+    expect(res.status).toBe(201);
+    await a.kill();
+    const b = await start(dir, { CONNECT: "ok" });
+    await until(async () => (await b.call("GET", `/orbs/${res.body.id}`)).body.state === "connected");
+  });
+
+  test("archiving while a connect is in flight ends archived, with no address", async () => {
+    const dir = tempDir();
+    const h = await start(dir, { CONNECT: "slow" });
+    const s = (await paperSector(h)).body;
+    const orb = (await h.call("POST", "/orbs", orbBody(s.id))).body;
+    await until(async () => h.events.some((e) => e.event === "connect-called"));
+    await h.call("POST", `/orbs/${orb.id}/archive`);
+    await Bun.sleep(700);
+    const now = (await h.call("GET", `/orbs/${orb.id}`)).body;
+    expect([now.state, now.address]).toEqual(["archived", null]);
   });
 });
 

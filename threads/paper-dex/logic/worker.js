@@ -41,15 +41,39 @@ function paperPrice(symbol, at = Date.now()) {
 
 // Private storage, through the binding the host gave this sandbox. It carries no ids: the host
 // already knows which thread and orb this is.
+const VERSION = Symbol("version");
+
 async function readStorage(env) {
   const res = await env.HOST.fetch("http://host/storage");
   if (!res.ok) throw new Error(`storage read failed: ${res.status}`);
-  return res.json();
+  const blob = await res.json();
+  blob[VERSION] = res.headers.get("etag");
+  return blob;
 }
 
 async function writeStorage(env, blob) {
-  const res = await env.HOST.fetch("http://host/storage", { method: "PUT", body: JSON.stringify(blob) });
+  const res = await env.HOST.fetch("http://host/storage", {
+    method: "PUT",
+    headers: { "if-match": blob[VERSION] },
+    body: JSON.stringify(blob),
+  });
+  if (res.status === 412) throw new StorageConflict();
   if (!res.ok) throw new Error(`storage write failed: ${res.status}`);
+}
+
+class StorageConflict extends Error {}
+
+// Each trade reads, changes and writes the book. If another trade wrote first, its version is
+// stale: start over from a fresh read, which also re-runs the check for a repeated fill_ref.
+async function retryOnConflict(work) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await work();
+    } catch (error) {
+      if (!(error instanceof StorageConflict) || attempt >= 50) throw error;
+      await new Promise((r) => setTimeout(r, Math.random() * 10 * (attempt + 1)));
+    }
+  }
 }
 
 function json(body, status = 200) {
@@ -394,6 +418,7 @@ async function callTool(id, name, args, env) {
       await writeStorage(env, blob);
       fill.recorded = true;
     } catch (error) {
+      if (error instanceof StorageConflict) throw error;
       fill.recorded = false;
       fill.storage_error = String(error);
     }
@@ -516,6 +541,7 @@ async function callTool(id, name, args, env) {
       blob.pnl_entries = [...entries, entry];
       await writeStorage(env, blob);
     } catch (error) {
+      if (error instanceof StorageConflict) throw error;
       // Neither book was written. Reported as a failure so the host leaves its fill pending and
       // can retry against the same fill_ref — rather than recording a close that this venue has
       // no memory of.
@@ -559,7 +585,7 @@ async function handleMcp(request, env) {
     case "tools/list":
       return rpcResult(id, { tools: TOOLS });
     case "tools/call":
-      return callTool(id, params?.name, params?.arguments || {}, env);
+      return retryOnConflict(() => callTool(id, params?.name, params?.arguments || {}, env));
     case "resources/list":
       return rpcResult(id, { resources: RESOURCES });
     case "resources/read":

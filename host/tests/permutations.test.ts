@@ -1,0 +1,400 @@
+// Reads docs/project/permutations.mdx and runs every cell against a real host. If the page and
+// the behaviour disagree, this fails, whichever one is wrong.
+import { afterAll, describe, expect, test } from "bun:test";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
+const THREADS = join(import.meta.dir, "../../threads");
+const PAGE = readFileSync(join(import.meta.dir, "../../docs/project/permutations.mdx"), "utf8");
+const hosts: ReturnType<typeof Bun.spawn>[] = [];
+afterAll(async () => {
+  for (const h of hosts) {
+    h.kill("SIGTERM");
+    await h.exited;
+  }
+});
+
+function table(name: string) {
+  const start = PAGE.indexOf(`{/* table: ${name} */}`);
+  if (start < 0) throw new Error(`no table ${name}`);
+  const lines = PAGE.slice(start).split("\n").slice(1).filter((l, i, all) => l.startsWith("|") && all.slice(0, i).every((x) => x.startsWith("|")));
+  const cells = (l: string) => l.split("|").slice(1, -1).map((c) => c.trim().replaceAll("`", ""));
+  const columns = cells(lines[0]!).slice(1);
+  return lines.slice(2).map((l) => {
+    const [label, ...rest] = cells(l);
+    return { label: label!, cells: Object.fromEntries(columns.map((c, i) => [c, rest[i]!])) };
+  });
+}
+
+type Host = Awaited<ReturnType<typeof boot>>;
+let n = 0;
+const fresh = () => `cmd-${Date.now()}-${n++}`;
+
+async function boot(env: Record<string, string> = {}, dir = mkdtempSync(join(tmpdir(), "agentix-p-"))) {
+  const proc = Bun.spawn(["bun", "run", FIXTURE], {
+    env: { ...process.env, AGENTIX_DATA_DIR: dir, AGENTIX_PORT: "0", ...env },
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  hosts.push(proc);
+  let port = 0;
+  let onListen!: () => void;
+  let onOpen!: () => void;
+  const listening = new Promise<void>((r) => (onListen = r));
+  const opened = new Promise<void>((r) => (onOpen = r));
+  (async () => {
+    let tail = "";
+    for await (const c of proc.stdout as ReadableStream<Uint8Array>) {
+      tail += new TextDecoder().decode(c);
+      const lines = tail.split("\n");
+      tail = lines.pop()!;
+      for (const l of lines) {
+        try {
+          const e = JSON.parse(l);
+          if (e.event === "listening") (port = e.port), onListen();
+          if (e.event === "host" && e.state === "open") onOpen();
+        } catch {}
+      }
+    }
+  })();
+  await listening;
+  const token = () => readFileSync(join(dir, "api.token"), "utf8");
+  const call = async (method: string, path: string, body?: unknown, auth = true) => {
+    const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+      method,
+      headers: auth ? { authorization: `Bearer ${token()}` } : {},
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    return { status: res.status, body: (await res.json()) as any };
+  };
+  return { proc, call, opened, dir };
+}
+
+const stop = async (h: Host) => {
+  h.proc.kill("SIGTERM");
+  await h.proc.exited;
+};
+const sectorOn = async (h: Host, mode = "paper") => (await h.call("POST", "/sectors", { command_id: fresh(), name: "S", mode })).body;
+const orbBody = (sector_id: number, command_id = fresh(), extensions = ["paper-dex"]) => ({ command_id, sector_id, name: "Main", network: "paper-net", extensions });
+
+// ── orb ─────────────────────────────────────────────────────────────────────
+describe("orb", () => {
+  let off: Host; // no thread caller: orbs stay `created`
+  let real: Host; // real workerd: orbs become `connected`
+  const threads = mkdtempSync(join(tmpdir(), "agentix-pt-"));
+  cpSync(THREADS, threads, { recursive: true });
+  // A second network and a data thread to try attaching.
+  mkdirSync(join(threads, "other-ext/logic"), { recursive: true });
+  writeFileSync(join(threads, "other-ext/logic/worker.js"), "export default { fetch() { return new Response('x'); } };");
+  writeFileSync(join(threads, "other-ext/agx.json"), JSON.stringify({ name: "other-ext", version: "1.0.0", author: "t", requires: { network: "elsewhere@^1" }, implements: [], hosts: [], permissions: [] }));
+
+  async function orbIn(state: string, extensions: string[] = ["paper-dex"]) {
+    const h = state === "connected" ? real : off;
+    const s = await sectorOn(h);
+    const body = orbBody(s.id, fresh(), extensions);
+    const orb = (await h.call("POST", "/orbs", body)).body;
+    if (state === "connected") {
+      for (let i = 0; i < 200; i++) {
+        if ((await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected") break;
+        await Bun.sleep(20);
+      }
+    }
+    if (state === "archived") await h.call("POST", `/orbs/${orb.id}/archive`);
+    return { h, id: orb.id as number, body, orb };
+  }
+  const network = (o: any) => o.threads.find((t: any) => t.role === "network").id;
+  const dex = (o: any) => o.threads.find((t: any) => t.name === "paper-dex").id;
+
+  const ACTIONS: Record<string, (state: string) => Promise<number>> = {
+    "read it": async (s) => { const o = await orbIn(s); return (await o.h.call("GET", `/orbs/${o.id}`)).status; },
+    "read it, no token": async (s) => { const o = await orbIn(s); return (await o.h.call("GET", `/orbs/${o.id}`, undefined, false)).status; },
+    "read balances": async (s) => { const o = await orbIn(s); return (await o.h.call("GET", `/orbs/${o.id}/balances`)).status; },
+    "change name and context": async (s) => { const o = await orbIn(s); return (await o.h.call("PATCH", `/orbs/${o.id}`, { name: "N", context: "c" })).status; },
+    "send sector_id": async (s) => { const o = await orbIn(s); return (await o.h.call("PATCH", `/orbs/${o.id}`, { sector_id: 1 })).status; },
+    "send state": async (s) => { const o = await orbIn(s); return (await o.h.call("PATCH", `/orbs/${o.id}`, { state: "created" })).status; },
+    "ask to connect": async (s) => { const o = await orbIn(s); return (await o.h.call("POST", `/orbs/${o.id}/connect`)).status; },
+    "attach an extension": async (s) => { const o = await orbIn(s, []); return (await o.h.call("POST", `/orbs/${o.id}/threads`, { thread: "paper-dex" })).status; },
+    "attach one already there": async (s) => { const o = await orbIn(s); return (await o.h.call("POST", `/orbs/${o.id}/threads`, { thread: "paper-dex" })).status; },
+    "attach one for another network": async (s) => { const o = await orbIn(s); return (await o.h.call("POST", `/orbs/${o.id}/threads`, { thread: "other-ext" })).status; },
+    "attach a network thread": async (s) => { const o = await orbIn(s); return (await o.h.call("POST", `/orbs/${o.id}/threads`, { thread: "paper-net" })).status; },
+    "attach an unknown thread": async (s) => { const o = await orbIn(s); return (await o.h.call("POST", `/orbs/${o.id}/threads`, { thread: "nope" })).status; },
+    "detach an extension": async (s) => { const o = await orbIn(s); return (await o.h.call("DELETE", `/orbs/${o.id}/threads/${dex(o.orb)}`)).status; },
+    "detach the network thread": async (s) => { const o = await orbIn(s); return (await o.h.call("DELETE", `/orbs/${o.id}/threads/${network(o.orb)}`)).status; },
+    archive: async (s) => { const o = await orbIn(s); return (await o.h.call("POST", `/orbs/${o.id}/archive`)).status; },
+    delete: async (s) => { const o = await orbIn(s); return (await o.h.call("DELETE", `/orbs/${o.id}`)).status; },
+    "retry the create": async (s) => { const o = await orbIn(s); return (await o.h.call("POST", "/orbs", o.body)).status; },
+    "retry the create after a rename": async (s) => {
+      const o = await orbIn(s === "archived" ? "created" : s);
+      await o.h.call("PATCH", `/orbs/${o.id}`, { name: "Renamed" });
+      if (s === "archived") await o.h.call("POST", `/orbs/${o.id}/archive`);
+      const r = await o.h.call("POST", "/orbs", o.body);
+      expect(r.body.id).toBe(o.id);
+      return r.status;
+    },
+    "retry the create after attaching more": async (s) => {
+      const o = await orbIn(s === "archived" ? "created" : s, []);
+      await o.h.call("POST", `/orbs/${o.id}/threads`, { thread: "paper-dex" });
+      if (s === "archived") await o.h.call("POST", `/orbs/${o.id}/archive`);
+      return (await o.h.call("POST", "/orbs", o.body)).status;
+    },
+    "same command id, different content": async (s) => { const o = await orbIn(s); return (await o.h.call("POST", "/orbs", { ...o.body, name: "Other" })).status; },
+  };
+
+  test("set up", async () => {
+    off = await boot({ AGENTIX_THREADS_DIR: threads });
+    real = await boot({ AGENTIX_THREADS_DIR: threads, CONNECT: "real" });
+    await off.opened;
+    await real.opened;
+  });
+  for (const row of table("orb")) {
+    for (const [state, want] of Object.entries(row.cells)) {
+      if (want === "—") continue;
+      test(`${row.label} · ${state}`, async () => {
+        expect(ACTIONS[row.label]).toBeDefined();
+        expect(await ACTIONS[row.label]!(state)).toBe(Number(want));
+      }, 20_000);
+    }
+  }
+});
+
+// ── sector ──────────────────────────────────────────────────────────────────
+describe("sector", () => {
+  let h: Host;
+  async function sectorIn(state: string, withOrb = false) {
+    const body = { command_id: fresh(), name: "S", mode: "paper" };
+    const s = (await h.call("POST", "/sectors", body)).body;
+    if (withOrb) await h.call("POST", "/orbs", orbBody(s.id));
+    if (state === "archived") await h.call("POST", `/sectors/${s.id}/archive`);
+    return { id: s.id as number, body };
+  }
+  const ACTIONS: Record<string, (state: string) => Promise<number>> = {
+    "read it": async (st) => (await h.call("GET", `/sectors/${(await sectorIn(st)).id}`)).status,
+    "list its orbs": async (st) => (await h.call("GET", `/sectors/${(await sectorIn(st)).id}/orbs`)).status,
+    rename: async (st) => (await h.call("PATCH", `/sectors/${(await sectorIn(st)).id}`, { name: "N" })).status,
+    "turn the scout off": async (st) => (await h.call("PATCH", `/sectors/${(await sectorIn(st)).id}`, { scout_on: false })).status,
+    "send mode": async (st) => (await h.call("PATCH", `/sectors/${(await sectorIn(st)).id}`, { mode: "live" })).status,
+    "create an orb in it": async (st) => (await h.call("POST", "/orbs", orbBody((await sectorIn(st)).id))).status,
+    "archive, no orbs": async (st) => (await h.call("POST", `/sectors/${(await sectorIn(st)).id}/archive`)).status,
+    "archive, an orb still there": async () => (await h.call("POST", `/sectors/${(await sectorIn("active", true)).id}/archive`)).status,
+    "archive, its orbs archived": async () => {
+      const s = await sectorIn("active");
+      const o = (await h.call("POST", "/orbs", orbBody(s.id))).body;
+      await h.call("POST", `/orbs/${o.id}/archive`);
+      return (await h.call("POST", `/sectors/${s.id}/archive`)).status;
+    },
+    delete: async (st) => (await h.call("DELETE", `/sectors/${(await sectorIn(st)).id}`)).status,
+    "retry the create": async (st) => (await h.call("POST", "/sectors", (await sectorIn(st)).body)).status,
+    "retry the create after a rename": async () => {
+      const s = await sectorIn("active");
+      await h.call("PATCH", `/sectors/${s.id}`, { name: "Renamed" });
+      const r = await h.call("POST", "/sectors", s.body);
+      expect(r.body.id).toBe(s.id);
+      return r.status;
+    },
+    "same command id, different mode": async (st) => (await h.call("POST", "/sectors", { ...(await sectorIn(st)).body, mode: "live" })).status,
+  };
+  test("set up", async () => {
+    h = await boot();
+    await h.opened;
+  });
+  for (const row of table("sector")) {
+    for (const [state, want] of Object.entries(row.cells)) {
+      if (want === "—") continue;
+      test(`${row.label} · ${state}`, async () => {
+        expect(ACTIONS[row.label]).toBeDefined();
+        expect(await ACTIONS[row.label]!(state)).toBe(Number(want));
+      });
+    }
+  }
+});
+
+// ── network thread against sector ───────────────────────────────────────────
+describe("network", () => {
+  let h: Host;
+  const threads = mkdtempSync(join(tmpdir(), "agentix-pn-"));
+  const write = (name: string, m: object) => {
+    mkdirSync(join(threads, name, "logic"), { recursive: true });
+    writeFileSync(join(threads, name, "logic/worker.js"), "export default { fetch() { return new Response('x'); } };");
+    writeFileSync(join(threads, name, "agx.json"), JSON.stringify({ name, version: "1.0.0", author: "t", implements: [], hosts: [], permissions: [], ...m }));
+  };
+  write("sim-net", { network: { id: "sim", custody: "thread" }, tape: { simulated: true } });
+  write("real-net", { network: { id: "real", custody: "thread" } });
+  write("an-ext", { requires: { network: "sim@^1" } });
+  write("a-data", {});
+  const NAMES: Record<string, string> = { "simulated network": "sim-net", "real network": "real-net", "extension thread": "an-ext", "data thread": "a-data" };
+  test("set up", async () => {
+    h = await boot({ AGENTIX_THREADS_DIR: threads });
+    await h.opened;
+  });
+  for (const row of table("network")) {
+    for (const [mode, want] of Object.entries(row.cells)) {
+      test(`${row.label} · ${mode}`, async () => {
+        const s = await sectorOn(h, mode);
+        const r = await h.call("POST", "/orbs", { command_id: fresh(), sector_id: s.id, name: "O", network: NAMES[row.label] });
+        expect(r.status).toBe(Number(want));
+      });
+    }
+  }
+});
+
+// ── release ─────────────────────────────────────────────────────────────────
+describe("release", () => {
+  // Boots with paper-net installed, then brings the release under test into the state asked for.
+  async function inState(state: string) {
+    const threads = mkdtempSync(join(tmpdir(), "agentix-pr-"));
+    cpSync(THREADS, threads, { recursive: true });
+    const path = join(threads, "paper-net/agx.json");
+    const manifest = JSON.parse(readFileSync(path, "utf8"));
+    const dir = mkdtempSync(join(tmpdir(), "agentix-p-"));
+    const env = { AGENTIX_THREADS_DIR: threads };
+    let h = await boot(env, dir);
+    await h.opened;
+    const list = async () => (await h.call("GET", "/threads")).body.filter((t: any) => t.name === "paper-net");
+    if (state === "installed") return { h, hash: (await list())[0].hash, env };
+    await stop(h);
+    if (state === "superseded") {
+      writeFileSync(path, JSON.stringify({ ...manifest, version: "1.0.1" }));
+    } else {
+      writeFileSync(path, JSON.stringify({ ...manifest, version: "1.1.0", hosts: ["api.example.com"] }));
+    }
+    h = await boot(env, dir);
+    await h.opened;
+    const rows = await list();
+    if (state === "superseded") return { h, hash: rows.find((r: any) => r.state === "superseded").hash, rows };
+    const scanned = rows.find((r: any) => r.state === "scanned").hash;
+    if (state === "declined") await h.call("POST", `/threads/${scanned}/decline`);
+    return { h, hash: scanned, rows };
+  }
+  // With nothing else installed under that name, so the name can only resolve to this release.
+  async function onlyThisState(state: string) {
+    const threads = mkdtempSync(join(tmpdir(), "agentix-pr-"));
+    cpSync(THREADS, threads, { recursive: true });
+    const code = join(threads, "paper-net/logic/worker.js");
+    if (state === "installed") {
+      const h = await boot({ AGENTIX_THREADS_DIR: threads });
+      await h.opened;
+      return h;
+    }
+    // Flagged by the scan, so it waits as `scanned` with nothing installed.
+    writeFileSync(code, readFileSync(code, "utf8") + "\neval('1');\n");
+    const h = await boot({ AGENTIX_THREADS_DIR: threads });
+    await h.opened;
+    const rows = (await h.call("GET", "/threads")).body.filter((t: any) => t.name === "paper-net");
+    if (state === "declined") await h.call("POST", `/threads/${rows[0].hash}/decline`);
+    if (state === "superseded") {
+      await h.call("POST", `/threads/${rows[0].hash}/trust`);
+      await stop(h);
+      writeFileSync(code, readFileSync(code, "utf8").replace("eval('1');", "eval('2');"));
+      const again = await boot({ AGENTIX_THREADS_DIR: threads }, h.dir);
+      await again.opened;
+      // The second one waits, flagged. Trust it, then only the old is superseded; the name
+      // still resolves to the new one, so this cell asks whether the old can be named.
+      const list = (await again.call("GET", "/threads")).body.filter((t: any) => t.name === "paper-net");
+      await again.call("POST", `/threads/${list.find((r: any) => r.state === "scanned").hash}/decline`);
+      return again;
+    }
+    return h;
+  }
+  const ACTIONS: Record<string, (state: string) => Promise<number>> = {
+    "trust it": async (s) => { const { h, hash } = await inState(s); const r = await h.call("POST", `/threads/${hash}/trust`); await stop(h); return r.status; },
+    "decline it": async (s) => { const { h, hash } = await inState(s); const r = await h.call("POST", `/threads/${hash}/decline`); await stop(h); return r.status; },
+    "trust an unknown hash": async (s) => { const { h } = await inState(s); const r = await h.call("POST", `/threads/${"0".repeat(64)}/trust`); await stop(h); return r.status; },
+    "trust it, no token": async (s) => { const { h, hash } = await inState(s); const r = await h.call("POST", `/threads/${hash}/trust`, undefined, false); await stop(h); return r.status; },
+    "make an orb from its name, nothing else installed": async (s) => {
+      if (s === "superseded") {
+        // Superseded means a newer one holds the name. Asking for the old hash isn't possible:
+        // orbs are made from names, and a name only means what is installed.
+        const { h, hash } = await inState(s);
+        const sec = await sectorOn(h);
+        const r = await h.call("POST", "/orbs", { command_id: fresh(), sector_id: sec.id, name: "O", network: hash, extensions: [] });
+        await stop(h);
+        return r.status;
+      }
+      const h = await onlyThisState(s);
+      const sec = await sectorOn(h);
+      const r = await h.call("POST", "/orbs", { command_id: fresh(), sector_id: sec.id, name: "O", network: "paper-net", extensions: [] });
+      await stop(h);
+      return r.status;
+    },
+    "run it on an orb already pinned to it": async (s) => {
+      const threads = mkdtempSync(join(tmpdir(), "agentix-pr-"));
+      cpSync(THREADS, threads, { recursive: true });
+      const dir = mkdtempSync(join(tmpdir(), "agentix-p-"));
+      let h = await boot({ AGENTIX_THREADS_DIR: threads }, dir);
+      await h.opened;
+      const sec = await sectorOn(h);
+      const o = (await h.call("POST", "/orbs", orbBody(sec.id, fresh(), []))).body;
+      if (s === "superseded") {
+        await stop(h);
+        const path = join(threads, "paper-net/logic/worker.js");
+        writeFileSync(path, readFileSync(path, "utf8") + "\n// newer\n");
+        h = await boot({ AGENTIX_THREADS_DIR: threads }, dir);
+        await h.opened;
+      }
+      const r = await h.call("GET", `/orbs/${o.id}/balances`);
+      await stop(h);
+      return r.status;
+    },
+  };
+  for (const row of table("release")) {
+    for (const [state, want] of Object.entries(row.cells)) {
+      if (want === "—") continue;
+      test(`${row.label} · ${state}`, async () => {
+        expect(ACTIONS[row.label]).toBeDefined();
+        expect(await ACTIONS[row.label]!(state)).toBe(Number(want));
+      }, 30_000);
+    }
+  }
+});
+
+// ── host ────────────────────────────────────────────────────────────────────
+describe("host", () => {
+  const ACTIONS: Record<string, (h: Host) => Promise<number>> = {
+    "GET /health": async (h) => (await h.call("GET", "/health", undefined, false)).status,
+    "GET /ready": async (h) => (await h.call("GET", "/ready", undefined, false)).status,
+    "GET /capabilities": async (h) => (await h.call("GET", "/capabilities", undefined, false)).status,
+    "GET /sectors": async (h) => (await h.call("GET", "/sectors")).status,
+    "GET /sectors, no token": async (h) => (await h.call("GET", "/sectors", undefined, false)).status,
+    "POST /sectors": async (h) => (await h.call("POST", "/sectors", { command_id: fresh(), name: "S", mode: "paper" })).status,
+    "read balances": async (h) => (await h.call("GET", "/orbs/1/balances")).status,
+  };
+
+  // An orb to read, made while open, then the host is restarted into the state under test.
+  async function inState(state: string) {
+    const dir = mkdtempSync(join(tmpdir(), "agentix-p-"));
+    const first = await boot({}, dir);
+    await first.opened;
+    await first.call("POST", "/orbs", orbBody((await sectorOn(first)).id));
+    await stop(first);
+    if (state === "recovering") return boot({ RECOVER_MS: "4000" }, dir);
+    if (state === "open") {
+      const h = await boot({}, dir);
+      await h.opened;
+      return h;
+    }
+    const h = await boot({ ENQUEUE: "slow", JOB_MS: "4000" }, dir);
+    await h.opened;
+    await Bun.sleep(150);
+    h.proc.kill("SIGTERM");
+    for (let i = 0; i < 100; i++) {
+      const s = await h.call("GET", "/health", undefined, false);
+      if (s.body.state === "draining") break;
+      await Bun.sleep(10);
+    }
+    return h;
+  }
+  for (const row of table("host")) {
+    for (const [state, want] of Object.entries(row.cells)) {
+      test(`${row.label} · ${state}`, async () => {
+        const h = await inState(state);
+        expect(ACTIONS[row.label]).toBeDefined();
+        const got = await ACTIONS[row.label]!(h);
+        h.proc.kill("SIGTERM");
+        await h.proc.exited;
+        expect(got).toBe(Number(want));
+      }, 20_000);
+    }
+  }
+});

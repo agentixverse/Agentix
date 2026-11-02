@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { migrate, openDatabase } from "../src/infrastructure/database";
 import { createSandboxes, ThreadUnavailable, type Sandboxes, type Scope } from "../src/sandbox/sandboxes";
-import { byHash, discoverReleases, installedRelease } from "../src/threads/releases";
+import { byHash, discoverReleases, installedRelease, listReleases, trustRelease } from "../src/threads/releases";
 import { createOrb } from "../src/tradespace/orbs";
 import { createSector } from "../src/tradespace/sectors";
 
@@ -29,7 +29,12 @@ export default {
     }
     if (method === "probe/host") {
       if (!env.HOST) return rpc(id, { result: { nobinding: true } });
-      const r = await env.HOST.fetch("http:" + "//host" + params.path, { method: params.method ?? "GET", body: params.body });
+      const headers = {};
+      if (params.method === "PUT") {
+        const seen = await env.HOST.fetch("http:" + "//host/storage");
+        headers["if-match"] = params.ifMatch ?? seen.headers.get("etag");
+      }
+      const r = await env.HOST.fetch("http:" + "//host" + params.path, { method: params.method ?? "GET", body: params.body, headers });
       return rpc(id, { result: { status: r.status, text: await r.text() } });
     }
     if (method === "probe/sleep") { await new Promise((r) => setTimeout(r, params.ms)); return rpc(id, { result: {} }); }
@@ -78,14 +83,14 @@ function world(extra?: (threads: string) => void): World {
   const log = (event: string, detail?: Record<string, unknown>) => void logs.push({ event, ...detail });
   discoverReleases(db, threads, dataDir, log);
   const sandboxes = createSandboxes({ dataDir, db: () => db, log });
-  const sector = createSector(db, { command_id: "sector-cmd-1", name: "S", mode: "paper" });
+  const { sector } = createSector(db, { command_id: "sector-cmd-1", name: "S", mode: "paper" });
   const w: World = {
     dataDir,
     threads,
     db,
     sandboxes,
     logs,
-    orb: (name) => createOrb(db, { command_id: `orb-cmd-${name}`, sector_id: sector.id, name, network: "probe-net", extensions: ["probe-ext"] }).id,
+    orb: (name) => createOrb(db, { command_id: `orb-cmd-${name}`, sector_id: sector.id, name, network: "probe-net", extensions: ["probe-ext"] }).orb.id,
     scope: (thread, orb) => ({ thread, orb_id: orb, sector_id: sector.id, release_hash: installedRelease(db, thread)!.hash }),
   };
   worlds.push(w);
@@ -273,6 +278,20 @@ describe("a release is its bytes (16 F04)", () => {
     await expect(w.sandboxes.get(s)).rejects.toThrow("doesn't match its hash");
   });
 
+  test("a changed byte in a binary file is a changed release, even if it isn't valid text", async () => {
+    const w = world();
+    const s = w.scope("probe-net", w.orb("a"));
+    const stored = join(w.dataDir, "releases", s.release_hash);
+    // Two different invalid UTF-8 bytes decode to the same replacement character.
+    writeFileSync(join(w.threads, "probe-net/logo.bin"), new Uint8Array([0xff]));
+    discoverReleases(w.db, w.threads, w.dataDir, () => {});
+    const a = installedRelease(w.db, "probe-net")!.hash;
+    writeFileSync(join(w.threads, "probe-net/logo.bin"), new Uint8Array([0xfe]));
+    discoverReleases(w.db, w.threads, w.dataDir, () => {});
+    expect(installedRelease(w.db, "probe-net")!.hash).not.toBe(a);
+    expect(existsSync(stored)).toBe(true);
+  });
+
   test("an orb pinned to an old release keeps running it after the folder moves on", async () => {
     const w = world();
     const a = w.orb("a");
@@ -291,13 +310,13 @@ describe("what threads say is checked", () => {
     const w = world((t) => {
       writeThread(t, "liar-net", { network: { id: "paper", custody: "thread" } }, PROBE.replace('params?.bad ? "1e18" : "5"', '"1000000000000000000.5"'));
     });
-    const orb = createOrb(w.db, { command_id: "orb-cmd-liar", sector_id: 1, name: "l", network: "liar-net" });
+    const { orb } = createOrb(w.db, { command_id: "orb-cmd-liar", sector_id: 1, name: "l", network: "liar-net" });
     await expect(w.sandboxes.balancesOf(orb.id)).rejects.toThrow("wrong shape");
   });
 
   test("the real paper threads: balances carry units and the dex keeps its book across restarts", async () => {
     const w = world((t) => cpSync(REPO_THREADS, t, { recursive: true }));
-    const orb = createOrb(w.db, { command_id: "orb-cmd-real", sector_id: 1, name: "r", network: "paper-net", extensions: ["paper-dex"] });
+    const { orb } = createOrb(w.db, { command_id: "orb-cmd-real", sector_id: 1, name: "r", network: "paper-net", extensions: ["paper-dex"] });
     const bal = await w.sandboxes.balancesOf(orb.id);
     expect(bal.balances).toEqual([{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }]);
     expect(bal.address).toMatch(/^0x[0-9a-f]{40}$/);
@@ -399,18 +418,115 @@ describe("the whole host, with real workerd", () => {
     expect((await b.call("GET", `/orbs/${orb.id}/balances`)).balances.length).toBe(1);
   });
 
-  test("a reused pid isn't killed: the record points at someone else's process", async () => {
+  test("reaping only touches workers from this data folder, nothing else", async () => {
     const dir = mkdtempSync(join(tmpdir(), "agentix-sb-"));
     const innocent = Bun.spawn(["sleep", "30"]);
     toStop.push(innocent);
-    mkdirSync(join(dir, "sandboxes/stale"), { recursive: true });
-    writeFileSync(
-      join(dir, "sandboxes/stale/record.json"),
-      JSON.stringify({ id: "abc123", pid: innocent.pid, owner: 1, socket: "/nonexistent/a", hostSocket: "/nonexistent/b" })
-    );
-    const h = await host(dir);
+    const otherHost = await host(mkdtempSync(join(tmpdir(), "agentix-sb-")));
+    const orb = await makeOrb(otherHost);
+    await connected(otherHost, orb.id);
+    const [{ pid: otherWorker }] = await otherHost.call("GET", "/sandboxes");
+    await host(dir);
     expect(alive(innocent.pid)).toBe(true);
-    expect(h.events.some((e) => e.event === "sandbox-not-reaped")).toBe(true);
-    expect(existsSync(join(dir, "sandboxes/stale"))).toBe(false);
+    expect(alive(otherWorker)).toBe(true);
+  });
+
+  test("archiving an orb stops its workers; detaching stops only that thread's", async () => {
+    const h = await host(mkdtempSync(join(tmpdir(), "agentix-sb-")));
+    const orb = await makeOrb(h);
+    await connected(h, orb.id);
+    const netPid = (await h.call("GET", "/sandboxes"))[0].pid;
+    const dex = orb.threads.find((t: any) => t.name === "paper-dex");
+    await h.call("DELETE", `/orbs/${orb.id}/threads/${dex.id}`);
+    expect(alive(netPid)).toBe(true);
+    await h.call("POST", `/orbs/${orb.id}/archive`);
+    expect(alive(netPid)).toBe(false);
+    expect(await h.call("GET", "/sandboxes")).toEqual([]);
+  });
+});
+
+describe("things at the same time", () => {
+  test("twenty trades at once on one sandbox: twenty in the book, none lost", async () => {
+    const w = world((t) => cpSync(REPO_THREADS, t, { recursive: true }));
+    const { orb } = createOrb(w.db, { command_id: "orb-cmd-many", sector_id: 1, name: "r", network: "paper-net", extensions: ["paper-dex"] });
+    const dex = w.scope("paper-dex", orb.id);
+    const trade = (i: number) => ({ name: "execute_paper_trade", arguments: { fill_ref: `act_${i}`, pair: "ETH/USDC", side: "buy", amount: 1 } });
+    const replies = (await Promise.all(Array.from({ length: 20 }, (_, i) => w.sandboxes.call(dex, "tools/call", trade(i)), 30_000))) as any[];
+    expect(replies.every((r) => !r.isError && !JSON.parse(r.content[0].text).storage_error)).toBe(true);
+    const stored = w.db.query("SELECT data FROM thread_storage WHERE thread = 'paper-dex' AND orb_id = ?").get(orb.id) as { data: string };
+    expect(new Set(JSON.parse(stored.data).trades.map((t: any) => t.fill_ref)).size).toBe(20);
+  }, 40_000);
+
+  test("the same trade twenty times at once is still one trade", async () => {
+    const w = world((t) => cpSync(REPO_THREADS, t, { recursive: true }));
+    const { orb } = createOrb(w.db, { command_id: "orb-cmd-same", sector_id: 1, name: "r", network: "paper-net", extensions: ["paper-dex"] });
+    const dex = w.scope("paper-dex", orb.id);
+    const trade = { name: "execute_paper_trade", arguments: { fill_ref: "act_same", pair: "ETH/USDC", side: "buy", amount: 1 } };
+    await Promise.all(Array.from({ length: 20 }, () => w.sandboxes.call(dex, "tools/call", trade)));
+    const stored = w.db.query("SELECT data FROM thread_storage WHERE thread = 'paper-dex' AND orb_id = ?").get(orb.id) as { data: string };
+    expect(JSON.parse(stored.data).trades.length).toBe(1);
+  }, 40_000);
+
+  test("two writes from one version: one wins, one is refused, none lost silently", async () => {
+    const w = world();
+    const s = w.scope("probe-net", w.orb("a"));
+    const put = (body: string) => w.sandboxes.call(s, "probe/host", { path: "/storage", method: "PUT", body, ifMatch: '"0"' });
+    const results = (await Promise.all([put('{"who":"a"}'), put('{"who":"b"}')])) as any[];
+    expect(results.map((r) => r.status).sort()).toEqual([204, 412]);
+  });
+
+  test("a write that names no version is refused", async () => {
+    const w = world((t) =>
+      writeThread(t, "raw-net", { network: { id: "paper", custody: "thread" }, permissions: ["storage"] }, PROBE.replace('headers["if-match"] = params.ifMatch ?? seen.headers.get("etag");', ""))
+    );
+    const { orb } = createOrb(w.db, { command_id: "orb-cmd-raw", sector_id: 1, name: "r", network: "raw-net" });
+    const r = (await w.sandboxes.call(w.scope("raw-net", orb.id), "probe/host", { path: "/storage", method: "PUT", body: "{}" })) as any;
+    expect(r.status).toBe(428);
+  });
+
+  test("a call while its worker is stopping gets a fresh worker", async () => {
+    const w = world();
+    const s = w.scope("probe-net", w.orb("a"));
+    const first = await w.sandboxes.get(s);
+    const going = w.sandboxes.stop(first);
+    const again = await w.sandboxes.call(s, "probe/env", {});
+    await going;
+    expect((again as any).scope.orb_id).toBe(s.orb_id);
+    expect(await pidOf(w, s)).not.toBe(first.proc.pid);
+  });
+
+  test("detach, then attach again right away: a fresh worker, and its storage is still there", async () => {
+    const w = world();
+    const s = w.scope("probe-ext", w.orb("a"));
+    await w.sandboxes.call(s, "probe/host", { path: "/storage", method: "PUT", body: '{"kept":1}' });
+    const before = await pidOf(w, s);
+    await w.sandboxes.stopFor(s.orb_id, s.thread);
+    const r = (await w.sandboxes.call(s, "probe/host", { path: "/storage" })) as any;
+    expect(JSON.parse(r.text)).toEqual({ kept: 1 });
+    expect(await pidOf(w, s)).not.toBe(before);
+  });
+
+  test("a downgrade in the folder stays waiting, and the installed release stays", async () => {
+    const w = world();
+    const installed = installedRelease(w.db, "probe-net")!;
+    writeThread(w.threads, "probe-net", { version: "0.9.0", network: { id: "paper", custody: "thread" }, permissions: ["storage"] });
+    discoverReleases(w.db, w.threads, w.dataDir, () => {});
+    expect(installedRelease(w.db, "probe-net")!.hash).toBe(installed.hash);
+    const older = listReleases(w.db).find((r) => r.version === "0.9.0")!;
+    expect(older.state).toBe("scanned");
+    expect(() => trustRelease(w.db, older.hash)).toThrow("only moves forward");
+    expect(installedRelease(w.db, "probe-net")!.hash).toBe(installed.hash);
+  });
+
+  test("a release trusted by you installs, and supersedes the old one", async () => {
+    const w = world();
+    const old = installedRelease(w.db, "probe-net")!;
+    writeThread(w.threads, "probe-net", { version: "1.1.0", network: { id: "paper", custody: "thread" }, permissions: ["storage", "more"] });
+    discoverReleases(w.db, w.threads, w.dataDir, () => {});
+    const next = listReleases(w.db).find((r) => r.version === "1.1.0")!;
+    expect(next.state).toBe("scanned");
+    const done = trustRelease(w.db, next.hash);
+    expect([done.state, done.trusted_by]).toEqual(["installed", "user"]);
+    expect(byHash(w.db, old.hash)!.state).toBe("superseded");
   });
 });

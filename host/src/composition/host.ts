@@ -129,6 +129,7 @@ export function createHost(config: Config, deps: Deps = {}) {
           sandbox: threads ? sb.capability() : { status: "absent", reason: "turned off" },
         }),
       sandboxes: () => sb.list(),
+      stopSandboxes: (orbId, thread) => sb.stopFor(orbId, thread),
       balances: (orbId) => sb.balancesOf(orbId),
       onOrbCreated: async (orbId) => {
         if (threads) await q.addRetrying(CONNECT_JOB, { orb_id: orbId }, 8, deps.connectBackoffMs ?? 2_000);

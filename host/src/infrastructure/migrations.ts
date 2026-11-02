@@ -123,4 +123,21 @@ export const MIGRATIONS: Migration[] = [
     `,
     verify: (db) => hasColumns(db, "thread_storage", ["thread", "orb_id", "data"]),
   },
+  {
+    id: "0004-permutation-fixes",
+    // command_hash: a retry compares against what was asked for, not what the row says now, so
+    // renaming an orb doesn't turn a retry into a conflict.
+    // version: storage writes must name the version they read, so two writers can't silently
+    // overwrite each other (07 F07).
+    sql: `
+      ALTER TABLE sectors ADD COLUMN command_hash TEXT NOT NULL DEFAULT '';
+      ALTER TABLE orbs ADD COLUMN command_hash TEXT NOT NULL DEFAULT '';
+      ALTER TABLE thread_storage ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+    `,
+    verify(db) {
+      hasColumns(db, "sectors", ["command_hash"]);
+      hasColumns(db, "orbs", ["command_hash"]);
+      hasColumns(db, "thread_storage", ["version"]);
+    },
+  },
 ];

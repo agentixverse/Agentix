@@ -1,0 +1,117 @@
+---
+title: "Thread UI plan"
+description: "How a thread's own screens get onto your screen without being able to reach anything else."
+---
+
+<Warning>**This is a plan. Nothing here is built.** [UI panels](/threads/ui) says what thread authors will get. This page says how it gets built, in what order, and what is still unknown.</Warning>
+
+## Where things stand
+
+- **There is nothing to port.** The `ui/` folder in agentixverse's `gecko-paper-dex` is the untouched Vite starter, with a counter button. The previous app's dashboard only had a placeholder: "real thread iframes are a later round".
+- **What can be kept from the previous app:** the card sizes `sm`, `md` and `lg`, and its widget registry, which already told `native` widgets from `thread` ones.
+- **The manifest is ready:** `ui` is already allowed in `agx.json`, and its files are part of the release hash.
+- **The app isn't ready:** the [UI port](/project/roadmap) hasn't happened, and panels need somewhere to live.
+
+## The shape
+
+The panel runs in the browser, its thread runs in workerd, and the host stands between them. A panel never holds the API token and never talks to the network. It can only ask.
+
+```text
+Panel (sandboxed frame)
+  │  postMessage, over a port made for this frame
+App (holds the frame, checks who is asking, adds nothing)
+  │  HTTP, with the API token the panel never sees
+Host (the scope is the attachment, rebuilt from the database)
+  ├─ read    → the thread's sandbox, whose scope is already fixed
+  ├─ connect → the thread's sandbox, into its private storage
+  └─ action  → the door, started_by: user
+```
+
+Every rule from [the sandbox](/threads/overview) carries over: the panel names no orb, because the bridge already knows which attachment it was opened for.
+
+## What a panel can ask
+
+These are all of them. A new kind of ask needs a new row, and a decision.
+
+| Ask | Goes to | Allowed when | Never |
+|---|---|---|---|
+| `read` | the thread, as an MCP resource | the thread's manifest lists the resource | reads another thread or orb |
+| `connect` | the thread's private storage | the slot is `connect` | sends the secret back to any panel or the journal |
+| `action` | the door, `started_by: user` | the thread's manifest lists the action kind | skips policy, or gets a result before the door decides |
+| `theme`, `size` | the app | always | carries anything from the host |
+
+## Permutations
+
+These become rows on [Permutations](/project/permutations) when each is built, so a test runs every cell.
+
+**Slot against orb state.** What you see for each slot.
+
+| Slot | `created` | `connected` | `archived` |
+|---|---|---|---|
+| `connect` | shown: this is how it connects | shown, to replace the key | hidden |
+| `orb` | shown, reads only | shown | hidden |
+| `dashboard` | shown as waiting | shown | hidden |
+
+**Ask against state.** What each ask gets. `door` means the door decides, and may refuse.
+
+| Ask | Orb `archived` | Orb halted | Orb fenced | Sandbox `unhealthy` | Release `superseded` | Host not `open` | Attachment `detached` |
+|---|---|---|---|---|---|---|---|
+| `read` | refused | allowed | refused | fails, says why | allowed: orb stays pinned | refused | refused |
+| `connect` | refused | allowed | refused | fails, says why | allowed | refused | refused |
+| `action`, adds risk | refused | door refuses | door refuses | door refuses | door | refused | refused |
+| `action`, close | refused | door admits | door refuses | door | door | refused | refused |
+
+**Attacks, against a real browser.** The panel's version of the [sandbox tests](/project/root-causes). A hostile test panel tries each one, and every one must fail.
+
+| A panel tries to | Stopped by |
+|---|---|
+| Read the API token, cookies or `localStorage` | no same-origin |
+| Reach any address with `fetch`, an image or a WebSocket | CSP |
+| Navigate the top window | no `allow-top-navigation` |
+| Read the parent app's page | no same-origin |
+| Read another orb by naming it | the bridge takes no ids |
+| Pretend to be another panel | the port is made per frame; messages from anywhere else are dropped |
+| Load a remote script | CSP, and the scan flags it first |
+| Get a secret back after it was typed | no ask returns it |
+| Trick you with a fake door prompt | the door's confirmation is drawn by the app, outside the frame |
+| Flood the bridge with asks | a per-frame limit |
+
+## Order of work
+
+Each step ends with something you can see.
+
+| Step | You can see | Needs |
+|---|---|---|
+| **U0 Spike** | a hostile panel in a real frame, failing every attack above | nothing |
+| **U1 Port the app shell** | the UI running against the real host | free disk space for the port session |
+| **U2 Show a panel** | a paper-dex panel on an orb page, reading its prices through the bridge | U0, U1 |
+| **U3 Dashboard cards** | a thread's card beside native ones, in `sm`, `md`, `lg` | U2 |
+| **U4 Connect** | type a key into a panel; the orb goes `connected`; the key never comes back | U2, plus a thread that needs one |
+| **U5 Buttons** | a Buy button that becomes a door request | U2, and Flow 04 |
+
+U0 comes first because it can kill the design, and it costs almost nothing. U5 can't come before Flow 04, since a button can only ask the door.
+
+## What has to change first
+
+- **Orbs that need a key:** today every orb starts connecting at once. A thread with a `connect` panel must wait for you instead, or the job burns its retries before you have typed anything.
+- **The scan:** it must learn to check `ui/` for remote scripts. Its report already says it doesn't.
+- **`thread_storage` holds plain text.** That's fine for paper books and not fine for an API key. Secrets need the key store before U4 uses a real key.
+- **The bridge routes:** the host needs one route per ask, each taking the attachment id and nothing else.
+
+## What we don't know yet
+
+U0 has to answer these three:
+
+1. **How the files load.** A frame with no same-origin has an opaque origin, so a CSP of `script-src 'self'` may match nothing. The likely answer is that the app fetches the panel's bytes from the host and writes them into `srcdoc`, with the policy in a `<meta>` tag. That would mean panels ship as one file, or the app inlines their assets.
+2. **Whether a thread UI can use a framework bundle** this way, at a sensible size.
+3. **How a panel learns about changes.** The plan above only has asking. An order book needs pushes, and those should arrive over the same port.
+
+And these are yours to decide:
+
+| # | Question | Recommendation |
+|---|---|---|
+| A | Does a Buy click need a confirmation drawn by the app? | Yes for live sectors, no for paper. A panel can show anything, so only the app can say what the click really does |
+| B | Do thread authors get a kit, or only the raw bridge? | A small typed client, no framework. Panels stay free to use anything |
+| C | Is there a dev mode with reload for thread authors? | Yes, but only for a folder you point at, and it never counts as trusted |
+| D | Can panels show in a mission's chat? | Not yet. It adds a slot and nothing needs it |
+| E | Where does U1 sit against Flow 04? | Side by side: nothing in U0 to U3 depends on the door |

@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -27,6 +27,7 @@ export const Balances = z.object({
   balances: z.array(Money),
 });
 
+const MAX_STORAGE = 5_000_000;
 const CALL_TIMEOUT_MS = 10_000;
 const START_TIMEOUT_MS = 10_000;
 const STOP_WAIT_MS = 2_000;
@@ -42,9 +43,8 @@ type Live = {
   dir: string;
   hostServer: ReturnType<typeof Bun.serve> | null;
   timeouts: number[];
+  stopping: Promise<void> | null;
 };
-
-type Record_ = { id: string; pid: number; owner: number; socket: string; hostSocket: string };
 
 function workerdBinary(): string | null {
   try {
@@ -102,27 +102,42 @@ export function createSandboxes(deps: {
       unix: path,
       async fetch(req) {
         if (new URL(req.url).pathname !== "/storage") return new Response("not found", { status: 404 });
+        const read = () =>
+          db()
+            .query("SELECT data, version FROM thread_storage WHERE thread = ? AND orb_id = ?")
+            .get(scope.thread, scope.orb_id) as { data: string; version: number } | null;
         if (req.method === "GET") {
-          const row = db()
-            .query("SELECT data FROM thread_storage WHERE thread = ? AND orb_id = ?")
-            .get(scope.thread, scope.orb_id) as { data: string } | null;
-          return new Response(row?.data ?? "{}", { headers: { "content-type": "application/json" } });
+          const row = read();
+          return new Response(row?.data ?? "{}", {
+            headers: { "content-type": "application/json", etag: `"${row?.version ?? 0}"` },
+          });
         }
         if (req.method === "PUT") {
+          // A write names the version it read. Two writers can't silently overwrite each other,
+          // which is how the old whole-blob storage lost trades (07 F07).
+          const match = req.headers.get("if-match");
+          if (!match) return new Response("a write needs If-Match", { status: 428 });
           const text = await req.text();
-          if (text.length > 5_000_000) return new Response("too large", { status: 413 });
+          if (text.length > MAX_STORAGE) return new Response("too large", { status: 413 });
           try {
             JSON.parse(text);
           } catch {
             return new Response("not JSON", { status: 400 });
           }
-          db()
-            .query(
-              `INSERT INTO thread_storage (thread, orb_id, data, updated_at) VALUES (?, ?, ?, ?)
-               ON CONFLICT (thread, orb_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`
-            )
-            .run(scope.thread, scope.orb_id, text, Date.now());
-          return new Response(null, { status: 204 });
+          const expected = Number(match.replaceAll('"', ""));
+          const next = db().transaction(() => {
+            const version = read()?.version ?? 0;
+            if (version !== expected) return null;
+            db()
+              .query(
+                `INSERT INTO thread_storage (thread, orb_id, data, updated_at, version) VALUES (?, ?, ?, ?, ?)
+                 ON CONFLICT (thread, orb_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, version = excluded.version`
+              )
+              .run(scope.thread, scope.orb_id, text, Date.now(), version + 1);
+            return version + 1;
+          }).immediate();
+          if (next === null) return new Response("someone else wrote first", { status: 412 });
+          return new Response(null, { status: 204, headers: { etag: `"${next}"` } });
         }
         return new Response("method not allowed", { status: 405 });
       },
@@ -140,7 +155,13 @@ export function createSandboxes(deps: {
   async function start(id: string, scope: Scope): Promise<Live> {
     const binary = workerdBinary();
     if (!binary) throw new ThreadUnavailable("workerd isn't installed");
-    const { manifest, files } = loadRelease(dataDir, scope.release_hash);
+    let release;
+    try {
+      release = loadRelease(dataDir, scope.release_hash);
+    } catch (error) {
+      throw new ThreadUnavailable(`${scope.thread}: ${(error as Error).message}`);
+    }
+    const { manifest, files } = release;
     if (manifest.hosts.length) {
       // Fail closed. A thread that says it needs a host must not start and then quietly fail
       // to reach it; the allowlist arrives with the first live thread.
@@ -157,11 +178,11 @@ export function createSandboxes(deps: {
     rmSync(hostSocket, { force: true });
 
     const modules: string[] = [];
-    for (const [path, text] of Object.entries(files)) {
+    for (const [path, bytes] of Object.entries(files)) {
       if (!path.startsWith("logic/") || !path.endsWith(".js")) continue;
       const name = path.slice("logic/".length);
       mkdirSync(dirname(join(dir, "logic", name)), { recursive: true });
-      writeFileSync(join(dir, "logic", name), text);
+      writeFileSync(join(dir, "logic", name), bytes);
       modules.push(name);
     }
     if (!modules.includes("worker.js")) throw new ThreadUnavailable(`${scope.thread} has no logic/worker.js`);
@@ -177,11 +198,7 @@ export function createSandboxes(deps: {
       env: {}, // nothing of the host's environment goes in (RC10)
       cwd: dir,
     });
-    const s: Live = { id, scope, state: "starting", proc, socket, dir, hostServer, timeouts: [] };
-    writeFileSync(
-      join(dir, "record.json"),
-      JSON.stringify({ id, pid: proc.pid, owner: process.pid, socket, hostSocket } satisfies Record_)
-    );
+    const s: Live = { id, scope, state: "starting", proc, socket, dir, hostServer, timeouts: [], stopping: null };
     log("sandbox", { id: id.slice(0, 12), thread: scope.thread, orb: scope.orb_id, state: "starting", pid: proc.pid });
 
     let stderr = "";
@@ -239,7 +256,12 @@ export function createSandboxes(deps: {
   }
 
   // Waits for the exit and escalates, instead of signalling and forgetting (16 F02).
-  async function stop(s: Live) {
+  function stop(s: Live): Promise<void> {
+    s.stopping ??= stopNow(s);
+    return s.stopping;
+  }
+
+  async function stopNow(s: Live) {
     if (s.state === "stopped") return;
     // A sandbox still starting goes straight to `stopped`, as the diagram draws it.
     if (s.state === "ready" || s.state === "unhealthy") setState(s, "stopping");
@@ -259,7 +281,10 @@ export function createSandboxes(deps: {
     // The identity includes the scope, so orb 2 can never be handed orb 1's worker (16 F01).
     const id = canonicalHash({ release: scope.release_hash, thread: scope.thread, orb: scope.orb_id, sector: scope.sector_id });
     const running = live.get(id);
-    if (running) return running;
+    if (running && !running.stopping) return running;
+    // A worker on its way out can't answer: wait for it to go, then start a fresh one.
+    if (running) await running.stopping;
+    if (stopped) throw new ThreadUnavailable("the host is stopping");
     // One in-flight start per identity: three callers at once get one worker (16 F02).
     let starting = startingNow.get(id);
     if (!starting) {
@@ -336,37 +361,31 @@ export function createSandboxes(deps: {
       await Promise.all([...live.values()].map(stop));
     },
 
-    /**
-     * Workers whose host died. We hold the data folder's lock, so any record here isn't ours.
-     * Before killing, the pid must still be that worker: a reused pid is someone else's process,
-     * and a decline is logged, because a guard that refuses mustn't look like nothing to do.
-     */
-    async reapOrphans() {
-      if (!existsSync(root)) return;
-      for (const name of readdirSync(root)) {
-        const dir = join(root, name);
-        const path = join(dir, "record.json");
-        if (existsSync(path)) {
-          let record: Record_ | null = null;
-          try {
-            record = JSON.parse(readFileSync(path, "utf8")) as Record_;
-          } catch {}
-          if (record) {
-            const command = spawnSync("ps", ["-p", String(record.pid), "-o", "command="], { encoding: "utf8" }).stdout.trim();
-            if (command.includes("workerd") && command.includes(record.id)) {
-              process.kill(record.pid, "SIGKILL");
-              log("sandbox-reaped", { id: record.id.slice(0, 12), pid: record.pid });
-            } else if (command) {
-              log("sandbox-not-reaped", { id: record.id.slice(0, 12), pid: record.pid, saw: command.slice(0, 100) });
-            }
-            rmSync(record.socket, { force: true });
-            rmSync(record.hostSocket, { force: true });
-          }
-        }
-        rmSync(dir, { recursive: true, force: true });
-      }
+    /** Stops an orb's workers, or just one thread's. Nothing may run for what was removed. */
+    async stopFor(orbId: number, thread?: string) {
+      const going = [...live.values()].filter((s) => s.scope.orb_id === orbId && (!thread || s.scope.thread === thread));
+      await Promise.all(going.map(stop));
     },
 
+    /**
+     * Workers whose host died. We hold the data folder's lock, so any worker running from our
+     * folder isn't ours. Finding them by command line, not by a record, means a crash between
+     * starting one and writing it down can't leave one behind, and a reused pid can't match.
+     */
+    async reapOrphans() {
+      const listed = spawnSync("ps", ["-axo", "pid=,command="], { encoding: "utf8" }).stdout;
+      const marker = `workerd serve ${root}/`;
+      for (const line of listed.split("\n")) {
+        if (!line.includes(marker)) continue;
+        const pid = Number(line.trim().split(/\s+/)[0]);
+        if (pid === process.pid) continue;
+        process.kill(pid, "SIGKILL");
+        log("sandbox-reaped", { pid });
+      }
+      rmSync(root, { recursive: true, force: true });
+      const sockets = socketFolder(dataDir);
+      for (const f of readdirSync(sockets)) rmSync(join(sockets, f), { force: true });
+    },
   };
 }
 export type Sandboxes = ReturnType<typeof createSandboxes>;

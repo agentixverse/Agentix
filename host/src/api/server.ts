@@ -4,7 +4,8 @@ import { z } from "zod";
 import type { Capability } from "../capabilities/report";
 import type { HostState } from "../lifecycle/machines";
 import { ThreadUnavailable } from "../sandbox/sandboxes";
-import { listReleases } from "../threads/releases";
+import { kindOf } from "../threads/manifest";
+import { declineRelease, listReleases, trustRelease, type Release } from "../threads/releases";
 import { Refusal } from "../tradespace/errors";
 import * as orbs from "../tradespace/orbs";
 import * as sectors from "../tradespace/sectors";
@@ -37,10 +38,24 @@ export type Api = {
   capabilities: () => Record<string, Capability>;
   db: () => Database | null;
   sandboxes: () => unknown;
+  stopSandboxes: (orbId: number, thread?: string) => Promise<void>;
   balances: (orbId: number) => Promise<unknown>;
   /** Called after a new orb commits. A crash in between is covered by boot recovery. */
   onOrbCreated: (orbId: number) => Promise<void>;
 };
+
+const publicRelease = (r: Release) => ({
+  hash: r.hash,
+  name: r.name,
+  version: r.version,
+  state: r.state,
+  trusted_by: r.trusted_by,
+  scan: r.scan,
+  kind: kindOf(r.manifest),
+  hosts: r.manifest.hosts,
+  permissions: r.manifest.permissions,
+  custody: r.manifest.network?.custody ?? null,
+});
 
 function authorized(req: Request, token: string): boolean {
   const given = Buffer.from(req.headers.get("authorization") ?? "");
@@ -87,25 +102,21 @@ export function serve(api: Api) {
 
     switch (`${method} /${parts[0] ?? ""}${parts[1] ? "/:id" : ""}${parts[2] ? `/${parts[2]}` : ""}${parts[3] ? "/:sub" : ""}`) {
       case "GET /threads":
-        return json(
-          listReleases(db).map((r) => ({
-            hash: r.hash,
-            name: r.name,
-            version: r.version,
-            state: r.state,
-            trusted_by: r.trusted_by,
-            scan: r.scan,
-            kind: r.manifest.network ? "network" : r.manifest.requires ? "extension" : "data",
-          }))
-        );
+        return json(listReleases(db).map(publicRelease));
       case "GET /sandboxes":
         return json(api.sandboxes());
-      case "GET /orbs/:id/balances":
-        return json(await api.balances(orbs.getOrb(db, num(parts[1])).id));
+      case "GET /orbs/:id/balances": {
+        // It can start a worker, so like any other work it waits for the door.
+        const state = api.status().state;
+        if (state !== "open") return json({ error: `the host is ${state}` }, 503);
+        return json(await api.balances(orbs.requireNotArchived(orbs.getOrb(db, num(parts[1]))).id));
+      }
       case "GET /sectors":
         return json(sectors.listSectors(db));
-      case "POST /sectors":
-        return json(sectors.createSector(db, await body(CreateSector)), 201);
+      case "POST /sectors": {
+        const { sector, created } = sectors.createSector(db, await body(CreateSector));
+        return json(sector, created ? 201 : 200);
+      }
       case "GET /sectors/:id":
         return json(sectors.getSector(db, num(parts[1])));
       case "PATCH /sectors/:id":
@@ -115,9 +126,11 @@ export function serve(api: Api) {
       case "GET /sectors/:id/orbs":
         return json(orbs.listOrbs(db, sectors.getSector(db, num(parts[1])).id));
       case "POST /orbs": {
-        const orb = orbs.createOrb(db, await body(CreateOrb));
-        if (orb.state === "created") await api.onOrbCreated(orb.id);
-        return json(orb, 201);
+        const { orb, created } = orbs.createOrb(db, await body(CreateOrb));
+        // The orb is committed. A failure here must not report that it wasn't: the next boot,
+        // or asking to connect, picks it up (10 F04).
+        if (orb.state === "created") await api.onOrbCreated(orb.id).catch((e) => console.error(`[orbs] ${e.message}`));
+        return json(orb, created ? 201 : 200);
       }
       case "GET /orbs/:id":
         return json(orbs.getOrb(db, num(parts[1])));
@@ -125,16 +138,26 @@ export function serve(api: Api) {
         return json(orbs.updateOrb(db, num(parts[1]), await body(UpdateOrb)));
       case "POST /orbs/:id/connect": {
         // Automatic retries give up eventually. This asks again, and it is safe to repeat.
-        const orb = orbs.getOrb(db, num(parts[1]));
+        const orb = orbs.requireNotArchived(orbs.getOrb(db, num(parts[1])));
         if (orb.state === "created") await api.onOrbCreated(orb.id);
         return json(orb);
       }
-      case "POST /orbs/:id/archive":
-        return json(orbs.archiveOrb(db, num(parts[1])));
+      case "POST /orbs/:id/archive": {
+        const orb = orbs.archiveOrb(db, num(parts[1]));
+        await api.stopSandboxes(orb.id); // nothing may run for an archived orb
+        return json(orb);
+      }
       case "POST /orbs/:id/threads":
         return json(orbs.attachExtension(db, num(parts[1]), (await body(Attach)).thread));
-      case "DELETE /orbs/:id/threads/:sub":
-        return json(orbs.detachExtension(db, num(parts[1]), num(parts[3])));
+      case "DELETE /orbs/:id/threads/:sub": {
+        const orb = orbs.detachExtension(db, num(parts[1]), num(parts[3]));
+        await api.stopSandboxes(orb.id, orb.threads.find((t) => t.id === num(parts[3]))!.name);
+        return json(orb);
+      }
+      case "POST /threads/:id/trust":
+        return json(publicRelease(trustRelease(db, parts[1]!)));
+      case "POST /threads/:id/decline":
+        return json(publicRelease(declineRelease(db, parts[1]!)));
       default:
         return json({ error: "not found" }, 404);
     }
