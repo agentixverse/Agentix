@@ -81,3 +81,47 @@ describe("packages", () => {
     expect(wrong).toEqual([]);
   });
 });
+
+// Build plan 0.4 and rule 4 of how each step is done: a set of states is named once, beside its
+// machine, and used by that name everywhere else. Spelled out twice, the copies drift: one place
+// adds `resting` and another doesn't. Casts can only go down.
+import * as machines from "../src/lifecycle/machines";
+
+const stateNames = new Set(Object.values(machines).flatMap((m) => (m && typeof m === "object" && "states" in m ? [...(m as { states: readonly string[] }).states] : [])));
+const MACHINES = /^host-old\/src\/lifecycle\/machines\.ts$/;
+const CASTS_AT_MOST = 136; // build plan 0.4; every later step lowers it, never raises it
+
+function spelledOut(text: string): string[] {
+  const found: string[] = [];
+  // SQL: state IN ('a', 'b')
+  for (const m of text.matchAll(/\bstate\s+IN\s*\(\s*'[a-z_]+'(?:\s*,\s*'[a-z_]+')+\s*\)/g)) found.push(m[0]);
+  // a.state === "a" || a.state === "b", and the !== / && form
+  for (const m of text.matchAll(/([\w.]*state)\s*(===|!==)\s*"([a-z_]+)"\s*(\|\||&&)\s*\1\s*\2\s*"([a-z_]+)"/g)) {
+    if (stateNames.has(m[3]!) && stateNames.has(m[5]!)) found.push(m[0]);
+  }
+  // ["a", "b", …] where every word is a state
+  for (const m of text.matchAll(/\[\s*"[a-z_]+"(?:\s*,\s*"[a-z_]+")+\s*\]/g)) {
+    const words = [...m[0].matchAll(/"([a-z_]+)"/g)].map((w) => w[1]!);
+    if (words.every((w) => stateNames.has(w))) found.push(m[0]);
+  }
+  return found;
+}
+// Counted in code only: strings and comments are blanked first, so "counts as spent" in prose isn't a cast.
+const codeOnly = (text: string) =>
+  text
+    .replace(/`(?:\\.|[^`\\])*`|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, '""')
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/\/\/.*$/gm, "");
+const casts = (text: string) => [...codeOnly(text).matchAll(/\bas (?!const\b)[A-Za-z_{([]/g)].length;
+
+describe("the ratchet", () => {
+  test("no set of states is spelled out outside its machine's file", () => {
+    const wrong = code.filter((f) => !schema.includes(f) && !MACHINES.test(f)).flatMap((f) => spelledOut(read(f)).map((s) => `${f}: ${s}`));
+    expect(wrong).toEqual([]);
+  });
+
+  test("casts never rise", () => {
+    const n = code.reduce((sum, f) => sum + casts(read(f)), 0);
+    expect(n).toBeLessThanOrEqual(CASTS_AT_MOST);
+  });
+});

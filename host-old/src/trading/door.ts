@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { AssetId, type MoneyWire, move, newActionId } from "@agentix/kernel";
-import { missionMachine } from "../lifecycle/machines";
+import { AssetId, isOneOf, type MoneyWire, move, newActionId } from "@agentix/kernel";
+import { MISSION_CLOSABLE, missionMachine } from "../lifecycle/machines";
 import { Manifest } from "../threads/manifest";
 import { append, type By } from "./journal";
 import { FENCED, haltsOn } from "./halts";
@@ -201,7 +201,7 @@ export function admitClose(db: Database, missionId: number, by: By, partial?: bi
     return mintClose(db, m, partial, by);
   }
 
-  if (m.state === "live" || m.state === "opening") move(db, missionMachine, "missions", m.id, m.state, "closing");
+  if (isOneOf(MISSION_CLOSABLE, m.state)) move(db, missionMachine, "missions", m.id, m.state, "closing");
 
   if (stop) {
     const asked = actionsOf(db, m.id).some((a) => a.effect === "cancel" && a.target_id === stop.id && a.state !== "failed");

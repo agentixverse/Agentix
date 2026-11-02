@@ -5,9 +5,9 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { canonicalHash, MoneyWire, sha256 } from "@agentix/kernel";
+import { canonicalHash, isOneOf, MoneyWire, sha256 } from "@agentix/kernel";
 import type { Part } from "../composition/readiness";
-import { sandboxMachine, type SandboxState } from "../lifecycle/machines";
+import { SANDBOX_ENDING, SANDBOX_STOPPABLE, sandboxMachine, type SandboxState } from "../lifecycle/machines";
 import { loadRelease } from "../threads/releases";
 import { workerdConfig } from "./config";
 
@@ -236,7 +236,7 @@ export function createSandboxes(deps: {
 
     // A sandbox that dies on its own is `stopped`, and the next caller starts a fresh one.
     void proc.exited.then(() => {
-      if (s.state === "stopped" || s.state === "stopping") return;
+      if (isOneOf(SANDBOX_ENDING, s.state)) return;
       setState(s, "stopped");
       cleanup(s);
       if (live.get(id) === s) live.delete(id);
@@ -288,7 +288,7 @@ export function createSandboxes(deps: {
   async function stopNow(s: Live) {
     if (s.state === "stopped") return;
     // A sandbox still starting goes straight to `stopped`, as the diagram draws it.
-    if (s.state === "ready" || s.state === "unhealthy") setState(s, "stopping");
+    if (isOneOf(SANDBOX_STOPPABLE, s.state)) setState(s, "stopping");
     s.proc.kill("SIGTERM");
     const exited = await Promise.race([s.proc.exited.then(() => true), Bun.sleep(STOP_WAIT_MS).then(() => false)]);
     if (!exited) {

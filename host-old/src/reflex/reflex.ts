@@ -1,33 +1,36 @@
 import type { Database } from "bun:sqlite";
+import { z } from "zod";
 import type { Judge } from "../agents/scout";
 import { Refused, SectorPolicy, checkStart } from "../trading/door";
 import { activeHalts, liftHalt, raiseHalt } from "../trading/halts";
 import { append, type By } from "../trading/journal";
-import { positionOf, type Mission } from "../trading/positions";
+import { MissionRow, positionOf } from "../trading/positions";
 import { raiseForceExit, type Trading } from "../trading/trading";
 import { Refusal } from "../tradespace/errors";
 import { getSector } from "../tradespace/sectors";
 import type { Block, Evaluate, Outcome } from "./blocks";
 import { storeBlock } from "./blocks";
 import { closedBy, intervalMs, isStale, type Bar } from "./tape";
-import { Amounts, canonicalHash, Money, type MoneyWire, singleFlight } from "@agentix/kernel";
+import { Amounts, canonicalHash, Money, type MoneyWire, rows, singleFlight, sqlList } from "@agentix/kernel";
+import { DEPLOYMENT_WATCHED, MISSION_HOLDING } from "../lifecycle/machines";
 
 const REFLEX: By = { kind: "reflex" };
 const SCOUT: By = { kind: "scout" };
 const LOOKBACK = 300;
 
-export type Deployment = {
-  id: number;
-  sector_id: number;
-  orb_id: number;
-  version_id: number;
-  pair: string;
-  interval: string;
-  qty: string;
-  state: string;
+export const DeploymentRow = z.object({
+  id: z.number(),
+  sector_id: z.number(),
+  orb_id: z.number(),
+  version_id: z.number(),
+  pair: z.string(),
+  interval: z.string(),
+  qty: z.string(),
+  state: z.string(),
   /** Where each value came from: you, or the template. */
-  sources: string;
-};
+  sources: z.string(),
+});
+export type Deployment = z.infer<typeof DeploymentRow>;
 /** What a template states for itself, as a recipe states its quantities. Every value is optional. */
 export type Defaults = { pairs?: string[]; interval?: string; qty?: MoneyWire };
 export type ReadBars = (d: Deployment, from: number, to: number) => Promise<{ bars: Bar[]; hash: string; uri: string; thread: string }>;
@@ -104,7 +107,7 @@ export function createReflex(deps: {
 
   async function exits(dep: Deployment, blocks: Block[], bars: Bar[], barT: number) {
     const d = db();
-    const open = d.query("SELECT * FROM missions WHERE deployment_id = ? AND state IN ('live', 'closing')").all(dep.id) as Mission[];
+    const open = rows(MissionRow, d.query(`SELECT * FROM missions WHERE deployment_id = ? AND state IN ${sqlList(MISSION_HOLDING)}`).all(dep.id));
     for (const m of open) {
       if (m.state !== "live") continue;
       const exit = await exitFires(deps.evaluate, blocks, { bars, position: String(positionOf(d, m.id)), side: m.side });
@@ -250,12 +253,15 @@ export function createReflex(deps: {
       for (const s of d.query("SELECT id FROM sectors WHERE state = 'active'").all() as { id: number }[]) {
         flights.run(`thresholds:${s.id}`, () => thresholds(s.id));
       }
-      const deployments = d
-        .query(
-          `SELECT d.* FROM deployments d JOIN orbs o ON o.id = d.orb_id
-           WHERE d.state IN ('deployed', 'paused', 'winding_down') AND o.state = 'connected'`
-        )
-        .all() as Deployment[];
+      const deployments = rows(
+        DeploymentRow,
+        d
+          .query(
+            `SELECT d.* FROM deployments d JOIN orbs o ON o.id = d.orb_id
+             WHERE d.state IN ${sqlList(DEPLOYMENT_WATCHED)} AND o.state = 'connected'`
+          )
+          .all()
+      );
       for (const dep of deployments) flights.run(`step:${dep.id}`, () => step(dep));
     },
 

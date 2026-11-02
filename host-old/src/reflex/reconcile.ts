@@ -3,7 +3,8 @@ import type { Sandboxes } from "../sandbox/sandboxes";
 import { ThreadUnavailable } from "../sandbox/sandboxes";
 import { RECONCILE as KEY, liftHalt, raiseHalt } from "../trading/halts";
 import { append, type By } from "../trading/journal";
-import { Amounts, Money, type MoneyWire } from "@agentix/kernel";
+import { Amounts, Money, type MoneyWire, sqlList } from "@agentix/kernel";
+import { ACTION_IN_FLIGHT } from "../lifecycle/machines";
 
 const REFLEX: By = { kind: "reflex" };
 
@@ -22,7 +23,7 @@ function baselineOf(d: Database, sectorId: number, orbId: number): Baseline | nu
 // nothing in flight before the read, and no action at all started since. Actions are only ever
 // added, so their count says whether anything happened in between.
 export async function reconcileOrb(d: Database, sandboxes: Pick<Sandboxes, "balancesOf">, orb: { id: number; sector_id: number }) {
-  const busy = () => d.query("SELECT 1 FROM actions WHERE orb_id = ? AND state IN ('requested', 'sent', 'unknown', 'resting') LIMIT 1").get(orb.id);
+  const busy = () => d.query(`SELECT 1 FROM actions WHERE orb_id = ? AND state IN ${sqlList(ACTION_IN_FLIGHT)} LIMIT 1`).get(orb.id);
   const count = () => (d.query("SELECT COUNT(*) AS n FROM actions WHERE orb_id = ?").get(orb.id) as { n: number }).n;
   if (busy()) return;
   const before = count();

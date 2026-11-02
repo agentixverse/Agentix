@@ -50,6 +50,16 @@ export const actionMachine = machine("action", {
 });
 export type ActionState = (typeof actionMachine.states)[number];
 
+// Named sets of states, written here once; every other file uses the name (build plan 0.4).
+/** `done` and `failed`: the outcome is proven, and nothing moves again. */
+export const ACTION_FINAL = actionMachine.final;
+/** Not final yet, so it may still move money: it counts as spent. */
+export const ACTION_IN_FLIGHT = actionMachine.states.filter((s) => !ACTION_FINAL.includes(s));
+/** It may have left the box and nothing has answered: its orb stays frozen until it is resolved. */
+export const ACTION_UNANSWERED: readonly ActionState[] = ["sent", "unknown"];
+/** Asked about again: a reply that was lost, or an order the venue holds. */
+export const ACTION_ASKED_ABOUT: readonly ActionState[] = ["unknown", "resting"];
+
 export const missionMachine = machine("mission", {
   opening: ["live", "closed", "closing"],
   live: ["closing"],
@@ -57,6 +67,10 @@ export const missionMachine = machine("mission", {
   closed: [],
 });
 export type MissionState = (typeof missionMachine.states)[number];
+/** Holding a position, so its exits run. */
+export const MISSION_HOLDING: readonly MissionState[] = ["live", "closing"];
+/** Not closing or closed yet. */
+export const MISSION_CLOSABLE = missionMachine.into("closing");
 
 export const deploymentMachine = machine("deployment", {
   fitting: ["awaiting_approval", "stopped"],
@@ -67,6 +81,10 @@ export const deploymentMachine = machine("deployment", {
   stopped: [],
 });
 export type DeploymentState = (typeof deploymentMachine.states)[number];
+/** Its missions are still watched: running, paused, or winding down. */
+export const DEPLOYMENT_WATCHED: readonly DeploymentState[] = ["deployed", "paused", "winding_down"];
+/** What stopping its orb winds down. */
+export const DEPLOYMENT_WINDABLE = deploymentMachine.into("winding_down");
 
 export const testMachine = machine("test", {
   queued: ["running", "cancelled"],
@@ -76,6 +94,7 @@ export const testMachine = machine("test", {
   cancelled: [],
 });
 export type TestState = (typeof testMachine.states)[number];
+export const TEST_CANCELLABLE = testMachine.into("cancelled");
 
 // One per mission. It handles what happened since it last looked, then sleeps again.
 export const managerMachine = machine("manager", {
@@ -94,6 +113,10 @@ export const sandboxMachine = machine("sandbox", {
   stopped: [],
 });
 export type SandboxState = (typeof sandboxMachine.states)[number];
+/** Answering, or once was: what stopping must stop first. */
+export const SANDBOX_STOPPABLE = sandboxMachine.into("stopping");
+/** On its way out, or out. */
+export const SANDBOX_ENDING: readonly SandboxState[] = ["stopping", "stopped"];
 
 // Every stored machine, so boot can prove the database enforces the same states as the code.
 export const STORED = [

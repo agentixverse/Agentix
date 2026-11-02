@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { Amounts, canonicalHash, Money, type MoneyWire, move } from "@agentix/kernel";
-import { testMachine } from "../lifecycle/machines";
+import { testMachine, type TestState } from "../lifecycle/machines";
 import type { Sandboxes } from "../sandbox/sandboxes";
 import { installedRelease } from "../threads/releases";
 import { Refusal } from "../tradespace/errors";
@@ -146,5 +146,5 @@ export async function runTest(deps: {
   return { ...body, report_hash: canonicalHash(body) };
 }
 
-export const moveTest = (db: Database, id: number, from: "queued" | "running", to: "running" | "done" | "failed" | "cancelled", also: Record<string, string | null> = {}) =>
+export const moveTest = (db: Database, id: number, from: TestState, to: TestState, also: Record<string, string | null> = {}) =>
   move(db, testMachine, "tests", id, from, to, also);

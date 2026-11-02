@@ -6,6 +6,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { cpSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ACTION_IN_FLIGHT } from "../src/lifecycle/machines";
 
 const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
 const THREADS = join(import.meta.dir, "../../threads");
@@ -125,7 +126,7 @@ function checkInvariants(dir: string, orbId: number) {
       (t, r) => t + BigInt(JSON.parse(r.content).qty.amount),
       0n
     );
-  const IN_FLIGHT = ["requested", "sent", "unknown", "resting"];
+  const IN_FLIGHT: readonly string[] = ACTION_IN_FLIGHT;
   for (const a of actions) {
     const executed = BigInt(book.executed?.[a.id] ?? "0");
     if (a.state === "failed" && executed !== 0n && !String(a.reason).startsWith("written off")) {

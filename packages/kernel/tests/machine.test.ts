@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { IllegalMove, StaleMove, machine, move } from "@agentix/kernel";
+import { z } from "zod";
+import { IllegalMove, StaleMove, isOneOf, machine, move, row, rows, sqlList, stateSchema } from "@agentix/kernel";
 
 const boot = machine("boot", { recovering: ["open", "down"], open: ["down"], down: [] });
 
@@ -32,5 +33,29 @@ describe("machine", () => {
 
   test("the check text is built from the table", () => {
     expect(machine("m", { a: ["b"], b: [] }).check("state")).toBe("CHECK (state IN ('a', 'b'))");
+  });
+});
+
+describe("named sets of states", () => {
+  test("final and into are read from the moves, so they can't drift from them", () => {
+    expect(boot.final).toEqual(["down"]);
+    expect(boot.into("down")).toEqual(["recovering", "open"]);
+    expect(boot.into("recovering")).toEqual([]);
+  });
+
+  test("a set narrows a state and becomes SQL", () => {
+    const s: string = "open";
+    expect(isOneOf(boot.into("down"), s)).toBe(true);
+    expect(isOneOf(boot.final, s)).toBe(false);
+    expect(sqlList(boot.into("down"))).toBe("('recovering', 'open')");
+  });
+
+  test("rows are parsed, and a stored state that isn't the machine's is refused", () => {
+    const Boot = z.object({ id: z.number(), state: stateSchema(boot) });
+    const { db, id } = table();
+    expect(row(Boot, db.query("SELECT id, state FROM boots WHERE id = ?").get(id))).toEqual({ id, state: "recovering" });
+    expect(row(Boot, db.query("SELECT id, state FROM boots WHERE id = ?").get(id + 1))).toBeNull();
+    expect(rows(Boot, db.query("SELECT id, state FROM boots").all())).toHaveLength(1);
+    expect(() => row(Boot, { id: 1, state: "asleep" })).toThrow();
   });
 });

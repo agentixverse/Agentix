@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
-import { canonicalHash, type MoneyWire, move } from "@agentix/kernel";
-import { deploymentMachine } from "../lifecycle/machines";
+import { z } from "zod";
+import { canonicalHash, type MoneyWire, move, rows, sqlList, stateSchema } from "@agentix/kernel";
+import { DEPLOYMENT_WINDABLE, deploymentMachine } from "../lifecycle/machines";
 import { Refusal } from "../tradespace/errors";
 import { storeBlock, type Block } from "./blocks";
 import { versionHash, type Defaults, type Deployment } from "./reflex";
@@ -32,7 +33,8 @@ export function createTemplate(db: Database, dataDir: string, c: { command_id: s
 
 /** A deployment is a standing intent to trade on its orb. When the orb goes with nothing open, it winds down at once. */
 export function stopDeployments(db: Database, orbId: number) {
-  for (const d of db.query("SELECT id, state FROM deployments WHERE orb_id = ? AND state IN ('deployed', 'paused')").all(orbId) as { id: number; state: "deployed" | "paused" }[]) {
+  const windable = rows(z.object({ id: z.number(), state: stateSchema(deploymentMachine) }), db.query(`SELECT id, state FROM deployments WHERE orb_id = ? AND state IN ${sqlList(DEPLOYMENT_WINDABLE)}`).all(orbId));
+  for (const d of windable) {
     move(db, deploymentMachine, "deployments", d.id, d.state, "winding_down");
   }
   for (const { id } of db.query("SELECT id FROM deployments WHERE orb_id = ? AND state = 'winding_down'").all(orbId) as { id: number }[]) {

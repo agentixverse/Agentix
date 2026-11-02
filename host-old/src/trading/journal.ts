@@ -51,7 +51,9 @@ const SCHEMAS = {
 } as const;
 
 export type EntryType = keyof typeof SCHEMAS;
-export type By = { kind: "reflex" | "scout" | "manager" | "user" | "host" | "thread" | "policy"; id?: string };
+/** Who wrote an entry, started a mission or asked for an action. */
+export const BY_KINDS = ["reflex", "scout", "manager", "user", "host", "thread", "policy"] as const;
+export type By = { kind: (typeof BY_KINDS)[number]; id?: string };
 
 export type Entry = {
   id: number;

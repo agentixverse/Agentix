@@ -2,13 +2,14 @@
  * A state machine as a table of moves, and move(): the one way a stored state changes, refusing a move the table doesn't list or a row that changed under it.
  *
  * Owns:    —
- * Offers:  machine, move, IllegalMove, StaleMove
+ * Offers:  machine, move, IllegalMove, StaleMove, isOneOf, sqlList, stateSchema
  * Asks:    —
  * Spec:    docs/project/state-machine.mdx
  * Status:  built
  * Note:    each owner defines its own machines beside it; host collects them for the boot check
  */
 import type { Database } from "bun:sqlite";
+import { z } from "zod";
 
 // One table of allowed moves per machine, and one way to apply a stored move. Generic
 // updates can't touch state, so every new endpoint can't quietly bypass the rules (RC5).
@@ -24,7 +25,21 @@ export type Machine<S extends string> = {
   assert(from: S, to: S): void;
   /** The CHECK a stored column must carry. boot refuses a database whose CHECK differs. */
   check(column: string): string;
+  /** The states nothing moves out of. */
+  final: readonly S[];
+  /** Every state with a move into `to`: what may be cancelled, closed, wound down. */
+  into(to: S): readonly S[];
 };
+
+/** Narrows a state to a named set of them. */
+export const isOneOf = <S extends string>(set: readonly S[], state: string): state is S => set.some((s) => s === state);
+
+/** A named set as SQL, for `state IN …`. States are this code's own words, never input. */
+export const sqlList = (set: readonly string[]) => `(${set.map((s) => `'${s}'`).join(", ")})`;
+
+/** A stored state, read back: refused if it isn't one of the machine's. */
+export const stateSchema = <S extends string>(m: Machine<S>) =>
+  z.custom<S>((v) => typeof v === "string" && isOneOf(m.states, v), { message: `not a ${m.name} state` });
 
 export function machine<const M extends Record<string, readonly (keyof M & string)[]>>(
   name: string,
@@ -39,7 +54,9 @@ export function machine<const M extends Record<string, readonly (keyof M & strin
     assert(from, to) {
       if (!(moves[from] as readonly string[]).includes(to)) throw new IllegalMove(`${name}: ${from} → ${to} is not a move`);
     },
-    check: (column) => `CHECK (${column} IN (${states.map((s) => `'${s}'`).join(", ")}))`,
+    check: (column) => `CHECK (${column} IN ${sqlList(states)})`,
+    final: states.filter((s) => (moves[s] ?? []).length === 0),
+    into: (to) => states.filter((s) => (moves[s] ?? []).some((next) => next === to)),
   };
 }
 

@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
-import { canonicalHash, move } from "@agentix/kernel";
-import { attachmentMachine, orbMachine, type OrbState } from "../lifecycle/machines";
+import { z } from "zod";
+import { canonicalHash, move, row, sqlList } from "@agentix/kernel";
+import { ACTION_IN_FLIGHT, attachmentMachine, orbMachine, type OrbState } from "../lifecycle/machines";
 import { stopDeployments } from "../reflex/commands";
 import { append } from "../trading/journal";
 import { fitsNetwork, isSimulated, kindOf } from "../threads/manifest";
@@ -122,8 +123,8 @@ function requireNothingOpen(db: Database, orbId: number, threadId?: number) {
   const args = threadId === undefined ? [orbId] : [orbId, threadId];
   const missions = db.query(`SELECT COUNT(*) AS n FROM missions WHERE orb_id = ? AND state != 'closed'${on}`).get(...args) as { n: number };
   if (missions.n) throw new Refusal(409, `${missions.n} open mission(s) depend on this`);
-  const actions = db.query(`SELECT COUNT(*) AS n FROM actions WHERE orb_id = ? AND state IN ('requested', 'sent', 'unknown', 'resting')${on}`).get(...args) as { n: number };
-  if (actions.n) throw new Refusal(409, `${actions.n} action(s) are still in flight`);
+  const actions = row(z.object({ n: z.number() }), db.query(`SELECT COUNT(*) AS n FROM actions WHERE orb_id = ? AND state IN ${sqlList(ACTION_IN_FLIGHT)}${on}`).get(...args))?.n ?? 0;
+  if (actions) throw new Refusal(409, `${actions} action(s) are still in flight`);
 }
 
 export function requireNotArchived(orb: Orb): Orb {

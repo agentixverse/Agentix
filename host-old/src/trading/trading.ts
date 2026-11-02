@@ -1,13 +1,13 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { canonicalHash, move } from "@agentix/kernel";
-import { actionMachine } from "../lifecycle/machines";
+import { canonicalHash, isOneOf, move, rows, sqlList } from "@agentix/kernel";
+import { ACTION_ASKED_ABOUT, ACTION_FINAL, ACTION_UNANSWERED, actionMachine, MISSION_CLOSABLE } from "../lifecycle/machines";
 import { ThreadUnavailable, type Sandboxes, type Scope } from "../sandbox/sandboxes";
 import { Refusal } from "../tradespace/errors";
 import { Refused, admitClose, admitEntry, admitStop, checkStart, journalRefusal, threadFor, } from "./door";
 import { FENCED, FORCE_EXIT, RECONCILE, UNHEALTHY, activeHalts, isFenced, liftHalt, raiseHalt, type HaltScope } from "./halts";
 import { MoneyWire, append, type By } from "./journal";
-import { actionsOf, closableOf, filledOf, getAction, getMission, isInFlight, positionOf, settleMission, type Action, type Mission, type Side } from "./positions";
+import { ActionRow, actionsOf, closableOf, filledOf, getAction, getMission, isInFlight, positionOf, settleMission, type Action, type Mission, type Side } from "./positions";
 
 // What a thread says about an action. Parsed, never trusted, and checked against the action. Its
 // money has the journal's own shape, so nothing that passes here can fail to be written there.
@@ -119,7 +119,7 @@ export function createTrading(deps: {
   function record(d: Database, a: Action, r: Report, total: bigint, raw: unknown) {
     d.transaction(() => {
       const fresh = getAction(d, a.id)!;
-      if (fresh.state === "done" || fresh.state === "failed") {
+      if (isOneOf(ACTION_FINAL, fresh.state)) {
         // Final stays final. Money may still have moved, so it's on the record and the orb stops.
         if (total > filledOf(d, a.id)) {
           notApplied(d, a, `this action is already ${fresh.state}`, raw);
@@ -159,7 +159,7 @@ export function createTrading(deps: {
 
   function liftResolved(d: Database, sectorId: number, orbId: number, actionId: string) {
     liftHalt(d, sectorId, { kind: "orb", id: orbId }, `mismatch:${actionId}`, "it answered correctly", HOST);
-    const unresolved = d.query("SELECT 1 FROM actions WHERE orb_id = ? AND state IN ('sent', 'unknown') LIMIT 1").get(orbId);
+    const unresolved = d.query(`SELECT 1 FROM actions WHERE orb_id = ? AND state IN ${sqlList(ACTION_UNANSWERED)} LIMIT 1`).get(orbId);
     if (!unresolved) liftHalt(d, sectorId, { kind: "orb", id: orbId }, FENCED, "its actions are resolved", HOST);
   }
 
@@ -250,7 +250,7 @@ export function createTrading(deps: {
         let action: Action | null = null;
         d.transaction(() => {
           const m = getMission(d, id)!;
-          if (m.state === "closed" || m.state === "closing") return;
+          if (!isOneOf(MISSION_CLOSABLE, m.state)) return;
           if (standing && isFenced(d, m.sector_id, m.orb_id)) return;
           try {
             action = admitClose(d, id, by);
@@ -269,7 +269,7 @@ export function createTrading(deps: {
   async function sweep() {
     const d = deps.db();
     if (!d) return;
-    const asks = d.query("SELECT * FROM actions WHERE state IN ('unknown', 'resting')").all() as Action[];
+    const asks = rows(ActionRow, d.query(`SELECT * FROM actions WHERE state IN ${sqlList(ACTION_ASKED_ABOUT)}`).all());
     for (const a of asks) {
       try {
         await ask(a);
@@ -292,7 +292,7 @@ export function createTrading(deps: {
     for (const s of sectors) {
       for (const h of activeHalts(d, s.id)) {
         if (h.key !== FENCED || h.scope.kind !== "orb") continue;
-        const unresolved = d.query("SELECT 1 FROM actions WHERE orb_id = ? AND state IN ('sent', 'unknown') LIMIT 1").get(h.scope.id);
+        const unresolved = d.query(`SELECT 1 FROM actions WHERE orb_id = ? AND state IN ${sqlList(ACTION_UNANSWERED)} LIMIT 1`).get(h.scope.id);
         if (!unresolved) d.transaction(() => liftHalt(d, s.id, h.scope, FENCED, "its actions are resolved", HOST)).immediate();
       }
     }
@@ -323,7 +323,7 @@ export function createTrading(deps: {
       }).immediate();
 
       const fenced = new Set<number>();
-      const open = d.query("SELECT * FROM actions WHERE state IN ('unknown', 'resting') ORDER BY state DESC").all() as Action[];
+      const open = rows(ActionRow, d.query(`SELECT * FROM actions WHERE state IN ${sqlList(ACTION_ASKED_ABOUT)} ORDER BY state DESC`).all());
       for (const a of open) {
         if (fenced.has(a.orb_id)) continue;
         try {

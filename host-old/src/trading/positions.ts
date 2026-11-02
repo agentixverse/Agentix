@@ -1,45 +1,49 @@
 import type { Database } from "bun:sqlite";
-import { move } from "@agentix/kernel";
-import { missionMachine, type ActionState, type MissionState } from "../lifecycle/machines";
-import { append, fillsOf, type By } from "./journal";
+import { z } from "zod";
+import { isOneOf, move, stateSchema } from "@agentix/kernel";
+import { ACTION_IN_FLIGHT, actionMachine, missionMachine, type MissionState } from "../lifecycle/machines";
+import { append, BY_KINDS, fillsOf, type By } from "./journal";
 
-export type Side = "buy" | "sell";
-export type Mission = {
-  id: number;
-  sector_id: number;
-  orb_id: number;
-  thread_id: number;
-  deployment_id: number | null;
-  pair: string;
-  side: Side;
-  started_by: By["kind"];
-  state: MissionState;
-  entry_tried: number;
-};
-export type Action = {
-  id: string;
-  sector_id: number;
-  orb_id: number;
-  mission_id: number | null;
-  thread_id: number;
-  kind: string;
-  effect: "open" | "close" | "stop" | "cancel";
-  target_id: string | null;
-  pair: string | null;
-  side: Side | null;
-  qty_amount: string;
-  qty_asset: string;
-  qty_decimals: number;
-  trigger_price: string | null;
-  state: ActionState;
-  started_by: By["kind"];
-  mismatches: number;
-  reason: string | null;
-  created_at: number;
-};
+const SideSchema = z.enum(["buy", "sell"]);
+export type Side = z.infer<typeof SideSchema>;
+// A row as stored: a column that doesn't fit is an error where it is read, never a cast.
+export const MissionRow = z.object({
+  id: z.number(),
+  sector_id: z.number(),
+  orb_id: z.number(),
+  thread_id: z.number(),
+  deployment_id: z.number().nullable(),
+  pair: z.string(),
+  side: SideSchema,
+  started_by: z.enum(BY_KINDS),
+  state: stateSchema(missionMachine),
+  entry_tried: z.number(),
+});
+export type Mission = z.infer<typeof MissionRow>;
+export const ActionRow = z.object({
+  id: z.string(),
+  sector_id: z.number(),
+  orb_id: z.number(),
+  mission_id: z.number().nullable(),
+  thread_id: z.number(),
+  kind: z.string(),
+  effect: z.enum(["open", "close", "stop", "cancel"]),
+  target_id: z.string().nullable(),
+  pair: z.string().nullable(),
+  side: SideSchema.nullable(),
+  qty_amount: z.string(),
+  qty_asset: z.string(),
+  qty_decimals: z.number(),
+  trigger_price: z.string().nullable(),
+  state: stateSchema(actionMachine),
+  started_by: z.enum(BY_KINDS),
+  mismatches: z.number(),
+  reason: z.string().nullable(),
+  created_at: z.number(),
+});
+export type Action = z.infer<typeof ActionRow>;
 
-export const IN_FLIGHT: readonly ActionState[] = ["requested", "sent", "unknown", "resting"];
-export const isInFlight = (a: Action) => IN_FLIGHT.includes(a.state);
+export const isInFlight = (a: Action) => isOneOf(ACTION_IN_FLIGHT, a.state);
 
 export function getMission(db: Database, id: number): Mission | null {
   return db.query("SELECT * FROM missions WHERE id = ?").get(id) as Mission | null;

@@ -2,10 +2,10 @@ import type { Database } from "bun:sqlite";
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { Part } from "../composition/readiness";
-import type { HostState } from "../lifecycle/machines";
+import { type HostState, TEST_CANCELLABLE } from "../lifecycle/machines";
 import { ThreadUnavailable } from "../sandbox/sandboxes";
 import { BlockInput, storeBlock } from "../reflex/blocks";
-import { AssetId } from "@agentix/kernel";
+import { AssetId, isOneOf } from "@agentix/kernel";
 import { approveDeployment, createDeployment, createTemplate, declineDeployment, readDeployment } from "../reflex/commands";
 import { createTest, moveTest } from "../reflex/studio";
 import { kindOf } from "../threads/manifest";
@@ -177,8 +177,8 @@ export function serve(api: Api) {
         return json(testView(db, num(parts[1])));
       case "POST /tests/:id/cancel": {
         const t = testView(db, num(parts[1]));
-        if (t.state !== "queued" && t.state !== "running") throw new Refusal(409, `test ${t.id} is ${t.state}`);
-        moveTest(db, t.id, t.state as "queued" | "running", "cancelled");
+        if (!isOneOf(TEST_CANCELLABLE, t.state)) throw new Refusal(409, `test ${t.id} is ${t.state}`);
+        moveTest(db, t.id, t.state, "cancelled");
         return json(testView(db, t.id));
       }
       case "POST /orbs/:id/accept_balances": {
