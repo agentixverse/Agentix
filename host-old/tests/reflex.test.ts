@@ -95,8 +95,11 @@ const ALWAYS = "export function evaluate() { return true; }";
 const NEVER = "export function evaluate() { return false; }";
 const template = (h: Host, probe: string, exit = NEVER, extra: any[] = []) =>
   h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "probe", code: probe }, { kind: "auto_exit", name: "exit", code: exit }, ...extra] });
-const deploy = (h: Host, version_id: number, orb: any, pair = "ok-ok/USDC", interval = "1s") =>
-  h.call("POST", "/deployments", { command_id: cmd(), version_id, orb_id: orb.id, pair, interval, qty: QTY });
+// A deployment waits for you, so these approve exactly what they were shown.
+const deploy = async (h: Host, version_id: number, orb: any, pair = "ok-ok/USDC", interval = "1s") => {
+  const d = await h.call("POST", "/deployments", { command_id: cmd(), version_id, orb_id: orb.id, pair, interval, qty: QTY });
+  return d.status >= 300 ? d : h.call("POST", `/deployments/${d.body.id}/approve`, { values_hash: d.body.values_hash });
+};
 const journal = async (h: Host, sector: any) => (await h.call("GET", `/sectors/${sector.id}/journal`)).body as any[];
 
 describe("templates", () => {
@@ -118,6 +121,48 @@ describe("templates", () => {
     expect([a.status, b.status]).toEqual([201, 200]);
     expect(b.body.version_id).toBe(a.body.version_id);
   });
+});
+
+describe("deploying", () => {
+  const values = { pairs: ["ok-ok/USDC"], interval: "1s", qty: QTY };
+  const recipe = (h: Host, v: unknown = values) =>
+    h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: NEVER }], values: v });
+
+  test("a template states its values; a deployment takes them, says where each came from, and waits for you", async () => {
+    const { h, orb, sector } = await setup();
+    const t = (await recipe(h)).body;
+    const d = await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id });
+    expect(d.status).toBe(201);
+    expect(d.body.state).toBe("awaiting_approval");
+    expect(d.body.from).toEqual({ pair: "template", interval: "template", qty: "template" });
+    expect(d.body.pair).toBe("ok-ok/USDC");
+    // Nothing runs before you approve.
+    await Bun.sleep(1500);
+    expect((await journal(h, sector)).some((e) => e.type === "signal")).toBe(false);
+    // Approving is pinned to exactly what you saw.
+    expect((await h.call("POST", `/deployments/${d.body.id}/approve`, { values_hash: "not-what-you-saw" })).status).toBe(409);
+    const ok = await h.call("POST", `/deployments/${d.body.id}/approve`, { values_hash: d.body.values_hash });
+    expect(ok.body.state).toBe("deployed");
+    await until(async () => (await journal(h, sector)).some((e) => e.type === "signal"), 10_000, "a signal");
+  }, 30_000);
+
+  test("your value wins over the template's; a value nobody gave is refused, by name", async () => {
+    const { h, orb } = await setup();
+    const t = (await recipe(h)).body;
+    const mine = await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, interval: "2s" });
+    expect(mine.body.interval).toBe("2s");
+    expect(mine.body.from.interval).toBe("you");
+    expect((await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, pair: "ETH/USDC" })).status).toBe(400);
+    const bare = (await recipe(h, {})).body;
+    const missing = await h.call("POST", "/deployments", { command_id: cmd(), version_id: bare.version_id, orb_id: orb.id, pair: "ok-ok/USDC" });
+    expect(missing.status).toBe(400);
+    expect(missing.body.error).toContain("interval");
+    expect(missing.body.error).toContain("qty");
+    // Declining ends it; nothing ran.
+    const d = (await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id })).body;
+    expect((await h.call("POST", `/deployments/${d.id}/decline`)).body.state).toBe("stopped");
+    expect((await h.call("POST", `/deployments/${d.id}/approve`, { values_hash: d.values_hash })).status).toBe(409);
+  }, 30_000);
 });
 
 describe("blocks run sealed", () => {
@@ -316,6 +361,16 @@ describe("the studio", () => {
     expect(a.report.fills[0].at).toBe(firstSignal + 1000);
     expect(await traces()).toBe(before);
   }, 60_000);
+
+  test("a test fills the way its thread says its venue fills, and the report says so; a thread that doesn't say can't be tested", async () => {
+    const { h } = await setup();
+    const t = (await template(h, ALWAYS, ALWAYS)).body;
+    const r = await runStudio(h, t.version_id, T0, T0 + 10_000);
+    expect(r.report.backtest).toEqual({ thread: "fault-dex", fee_bps: 10, slippage_bps: 5, fill: "next_bar_open" });
+    const silent = await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "paper-net", pair: "ok-ok/USDC", interval: "1s", from: T0, to: T0 + 10_000, qty: QTY });
+    expect(silent.status).toBe(400);
+    expect(silent.body.error).toContain("backtest");
+  }, 30_000);
 
   test("a test leaves no row but its own, and opens no second database (build plan 0.3)", async () => {
     const { h, dir, sector } = await setup();

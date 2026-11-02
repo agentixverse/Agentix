@@ -103,8 +103,11 @@ const NEVER = "export function evaluate() { return false; }";
 const CRASH = "export function evaluate() { throw new Error('boom'); }";
 const template = (h: Host, probe: string, exit = NEVER, extra: any[] = []) =>
   h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "probe", code: probe }, { kind: "auto_exit", name: "exit", code: exit }, ...extra] });
-const deploy = (h: Host, version_id: number, orb: any, pair = "ok-ok/USDC") =>
-  h.call("POST", "/deployments", { command_id: cmd(), version_id, orb_id: orb.id, pair, interval: "1s", qty: QTY });
+// A deployment waits for you, so these approve exactly what they were shown.
+const deploy = async (h: Host, version_id: number, orb: any, pair = "ok-ok/USDC") => {
+  const d = await h.call("POST", "/deployments", { command_id: cmd(), version_id, orb_id: orb.id, pair, interval: "1s", qty: QTY });
+  return d.status >= 300 ? d : h.call("POST", `/deployments/${d.body.id}/approve`, { values_hash: d.body.values_hash });
+};
 const journal = async (h: Host, sector: any) => (await h.call("GET", `/sectors/${sector.id}/journal`)).body as any[];
 const start = (h: Host, orb: any, pair: string, qty = QTY) => h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, pair, side: "buy", qty });
 const halts = async (h: Host, sector: any) => (await h.call("GET", `/sectors/${sector.id}/halts`)).body as any[];

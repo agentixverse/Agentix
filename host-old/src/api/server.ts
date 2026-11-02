@@ -6,7 +6,7 @@ import type { HostState } from "../lifecycle/machines";
 import { ThreadUnavailable } from "../sandbox/sandboxes";
 import { BlockInput, storeBlock } from "../reflex/blocks";
 import { AssetId } from "@agentix/kernel";
-import { createDeployment, createTemplate } from "../reflex/commands";
+import { approveDeployment, createDeployment, createTemplate, declineDeployment, readDeployment } from "../reflex/commands";
 import { createTest, moveTest } from "../reflex/studio";
 import { kindOf } from "../threads/manifest";
 import { declineRelease, listReleases, trustRelease, type Release } from "../threads/releases";
@@ -48,8 +48,11 @@ const Chat = z.strictObject({ text: z.string().trim().min(1).max(4000) });
 const WriteOff = z.strictObject({ note: z.string().trim().min(1).max(2000) });
 const Reason = z.strictObject({ reason: z.string().trim().min(1).max(2000) });
 const Blocks = z.array(BlockInput).min(1).max(50);
-const CreateTemplate = z.strictObject({ command_id: commandId, name: text, blocks: Blocks });
-const CreateDeployment = z.strictObject({ command_id: commandId, version_id: z.number().int().positive(), orb_id: z.number().int().positive(), pair: text, interval: text, qty: Qty });
+// What a template states for itself; a deployment takes these unless you give your own.
+const Defaults = z.strictObject({ pairs: z.array(text).min(1).optional(), interval: text.optional(), qty: Qty.optional() });
+const CreateTemplate = z.strictObject({ command_id: commandId, name: text, blocks: Blocks, values: Defaults.optional() });
+const CreateDeployment = z.strictObject({ command_id: commandId, version_id: z.number().int().positive(), orb_id: z.number().int().positive(), pair: text.optional(), interval: text.optional(), qty: Qty.optional() });
+const Approve = z.strictObject({ values_hash: z.string().min(1) });
 const CreateTest = z.strictObject({
   command_id: commandId,
   version_id: z.number().int().positive(),
@@ -59,8 +62,6 @@ const CreateTest = z.strictObject({
   from: z.number().int().positive(),
   to: z.number().int().positive(),
   qty: Qty,
-  fee_bps: z.number().int().min(0).max(1000).optional(),
-  slippage_bps: z.number().int().min(0).max(1000).optional(),
 });
 const Lift = z.strictObject({ scope: z.enum(["sector", "orb"]), id: z.number().int().positive(), key: text });
 
@@ -161,6 +162,12 @@ export function serve(api: Api) {
         const r = createDeployment(db, await body(CreateDeployment));
         return json(r.deployment, r.created ? 201 : 200);
       }
+      case "GET /deployments/:id":
+        return json(readDeployment(db, num(parts[1])));
+      case "POST /deployments/:id/approve":
+        return json(approveDeployment(db, num(parts[1]), (await body(Approve)).values_hash));
+      case "POST /deployments/:id/decline":
+        return json(declineDeployment(db, num(parts[1])));
       case "POST /tests": {
         const r = createTest(db, await body(CreateTest));
         if (r.created) await requireStudio().enqueueTest(r.id);

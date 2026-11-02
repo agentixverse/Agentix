@@ -305,4 +305,17 @@ export const MIGRATIONS: Migration[] = [
       hasColumns(db, "briefs", ["hash", "content"]);
     },
   },
+  {
+    // Flow 07. A template is a recipe that states its own values, the defaults a deployment
+    // starts from. A deployment records where each of its values came from, for you to approve.
+    id: "0008-recipes",
+    sql: `
+      ALTER TABLE template_versions ADD COLUMN defaults TEXT NOT NULL DEFAULT '{}';
+      ALTER TABLE deployments ADD COLUMN sources TEXT NOT NULL DEFAULT '{}';
+    `,
+    verify(db) {
+      hasColumns(db, "template_versions", ["defaults"]);
+      hasColumns(db, "deployments", ["sources"]);
+    },
+  },
 ];

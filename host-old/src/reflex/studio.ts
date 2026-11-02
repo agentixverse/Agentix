@@ -16,8 +16,8 @@ export type TestSetup = {
   from: number;
   to: number;
   qty: MoneyWire;
-  fee_bps: number;
-  slippage_bps: number;
+  /** How the thread says its venue fills a backtest. */
+  backtest: { fee_bps: number; slippage_bps: number; fill: "next_bar_open" };
 };
 
 // Every way this test will differ from live. A test that hides these is how you lose money to them.
@@ -31,7 +31,7 @@ const GAPS = [
 
 export function createTest(
   db: Database,
-  c: { command_id: string; version_id: number; thread: string; pair: string; interval: string; from: number; to: number; qty: MoneyWire; fee_bps?: number; slippage_bps?: number }
+  c: { command_id: string; version_id: number; thread: string; pair: string; interval: string; from: number; to: number; qty: MoneyWire }
 ) {
   const { command_id, version_id, ...rest } = c;
   const hash = canonicalHash(c);
@@ -43,10 +43,12 @@ export function createTest(
   if (!db.query("SELECT 1 FROM template_versions WHERE id = ?").get(version_id)) throw new Refusal(404, `no template version ${version_id}`);
   const release = installedRelease(db, c.thread);
   if (!release) throw new Refusal(400, `no installed thread called ${c.thread}`);
+  const backtest = release.manifest.backtest;
+  if (!backtest) throw new Refusal(400, `${c.thread} doesn't say how its venue fills orders (backtest in its agx.json), so a test would be guessing`);
   if (c.to <= c.from) throw new Refusal(400, "to must be after from");
   // A test replays bars that closed. Past now, there are none a real venue could have sent.
   if (c.to > Date.now()) throw new Refusal(400, "to is in the future, and a test only runs over bars that have closed");
-  const setup: TestSetup = { ...rest, release_hash: release.hash, fee_bps: c.fee_bps ?? 10, slippage_bps: c.slippage_bps ?? 5 };
+  const setup: TestSetup = { ...rest, release_hash: release.hash, backtest };
   const row = db
     .query("INSERT INTO tests (version_id, setup, state, command_id, command_hash, created_at) VALUES (?, ?, 'queued', ?, ?, ?) RETURNING id")
     .get(version_id, JSON.stringify(setup), command_id, hash, Date.now()) as { id: number };
@@ -97,10 +99,10 @@ export async function runTest(deps: {
 
     if (order && mission) {
       const buy = order.side === "buy";
-      const slip = (setup.slippage_bps / 10_000) * bar[1];
+      const slip = (setup.backtest.slippage_bps / 10_000) * bar[1];
       const price = bar[1] + (buy ? slip : -slip);
       const notional = (amount * e6(price)) / unit;
-      const fee = { amount: String((notional * BigInt(setup.fee_bps)) / 10_000n), asset: quoteAsset, decimals: 6 };
+      const fee = { amount: String((notional * BigInt(setup.backtest.fee_bps)) / 10_000n), asset: quoteAsset, decimals: 6 };
       const pnl = order.effect === "close" ? { amount: String((amount * (e6(price) - e6(cost))) / unit - BigInt(fee.amount)), asset: quoteAsset, decimals: 6 } : undefined;
       // Stamped with the open it filled at, which is the price it got.
       fills.push({ mission: mission.id, at: bar[0], pair: setup.pair, side: order.side, qty, price: price.toFixed(6), fee, ...(pnl ? { pnl } : {}), simulated: true });
@@ -138,6 +140,7 @@ export async function runTest(deps: {
     fees: fees.toRecord(),
     still_open: mission ? 1 : 0,
     held_at_end: String(held),
+    backtest: { thread: setup.thread, ...setup.backtest },
     fidelity_gaps: GAPS,
   };
   return { ...body, report_hash: canonicalHash(body) };

@@ -16,7 +16,8 @@ export const Manifest = z
     contributes: z.record(z.string(), z.unknown()).optional(),
     ui: z.record(z.string(), z.unknown()).optional(),
     tape: z.strictObject({ intervals: z.array(z.string()).optional(), max_range_days: z.number().optional(), simulated: z.boolean() }).optional(),
-    test_fills: z.record(z.string(), z.unknown()).optional(),
+    // How a backtest fills orders so it behaves like this venue. The venue says it, never the test.
+    backtest: z.strictObject({ fee_bps: z.number().int().min(0).max(1000), slippage_bps: z.number().int().min(0).max(1000), fill: z.literal("next_bar_open") }).optional(),
   })
   .refine((m) => !(m.network && m.requires), "a thread is a network or an extension, not both");
 export type Manifest = z.infer<typeof Manifest>;

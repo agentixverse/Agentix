@@ -12,7 +12,7 @@
  * Was:     infrastructure/queues/backtesting/processor.ts
  * Was:     infrastructure/queues/backtesting/worker.ts
  * Spec:    docs/concepts/strategies.mdx#three-ways-to-try-a-strategy
+ * Spec:    docs/threads/spec.mdx#the-manifest (backtest: the venue says how it fills)
  * Status:  built, moving
- * Gap:     fees and slippage come from the test's own setup (10 and 5 bps unless given), not yet from the trading thread's backtest settings
  */
 export {};

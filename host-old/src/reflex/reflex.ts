@@ -25,7 +25,11 @@ export type Deployment = {
   interval: string;
   qty: string;
   state: string;
+  /** Where each value came from: you, or the template. */
+  sources: string;
 };
+/** What a template states for itself, as a recipe states its quantities. Every value is optional. */
+export type Defaults = { pairs?: string[]; interval?: string; qty?: MoneyWire };
 export type ReadBars = (d: Deployment, from: number, to: number) => Promise<{ bars: Bar[]; hash: string; uri: string; thread: string }>;
 
 const blocksOf = (db: Database, versionId: number): Block[] => {
@@ -288,4 +292,4 @@ function sectorFacts(d: Database, sectorId: number) {
   return { open_missions: open, realized: realized.toRecord(), fills: rows.length };
 }
 
-export const versionHash = (blocks: Block[]) => canonicalHash(blocks.map((b) => ({ kind: b.kind, hash: b.hash })));
+export const versionHash = (blocks: Block[], defaults: Defaults) => canonicalHash({ blocks: blocks.map((b) => ({ kind: b.kind, hash: b.hash })), defaults });

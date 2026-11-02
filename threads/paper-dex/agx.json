@@ -24,5 +24,10 @@
   },
   "tape": {
     "simulated": true
+  },
+  "backtest": {
+    "fee_bps": 10,
+    "slippage_bps": 5,
+    "fill": "next_bar_open"
   }
 }

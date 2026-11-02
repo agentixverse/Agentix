@@ -129,7 +129,8 @@ const ALWAYS = "export function evaluate() { return true; }";
 const NEVER = "export function evaluate() { return false; }";
 async function deploy(h: Host, orb: any, probe = ALWAYS, pair = "ok-ok/USDC") {
   const t = (await h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "probe", code: probe }, { kind: "auto_exit", name: "exit", code: NEVER }] })).body;
-  return (await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, pair, interval: "1s", qty: QTY })).body;
+  const d = (await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, pair, interval: "1s", qty: QTY })).body;
+  return (await h.call("POST", `/deployments/${d.id}/approve`, { values_hash: d.values_hash })).body;
 }
 const journal = async (h: Host, sector: any) => (await h.call("GET", `/sectors/${sector.id}/journal`)).body as any[];
 const of = (entries: any[], type: string) => entries.filter((e) => e.type === type);
