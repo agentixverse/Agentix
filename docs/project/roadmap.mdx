@@ -34,7 +34,6 @@ Live network threads, thread-contributed UI ([the plan](/project/thread-ui-plan)
 2. Is the scout's deadline a fixed ten seconds, or a sector setting?
 3. Money in expressions: CEL has no number big enough for an amount in wei, so limits need a money type of their own.
 4. Whole numbers next to prices: CEL refuses `2 * atr(14)` and `close(0) > 3000`, because it never mixes whole numbers and decimals. Either the reflex rewrites such a `2` as `2.0` before checking, or authors write `2.0`. Adding overloads to `*` and `+` doesn't work: cel-go then refuses to build the program.
-5. Can a WebAssembly module be handed to a module's impl as one of its scoped bindings in workerd? The reflex needs that.
-6. Indicators you write yourself, or that a thread contributes: how they are written and checked.
-7. How a test fills orders that a fee and slippage can't describe, such as a pool's price curve or a loan's interest.
-8. A strategy with legs on two orbs, such as an arbitrage: two missions that open and close together.
+5. Indicators you write yourself, or that a thread contributes: how they are written and checked.
+6. How a test fills orders that a fee and slippage can't describe, such as a pool's price curve or a loan's interest.
+7. A strategy with legs on two orbs, such as an arbitrage: two missions that open and close together.
