@@ -140,4 +140,81 @@ export const MIGRATIONS: Migration[] = [
       hasColumns(db, "thread_storage", ["version"]);
     },
   },
+  {
+    id: "0005-door",
+    // Append-only and final-is-final are enforced here too, so a second path can't break them.
+    sql: `
+      ALTER TABLE sectors ADD COLUMN policy TEXT NOT NULL DEFAULT '{}';
+      ALTER TABLE orbs ADD COLUMN policy TEXT NOT NULL DEFAULT '{}';
+
+      CREATE TABLE journal (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        sector_id  INTEGER NOT NULL REFERENCES sectors (id),
+        seq        INTEGER NOT NULL,
+        type       TEXT NOT NULL,
+        at         INTEGER NOT NULL,
+        visible_at INTEGER NOT NULL,
+        by_kind    TEXT NOT NULL,
+        by_id      TEXT,
+        cause      TEXT,
+        content    TEXT NOT NULL,
+        UNIQUE (sector_id, seq)
+      ) STRICT;
+      CREATE INDEX journal_cause ON journal (cause);
+      CREATE TRIGGER journal_no_update BEFORE UPDATE ON journal
+      BEGIN SELECT RAISE(ABORT, 'the journal is append-only'); END;
+      CREATE TRIGGER journal_no_delete BEFORE DELETE ON journal
+      BEGIN SELECT RAISE(ABORT, 'the journal is append-only'); END;
+
+      CREATE TABLE missions (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        sector_id     INTEGER NOT NULL REFERENCES sectors (id),
+        orb_id        INTEGER NOT NULL REFERENCES orbs (id),
+        thread_id     INTEGER NOT NULL REFERENCES threads (id),
+        deployment_id INTEGER,
+        pair          TEXT NOT NULL,
+        side          TEXT NOT NULL CHECK (side IN ('buy', 'sell')),
+        started_by    TEXT NOT NULL,
+        state         TEXT NOT NULL CHECK (state IN ('opening', 'live', 'closing', 'closed')),
+        entry_tried   INTEGER NOT NULL DEFAULT 0,
+        command_id    TEXT NOT NULL UNIQUE,
+        command_hash  TEXT NOT NULL,
+        created_at    INTEGER NOT NULL
+      ) STRICT;
+      CREATE UNIQUE INDEX one_open_mission_per_pair ON missions (orb_id, pair) WHERE state != 'closed';
+      CREATE TRIGGER mission_closed_stays BEFORE UPDATE OF state ON missions
+      WHEN OLD.state = 'closed' BEGIN SELECT RAISE(ABORT, 'a closed mission stays closed'); END;
+
+      CREATE TABLE actions (
+        id            TEXT PRIMARY KEY,
+        sector_id     INTEGER NOT NULL REFERENCES sectors (id),
+        orb_id        INTEGER NOT NULL REFERENCES orbs (id),
+        mission_id    INTEGER REFERENCES missions (id),
+        thread_id     INTEGER NOT NULL REFERENCES threads (id),
+        kind          TEXT NOT NULL,
+        effect        TEXT NOT NULL CHECK (effect IN ('open', 'close', 'stop', 'cancel')),
+        target_id     TEXT REFERENCES actions (id),
+        pair          TEXT,
+        side          TEXT CHECK (side IN ('buy', 'sell')),
+        qty_amount    TEXT NOT NULL,
+        qty_asset     TEXT NOT NULL,
+        qty_decimals  INTEGER NOT NULL,
+        trigger_price TEXT,
+        state         TEXT NOT NULL CHECK (state IN ('requested', 'sent', 'unknown', 'resting', 'done', 'failed')),
+        started_by    TEXT NOT NULL,
+        mismatches    INTEGER NOT NULL DEFAULT 0,
+        reason        TEXT,
+        created_at    INTEGER NOT NULL
+      ) STRICT;
+      CREATE INDEX actions_by_mission ON actions (mission_id);
+      CREATE INDEX actions_by_state ON actions (state);
+      CREATE TRIGGER action_final_stays BEFORE UPDATE OF state ON actions
+      WHEN OLD.state IN ('done', 'failed') BEGIN SELECT RAISE(ABORT, 'done and failed are final'); END;
+    `,
+    verify(db) {
+      hasColumns(db, "journal", ["seq", "type", "visible_at", "cause", "content"]);
+      hasColumns(db, "missions", ["orb_id", "pair", "state", "command_id"]);
+      hasColumns(db, "actions", ["mission_id", "effect", "state", "qty_amount", "started_by"]);
+    },
+  },
 ];

@@ -6,6 +6,11 @@ import type { HostState } from "../lifecycle/machines";
 import { ThreadUnavailable } from "../sandbox/sandboxes";
 import { kindOf } from "../threads/manifest";
 import { declineRelease, listReleases, trustRelease, type Release } from "../threads/releases";
+import { OrbPolicy, Refused, SectorPolicy } from "../trading/door";
+import { activeHalts } from "../trading/halts";
+import { append, readJournal } from "../trading/journal";
+import { getMission } from "../trading/positions";
+import type { Trading } from "../trading/trading";
 import { Refusal } from "../tradespace/errors";
 import * as orbs from "../tradespace/orbs";
 import * as sectors from "../tradespace/sectors";
@@ -30,6 +35,13 @@ const CreateOrb = z.strictObject({
 });
 const UpdateOrb = z.strictObject({ name: text.optional(), context: z.string().max(20_000).optional() });
 const Attach = z.strictObject({ thread: text });
+const Qty = z.strictObject({ amount: z.string().regex(/^[1-9]\d*$/), asset: text, decimals: z.number().int().min(0).max(36) });
+const StartMission = z.strictObject({ command_id: commandId, orb_id: z.number().int().positive(), pair: text, side: z.enum(["buy", "sell"]), qty: Qty });
+const CloseMission = z.strictObject({ qty: z.string().regex(/^[1-9]\d*$/).optional() });
+const ArmStop = z.strictObject({ trigger_price: z.string().regex(/^\d+(\.\d+)?$/) });
+const WriteOff = z.strictObject({ note: z.string().trim().min(1).max(2000) });
+const Reason = z.strictObject({ reason: z.string().trim().min(1).max(2000) });
+const Lift = z.strictObject({ scope: z.enum(["sector", "orb"]), id: z.number().int().positive(), key: text });
 
 export type Api = {
   port: number;
@@ -37,12 +49,22 @@ export type Api = {
   status: () => Status;
   capabilities: () => Record<string, Capability>;
   db: () => Database | null;
+  trading: () => Trading | null;
   sandboxes: () => unknown;
   stopSandboxes: (orbId: number, thread?: string) => Promise<void>;
   balances: (orbId: number) => Promise<unknown>;
   /** Called after a new orb commits. A crash in between is covered by boot recovery. */
   onOrbCreated: (orbId: number) => Promise<void>;
 };
+
+// Each change is on the record. It affects what is checked next, never what already happened.
+function setPolicy(db: Database, table: "sectors" | "orbs", id: number, sectorId: number, scope: { kind: "sector" | "orb"; id: number }, policy: unknown) {
+  db.transaction(() => {
+    db.query(`UPDATE ${table} SET policy = ? WHERE id = ?`).run(JSON.stringify(policy), id);
+    append(db, { sector_id: sectorId, type: "policy.changed", by: { kind: "user" }, content: { scope, policy } });
+  }).immediate();
+  return policy;
+}
 
 const publicRelease = (r: Release) => ({
   hash: r.hash,
@@ -82,6 +104,11 @@ export function serve(api: Api) {
     if (!authorized(req, api.token)) return json({ error: "a valid token is required" }, 401);
     const db = api.db();
     if (!db) return json({ error: "the database isn't open" }, 503);
+    const trading = () => {
+      const t = api.trading();
+      if (!t) throw new Refusal(409, "the door needs the sandbox, which is off");
+      return t;
+    };
     const body = async <T>(schema: z.ZodType<T>) => {
       const parsed = schema.safeParse(await req.json().catch(() => undefined));
       if (!parsed.success) throw new Refusal(400, z.prettifyError(parsed.error));
@@ -101,6 +128,46 @@ export function serve(api: Api) {
     }
 
     switch (`${method} /${parts[0] ?? ""}${parts[1] ? "/:id" : ""}${parts[2] ? `/${parts[2]}` : ""}${parts[3] ? "/:sub" : ""}`) {
+      case "POST /missions": {
+        const { mission, created } = await trading().startMission(await body(StartMission));
+        return json(trading().view(mission), created ? 201 : 200);
+      }
+      case "GET /missions/:id": {
+        const m = getMission(db, num(parts[1]));
+        if (!m) throw new Refusal(404, `no mission ${parts[1]}`);
+        return json(trading().view(m));
+      }
+      case "POST /missions/:id/close":
+        return json(trading().view(await trading().close(num(parts[1]), (await body(CloseMission)).qty)));
+      case "POST /missions/:id/stop":
+        return json(trading().view(await trading().armStop(num(parts[1]), (await body(ArmStop)).trigger_price)));
+      case "POST /actions/:id/write_off":
+        return json(trading().writeOff(parts[1]!, (await body(WriteOff)).note));
+      case "GET /sectors/:id/journal":
+        return json(readJournal(db, sectors.getSector(db, num(parts[1])).id, Number(new URL(req.url).searchParams.get("after") ?? 0)));
+      case "GET /sectors/:id/halts":
+        return json(activeHalts(db, sectors.getSector(db, num(parts[1])).id));
+      case "POST /sectors/:id/halt":
+        return json(trading().halt({ kind: "sector", id: num(parts[1]) }, (await body(Reason)).reason));
+      case "POST /orbs/:id/halt":
+        return json(trading().halt({ kind: "orb", id: num(parts[1]) }, (await body(Reason)).reason));
+      case "POST /sectors/:id/lift": {
+        const b = await body(Lift);
+        return json(trading().liftHalt(sectors.getSector(db, num(parts[1])).id, { kind: b.scope, id: b.id }, b.key));
+      }
+      case "POST /sectors/:id/force_exit": {
+        const id = sectors.getSector(db, num(parts[1])).id;
+        await trading().forceExit({ kind: "sector", id }, (await body(Reason)).reason);
+        return json(activeHalts(db, id));
+      }
+      case "PUT /sectors/:id/policy": {
+        const id = sectors.getSector(db, num(parts[1])).id;
+        return json(setPolicy(db, "sectors", id, id, { kind: "sector", id }, await body(SectorPolicy)));
+      }
+      case "PUT /orbs/:id/policy": {
+        const orb = orbs.getOrb(db, num(parts[1]));
+        return json(setPolicy(db, "orbs", orb.id, orb.sector_id, { kind: "orb", id: orb.id }, await body(OrbPolicy)));
+      }
       case "GET /threads":
         return json(listReleases(db).map(publicRelease));
       case "GET /sandboxes":
@@ -171,6 +238,7 @@ export function serve(api: Api) {
         return await route(req);
       } catch (error) {
         if (error instanceof Refusal) return json({ error: error.message }, error.status);
+        if (error instanceof Refused) return json({ error: error.message, step: error.step }, 409);
         if (error instanceof ThreadUnavailable) return json({ error: error.message }, 502);
         console.error(error);
         return json({ error: "internal error" }, 500);

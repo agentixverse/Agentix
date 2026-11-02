@@ -42,7 +42,7 @@ export function move<S extends string>(
   db: Database,
   m: Machine<S>,
   table: string,
-  id: number,
+  id: number | string,
   from: S,
   to: S,
   also: Record<string, string | number | null> = {}

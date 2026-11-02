@@ -37,6 +37,8 @@ const threads: ThreadCaller | null | undefined = env.CONNECT === "real"
 const host = createHost(config, {
   threads,
   connectBackoffMs: 50,
+  callTimeoutMs: env.CALL_MS ? Number(env.CALL_MS) : undefined,
+  sweepMs: env.SWEEP_MS ? Number(env.SWEEP_MS) : undefined,
   recoverers: [
     {
       name: "fixture",

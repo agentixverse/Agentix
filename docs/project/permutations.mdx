@@ -78,6 +78,35 @@ Each cell starts from a fresh host holding a release in that state. A release in
 | make an orb from its name, nothing else installed | 400 | 201 | 400 | 400 |
 | run it on an orb already pinned to it | — | 200 | 200 | — |
 
+## Mission
+
+Each cell uses a fresh mission in that state, on a venue set up to hold it there.
+
+{/* table: mission */}
+| Command | `opening` | `live` | `closing` | `closed` |
+|---|---|---|---|---|
+| read it | 200 | 200 | 200 | 200 |
+| read it, no token | 401 | 401 | 401 | 401 |
+| close all of it | 200 | 200 | 200 | 409 |
+| close part of it | 409 | 200 | 409 | 409 |
+| close more than it holds | 409 | 409 | 409 | 409 |
+| arm a stop | 409 | 200 | 409 | 409 |
+| start another on its pair | 409 | 409 | 409 | 201 |
+| retry the start | 200 | 200 | 200 | 200 |
+| same command id, different content | 409 | 409 | 409 | 409 |
+| detach its thread | 409 | 409 | 409 | 200 |
+| archive its orb | 409 | 409 | 409 | 200 |
+
+## Halts
+
+{/* table: halts */}
+| Command | no halt | orb halted | sector halted | force_exit |
+|---|---|---|---|---|
+| start a mission | 201 | 409 | 409 | 409 |
+| close a mission | 200 | 200 | 200 | 200 |
+| arm a stop | 200 | 200 | 200 | 409 |
+| read a mission | 200 | 200 | 200 | 200 |
+
 ## Host
 
 Each column catches the host in that state: `recovering` with slow recovery, `draining` with a job still running.

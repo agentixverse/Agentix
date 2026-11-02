@@ -349,6 +349,128 @@ describe("release", () => {
   }
 });
 
+// ── mission ─────────────────────────────────────────────────────────────────
+describe("mission", () => {
+  let h: Host;
+  let sector: any;
+  const threads = mkdtempSync(join(tmpdir(), "agentix-pm-"));
+  cpSync(THREADS, threads, { recursive: true });
+  cpSync(join(import.meta.dir, "fixtures/fault-threads"), threads, { recursive: true });
+  const QTY = { amount: "10", asset: "paper:eth", decimals: 0 };
+
+  async function freshOrb() {
+    const o = (await h.call("POST", "/orbs", { command_id: fresh(), sector_id: sector.id, name: "M", network: "paper-net", extensions: ["fault-dex"] })).body;
+    for (let i = 0; i < 200 && (await h.call("GET", `/orbs/${o.id}`)).body.state !== "connected"; i++) await Bun.sleep(15);
+    return o;
+  }
+  // A venue that loses the message holds each state still, because the sweep is off here.
+  async function missionIn(state: string) {
+    const orb = await freshOrb();
+    const pair = state === "opening" ? "lost_request-ok/USDC" : state === "closing" ? "ok-lost_request/USDC" : "ok-ok/USDC";
+    const body = { command_id: fresh(), orb_id: orb.id, pair, side: "buy", qty: QTY };
+    const m = (await h.call("POST", "/missions", body)).body;
+    if (state === "closing" || state === "closed") await h.call("POST", `/missions/${m.id}/close`, {});
+    expect((await h.call("GET", `/missions/${m.id}`)).body.state).toBe(state);
+    return { id: m.id as number, body, orb, pair };
+  }
+  const ACTIONS: Record<string, (state: string) => Promise<number>> = {
+    "read it": async (s) => (await h.call("GET", `/missions/${(await missionIn(s)).id}`)).status,
+    "read it, no token": async (s) => (await h.call("GET", `/missions/${(await missionIn(s)).id}`, undefined, false)).status,
+    "close all of it": async (s) => (await h.call("POST", `/missions/${(await missionIn(s)).id}/close`, {})).status,
+    "close part of it": async (s) => (await h.call("POST", `/missions/${(await missionIn(s)).id}/close`, { qty: "1" })).status,
+    "close more than it holds": async (s) => (await h.call("POST", `/missions/${(await missionIn(s)).id}/close`, { qty: "99" })).status,
+    "arm a stop": async (s) => (await h.call("POST", `/missions/${(await missionIn(s)).id}/stop`, { trigger_price: "0" })).status,
+    "start another on its pair": async (s) => {
+      const m = await missionIn(s);
+      return (await h.call("POST", "/missions", { ...m.body, command_id: fresh() })).status;
+    },
+    "retry the start": async (s) => {
+      const m = await missionIn(s);
+      const r = await h.call("POST", "/missions", m.body);
+      expect(r.body.id).toBe(m.id);
+      return r.status;
+    },
+    "same command id, different content": async (s) => {
+      const m = await missionIn(s);
+      return (await h.call("POST", "/missions", { ...m.body, side: "sell" })).status;
+    },
+    "detach its thread": async (s) => {
+      const m = await missionIn(s);
+      const dex = m.orb.threads.find((t: any) => t.name === "fault-dex");
+      return (await h.call("DELETE", `/orbs/${m.orb.id}/threads/${dex.id}`)).status;
+    },
+    "archive its orb": async (s) => {
+      const m = await missionIn(s);
+      return (await h.call("POST", `/orbs/${m.orb.id}/archive`)).status;
+    },
+  };
+  test("set up", async () => {
+    h = await boot({ AGENTIX_THREADS_DIR: threads, CONNECT: "real", CALL_MS: "120", SWEEP_MS: "100000000" });
+    await h.opened;
+    sector = await sectorOn(h);
+  });
+  for (const row of table("mission")) {
+    for (const [state, want] of Object.entries(row.cells)) {
+      test(`${row.label} · ${state}`, async () => {
+        expect(ACTIONS[row.label]).toBeDefined();
+        expect(await ACTIONS[row.label]!(state)).toBe(Number(want));
+      }, 15_000);
+    }
+  }
+});
+
+// ── halts ───────────────────────────────────────────────────────────────────
+describe("halts", () => {
+  let h: Host;
+  const threads = mkdtempSync(join(tmpdir(), "agentix-ph-"));
+  cpSync(THREADS, threads, { recursive: true });
+  cpSync(join(import.meta.dir, "fixtures/fault-threads"), threads, { recursive: true });
+  const QTY = { amount: "10", asset: "paper:eth", decimals: 0 };
+  test("set up", async () => {
+    h = await boot({ AGENTIX_THREADS_DIR: threads, CONNECT: "real", CALL_MS: "2000", SWEEP_MS: "100000000" });
+    await h.opened;
+  });
+  // A fresh sector with a live mission, then the halt under test.
+  async function under(state: string) {
+    const sector = await sectorOn(h);
+    const o = (await h.call("POST", "/orbs", { command_id: fresh(), sector_id: sector.id, name: "M", network: "paper-net", extensions: ["fault-dex"] })).body;
+    for (let i = 0; i < 200 && (await h.call("GET", `/orbs/${o.id}`)).body.state !== "connected"; i++) await Bun.sleep(15);
+    const m = (await h.call("POST", "/missions", { command_id: fresh(), orb_id: o.id, pair: "ok-ok/USDC", side: "buy", qty: QTY })).body;
+    if (state === "orb halted") await h.call("POST", `/orbs/${o.id}/halt`, { reason: "r" });
+    if (state === "sector halted") await h.call("POST", `/sectors/${sector.id}/halt`, { reason: "r" });
+    return { o, m, sector };
+  }
+  const ACTIONS: Record<string, (state: string) => Promise<number>> = {
+    "start a mission": async (s) => {
+      const { o, sector } = await under(s);
+      if (s === "force_exit") await h.call("POST", `/sectors/${sector.id}/force_exit`, { reason: "r" });
+      return (await h.call("POST", "/missions", { command_id: fresh(), orb_id: o.id, pair: "ok-b/USDC", side: "buy", qty: QTY })).status;
+    },
+    "close a mission": async (s) => {
+      const { m, sector } = await under(s);
+      if (s === "force_exit") await h.call("POST", `/sectors/${sector.id}/force_exit`, { reason: "r" });
+      return s === "force_exit" ? (await h.call("GET", `/missions/${m.id}`)).status : (await h.call("POST", `/missions/${m.id}/close`, {})).status;
+    },
+    "arm a stop": async (s) => {
+      const { m, sector } = await under(s);
+      if (s === "force_exit") await h.call("POST", `/sectors/${sector.id}/force_exit`, { reason: "r" });
+      return (await h.call("POST", `/missions/${m.id}/stop`, { trigger_price: "0" })).status;
+    },
+    "read a mission": async (s) => {
+      const { m } = await under(s);
+      return (await h.call("GET", `/missions/${m.id}`)).status;
+    },
+  };
+  for (const row of table("halts")) {
+    for (const [state, want] of Object.entries(row.cells)) {
+      test(`${row.label} · ${state}`, async () => {
+        expect(ACTIONS[row.label]).toBeDefined();
+        expect(await ACTIONS[row.label]!(state)).toBe(Number(want));
+      }, 15_000);
+    }
+  }
+});
+
 // ── host ────────────────────────────────────────────────────────────────────
 describe("host", () => {
   const ACTIONS: Record<string, (h: Host) => Promise<number>> = {

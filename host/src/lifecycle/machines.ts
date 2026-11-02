@@ -38,6 +38,26 @@ export const sectorMachine = machine("sector", {
   archived: [],
 });
 
+// What Agentix knows about one thing done to the outside world, not what happened. Only
+// `requested` proves nothing left, and only `done` and `failed` prove the outcome.
+export const actionMachine = machine("action", {
+  requested: ["sent", "failed"],
+  sent: ["done", "failed", "unknown", "resting"],
+  unknown: ["done", "failed", "resting"],
+  resting: ["done"],
+  done: [],
+  failed: [],
+});
+export type ActionState = (typeof actionMachine.states)[number];
+
+export const missionMachine = machine("mission", {
+  opening: ["live", "closed", "closing"],
+  live: ["closing"],
+  closing: ["closed"],
+  closed: [],
+});
+export type MissionState = (typeof missionMachine.states)[number];
+
 // In memory: a sandbox's state dies with the host, and nothing is healthy until it answers.
 export const sandboxMachine = machine("sandbox", {
   starting: ["ready", "stopped"],
@@ -55,4 +75,6 @@ export const STORED = [
   { machine: attachmentMachine, table: "threads", column: "state" },
   { machine: orbMachine, table: "orbs", column: "state" },
   { machine: sectorMachine, table: "sectors", column: "state" },
+  { machine: actionMachine, table: "actions", column: "state" },
+  { machine: missionMachine, table: "missions", column: "state" },
 ];

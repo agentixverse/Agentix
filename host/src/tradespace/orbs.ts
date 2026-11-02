@@ -115,6 +115,16 @@ export function createOrb(db: Database, c: CreateOrb): { orb: Orb; created: bool
   }).immediate();
 }
 
+// Money still depends on these, so they can't be removed from under it.
+function requireNothingOpen(db: Database, orbId: number, threadId?: number) {
+  const on = threadId === undefined ? "" : " AND thread_id = ?";
+  const args = threadId === undefined ? [orbId] : [orbId, threadId];
+  const missions = db.query(`SELECT COUNT(*) AS n FROM missions WHERE orb_id = ? AND state != 'closed'${on}`).get(...args) as { n: number };
+  if (missions.n) throw new Refusal(409, `${missions.n} open mission(s) depend on this`);
+  const actions = db.query(`SELECT COUNT(*) AS n FROM actions WHERE orb_id = ? AND state IN ('requested', 'sent', 'unknown', 'resting')${on}`).get(...args) as { n: number };
+  if (actions.n) throw new Refusal(409, `${actions.n} action(s) are still in flight`);
+}
+
 export function requireNotArchived(orb: Orb): Orb {
   if (orb.state === "archived") throw new Refusal(409, `orb ${orb.id} is archived`);
   return orb;
@@ -146,6 +156,7 @@ export function detachExtension(db: Database, orbId: number, attachmentId: numbe
     const t = orb.threads.find((a) => a.id === attachmentId);
     if (!t) throw new Refusal(404, `orb ${orbId} has no attachment ${attachmentId}`);
     if (t.role === "network") throw new Refusal(409, "a network thread is fixed for the orb's life");
+    requireNothingOpen(db, orbId, attachmentId);
     if (t.state === "attached") move(db, attachmentMachine, "threads", attachmentId, "attached", "detached");
     return getOrb(db, orbId);
   }).immediate();
@@ -154,6 +165,7 @@ export function detachExtension(db: Database, orbId: number, attachmentId: numbe
 export function archiveOrb(db: Database, id: number): Orb {
   return db.transaction(() => {
     const orb = getOrb(db, id);
+    if (orb.state !== "archived") requireNothingOpen(db, id);
     if (orb.state !== "archived") move(db, orbMachine, "orbs", id, orb.state, "archived");
     return getOrb(db, id);
   }).immediate();

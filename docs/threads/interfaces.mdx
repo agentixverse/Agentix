@@ -10,9 +10,29 @@ Standard interfaces let the reflex, the door, the agents and core blocks use any
 | `ping` | read | any reply. A sandbox isn't ready until it answers |
 | `balances` | read | `balances://orb`: balances for the orb, each `{ amount, asset, decimals }` with `as_of`, plus `address` if the orb has one. `amount` is a whole number in a string; anything else is refused |
 | `transfer` | action | moves an asset out of the orb |
-| `trade` | action | `{ pair, side, qty }`; replies with a fill |
+| `trade` | action | `{ action_id, effect, pair, side, qty }`, where `effect` is `open`, `close` or `stop` (with `trigger_price`); replies with a report |
+| `cancel` | action | `{ action_id, target }`: cancels a resting order, or burns the id if it hasn't arrived |
 | `ohlc` | read | `market://{base}/{quote}/ohlc?interval&from&to`, with `from` and `to` required |
-| `status` | read | "what happened to action X?", answered by action id: filled, rejected, resting or not found |
+| `status` | read | `status://action/{id}`: "what happened to action X?", answered with a report |
+
+## A report
+
+`trade`, `cancel` and `status` all answer the same way:
+
+```js
+{
+  action_id: "act_…",
+  state: "filled",   // filled | cancelled | rejected | resting | not_found
+  filled: { amount: "250000000000000000", asset: "paper:eth", decimals: 18 }, // the running total
+  price: "4199.999265",
+  fee: { amount: "1050000", asset: "paper:usdc", decimals: 6 },
+  pnl: { amount: "…", asset: "paper:usdc", decimals: 6 },  // on a close, your own number
+  simulated: true,
+  at: 1793598637714,
+}
+```
+
+A report is checked against the action. A wrong side, pair or asset, more than was asked, or a fill with no price is not applied: the action becomes `unknown`, you are asked again, and after three wrong answers the orb halts. Amounts are whole numbers in strings, so `1e21` is refused.
 
 ## Rules for actions
 

@@ -1,0 +1,659 @@
+// Flow 04: the door, against a venue that misbehaves on purpose, in real workerd, with a real
+// host process and real kills. Every invariant is checked against the venue's own book, not
+// against what Agentix believes.
+import { Database } from "bun:sqlite";
+import { afterEach, describe, expect, test } from "bun:test";
+import { cpSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
+const THREADS = join(import.meta.dir, "../../threads");
+const FAULT = join(import.meta.dir, "fixtures/fault-threads");
+const hosts: ReturnType<typeof Bun.spawn>[] = [];
+const dirs: string[] = [];
+afterEach(async () => {
+  for (const h of hosts.splice(0)) {
+    h.kill("SIGTERM");
+    await h.exited;
+  }
+  // A host killed with -9 leaves its workers, which is what the next boot is for. No next boot
+  // comes in a test, so its own workers go here: only those running from this test's folder.
+  const listed = Bun.spawnSync(["ps", "-axo", "pid=,command="]).stdout.toString();
+  for (const dir of dirs.splice(0)) {
+    for (const line of listed.split("\n")) {
+      if (line.includes(`serve ${dir}/sandboxes/`)) process.kill(Number(line.trim().split(/\s+/)[0]), "SIGKILL");
+    }
+  }
+});
+let n = 0;
+const cmd = () => `cmd-door-${Date.now()}-${n++}`;
+const QTY = (amount = "10") => ({ amount, asset: "paper:eth", decimals: 0 });
+
+function threadsDir() {
+  const t = mkdtempSync(join(tmpdir(), "agentix-dt-"));
+  cpSync(THREADS, t, { recursive: true });
+  cpSync(FAULT, t, { recursive: true });
+  return t;
+}
+
+async function host(dir: string, threads: string, env: Record<string, string> = {}) {
+  const proc = Bun.spawn(["bun", "run", FIXTURE], {
+    env: { ...process.env, AGENTIX_DATA_DIR: dir, AGENTIX_PORT: "0", AGENTIX_THREADS_DIR: threads, CONNECT: "real", CALL_MS: "150", SWEEP_MS: "60", ...env },
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  hosts.push(proc);
+  let port = 0;
+  const events: any[] = [];
+  let onOpen!: () => void;
+  const opened = new Promise<void>((r) => (onOpen = r));
+  (async () => {
+    let tail = "";
+    for await (const c of proc.stdout as ReadableStream<Uint8Array>) {
+      tail += new TextDecoder().decode(c);
+      const lines = tail.split("\n");
+      tail = lines.pop()!;
+      for (const l of lines) {
+        try {
+          const e = JSON.parse(l);
+          events.push(e);
+          if (e.event === "listening") port = e.port;
+          if (e.event === "host" && e.state === "open") onOpen();
+        } catch {}
+      }
+    }
+  })();
+  await Promise.race([opened, Bun.sleep(15_000).then(() => { throw new Error(`host didn't open: ${JSON.stringify(events.slice(-5))}`); })]);
+  const token = readFileSync(join(dir, "api.token"), "utf8");
+  const call = async (method: string, path: string, body?: unknown) => {
+    const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+      method,
+      headers: { authorization: `Bearer ${token}` },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    return { status: res.status, body: (await res.json()) as any };
+  };
+  return { proc, call, events, kill: async () => (proc.kill("SIGKILL"), await proc.exited) };
+}
+type Host = Awaited<ReturnType<typeof host>>;
+
+async function until(check: () => Promise<boolean>, ms = 8000, what = "") {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await check()) return;
+    await Bun.sleep(20);
+  }
+  throw new Error(`timed out waiting ${what}`);
+}
+
+async function setup(env: Record<string, string> = {}, extensions = ["fault-dex"]) {
+  const dir = mkdtempSync(join(tmpdir(), "agentix-d-"));
+  dirs.push(dir);
+  const threads = threadsDir();
+  const h = await host(dir, threads, env);
+  const sector = (await h.call("POST", "/sectors", { command_id: cmd(), name: "Desk", mode: "paper" })).body;
+  const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network: "paper-net", extensions })).body;
+  await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", 8000, "connected");
+  return { dir, threads, h, sector, orb };
+}
+const start = (h: Host, orb: any, pair: string, amount = "10", command_id = cmd()) =>
+  h.call("POST", "/missions", { command_id, orb_id: orb.id, pair, side: "buy", qty: QTY(amount) });
+const mission = async (h: Host, id: number) => (await h.call("GET", `/missions/${id}`)).body;
+const settled = (h: Host, id: number, state: string, ms = 8000) =>
+  until(async () => {
+    const m = await mission(h, id);
+    return m.state === state && !m.pending;
+  }, ms, `mission ${id} to be ${state} and settled`);
+
+/** The venue's own book, straight from the thread's storage. */
+function venue(dir: string, orbId: number, thread = "fault-dex") {
+  const db = new Database(join(dir, "agentix.db"), { readonly: true });
+  const row = db.query("SELECT data FROM thread_storage WHERE thread = ? AND orb_id = ?").get(thread, orbId) as { data: string } | null;
+  db.close();
+  return row ? JSON.parse(row.data) : { executed: {}, positions: {} };
+}
+
+// The model's properties, against reality. A violation anywhere fails the test by name.
+function checkInvariants(dir: string, orbId: number) {
+  const db = new Database(join(dir, "agentix.db"), { readonly: true });
+  const book = venue(dir, orbId);
+  db.run("BEGIN"); // one snapshot: the host is still running while this reads
+  const actions = db.query("SELECT * FROM actions WHERE orb_id = ?").all(orbId) as any[];
+  const fills = (id: string) =>
+    (db.query("SELECT content FROM journal WHERE type = 'fill' AND cause = ?").all(id) as { content: string }[]).reduce(
+      (t, r) => t + BigInt(JSON.parse(r.content).qty.amount),
+      0n
+    );
+  const IN_FLIGHT = ["requested", "sent", "unknown", "resting"];
+  for (const a of actions) {
+    const executed = BigInt(book.executed?.[a.id] ?? "0");
+    if (a.state === "failed" && executed !== 0n && !String(a.reason).startsWith("written off")) {
+      throw new Error(`S2: ${a.id} is failed but the venue executed ${executed}`);
+    }
+    if (a.state === "done" && fills(a.id) !== executed) throw new Error(`S3: ${a.id} is done: recorded ${fills(a.id)}, venue executed ${executed}`);
+  }
+  const missions = db.query("SELECT * FROM missions WHERE orb_id = ?").all(orbId) as any[];
+  const perPair = new Map<string, bigint>();
+  const open = new Map<string, number>();
+  for (const m of missions) {
+    const own = actions.filter((a) => a.mission_id === m.id);
+    let pos = 0n;
+    for (const a of own) {
+      if (a.effect === "open") pos += fills(a.id);
+      if (a.effect === "close" || a.effect === "stop") pos -= fills(a.id);
+    }
+    if (pos < 0n) throw new Error(`S1: mission ${m.id} went negative: ${pos}`);
+    if (m.state === "closed" && pos !== 0n) throw new Error(`S4: mission ${m.id} closed holding ${pos}`);
+    if (m.state === "closed" && own.some((a) => IN_FLIGHT.includes(a.state))) throw new Error(`S4: mission ${m.id} closed with an action in flight`);
+    if (m.state !== "closed") open.set(m.pair, (open.get(m.pair) ?? 0) + 1);
+    if ((open.get(m.pair) ?? 0) > 1) throw new Error(`S5: two open missions on ${m.pair}`);
+    perPair.set(m.pair, (perPair.get(m.pair) ?? 0n) + pos);
+  }
+  const quiet = !actions.some((a) => IN_FLIGHT.includes(a.state));
+  for (const [pair, raw] of Object.entries(book.positions ?? {})) {
+    const held = BigInt(raw as string);
+    if (held < 0n) throw new Error(`S1: the venue is short ${held} on ${pair}`);
+    if (quiet && held !== (perPair.get(pair) ?? 0n)) throw new Error(`S13: ${pair}: venue ${held}, fills say ${perPair.get(pair)}`);
+  }
+  db.run("COMMIT");
+  db.close();
+  return { actions, missions };
+}
+
+describe("a round trip", () => {
+  test("open, then close: fills in the journal, closed, venue flat", async () => {
+    const { h, orb, dir, sector } = await setup();
+    const m = (await start(h, orb, "ok-ok/USDC")).body;
+    expect(m.state).toBe("live");
+    expect(m.position).toBe("10");
+    const closed = (await h.call("POST", `/missions/${m.id}/close`, {})).body;
+    expect(closed.state).toBe("closed");
+    expect(closed.position).toBe("0");
+    expect(venue(dir, orb.id).positions["ok-ok/USDC"]).toBe("0");
+    const types = (await h.call("GET", `/sectors/${sector.id}/journal`)).body.map((e: any) => e.type);
+    expect(types).toEqual(["mission.started", "fill", "fill", "mission.closed"]);
+    checkInvariants(dir, orb.id);
+  });
+
+  test("with the real paper-dex: a fill carries units, a fee and the venue's own P&L", async () => {
+    const { h, orb, sector } = await setup({ CALL_MS: "3000" }, ["paper-dex"]);
+    const qty = { amount: "250000000000000000", asset: "paper:eth", decimals: 18 };
+    const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, pair: "ETH/USDC", side: "buy", qty })).body;
+    await settled(h, m.id, "live");
+    await h.call("POST", `/missions/${m.id}/close`, {});
+    await settled(h, m.id, "closed");
+    const fills = (await h.call("GET", `/sectors/${sector.id}/journal`)).body.filter((e: any) => e.type === "fill");
+    expect(fills.length).toBe(2);
+    expect(fills[0].content.qty.asset).toBe("paper:eth");
+    expect(fills[0].content.simulated).toBe(true);
+    expect(fills[1].content.pnl.asset).toBe("paper:usdc");
+    expect(fills[0].content.fee.amount).toMatch(/^\d+$/);
+  }, 20_000);
+
+  test("a huge trade on paper-dex can't turn into a number the door refuses", async () => {
+    const { h, orb } = await setup({ CALL_MS: "3000" }, ["paper-dex"]);
+    const qty = { amount: "250000000000000000000000", asset: "paper:eth", decimals: 0 };
+    const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, pair: "ETH/USDC", side: "buy", qty })).body;
+    await settled(h, m.id, "live");
+    await h.call("POST", `/missions/${m.id}/close`, {});
+    await settled(h, m.id, "closed");
+  }, 20_000);
+});
+
+describe("what can go wrong at the venue", () => {
+  test("the reply is lost: unknown, then asked, one fill, no second order (11 F01)", async () => {
+    const { h, orb, dir } = await setup();
+    const m = (await start(h, orb, "lost_reply-ok/USDC")).body;
+    await settled(h, m.id, "live");
+    const now = await mission(h, m.id);
+    expect(now.actions.length).toBe(1);
+    expect(now.position).toBe("10");
+    expect(venue(dir, orb.id).positions["lost_reply-ok/USDC"]).toBe("10");
+    checkInvariants(dir, orb.id);
+  });
+
+  test("the request is lost: asked, not found, failed, the mission ends and frees the pair", async () => {
+    const { h, orb, dir } = await setup();
+    const m = (await start(h, orb, "lost_request-ok/USDC")).body;
+    await settled(h, m.id, "closed");
+    expect((await mission(h, m.id)).actions[0].state).toBe("failed");
+    expect(venue(dir, orb.id).positions["lost_request-ok/USDC"]).toBeUndefined();
+    expect((await start(h, orb, "lost_request-ok/USDC")).status).toBe(201);
+    checkInvariants(dir, orb.id);
+  });
+
+  test("a slow message, answered not found, then arrives: refused by the burned id", async () => {
+    const { h, orb, dir } = await setup();
+    const m = (await start(h, orb, "slow-ok/USDC")).body;
+    await settled(h, m.id, "closed");
+    await Bun.sleep(900);
+    expect(venue(dir, orb.id).executed[(await mission(h, m.id)).actions[0].id]).toBeUndefined();
+    checkInvariants(dir, orb.id);
+  });
+
+  test("the venue rejects the entry: the mission ends with no fills and frees the pair", async () => {
+    const { h, orb, dir } = await setup();
+    const m = (await start(h, orb, "reject-ok/USDC")).body;
+    expect(m.state).toBe("closed");
+    expect(m.position).toBe("0");
+    checkInvariants(dir, orb.id);
+  });
+
+  test("close 10, the venue fills 5: stays closing, and closes the rest (11 F02)", async () => {
+    const { h, orb, dir } = await setup();
+    const m = (await start(h, orb, "ok-partial/USDC")).body;
+    await h.call("POST", `/missions/${m.id}/close`, {});
+    await settled(h, m.id, "closed");
+    const end = await mission(h, m.id);
+    expect(end.actions.filter((a: any) => a.effect === "close").map((a: any) => a.filled)).toEqual(["5", "5"]);
+    expect(venue(dir, orb.id).positions["ok-partial/USDC"]).toBe("0");
+    checkInvariants(dir, orb.id);
+  });
+
+  test("the venue rejects a close: the mission keeps trying until flat", async () => {
+    const { h, orb, dir } = await setup();
+    const m = (await start(h, orb, "ok-reject/USDC")).body;
+    const after = (await h.call("POST", `/missions/${m.id}/close`, {})).body;
+    expect(after.state).toBe("closing");
+    await settled(h, m.id, "closed");
+    checkInvariants(dir, orb.id);
+  });
+
+  test("a reply with the wrong side isn't applied; asking gets the truth (failures.mdx)", async () => {
+    const { h, orb, dir, sector } = await setup();
+    const m = (await start(h, orb, "liar-ok/USDC")).body;
+    await settled(h, m.id, "live");
+    const journal = (await h.call("GET", `/sectors/${sector.id}/journal`)).body;
+    expect(journal.some((e: any) => e.type === "fill.not_applied")).toBe(true);
+    expect(journal.filter((e: any) => e.type === "fill").length).toBe(1);
+    checkInvariants(dir, orb.id);
+  });
+
+  test("a thread that keeps reporting wrongly halts the orb after three times, and says so", async () => {
+    const { h, orb, sector } = await setup();
+    const m = (await start(h, orb, "always_liar-ok/USDC")).body;
+    await until(async () => (await h.call("GET", `/sectors/${sector.id}/halts`)).body.some((x: any) => x.key.startsWith("mismatch:")), 8000, "a mismatch halt");
+    const now = await mission(h, m.id);
+    expect(now.position).toBe("0");
+    expect(now.actions[0].state).toBe("unknown");
+    expect((await start(h, orb, "ok-ok/USDC")).status).toBe(409);
+  });
+
+  test("a report of more than was asked isn't applied", async () => {
+    const { h, orb, dir } = await setup();
+    const m = (await start(h, orb, "wrong_fill-ok/USDC")).body;
+    await settled(h, m.id, "live");
+    expect((await mission(h, m.id)).position).toBe("10");
+    checkInvariants(dir, orb.id);
+  });
+});
+
+describe("closing safely", () => {
+  test("twenty closes at once never flip it short (11 F02)", async () => {
+    const { h, orb, dir } = await setup();
+    const m = (await start(h, orb, "ok-ok/USDC")).body;
+    await Promise.all(Array.from({ length: 20 }, () => h.call("POST", `/missions/${m.id}/close`, {})));
+    await settled(h, m.id, "closed");
+    expect(venue(dir, orb.id).positions["ok-ok/USDC"]).toBe("0");
+    checkInvariants(dir, orb.id);
+  });
+
+  test("a close with one still out only covers what's left", async () => {
+    const { h, orb, dir } = await setup({ SWEEP_MS: "100000" });
+    const m = (await start(h, orb, "ok-lost_reply/USDC")).body;
+    await h.call("POST", `/missions/${m.id}/close`, {});
+    const again = (await h.call("POST", `/missions/${m.id}/close`, {})).body;
+    expect(again.closable).toBe("0");
+    expect(again.actions.filter((a: any) => a.effect === "close").length).toBe(1);
+    expect(venue(dir, orb.id).positions["ok-lost_reply/USDC"]).toBe("0");
+  });
+
+  test("a close can't be more than is held, and a partial stays live", async () => {
+    const { h, orb, dir } = await setup();
+    const m = (await start(h, orb, "ok-ok/USDC")).body;
+    expect((await h.call("POST", `/missions/${m.id}/close`, { qty: "11" })).status).toBe(409);
+    const part = (await h.call("POST", `/missions/${m.id}/close`, { qty: "4" })).body;
+    expect([part.state, part.position]).toEqual(["live", "6"]);
+    checkInvariants(dir, orb.id);
+  });
+
+  test("a resting stop is cancelled before closing, so both can't fire", async () => {
+    const { h, orb, dir } = await setup();
+    const m = (await start(h, orb, "ok-ok/USDC")).body;
+    const armed = (await h.call("POST", `/missions/${m.id}/stop`, { trigger_price: "0" })).body;
+    expect(armed.actions.find((a: any) => a.effect === "stop").state).toBe("resting");
+    await h.call("POST", `/missions/${m.id}/close`, {});
+    await settled(h, m.id, "closed");
+    const end = await mission(h, m.id);
+    expect(end.actions.map((a: any) => a.effect)).toEqual(["open", "stop", "cancel", "close"]);
+    expect(end.actions.find((a: any) => a.effect === "stop").state).toBe("done");
+    expect(venue(dir, orb.id).positions["ok-ok/USDC"]).toBe("0");
+    checkInvariants(dir, orb.id);
+  });
+
+  test("closing around a stop finishes in one request, without waiting for a sweep", async () => {
+    const { h, orb, dir } = await setup({ SWEEP_MS: "100000000", CALL_MS: "2000" });
+    const m = (await start(h, orb, "ok-ok/USDC")).body;
+    await h.call("POST", `/missions/${m.id}/stop`, { trigger_price: "0" });
+    const closed = (await h.call("POST", `/missions/${m.id}/close`, {})).body;
+    expect(closed.state).toBe("closed");
+    expect(venue(dir, orb.id).positions["ok-ok/USDC"]).toBe("0");
+    checkInvariants(dir, orb.id);
+  });
+
+  test("a stop that fires at the venue lands as a fill, and the mission closes", async () => {
+    const { h, orb, dir } = await setup();
+    const m = (await start(h, orb, "ok-ok/USDC")).body;
+    await h.call("POST", `/missions/${m.id}/stop`, { trigger_price: "1" });
+    await settled(h, m.id, "closed");
+    expect(venue(dir, orb.id).positions["ok-ok/USDC"]).toBe("0");
+    checkInvariants(dir, orb.id);
+  });
+
+  test("no reduce or second stop around a resting stop", async () => {
+    const { h, orb } = await setup();
+    const m = (await start(h, orb, "ok-ok/USDC")).body;
+    await h.call("POST", `/missions/${m.id}/stop`, { trigger_price: "0" });
+    expect((await h.call("POST", `/missions/${m.id}/close`, { qty: "2" })).status).toBe(409);
+    expect((await h.call("POST", `/missions/${m.id}/stop`, { trigger_price: "0" })).status).toBe(409);
+  });
+});
+
+describe("policy and halts", () => {
+  test("two missions can't both spend the last of a limit, even with one unknown", async () => {
+    const { h, orb, dir } = await setup({ SWEEP_MS: "100000" });
+    await h.call("PUT", `/orbs/${orb.id}/policy`, { max_position: { asset: "paper:eth", amount: "10" } });
+    const a = (await start(h, orb, "lost_reply-ok/USDC", "10")).body;
+    expect(a.actions[0].state).toBe("unknown");
+    const b = await start(h, orb, "ok-ok/USDC", "1");
+    expect(b.status).toBe(409);
+    expect(b.body.error).toContain("limit");
+    expect(venue(dir, orb.id).positions["ok-ok/USDC"]).toBeUndefined();
+  });
+
+  test("twenty at once against a limit: exposure never passes it", async () => {
+    const { h, orb, dir } = await setup();
+    await h.call("PUT", `/orbs/${orb.id}/policy`, { max_position: { asset: "paper:eth", amount: "3" } });
+    await Promise.all(Array.from({ length: 20 }, (_, i) => start(h, orb, `ok-ok${i}/USDC`, "1")));
+    const held = Object.values(venue(dir, orb.id).positions as Record<string, string>).reduce((t, x) => t + BigInt(x), 0n);
+    expect(held).toBe(3n);
+  });
+
+  test("the policy says which pairs, and how much per trade", async () => {
+    const { h, orb } = await setup();
+    await h.call("PUT", `/orbs/${orb.id}/policy`, { pairs: ["ok-ok/USDC"], max_per_trade: { asset: "paper:eth", amount: "5" } });
+    expect((await start(h, orb, "other/USDC", "1")).status).toBe(409);
+    expect((await start(h, orb, "ok-ok/USDC", "6")).status).toBe(409);
+    expect((await start(h, orb, "ok-ok/USDC", "5")).status).toBe(201);
+  });
+
+  test("a sector's limit on open missions", async () => {
+    const { h, orb, sector } = await setup();
+    await h.call("PUT", `/sectors/${sector.id}/policy`, { max_open_missions: 1 });
+    expect((await start(h, orb, "ok-ok/USDC", "1")).status).toBe(201);
+    expect((await start(h, orb, "ok-other/USDC", "1")).status).toBe(409);
+  });
+
+  test("a halt stops new missions, and closes still pass", async () => {
+    const { h, orb, dir, sector } = await setup();
+    const m = (await start(h, orb, "ok-ok/USDC")).body;
+    await h.call("POST", `/orbs/${orb.id}/halt`, { reason: "I want to look" });
+    expect((await start(h, orb, "ok-b/USDC")).status).toBe(409);
+    expect((await h.call("POST", `/missions/${m.id}/close`, {})).body.state).toBe("closed");
+    const halts = (await h.call("GET", `/sectors/${sector.id}/halts`)).body;
+    await h.call("POST", `/sectors/${sector.id}/lift`, { scope: "orb", id: orb.id, key: halts[0].key });
+    expect((await start(h, orb, "ok-b/USDC")).status).toBe(201);
+    checkInvariants(dir, orb.id);
+  });
+
+  test("two reasons: lifting one doesn't clear the other", async () => {
+    const { h, orb, sector } = await setup();
+    await h.call("POST", `/orbs/${orb.id}/halt`, { reason: "one" });
+    await h.call("POST", `/orbs/${orb.id}/halt`, { reason: "two" });
+    const [first] = (await h.call("GET", `/sectors/${sector.id}/halts`)).body;
+    await h.call("POST", `/sectors/${sector.id}/lift`, { scope: "orb", id: orb.id, key: first.key });
+    expect((await h.call("GET", `/sectors/${sector.id}/halts`)).body.length).toBe(1);
+    expect((await start(h, orb, "ok-ok/USDC")).status).toBe(409);
+  });
+
+  test("force_exit closes everything, and nothing opens behind it", async () => {
+    const { h, orb, dir, sector } = await setup();
+    const a = (await start(h, orb, "ok-ok/USDC")).body;
+    const b = (await start(h, orb, "ok-two/USDC")).body;
+    await h.call("POST", `/sectors/${sector.id}/force_exit`, { reason: "daily loss" });
+    await settled(h, a.id, "closed");
+    await settled(h, b.id, "closed");
+    expect((await start(h, orb, "ok-three/USDC")).status).toBe(409);
+    checkInvariants(dir, orb.id);
+  });
+
+  test("one mission per pair; the second is blocked, on the record", async () => {
+    const { h, orb, sector } = await setup();
+    await start(h, orb, "ok-ok/USDC");
+    expect((await start(h, orb, "ok-ok/USDC")).status).toBe(409);
+    const types = (await h.call("GET", `/sectors/${sector.id}/journal`)).body.map((e: any) => e.type);
+    expect(types).toContain("blocked");
+  });
+
+  test("twenty starts on one pair at once: one mission", async () => {
+    const { dir, h, orb } = await setup();
+    const results = await Promise.all(Array.from({ length: 20 }, () => start(h, orb, "ok-ok/USDC")));
+    expect(results.filter((r) => r.status === 201).length).toBe(1);
+    expect(venue(dir, orb.id).positions["ok-ok/USDC"]).toBe("10");
+  });
+
+  test("an orb that isn't connected can't act, and a thread with no trade kind can't", async () => {
+    const { h, sector } = await setup();
+    const none = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Bare", network: "paper-net" })).body;
+    await until(async () => (await h.call("GET", `/orbs/${none.id}`)).body.state === "connected");
+    const r = await start(h, none, "ok-ok/USDC");
+    expect(r.status).toBe(409);
+    expect(r.body.error).toContain("declares trade");
+  });
+
+  test("the journal can't be edited, and final states stay final, even by raw SQL", async () => {
+    const { dir, h, orb } = await setup();
+    const m = (await start(h, orb, "ok-ok/USDC")).body;
+    await h.call("POST", `/missions/${m.id}/close`, {});
+    await h.kill();
+    const db = new Database(join(dir, "agentix.db"));
+    expect(() => db.run("UPDATE journal SET content = '{}'")).toThrow("append-only");
+    expect(() => db.run("DELETE FROM journal")).toThrow("append-only");
+    expect(() => db.run("UPDATE actions SET state = 'failed'")).toThrow("final");
+    expect(() => db.run("UPDATE missions SET state = 'live'")).toThrow("closed");
+    db.close();
+  });
+
+  test("money still depends on it: no detach or archive with a mission open", async () => {
+    const { h, orb } = await setup();
+    const m = (await start(h, orb, "ok-ok/USDC")).body;
+    const dex = orb.threads.find((t: any) => t.name === "fault-dex");
+    expect((await h.call("DELETE", `/orbs/${orb.id}/threads/${dex.id}`)).status).toBe(409);
+    expect((await h.call("POST", `/orbs/${orb.id}/archive`)).status).toBe(409);
+    await h.call("POST", `/missions/${m.id}/close`, {});
+    expect((await h.call("POST", `/orbs/${orb.id}/archive`)).status).toBe(200);
+  });
+});
+
+describe("crashes", () => {
+  const killAfter = async (h: Host, check: () => boolean) => {
+    await until(async () => check(), 8000, "the moment to kill");
+    await h.kill();
+  };
+
+  test("kill -9 with a reply lost: asked at boot, one fill, before the door opens", async () => {
+    const { dir, threads, h, orb } = await setup({ SWEEP_MS: "100000", CALL_MS: "5000" });
+    const pending = start(h, orb, "lost_reply-ok/USDC").catch(() => null);
+    await killAfter(h, () => Object.keys(venue(dir, orb.id).executed ?? {}).length === 1);
+    await pending;
+    const b = await host(dir, threads);
+    const m = (await b.call("GET", "/missions/1")).body;
+    expect(m.state).toBe("live");
+    expect(m.position).toBe("10");
+    expect(m.actions.length).toBe(1);
+    checkInvariants(dir, orb.id);
+  });
+
+  test("kill -9 with a request lost: asked at boot, failed, the mission ends", async () => {
+    const { dir, threads, h, orb } = await setup({ SWEEP_MS: "100000", CALL_MS: "5000" });
+    const pending = start(h, orb, "lost_request-ok/USDC").catch(() => null);
+    await killAfter(h, () => Object.keys(venue(dir, orb.id).used ?? {}).length === 1);
+    await pending;
+    const b = await host(dir, threads);
+    const m = (await b.call("GET", "/missions/1")).body;
+    expect(m.state).toBe("closed");
+    expect(m.actions[0].state).toBe("failed");
+    checkInvariants(dir, orb.id);
+  });
+
+  test("a stop fires while the host is down: the next boot finds the fill", async () => {
+    const { dir, threads, h, orb } = await setup({ SWEEP_MS: "100000" });
+    const m = (await start(h, orb, "ok-ok/USDC")).body;
+    await h.call("POST", `/missions/${m.id}/stop`, { trigger_price: "1" });
+    await h.kill();
+    const b = await host(dir, threads);
+    const end = (await b.call("GET", `/missions/${m.id}`)).body;
+    expect(end.state).toBe("closed");
+    expect(venue(dir, orb.id).positions["ok-ok/USDC"]).toBe("0");
+    checkInvariants(dir, orb.id);
+  });
+
+  test("a requested action found at boot is failed, and never sent", async () => {
+    const { dir, threads, h, orb } = await setup({ SWEEP_MS: "100000" });
+    await h.kill();
+    const db = new Database(join(dir, "agentix.db"));
+    db.run(`INSERT INTO missions (sector_id, orb_id, thread_id, pair, side, started_by, state, entry_tried, command_id, command_hash, created_at)
+            VALUES (1, ${orb.id}, ${orb.threads.find((t: any) => t.name === "fault-dex").id}, 'ok-ok/USDC', 'buy', 'user', 'opening', 1, 'x', 'x', 1)`);
+    db.run(`INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, pair, side, qty_amount, qty_asset, qty_decimals, state, started_by, created_at)
+            VALUES ('act_never', 1, ${orb.id}, 1, ${orb.threads.find((t: any) => t.name === "fault-dex").id}, 'trade', 'open', 'ok-ok/USDC', 'buy', '10', 'paper:eth', 0, 'requested', 'user', 1)`);
+    db.close();
+    const b = await host(dir, threads);
+    const m = (await b.call("GET", "/missions/1")).body;
+    expect(m.state).toBe("closed");
+    expect(m.actions[0].state).toBe("failed");
+    expect(venue(dir, orb.id).executed?.act_never).toBeUndefined();
+  });
+
+  test("a mission that never tried its entry ends at boot and frees the pair", async () => {
+    const { dir, threads, h, orb } = await setup({ SWEEP_MS: "100000" });
+    await h.kill();
+    const db = new Database(join(dir, "agentix.db"));
+    db.run(`INSERT INTO missions (sector_id, orb_id, thread_id, pair, side, started_by, state, entry_tried, command_id, command_hash, created_at)
+            VALUES (1, ${orb.id}, ${orb.threads.find((t: any) => t.name === "fault-dex").id}, 'ok-ok/USDC', 'buy', 'user', 'opening', 0, 'y', 'y', 1)`);
+    db.close();
+    const b = await host(dir, threads);
+    expect((await b.call("GET", "/missions/1")).body.state).toBe("closed");
+    expect((await start(b, orb, "ok-ok/USDC")).status).toBe(201);
+  });
+});
+
+describe("a thread that can't answer at boot", () => {
+  // A release whose worker hangs on everything but ping.
+  const HUNG = `export default { async fetch(request) {
+    const { id, method } = await request.json();
+    if (method === "ping") return Response.json({ jsonrpc: "2.0", id, result: {} });
+    return new Promise(() => {});
+  } };`;
+
+  test("its orb is fenced, the door opens anyway, other orbs trade, and it recovers", async () => {
+    const { dir, threads, h, orb, sector } = await setup({ SWEEP_MS: "100000", CALL_MS: "100" });
+    const other = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Other", network: "paper-net", extensions: ["fault-dex"] })).body;
+    await until(async () => (await h.call("GET", `/orbs/${other.id}`)).body.state === "connected");
+    const stuck = (await start(h, orb, "lost_reply-ok/USDC")).body;
+    expect(stuck.actions[0].state).toBe("unknown");
+    await h.kill();
+
+    // Its release's bytes are swapped for a hung worker, as if the venue connection had died.
+    const db = new Database(join(dir, "agentix.db"));
+    const { release_hash } = db.query("SELECT release_hash FROM threads WHERE orb_id = ? AND name = 'fault-dex'").get(orb.id) as { release_hash: string };
+    db.close();
+    const stored = join(dir, "releases", release_hash, "logic/worker.js");
+    const real = readFileSync(stored, "utf8");
+    // Any change to the bytes refuses to run, which is itself "can't answer".
+    await Bun.write(stored, HUNG);
+
+    const b = await host(dir, threads, { SWEEP_MS: "60", CALL_MS: "100" });
+    expect(b.events.some((e) => e.event === "orb-fenced")).toBe(true);
+    const halts = (await b.call("GET", `/sectors/${sector.id}/halts`)).body;
+    expect(halts.map((x: any) => x.key)).toContain("fenced");
+    expect((await b.call("POST", `/missions/${stuck.id}/close`, {})).status).toBe(409);
+    expect((await start(b, orb, "ok-x/USDC")).status).toBe(409);
+    expect(stuck.id).toBeGreaterThan(0);
+    await Bun.write(stored, real);
+    await until(async () => !(await b.call("GET", `/sectors/${sector.id}/halts`)).body.some((x: any) => x.key === "fenced"), 8000, "the fence to lift");
+    expect((await b.call("GET", `/missions/${stuck.id}`)).body.state).toBe("live");
+    checkInvariants(dir, orb.id);
+  }, 40_000);
+
+  test("you can write off an unknown, on the record; only an unknown", async () => {
+    const { h, orb, sector } = await setup({ SWEEP_MS: "100000" });
+    const m = (await start(h, orb, "lost_request-ok/USDC")).body;
+    const id = m.actions[0].id;
+    expect(m.actions[0].state).toBe("unknown");
+    const done = (await h.call("POST", `/actions/${id}/write_off`, { note: "that venue is gone" })).body;
+    expect(done.state).toBe("failed");
+    expect((await mission(h, m.id)).state).toBe("closed");
+    expect((await h.call("POST", `/actions/${id}/write_off`, { note: "again" })).status).toBe(409);
+    const journal = (await h.call("GET", `/sectors/${sector.id}/journal`)).body;
+    expect(journal.find((e: any) => e.type === "action.written_off").by.kind).toBe("user");
+  });
+});
+
+describe("the fuzzer", () => {
+  const FAULTS = ["ok", "partial", "reject", "lost_reply", "lost_request", "slow", "liar", "wrong_fill"];
+  function rng(seed: number) {
+    let s = seed >>> 0;
+    return (n: number) => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s % n;
+    };
+  }
+
+  // Random commands, faults and kills, then everything is asked to finish. Every property is
+  // checked after every crash, and against the venue's book at the end.
+  for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+    test(`seed ${seed}`, async () => {
+      const r = rng(seed * 7919);
+      const { dir, threads, orb, sector, h: first } = await setup();
+      let h = first;
+      const missions: number[] = [];
+      for (let step = 0; step < 40; step++) {
+        const roll = r(100);
+        try {
+          if (roll < 40) {
+            const pair = `${FAULTS[r(FAULTS.length)]}-${FAULTS[r(FAULTS.length)]}/U${r(4)}`;
+            const res = await start(h, orb, pair, String(2 + r(8)));
+            if (res.status === 201) missions.push(res.body.id);
+          } else if (roll < 65 && missions.length) {
+            const id = missions[r(missions.length)]!;
+            await h.call("POST", `/missions/${id}/close`, r(3) === 0 ? { qty: "1" } : {});
+          } else if (roll < 80 && missions.length) {
+            await h.call("POST", `/missions/${missions[r(missions.length)]!}/stop`, { trigger_price: r(2) ? "0" : "1" });
+          } else if (roll < 88) {
+            await Bun.sleep(r(150));
+          } else if (roll < 94) {
+            await h.kill();
+            checkInvariants(dir, orb.id);
+            h = await host(dir, threads);
+            checkInvariants(dir, orb.id);
+          } else {
+            await h.call("POST", `/orbs/${orb.id}/halt`, { reason: "fuzz" });
+            const halts = (await h.call("GET", `/sectors/${sector.id}/halts`)).body;
+            for (const x of halts) await h.call("POST", `/sectors/${sector.id}/lift`, { scope: "orb", id: orb.id, key: x.key });
+          }
+        } catch (error) {
+          if (/S\d+:/.test(String(error))) throw error;
+        }
+        checkInvariants(dir, orb.id);
+      }
+
+      // Everything must be able to finish.
+      for (const id of missions) await h.call("POST", `/missions/${id}/close`, {});
+      for (const id of missions) await settled(h, id, "closed", 25_000);
+      const { actions } = checkInvariants(dir, orb.id);
+      expect(actions.every((a) => ["done", "failed"].includes(a.state))).toBe(true);
+      for (const held of Object.values(venue(dir, orb.id).positions as Record<string, string>)) expect(held).toBe("0");
+    }, 90_000);
+  }
+});

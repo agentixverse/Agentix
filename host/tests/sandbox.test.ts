@@ -322,14 +322,17 @@ describe("what threads say is checked", () => {
     expect(bal.address).toMatch(/^0x[0-9a-f]{40}$/);
 
     const dex = w.scope("paper-dex", orb.id);
-    const trade = { name: "execute_paper_trade", arguments: { fill_ref: "act_1", pair: "ETH/USDC", side: "buy", amount: 0.25 } };
+    const qty = { amount: "250000000000000000", asset: "paper:eth", decimals: 18 };
+    const trade = { name: "trade", arguments: { action_id: "act_1", effect: "open", pair: "ETH/USDC", side: "buy", qty } };
     const first = (await w.sandboxes.call(dex, "tools/call", trade)) as any;
-    expect(JSON.parse(first.content[0].text).fill_ref).toBe("act_1");
+    expect(first.action_id).toBe("act_1");
+    expect(first.filled).toEqual(qty);
     await w.sandboxes.stop((await w.sandboxes.get(dex)));
     const replay = (await w.sandboxes.call(dex, "tools/call", trade)) as any;
-    expect(JSON.parse(replay.content[0].text).price).toBe(JSON.parse(first.content[0].text).price);
+    expect(replay.price).toBe(first.price);
     const stored = w.db.query("SELECT data FROM thread_storage WHERE thread = 'paper-dex' AND orb_id = ?").get(orb.id) as { data: string };
-    expect(JSON.parse(stored.data).trades.length).toBe(1);
+    expect(Object.keys(JSON.parse(stored.data).actions).length).toBe(1);
+    expect(JSON.parse(stored.data).positions["ETH/USDC"]).toBe(qty.amount);
   });
 });
 
@@ -450,21 +453,23 @@ describe("things at the same time", () => {
     const w = world((t) => cpSync(REPO_THREADS, t, { recursive: true }));
     const { orb } = createOrb(w.db, { command_id: "orb-cmd-many", sector_id: 1, name: "r", network: "paper-net", extensions: ["paper-dex"] });
     const dex = w.scope("paper-dex", orb.id);
-    const trade = (i: number) => ({ name: "execute_paper_trade", arguments: { fill_ref: `act_${i}`, pair: "ETH/USDC", side: "buy", amount: 1 } });
+    const qty = { amount: "1", asset: "paper:eth", decimals: 18 };
+    const trade = (i: number) => ({ name: "trade", arguments: { action_id: `act_${i}`, effect: "open", pair: "ETH/USDC", side: "buy", qty } });
     const replies = (await Promise.all(Array.from({ length: 20 }, (_, i) => w.sandboxes.call(dex, "tools/call", trade(i)), 30_000))) as any[];
-    expect(replies.every((r) => !r.isError && !JSON.parse(r.content[0].text).storage_error)).toBe(true);
+    expect(replies.every((r) => r.state === "filled")).toBe(true);
     const stored = w.db.query("SELECT data FROM thread_storage WHERE thread = 'paper-dex' AND orb_id = ?").get(orb.id) as { data: string };
-    expect(new Set(JSON.parse(stored.data).trades.map((t: any) => t.fill_ref)).size).toBe(20);
+    expect(Object.keys(JSON.parse(stored.data).actions).length).toBe(20);
+    expect(JSON.parse(stored.data).positions["ETH/USDC"]).toBe("20");
   }, 40_000);
 
   test("the same trade twenty times at once is still one trade", async () => {
     const w = world((t) => cpSync(REPO_THREADS, t, { recursive: true }));
     const { orb } = createOrb(w.db, { command_id: "orb-cmd-same", sector_id: 1, name: "r", network: "paper-net", extensions: ["paper-dex"] });
     const dex = w.scope("paper-dex", orb.id);
-    const trade = { name: "execute_paper_trade", arguments: { fill_ref: "act_same", pair: "ETH/USDC", side: "buy", amount: 1 } };
+    const trade = { name: "trade", arguments: { action_id: "act_same", effect: "open", pair: "ETH/USDC", side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 18 } } };
     await Promise.all(Array.from({ length: 20 }, () => w.sandboxes.call(dex, "tools/call", trade)));
     const stored = w.db.query("SELECT data FROM thread_storage WHERE thread = 'paper-dex' AND orb_id = ?").get(orb.id) as { data: string };
-    expect(JSON.parse(stored.data).trades.length).toBe(1);
+    expect(JSON.parse(stored.data).positions["ETH/USDC"]).toBe("1");
   }, 40_000);
 
   test("two writes from one version: one wins, one is refused, none lost silently", async () => {

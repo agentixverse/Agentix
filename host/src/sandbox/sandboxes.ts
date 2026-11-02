@@ -76,6 +76,7 @@ export function createSandboxes(deps: {
   dataDir: string;
   db: () => Database | null;
   log: (event: string, detail?: Record<string, unknown>) => void;
+  onHealth?: (scope: Scope, unhealthy: boolean) => void;
 }) {
   const { dataDir, log } = deps;
   const root = join(dataDir, "sandboxes");
@@ -86,6 +87,8 @@ export function createSandboxes(deps: {
   const setState = (s: Live, to: SandboxState) => {
     if (s.state === to) return;
     sandboxMachine.assert(s.state, to);
+    if (to === "unhealthy") deps.onHealth?.(s.scope, true);
+    else if (s.state === "unhealthy") deps.onHealth?.(s.scope, false);
     s.state = to;
     log("sandbox", { id: s.id.slice(0, 12), thread: s.scope.thread, orb: s.scope.orb_id, state: to });
   };

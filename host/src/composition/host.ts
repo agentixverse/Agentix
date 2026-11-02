@@ -13,6 +13,7 @@ import { hostMachine, type HostState } from "../lifecycle/machines";
 import { createSandboxes, type Sandboxes } from "../sandbox/sandboxes";
 import { realThreads } from "../sandbox/caller";
 import { discoverReleases } from "../threads/releases";
+import { createTrading, type Trading } from "../trading/trading";
 import { CONNECT_JOB, connectHandler, requeueUnconnected, type ThreadCaller } from "../tradespace/connect";
 
 /** One recovery step. Each flow that has something to resolve adds its own. */
@@ -26,6 +27,8 @@ type Deps = {
   /** Runs network threads. Real workerd by default; null means none, and orbs stay `created`. */
   threads?: ThreadCaller | null;
   connectBackoffMs?: number;
+  callTimeoutMs?: number;
+  sweepMs?: number;
   log?: (event: string, detail?: Record<string, unknown>) => void;
 };
 
@@ -45,6 +48,7 @@ export function createHost(config: Config, deps: Deps = {}) {
   let queue: HostQueue | null = null;
   let server: ReturnType<typeof serve> | null = null;
   let sandboxes: Sandboxes | null = null;
+  let trading: Trading | null = null;
   let unlock: (() => void) | null = null;
   let bootId: number | null = null;
   let previous = "first";
@@ -97,8 +101,10 @@ export function createHost(config: Config, deps: Deps = {}) {
     log("schema", { ran });
     closeUnfinishedBoots(d);
     discoverReleases(d, config.threadsDir, config.dataDir, log);
-    const sb = createSandboxes({ dataDir: config.dataDir, db: () => db, log });
+    const sb = createSandboxes({ dataDir: config.dataDir, db: () => db, log, onHealth: (s, bad) => trading?.healthChanged(s, bad) });
     sandboxes = sb;
+    trading = createTrading({ db: () => db, sandboxes: sb, log, callTimeoutMs: deps.callTimeoutMs, sweepMs: deps.sweepMs, drainMs: config.drainMs });
+    const t = trading;
     await sb.reapOrphans(); // workers left by a host that died
 
     const row = d
@@ -128,6 +134,7 @@ export function createHost(config: Config, deps: Deps = {}) {
           threads: !!threads,
           sandbox: threads ? sb.capability() : { status: "absent", reason: "turned off" },
         }),
+      trading: () => (threads === null ? null : t),
       sandboxes: () => sb.list(),
       stopSandboxes: (orbId, thread) => sb.stopFor(orbId, thread),
       balances: (orbId) => sb.balancesOf(orbId),
@@ -138,6 +145,7 @@ export function createHost(config: Config, deps: Deps = {}) {
     log("listening", { port: server.port });
 
     const recoverers: Recoverer[] = [
+      { name: "actions", run: () => t.recover() },
       ...(threads ? [{ name: "orbs still connecting", run: (x: Database) => requeueUnconnected(x, q, deps.connectBackoffMs) }] : []),
       ...(deps.recoverers ?? []),
     ];
@@ -150,6 +158,7 @@ export function createHost(config: Config, deps: Deps = {}) {
 
     go("open", { opened_at: Date.now() });
     q.start();
+    if (threads !== null) t.startSweep();
   }
 
   function teardown() {
@@ -195,6 +204,7 @@ export function createHost(config: Config, deps: Deps = {}) {
         if (state !== "open") return; // boot unwound itself
         go("draining"); // from here /ready is false and nothing new is admitted
         log("stopping", { reason });
+        await trading?.stop();
         await queue?.stop(config.drainMs);
         queue = null;
         await sandboxes?.stopAll();

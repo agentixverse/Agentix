@@ -62,14 +62,14 @@ flowchart LR
 | Machine | One per | Kind | Where it lives | Who moves it | Source |
 |---|---|---|---|---|---|
 | [Signal](#signal) | probe firing | derived | journal entries that cite it | the reflex, door, scout | stated |
-| [Door request](#door-request) | request | in memory | one transaction | the door | stated |
-| [Mission](#mission) | position on an orb and pair | stored | `missions` | one function, on fills | stated |
-| [Action](#action) | thing done to the outside | stored | `actions` | only the door | stated |
+| [Door request](#door-request) | request | in memory | one transaction | the door | stated; built in Flow 04 |
+| [Mission](#mission) | position on an orb and pair | stored | `missions` | one function, on fills | stated; built in Flow 04 |
+| [Action](#action) | thing done to the outside | stored | `actions` | only the door | stated; built in Flow 04 |
 | [Position](#position) | mission | derived | the sum of its fills | nobody | stated |
 | [Manager](#manager) | mission | in memory | memory is notes; the journal is truth | events | wake rules stated; states filled in |
 | [Block](#block) | armed block | in memory | rebuilt from the deployment | the reflex | filled in, from the previous app's intent book |
 | [Threshold](#threshold) | threshold block and scope | derived | latest `policy` entry | the reflex | effects stated; writing on change filled in |
-| [Halt](#halt) | scope | derived | open `halt` entries | the reflex, door, you | effect stated; set of reasons filled in |
+| [Halt](#halt) | scope | derived | open `halt` entries | the reflex, door, you | effect stated; set of reasons filled in; built in Flow 04 |
 | [Reconcile](#reconcile) | orb | derived | balance reports and actions | the reflex | stated; waiting for settled actions filled in |
 | [Host](#host) | machine | in memory | the running process | boot and shutdown | stated; `draining` from the review |
 | [Sandbox](#sandbox) | release, scope and config | in memory | workerd | the spawner | `unhealthy` stated; the rest filled in; built in Flow 03 |
@@ -608,10 +608,10 @@ The model can't settle these, because they are choices about the product. Each h
 
 | # | Question | Why it's open | Recommendation |
 |---|---|---|---|
-| A | What ends an `unknown` action if its thread never comes back? | It "is resolved only by asking the thread", so a deleted thread or a closed venue account leaves the action, its mission and its deployment stuck forever | You can write it off by hand, as a journaled entry naming you. The orb stays halted until you do. The asking rule stays for everyone else |
+| A | **Decided:** what ends an `unknown` action if its thread never comes back? | It "is resolved only by asking the thread", so a deleted thread or a closed venue account would leave it stuck forever | You can write it off by hand, as a journaled entry naming you. Built in Flow 04 |
 | B | Where do fills the venue made on its own go? Liquidation, a position closed by hand on the venue, a delisting | "A fill is accepted only if it names this action", but these have no action, so the mission keeps a position that no longer exists | The thread reports a venue event, the orb halts, and you assign it to a mission as an action with `started_by: venue` |
 | C | Which balance changes count as explained? | Deposits, funding, interest and rebases have no action, so as written each one halts the orb | Threads declare these as journal entries that reconciliation accepts. Deposits still ask you once |
-| D | Do transfers and signatures need a mission? | The door's second check requires one, but they have none. A panel's Buy click has the same problem | Mission check applies to `trade` kinds only. A Buy click starts a mission, with `started_by: user` |
+| D | **Decided:** do transfers and signatures need a mission? | The door's second check requires one, but they have none. A panel's Buy click has the same problem | Mission check applies to `trade` kinds only. A Buy click starts a mission, with `started_by: user` |
 | E | Which deployment does a Buy click use? | `start_mission` needs one, and it supplies the exits. A manual trade has neither | Refuse without a deployment. Otherwise a position has no exit, which a template must always yield |
 | F | How does an extension sign on-chain? | Only a network thread may use the key store, and threads can't call each other, so Uniswap on Ethereum can't get its swap signed | The key store signs for the admitted action's thread when its orb's network thread uses wallet custody, and checks the action is `sent` |
 | G | What pins a live mission's rules? | "Changing values edits the deployment", and `missions` stores only the deployment id. Editing would change a running mission's exits. This is 06 F03 again | Every change makes a deployment revision, and a mission records the one it started under |
@@ -619,7 +619,7 @@ The model can't settle these, because they are choices about the product. Each h
 | I | When several deployments fire together, does the scout pick or does the earlier signal win? | The agents page says both: one for the scout's job, one under scout off | Scout on: signals from the same bar go to it as one batch. Scout off: earlier `seq` wins |
 | J | Who fits a template with the scout off? | Fitting is the scout's job, and it isn't a ten-second call | The switch governs signals only. Fitting runs regardless, or you type the values yourself |
 | K | Can you revoke trust in a release that holds a position? | Trust has no reverse move, and removing a thread could strand a close | Revoking halts its orbs and stops new work. The sandbox stays up until each position is closed |
-| L | How many times is a mismatched fill asked about? | "Asked again" has no end if the thread keeps sending the wrong one | After three, halt the orb and tell you. The action stays `unknown` |
+| L | **Decided:** how many times is a mismatched fill asked about? | "Asked again" has no end if the thread keeps sending the wrong one | After three, halt the orb and tell you. The action stays `unknown`. Built in Flow 04 |
 | M | Does a threshold crash in the reflex halt? | The door refuses on a crash, but nothing says what the reflex does when it can't evaluate | Yes: treat it as `violated`, and name the block |
 
 [Open questions](/project/open-questions) lists four more that were already there.
@@ -634,5 +634,5 @@ Run it with `npm run state:check`. It writes `context/state-model/results.md` an
 4. **This page against the model.** For the five modelled machines, every move the model makes must be drawn here, and every drawn move must happen in the model or be listed as not modelled. Every machine must be well formed: all states reachable, all states able to finish, no way out of a final state. Every move door.mdx and agents.mdx state must be kept, every failure row mapped, and every new word declared.
 
 <Note>
-**What this does not prove.** The model is small: one orb, up to two pairs, a few units and a limited number of faults. Bugs that need more than that can hide. The other 17 machines are checked for shape only, not behaviour. The model is a design, not the code. The host, release, attachment, orb and sector machines exist in code so far, and a test holds each one equal to its diagram here. See the [roadmap](/project/roadmap) for what runs. The conformance test for those guarantees still has to be written against real workerd and the real migrated database.
+**What this does not prove.** The model is small: one orb, up to two pairs, a few units and a limited number of faults. Bugs that need more than that can hide. The other 17 machines are checked for shape only, not behaviour. The model is a design, not the code. The host, release, attachment, orb, sector, action, mission and sandbox machines exist in code so far, and a test holds each one equal to its diagram here. See the [roadmap](/project/roadmap) for what runs. The conformance test for those guarantees still has to be written against real workerd and the real migrated database.
 </Note>

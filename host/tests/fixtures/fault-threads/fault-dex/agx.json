@@ -1,0 +1,11 @@
+{
+  "name": "fault-dex",
+  "version": "1.0.0",
+  "author": "test",
+  "requires": { "network": "paper@^1" },
+  "implements": ["trade", "status"],
+  "hosts": [],
+  "permissions": ["storage", "actions:trade"],
+  "contributes": { "actions": ["trade", "cancel"] },
+  "tape": { "simulated": true }
+}
