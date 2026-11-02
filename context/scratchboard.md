@@ -85,8 +85,9 @@ door; in a test, `backtest-impl` is the engine, a venue that fills and judges. S
   then indicators grow, and code (JS only) comes back on the `step` protocol.
 - ~~A CEL build compiles to WebAssembly with a type checker~~: proven by S1 (cel-go, 24 MB, a year of 1m bars in about a second).
 - ~~A WebAssembly module can be handed to an impl as a scoped binding~~: not as a binding; S2 found the way in (the worker imports it and hands it over on first use).
-- The router can push into workers at bar rates (S3), and a year of 1m bars runs in seconds in one
-  sandbox (S4).
+- ~~The router can push into workers at bar rates~~: proven by S3 (12,600 a second one HTTP call at a time,
+  248,000 a second over one WebSocket).
+- A year of 1m bars runs in seconds in one sandbox (S4).
 
 ## Open
 
