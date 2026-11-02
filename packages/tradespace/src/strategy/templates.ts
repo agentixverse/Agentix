@@ -4,7 +4,7 @@
  * Owns:    templates, template_versions
  * Offers:  —
  * Asks:    —
- * Today:   host/src/reflex/commands.ts
+ * Today:   host-old/src/reflex/commands.ts
  * Was:     services/strategy/strategy-service.ts
  * Was:     services/strategy/compile-service.ts (compile, approve)
  * Was:     services/strategy/probe-service.ts

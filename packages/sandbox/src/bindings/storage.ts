@@ -4,7 +4,7 @@
  * Owns:    thread_storage
  * Offers:  —
  * Asks:    —
- * Today:   the storage part of hostSide in host/src/sandbox/sandboxes.ts
+ * Today:   the storage part of hostSide in host-old/src/sandbox/sandboxes.ts
  * Was:     services/system/threads/extensions/storage-impl.ts
  * Was:     services/system/threads/extensions/storage-binding.ts
  * Was:     services/system/threads/extensions/agentix-internal-storage-impl.d.ts

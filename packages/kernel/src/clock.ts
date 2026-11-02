@@ -4,7 +4,7 @@
  * Owns:    —
  * Offers:  Clock, nowFor, useClock
  * Asks:    —
- * Today:   host/src/trading/journal.ts (useClock, nowFor)
+ * Today:   host-old/src/trading/journal.ts (useClock, nowFor)
  * Spec:    docs/concepts/tape-and-clock.mdx#the-clock
  * Status:  built, moving
  */

@@ -4,7 +4,7 @@
  * Owns:    —
  * Offers:  —
  * Asks:    —
- * Today:   host/src/tradespace/connect.ts
+ * Today:   host-old/src/tradespace/connect.ts
  * Was:     services/user/tradespace-service.ts (createOrb)
  * Status:  built, moving
  */

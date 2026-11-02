@@ -4,7 +4,7 @@
  * Owns:    —
  * Offers:  —
  * Asks:    —
- * Today:   the /templates, /tests and /deployments routes in host/src/api/server.ts
+ * Today:   the /templates, /tests and /deployments routes in host-old/src/api/server.ts
  * Was:     interfaces/api/routes/strategy.ts
  * Was:     interfaces/api/routes/strategy-blocks.ts
  * Was:     interfaces/api/routes/probe.ts

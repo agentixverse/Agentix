@@ -4,7 +4,7 @@
  * Owns:    —
  * Offers:  machine, move, IllegalMove, StaleMove
  * Asks:    —
- * Today:   host/src/lifecycle/machine.ts
+ * Today:   host-old/src/lifecycle/machine.ts
  * Spec:    docs/project/state-machine.mdx
  * Status:  built, moving
  * Note:    each owner defines its own machines beside it; host collects them for the boot check

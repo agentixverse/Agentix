@@ -4,7 +4,7 @@
  * Owns:    —
  * Offers:  storeBlock, blockRunner, Evaluate, Outcome
  * Asks:    —
- * Today:   host/src/reflex/blocks.ts
+ * Today:   host-old/src/reflex/blocks.ts
  * Was:     services/strategy/invariant-evaluator.ts
  * Spec:    docs/concepts/strategies.mdx#a-block
  * Status:  built, moving

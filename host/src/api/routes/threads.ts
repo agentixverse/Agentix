@@ -4,7 +4,7 @@
  * Owns:    —
  * Offers:  —
  * Asks:    —
- * Today:   the /threads and /sandboxes routes in host/src/api/server.ts
+ * Today:   the /threads and /sandboxes routes in host-old/src/api/server.ts
  * Was:     interfaces/api/routes/thread.ts
  * Was:     interfaces/api/routes/thread-registry.ts
  * Was:     interfaces/api/routes/threadRegistry.ts

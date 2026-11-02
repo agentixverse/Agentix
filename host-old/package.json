@@ -1,0 +1,24 @@
+{
+  "name": "@agentix/host-old",
+  "private": true,
+  "type": "module",
+  "description": "The running code, moving part by part into packages/ and the new host/.",
+  "scripts": {
+    "dev": "bun run src/main.ts",
+    "start": "bun run src/main.ts",
+    "test": "bun test",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@mastra/core": "1.78.0",
+    "@mastra/libsql": "1.26.2",
+    "@mastra/memory": "1.38.0",
+    "bunqueue": "2.9.21",
+    "workerd": "1.20260817.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^6.0.2"
+  }
+}

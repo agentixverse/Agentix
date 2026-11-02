@@ -4,7 +4,7 @@
  * Owns:    —
  * Offers:  singleFlight
  * Asks:    —
- * Today:   host/src/reflex/reflex.ts, where the managers borrowing it made the agents ⇄ reflex cycle
+ * Today:   host-old/src/reflex/reflex.ts, where the managers borrowing it made the agents ⇄ reflex cycle
  * Status:  built, moving
  */
 export {};

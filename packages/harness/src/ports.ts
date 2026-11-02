@@ -4,7 +4,7 @@
  * Owns:    —
  * Offers:  —
  * Asks:    —
- * Today:   the trading and journal imports in host/src/agents/managers.ts
+ * Today:   the trading and journal imports in host-old/src/agents/managers.ts
  * Was:     interfaces/neural/tools/trade-execution/items/close-position.ts imported tradeDoor directly
  * Spec:    context/architecture/structure-study.md
  * Status:  to build

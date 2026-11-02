@@ -4,8 +4,8 @@
  * Owns:    —
  * Offers:  Act (a capability object, not an import)
  * Asks:    —
- * Today:   call in host/src/sandbox/sandboxes.ts, used by host/src/trading/trading.ts
- * Today:   host/src/sandbox/caller.ts
+ * Today:   call in host-old/src/sandbox/sandboxes.ts, used by host-old/src/trading/trading.ts
+ * Today:   host-old/src/sandbox/caller.ts
  * Spec:    docs/threads/spec.mdx#trading
  * Status:  to separate
  */

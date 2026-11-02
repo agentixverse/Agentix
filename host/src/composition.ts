@@ -4,7 +4,7 @@
  * Owns:    —
  * Offers:  —
  * Asks:    —
- * Today:   host/src/composition/host.ts
+ * Today:   host-old/src/composition/host.ts
  * Status:  to slim: its business closures go to their owners
  */
 export {};

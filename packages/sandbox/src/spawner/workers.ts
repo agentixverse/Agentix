@@ -4,7 +4,7 @@
  * Owns:    the sandbox machine (in memory)
  * Offers:  get, stop, stopFor, stopAll, reapOrphans, list
  * Asks:    —
- * Today:   host/src/sandbox/sandboxes.ts
+ * Today:   host-old/src/sandbox/sandboxes.ts
  * Was:     services/system/threads/thread-service.ts
  * Was:     services/system/threads/worker-registry.ts
  * Was:     infrastructure/cron/system/thread-cleanup.ts

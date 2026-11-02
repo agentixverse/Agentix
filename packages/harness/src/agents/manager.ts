@@ -4,7 +4,7 @@
  * Owns:    managers, the manager machine, manager.said, manager.failed, chat
  * Offers:  —
  * Asks:    —
- * Today:   host/src/agents/managers.ts
+ * Today:   host-old/src/agents/managers.ts
  * Was:     interfaces/neural/agents/trading-agent.ts
  * Was:     interfaces/neural/agents/monitoring-agent.ts
  * Spec:    docs/concepts/agents.mdx#managers

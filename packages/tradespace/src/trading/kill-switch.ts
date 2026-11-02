@@ -4,7 +4,7 @@
  * Owns:    halt, halt.lifted, force_exit
  * Offers:  —
  * Asks:    —
- * Today:   host/src/trading/halts.ts
+ * Today:   host-old/src/trading/halts.ts
  * Spec:    docs/threads/kill-switch.mdx
  * Status:  part built (1.1)
  */

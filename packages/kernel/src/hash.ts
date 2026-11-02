@@ -4,7 +4,7 @@
  * Owns:    —
  * Offers:  canonical, sha256, canonicalHash
  * Asks:    —
- * Today:   host/src/infrastructure/canonical.ts
+ * Today:   host-old/src/infrastructure/canonical.ts
  * Was:     utils/threads.ts (createConfigHash)
  * Status:  built, moving
  */

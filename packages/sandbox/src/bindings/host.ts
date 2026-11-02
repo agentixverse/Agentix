@@ -4,7 +4,7 @@
  * Owns:    —
  * Offers:  —
  * Asks:    —
- * Today:   hostServer and hostSide in host/src/sandbox/sandboxes.ts
+ * Today:   hostServer and hostSide in host-old/src/sandbox/sandboxes.ts
  * Was:     interfaces/rpc/index.ts
  * Was:     interfaces/rpc/middleware/localhost-only.ts
  * Was:     interfaces/rpc/middleware/auth.ts (empty)

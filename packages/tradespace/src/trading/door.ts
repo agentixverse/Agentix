@@ -4,7 +4,7 @@
  * Owns:    refused
  * Offers:  —
  * Asks:    —
- * Today:   host/src/trading/door.ts
+ * Today:   host-old/src/trading/door.ts
  * Was:     services/trading/trade-door.ts
  * Spec:    docs/concepts/door.mdx#what-the-door-checks-in-order
  * Status:  built, moving

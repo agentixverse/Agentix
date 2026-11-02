@@ -4,7 +4,7 @@
  * Owns:    —
  * Offers:  —
  * Asks:    —
- * Today:   arm_stop in host/src/agents/managers.ts
+ * Today:   arm_stop in host-old/src/agents/managers.ts
  * Spec:    docs/concepts/agents.mdx#managers
  * Status:  built, moving
  */

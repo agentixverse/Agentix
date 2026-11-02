@@ -4,7 +4,7 @@
  * Owns:    —
  * Offers:  positionOf, closableOf, committedOn
  * Asks:    —
- * Today:   host/src/trading/positions.ts
+ * Today:   host-old/src/trading/positions.ts
  * Was:     services/trading/position-effect.ts
  * Spec:    docs/concepts/sector.mdx#rules
  * Status:  built, moving

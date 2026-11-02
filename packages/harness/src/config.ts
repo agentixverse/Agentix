@@ -4,7 +4,7 @@
  * Owns:    —
  * Offers:  Model, toModel
  * Asks:    —
- * Today:   host/src/agents/model.ts
+ * Today:   host-old/src/agents/model.ts
  * Was:     interfaces/neural/config.ts
  * Spec:    docs/concepts/agents.mdx#when-a-reflex-fires
  * Status:  built, moving

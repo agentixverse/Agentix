@@ -4,7 +4,7 @@
  * Owns:    —
  * Offers:  —
  * Asks:    —
- * Today:   host/src/reflex/reconcile.ts (balances only)
+ * Today:   host-old/src/reflex/reconcile.ts (balances only)
  * Was:     services/trading/reconciliation-service.ts
  * Spec:    docs/threads/reconciliation.mdx#the-process
  * Status:  part built (2.2)

@@ -4,7 +4,7 @@
  * Owns:    —
  * Offers:  —
  * Asks:    —
- * Today:   the beat in host/src/composition/host.ts: one 1-second timer
+ * Today:   the beat in host-old/src/composition/host.ts: one 1-second timer
  * Was:     infrastructure/cron/trading/trade-cycler.ts
  * Status:  built, moving
  */

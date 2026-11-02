@@ -4,7 +4,7 @@
  * Owns:    —
  * Offers:  workerdBinary, workerdConfig
  * Asks:    —
- * Today:   host/src/sandbox/config.ts
+ * Today:   host-old/src/sandbox/config.ts
  * Was:     services/system/threads/workerd-capnp-generator.ts
  * Status:  built, moving
  */

@@ -4,7 +4,7 @@
  * Owns:    thread_registry
  * Offers:  discoverReleases
  * Asks:    —
- * Today:   host/src/threads/releases.ts
+ * Today:   host-old/src/threads/releases.ts
  * Was:     services/system/threads/thread-discovery-service.ts
  * Was:     services/system/threads/thread-initializer.ts
  * Was:     infrastructure/cron/system/thread-discovery.ts

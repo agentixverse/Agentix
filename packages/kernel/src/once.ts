@@ -4,7 +4,7 @@
  * Owns:    —
  * Offers:  once(command_id, body, create)
  * Asks:    —
- * Today:   the command_hash check written by hand in 6 files: host/src/tradespace/sectors.ts, host/src/tradespace/orbs.ts, host/src/trading/door.ts, host/src/trading/trading.ts, host/src/reflex/commands.ts, host/src/reflex/studio.ts
+ * Today:   the command_hash check written by hand in 6 files: host-old/src/tradespace/sectors.ts, host-old/src/tradespace/orbs.ts, host-old/src/trading/door.ts, host-old/src/trading/trading.ts, host-old/src/reflex/commands.ts, host-old/src/reflex/studio.ts
  * Status:  to extract
  */
 export {};

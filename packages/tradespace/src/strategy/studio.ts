@@ -4,7 +4,7 @@
  * Owns:    tests, the test machine
  * Offers:  —
  * Asks:    —
- * Today:   host/src/reflex/studio.ts, which wrongly builds a fake sector, orb and thread in a scratch database
+ * Today:   host-old/src/reflex/studio.ts, which wrongly builds a fake sector, orb and thread in a scratch database
  * Was:     services/trading/backtest/backtest-service.ts
  * Was:     services/trading/backtest/invariant-backtester.ts
  * Was:     services/strategy/probe-measurement-service.ts

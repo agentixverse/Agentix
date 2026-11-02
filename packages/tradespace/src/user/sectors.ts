@@ -4,7 +4,7 @@
  * Owns:    sectors, the sector machine
  * Offers:  —
  * Asks:    —
- * Today:   host/src/tradespace/sectors.ts
+ * Today:   host-old/src/tradespace/sectors.ts
  * Was:     services/user/tradespace-service.ts (sectors)
  * Spec:    docs/concepts/sector.mdx
  * Status:  built, moving

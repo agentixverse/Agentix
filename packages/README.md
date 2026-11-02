@@ -3,7 +3,7 @@
 The layout, written out before any code moves. Each file holds only its write-up and `export {}`.
 Every file names where it comes from:
 
-- **Today:** the code in `host/src` that does it now
+- **Today:** the running code that does it now, in `host-old/src`
 - **Was:** the old host file it replaces, in `agentix-retarded/host/src`
 - **Spec:** the docs section that specifies it
 
@@ -12,7 +12,7 @@ The grouping follows the old host's areas:
 - `services/system/threads`, its `extensions/` and `interfaces/rpc` become `sandbox`
 - `interfaces/neural` becomes `harness`
 - `services/user/tradespace-service`, `services/strategy` and `services/trading` become `tradespace`
-- `server.ts`, `infrastructure/` and `interfaces/api` stay in `host`
+- `server.ts`, `infrastructure/` and `interfaces/api` become `host`
 
 ```
 packages/
@@ -35,18 +35,18 @@ packages/
                                  · policy · reconciliation · portfolio
                     activity/    journal · stream · notifications
                     contract
-host/src/_target/   main · composition · capabilities
+host/src/           main · composition · capabilities
                     workflows/       archive-orb · revoke-trust
-                    api/             server · mcp · routes/ (sectors, orbs, threads, strategy, missions, portfolio)
+                    api/             server · mcp · panels · stream · routes/ (sectors, orbs, threads, strategy, missions, portfolio)
                     infrastructure/  config · database · migrations · queue · schedule · lock · token
 ```
 
-Tests arrive with the code and mirror `src`, as the old `host/tests` mirrored `host/src`.
+`host/` is the new host, written out like the packages. `host-old/` is the code that runs today; it empties as each part moves. Tests arrive with the code and mirror `src`, as the old host's `tests` mirrored its `src`.
 
 ## The rules
 
 1. **One owner per fact.** Every table, journal entry type and stored machine has one owner. Others ask it through its exports.
-2. **One database.** Every table lives in `agentix.db`, created by one ordered list in `host/src/_target/infrastructure/migrations.ts`. Tables reference across packages both ways, so they can't be split. Mastra's `memory.db` and the queue's `jobs.db` are separate files, each schema owned by its library.
+2. **One database.** Every table lives in `agentix.db`, created by one ordered list in `host/src/infrastructure/migrations.ts`. Tables reference across packages both ways, so they can't be split. Mastra's `memory.db` and the queue's `jobs.db` are separate files, each schema owned by its library.
 3. **Packages never import each other's code.** `kernel` sits under all of them. `sandbox`, `harness` and `tradespace` are siblings, and `host` wires them together: it answers the `ports.ts` that sandbox and harness declare, and hands tradespace the `act` capability. This is the old plan's rule (`repository-structure.md` §7).
 4. **The door holds the only key.** Host hands sandbox's `act` to `trading/door` alone. An agent's tools reach the door through `harness/ports.ts`.
 5. **Imports go through `index.ts` only.**
@@ -67,7 +67,7 @@ Each of these old host files has no place here, for the reason given.
 - `models/JournalEntry.ts`, `models/Orb.ts`, `models/Sector.ts`, `models/Strategy.ts`, `models/Thread.ts`, `models/User.ts`: Kysely row types; `bun:sqlite` needs none
 - `types/orb.ts`, `types/permissions.ts`, `types/strategy.ts`: unused
 - `infrastructure/database/migrations/`: the old schema's history; the rewrite starts a new schema
-- `scripts/seed-dev-fixtures.ts`: test fixtures live in `host/tests/fixtures`
+- `scripts/seed-dev-fixtures.ts`: test fixtures live in `host-old/tests/fixtures`
 
 ## Still yours to decide
 

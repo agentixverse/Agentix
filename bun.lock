@@ -31,6 +31,9 @@
     },
     "host": {
       "name": "@agentix/host",
+    },
+    "host-old": {
+      "name": "@agentix/host-old",
       "dependencies": {
         "@mastra/core": "1.78.0",
         "@mastra/libsql": "1.26.2",
@@ -78,6 +81,8 @@
     "@agentix/harness": ["@agentix/harness@workspace:packages/harness"],
 
     "@agentix/host": ["@agentix/host@workspace:host"],
+
+    "@agentix/host-old": ["@agentix/host-old@workspace:host-old"],
 
     "@agentix/kernel": ["@agentix/kernel@workspace:packages/kernel"],
 

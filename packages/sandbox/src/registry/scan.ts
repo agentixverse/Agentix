@@ -4,7 +4,7 @@
  * Owns:    —
  * Offers:  scan
  * Asks:    —
- * Today:   host/src/threads/scan.ts
+ * Today:   host-old/src/threads/scan.ts
  * Spec:    docs/threads/trust.mdx
  * Status:  part built
  */

@@ -4,7 +4,7 @@
  * Owns:    scout.decided
  * Offers:  —
  * Asks:    —
- * Today:   host/src/agents/scout.ts
+ * Today:   host-old/src/agents/scout.ts
  * Was:     infrastructure/queues/trading/trade-analyser/processor.ts
  * Was:     infrastructure/queues/trading/trade-analyser/worker.ts
  * Spec:    docs/concepts/agents.mdx#when-a-reflex-fires

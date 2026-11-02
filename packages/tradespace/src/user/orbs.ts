@@ -4,7 +4,7 @@
  * Owns:    orbs, the orb machine
  * Offers:  —
  * Asks:    —
- * Today:   host/src/tradespace/orbs.ts
+ * Today:   host-old/src/tradespace/orbs.ts
  * Was:     services/user/tradespace-service.ts (orbs)
  * Spec:    docs/concepts/how-it-fits.mdx#orb
  * Status:  built, moving

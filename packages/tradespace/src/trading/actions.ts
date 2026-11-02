@@ -4,7 +4,7 @@
  * Owns:    actions, the action machine, fill
  * Offers:  —
  * Asks:    —
- * Today:   host/src/trading/trading.ts
+ * Today:   host-old/src/trading/trading.ts
  * Was:     services/trading/fill-service.ts
  * Was:     services/trading/trade-action-service.ts (actions)
  * Spec:    docs/concepts/door.mdx#action-states

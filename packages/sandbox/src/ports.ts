@@ -4,7 +4,7 @@
  * Owns:    —
  * Offers:  SandboxPorts
  * Asks:    —
- * Today:   the SQL on orbs, threads, actions and journal in host/src/sandbox/sandboxes.ts
+ * Today:   the SQL on orbs, threads, actions and journal in host-old/src/sandbox/sandboxes.ts
  * Spec:    context/architecture/structure-study.md
  * Status:  to build
  */

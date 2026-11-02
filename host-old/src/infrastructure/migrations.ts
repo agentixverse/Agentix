@@ -1,0 +1,308 @@
+import type { Database } from "bun:sqlite";
+
+export type Migration = {
+  id: string;
+  sql: string;
+  /** Throws if the migration didn't do what it says. Runs inside its transaction. */
+  verify(db: Database): void;
+};
+
+function hasColumns(db: Database, table: string, columns: string[]) {
+  const found = db.query(`SELECT name FROM pragma_table_info('${table}')`).all() as { name: string }[];
+  for (const c of columns) {
+    if (!found.some((f) => f.name === c)) throw new Error(`${table}.${c} is missing`);
+  }
+}
+
+// Append only. Once a migration has run anywhere its text can't change, and boot enforces that.
+export const MIGRATIONS: Migration[] = [
+  {
+    id: "0001-boots",
+    sql: `
+      CREATE TABLE boots (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        state      TEXT NOT NULL CHECK (state IN ('down', 'recovering', 'open', 'draining')),
+        pid        INTEGER NOT NULL,
+        started_at INTEGER NOT NULL,
+        opened_at  INTEGER,
+        down_at    INTEGER,
+        ended      TEXT CHECK (ended IN ('clean', 'crash', 'failed')),
+        reason     TEXT
+      ) STRICT;
+    `,
+    verify: (db) =>
+      hasColumns(db, "boots", ["state", "pid", "started_at", "opened_at", "down_at", "ended", "reason"]),
+  },
+  {
+    id: "0002-tradespace",
+    // What is fixed for life is enforced here, not only in code: a second path to these tables
+    // can't move an orb to another sector, change its network, or detach its network thread.
+    sql: `
+      CREATE TABLE users (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at INTEGER NOT NULL
+      ) STRICT;
+      INSERT INTO users (id, created_at) VALUES (1, unixepoch() * 1000);
+
+      CREATE TABLE sectors (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id    INTEGER NOT NULL REFERENCES users (id),
+        command_id TEXT NOT NULL UNIQUE,
+        name       TEXT NOT NULL,
+        mode       TEXT NOT NULL CHECK (mode IN ('paper', 'live')),
+        scout_on   INTEGER NOT NULL DEFAULT 1 CHECK (scout_on IN (0, 1)),
+        state      TEXT NOT NULL CHECK (state IN ('active', 'archived')),
+        created_at INTEGER NOT NULL
+      ) STRICT;
+      CREATE TRIGGER sectors_fixed BEFORE UPDATE OF mode, user_id, command_id ON sectors
+      BEGIN SELECT RAISE(ABORT, 'a sector''s mode and owner are fixed'); END;
+
+      CREATE TABLE thread_registry (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        hash       TEXT NOT NULL UNIQUE,
+        name       TEXT NOT NULL,
+        version    TEXT NOT NULL,
+        manifest   TEXT NOT NULL,
+        scan       TEXT,
+        trusted_by TEXT CHECK (trusted_by IN ('bundled', 'user')),
+        state      TEXT NOT NULL CHECK (state IN ('found', 'scanned', 'trusted', 'installed', 'declined', 'superseded')),
+        found_at   INTEGER NOT NULL
+      ) STRICT;
+      CREATE UNIQUE INDEX one_installed_release ON thread_registry (name) WHERE state = 'installed';
+      CREATE TRIGGER releases_fixed BEFORE UPDATE OF hash, name, version, manifest ON thread_registry
+      BEGIN SELECT RAISE(ABORT, 'a release is named by its hash and never changes'); END;
+
+      CREATE TABLE orbs (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        sector_id  INTEGER NOT NULL REFERENCES sectors (id),
+        command_id TEXT NOT NULL UNIQUE,
+        network    TEXT NOT NULL,
+        name       TEXT NOT NULL,
+        context    TEXT NOT NULL DEFAULT '',
+        address    TEXT,
+        last_error TEXT,
+        state      TEXT NOT NULL CHECK (state IN ('created', 'connected', 'archived')),
+        created_at INTEGER NOT NULL
+      ) STRICT;
+      CREATE TRIGGER orbs_fixed BEFORE UPDATE OF sector_id, network, command_id ON orbs
+      BEGIN SELECT RAISE(ABORT, 'an orb''s sector and network are fixed for life'); END;
+
+      CREATE TABLE threads (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        orb_id       INTEGER NOT NULL REFERENCES orbs (id),
+        release_hash TEXT NOT NULL REFERENCES thread_registry (hash),
+        name         TEXT NOT NULL,
+        role         TEXT NOT NULL CHECK (role IN ('network', 'extension')),
+        state        TEXT NOT NULL CHECK (state IN ('attached', 'detached')),
+        created_at   INTEGER NOT NULL
+      ) STRICT;
+      CREATE UNIQUE INDEX one_network_per_orb ON threads (orb_id) WHERE role = 'network';
+      CREATE UNIQUE INDEX one_of_each_thread ON threads (orb_id, name) WHERE state = 'attached';
+      CREATE TRIGGER network_thread_stays BEFORE UPDATE OF state ON threads
+      WHEN OLD.role = 'network' AND NEW.state != 'attached'
+      BEGIN SELECT RAISE(ABORT, 'a network thread is fixed for the orb''s life'); END;
+    `,
+    verify(db) {
+      hasColumns(db, "sectors", ["command_id", "mode", "scout_on", "state"]);
+      hasColumns(db, "thread_registry", ["hash", "scan", "state"]);
+      hasColumns(db, "orbs", ["sector_id", "command_id", "network", "context", "address", "state"]);
+      hasColumns(db, "threads", ["orb_id", "release_hash", "role", "state"]);
+      if (!db.query("SELECT id FROM users WHERE id = 1").get()) throw new Error("the tradespace row is missing");
+    },
+  },
+  {
+    id: "0003-thread-storage",
+    sql: `
+      CREATE TABLE thread_storage (
+        thread     TEXT NOT NULL,
+        orb_id     INTEGER NOT NULL REFERENCES orbs (id),
+        data       TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (thread, orb_id)
+      ) STRICT;
+    `,
+    verify: (db) => hasColumns(db, "thread_storage", ["thread", "orb_id", "data"]),
+  },
+  {
+    id: "0004-permutation-fixes",
+    // command_hash: a retry compares against what was asked for, not what the row says now, so
+    // renaming an orb doesn't turn a retry into a conflict.
+    // version: storage writes must name the version they read, so two writers can't silently
+    // overwrite each other (07 F07).
+    sql: `
+      ALTER TABLE sectors ADD COLUMN command_hash TEXT NOT NULL DEFAULT '';
+      ALTER TABLE orbs ADD COLUMN command_hash TEXT NOT NULL DEFAULT '';
+      ALTER TABLE thread_storage ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+    `,
+    verify(db) {
+      hasColumns(db, "sectors", ["command_hash"]);
+      hasColumns(db, "orbs", ["command_hash"]);
+      hasColumns(db, "thread_storage", ["version"]);
+    },
+  },
+  {
+    id: "0005-door",
+    // Append-only and final-is-final are enforced here too, so a second path can't break them.
+    sql: `
+      ALTER TABLE sectors ADD COLUMN policy TEXT NOT NULL DEFAULT '{}';
+      ALTER TABLE orbs ADD COLUMN policy TEXT NOT NULL DEFAULT '{}';
+
+      CREATE TABLE journal (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        sector_id  INTEGER NOT NULL REFERENCES sectors (id),
+        seq        INTEGER NOT NULL,
+        type       TEXT NOT NULL,
+        at         INTEGER NOT NULL,
+        visible_at INTEGER NOT NULL,
+        by_kind    TEXT NOT NULL,
+        by_id      TEXT,
+        cause      TEXT,
+        content    TEXT NOT NULL,
+        UNIQUE (sector_id, seq)
+      ) STRICT;
+      CREATE INDEX journal_cause ON journal (cause);
+      CREATE TRIGGER journal_no_update BEFORE UPDATE ON journal
+      BEGIN SELECT RAISE(ABORT, 'the journal is append-only'); END;
+      CREATE TRIGGER journal_no_delete BEFORE DELETE ON journal
+      BEGIN SELECT RAISE(ABORT, 'the journal is append-only'); END;
+
+      CREATE TABLE missions (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        sector_id     INTEGER NOT NULL REFERENCES sectors (id),
+        orb_id        INTEGER NOT NULL REFERENCES orbs (id),
+        thread_id     INTEGER NOT NULL REFERENCES threads (id),
+        deployment_id INTEGER,
+        pair          TEXT NOT NULL,
+        side          TEXT NOT NULL CHECK (side IN ('buy', 'sell')),
+        started_by    TEXT NOT NULL,
+        state         TEXT NOT NULL CHECK (state IN ('opening', 'live', 'closing', 'closed')),
+        entry_tried   INTEGER NOT NULL DEFAULT 0,
+        command_id    TEXT NOT NULL UNIQUE,
+        command_hash  TEXT NOT NULL,
+        created_at    INTEGER NOT NULL
+      ) STRICT;
+      CREATE UNIQUE INDEX one_open_mission_per_pair ON missions (orb_id, pair) WHERE state != 'closed';
+      CREATE TRIGGER mission_closed_stays BEFORE UPDATE OF state ON missions
+      WHEN OLD.state = 'closed' BEGIN SELECT RAISE(ABORT, 'a closed mission stays closed'); END;
+
+      CREATE TABLE actions (
+        id            TEXT PRIMARY KEY,
+        sector_id     INTEGER NOT NULL REFERENCES sectors (id),
+        orb_id        INTEGER NOT NULL REFERENCES orbs (id),
+        mission_id    INTEGER REFERENCES missions (id),
+        thread_id     INTEGER NOT NULL REFERENCES threads (id),
+        kind          TEXT NOT NULL,
+        effect        TEXT NOT NULL CHECK (effect IN ('open', 'close', 'stop', 'cancel')),
+        target_id     TEXT REFERENCES actions (id),
+        pair          TEXT,
+        side          TEXT CHECK (side IN ('buy', 'sell')),
+        qty_amount    TEXT NOT NULL,
+        qty_asset     TEXT NOT NULL,
+        qty_decimals  INTEGER NOT NULL,
+        trigger_price TEXT,
+        state         TEXT NOT NULL CHECK (state IN ('requested', 'sent', 'unknown', 'resting', 'done', 'failed')),
+        started_by    TEXT NOT NULL,
+        mismatches    INTEGER NOT NULL DEFAULT 0,
+        reason        TEXT,
+        created_at    INTEGER NOT NULL
+      ) STRICT;
+      CREATE INDEX actions_by_mission ON actions (mission_id);
+      CREATE INDEX actions_by_state ON actions (state);
+      CREATE TRIGGER action_final_stays BEFORE UPDATE OF state ON actions
+      WHEN OLD.state IN ('done', 'failed') BEGIN SELECT RAISE(ABORT, 'done and failed are final'); END;
+    `,
+    verify(db) {
+      hasColumns(db, "journal", ["seq", "type", "visible_at", "cause", "content"]);
+      hasColumns(db, "missions", ["orb_id", "pair", "state", "command_id"]);
+      hasColumns(db, "actions", ["mission_id", "effect", "state", "qty_amount", "started_by"]);
+    },
+  },
+  {
+    id: "0006-reflex",
+    sql: `
+      CREATE TABLE tape (
+        hash     TEXT PRIMARY KEY,
+        thread   TEXT NOT NULL,
+        uri      TEXT NOT NULL,
+        from_ms  INTEGER NOT NULL,
+        to_ms    INTEGER NOT NULL,
+        bars     TEXT NOT NULL,
+        fetched_at INTEGER NOT NULL
+      ) STRICT;
+
+      CREATE TABLE templates (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        command_id   TEXT NOT NULL UNIQUE,
+        command_hash TEXT NOT NULL,
+        name         TEXT NOT NULL,
+        created_at   INTEGER NOT NULL
+      ) STRICT;
+      CREATE TABLE template_versions (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        template_id INTEGER NOT NULL REFERENCES templates (id),
+        hash        TEXT NOT NULL,
+        blocks      TEXT NOT NULL,
+        created_at  INTEGER NOT NULL
+      ) STRICT;
+      CREATE TRIGGER versions_are_fixed BEFORE UPDATE ON template_versions
+      BEGIN SELECT RAISE(ABORT, 'a template version never changes'); END;
+
+      CREATE TABLE deployments (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        sector_id    INTEGER NOT NULL REFERENCES sectors (id),
+        orb_id       INTEGER NOT NULL REFERENCES orbs (id),
+        version_id   INTEGER NOT NULL REFERENCES template_versions (id),
+        pair         TEXT NOT NULL,
+        interval     TEXT NOT NULL,
+        qty          TEXT NOT NULL,
+        state        TEXT NOT NULL CHECK (state IN ('fitting', 'awaiting_approval', 'deployed', 'paused', 'winding_down', 'stopped')),
+        command_id   TEXT NOT NULL UNIQUE,
+        command_hash TEXT NOT NULL,
+        created_at   INTEGER NOT NULL
+      ) STRICT;
+
+      CREATE TABLE tests (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        version_id   INTEGER NOT NULL REFERENCES template_versions (id),
+        setup        TEXT NOT NULL,
+        state        TEXT NOT NULL CHECK (state IN ('queued', 'running', 'done', 'failed', 'cancelled')),
+        report       TEXT,
+        reason       TEXT,
+        command_id   TEXT NOT NULL UNIQUE,
+        command_hash TEXT NOT NULL,
+        created_at   INTEGER NOT NULL
+      ) STRICT;
+    `,
+    verify(db) {
+      hasColumns(db, "tape", ["hash", "bars"]);
+      hasColumns(db, "deployments", ["orb_id", "version_id", "state"]);
+      hasColumns(db, "tests", ["version_id", "state", "report"]);
+    },
+  },
+  {
+    // Flow 06. A manager per mission: where it has read the journal to, so a crash re-delivers
+    // what it hadn't finished. Its conversation lives in Mastra's memory, never here. A brief is
+    // what the scout saw, kept under its hash, as tape segments are.
+    id: "0007-agents",
+    sql: `
+      CREATE TABLE managers (
+        id         INTEGER PRIMARY KEY REFERENCES missions (id), -- one per mission, so its id
+        sector_id  INTEGER NOT NULL REFERENCES sectors (id),
+        state      TEXT NOT NULL CHECK (state IN ('asleep', 'thinking', 'ended')),
+        seen_seq   INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+      ) STRICT;
+      CREATE TABLE briefs (
+        hash       TEXT PRIMARY KEY,
+        content    TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      ) STRICT;
+      CREATE TRIGGER briefs_are_fixed BEFORE UPDATE ON briefs
+      BEGIN SELECT RAISE(ABORT, 'a brief never changes'); END;
+    `,
+    verify(db) {
+      hasColumns(db, "managers", ["id", "state", "seen_seq"]);
+      hasColumns(db, "briefs", ["hash", "content"]);
+    },
+  },
+];

@@ -4,7 +4,7 @@
  * Owns:    —
  * Offers:  Bar, Quote, Depth, Instrument
  * Asks:    —
- * Today:   Bar in host/src/reflex/tape.ts
+ * Today:   Bar in host-old/src/reflex/tape.ts
  * Spec:    docs/threads/spec.mdx#market-data
  * Spec:    docs/threads/spec.mdx#instruments
  * Status:  part built

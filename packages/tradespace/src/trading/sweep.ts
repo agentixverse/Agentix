@@ -4,7 +4,7 @@
  * Owns:    —
  * Offers:  —
  * Asks:    —
- * Today:   sweep, recover and driveClosing in host/src/trading/trading.ts
+ * Today:   sweep, recover and driveClosing in host-old/src/trading/trading.ts
  * Was:     services/trading/money-boot-pass.ts
  * Status:  built, moving
  */

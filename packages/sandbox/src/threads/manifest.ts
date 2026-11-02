@@ -4,7 +4,7 @@
  * Owns:    —
  * Offers:  Manifest, kindOf, fitsNetwork, isSimulated, asksForNothingNew
  * Asks:    —
- * Today:   host/src/threads/manifest.ts
+ * Today:   host-old/src/threads/manifest.ts
  * Was:     types/threads.ts (ThreadProvider, ThreadType)
  * Was:     types/thread-configs.ts
  * Spec:    docs/threads/spec.mdx#the-manifest

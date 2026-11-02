@@ -4,7 +4,7 @@
  * Owns:    the release machine
  * Offers:  trustRelease, declineRelease, revokeRelease
  * Asks:    —
- * Today:   host/src/threads/releases.ts
+ * Today:   host-old/src/threads/releases.ts
  * Was:     services/system/threads/registry-adoption.ts
  * Was:     services/system/threads/resolve-registry-row.ts
  * Spec:    docs/threads/kill-switch.mdx#revoking-trust

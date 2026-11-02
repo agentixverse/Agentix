@@ -4,7 +4,7 @@
  * Owns:    —
  * Offers:  —
  * Asks:    —
- * Today:   the seen_seq polling in host/src/agents/managers.ts
+ * Today:   the seen_seq polling in host-old/src/agents/managers.ts
  * Was:     services/trading/trade-stream-service.ts (its broker; the SSE part goes to the API)
  * Status:  to build
  */

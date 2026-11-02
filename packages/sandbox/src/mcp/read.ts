@@ -4,8 +4,8 @@
  * Owns:    tape
  * Offers:  read(scope, uri), subscribe(scope, uri)
  * Asks:    —
- * Today:   readSegment in host/src/reflex/tape.ts
- * Today:   the readBars closure in host/src/composition/host.ts
+ * Today:   readSegment in host-old/src/reflex/tape.ts
+ * Today:   the readBars closure in host-old/src/composition/host.ts
  * Was:     services/strategy/thread-tape-service.ts
  * Spec:    docs/threads/spec.mdx#the-gateway
  * Spec:    docs/concepts/tape-and-clock.mdx#the-tape

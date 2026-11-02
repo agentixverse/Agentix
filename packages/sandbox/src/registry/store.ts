@@ -4,7 +4,7 @@
  * Owns:    —
  * Offers:  storeFiles, loadRelease
  * Asks:    —
- * Today:   host/src/threads/releases.ts
+ * Today:   host-old/src/threads/releases.ts
  * Spec:    docs/threads/trust.mdx
  * Status:  built, moving
  */

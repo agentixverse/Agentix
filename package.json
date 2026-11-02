@@ -8,14 +8,14 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "bun host/src/main.ts",
-    "dev:host": "bun host/src/main.ts",
+    "dev": "bun host-old/src/main.ts",
+    "dev:host": "bun host-old/src/main.ts",
     "dev:app": "bun run --filter @agentix/app dev",
     "build": "bun run --workspaces build",
     "build:app": "bun run --filter @agentix/app build",
     "check": "bun run --workspaces check",
     "check:app": "bun run --filter @agentix/app check",
-    "test": "bun run --filter @agentix/host test",
+    "test": "bun run --filter @agentix/host-old test",
     "docs": "cd docs && npx -y mint@4.2.1166 dev --port 3333",
     "docs:check": "cd docs && npx -y mint@4.2.1166 validate && npx -y mint@4.2.1166 broken-links",
     "state:check": "node --max-old-space-size=6000 context/state-model/check.mjs"

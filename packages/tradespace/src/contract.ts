@@ -4,7 +4,7 @@
  * Owns:    —
  * Offers:  —
  * Asks:    —
- * Today:   the zod schemas at the top of host/src/api/server.ts
+ * Today:   the zod schemas at the top of host-old/src/api/server.ts
  * Was:     interfaces/api/middleware/validation.ts
  * Status:  to move
  */

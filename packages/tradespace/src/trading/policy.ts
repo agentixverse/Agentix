@@ -4,7 +4,7 @@
  * Owns:    policy.changed
  * Offers:  —
  * Asks:    —
- * Today:   setPolicy in host/src/api/server.ts: the API writing data
+ * Today:   setPolicy in host-old/src/api/server.ts: the API writing data
  * Spec:    docs/concepts/policy.mdx
  * Status:  to move
  */

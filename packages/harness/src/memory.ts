@@ -4,7 +4,7 @@
  * Owns:    —
  * Offers:  —
  * Asks:    —
- * Today:   the Memory and LibSQLStore in host/src/agents/managers.ts
+ * Today:   the Memory and LibSQLStore in host-old/src/agents/managers.ts
  * Was:     interfaces/neural/agents/trading-agent.ts (its memory block)
  * Spec:    docs/concepts/agents.mdx#managers
  * Status:  built, moving

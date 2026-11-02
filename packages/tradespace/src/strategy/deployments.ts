@@ -4,7 +4,7 @@
  * Owns:    deployments, the deployment machine
  * Offers:  —
  * Asks:    —
- * Today:   host/src/reflex/commands.ts
+ * Today:   host-old/src/reflex/commands.ts
  * Was:     services/strategy/compile-service.ts (deploy, undeploy)
  * Was:     services/trading/mission-population.ts
  * Spec:    docs/concepts/strategies.mdx#deploying
