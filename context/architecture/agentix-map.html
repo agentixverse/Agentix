@@ -779,8 +779,7 @@ const THREADS = {
   network: { id: "binance", custody: "thread" },
   implements: ["balances", "transfer", "trade", "ohlc"],
   tape: { intervals: ["1m","5m","1h","4h","1d"],
-          max_range_days: 365, simulated: false },
-  test_fills: { fee_bps: 10, slippage_bps: 3, fill: "next_bar_open" }
+          max_range_days: 365, simulated: false }
 }`},
     {from:'network', to:'orb', tag:'orb', t:'It creates an orb, and sets what it can do', state:'orb_5 · created',
      a:'An orb is one account, and its network thread is fixed for life. This one connects to Binance, so the orb can do what Binance offers and nothing else. It lives in a live sector: a paper sector only takes orbs from paper network threads.',
@@ -903,8 +902,7 @@ admit → act_A71`},
     panels: [{ id, slot: "orb" | "dashboard"
                      | "connect", size: "sm" | "md" | "lg" }]
   },
-  tape?: { intervals, max_range_days, simulated },
-  test_fills?: { fee_bps, slippage_bps, fill }
+  tape?: { intervals, max_range_days, simulated }
 }</pre>
     <h3>The UI side</h3>
     <p>A thread ships its own UI beside its logic, the way the agentixverse <code>gecko-paper-dex</code> has <code>logic/</code> and <code>ui/</code>. Agentix places its panels in three slots: the orb page, a dashboard card, and the connect panel during setup.</p>
@@ -1004,7 +1002,7 @@ const STRATS = {
   tape: { thread: "paper-dex", pair: "ETH/USDC", interval: "1h",
           from: 1787702400000, to: 1793109600000 },
   clock: "tape",
-  fills: "paper-dex backtest settings (next bar open, 10 bps)"
+  fills: "costs you set (next bar open, 10 bps fee)"
 }`},
     {from:'tape', to:'test', tag:'bars', t:'Bars arrive through the tape clock', state:'bar by bar',
      a:'The test can only see bars up to its own now. It never reads the wall clock.',

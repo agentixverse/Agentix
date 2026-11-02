@@ -46,7 +46,6 @@ What you do, and which part of the spec makes it work.
   subscribes: ["bar.1m", "bar.1h"],
   contributes: { panels, blocks, journal_types },
   ui: { entry: "ui/dist", panels: [{ id, slot, size }] },
-  backtest: { fee_bps: 10, slippage_bps: 5, fill: "next_bar_open", latency_ms: 250, max_volume_share: 0.1 },
 }
 ```
 
@@ -61,7 +60,6 @@ What you do, and which part of the spec makes it work.
 | `permissions` | Which modules it gets, each one a binding. See [what the host gives a thread](#what-the-host-gives-a-thread) |
 | `publishes`, `subscribes` | The subjects it may publish and read on [the bus](/threads/bus). `{orb}` is filled in when its sandbox starts |
 | `contributes` | Panels, studio blocks (expressions over its own data, such as `funding-rate`), and journal entry types of its own |
-| `backtest` | How [the engine](/concepts/strategies#one-engine) should fill orders so a test behaves like this venue: fees, slippage, when an order fills, the venue's delay, and the most of a bar's volume one order can take. The same thread serves live and tests, so this is the only thing a test adds. Without it, the studio refuses to test against the thread. Fills these settings can't describe, such as a pool's price curve or a loan's interest, aren't specified yet |
 
 ## Capabilities
 
@@ -146,10 +144,10 @@ Amounts are whole numbers in strings, so `1e21` is refused. A report that names 
 
 ```js
 statement://orb?after=<next>
-{ as_of, next, balances, positions, open_orders, lines }
+{ as_of, next, balances, positions, open_orders, fees, lines }
 ```
 
-What the venue says the account holds, at one moment. It is what [reconciliation](/threads/reconciliation) checks Agentix's record against. `lines` are the venue's own record since the last statement's `next`: trades, fees, funding, liquidations, transfers. They are optional: without them, every difference simply comes to you.
+What the venue says the account holds, at one moment. It is what [reconciliation](/threads/reconciliation) checks Agentix's record against. `lines` are the venue's own record since the last statement's `next`: trades, fees, funding, liquidations, transfers. They are optional: without them, every difference simply comes to you. `fees` is your account's maker and taker rate, when the venue says it; a [test](/concepts/strategies#a-test) takes it as its default fee. Also optional.
 
 ### Assets
 

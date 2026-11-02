@@ -125,7 +125,7 @@ A test over a range where live ran replays those recorded answers. Everywhere el
 |---|---|---|---|
 | Where | the studio | a deployment in a paper sector | a deployment in a live sector |
 | Its bars come from | the threads' stores, in the order each became visible | the bus, as bars close | the bus, as bars close |
-| Orders are answered by | the engine, filling the way the venue's `backtest` settings say, or your own measured fills | the paper venue, through the door | the venue, through the door |
+| Orders are answered by | the engine, with [the costs you set](#a-test) | the paper venue, through the door | the venue, through the door |
 | Agents | none, and their recorded answers where live ran | the scout and managers | the scout and managers |
 | What is kept | only its report | the journal | the journal |
 
@@ -161,8 +161,14 @@ A test is **a calculation, not a place**. There is one tradespace. A test makes 
 
 - **The whole deployment:** every pair, one starting balance, and the same decide, so it refuses what live would refuse: kills, policy, one mission per orb and pair. The starting balances come from an orb you name, read and never touched, or from numbers you give.
 - **The venue's limits:** only the order types and sides the venue's thread declares, and its lot steps.
-- **The venue says how it fills, never the test.** By default, the trading thread's `backtest` settings: an order goes out after the close, after the venue's delay, and fills at the next bar's open plus slippage and fees. A fill is capped to a share of the bar's volume, so it can come in part. Funding and borrow costs come from the venue. Or your own fills on that venue: their real slippage against the bar they were placed at. The report says which. A thread that declares no `backtest` settings can't be tested against.
+- **Fills come late and cost something:** an order goes out after the close, waits the delay, and fills at the next bar's open plus slippage and the fee. A fill is capped to a share of the bar's volume, so it can come in part.
 - **When a stop and a target both fall inside one bar,** the engine takes the stop first, or reads the smaller bars if the store has them, and counts the bars where it had to guess.
+
+**You set what a fill costs.** The fee, the slippage, the delay and the share of a bar's volume one order can take are the test's own settings, as a backtester's commission and spread always are. The thread brings data, not guesses: a venue's fee depends on your account, and slippage on your order and the market at the time.
+
+- **Each cost is one value or a range.** A range runs the test once for each combination and shows how the result changes, so you see how much cost the strategy can bear before it stops paying. It costs little: the blocks decide the same way whatever the costs, so the reflex runs once and only the fills are priced again.
+- **A cost you don't set takes its default,** and the report names where each one came from: you, your account, your fills, or a fixed default.
+- **The defaults get better as you trade.** The fee is your account's real rate, when the venue's thread serves it in [the statement](/threads/spec#the-statement). Slippage and delay are measured from your own fills on that venue, each against the bar it was placed at. Funding and borrow costs come from the venue's own history, when it serves it. Until there are fills to measure, a fixed default is used, and the report lists it as a fidelity gap.
 
 **And it is honest about itself:**
 
@@ -188,7 +194,7 @@ That shows what the agents add over the mechanics, and where live leaks. It borr
 
 **Live becomes history.** The market thread keeps every bar it publishes in its store, so tomorrow's test reads exactly what live saw today. Each decision keeps a fingerprint of the window it read. A replay that reads different bars says the history changed since live decided.
 
-<Note>**Built today:** the reflex's decisions are the same functions in a test and live, and over the same bars a test fires on exactly the bars live fired on; a test takes its fees and slippage from the thread's `backtest` settings and keeps only its report. **Not built yet:** the folder on disk (a template is sent through the API as blocks and values), `needs`, several inputs, warm-up, expressions and indicators, code in other languages, the engine in WebAssembly, whole-deployment tests, starting balances, volume caps and delays, measured fills, sweeps and the shadow. Until decide and apply are shared (build plan 1.2), the studio keeps its own copy of the fills and of the check that a pair is free.</Note>
+<Note>**Built today:** the reflex's decisions are the same functions in a test and live, and over the same bars a test fires on exactly the bars live fired on; a test fills at the next bar's open plus a fee and slippage, and keeps only its report. Today it reads those two from a `backtest` section in the thread's manifest; build plan 2.4 moves them into the test's own settings. **Not built yet:** costs as the test's settings, ranges of them, defaults from your account and your fills, the folder on disk (a template is sent through the API as blocks and values), `needs`, several inputs, warm-up, expressions and indicators, code in other languages, the engine in WebAssembly, whole-deployment tests, starting balances, volume caps and delays, measured fills, sweeps and the shadow. Until decide and apply are shared (build plan 1.2), the studio keeps its own copy of the fills and of the check that a pair is free.</Note>
 
 ## Deploying
 

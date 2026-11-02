@@ -1,5 +1,5 @@
 /**
- * A test is a calculation, not a place: the template's blocks and the door's checks over closed bars on the tape clock, with fills from the thread's backtest settings. It saves only its report, named by its hash.
+ * A test is a calculation, not a place: the template's blocks and the door's checks over closed bars on the tape clock, with fills priced by the costs the test is given. It saves only its report, named by its hash.
  *
  * Owns:    tests, the test machine
  * Offers:  —
@@ -12,7 +12,8 @@
  * Was:     infrastructure/queues/backtesting/processor.ts
  * Was:     infrastructure/queues/backtesting/worker.ts
  * Spec:    docs/concepts/strategies.mdx#three-ways-to-try-a-strategy
- * Spec:    docs/threads/spec.mdx#the-manifest (backtest: the venue says how it fills)
+ * Spec:    docs/concepts/strategies.mdx#a-test (costs are the test's settings, one value or a range)
+ * Gap:     today the fee and slippage come from a backtest section in the thread's manifest; build plan 2.4 moves them
  * Status:  built, moving
  */
 export {};

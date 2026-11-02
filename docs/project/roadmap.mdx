@@ -36,5 +36,5 @@ Live network threads, thread-contributed UI ([the plan](/project/thread-ui-plan)
 4. Which CEL build the reflex uses: it must compile to WebAssembly and carry a type checker. cel-rust (0.15) parses and evaluates but has no checker and no cost limits, so it would need ours.
 5. Can a WebAssembly module be handed to a module's impl as one of its scoped bindings in workerd? The reflex needs that.
 6. Indicators you write yourself, or that a thread contributes: how they are written and checked.
-7. How a thread describes fills its `backtest` settings can't, such as a pool's price curve or a loan's interest.
+7. How a test fills orders that a fee and slippage can't describe, such as a pool's price curve or a loan's interest.
 8. A strategy with legs on two orbs, such as an arbitrage: two missions that open and close together.
