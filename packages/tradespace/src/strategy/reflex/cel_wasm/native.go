@@ -18,6 +18,6 @@ import (
 )
 
 func main() {
-	fmt.Fprintln(os.Stderr, "cel_wasm runs as WebAssembly: build it with ./build.sh")
+	fmt.Fprintln(os.Stderr, "cel_wasm runs as WebAssembly: build it with bun run build:cel")
 	os.Exit(1)
 }

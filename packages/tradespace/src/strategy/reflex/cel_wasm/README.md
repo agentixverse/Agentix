@@ -17,15 +17,18 @@ handed in as data. It is the one folder in Go, because only cel-go has CEL's typ
 | `native.go` | built for this machine instead of WebAssembly, so `go test` can run |
 | `checker_test.go` | the S1 cases and their verdicts |
 | `load.ts` | the typed way in from TypeScript: `load()` gives `check` and `evaluate` |
+| `make.sh` | `build` and `test`, run by the Bun scripts |
 
 ## Build and test
 
-Needs Go 1.27 or later, only to build. On this machine it lives in `/Users/kelvx/Dev/external/go`.
+From the repo root:
 
 ```sh
-./build.sh      # dist/cel_wasm.wasm and dist/wasm_exec.js, not committed
-go test ./...   # the checker and the indicators, natively
+bun run build:cel   # dist/cel_wasm.wasm and dist/wasm_exec.js, not committed
+bun run test:cel    # go vet and go test: the checker and the indicators, natively
 ```
+
+`bun run build` builds it too, with everything else. Both run `make.sh`, which needs Go 1.27 or later, only to build: `GO` in the repo's `.env` (see `.env.example`), or `go` on PATH. On this machine Go lives in `/Users/kelvx/Dev/external`, with its caches, so deleting that folder removes it.
 
 From TypeScript, in Bun:
 

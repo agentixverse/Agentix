@@ -42,7 +42,7 @@ host/src/           main · composition · readiness
                                      database/ (connection · migrations/ index and one file per step)
 ```
 
-`tradespace/src/strategy/reflex/cel_wasm` is the one folder in Go: cel-go is the only CEL with a type checker (build plan S1). It sits beside the reflex that runs it. Go builds it into `dist/cel_wasm.wasm`, which isn't committed, and `load.ts` beside it is the only way TypeScript reaches it.
+`tradespace/src/strategy/reflex/cel_wasm` is the one folder in Go: cel-go is the only CEL with a type checker (build plan S1). It sits beside the reflex that runs it. `bun run build:cel` builds it into `dist/cel_wasm.wasm`, which isn't committed, and `bun run test:cel` tests it; and `load.ts` beside it is the only way TypeScript reaches it.
 
 `host/` is the new host, written out like the packages. `host-old/` is the code that runs today; it empties as each part moves. Tests arrive with the code and mirror `src`, as the old host's `tests` mirrored its `src`.
 

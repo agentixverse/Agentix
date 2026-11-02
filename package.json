@@ -13,6 +13,8 @@
     "dev:app": "bun run --filter @agentix/app dev",
     "build": "bun run --workspaces build",
     "build:app": "bun run --filter @agentix/app build",
+    "build:cel": "bun run --filter @agentix/tradespace build",
+    "test:cel": "bun run --filter @agentix/tradespace test:cel",
     "check": "bun run --workspaces check",
     "check:app": "bun run --filter @agentix/app check",
     "test": "bun run --filter @agentix/kernel --filter @agentix/host-old test",

@@ -3,7 +3,7 @@
  *
  * Owns:    —
  * Offers:  load, wasmFile, CelWasm, BlockKind, Bar, Report, Answer
- * Asks:    ./dist/wasm_exec.js and ./dist/cel_wasm.wasm, written by build.sh
+ * Asks:    ./dist/wasm_exec.js and ./dist/cel_wasm.wasm, written by make.sh (bun run build:cel)
  * Spec:    docs/concepts/strategies.mdx#a-block
  * Spec:    context/build-plan.md (S1: how it was chosen and measured)
  * Status:  seed from S1; built out in build plan 2.3
