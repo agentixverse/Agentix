@@ -7,5 +7,6 @@
  * Today:   host/src/trading/halts.ts (nine halt keys)
  * Spec:    docs/threads/kill-switch.mdx
  * Status:  part built (1.1)
+ * Gap:      halts are recomputed from every halt the sector ever had, at 18 call sites. The current set becomes a projection table, written with its entry and rebuildable from the journal
  */
 export {};

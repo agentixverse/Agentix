@@ -7,5 +7,6 @@
  * Today:   new
  * Spec:    docs/threads/spec.mdx#what-the-host-gives-a-thread
  * Status:  to build (3.2)
+ * Note:    one encrypted file in the data folder, whose single key lives in the OS keychain (design-review 2.7)
  */
 export {};

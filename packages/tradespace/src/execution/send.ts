@@ -1,5 +1,5 @@
 /**
- * Sending and hearing back: send, apply a report, the sweep, recovery at boot, closing that keeps trying.
+ * Sending an admitted action and applying what the thread reports: sent is written first; no reply is unknown, never failed; a report is parsed against the action and never trusted.
  *
  * Offers:  —
  * Owns:    fill, fill.not_applied

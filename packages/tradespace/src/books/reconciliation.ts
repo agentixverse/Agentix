@@ -7,5 +7,6 @@
  * Today:   host/src/reflex/reconcile.ts (balances only)
  * Spec:    docs/threads/reconciliation.mdx#the-process
  * Status:  part built (2.2)
+ * Gap:      runs after fills and on a slow schedule, never every second: venues limit requests
  */
 export {};

@@ -3,7 +3,7 @@
  *
  * Owns:    managers, the manager machine, manager.said, manager.failed
  * Offers:  —
- * Asks:    harness, middle/execution
+ * Asks:    harness, execution
  * Today:   host/src/agents/managers.ts
  * Spec:    —
  * Status:  built, moving

@@ -7,5 +7,6 @@
  * Today:   new
  * Spec:    docs/threads/spec.mdx#capabilities
  * Status:  to build (1.5)
+ * Gap:      venues limit requests (Binance counts request weight). capabilities.rate_limit is declared, and every read and act stays inside it
  */
 export {};

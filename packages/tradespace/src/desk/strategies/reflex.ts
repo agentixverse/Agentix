@@ -3,9 +3,10 @@
  *
  * Owns:    signal, block.unknown, no_go entries
  * Offers:  —
- * Asks:    sandbox reads and blocks, middle/execution, front/agents/scout
+ * Asks:    sandbox reads and blocks, execution, desk/agents/scout
  * Today:   host/src/reflex/reflex.ts
  * Spec:    docs/concepts/strategies.mdx
  * Status:  built, moving (fixes in 2.3)
+ * Gap:      reads bars only when one closes, and only those since its cursor, not the last 300 every second
  */
 export {};

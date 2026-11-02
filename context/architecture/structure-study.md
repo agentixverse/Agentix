@@ -1,6 +1,6 @@
 # Where the code should live: a study from the code up (2026-11-02)
 
-**Written out as files in `packages/` and `host/src/_target/`.** Each file says what it will hold. The gaps found by writing it out and walking every journey through it are in `packages/README.md`, and as `Gap:` lines in the files that own them.
+**Written out as files in `packages/` and `host/src/_target/`. Names and the office order were revised by `design-review.md`: `front`, `middle` and `back` became `desk`, `execution` and `risk`, and `books`, with execution above risk.** Each file says what it will hold. The gaps found by writing it out and walking every journey through it are in `packages/README.md`, and as `Gap:` lines in the files that own them.
 
 The question: `packages/` holds 44 empty folders, and all 4,673 lines are in `host/src`. Where
 should each part live, and what rule keeps it there? This starts from what the code does today,
