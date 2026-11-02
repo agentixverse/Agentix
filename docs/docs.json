@@ -43,8 +43,8 @@
             "group": "Thread authors",
             "pages": [
               "threads/overview",
-              "threads/manifest",
-              "threads/interfaces",
+              "threads/spec",
+              "threads/wallet",
               "threads/reconciliation",
               "threads/kill-switch",
               "threads/ui",
@@ -64,6 +64,7 @@
               "project/state-machine",
               "project/permutations",
               "project/thread-ui-plan",
+              "project/app-ui",
               "project/schema",
               "project/words",
               "project/open-questions"

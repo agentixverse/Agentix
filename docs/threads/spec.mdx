@@ -1,0 +1,187 @@
+---
+title: "The thread spec"
+description: "The whole contract a thread signs. Follow it, and Agentix does the rest."
+---
+
+A thread is a **conduit for one venue**. It carries the venue's data out and the venue's actions in, and nothing else. How it talks to the venue (an API, a login, a node, a website) is its own business. What it must do is answer this spec. Everything above it then works without knowing which thread it is: the door, the kill switch, reconciliation, the scout and managers, backtests and the app.
+
+One page, so you, or the model writing your thread, can follow it end to end. `agx test` will check a thread against it before it can be installed.
+
+<Warning>**This is the target.** Built today: the manifest's `implements`, `hosts`, `permissions` and `contributes`; `trade`, `cancel`, `status` and `ohlc`; `balances://orb`, which the statement replaces; private storage and `journal:fills`. Everything else on this page is spec.</Warning>
+
+## From your side
+
+What you do, and which part of the spec makes it work.
+
+| You | What happens | Spec |
+|---|---|---|
+| Install a thread | You see, in plain words, what it can do with your account: read balances, place orders, short, move money out, sign. Then you trust it or you don't | [capabilities](#capabilities) |
+| Make an orb with it | Its own setup panel asks for whatever it needs: an API key, a login. Agentix stores the secret; the thread can use it, and nothing can read it back | [secrets](#what-the-host-gives-a-thread), [panels](/threads/ui) |
+| Open a trade | The door checks it against your rules and the thread's declared limits, then the thread sends it | [trading](#trading) |
+| Watch the market | Bars, quotes and the order book come from the thread, to the reflex, the agents, panels and any MCP client you connect | [market data](#market-data), [the gateway](#the-gateway) |
+| See your money | Balances, positions and orders come from the thread's statement. Agentix's books are checked against it | [statement](#the-statement), [reconciliation](/threads/reconciliation) |
+| Sign on chain | The wallet signs only what the door admitted, and shows you what it means | [the wallet](/threads/wallet) |
+| Stop it | The kill switch holds or closes everything it touches. Revoking trust keeps it alive only to close | [kill switch](/threads/kill-switch) |
+| Take an update | An update that asks for more capability waits for you, like a browser extension asking for new permissions | [trust](/threads/trust) |
+
+## The manifest
+
+`agx.json`, at the root of the release. It extends the agentixverse `AGX.json`.
+
+```js
+{
+  name: "binance", version: "1.2.0", author: "…",
+  group: "binance",                       // installs with its siblings
+
+  network: { id: "binance", custody: "thread" },   // a network thread…
+  // requires: { network: "binance@^1" },          // …or an extension
+  //                                               // …or neither: a data thread
+
+  capabilities: { … },                    // what it can do: see below
+  account: "Reads your balances and orders, and places and cancels spot and futures orders. It can't withdraw.",
+
+  hosts: ["api.binance.com", "fapi.binance.com"],
+  permissions: ["storage", "secrets", "read:orb"],
+  contributes: { panels, blocks, journal_types },
+  ui: { entry: "ui/dist", panels: [{ id, slot, size }] },
+  backtest: { fee_bps: 10, slippage_bps: 5, fill: "next_bar_open" },
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `network` | A network thread: it makes orbs. `custody: "thread"` means it holds the venue's credentials itself; `"wallet"` means it signs with [the wallet](/threads/wallet) |
+| `requires` | An extension: it only goes on orbs that network made |
+| neither | A data thread: no orb, no money; it adds blocks to the studio |
+| `capabilities` | **The one declaration.** It drives the install screen, the door's checks, the agents' tools and the app's buttons. Nothing else declares the same thing again |
+| `account` | One plain sentence, shown at install, saying what it does with your account. It must agree with `capabilities`; `agx test` checks |
+| `hosts` | The only places on the internet it may reach. The scan checks the code against it |
+| `permissions` | What its `HOST` binding may do. See [what the host gives a thread](#what-the-host-gives-a-thread) |
+| `contributes` | Panels, studio blocks, and journal entry types of its own |
+| `backtest` | How a backtest should fill orders so it behaves like this venue: fees, slippage, and when an order fills |
+
+## Capabilities
+
+Each capability is a promise. Declaring it means the thread answers the resources and tools listed, and passes their tests.
+
+| Capability | Declares | You see at install | The door enforces | The thread answers |
+|---|---|---|---|---|
+| `market_data` | `intervals`, `history_days`, `depth`, `quotes`, `simulated` | "Serves prices" | reads with `from` and `to` only | `market://…/ohlc`, `…/quote`, `…/depth` |
+| `instruments` | always, with `trade` | — | sizes rounded to the lot step and refused below the minimum, prices on the tick | `instruments://` |
+| `trade` | `order_types`, `sides`, `reduce_only`, `brackets` | "Places orders", "Can short" | only declared order types and sides; shorts only if declared **and** your policy allows them | `trade`, `cancel`, `status` |
+| `statement` | required with `trade` or `transfer` | "Reads your balances" | — | `statement://orb` |
+| `transfer` | `assets` | "Can move money out" | only to destinations you've allowed; USD limits | `transfer`, `status` |
+| `sign` | `chains`, `standards` | "Signs with your wallet" | only what the door admitted, shown to you in plain words | through [the wallet](/threads/wallet) |
+| `credentials` | `kinds`: `api_key`, `cookie`, `oauth_token` | "Stores an API key" | — | uses the `secrets` binding |
+
+**Shorting is two keys, held by two people.** The thread declares whether the venue *can* short (`sides: ["long", "short"]`). Your policy says whether you *allow* it, long-only by default, like a fund's mandate. The door needs both.
+
+## The MCP surface
+
+A thread is an MCP server: **resources** are reads, **tools** are actions. Agentix already speaks to threads this way, over JSON-RPC (`resources/read`, `tools/call`).
+
+- **The declared surface is the whole surface.** A resource or tool the manifest's capabilities don't imply is never used, whatever the thread lists at runtime. A thread can't show one face to the check and another to the agents.
+- **Tools that move money are never handed to an agent.** An agent reads through the gateway; it acts by asking the door. The door is the only caller of `trade`, `cancel` and `transfer`.
+- **Live data uses MCP subscriptions.** `resources/subscribe` on a quote or an order book, and the thread sends updates as they happen. Panels and agents get pushes without polling.
+
+### Market data
+
+```text
+market://{base}/{quote}/ohlc?interval=1m&from=<ms>&to=<ms>
+market://{base}/{quote}/quote          // best bid and ask, now
+market://{base}/{quote}/depth          // the order book
+```
+
+- A **bar** is one candle: open, high, low, close and volume over one interval, such as one minute. `[t, o, h, l, c, v]`, with `t` the time it opened, in epoch ms.
+- `from` and `to` are required. A "last N bars" read gives a different answer every minute, and nothing built on it can be repeated.
+- Serve only bars that have **closed**. A bar still forming is not history.
+- Mark simulated data `simulated: true`, with a `provenance` note.
+- Agentix doesn't keep your bars. A decision keeps the **fingerprint** of what it read, and reads again from you when it needs them. If your history changes, the fingerprint says so.
+
+Data threads serve their own items the same way, each with the time it became known (`visible_at`), so a backtest can't see the future.
+
+### Instruments
+
+```js
+instruments://
+[{ pair: "ETH/USDC", base: "erc20:0x…", quote: "erc20:0xA0b8…",
+   lot_step, min_qty, min_notional, tick_size, shortable, max_leverage }]
+```
+
+A venue refuses an order of 0.123456789 ETH if its step is 0.0001. The door rounds and checks first, so a refusal never reaches the venue. The fields are the ones venues already publish, such as Binance's exchange filters.
+
+### Trading
+
+```js
+tools/call trade
+{ action_id, effect: "open" | "close" | "stop", pair, side: "buy" | "sell",
+  qty: { amount, asset, decimals }, order_type: "market" | "limit" | "stop",
+  limit_price?, trigger_price?, reduce_only? }
+```
+
+- **`action_id` is your idempotency key, and the venue's own order id.** Send it as the venue's client order id (Binance's `newClientOrderId`), so the venue's records can be matched to Agentix's. It is 32 characters or fewer.
+- Asking again with the same id must never act twice.
+- **Answering "not found" burns the id.** Refuse it from then on, even if the order arrives later.
+- Say when an order is **resting** at the venue (waiting, like a stop or a limit), and report its fill when it fills.
+- `reduce_only` orders may only make a position smaller, never flip it: a close can never open a short by accident.
+- A **bracket** opens a position with its stop and target attached, if the venue supports it.
+
+`trade`, `cancel` and `status` answer with **a report**:
+
+```js
+{ action_id, state: "filled" | "cancelled" | "rejected" | "resting" | "not_found",
+  filled: { amount, asset, decimals },        // the running total
+  price, fee, pnl, moved: [ … ], simulated, at }
+```
+
+Amounts are whole numbers in strings, so `1e21` is refused. A report that names the wrong pair, side or asset, or more than was asked, isn't applied.
+
+### The statement
+
+```js
+statement://orb?after=<cursor>
+{ as_of, cursor, balances, positions, open_orders, lines }
+```
+
+What the venue says the account holds, at one moment. It is what [reconciliation](/threads/reconciliation) checks Agentix's books against. `lines` are the venue's own record since `cursor`: trades, fees, funding, liquidations, transfers. They are optional: without them, every difference simply comes to you.
+
+### Assets
+
+An asset is named `type:address`, from the agentixverse standard: `native:eth`, `erc20:0xA0b8…`, `equity:GOOG`, `paper:usdc`. Amounts always carry their asset and decimals.
+
+## What the host gives a thread
+
+Through the `HOST` binding, only what `permissions` asks for.
+
+| Permission | Gives | Rule |
+|---|---|---|
+| `storage` | private storage for this thread on this orb | versioned: a write sends the version it read, so two writers can't overwrite each other. Never the truth about money |
+| `secrets` | put and get the orb's credentials | stored encrypted by Agentix; a panel can write one but nothing can read it back out; never logged |
+| `read:orb` | read another thread's resources on the same orb, through the gateway | reads only. This is how an extension gets prices from its network thread. Threads still never call each other directly |
+| `journal:fills` | what this orb's fills moved | for a network that can't see its venue's balances itself, like a paper network |
+
+What a thread can never do: reach a host it didn't declare, act for any orb but its own, see the host's environment, open a port, or sign with the wallet unless its custody says so.
+
+## The gateway
+
+Agentix runs **one MCP endpoint for the tradespace**. Every read goes through it, scoped to an orb:
+
+- the reflex reading bars
+- the scout, managers and compliance officer reading anything
+- a panel reading its own thread
+- an extension reading its network thread
+- **an MCP client you connect yourself**, with your API token, such as a desktop assistant
+
+It serves reads, and the door's own commands: start a mission, close it, arm a stop, raise a kill. It never serves a thread's money tools directly. Anyone who can connect can look; acting always goes through the door.
+
+## Rules that apply to every thread
+
+1. One network thread per orb, fixed for life. An extension only goes on orbs its network made.
+2. Threads never call each other. They cooperate through the gateway's reads, the journal and the door.
+3. Units are always explicit. Time is epoch ms. Amounts are whole numbers in strings, with their asset and decimals.
+4. Simulated is always marked. A paper thread answers this same spec.
+5. A thread reports its own P&L in each fill. Agentix works it out too, and flags a difference.
+
+## Conformance
+
+`agx test` starts your thread in the same sandbox it will run in, and runs every capability's tests against it. Among them: asking twice with one action id, "not found" burning an id, a bar that hasn't closed, a reduce-only order that would flip, a statement that disagrees with itself, and a write that loses a race. A thread that claims a capability and fails its tests can't be installed. That's what makes the spec real, the way conformance suites keep browsers and Kubernetes honest.

@@ -21,20 +21,9 @@ A thread is a small program that runs in a workerd sandbox and brings one facili
 
 A paper thread is any of these that simulates instead of touching real money, behind the same interfaces.
 
-## What your thread can do
+## What it must do
 
-- **Reads** (MCP resources), like `market://{base}/{quote}/ohlc` or `balances`.
-- **Actions** (MCP tools), like `trade` or `transfer`. You only ever receive actions the door admitted, each with an action id to use as your idempotency key.
-- **Private storage**, scoped to your thread on its orb, through the `HOST` binding: `env.HOST.fetch("http://host/storage")` to read, with `PUT` and a JSON body to write. Each read gives an `etag`, and a write must send it back as `If-Match`; if something else wrote first you get a 412, so read again and retry. Ask for it with the `storage` permission. Never the source of truth for money.
-- **Contributions**: blocks for the studio palette, UI panels, journal entry types and action kinds.
-
-## What your thread can't do
-
-- Call another thread.
-- Reach any host your manifest didn't declare.
-- Act for an orb other than the one it was started for. The scope is fixed when the sandbox starts and arrives as `env.SCOPE`; requests carry no ids.
-- See the host's environment, or listen on a TCP port. Your thread answers on a private unix socket.
-- Sign with Agentix's key store, unless it is the network thread and uses that custody.
+Answer [the thread spec](/threads/spec): declare its capabilities once in `agx.json`, serve the standard reads and actions over MCP, and use only what the host gives it. Agentix then does the rest: the door, the kill switch, reconciliation, the agents, backtests and the app.
 
 ## A release
 
@@ -46,8 +35,8 @@ my-thread/
 ```
 
 <CardGroup cols={2}>
-  <Card title="The manifest" icon="file-code" href="/threads/manifest" />
-  <Card title="Standard interfaces" icon="plug" href="/threads/interfaces" />
+  <Card title="The thread spec" icon="file-code" href="/threads/spec" />
+  <Card title="The wallet" icon="wallet" href="/threads/wallet" />
   <Card title="UI panels" icon="window-maximize" href="/threads/ui" />
   <Card title="Scan and trust" icon="shield-check" href="/threads/trust" />
 </CardGroup>

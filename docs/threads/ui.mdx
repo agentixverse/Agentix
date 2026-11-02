@@ -11,15 +11,17 @@ A thread can ship a UI beside its logic, the way agentixverse's `gecko-paper-dex
 |---|---|
 | `orb` | on the orb's page, e.g. an order book |
 | `dashboard` | a card on the dashboard, sized `sm`, `md` or `lg` |
-| `connect` | during setup, e.g. where you type an API key |
+| `connect` | during setup: whatever the thread needs from you, such as an API key or a login. How it connects is the thread's business |
 
 ## The sandbox
 
-- Each panel runs in a frame with no same-origin, no top navigation and no network (`connect-src 'none'`).
-- Its only way out is a **bridge** bound to its own thread, with the same scope as the thread's sandbox. A read about another orb is refused there.
-- The host passes theme tokens and the slot size, so panels look native.
+Panels work like VS Code's webviews, a model already proven by thousands of extensions:
+
+- Each panel runs in a frame with no same-origin, no top navigation and no network (`connect-src 'none'`). The app launches it, and only the app.
+- Its only way out is a **bridge**: messages to and from the app over a channel made for that one frame. Through it a panel can read its own thread's resources on its own orb, [through the gateway](/threads/spec#the-gateway); subscribe to them for live updates, such as an order book; ask the door for an action; and save its own state. A read about another orb is refused.
+- The app passes theme tokens and the slot size, so panels look native.
 
 ## Secrets and clicks
 
-- An API key typed into a connect panel goes over the bridge to the thread's private storage. It is never sent back to a panel, and the journal only records that the orb connected.
+- A secret typed into a connect panel goes over the bridge into Agentix's [secret store](/threads/spec#what-the-host-gives-a-thread), for its thread to use. Nothing can read it back out, not even the panel that wrote it, and the journal only records that the orb connected.
 - **A button only asks.** A Buy click becomes a door request with `started_by: "user"`, checked like any other.
