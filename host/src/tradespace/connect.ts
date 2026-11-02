@@ -3,9 +3,9 @@ import { StaleMove, move } from "../lifecycle/machine";
 import { orbMachine } from "../lifecycle/machines";
 import type { HostQueue, JobHandler } from "../infrastructure/queue";
 
-/** What a network thread does for an orb. Flow 03 runs the real ones in workerd. */
+/** What a network thread does for an orb. A venue connection has no address of its own. */
 export type ThreadCaller = {
-  connect(orb: { id: number; network: string; release_hash: string }): Promise<{ address: string }>;
+  connect(orb: { id: number; sector_id: number; network: string; release_hash: string }): Promise<{ address: string | null }>;
 };
 
 export const CONNECT_JOB = "orb.connect";
@@ -20,10 +20,10 @@ export function connectHandler(db: () => Database | null, threads: ThreadCaller)
     if (!d) throw new Error("the database isn't open");
     const orb = d
       .query(
-        `SELECT o.id, o.network, o.state, t.release_hash FROM orbs o
+        `SELECT o.id, o.sector_id, o.network, o.state, t.release_hash FROM orbs o
          JOIN threads t ON t.orb_id = o.id AND t.role = 'network' WHERE o.id = ?`
       )
-      .get(orb_id) as { id: number; network: string; state: string; release_hash: string } | null;
+      .get(orb_id) as { id: number; sector_id: number; network: string; state: string; release_hash: string } | null;
     if (!orb || orb.state !== "created") return;
     try {
       const { address } = await threads.connect(orb);

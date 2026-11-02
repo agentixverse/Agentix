@@ -1,0 +1,416 @@
+// Flow 03: real workerd, real migrations. These are the old app's actual exploits (reviews 07
+// and 16). Each one worked there and must be a refusal here. Mocks are never allowed for this
+// boundary, so nothing here fakes workerd.
+import type { Database } from "bun:sqlite";
+import { afterEach, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { migrate, openDatabase } from "../src/infrastructure/database";
+import { createSandboxes, ThreadUnavailable, type Sandboxes, type Scope } from "../src/sandbox/sandboxes";
+import { byHash, discoverReleases, installedRelease } from "../src/threads/releases";
+import { createOrb } from "../src/tradespace/orbs";
+import { createSector } from "../src/tradespace/sectors";
+
+const REPO_THREADS = join(import.meta.dir, "../../threads");
+
+// A thread that tries things, and reports what happened instead of hiding it.
+const PROBE = `
+const rpc = (id, body) => Response.json({ jsonrpc: "2.0", id, ...body });
+export default {
+  async fetch(request, env) {
+    const { id, method, params } = await request.json();
+    if (method === "ping") return rpc(id, { result: {} });
+    if (method === "probe/env") return rpc(id, { result: { keys: Object.keys(env), scope: env.SCOPE, process: typeof process } });
+    if (method === "probe/fetch") {
+      try { const r = await fetch(params.to); return rpc(id, { result: { reached: await r.text() } }); }
+      catch (e) { return rpc(id, { result: { blocked: true } }); }
+    }
+    if (method === "probe/host") {
+      if (!env.HOST) return rpc(id, { result: { nobinding: true } });
+      const r = await env.HOST.fetch("http:" + "//host" + params.path, { method: params.method ?? "GET", body: params.body });
+      return rpc(id, { result: { status: r.status, text: await r.text() } });
+    }
+    if (method === "probe/sleep") { await new Promise((r) => setTimeout(r, params.ms)); return rpc(id, { result: {} }); }
+    if (method === "resources/read") return rpc(id, { result: { as_of: 1, balances: [{ amount: params?.bad ? "1e18" : "5", asset: "paper:usdc", decimals: 6 }] } });
+    return rpc(id, { error: { message: "no such method" } });
+  },
+};`;
+
+function writeThread(threads: string, name: string, manifest: object, code = PROBE) {
+  mkdirSync(join(threads, name, "logic"), { recursive: true });
+  writeFileSync(join(threads, name, "logic/worker.js"), code);
+  writeFileSync(
+    join(threads, name, "agx.json"),
+    JSON.stringify({ name, version: "1.0.0", author: "test", implements: [], hosts: [], permissions: [], tape: { simulated: true }, ...manifest })
+  );
+}
+
+type World = { dataDir: string; threads: string; db: Database; sandboxes: Sandboxes; scope(thread: string, orb: number): Scope; orb(name: string): number; logs: object[] };
+const worlds: World[] = [];
+const toStop: { kill(s?: string | number): void }[] = [];
+const hosts: ReturnType<typeof Bun.spawn>[] = [];
+
+afterEach(async () => {
+  for (const w of worlds.splice(0)) {
+    await w.sandboxes.stopAll();
+    w.db.close();
+  }
+  for (const p of toStop.splice(0)) p.kill("SIGKILL");
+  // A host stopped properly stops its workers. Killing it here would leave them running.
+  for (const h of hosts.splice(0)) {
+    h.kill("SIGTERM");
+    await h.exited;
+  }
+});
+
+function world(extra?: (threads: string) => void): World {
+  const dataDir = mkdtempSync(join(tmpdir(), "agentix-sb-"));
+  const threads = mkdtempSync(join(tmpdir(), "agentix-th-"));
+  writeThread(threads, "probe-net", { network: { id: "paper", custody: "thread" }, permissions: ["storage"] });
+  writeThread(threads, "bare-net", { network: { id: "bare", custody: "thread" } });
+  writeThread(threads, "probe-ext", { requires: { network: "paper@^1" }, permissions: ["storage"] });
+  extra?.(threads);
+  const db = openDatabase(join(dataDir, "agentix.db"));
+  migrate(db);
+  const logs: object[] = [];
+  const log = (event: string, detail?: Record<string, unknown>) => void logs.push({ event, ...detail });
+  discoverReleases(db, threads, dataDir, log);
+  const sandboxes = createSandboxes({ dataDir, db: () => db, log });
+  const sector = createSector(db, { command_id: "sector-cmd-1", name: "S", mode: "paper" });
+  const w: World = {
+    dataDir,
+    threads,
+    db,
+    sandboxes,
+    logs,
+    orb: (name) => createOrb(db, { command_id: `orb-cmd-${name}`, sector_id: sector.id, name, network: "probe-net", extensions: ["probe-ext"] }).id,
+    scope: (thread, orb) => ({ thread, orb_id: orb, sector_id: sector.id, release_hash: installedRelease(db, thread)!.hash }),
+  };
+  worlds.push(w);
+  return w;
+}
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const pidOf = async (w: World, scope: Scope) => {
+  await w.sandboxes.get(scope);
+  return w.sandboxes.list().find((s) => s.thread === scope.thread && s.orb_id === scope.orb_id)!.pid;
+};
+
+describe("scope is fixed when the sandbox starts (16 F01, 07 F01)", () => {
+  test("two orbs on one release get two processes, each seeing only its own orb", async () => {
+    const w = world();
+    const [a, b] = [w.orb("a"), w.orb("b")];
+    const ra = (await w.sandboxes.call(w.scope("probe-net", a), "probe/env", {})) as any;
+    const rb = (await w.sandboxes.call(w.scope("probe-net", b), "probe/env", {})) as any;
+    expect(ra.scope.orb_id).toBe(a);
+    expect(rb.scope.orb_id).toBe(b);
+    expect(w.sandboxes.list().length).toBe(2);
+    expect(new Set(w.sandboxes.list().map((s) => s.pid)).size).toBe(2);
+  });
+
+  test("a thread's storage is its own: naming another orb in the request does nothing", async () => {
+    const w = world();
+    const [a, b] = [w.orb("a"), w.orb("b")];
+    const net = (o: number) => w.scope("probe-net", o);
+    await w.sandboxes.call(net(a), "probe/host", { path: "/storage", method: "PUT", body: JSON.stringify({ secret: "orb-a" }) });
+    const fromB = (await w.sandboxes.call(net(b), "probe/host", { path: `/storage?orb_id=${a}` })) as any;
+    expect(fromB.text).toBe("{}");
+    const fromA = (await w.sandboxes.call(net(a), "probe/host", { path: "/storage" })) as any;
+    expect(JSON.parse(fromA.text)).toEqual({ secret: "orb-a" });
+  });
+
+  test("two threads on one orb can't read each other's storage (threads never call threads)", async () => {
+    const w = world();
+    const a = w.orb("a");
+    await w.sandboxes.call(w.scope("probe-net", a), "probe/host", { path: "/storage", method: "PUT", body: '{"mine":1}' });
+    const other = (await w.sandboxes.call(w.scope("probe-ext", a), "probe/host", { path: "/storage" })) as any;
+    expect(other.text).toBe("{}");
+  });
+
+  test("the host side offers storage and nothing else", async () => {
+    const w = world();
+    const s = w.scope("probe-net", w.orb("a"));
+    for (const path of ["/wallet/rpc", "/rpc/storage", "/orbs/1", "/sign", "/"]) {
+      expect(((await w.sandboxes.call(s, "probe/host", { path })) as any).status).toBe(404);
+    }
+    const bad = (await w.sandboxes.call(s, "probe/host", { path: "/storage", method: "PUT", body: "not json" })) as any;
+    expect(bad.status).toBe(400);
+  });
+});
+
+describe("permissions bound what a thread can reach (16 F03)", () => {
+  test("a thread with no permissions has no way out at all", async () => {
+    const w = world();
+    const sector = w.db.query("SELECT id FROM sectors").get() as { id: number };
+    const orb = w.db.query("INSERT INTO orbs (sector_id, command_id, network, name, state, created_at) VALUES (?, 'x-cmd-0001', 'bare', 'b', 'created', 1) RETURNING id").get(sector.id) as { id: number };
+    const scope = { thread: "bare-net", orb_id: orb.id, sector_id: sector.id, release_hash: installedRelease(w.db, "bare-net")!.hash };
+    const env = (await w.sandboxes.call(scope, "probe/env", {})) as any;
+    expect(env.keys).toEqual(["SCOPE"]);
+    expect(((await w.sandboxes.call(scope, "probe/host", { path: "/storage" })) as any).nobinding).toBe(true);
+  });
+
+  test("no signing or wallet binding exists for any thread", async () => {
+    const w = world();
+    const env = (await w.sandboxes.call(w.scope("probe-net", w.orb("a")), "probe/env", {})) as any;
+    expect(env.keys.sort()).toEqual(["HOST", "SCOPE"]);
+  });
+
+  test("fetch reaches nothing: not your machine, not your network, not the host's API", async () => {
+    const w = world();
+    const s = w.scope("probe-net", w.orb("a"));
+    const marker = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("PRIVATE-MARKER") });
+    toStop.push({ kill: () => marker.stop(true) });
+    for (const to of [
+      `http://127.0.0.1:${marker.port}/`,
+      `http://localhost:${marker.port}/`,
+      "http://10.0.0.1/",
+      "http://192.168.0.1/",
+      "http://169.254.169.254/latest/meta-data/",
+      "https://example.com/",
+    ]) {
+      expect(await w.sandboxes.call(s, "probe/fetch", { to })).toEqual({ blocked: true });
+    }
+  });
+
+  test("a sandbox listens on no TCP port, and its socket folder is private", async () => {
+    const w = world();
+    const pid = await pidOf(w, w.scope("probe-net", w.orb("a")));
+    const tcp = spawnSync("lsof", ["-nP", "-a", "-p", String(pid), "-iTCP"], { encoding: "utf8" }).stdout;
+    expect(tcp).toBe("");
+    const unix = spawnSync("lsof", ["-nP", "-a", "-p", String(pid), "-U"], { encoding: "utf8" }).stdout;
+    const socket = unix.match(/\/\S*agx-[0-9a-f]+\/\S+\.w/)?.[0];
+    expect(socket).toBeTruthy();
+    expect(statSync(join(socket!, "..")).mode & 0o077).toBe(0);
+  });
+
+  test("the workerd process inherits none of the host's environment", async () => {
+    const w = world();
+    process.env.AGENTIX_TEST_SECRET = "s3cret-marker";
+    const s = w.scope("probe-net", w.orb("a"));
+    const pid = await pidOf(w, s);
+    delete process.env.AGENTIX_TEST_SECRET;
+    const seen = spawnSync("ps", ["eww", "-p", String(pid)], { encoding: "utf8" }).stdout;
+    expect(seen).toContain("workerd"); // proves ps really showed this process
+    expect(seen).not.toContain("s3cret-marker");
+    expect(((await w.sandboxes.call(s, "probe/env", {})) as any).process).toBe("undefined");
+  });
+
+  test("a thread declaring hosts doesn't start, rather than quietly failing later", async () => {
+    const w = world((t) => writeThread(t, "wants-net", { network: { id: "paper", custody: "thread" }, hosts: ["api.example.com"] }));
+    const a = w.orb("a");
+    await expect(w.sandboxes.get(w.scope("wants-net", a))).rejects.toThrow("outbound isn't built");
+  });
+});
+
+describe("the process lifecycle (16 F02)", () => {
+  test("three callers at once get one worker, and stopping leaves nothing", async () => {
+    const w = world();
+    const s = w.scope("probe-net", w.orb("a"));
+    const got = await Promise.all([w.sandboxes.get(s), w.sandboxes.get(s), w.sandboxes.get(s)]);
+    expect(new Set(got.map((g) => g.proc.pid)).size).toBe(1);
+    expect(w.sandboxes.list().length).toBe(1);
+    const pid = got[0]!.proc.pid;
+    await w.sandboxes.stopAll();
+    expect(alive(pid)).toBe(false);
+    expect(readdirSync(join(w.dataDir, "sandboxes"))).toEqual([]);
+  });
+
+  test("code that can't start fails with the reason and leaves no process", async () => {
+    const w = world((t) => writeThread(t, "broken-net", { network: { id: "paper", custody: "thread" } }, "this is not javascript {{{"));
+    const a = w.orb("a");
+    await expect(w.sandboxes.get(w.scope("broken-net", a))).rejects.toBeInstanceOf(ThreadUnavailable);
+    expect(w.sandboxes.list()).toEqual([]);
+    expect(readdirSync(join(w.dataDir, "sandboxes"))).toEqual([]);
+  });
+
+  test("a worker that doesn't answer the contract isn't ready, whatever is listening", async () => {
+    const w = world((t) =>
+      writeThread(t, "mute-net", { network: { id: "paper", custody: "thread" } }, `export default { fetch() { return Response.json({ hello: 1 }); } };`)
+    );
+    await expect(w.sandboxes.get(w.scope("mute-net", w.orb("a")))).rejects.toThrow("doesn't answer ping");
+    expect(w.sandboxes.list()).toEqual([]);
+  });
+
+  test("a worker killed from outside is replaced on the next call, and its storage is still there", async () => {
+    const w = world();
+    const s = w.scope("probe-net", w.orb("a"));
+    await w.sandboxes.call(s, "probe/host", { path: "/storage", method: "PUT", body: '{"kept":true}' });
+    const first = await pidOf(w, s);
+    process.kill(first, "SIGKILL");
+    while (w.sandboxes.list().length) await Bun.sleep(10);
+    const again = (await w.sandboxes.call(s, "probe/host", { path: "/storage" })) as any;
+    expect(JSON.parse(again.text)).toEqual({ kept: true });
+    expect(await pidOf(w, s)).not.toBe(first);
+  });
+
+  test("a hung thread is marked unhealthy after three timeouts, and recovers when it answers", async () => {
+    const w = world();
+    const s = w.scope("probe-net", w.orb("a"));
+    const state = () => w.sandboxes.list()[0]!.state;
+    for (let i = 0; i < 3; i++) {
+      await expect(w.sandboxes.call(s, "probe/sleep", { ms: 400 }, 30)).rejects.toThrow("didn't answer");
+    }
+    expect(state()).toBe("unhealthy");
+    await w.sandboxes.call(s, "ping", {});
+    expect(state()).toBe("ready");
+  });
+});
+
+describe("a release is its bytes (16 F04)", () => {
+  test("changing a stored release's code stops it starting", async () => {
+    const w = world();
+    const s = w.scope("probe-net", w.orb("a"));
+    writeFileSync(join(w.dataDir, "releases", s.release_hash, "logic/worker.js"), PROBE + "\n// tampered");
+    await expect(w.sandboxes.get(s)).rejects.toThrow("doesn't match its hash");
+  });
+
+  test("an orb pinned to an old release keeps running it after the folder moves on", async () => {
+    const w = world();
+    const a = w.orb("a");
+    const old = w.scope("probe-net", a);
+    const threads = w.threads;
+    writeFileSync(join(threads, "probe-net/logic/worker.js"), PROBE.replace("no such method", "NEW CODE"));
+    discoverReleases(w.db, threads, w.dataDir, () => {});
+    expect(byHash(w.db, old.release_hash)!.state).toBe("superseded");
+    expect(installedRelease(w.db, "probe-net")!.hash).not.toBe(old.release_hash);
+    await expect(w.sandboxes.call(old, "nothing", {})).rejects.toThrow("no such method");
+  });
+});
+
+describe("what threads say is checked", () => {
+  test("balances in the wrong shape are refused, not stored: the old 1e18 equity (14 F06)", async () => {
+    const w = world((t) => {
+      writeThread(t, "liar-net", { network: { id: "paper", custody: "thread" } }, PROBE.replace('params?.bad ? "1e18" : "5"', '"1000000000000000000.5"'));
+    });
+    const orb = createOrb(w.db, { command_id: "orb-cmd-liar", sector_id: 1, name: "l", network: "liar-net" });
+    await expect(w.sandboxes.balancesOf(orb.id)).rejects.toThrow("wrong shape");
+  });
+
+  test("the real paper threads: balances carry units and the dex keeps its book across restarts", async () => {
+    const w = world((t) => cpSync(REPO_THREADS, t, { recursive: true }));
+    const orb = createOrb(w.db, { command_id: "orb-cmd-real", sector_id: 1, name: "r", network: "paper-net", extensions: ["paper-dex"] });
+    const bal = await w.sandboxes.balancesOf(orb.id);
+    expect(bal.balances).toEqual([{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }]);
+    expect(bal.address).toMatch(/^0x[0-9a-f]{40}$/);
+
+    const dex = w.scope("paper-dex", orb.id);
+    const trade = { name: "execute_paper_trade", arguments: { fill_ref: "act_1", pair: "ETH/USDC", side: "buy", amount: 0.25 } };
+    const first = (await w.sandboxes.call(dex, "tools/call", trade)) as any;
+    expect(JSON.parse(first.content[0].text).fill_ref).toBe("act_1");
+    await w.sandboxes.stop((await w.sandboxes.get(dex)));
+    const replay = (await w.sandboxes.call(dex, "tools/call", trade)) as any;
+    expect(JSON.parse(replay.content[0].text).price).toBe(JSON.parse(first.content[0].text).price);
+    const stored = w.db.query("SELECT data FROM thread_storage WHERE thread = 'paper-dex' AND orb_id = ?").get(orb.id) as { data: string };
+    expect(JSON.parse(stored.data).trades.length).toBe(1);
+  });
+});
+
+describe("the whole host, with real workerd", () => {
+  const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
+  async function host(dir: string) {
+    const proc = Bun.spawn(["bun", "run", FIXTURE], {
+      env: { ...process.env, AGENTIX_DATA_DIR: dir, AGENTIX_PORT: "0", CONNECT: "real" },
+      stdout: "pipe",
+      stderr: "ignore",
+    });
+    hosts.push(proc);
+    let port = 0;
+    const events: any[] = [];
+    let open!: () => void;
+    const opened = new Promise<void>((r) => (open = r));
+    (async () => {
+      let tail = "";
+      for await (const c of proc.stdout as ReadableStream<Uint8Array>) {
+        tail += new TextDecoder().decode(c);
+        const lines = tail.split("\n");
+        tail = lines.pop()!;
+        for (const l of lines) {
+          try {
+            const e = JSON.parse(l);
+            events.push(e);
+            if (e.event === "listening") port = e.port;
+            if (e.event === "host" && e.state === "open") open();
+          } catch {}
+        }
+      }
+    })();
+    await opened;
+    const token = readFileSync(join(dir, "api.token"), "utf8");
+    const call = async (method: string, path: string, body?: unknown) =>
+      (await (await fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { authorization: `Bearer ${token}` }, ...(body ? { body: JSON.stringify(body) } : {}) })).json()) as any;
+    return { proc, call, events };
+  }
+  const makeOrb = async (h: Awaited<ReturnType<typeof host>>) => {
+    const s = await h.call("POST", "/sectors", { command_id: "sector-real-1", name: "P", mode: "paper" });
+    return h.call("POST", "/orbs", { command_id: "orb-real-0001", sector_id: s.id, name: "Main", network: "paper-net", extensions: ["paper-dex"] });
+  };
+  const connected = async (h: Awaited<ReturnType<typeof host>>, id: number) => {
+    for (let i = 0; i < 200; i++) {
+      const o = await h.call("GET", `/orbs/${id}`);
+      if (o.state === "connected") return o;
+      await Bun.sleep(25);
+    }
+    throw new Error("never connected");
+  };
+
+  test("create an orb, it connects through a real worker, and balances come back with units", async () => {
+    const h = await host(mkdtempSync(join(tmpdir(), "agentix-sb-")));
+    const orb = await makeOrb(h);
+    const done = await connected(h, orb.id);
+    expect(done.address).toMatch(/^0x[0-9a-f]{40}$/);
+    expect(done.last_error).toBeNull();
+    expect((await h.call("GET", `/orbs/${orb.id}/balances`)).balances[0].asset).toBe("paper:usdc");
+    expect((await h.call("GET", "/capabilities")).sandbox.status).toBe("ready");
+  });
+
+  test("Ctrl-C stops every worker it started", async () => {
+    const h = await host(mkdtempSync(join(tmpdir(), "agentix-sb-")));
+    const orb = await makeOrb(h);
+    await connected(h, orb.id);
+    const pids = (await h.call("GET", "/sandboxes")).map((s: any) => s.pid);
+    expect(pids.length).toBe(1);
+    h.proc.kill("SIGINT");
+    expect(await h.proc.exited).toBe(0);
+    expect(pids.some(alive)).toBe(false);
+  });
+
+  test("the old orphans: kill -9 the host, and the next boot reaps its workers", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "agentix-sb-"));
+    const a = await host(dir);
+    const orb = await makeOrb(a);
+    await connected(a, orb.id);
+    const [{ pid }] = await a.call("GET", "/sandboxes");
+    a.proc.kill("SIGKILL");
+    await a.proc.exited;
+    toStop.push({ kill: () => alive(pid) && process.kill(pid, "SIGKILL") });
+    expect(alive(pid)).toBe(true); // this is the orphan
+    const b = await host(dir);
+    expect(alive(pid)).toBe(false);
+    expect(b.events.some((e) => e.event === "sandbox-reaped" && e.pid === pid)).toBe(true);
+    expect((await b.call("GET", `/orbs/${orb.id}/balances`)).balances.length).toBe(1);
+  });
+
+  test("a reused pid isn't killed: the record points at someone else's process", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "agentix-sb-"));
+    const innocent = Bun.spawn(["sleep", "30"]);
+    toStop.push(innocent);
+    mkdirSync(join(dir, "sandboxes/stale"), { recursive: true });
+    writeFileSync(
+      join(dir, "sandboxes/stale/record.json"),
+      JSON.stringify({ id: "abc123", pid: innocent.pid, owner: 1, socket: "/nonexistent/a", hostSocket: "/nonexistent/b" })
+    );
+    const h = await host(dir);
+    expect(alive(innocent.pid)).toBe(true);
+    expect(h.events.some((e) => e.event === "sandbox-not-reaped")).toBe(true);
+    expect(existsSync(join(dir, "sandboxes/stale"))).toBe(false);
+  });
+});

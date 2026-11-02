@@ -38,6 +38,16 @@ export const sectorMachine = machine("sector", {
   archived: [],
 });
 
+// In memory: a sandbox's state dies with the host, and nothing is healthy until it answers.
+export const sandboxMachine = machine("sandbox", {
+  starting: ["ready", "stopped"],
+  ready: ["unhealthy", "stopping", "stopped"],
+  unhealthy: ["ready", "stopping", "stopped"],
+  stopping: ["stopped"],
+  stopped: [],
+});
+export type SandboxState = (typeof sandboxMachine.states)[number];
+
 // Every stored machine, so boot can prove the database enforces the same states as the code.
 export const STORED = [
   { machine: hostMachine, table: "boots", column: "state" },

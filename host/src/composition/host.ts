@@ -10,6 +10,8 @@ import { loadToken } from "../infrastructure/token";
 import { createQueue, type HostQueue, type JobHandler } from "../infrastructure/queue";
 import { move } from "../lifecycle/machine";
 import { hostMachine, type HostState } from "../lifecycle/machines";
+import { createSandboxes, type Sandboxes } from "../sandbox/sandboxes";
+import { realThreads } from "../sandbox/caller";
 import { discoverReleases } from "../threads/releases";
 import { CONNECT_JOB, connectHandler, requeueUnconnected, type ThreadCaller } from "../tradespace/connect";
 
@@ -21,8 +23,8 @@ export class StoppedDuringBoot extends Error {}
 type Deps = {
   recoverers?: Recoverer[];
   jobs?: Record<string, JobHandler>;
-  /** Runs network threads. Absent until the sandbox exists, and orbs then stay `created`. */
-  threads?: ThreadCaller;
+  /** Runs network threads. Real workerd by default; null means none, and orbs stay `created`. */
+  threads?: ThreadCaller | null;
   connectBackoffMs?: number;
   log?: (event: string, detail?: Record<string, unknown>) => void;
 };
@@ -42,6 +44,7 @@ export function createHost(config: Config, deps: Deps = {}) {
   let db: Database | null = null;
   let queue: HostQueue | null = null;
   let server: ReturnType<typeof serve> | null = null;
+  let sandboxes: Sandboxes | null = null;
   let unlock: (() => void) | null = null;
   let bootId: number | null = null;
   let previous = "first";
@@ -93,7 +96,10 @@ export function createHost(config: Config, deps: Deps = {}) {
     assertChecksMatch(d);
     log("schema", { ran });
     closeUnfinishedBoots(d);
-    discoverReleases(d, config.threadsDir, log);
+    discoverReleases(d, config.threadsDir, config.dataDir, log);
+    const sb = createSandboxes({ dataDir: config.dataDir, db: () => db, log });
+    sandboxes = sb;
+    await sb.reapOrphans(); // workers left by a host that died
 
     const row = d
       .query("INSERT INTO boots (state, pid, started_at) VALUES ('recovering', ?, ?) RETURNING id")
@@ -103,7 +109,7 @@ export function createHost(config: Config, deps: Deps = {}) {
     log("host", { state, bootId, previous });
     checkStop();
 
-    const threads = deps.threads;
+    const threads = deps.threads === undefined ? realThreads(sb) : deps.threads;
     const jobs = { ...deps.jobs, ...(threads ? { [CONNECT_JOB]: connectHandler(() => db, threads) } : {}) };
     const q = createQueue(join(config.dataDir, "jobs.db"), jobs);
     await q.open();
@@ -115,7 +121,15 @@ export function createHost(config: Config, deps: Deps = {}) {
       token: loadToken(join(config.dataDir, "api.token")),
       status,
       db: () => db,
-      capabilities: () => capabilities({ database: db !== null, queue: queue !== null, threads: !!threads }),
+      capabilities: () =>
+        capabilities({
+          database: db !== null,
+          queue: queue !== null,
+          threads: !!threads,
+          sandbox: threads ? sb.capability() : { status: "absent", reason: "turned off" },
+        }),
+      sandboxes: () => sb.list(),
+      balances: (orbId) => sb.balancesOf(orbId),
       onOrbCreated: async (orbId) => {
         if (threads) await q.addRetrying(CONNECT_JOB, { orb_id: orbId }, 8, deps.connectBackoffMs ?? 2_000);
       },
@@ -159,6 +173,7 @@ export function createHost(config: Config, deps: Deps = {}) {
         const stopped = error instanceof StoppedDuringBoot;
         await queue?.stop(0).catch(() => {});
         queue = null;
+        await sandboxes?.stopAll();
         if (db && bootId !== null && state === "recovering") {
           go("down", {
             down_at: Date.now(),
@@ -181,6 +196,7 @@ export function createHost(config: Config, deps: Deps = {}) {
         log("stopping", { reason });
         await queue?.stop(config.drainMs);
         queue = null;
+        await sandboxes?.stopAll();
         go("down", { down_at: Date.now(), ended: "clean", reason });
         teardown();
       })();

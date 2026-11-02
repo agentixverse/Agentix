@@ -7,7 +7,8 @@ Standard interfaces let the reflex, the door, the agents and core blocks use any
 
 | Interface | Kind | Shape |
 |---|---|---|
-| `balances` | read | balances for the orb, each `{ amount, asset, decimals }` with `as_of` |
+| `ping` | read | any reply. A sandbox isn't ready until it answers |
+| `balances` | read | `balances://orb`: balances for the orb, each `{ amount, asset, decimals }` with `as_of`, plus `address` if the orb has one. `amount` is a whole number in a string; anything else is refused |
 | `transfer` | action | moves an asset out of the orb |
 | `trade` | action | `{ pair, side, qty }`; replies with a fill |
 | `ohlc` | read | `market://{base}/{quote}/ohlc?interval&from&to`, with `from` and `to` required |

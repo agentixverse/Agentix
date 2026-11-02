@@ -422,7 +422,7 @@ describe("connecting", () => {
     expect(await addr(a.id)).not.toBe(await addr(b.id));
   });
 
-  test("with no sandbox yet, the orb stays created and capabilities says so", async () => {
+  test("with the sandbox off, the orb stays created and capabilities says so", async () => {
     const h = await start(tempDir());
     const s = (await paperSector(h)).body;
     const orb = (await h.call("POST", "/orbs", orbBody(s.id))).body;

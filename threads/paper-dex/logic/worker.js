@@ -39,6 +39,19 @@ function paperPrice(symbol, at = Date.now()) {
   return +(base * (1 + wave)).toFixed(6);
 }
 
+// Private storage, through the binding the host gave this sandbox. It carries no ids: the host
+// already knows which thread and orb this is.
+async function readStorage(env) {
+  const res = await env.HOST.fetch("http://host/storage");
+  if (!res.ok) throw new Error(`storage read failed: ${res.status}`);
+  return res.json();
+}
+
+async function writeStorage(env, blob) {
+  const res = await env.HOST.fetch("http://host/storage", { method: "PUT", body: JSON.stringify(blob) });
+  if (!res.ok) throw new Error(`storage write failed: ${res.status}`);
+}
+
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -344,7 +357,7 @@ async function callTool(id, name, args, env) {
 
     let blob;
     try {
-      blob = (await env.storage.get()) || {};
+      blob = (await readStorage(env)) || {};
     } catch (error) {
       // Storage is unreadable, so this venue cannot tell a first attempt from a replay.
       // Trading blind here is how one network hiccup becomes two positions.
@@ -378,7 +391,7 @@ async function callTool(id, name, args, env) {
 
     try {
       blob.trades = [...trades, fill];
-      await env.storage.set(blob);
+      await writeStorage(env, blob);
       fill.recorded = true;
     } catch (error) {
       fill.recorded = false;
@@ -426,7 +439,7 @@ async function callTool(id, name, args, env) {
 
     let blob;
     try {
-      blob = (await env.storage.get()) || {};
+      blob = (await readStorage(env)) || {};
     } catch (error) {
       // Unreadable storage means this venue cannot tell a first attempt from a replay. Closing
       // blind is how one network hiccup becomes a position closed twice.
@@ -501,7 +514,7 @@ async function callTool(id, name, args, env) {
       // operation, and splitting this into two `set` calls would rebuild the window R19 closed.
       blob.trades = bookAfter;
       blob.pnl_entries = [...entries, entry];
-      await env.storage.set(blob);
+      await writeStorage(env, blob);
     } catch (error) {
       // Neither book was written. Reported as a failure so the host leaves its fill pending and
       // can retry against the same fill_ref — rather than recording a close that this venue has

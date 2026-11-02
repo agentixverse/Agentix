@@ -18,7 +18,9 @@ const calls = () => {
   const p = join(config.dataDir, "connect-calls.log");
   return existsSync(p) ? readFileSync(p, "utf8").trim().split("\n").length : 0;
 };
-const threads: ThreadCaller | undefined = env.CONNECT
+const threads: ThreadCaller | null | undefined = env.CONNECT === "real"
+  ? undefined
+  : env.CONNECT
   ? {
       async connect(orb) {
         const n = calls() + 1;
@@ -29,7 +31,7 @@ const threads: ThreadCaller | undefined = env.CONNECT
         return { address: `0xpaper${orb.id}` };
       },
     }
-  : undefined;
+  : null;
 
 const host = createHost(config, {
   threads,

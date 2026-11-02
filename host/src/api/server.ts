@@ -3,6 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { Capability } from "../capabilities/report";
 import type { HostState } from "../lifecycle/machines";
+import { ThreadUnavailable } from "../sandbox/sandboxes";
 import { listReleases } from "../threads/releases";
 import { Refusal } from "../tradespace/errors";
 import * as orbs from "../tradespace/orbs";
@@ -35,6 +36,8 @@ export type Api = {
   status: () => Status;
   capabilities: () => Record<string, Capability>;
   db: () => Database | null;
+  sandboxes: () => unknown;
+  balances: (orbId: number) => Promise<unknown>;
   /** Called after a new orb commits. A crash in between is covered by boot recovery. */
   onOrbCreated: (orbId: number) => Promise<void>;
 };
@@ -95,6 +98,10 @@ export function serve(api: Api) {
             kind: r.manifest.network ? "network" : r.manifest.requires ? "extension" : "data",
           }))
         );
+      case "GET /sandboxes":
+        return json(api.sandboxes());
+      case "GET /orbs/:id/balances":
+        return json(await api.balances(orbs.getOrb(db, num(parts[1])).id));
       case "GET /sectors":
         return json(sectors.listSectors(db));
       case "POST /sectors":
@@ -141,6 +148,7 @@ export function serve(api: Api) {
         return await route(req);
       } catch (error) {
         if (error instanceof Refusal) return json({ error: error.message }, error.status);
+        if (error instanceof ThreadUnavailable) return json({ error: error.message }, 502);
         console.error(error);
         return json({ error: "internal error" }, 500);
       }

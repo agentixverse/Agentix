@@ -72,7 +72,7 @@ flowchart LR
 | [Halt](#halt) | scope | derived | open `halt` entries | the reflex, door, you | effect stated; set of reasons filled in |
 | [Reconcile](#reconcile) | orb | derived | balance reports and actions | the reflex | stated; waiting for settled actions filled in |
 | [Host](#host) | machine | in memory | the running process | boot and shutdown | stated; `draining` from the review |
-| [Sandbox](#sandbox) | release, scope and config | in memory | workerd | the spawner | `unhealthy` stated; the rest filled in |
+| [Sandbox](#sandbox) | release, scope and config | in memory | workerd | the spawner | `unhealthy` stated; the rest filled in; built in Flow 03 |
 | [Freshness](#freshness) | thread, pair and interval | derived | `as_of` against the clock | the clock | stated |
 | [Tape segment](#tape-segment) | range of bars | stored | `tape` | the host | stated |
 | [Entry](#entry) | journal entry | derived | `visible_at` against the clock | the clock | stated |
@@ -335,7 +335,7 @@ While an action is in flight it may be the explanation, so reconciliation only r
 
 ### Sandbox
 
-One workerd process per release, scope and config. Respawning makes a new one with the same identity, and spawns are single-flight. The state is in memory, so after a boot nothing is healthy until it answers.
+One workerd process per release and scope. Respawning makes a new one with the same identity, and spawns are single-flight. The state is in memory, so after a boot nothing is healthy until it answers. **Built in Flow 03.**
 
 ```mermaid
 stateDiagram-v2
@@ -345,8 +345,10 @@ stateDiagram-v2
   starting --> stopped: fails to start
   ready --> unhealthy: timeouts
   unhealthy --> ready: answers again
-  ready --> stopping: idle, or a new release
-  unhealthy --> stopping: restart it
+  ready --> stopping: shutdown
+  ready --> stopped: the process died
+  unhealthy --> stopping: shutdown
+  unhealthy --> stopped: the process died
   stopping --> stopped
   stopped --> [*]
 ```

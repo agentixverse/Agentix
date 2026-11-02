@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { migrate } from "../src/infrastructure/database";
 import { IllegalMove, StaleMove, machine, move } from "../src/lifecycle/machine";
-import { STORED, hostMachine } from "../src/lifecycle/machines";
+import { STORED, hostMachine, sandboxMachine } from "../src/lifecycle/machines";
 
 function migrated() {
   const db = new Database(":memory:", { strict: true });
@@ -47,7 +47,7 @@ describe("machine", () => {
   test("every machine in code is the one drawn on the docs page", () => {
     const page = readFileSync(join(import.meta.dir, "../../docs/project/state-machine.mdx"), "utf8");
     const blocks = [...page.matchAll(/```mermaid\n([\s\S]*?)```/g)].map((m) => m[1]!);
-    for (const { machine: m } of STORED) {
+    for (const m of [...STORED.map((s) => s.machine), sandboxMachine]) {
       const block = blocks.find((b) => b.includes(`%% machine: ${m.name}\n`))!;
       const drawn = [...block.matchAll(/^\s*(\w+) --> (\w+)/gm)].map((x) => `${x[1]}>${x[2]}`).sort();
       const states = m.states as readonly string[];

@@ -35,7 +35,7 @@ The manifest extends the agentixverse `AGX.json`.
 | `requires` | This is an extension; it only goes on orbs made by that network. |
 | No `network` or `requires` | A data thread: no orb, no money. |
 | `implements` | The [standard interfaces](/threads/interfaces) it supports. |
-| `hosts` | The only hosts it may reach. The scan checks the code against this list. |
+| `hosts` | The only hosts it may reach. The scan checks the code against this list. **Not built yet:** with no allowlist, a thread that declares any host refuses to start rather than failing later. With none, `fetch` reaches nothing. |
 | `contributes.actions` | The only action kinds the door will admit for it. |
 | `tape` | How far back it serves history, and whether it is simulated. |
 | `test_fills` | Fee and slippage rules, so a studio test fills like the real venue. |

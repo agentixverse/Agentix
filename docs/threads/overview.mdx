@@ -25,14 +25,15 @@ A paper thread is any of these that simulates instead of touching real money, be
 
 - **Reads** (MCP resources), like `market://{base}/{quote}/ohlc` or `balances`.
 - **Actions** (MCP tools), like `trade` or `transfer`. You only ever receive actions the door admitted, each with an action id to use as your idempotency key.
-- **Private storage**, scoped to your thread on its orb. Never the source of truth for money.
+- **Private storage**, scoped to your thread on its orb, through the `HOST` binding: `env.HOST.fetch("http://host/storage")` to read, with `PUT` and a JSON body to write. Ask for it with the `storage` permission. Never the source of truth for money.
 - **Contributions**: blocks for the studio palette, UI panels, journal entry types and action kinds.
 
 ## What your thread can't do
 
 - Call another thread.
 - Reach any host your manifest didn't declare.
-- Act for an orb other than the one it was started for. The scope is fixed when the sandbox starts.
+- Act for an orb other than the one it was started for. The scope is fixed when the sandbox starts and arrives as `env.SCOPE`; requests carry no ids.
+- See the host's environment, or listen on a TCP port. Your thread answers on a private unix socket.
 - Sign with Agentix's key store, unless it is the network thread and uses that custody.
 
 ## A release
@@ -40,7 +41,7 @@ A paper thread is any of these that simulates instead of touching real money, be
 ```text
 my-thread/
   agx.json      the manifest
-  logic/        runs in workerd
+  logic/        runs in workerd, starting from logic/worker.js
   ui/dist/      optional panels, shown in sandboxed frames
 ```
 

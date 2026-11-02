@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { canonicalHash, sha256 } from "../infrastructure/canonical";
 import { move } from "../lifecycle/machine";
@@ -61,10 +61,35 @@ function hashRelease(manifest: Manifest, files: Record<string, string>): string 
   return canonicalHash({ manifest, code });
 }
 
+const storedAt = (dataDir: string, hash: string) => join(dataDir, "releases", hash);
+
+// A release's bytes live under its hash, so an orb pinned to an old release can still run it
+// after the threads folder moves on. The rename means a crash can't leave half a release.
+function storeRelease(dataDir: string, from: string, hash: string) {
+  const to = storedAt(dataDir, hash);
+  if (existsSync(to)) return;
+  const temp = `${to}.partial`;
+  rmSync(temp, { recursive: true, force: true });
+  cpSync(from, temp, { recursive: true });
+  renameSync(temp, to);
+}
+
+/** The files of a release, proved to be the bytes it was named for (16 F04). */
+export function loadRelease(dataDir: string, hash: string): { manifest: Manifest; files: Record<string, string> } {
+  const dir = storedAt(dataDir, hash);
+  if (!existsSync(dir)) throw new Error(`release ${hash.slice(0, 12)} has no stored files`);
+  const files = readFolder(dir);
+  const manifest = Manifest.parse(JSON.parse(files["agx.json"] ?? "null"));
+  if (hashRelease(manifest, files) !== hash) {
+    throw new Error(`release ${hash.slice(0, 12)} doesn't match its hash; its files were changed`);
+  }
+  return { manifest, files };
+}
+
 // The threads folder is what Agentix ships, so it is trusted by shipping, unless the scan flags
 // it or an update asks for more. Then it stays `scanned`, waiting for you, and the old release
 // keeps running. Safe to run on every boot: a release already seen is left alone.
-export function discoverReleases(db: Database, threadsDir: string, log: Log) {
+export function discoverReleases(db: Database, threadsDir: string, dataDir: string, log: Log) {
   if (!existsSync(threadsDir)) return;
   for (const folder of readdirSync(threadsDir).sort()) {
     const dir = join(threadsDir, folder);
@@ -74,6 +99,7 @@ export function discoverReleases(db: Database, threadsDir: string, log: Log) {
       const manifest = Manifest.parse(JSON.parse(readFileSync(join(dir, "agx.json"), "utf8")));
       const files = readFolder(dir);
       const hash = hashRelease(manifest, files);
+      storeRelease(dataDir, dir, hash);
       if (byHash(db, hash)) continue;
       db.transaction(() => admit(db, manifest, files, hash, log))();
     } catch (error) {

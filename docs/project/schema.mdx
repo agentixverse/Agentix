@@ -12,7 +12,7 @@ These tables replace the previous app's 18. Each one arrives with the flow that 
 | `sectors` | name, mode (`live` or `paper`, which limits which orbs it may hold, fixed for life), scout on or off, policy | `sectors` |
 | `orbs` | sector and network (both fixed for life), name, your context, address, key reference, policy | `orbs` |
 | `thread_registry`, `threads` | releases installed in the tradespace; which orb each network thread made and which extensions are on it | the same two tables |
-| `thread_storage` | private thread state, never money truth | the isolated and network storage tables |
+| `thread_storage` | private thread state, per thread and orb, never money truth | the isolated and network storage tables |
 | `templates` (+ files, blocks, versions, probes) | the studio | the strategy and probe tables |
 | `deployments` | sector, template version, sector values, status | `strategies.deployed_compilation_id` |
 | `missions` | deployment, orb, pair, state, started_by | `trade_actions` |
@@ -20,6 +20,8 @@ These tables replace the previous app's 18. Each one arrives with the flow that 
 | `actions` | the door's record: one row per action and its state | the execution half of `trade_actions`; `intents` (armed state now lives in the block) |
 | `tape` | cached segments, named by hash | new |
 | `tests` | studio runs, results, borrowed sector | the legacy backtest tables |
+
+A release's files live in `releases/<hash>/` in the data folder, and are checked against the hash before they run, so an orb pinned to an old release can still run it. A running sandbox's files are in `sandboxes/`, and they are removed when it stops or at the next boot.
 
 Background jobs live in a second file, `jobs.db`, owned by [bunqueue](https://bunqueue.dev), with no Redis. Every job is written with `durable: true`, because without it a crash loses jobs that were already accepted. Delivery is at least once, so a job must be safe to run twice, and money never moves from a job on its own.
 

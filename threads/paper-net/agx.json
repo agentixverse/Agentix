@@ -3,9 +3,16 @@
   "version": "1.0.0",
   "author": "agentix",
   "group": "paper",
-  "network": { "id": "paper", "custody": "thread" },
-  "implements": ["balances"],
+  "network": {
+    "id": "paper",
+    "custody": "thread"
+  },
+  "implements": [
+    "balances"
+  ],
   "hosts": [],
-  "permissions": ["storage"],
-  "tape": { "simulated": true }
+  "permissions": [],
+  "tape": {
+    "simulated": true
+  }
 }

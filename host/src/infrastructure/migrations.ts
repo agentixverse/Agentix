@@ -110,4 +110,17 @@ export const MIGRATIONS: Migration[] = [
       if (!db.query("SELECT id FROM users WHERE id = 1").get()) throw new Error("the tradespace row is missing");
     },
   },
+  {
+    id: "0003-thread-storage",
+    sql: `
+      CREATE TABLE thread_storage (
+        thread     TEXT NOT NULL,
+        orb_id     INTEGER NOT NULL REFERENCES orbs (id),
+        data       TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (thread, orb_id)
+      ) STRICT;
+    `,
+    verify: (db) => hasColumns(db, "thread_storage", ["thread", "orb_id", "data"]),
+  },
 ];
