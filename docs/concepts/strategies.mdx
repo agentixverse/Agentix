@@ -172,6 +172,7 @@ A test is **a calculation, not a place**. There is one tradespace. A test makes 
 
 **And it is honest about itself:**
 
+- **It takes about a second for a year of one-minute bars.** The test runs in one sandbox, with the year read in one batch. The reflex runs ahead to the next bar a block fires on, since nothing in between can change what the engine holds, and the engine takes over there.
 - **Its range ends before now,** since only closed bars exist. It reads the warm-up before its first bar.
 - **Data comes as it was known.** A data thread serves its own history, each item stamped with when it became known. One that can't has its blocks disarmed.
 - **Its report is named by a hash:** the same test gives the same hash. It names the settings it used, the version of every thread and indicator, and lists its fidelity gaps: every way live will differ.

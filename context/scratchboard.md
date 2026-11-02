@@ -87,7 +87,8 @@ door; in a test, `backtest-impl` is the engine, a venue that fills and judges. S
 - ~~A WebAssembly module can be handed to an impl as a scoped binding~~: not as a binding; S2 found the way in (the worker imports it and hands it over on first use).
 - ~~The router can push into workers at bar rates~~: proven by S3 (12,600 a second one HTTP call at a time,
   248,000 a second over one WebSocket).
-- A year of 1m bars runs in seconds in one sandbox (S4).
+- ~~A year of 1m bars runs in seconds in one sandbox~~: proven by S4 (1.3 s in workerd scanning ahead, 5.5 s
+  calling the reflex on every bar).
 
 ## Open
 
