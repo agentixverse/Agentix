@@ -1,0 +1,10 @@
+{
+  "name": "@agentix/kernel",
+  "private": true,
+  "type": "module",
+  "description": "What everything needs and nothing depends on: money, ids, machines, the clock, one refusal.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {}
+}

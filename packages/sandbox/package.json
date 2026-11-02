@@ -1,0 +1,12 @@
+{
+  "name": "@agentix/sandbox",
+  "private": true,
+  "type": "module",
+  "description": "Admitting and running other people's code: threads and blocks in workerd, and the one way to reach them. Knows nothing of trading.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@agentix/kernel": "workspace:*"
+  }
+}

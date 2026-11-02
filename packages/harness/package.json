@@ -1,0 +1,12 @@
+{
+  "name": "@agentix/harness",
+  "private": true,
+  "type": "module",
+  "description": "How any office employs an agent: the model, memory, deadlines and tools. Keeps Mastra out of the money code.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@agentix/kernel": "workspace:*"
+  }
+}

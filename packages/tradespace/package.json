@@ -1,0 +1,14 @@
+{
+  "name": "@agentix/tradespace",
+  "private": true,
+  "type": "module",
+  "description": "The business: the account register, and the front, middle and back offices, filing to one journal.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@agentix/kernel": "workspace:*",
+    "@agentix/sandbox": "workspace:*",
+    "@agentix/harness": "workspace:*"
+  }
+}
