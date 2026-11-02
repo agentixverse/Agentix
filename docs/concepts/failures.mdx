@@ -8,12 +8,15 @@ description: "Every failure is caught in one place and leaves a journal entry wi
 | Failure | Where it's caught | What happens |
 |---|---|---|
 | A reply is lost | the action becomes `unknown` | the thread is asked about the same id; never a second order |
-| The host crashes mid-send | boot recovery | every `sent` or `unknown` action is resolved before the door reopens |
-| A thread hangs | the door's timeouts | it is marked unhealthy; no new missions on that orb; resting stops at the venue still hold |
-| The tape is stale | the scout | no-go, journaled with the tape's `as_of` |
+| The host crashes mid-send | boot recovery | `requested` becomes `failed`, since it never left; `sent`, `unknown` and `resting` are asked about before the door opens |
+| A thread hangs | the door's timeouts | it is marked unhealthy; no new missions on that orb; resting stops at the venue still hold. At boot its orb is **fenced**: the door refuses that orb and opens for everything else |
+| The tape is stale | the pre-check | blocked, journaled with the tape's `as_of`, so it holds with the scout off; the scout also says no-go if it goes stale while judging |
 | The scout is late | its deadline | no-go: a missed trade costs less than a bad one |
 | Threshold code crashes | the door | the action is refused, and the broken block is named |
 | A fill doesn't match its action | the door | not applied; the action stays `unknown` and the thread is asked again |
+| A message arrives after "not found" | the thread | the id was burned, so it refuses; the action stays `failed` |
+| A stop fires while Agentix is down | boot recovery | it is asked about as `resting`, and lands as an ordinary fill |
+| A signal is older than a restart | boot recovery | it is dropped, not resumed |
 | The thread's P&L disagrees | the host's cross-check | flagged beside the thread's number |
 | A manager loses its memory | the journal | it rebuilds its view from the journal |
 | An update asks for more | trust | the new release stays paused until you re-trust it; the old one keeps running |

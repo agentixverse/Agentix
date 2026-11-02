@@ -22,6 +22,7 @@ description: "Agentix uses its original words. A new word has to prove no existi
 | **action** | Anything done to the outside world: a trade, a transfer or a signature | `trade_actions` |
 | **fill** | What a thread reports back for an action, kept in the journal | `fills` |
 | **door** | The only place an action is created | "one door" |
+| **fenced** | An orb whose thread can't answer at boot: the door refuses it and opens for everything else | new; proved on the [state machine](/project/state-machine) page |
 | **tape** | Market history, served by the thread that trades it | `thread-tape-service` |
 | **clock** | What decides now: the wall clock live, the tape clock in tests | the strategy model |
 

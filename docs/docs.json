@@ -59,6 +59,7 @@
             "pages": [
               "project/roadmap",
               "project/root-causes",
+              "project/state-machine",
               "project/schema",
               "project/words",
               "project/open-questions"

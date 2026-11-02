@@ -29,10 +29,10 @@ Policy is not a gate in front of the door. A second gate could be walked around,
 | Where | When | Effect |
 |---|---|---|
 | **Door** | before every action | refuses if a check fails, crashes or times out; the refusal is journaled |
-| **Reflex** | on every fill, tick, clock beat and balance report | `halt` stops new missions in that scope; `force_exit` sends a close through the door |
+| **Reflex** | on every fill, tick, clock beat and balance report | `halt` stops new missions in that scope; `force_exit` also halts it and sends a close through the door, so nothing new opens behind it |
 | **Venue** | where the thread supports it | stops rest at the venue, so they hold while Agentix is offline |
 
 - **Pre-check:** before the scout wakes, the door is asked the same question without creating anything. A doomed signal costs no model call; only the real check counts.
 - **Reconciliation** is a core threshold block: a balance change with no action behind it is journaled and halts the orb.
-- **Closes are never refused by risk limits.** A close is the opposite side of the mission's position, for no more than that position.
+- **Closes are never refused by risk limits.** A close is the opposite side of the mission's position, for no more than that position **minus closes already in flight**. A resting stop is cancelled before anything closes around it; otherwise both fire and the mission ends up short.
 - The UI says which limits hold offline and which only hold while Agentix runs.

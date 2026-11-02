@@ -29,4 +29,4 @@ The clock decides "now". A reader only sees journal entries and bars with `visib
 
 Look-ahead is blocked in one place, for the journal and the tape alike, so the same code reads the same way in tests and live.
 
-<Warning>Stale tape is a no-go. When the tape is older than its interval allows, the scout refuses to judge and journals why.</Warning>
+<Warning>Stale tape is a no-go. When the tape is older than its interval allows, the pre-check refuses and journals why, so this holds with the scout off. If it goes stale while the scout is judging, the scout says no-go.</Warning>

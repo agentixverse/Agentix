@@ -326,7 +326,7 @@ read market://ETH/USDC/ohlc?interval=1h
   },
   brief_hash: "brief#5e01"     // stored with the decision
 }`},
-    {from:'scout', to:'manager', tag:'mission', t:'Go: a mission starts with its manager', state:'mission · live',
+    {from:'scout', to:'manager', tag:'mission', t:'Go: a mission starts with its manager', state:'mission · opening',
      a:'The scout says go after 3.5 seconds and picks dep_3. One call starts the mission, the same call you would use from chat. Its manager gets its own memory.',
      p:`start_mission({
   deployment: "dep_3", orb: "orb_2", pair: "ETH/USDC",
@@ -444,7 +444,7 @@ const SECTOR = {
       refs:{c:'journal', rc:'RC7 RC8 RC11'}},
     actions:{name:'Actions', icon:'actions', col:'--ink', r:40, pos:[0.4,-0.25], role:'sector',
       t:'Actions', d:'Everything done to the outside world: trades, transfers, payments, signatures. Only the door creates one.',
-      holds:['requested → sent → done | failed | unknown','Its fill, kept as a journal entry that cites the action','started_by: reflex, scout, manager, user or policy'],
+      holds:['requested → sent → resting → done | failed, or unknown until asked','Its fill, kept as a journal entry that cites the action','started_by: reflex, scout, manager, user or policy'],
       does:['Write requested before anything leaves','Resolve unknown only by asking about the same id'],
       never:['Change a final state','Retry under a new id'],
       refs:{c:'door', rc:'RC2'}},
@@ -535,7 +535,7 @@ bars.at(-1)[0]                 // 1793106000000, never later`},
   ✓ Main · ETH/USDC has no mission
   ✓ reserve room 1,840.00 USDC
 → wake scout (deadline 10 s)`},
-    {from:'scout', to:'door', tag:'entry', t:'Go, and the entry is requested', state:'mission msn_88 · live',
+    {from:'scout', to:'door', tag:'entry', t:'Go, and the entry is requested', state:'mission msn_88 · opening',
      a:'The scout said go and picked dep_3. The mission now exists, and its entry asks the door. The door checks everything again, because ten seconds is long enough for things to change.',
      p:`{
   mission: "msn_88", started_by: "scout",
@@ -553,7 +553,7 @@ bars.at(-1)[0]                 // 1793106000000, never later`},
       available = 2,950.00 treasury
                 − 1,000.00 floor
                 −   110.00 outstanding advances
-                −     0.00 sent or unknown actions
+                −     0.00 actions in flight
                 = 1,840.00 USDC  ≥  855.03 needed
   ✓ orb         ETH/USDC allowed · 0.25 ≤ 0.5 ETH · Tuesday
   ✓ dep_3       risk 8.53 USDC ≤ 1% of treasury`},
@@ -1094,11 +1094,11 @@ const POLICY = {
       t:'Deployment thresholds', d:'The strategy\'s own limits. They can tighten, never loosen.', holds:['Risk per trade ≤ 1% of treasury']},
     door:{name:'Door', icon:'door', col:'--op', r:40, pos:[-0.3,0], role:'admits',
       t:'Door', d:'Checks every layer before every action. A check that fails, crashes or times out refuses.',
-      does:['Fail closed','Let closes through risk limits: opposite side, no more than the position'],
+      does:['Fail closed','Let closes through risk limits: opposite side, no more than the position minus closes in flight'],
       refs:{c:'policy', rc:'RC1 RC10'}},
     watcher:{name:'Reflex', icon:'reflex', col:'--op', r:40, pos:[0.35,-0.75], role:'rules',
       t:'Reflex (policy blocks)', d:'Runs policy\'s threshold blocks with no model, the same way it runs a strategy\'s: on every fill, price tick, clock beat and balance report. In a studio test it runs them on the tape clock too.',
-      does:['halt: no new missions in the scope','force_exit: sends closes through the door'],
+      does:['halt: no new missions in the scope','force_exit: also halts, and sends closes through the door'],
       never:['Acts outside the door'],
       refs:{c:'policy', rc:'RC1'}},
     reconcile:{name:'Reconcile', icon:'reconcile', col:'--op', r:40, pos:[0.35,0.75], role:'rules',
@@ -1205,7 +1205,7 @@ journal seq 48311  type "policy.changed"`}
     <ol>
       <li>Layers stack: tradespace, sector, orb, deployment. Every one must pass.</li>
       <li>A strategy can tighten a policy, never loosen it.</li>
-      <li>Closes are never blocked by risk limits. A close is the opposite side, for no more than the position.</li>
+      <li>Closes are never blocked by risk limits. A close is the opposite side, for no more than the position minus closes in flight. A resting stop is cancelled first.</li>
       <li>Every limit names its asset.</li>
       <li>You can change policy; you cannot bypass it.</li>
       <li>The UI says which limits hold offline.</li>
@@ -1235,7 +1235,7 @@ const AGENTS = {
     model:{name:'Model', icon:'model', col:'--edge', r:40, pos:[1.5,-0.45], role:'edge', t:'Model', d:'What both agents think with.'},
     mission:{name:'Mission', icon:'mission', col:'--ink', r:40, pos:[0,0.55], role:'sector',
       t:'Mission', d:'The life of one position on one orb and pair. One mission per orb and pair at a time.',
-      holds:['deployment, orb, pair, started_by','State: live → closing → closed','Its position: the sum of its own fills'],
+      holds:['deployment, orb, pair, started_by','State: opening → live → closing → closed','Its position: the sum of its own fills'],
       does:['Closes only when fills show the position flat'],
       refs:{c:'missions', rc:'RC5'}},
     manager:{name:'Manager', icon:'manager', col:'--agent', r:40, pos:[0.75,0.55], role:'agent',
@@ -1300,7 +1300,7 @@ elapsed 3.5 s`},
              inputs: [{ tape: "tape#a3f2c8" }, { news: "ent_48190" }],
              elapsed_ms: 3498 }
 }`},
-    {from:'scout', to:'mission', tag:'start', t:'The mission starts', state:'msn_88 · live',
+    {from:'scout', to:'mission', tag:'start', t:'The mission starts', state:'msn_88 · opening',
      a:'One call starts every mission, whoever starts it.',
      p:`start_mission({ deployment: "dep_3", orb: "orb_2",
                pair: "ETH/USDC", started_by: "scout" })`},
@@ -1336,7 +1336,7 @@ manager  Done as a proposal: when price reaches 3,454.20
      a:'The target fills. The mission closes because fills show zero, not because an agent said so. The manager writes its summary to the journal.',
      p:`fill act_9F1  sell 0.25 ETH @ 3,488.30
 position orb_2 ETH/USDC = 0
-mission msn_88  live → closing → closed
+mission msn_88  opening → live → closing → closed
 realized +16.02 USDC (after 1.03 fees)`}
   ],
   notes(){ return `
@@ -1403,11 +1403,11 @@ const BREAKS = {
 status(att_5, "act_9D4") → { found: true, FILLED }
 act_9D4  unknown → done   // never a second order`},
     {from:'host', to:'actions', tag:'recover', t:'The host crashes mid-dispatch', state:'RC9 · recovering',
-     a:'On boot the host brings the schema to head, then finds every sent or unknown action and asks about it, and only then admits new work.',
+     a:'On boot the host brings the schema to head. A requested action never left, so it fails. Every sent, unknown or resting action is asked about, and only then is new work admitted.',
      p:`boot
   1 schema at head            ✓
   2 recover: 2 actions sent, 0 unknown
-      act_C10 → done · act_C11 → failed (not found)
+      act_C10 → done · act_C11 → failed (not found, id burned)
   3 open the door to new work`},
     {from:'host', to:'door', tag:'open', t:'The door opens only after recovery', state:'RC9',
      a:'Until recovery finishes, the door refuses new actions. Nothing can race the cleanup.',
@@ -1415,15 +1415,15 @@ act_9D4  unknown → done   // never a second order`},
 … recovery done
 door.open = true`},
     {from:'door', to:'threads', tag:'timeout', t:'A thread hangs', state:'RC9 · thread unhealthy',
-     a:'Calls time out. The attachment is marked unhealthy and new missions on that orb stop. Exits fall back to resting stops at the venue.',
+     a:'Calls time out. The attachment is marked unhealthy and new missions on that orb stop. Exits fall back to resting stops at the venue. If this happens at boot the orb is fenced, and the door still opens for everything else.',
      p:`att_5  3 timeouts in 60 s → unhealthy
 orb_2  no new missions (journaled)
 msn_88 exits: resting stop at venue ✓`},
-    {from:'tape', to:'scout', tag:'stale', t:'The data is stale', state:'RC8 · no-go',
-     a:'The brief\'s tape is older than its interval allows. The scout refuses to judge blind and says no-go.',
+    {from:'tape', to:'scout', tag:'stale', t:'The data is stale', state:'RC8 · blocked',
+     a:'The tape is older than its interval allows. The pre-check refuses before any model is called, so this holds with the scout off.',
      p:`brief.tape as_of 13:52:10 · now 14:00:00.412
 max age for 1h bars = 2 min   ✗ stale
-→ no-go "stale tape" (journal seq 48216)`},
+→ blocked "stale tape" (journal seq 48216)`},
     {from:'scout', to:'journal', tag:'late', t:'The scout misses its deadline', state:'RC4 · no-go',
      a:'The model took 11.2 seconds. Late is no-go; a missed trade costs less than a bad one.',
      p:`decision deadline 10,000 ms · elapsed 11,204 ms

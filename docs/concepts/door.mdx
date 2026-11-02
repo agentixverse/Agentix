@@ -13,7 +13,7 @@ description: "The only place an action is created, and how it moves to done."
   <Step title="Kind">The thread declared this action kind. Anything undeclared fails closed.</Step>
   <Step title="Policy">Every layer passes. A crash or a timeout counts as a refusal.</Step>
   <Step title="Create">The door mints the action id and writes it as `requested` **before anything leaves the box**.</Step>
-  <Step title="Send">The action goes to the thread, which uses the id as its idempotency key at the venue.</Step>
+  <Step title="Send">The door writes `sent`, **then** the action goes to the thread, which uses the id as its idempotency key at the venue. Writing first means a crash can never hide something that already left.</Step>
 </Steps>
 
 ## Action states
@@ -22,14 +22,22 @@ description: "The only place an action is created, and how it moves to done."
 stateDiagram-v2
   [*] --> requested
   requested --> sent
+  requested --> failed
   sent --> done
   sent --> failed
   sent --> unknown
+  sent --> resting
   unknown --> done
   unknown --> failed
+  unknown --> resting
+  resting --> done
 ```
 
+- **These states record what Agentix knows, not what happened.** Only `requested` proves nothing left the box, and only `done` and `failed` prove the outcome.
+- **`requested` found at boot becomes `failed`.** `sent` is written before sending, so this one never left.
 - **`unknown` means the reply was lost.** It is resolved only by asking the thread about the same action id, never by sending a new trade. Until then it counts as spent.
+- **A "not found" answer burns the id.** The thread must refuse that id from then on, so a slow message can't fill an action already marked `failed`.
+- **`resting` means the venue holds the order,** like a stop, and it can fill at any moment. It counts as spent, and recovery asks about it too. A stop cancelled at the venue ends `done` with no fills.
 - `done` and `failed` are final.
 - A fill is accepted only if it names this action, pair and side. It is written as a journal entry citing the action.
 - Who started each action is recorded: `reflex`, `scout`, `manager`, `user` or `policy`.

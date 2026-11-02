@@ -3,13 +3,13 @@ title: "Roadmap"
 description: "What runs today, and the order things get built."
 ---
 
-<Warning>**Nothing on these pages runs yet.** The previous app (`agentix-retarded`) had a working paper-trading lifecycle; this rebuild lifts its code into the design these docs describe.</Warning>
+<Warning>**Only Flow 01 runs so far: the host boots, recovers and shuts down, but it can't trade.** The previous app (`agentix-retarded`) had a working paper-trading lifecycle; this rebuild lifts its code into the design these docs describe.</Warning>
 
 Each flow ends with something you can run and see, and each stands on the one before.
 
 | Flow | You can see | Status |
 |---|---|---|
-| **01 Boot** | `bun run dev` starts, recovers, reports readiness, shuts down cleanly | Planned |
+| **01 Boot** | `bun run dev` starts, recovers, reports readiness, shuts down cleanly | Done |
 | **02 Paper orb** | create a paper orb with paper-net and paper-dex; retry-safe | Planned |
 | **03 Sandbox** | threads run in workerd with scope fixed at start; no outbound by default | Planned |
 | **04 Door and actions** | open and close through the door, with action ids, `unknown`, and boot recovery | Planned |

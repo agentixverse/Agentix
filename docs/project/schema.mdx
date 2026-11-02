@@ -7,6 +7,7 @@ These tables replace the previous app's 18.
 
 | Table | Holds | Replaces |
 |---|---|---|
+| `boots` | each run of the host: how it ended and why, so the next boot knows if the last one crashed | new |
 | `users` | the tradespace, plus its policy | `users` |
 | `sectors` | name, mode (`live` or `paper`, which limits which orbs it may hold), scout on or off, policy | `sectors` |
 | `orbs` | sector, network thread, address, key reference, policy | `orbs` |
@@ -19,5 +20,7 @@ These tables replace the previous app's 18.
 | `actions` | the door's record: one row per action and its state | the execution half of `trade_actions`; `intents` (armed state now lives in the block) |
 | `tape` | cached segments, named by hash | new |
 | `tests` | studio runs, results, borrowed sector | the legacy backtest tables |
+
+Background jobs live in a second file, `jobs.db`, owned by [bunqueue](https://bunqueue.dev), with no Redis. Every job is written with `durable: true`, because without it a crash loses jobs that were already accepted. Delivery is at least once, so a job must be safe to run twice, and money never moves from a job on its own.
 
 Agent memory lives in the Mastra DB, keyed by id. Portfolio snapshots stop being a table: they are worked out from fills, or written as a daily journal entry.

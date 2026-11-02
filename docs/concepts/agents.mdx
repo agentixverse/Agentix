@@ -14,9 +14,9 @@ Two agents with narrow jobs.
 
 <Steps>
   <Step title="Signal">A deployment's probe fires on an orb and pair, and a `signal` entry is written.</Step>
-  <Step title="Pre-check">The door is asked without creating anything: is anything halted, is there room under every limit, is the orb and pair free? If not, a `blocked` entry is written and nothing else happens.</Step>
+  <Step title="Pre-check">The door is asked without creating anything: is anything halted, is there room under every limit, is the orb and pair free, is the tape fresh? If not, a `blocked` entry is written and nothing else happens.</Step>
   <Step title="The scout judges">It has about ten seconds. It reads the **brief**, built on the spot from local data: recent tape, open positions, room under each limit, recent entries, and data-thread block values. The brief's hash is stored with the decision. **A missed deadline is a no-go.**</Step>
-  <Step title="The mission starts">`start_mission({ deployment, orb, pair, started_by })` creates the mission and its manager.</Step>
+  <Step title="The mission starts">`start_mission({ deployment, orb, pair, started_by })` creates the mission, in `opening`, and its manager.</Step>
   <Step title="The entry goes to the door">The door checks everything again, then hands the action to the thread.</Step>
 </Steps>
 
@@ -28,11 +28,20 @@ Two agents with narrow jobs.
 
 The life of one position on one orb and pair. Only one mission per orb and pair at a time.
 
-```text
-live ──▶ closing ──▶ closed
+```mermaid
+stateDiagram-v2
+  [*] --> opening
+  opening --> live: first fill
+  opening --> closed: entry refused or failed, no fills
+  opening --> closing: close asked before a fill
+  live --> closing
+  closing --> closed
+  closed --> [*]
 ```
 
-A mission closes only when its fills show the position is flat, never on an agent's word.
+A mission closes only when its fills show the position is flat **and nothing is in flight**, never on an agent's word. `opening` is what lets a mission end when its entry never fills: it has nothing to close, and it must still give the pair back.
+
+Signals in flight and missions that never tried their entry are dropped at a restart. Their moment has passed.
 
 ## Managers
 

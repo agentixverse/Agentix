@@ -11,12 +11,14 @@ Standard interfaces let the reflex, the door, the agents and core blocks use any
 | `transfer` | action | moves an asset out of the orb |
 | `trade` | action | `{ pair, side, qty }`; replies with a fill |
 | `ohlc` | read | `market://{base}/{quote}/ohlc?interval&from&to`, with `from` and `to` required |
-| `status` | read | "what happened to action X?", answered by action id |
+| `status` | read | "what happened to action X?", answered by action id: filled, rejected, resting or not found |
 
 ## Rules for actions
 
 - Use the action id as the idempotency key. Asking again with the same id must never act twice.
 - Answer `status` for any action id you were sent, including after a restart.
+- **Answering "not found" burns the id.** Refuse that id from then on, even if the message arrives later. Agentix has already marked it failed.
+- Say when an order is resting at the venue, then report its fill when it fills, or that it was cancelled.
 - Report each fill with units, epoch-ms time, and your own P&L for the action.
 
 ## Rules for history
