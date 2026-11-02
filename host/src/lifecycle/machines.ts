@@ -1,7 +1,8 @@
 import { machine } from "./machine";
 
-// The host, as drawn on the state machine page. Moves to `down` from `recovering` and `open`
-// are crashes: they are written by the next boot, which is the first to know.
+// The machines as drawn on docs/project/state-machine.mdx. A test holds each one equal to its
+// diagram. Moves to `down` from `recovering` and `open` are crashes: they are written by the
+// next boot, which is the first to know.
 export const hostMachine = machine("host", {
   down: ["recovering"],
   recovering: ["open", "down"],
@@ -10,5 +11,38 @@ export const hostMachine = machine("host", {
 });
 export type HostState = (typeof hostMachine.states)[number];
 
+export const releaseMachine = machine("release", {
+  found: ["scanned"],
+  scanned: ["trusted", "declined"],
+  trusted: ["installed"],
+  installed: ["superseded"],
+  declined: [],
+  superseded: [],
+});
+export type ReleaseState = (typeof releaseMachine.states)[number];
+
+export const attachmentMachine = machine("attachment", {
+  attached: ["detached"],
+  detached: [],
+});
+
+export const orbMachine = machine("orb", {
+  created: ["connected", "archived"],
+  connected: ["archived"],
+  archived: [],
+});
+export type OrbState = (typeof orbMachine.states)[number];
+
+export const sectorMachine = machine("sector", {
+  active: ["archived"],
+  archived: [],
+});
+
 // Every stored machine, so boot can prove the database enforces the same states as the code.
-export const STORED = [{ machine: hostMachine, table: "boots", column: "state" }];
+export const STORED = [
+  { machine: hostMachine, table: "boots", column: "state" },
+  { machine: releaseMachine, table: "thread_registry", column: "state" },
+  { machine: attachmentMachine, table: "threads", column: "state" },
+  { machine: orbMachine, table: "orbs", column: "state" },
+  { machine: sectorMachine, table: "sectors", column: "state" },
+];

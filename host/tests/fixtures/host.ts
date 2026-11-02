@@ -1,9 +1,10 @@
 // The real host, with slow recovery and a job that records itself, so tests can catch it at
 // the moments that matter. Test hooks live here, not in the product.
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHost, StoppedDuringBoot } from "../../src/composition/host";
 import { loadConfig } from "../../src/infrastructure/config";
+import type { ThreadCaller } from "../../src/tradespace/connect";
 
 const env = process.env;
 const config = loadConfig(env);
@@ -11,7 +12,28 @@ const recoverMs = Number(env.RECOVER_MS ?? 0);
 const jobMs = Number(env.JOB_MS ?? 0);
 const record = (line: string) => appendFileSync(join(config.dataDir, "ran.log"), `${line}\n`);
 
+// A stand-in for the sandbox, which arrives in Flow 03. Its behaviour comes from env, and it
+// counts calls in a file so a restart can't hide a second one.
+const calls = () => {
+  const p = join(config.dataDir, "connect-calls.log");
+  return existsSync(p) ? readFileSync(p, "utf8").trim().split("\n").length : 0;
+};
+const threads: ThreadCaller | undefined = env.CONNECT
+  ? {
+      async connect(orb) {
+        const n = calls() + 1;
+        appendFileSync(join(config.dataDir, "connect-calls.log"), `${orb.id}\n`);
+        console.log(JSON.stringify({ event: "connect-called", n, orb: orb.id }));
+        if (env.CONNECT === "hang") await Bun.sleep(60_000);
+        if (n <= Number(env.CONNECT_FAILS ?? 0)) throw new Error(`venue said no (${n})`);
+        return { address: `0xpaper${orb.id}` };
+      },
+    }
+  : undefined;
+
 const host = createHost(config, {
+  threads,
+  connectBackoffMs: 50,
   recoverers: [
     {
       name: "fixture",

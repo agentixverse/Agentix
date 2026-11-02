@@ -88,7 +88,7 @@ describe("boot and shutdown", () => {
     expect((await fetch(`http://127.0.0.1:${port}/ready`)).status).toBe(200);
     const caps = (await (await fetch(`http://127.0.0.1:${port}/capabilities`)).json()) as { door: { status: string } };
     expect(caps.door.status).toBe("absent");
-    expect((await fetch(`http://127.0.0.1:${port}/ready`, { method: "POST" })).status).toBe(405);
+    expect((await fetch(`http://127.0.0.1:${port}/ready`, { method: "POST" })).status).toBe(401);
     h.proc.kill("SIGINT");
     expect(await h.proc.exited).toBe(0);
     expect(boots(dir)).toMatchObject([{ state: "down", ended: "clean" }]);

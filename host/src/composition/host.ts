@@ -6,9 +6,12 @@ import { capabilities } from "../capabilities/report";
 import type { Config } from "../infrastructure/config";
 import { assertChecksMatch, migrate, openDatabase } from "../infrastructure/database";
 import { acquireLock } from "../infrastructure/lock";
+import { loadToken } from "../infrastructure/token";
 import { createQueue, type HostQueue, type JobHandler } from "../infrastructure/queue";
 import { move } from "../lifecycle/machine";
 import { hostMachine, type HostState } from "../lifecycle/machines";
+import { discoverReleases } from "../threads/releases";
+import { CONNECT_JOB, connectHandler, requeueUnconnected, type ThreadCaller } from "../tradespace/connect";
 
 /** One recovery step. Each flow that has something to resolve adds its own. */
 export type Recoverer = { name: string; run(db: Database): Promise<void> | void };
@@ -18,6 +21,9 @@ export class StoppedDuringBoot extends Error {}
 type Deps = {
   recoverers?: Recoverer[];
   jobs?: Record<string, JobHandler>;
+  /** Runs network threads. Absent until the sandbox exists, and orbs then stay `created`. */
+  threads?: ThreadCaller;
+  connectBackoffMs?: number;
   log?: (event: string, detail?: Record<string, unknown>) => void;
 };
 
@@ -26,8 +32,8 @@ const defaultLog = (event: string, detail: Record<string, unknown> = {}) =>
 
 // Importing this starts nothing. Everything happens in start(), in one fixed order:
 //
-//   lock → database → schema at head → note how the last run ended → job file → API (read-only)
-//   → recover → door opens → workers start
+//   lock → database → schema at head → note how the last run ended → thread releases → job file
+//   → API (read-only) → recover → door opens → workers start
 //
 // stop() runs it backwards: stop admitting → drain jobs → API → database → lock.
 export function createHost(config: Config, deps: Deps = {}) {
@@ -87,6 +93,7 @@ export function createHost(config: Config, deps: Deps = {}) {
     assertChecksMatch(d);
     log("schema", { ran });
     closeUnfinishedBoots(d);
+    discoverReleases(d, config.threadsDir, log);
 
     const row = d
       .query("INSERT INTO boots (state, pid, started_at) VALUES ('recovering', ?, ?) RETURNING id")
@@ -96,15 +103,30 @@ export function createHost(config: Config, deps: Deps = {}) {
     log("host", { state, bootId, previous });
     checkStop();
 
-    const q = createQueue(join(config.dataDir, "jobs.db"), deps.jobs ?? {});
+    const threads = deps.threads;
+    const jobs = { ...deps.jobs, ...(threads ? { [CONNECT_JOB]: connectHandler(() => db, threads) } : {}) };
+    const q = createQueue(join(config.dataDir, "jobs.db"), jobs);
     await q.open();
     queue = q;
     checkStop();
 
-    server = serve(config.port, status, () => capabilities({ database: db !== null, queue: queue !== null }));
+    server = serve({
+      port: config.port,
+      token: loadToken(join(config.dataDir, "api.token")),
+      status,
+      db: () => db,
+      capabilities: () => capabilities({ database: db !== null, queue: queue !== null, threads: !!threads }),
+      onOrbCreated: async (orbId) => {
+        if (threads) await q.addRetrying(CONNECT_JOB, { orb_id: orbId }, 8, deps.connectBackoffMs ?? 2_000);
+      },
+    });
     log("listening", { port: server.port });
 
-    for (const r of deps.recoverers ?? []) {
+    const recoverers: Recoverer[] = [
+      ...(threads ? [{ name: "orbs still connecting", run: (x: Database) => requeueUnconnected(x, q, deps.connectBackoffMs) }] : []),
+      ...(deps.recoverers ?? []),
+    ];
+    for (const r of recoverers) {
       checkStop();
       await r.run(d);
       log("recovered", { step: r.name });

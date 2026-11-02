@@ -31,6 +31,13 @@ export function createQueue(dataPath: string, handlers: Record<string, JobHandle
       return job.id;
     },
 
+    /** For work that reaches outside and may fail for a while. Backs off and tries again. */
+    async addRetrying(name: string, data: unknown, attempts = 8, backoffMs = 2_000) {
+      if (!queue) throw new Error("the queue isn't open");
+      const job = await queue.add(name, data, { durable: true, attempts, backoff: backoffMs });
+      return job.id;
+    },
+
     start() {
       if (worker) return;
       worker = new Worker<unknown>(

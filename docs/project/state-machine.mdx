@@ -76,10 +76,10 @@ flowchart LR
 | [Freshness](#freshness) | thread, pair and interval | derived | `as_of` against the clock | the clock | stated |
 | [Tape segment](#tape-segment) | range of bars | stored | `tape` | the host | stated |
 | [Entry](#entry) | journal entry | derived | `visible_at` against the clock | the clock | stated |
-| [Release](#release) | content hash | stored | `thread_registry` | the scan, you | stated |
-| [Attachment](#attachment) | thread on an orb | stored | `threads` | you | filled in |
-| [Orb](#orb) | account | stored | `orbs` | a durable job, you | `created`, `connected` from the map; `archived` filled in |
-| [Sector](#sector) | sector | stored | `sectors` | you | filled in |
+| [Release](#release) | content hash | stored | `thread_registry` | the scan, you | stated; built in Flow 02 |
+| [Attachment](#attachment) | thread on an orb | stored | `threads` | you | filled in; built in Flow 02 |
+| [Orb](#orb) | account | stored | `orbs` | a job, you | `created`, `connected` from the map; `archived` filled in; built in Flow 02 |
+| [Sector](#sector) | sector | stored | `sectors` | you | filled in; built in Flow 02 |
 | [Template](#template) | template | stored | `templates` | you | filled in |
 | [Test](#test) | studio run | stored | `tests` | the test runner | filled in |
 | [Deployment](#deployment) | template in a sector | stored | `deployments` | the scout, you | words from the map and roadmap; meanings filled in |
@@ -409,7 +409,7 @@ stateDiagram-v2
   superseded --> [*]
 ```
 
-While a new release sits in `scanned`, the old one keeps running. A `superseded` release stays on disk until no attachment pins it and it has no action left to answer about.
+Threads that ship with Agentix are trusted by shipping unless the scan flags them or an update asks for more; then they wait in `scanned` for you, and the old release keeps running. The scan reports what it didn't check. A `superseded` release stays on disk until no attachment pins it and it has no action left to answer about.
 
 ### Attachment
 
@@ -425,7 +425,7 @@ stateDiagram-v2
 
 ### Orb
 
-Creating an orb is a durable job keyed by a command id, so a retry continues instead of making a second one.
+Creating an orb is one transaction, keyed by a command id, so a retry finds the orb instead of making a second one and there is no half-built orb to clean up. Reaching the thread comes after, as a job that can run twice safely. Until it works the orb stays `created` and says why. A job that gives up can be asked again, and every boot asks again for any orb still `created`.
 
 ```mermaid
 stateDiagram-v2
@@ -632,5 +632,5 @@ Run it with `npm run state:check`. It writes `context/state-model/results.md` an
 4. **This page against the model.** For the five modelled machines, every move the model makes must be drawn here, and every drawn move must happen in the model or be listed as not modelled. Every machine must be well formed: all states reachable, all states able to finish, no way out of a final state. Every move door.mdx and agents.mdx state must be kept, every failure row mapped, and every new word declared.
 
 <Note>
-**What this does not prove.** The model is small: one orb, up to two pairs, a few units and a limited number of faults. Bugs that need more than that can hide. The other 17 machines are checked for shape only, not behaviour. The model is a design, not the code. Only the host machine exists in code so far, and a test holds it equal to the diagram above. See the [roadmap](/project/roadmap) for what runs. The conformance test for those guarantees still has to be written against real workerd and the real migrated database.
+**What this does not prove.** The model is small: one orb, up to two pairs, a few units and a limited number of faults. Bugs that need more than that can hide. The other 17 machines are checked for shape only, not behaviour. The model is a design, not the code. The host, release, attachment, orb and sector machines exist in code so far, and a test holds each one equal to its diagram here. See the [roadmap](/project/roadmap) for what runs. The conformance test for those guarantees still has to be written against real workerd and the real migrated database.
 </Note>

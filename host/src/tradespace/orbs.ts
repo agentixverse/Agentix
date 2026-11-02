@@ -1,0 +1,156 @@
+import type { Database } from "bun:sqlite";
+import { move } from "../lifecycle/machine";
+import { attachmentMachine, orbMachine, type OrbState } from "../lifecycle/machines";
+import { fitsNetwork, isSimulated, kindOf } from "../threads/manifest";
+import { byHash, installedRelease, type Release } from "../threads/releases";
+import { Refusal } from "./errors";
+import { getSector } from "./sectors";
+
+export type Attachment = { id: number; name: string; release_hash: string; role: "network" | "extension"; state: "attached" | "detached" };
+export type Orb = {
+  id: number;
+  sector_id: number;
+  name: string;
+  context: string;
+  network: string;
+  address: string | null;
+  last_error: string | null;
+  state: OrbState;
+  threads: Attachment[];
+};
+
+// An explicit list, so a column added later isn't public until someone says so (RC1).
+const COLUMNS = "id, sector_id, command_id, name, context, network, address, last_error, state";
+type Row = Omit<Orb, "threads"> & { command_id: string };
+
+function attachmentsOf(db: Database, orbId: number): Attachment[] {
+  return db
+    .query("SELECT id, name, release_hash, role, state FROM threads WHERE orb_id = ? ORDER BY id")
+    .all(orbId) as Attachment[];
+}
+
+function decode(db: Database, { command_id: _, ...row }: Row): Orb {
+  return { ...row, threads: attachmentsOf(db, row.id) };
+}
+
+export function getOrb(db: Database, id: number): Orb {
+  const r = db.query(`SELECT ${COLUMNS} FROM orbs WHERE id = ?`).get(id) as Row | null;
+  if (!r) throw new Refusal(404, `no orb ${id}`);
+  return decode(db, r);
+}
+
+export const listOrbs = (db: Database, sectorId: number) =>
+  (db.query(`SELECT ${COLUMNS} FROM orbs WHERE sector_id = ? ORDER BY id`).all(sectorId) as Row[]).map((r) => decode(db, r));
+
+function requireInstalled(db: Database, name: string): Release {
+  const r = installedRelease(db, name);
+  if (!r) throw new Refusal(400, `no installed thread called ${name}`);
+  return r;
+}
+
+function attach(db: Database, orbId: number, release: Release, role: "network" | "extension") {
+  db.query(
+    "INSERT INTO threads (orb_id, release_hash, name, role, state, created_at) VALUES (?, ?, ?, ?, 'attached', ?)"
+  ).run(orbId, release.hash, release.name, role, Date.now());
+}
+
+function requireFits(extension: Release, network: Release) {
+  if (kindOf(extension.manifest) !== "extension") throw new Refusal(400, `${extension.name} is not an extension thread`);
+  if (!fitsNetwork(extension.manifest, network.manifest)) {
+    throw new Refusal(400, `${extension.name} needs ${extension.manifest.requires?.network}; this orb's network is ${network.name}`);
+  }
+}
+
+export type CreateOrb = {
+  command_id: string;
+  sector_id: number;
+  name: string;
+  context?: string;
+  network: string;
+  extensions?: string[];
+};
+
+/**
+ * Everything local goes in one transaction, so there is no half-built orb to find later, and
+ * the same command id gives back the same orb. Reaching the outside comes afterwards, as a job.
+ */
+export function createOrb(db: Database, c: CreateOrb): Orb {
+  const extensions = [...new Set(c.extensions ?? [])];
+  return db.transaction(() => {
+    const seen = db.query(`SELECT ${COLUMNS} FROM orbs WHERE command_id = ?`).get(c.command_id) as Row | null;
+    if (seen) {
+      const orb = decode(db, seen);
+      const wanted = [c.network, ...extensions].sort().join();
+      const made = orb.threads.map((t) => t.name).sort().join();
+      if (seen.sector_id !== c.sector_id || seen.name !== c.name || wanted !== made) {
+        throw new Refusal(409, `command ${c.command_id} already made a different orb`);
+      }
+      return orb;
+    }
+
+    const sector = getSector(db, c.sector_id);
+    if (sector.state !== "active") throw new Refusal(409, `sector ${sector.id} is archived`);
+
+    const network = requireInstalled(db, c.network);
+    if (kindOf(network.manifest) !== "network") throw new Refusal(400, `${c.network} is not a network thread`);
+    // A paper sector can't reach real money, and paper mustn't pose as live.
+    if (isSimulated(network.manifest) !== (sector.mode === "paper")) {
+      throw new Refusal(400, `a ${sector.mode} sector can't hold an orb made by ${c.network}`);
+    }
+    const added = extensions.map((name) => {
+      const release = requireInstalled(db, name);
+      requireFits(release, network);
+      return release;
+    });
+
+    const { id } = db
+      .query(
+        `INSERT INTO orbs (sector_id, command_id, network, name, context, state, created_at)
+         VALUES (?, ?, ?, ?, ?, 'created', ?) RETURNING id`
+      )
+      .get(c.sector_id, c.command_id, network.manifest.network!.id, c.name, c.context ?? "", Date.now()) as { id: number };
+    attach(db, id, network, "network");
+    for (const release of added) attach(db, id, release, "extension");
+    return getOrb(db, id);
+  }).immediate();
+}
+
+/** Name and context only. The context is yours: nothing else ever writes it (10 F04). */
+export function updateOrb(db: Database, id: number, c: { name?: string; context?: string }): Orb {
+  getOrb(db, id);
+  if (c.name !== undefined) db.query("UPDATE orbs SET name = ? WHERE id = ?").run(c.name, id);
+  if (c.context !== undefined) db.query("UPDATE orbs SET context = ? WHERE id = ?").run(c.context, id);
+  return getOrb(db, id);
+}
+
+export function attachExtension(db: Database, orbId: number, name: string): Orb {
+  return db.transaction(() => {
+    const orb = getOrb(db, orbId);
+    if (orb.state === "archived") throw new Refusal(409, `orb ${orbId} is archived`);
+    if (orb.threads.some((t) => t.name === name && t.state === "attached")) return orb;
+    const networkHash = orb.threads.find((t) => t.role === "network")!.release_hash;
+    const release = requireInstalled(db, name);
+    requireFits(release, byHash(db, networkHash)!);
+    attach(db, orbId, release, "extension");
+    return getOrb(db, orbId);
+  }).immediate();
+}
+
+export function detachExtension(db: Database, orbId: number, attachmentId: number): Orb {
+  return db.transaction(() => {
+    const orb = getOrb(db, orbId);
+    const t = orb.threads.find((a) => a.id === attachmentId);
+    if (!t) throw new Refusal(404, `orb ${orbId} has no attachment ${attachmentId}`);
+    if (t.role === "network") throw new Refusal(409, "a network thread is fixed for the orb's life");
+    if (t.state === "attached") move(db, attachmentMachine, "threads", attachmentId, "attached", "detached");
+    return getOrb(db, orbId);
+  }).immediate();
+}
+
+export function archiveOrb(db: Database, id: number): Orb {
+  return db.transaction(() => {
+    const orb = getOrb(db, id);
+    if (orb.state !== "archived") move(db, orbMachine, "orbs", id, orb.state, "archived");
+    return getOrb(db, id);
+  }).immediate();
+}

@@ -9,7 +9,8 @@
     "check": "tsc --noEmit"
   },
   "dependencies": {
-    "bunqueue": "2.9.21"
+    "bunqueue": "2.9.21",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/bun": "latest",

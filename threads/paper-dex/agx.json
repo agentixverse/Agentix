@@ -1,0 +1,12 @@
+{
+  "name": "paper-dex",
+  "version": "1.0.0",
+  "author": "agentix",
+  "group": "paper",
+  "requires": { "network": "paper@^1" },
+  "implements": ["trade", "ohlc"],
+  "hosts": [],
+  "permissions": ["storage", "actions:trade"],
+  "contributes": { "actions": ["trade"] },
+  "tape": { "simulated": true }
+}

@@ -33,4 +33,81 @@ export const MIGRATIONS: Migration[] = [
     verify: (db) =>
       hasColumns(db, "boots", ["state", "pid", "started_at", "opened_at", "down_at", "ended", "reason"]),
   },
+  {
+    id: "0002-tradespace",
+    // What is fixed for life is enforced here, not only in code: a second path to these tables
+    // can't move an orb to another sector, change its network, or detach its network thread.
+    sql: `
+      CREATE TABLE users (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at INTEGER NOT NULL
+      ) STRICT;
+      INSERT INTO users (id, created_at) VALUES (1, unixepoch() * 1000);
+
+      CREATE TABLE sectors (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id    INTEGER NOT NULL REFERENCES users (id),
+        command_id TEXT NOT NULL UNIQUE,
+        name       TEXT NOT NULL,
+        mode       TEXT NOT NULL CHECK (mode IN ('paper', 'live')),
+        scout_on   INTEGER NOT NULL DEFAULT 1 CHECK (scout_on IN (0, 1)),
+        state      TEXT NOT NULL CHECK (state IN ('active', 'archived')),
+        created_at INTEGER NOT NULL
+      ) STRICT;
+      CREATE TRIGGER sectors_fixed BEFORE UPDATE OF mode, user_id, command_id ON sectors
+      BEGIN SELECT RAISE(ABORT, 'a sector''s mode and owner are fixed'); END;
+
+      CREATE TABLE thread_registry (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        hash       TEXT NOT NULL UNIQUE,
+        name       TEXT NOT NULL,
+        version    TEXT NOT NULL,
+        manifest   TEXT NOT NULL,
+        scan       TEXT,
+        trusted_by TEXT CHECK (trusted_by IN ('bundled', 'user')),
+        state      TEXT NOT NULL CHECK (state IN ('found', 'scanned', 'trusted', 'installed', 'declined', 'superseded')),
+        found_at   INTEGER NOT NULL
+      ) STRICT;
+      CREATE UNIQUE INDEX one_installed_release ON thread_registry (name) WHERE state = 'installed';
+      CREATE TRIGGER releases_fixed BEFORE UPDATE OF hash, name, version, manifest ON thread_registry
+      BEGIN SELECT RAISE(ABORT, 'a release is named by its hash and never changes'); END;
+
+      CREATE TABLE orbs (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        sector_id  INTEGER NOT NULL REFERENCES sectors (id),
+        command_id TEXT NOT NULL UNIQUE,
+        network    TEXT NOT NULL,
+        name       TEXT NOT NULL,
+        context    TEXT NOT NULL DEFAULT '',
+        address    TEXT,
+        last_error TEXT,
+        state      TEXT NOT NULL CHECK (state IN ('created', 'connected', 'archived')),
+        created_at INTEGER NOT NULL
+      ) STRICT;
+      CREATE TRIGGER orbs_fixed BEFORE UPDATE OF sector_id, network, command_id ON orbs
+      BEGIN SELECT RAISE(ABORT, 'an orb''s sector and network are fixed for life'); END;
+
+      CREATE TABLE threads (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        orb_id       INTEGER NOT NULL REFERENCES orbs (id),
+        release_hash TEXT NOT NULL REFERENCES thread_registry (hash),
+        name         TEXT NOT NULL,
+        role         TEXT NOT NULL CHECK (role IN ('network', 'extension')),
+        state        TEXT NOT NULL CHECK (state IN ('attached', 'detached')),
+        created_at   INTEGER NOT NULL
+      ) STRICT;
+      CREATE UNIQUE INDEX one_network_per_orb ON threads (orb_id) WHERE role = 'network';
+      CREATE UNIQUE INDEX one_of_each_thread ON threads (orb_id, name) WHERE state = 'attached';
+      CREATE TRIGGER network_thread_stays BEFORE UPDATE OF state ON threads
+      WHEN OLD.role = 'network' AND NEW.state != 'attached'
+      BEGIN SELECT RAISE(ABORT, 'a network thread is fixed for the orb''s life'); END;
+    `,
+    verify(db) {
+      hasColumns(db, "sectors", ["command_id", "mode", "scout_on", "state"]);
+      hasColumns(db, "thread_registry", ["hash", "scan", "state"]);
+      hasColumns(db, "orbs", ["sector_id", "command_id", "network", "context", "address", "state"]);
+      hasColumns(db, "threads", ["orb_id", "release_hash", "role", "state"]);
+      if (!db.query("SELECT id FROM users WHERE id = 1").get()) throw new Error("the tradespace row is missing");
+    },
+  },
 ];

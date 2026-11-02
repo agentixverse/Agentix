@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { migrate } from "../src/infrastructure/database";
 import { IllegalMove, StaleMove, machine, move } from "../src/lifecycle/machine";
-import { hostMachine } from "../src/lifecycle/machines";
+import { STORED, hostMachine } from "../src/lifecycle/machines";
 
 function migrated() {
   const db = new Database(":memory:", { strict: true });
@@ -44,15 +44,16 @@ describe("machine", () => {
     expect(machine("m", { a: ["b"], b: [] }).check("state")).toBe("CHECK (state IN ('a', 'b'))");
   });
 
-  test("the code's host machine is the one drawn on the docs page", () => {
+  test("every machine in code is the one drawn on the docs page", () => {
     const page = readFileSync(join(import.meta.dir, "../../docs/project/state-machine.mdx"), "utf8");
-    const block = [...page.matchAll(/```mermaid\n([\s\S]*?)```/g)]
-      .map((m) => m[1]!)
-      .find((b) => b.includes("%% machine: host"))!;
-    const drawn = [...block.matchAll(/^\s*(\w+) --> (\w+)/gm)].map((m) => `${m[1]}>${m[2]}`).sort();
-    const code = hostMachine.states
-      .flatMap((a) => hostMachine.states.filter((b) => hostMachine.can(a, b)).map((b) => `${a}>${b}`))
-      .sort();
-    expect(code).toEqual(drawn);
+    const blocks = [...page.matchAll(/```mermaid\n([\s\S]*?)```/g)].map((m) => m[1]!);
+    for (const { machine: m } of STORED) {
+      const block = blocks.find((b) => b.includes(`%% machine: ${m.name}\n`))!;
+      const drawn = [...block.matchAll(/^\s*(\w+) --> (\w+)/gm)].map((x) => `${x[1]}>${x[2]}`).sort();
+      const states = m.states as readonly string[];
+      const can = m.can as (a: string, b: string) => boolean;
+      const code = states.flatMap((a) => states.filter((b) => can(a, b)).map((b) => `${a}>${b}`)).sort();
+      expect(code).toEqual(drawn);
+    }
   });
 });
