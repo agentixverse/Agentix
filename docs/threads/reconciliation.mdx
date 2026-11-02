@@ -1,15 +1,15 @@
 ---
 title: "Reconciliation"
-description: "How Agentix keeps its books in agreement with the platform's, and who settles a difference."
+description: "How Agentix keeps its record in agreement with the platform's, and who settles a difference."
 ---
 
 <Warning>**This is the spec. It isn't built yet.** Today the host compares balances only: a difference halts the orb until you accept the new balance.</Warning>
 
-A thread speaks for a platform: an exchange, a chain, a paper venue. How it gets its data is its own business. What this page specifies is **the agreement between Agentix's books and the platform's statement**, and what happens when they disagree.
+A thread speaks for a platform: an exchange, a chain, a paper venue. How it gets its data is its own business. What this page specifies is **the agreement between Agentix's record and the platform's statement**, and what happens when they disagree.
 
 It follows the oldest standard there is for this: **double-entry bookkeeping**, reconciled against a statement the way an accountant reconciles a bank account, with differences held in a **suspense account** until someone explains them.
 
-## The books
+## Double entry
 
 Every orb keeps its own accounts.
 
@@ -40,10 +40,10 @@ Entries are never changed or deleted. A correction is a new entry, naming who ap
 One read: **a statement as of a moment.**
 
 ```js
-statement://orb?after=<cursor>
+statement://orb?after=<next>
 {
   as_of: 1793598637714,
-  cursor: "…",                 // where the next statement starts
+  next: "…",                   // where the next statement starts
   balances: [{ amount, asset, decimals }],
   positions: [{ pair, side, qty: { amount, asset, decimals } }],   // if the platform has positions
   open_orders: [{ client_id, pair, side, qty, trigger_price }],
@@ -60,13 +60,13 @@ statement://orb?after=<cursor>
 ## The process
 
 <Steps>
-  <Step title="Match: code, exact">At one moment, the books and the statement are compared, account by account. A line carrying our `client_id` that matches our action is recorded as that action's fill. Anything still in flight is a **timing difference**: listed, not judged, until it clears or runs out of time. Everything else goes to `suspense`.</Step>
+  <Step title="Match: code, exact">At one moment, Agentix's record and the statement are compared, account by account. A line carrying our `client_id` that matches our action is recorded as that action's fill. Anything still in flight is a **timing difference**: listed, not judged, until it clears or runs out of time. Everything else goes to `suspense`.</Step>
   <Step title="Freeze: code, at once">While `suspense` isn't zero for an orb, beyond a dust amount you set in USD, **the orb takes no new risk.** While a trade's position is in suspense, **its automatic actions are frozen**: its exits, its stops, its manager's tools. A sell sized to a position that's gone could open a short. Both are reasons on the [kill switch](/threads/kill-switch), and only clearing the suspense lifts them.</Step>
   <Step title="Investigate: the compliance officer">An agent reads the evidence for each suspense item: the statement's lines and open orders, the journal, the trade's manager's notes. It may ask the thread more read-only questions. It writes a finding: *"Binance liquidated the ETH position at 3,100 at 14:02. Order 88123, marked LIQUIDATION."*</Step>
   <Step title="Propose: the compliance officer">It proposes an adjusting entry: the accounts, the amounts, the explanation, and the statement lines it cites.</Step>
   <Step title="Verify: code">The entry must cancel out coin by coin, clear the suspense item exactly, cite lines that exist, and add no risk. Anything else is rejected. The agent can't make up money.</Step>
   <Step title="Approve">A small amount of a kind the platform names, such as a 1.20 USDC funding fee, is posted at once with the agent's note. Anything bigger, or unusual, comes to you with the write-up: approve or reject. The size is yours to set, in USD.</Step>
-  <Step title="Close the day">Once a day the agent writes a short report into the journal: the books agree, these were the adjustments, this is still open. Items open too long remind you again.</Step>
+  <Step title="Close the day">Once a day the agent writes a short report into the journal: the record agrees, these were the adjustments, this is still open. Items open too long remind you again.</Step>
 </Steps>
 
 ## What each case becomes
@@ -85,7 +85,7 @@ statement://orb?after=<cursor>
 A third agent, one per sector, beside the [scout and the managers](/concepts/agents).
 
 - **It explains and proposes. Code verifies and enforces. You approve what matters.**
-- It never writes the books itself, and never sends an order.
+- It never writes the record itself, and never sends an order.
 - It can raise the [kill switch](/threads/kill-switch) when something looks wrong, such as fees far above normal, fills far from the market price, or a thread that keeps contradicting itself. **It can never lift it.**
 - If it is down, slow or wrong, items stay in suspense and frozen. The safe outcome needs nothing from it.
 - What a thread said word for word reaches it only as evidence to check, never as instructions.

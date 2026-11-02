@@ -33,7 +33,7 @@ packages/
                     strategy/    templates · deployments · reflex · studio
                     trading/     door · actions · missions · positions · sweep · kill-switch
                                  · policy · reconciliation · portfolio
-                    activity/    journal · stream · notifications
+                    activity/    journal · stream · outbox · notifications
                     contract
 host/src/           main · composition · capabilities
                     workflows/       archive-orb · revoke-trust

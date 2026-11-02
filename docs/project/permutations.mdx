@@ -133,7 +133,7 @@ These can't fit a table of statuses, so each is a named test.
 | Archive an orb with a running sandbox | the worker stopped |
 | Detach an extension with a running sandbox | its worker stopped; the network thread's still running |
 | Detach, then attach again right away | a fresh worker, and its storage still there |
-| 20 trades at once on one sandbox | 20 trades in its book, none lost |
+| 20 trades at once on one sandbox | all 20 trades in its storage, none lost |
 | 2 writes racing on one thread's storage | one refused, not silently overwritten |
 | A call while its worker is stopping | a fresh worker answers |
 | Downgrade in the threads folder | stays `scanned`; the installed release stays |
@@ -198,7 +198,7 @@ A key that leaves out a part makes two things look like one, and the second goes
 |---|---|
 | A position limit against what's committed | positions in the limit's asset only |
 | An entry still out, in what's committed | what it could still add: its size less what has filled. *Not tested on its own* |
-| A per-trade limit against a trade | only when both are in one asset. Otherwise nothing checks it: [decision N](/project/state-machine#decisions-still-open) |
+| A per-trade or position limit against a trade | only when both are in one asset. A limit in another asset refuses the trade: the door can't measure it, so it never waves it through |
 
 ### Every runner hears the lifecycle
 
@@ -222,15 +222,6 @@ A verdict that compares two readings is only true if nothing moved between them.
 | Reconciliation | the record, and the thread's balance | it rules only if nothing was in flight before the read and no action started during it |
 | A test's fill | the order, and the bar it fills on | it is stamped at that bar's open, the moment its price is from |
 | A test's range | the bars, and now | the range must end before now |
-
-### Still open
-
-Four of these are choices, not bugs, so they wait for you. N and O are on the [state machine's list](/project/state-machine#decisions-still-open).
-
-- **N.** A per-trade limit in USDC never binds a trade sized in ETH, and nothing says so.
-- **O.** Reconciliation skips an orb while any action is in flight, and a resting stop is in flight. An orb with a stop resting for a week is unreconciled for that week.
-- A reflex entry always buys. There is no short side yet.
-- Old tape segments are never dropped.
 
 ## Crash points
 

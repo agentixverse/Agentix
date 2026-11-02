@@ -172,7 +172,7 @@ export function createManagers(deps: {
   return {
     available: () => memory !== null,
 
-    /** A manager that was thinking when the host died starts over from its cursor. */
+    /** A manager that was thinking when the host died starts over from its last seen seq. */
     recover(d: Database) {
       for (const { id } of d.query("SELECT id FROM managers WHERE state = 'thinking'").all() as { id: number }[]) {
         move(d, managerMachine, "managers", id, "thinking", "asleep");

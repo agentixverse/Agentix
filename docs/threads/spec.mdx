@@ -19,7 +19,7 @@ What you do, and which part of the spec makes it work.
 | Make an orb with it | Its own setup panel asks for whatever it needs: an API key, a login. Agentix stores the secret; the thread can use it, and nothing can read it back | [secrets](#what-the-host-gives-a-thread), [panels](/threads/ui) |
 | Open a trade | The door checks it against your rules and the thread's declared limits, then the thread sends it | [trading](#trading) |
 | Watch the market | Bars, quotes and the order book come from the thread, to the reflex, the agents, panels and any MCP client you connect | [market data](#market-data), [the gateway](#the-gateway) |
-| See your money | Balances, positions and orders come from the thread's statement. Agentix's books are checked against it | [statement](#the-statement), [reconciliation](/threads/reconciliation) |
+| See your money | Balances, positions and orders come from the thread's statement. Agentix's record is checked against it | [statement](#the-statement), [reconciliation](/threads/reconciliation) |
 | Sign on chain | The wallet signs only what the door admitted, and shows you what it means | [the wallet](/threads/wallet) |
 | Stop it | The kill switch holds or closes everything it touches. Revoking trust keeps it alive only to close | [kill switch](/threads/kill-switch) |
 | Take an update | An update that asks for more capability waits for you, like a browser extension asking for new permissions | [trust](/threads/trust) |
@@ -139,11 +139,11 @@ Amounts are whole numbers in strings, so `1e21` is refused. A report that names 
 ### The statement
 
 ```js
-statement://orb?after=<cursor>
-{ as_of, cursor, balances, positions, open_orders, lines }
+statement://orb?after=<next>
+{ as_of, next, balances, positions, open_orders, lines }
 ```
 
-What the venue says the account holds, at one moment. It is what [reconciliation](/threads/reconciliation) checks Agentix's books against. `lines` are the venue's own record since `cursor`: trades, fees, funding, liquidations, transfers. They are optional: without them, every difference simply comes to you.
+What the venue says the account holds, at one moment. It is what [reconciliation](/threads/reconciliation) checks Agentix's record against. `lines` are the venue's own record since the last statement's `next`: trades, fees, funding, liquidations, transfers. They are optional: without them, every difference simply comes to you.
 
 ### Assets
 

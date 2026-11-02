@@ -95,7 +95,7 @@ U0 comes first because it can kill the design, and it costs almost nothing. U5 c
 
 - **Orbs that need a key:** today every orb starts connecting at once. A thread with a `connect` panel must wait for you instead, or the job burns its retries before you have typed anything.
 - **The scan:** it must learn to check `ui/` for remote scripts. Its report already says it doesn't.
-- **`thread_storage` holds plain text.** That's fine for paper books and not fine for an API key. Secrets need the key store before U4 uses a real key.
+- **`thread_storage` holds plain text.** That's fine for a paper venue's balances and not fine for an API key. Secrets need the key store before U4 uses a real key.
 - **The bridge routes:** the host needs one route per ask, each taking the attachment id and nothing else.
 
 ## What we don't know yet
