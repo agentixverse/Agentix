@@ -138,9 +138,9 @@ This is how any durable log with consumers works, Kafka's committed offsets incl
 | **Execution above the kill switch: the door lives in `execution` and asks `kill-switch`, "may I?"** | the kill switch is the one feature everything calls, so it sits low enough for every sender to ask it: the door, the sweep, the wallet's port. `policy`'s checks after trades raise kills; the compliance officer proposes entries to the ledger below. **Chosen** |
 | Merge them | puts the thing that trades and the thing that stops trading in one module: the Barings mistake |
 
-The order is: `workflows` → `strategies`, `studio`, `agents` → `missions`, `execution` →
-`kill-switch`, `policy` → `positions`, `portfolio` → `accounts`, `sectors`, `orbs`, `threads`,
-`provisioning` → `activity`, `notifications`.
+The order is: `workflows` → `strategy`, `agents` → `trading` → the tradespace's nouns (`accounts`,
+`sectors`, `orbs`, `threads`, `provisioning`) → `activity`. Inside `trading`, the door and the sweep
+ask the kill switch, and the kill switch asks nothing above it.
 
 ### 2.6 Effect
 
@@ -194,7 +194,7 @@ workflows, kill switch, harness, sandbox, `capabilities`.
 
 | Made up | Becomes | Because |
 |---|---|---|
-| `front/`, `middle/`, `back/`, then `desk/`, `risk/`, `books/`, `register/` | the old plan's modules: `strategies`, `studio`, `agents`, `missions`, `execution`, `kill-switch`, `policy`, `positions`, `portfolio`, `accounts`, `sectors`, `orbs`, `threads`, `provisioning`, `activity`, `notifications` | the office idea is the order modules may ask each other, not a set of new folder words |
+| `front/`, `middle/`, `back/`, then `desk/`, `risk/`, `books/`, `register/`, then one folder per file | a few groups by area, as the old repo has them: `trading/`, `strategy/`, `agents/`, `activity/`, `workflows/`, with the tradespace's own nouns (`sectors.ts`, `orbs.ts`, `threads.ts`) at the package root | the office idea is the order parts may ask each other, not new folder words; and a folder holds several files, never one |
 | `sandbox/src/spec/` | `sandbox/src/contract/` | agreed: "spec" reads as test files in JavaScript |
 | `reads/router.ts`, `calls/act.ts`, `storage/thread-storage.ts` | `sandbox/src/threads/read.ts`, `act.ts`, `storage.ts` | the three ways of reaching a thread, under the project's word |
 | `harness/employ.ts` | `harness/agent.ts` | plain |
@@ -212,9 +212,9 @@ has `halt`, `force_exit` and `fenced` for the same three ideas.
 | Gap | Fix | Where |
 |---|---|---|
 | A queued test is lost if the host dies before its job is added | the outbox | `activity/outbox.ts` |
-| 300 bars read every second per deployment | read at each bar's close, only bars since the last | `strategies/reflex.ts`, `host/_target/schedule.ts` |
-| Every orb's balance read every second | after each fill, then on a slow schedule, inside the thread's rate limit | `positions/reconciliation.ts` |
-| Halts recomputed from all history, 18 times per check | a projection table | `kill-switch/kill-switch.ts` |
+| 300 bars read every second per deployment | read at each bar's close, only bars since the last | `strategy/reflex.ts`, `host/_target/schedule.ts` |
+| Every orb's balance read every second | after each fill, then on a slow schedule, inside the thread's rate limit | `trading/reconciliation.ts` |
+| Halts recomputed from all history, 18 times per check | a projection table | `trading/kill-switch.ts` |
 | Venues limit requests, and nothing knew a thread's limit | `capabilities.rate_limit`, honoured by every read and act | `sandbox/src/contract/capabilities.ts`, `threads/read.ts` |
 | Journal shapes will change over years | grow only; breaks get a new type name | `activity/journal.ts` |
 | One token can do everything | scoped tokens | `host/_target/access.ts` |
@@ -230,7 +230,7 @@ has `halt`, `force_exit` and `fenced` for the same three ideas.
 | `activity/subscriptions.ts` | managers polling, the app stream, surveillance on a timer, notices, kills reacting to breaks |
 | projection tables | halts recomputed, signal outcomes recomputed |
 | `activity/approvals.ts` | four separate "you approve" flows |
-| `threads/threads.ts` `threadFor` | 3 lookups |
+| `threads.ts` `threadFor` | 3 lookups |
 | `harness/evidence.ts` | 2 summary functions |
 | `kernel/refusal.ts` | 2 error types |
 | `host/_target/schedule.ts` | the beat, the sweep timer and the idle timer |
