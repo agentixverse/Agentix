@@ -5,9 +5,8 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { MoneyWire } from "../units/money";
-import type { Capability } from "../capabilities/report";
-import { canonicalHash, sha256 } from "../infrastructure/canonical";
+import { canonicalHash, MoneyWire, sha256 } from "@agentix/kernel";
+import type { Part } from "../composition/readiness";
 import { sandboxMachine, type SandboxState } from "../lifecycle/machines";
 import { loadRelease } from "../threads/releases";
 import { workerdConfig } from "./config";
@@ -357,7 +356,7 @@ export function createSandboxes(deps: {
     call,
     stop,
 
-    capability(): Capability {
+    readiness(): Part {
       return workerdBinary() ? { status: "ready" } : { status: "absent", reason: "workerd isn't installed" };
     },
 

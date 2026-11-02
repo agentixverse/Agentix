@@ -24,7 +24,7 @@ App (holds the frame, checks who is asking, adds nothing)
 Host (the scope is the attachment, rebuilt from the database)
   ├─ read    → the thread's sandbox, whose scope is already fixed
   ├─ connect → the thread's sandbox, into its private storage
-  └─ action  → the door, started_by: user
+  └─ trade   → the scout, as a request you approve
 ```
 
 Every rule from [the sandbox](/threads/overview) carries over: the panel names no orb, because the bridge already knows which attachment it was opened for.
@@ -37,7 +37,7 @@ These are all of them. A new kind of ask needs a new row, and a decision.
 |---|---|---|---|
 | `read` | the thread, as an MCP resource | the thread's manifest lists the resource | reads another thread or orb |
 | `connect` | the thread's private storage | the slot is `connect` | sends the secret back to any panel or the journal |
-| `action` | the door, `started_by: user` | the thread's manifest lists the action kind | skips policy, or gets a result before the door decides |
+| `trade` | the scout, as [a trade you ask for](/concepts/strategies#a-trade-you-ask-for) | the thread's manifest lists the `trade` action | reaches the door without your approval in the app |
 | `theme`, `size` | the app | always | carries anything from the host |
 
 ## Permutations
@@ -87,9 +87,9 @@ Each step ends with something you can see.
 | **U2 Show a panel** | a paper-dex panel on an orb page, reading its prices through the bridge | U0, U1 |
 | **U3 Dashboard cards** | a thread's card beside native ones, in `sm`, `md`, `lg` | U2 |
 | **U4 Connect** | type a key into a panel; the orb goes `connected`; the key never comes back | U2, plus a thread that needs one |
-| **U5 Buttons** | a Buy button that becomes a door request | U2, and Flow 04 |
+| **U5 Buttons** | a Buy button that becomes a request to the scout | U2, and Flow 07 |
 
-U0 comes first because it can kill the design, and it costs almost nothing. U5 can't come before Flow 04, since a button can only ask the door.
+U0 comes first because it can kill the design, and it costs almost nothing. U5 can't come before Flow 07, since a button can only ask the scout for a one-trade deployment.
 
 ## What has to change first
 
@@ -110,7 +110,7 @@ And these are yours to decide:
 
 | # | Question | Recommendation |
 |---|---|---|
-| A | Does a Buy click need a confirmation drawn by the app? | Yes for live sectors, no for paper. A panel can show anything, so only the app can say what the click really does |
+| A | **Decided:** does a Buy click need a confirmation drawn by the app? | Yes, always: the click asks the scout, and you approve the fitted trade in the app's own screen. A panel can show anything, so only the app can say what the click really does |
 | B | Do thread authors get a kit, or only the raw bridge? | A small typed client, no framework. Panels stay free to use anything |
 | C | Is there a dev mode with reload for thread authors? | Yes, but only for a folder you point at, and it never counts as trusted |
 | D | Can panels show in a mission's chat? | Not yet. It adds a slot and nothing needs it |

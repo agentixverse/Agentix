@@ -7,7 +7,7 @@ Two agents with narrow jobs.
 
 | | Scope | Memory | Job |
 |---|---|---|---|
-| **Scout** | one per sector | none: stateless | go or no-go on a signal, and which deployment |
+| **Scout** | one per sector | none: stateless | go or no-go on a signal, and which deployment; fitting deployments, including a trade you ask for |
 | **Manager** | one per mission | its own, keyed by ids | watch the mission, flag problems, talk with you |
 
 ## When a reflex fires
@@ -22,9 +22,9 @@ Two agents with narrow jobs.
 
 **The scout needs a model.** Set `AGENTIX_MODEL` to `provider/model`, such as `anthropic/claude-sonnet-4-6`, with the provider's own key, or add `AGENTIX_MODEL_URL` and `AGENTIX_MODEL_KEY` for any OpenAI-compatible endpoint, Ollama among them. With no model, a scout that is on says no to every signal, and says why. Agentix turns Mastra's usage reporting off.
 
-**The scout can be turned off.** Then the deployment that fired starts the mission straight after the pre-check: faster, but nothing judges the signal. If two deployments fire on the same orb and pair, the earlier signal wins and the other is journaled as `blocked: pair busy`.
+**The scout can be turned off.** Then the deployment that fired starts the mission straight after the pre-check: faster, but nothing judges the signal. Fitting a deployment then uses the template's own values, and you type any it leaves out; see [deploying](/concepts/strategies#deploying). If two deployments fire on the same orb and pair, the earlier signal wins and the other is journaled as `blocked: pair busy`.
 
-**You can start a mission from chat** ("ETH/USDC on Main with Breakout"). It is the same call with `started_by: "user"`, and policy still applies.
+**You can ask the scout for a trade** ("buy 1 ETH on Main, stop 5% below"). It fits a one-trade deployment with your exits, you approve it, and the reflex enters through the door. See [a trade you ask for](/concepts/strategies#a-trade-you-ask-for).
 
 ## Missions
 

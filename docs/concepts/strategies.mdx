@@ -15,6 +15,8 @@ A template is files of prose and **blocks**. Prose carries the judgement; blocks
 
 A template must yield an **entry** (a condition over a fired probe) and an **exit** (an auto exit). Templates belong to the tradespace, so every sector can deploy any of them. The studio lists templates made in the current sector first, with a toggle for all.
 
+**A template is a recipe, so it states its own quantities.** It can carry a value for everything a deployment needs except the orb: the pairs it trades (its pairs block), the bar interval, and the size of a trade. These are its defaults. A deployment uses them unless you change them. The orb is never in a template, since a template belongs to every sector and an orb to one.
+
 ## A block
 
 A block is a module that exports `evaluate(input)` and returns `true` or `false`. It runs in its own workerd sandbox, with no network and nothing of the host, and its input is frozen.
@@ -48,9 +50,27 @@ Not built yet: borrowing a sector's setup, and probe-only tests that show how pr
 ## Deploying
 
 <Steps>
-  <Step title="The scout fits the template">It picks orbs, pairs, sizes and limits for the sector, and lists every value it chose.</Step>
-  <Step title="You approve the fill-ins">Each choice is shown on its own, so approving means something.</Step>
+  <Step title="Every value is filled">The orb, pair, interval and size, each from the first place that has it: the template's own value; then, with the scout on, the scout's choice for the sector; then you. If only one orb in the sector offers the pair, it is used; otherwise the scout or you pick one.</Step>
+  <Step title="You approve every value">Each is shown on its own, with where it came from: the template, the scout or you. "You didn't say, so I chose" is said out loud, so approving means something.</Step>
   <Step title="The deployment pins the version">Template version plus the sector's values. Editing the template later doesn't change it; the deployment is offered the upgrade.</Step>
 </Steps>
 
 Changing values edits the deployment. Changing logic edits the template and makes a new version. A sector can run many deployments.
+
+**With the scout off, no agent is asked anything,** neither about signals nor about fitting. The template's own values are used, and you type any it leaves out. A template that states every value deploys with no model at all. With no model set, it works the same way.
+
+## A trade you ask for
+
+Every trade comes from a deployment, so every position has an exit. A trade you want now goes the same way. You tell the scout, the way an owner tells the desk, and it writes the order ticket for you to sign.
+
+<Steps>
+  <Step title="You say what you want">In a chat with the scout, or from a thread panel's Buy button, which fills in the request: "buy 1 ETH on Main, stop 5% below".</Step>
+  <Step title="The scout fits a one-trade deployment">Its entry fires on the next closed bar. Its exits are the ones you named. If you named none, it proposes one and says so, because a deployment must yield an exit.</Step>
+  <Step title="You approve every value">As with any deployment. Nothing is sent before you do, and a request you don't approve sends nothing.</Step>
+  <Step title="The reflex enters through the door">With every check the door makes, and the kill switch over it. The mission records `started_by: user`. The scout doesn't judge the signal again: you already approved it.</Step>
+  <Step title="It winds down by itself">The deployment was for one trade. When that mission closes, the deployment moves to `winding_down`, then `stopped`.</Step>
+</Steps>
+
+**With the scout off,** the app's order ticket opens instead, with what you asked for filled in. You pick a template for its exits, and its values arrive prefilled; you complete the rest and approve. Everything after that is the same.
+
+Only new risk goes this way. Closing all or part of a mission and arming a stop stay instant: you, or the mission's manager, ask the door directly. There is no way to start a trade without a deployment.

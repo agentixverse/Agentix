@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
-import { StaleMove, move } from "../lifecycle/machine";
-import { orbMachine } from "../lifecycle/machines";
+import { StaleMove } from "@agentix/kernel";
+import { connectFailed, connected } from "./orbs";
 import type { HostQueue, JobHandler } from "../infrastructure/queue";
 
 /** What a network thread does for an orb. A venue connection has no address of its own. */
@@ -27,10 +27,10 @@ export function connectHandler(db: () => Database | null, threads: ThreadCaller)
     if (!orb || orb.state !== "created") return;
     try {
       const { address } = await threads.connect(orb);
-      move(d, orbMachine, "orbs", orb.id, "created", "connected", { address, last_error: null });
+      connected(d, orb.id, address);
     } catch (error) {
       if (error instanceof StaleMove) return; // another run already connected it
-      d.query("UPDATE orbs SET last_error = ? WHERE id = ? AND state = 'created'").run((error as Error).message, orb.id);
+      connectFailed(d, orb.id, (error as Error).message);
       throw error;
     }
   };

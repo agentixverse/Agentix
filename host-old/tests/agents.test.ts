@@ -138,7 +138,7 @@ const scoutAsks = () => asked.filter((a) => a.who === "scout").length;
 describe("the scout", () => {
   test("with no model set, a scout that is on says no, and says why", async () => {
     const { h, sector, orb } = await setup({});
-    expect((await h.call("GET", "/capabilities")).body.agents.status).toBe("absent");
+    expect((await h.call("GET", "/ready")).body.parts.agents.status).toBe("absent");
     await deploy(h, orb);
     await until(async () => of(await journal(h, sector), "no_go").length > 0, 8000, "a no_go");
     const e = await journal(h, sector);

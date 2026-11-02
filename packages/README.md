@@ -1,7 +1,7 @@
 # Packages
 
-The layout, written out before any code moves. Each file holds only its write-up and `export {}`.
-Every file names where it comes from:
+The layout. Each file starts with its write-up; until its code moves in from `host-old`, the write-up and
+`export {}` are all it holds. A write-up names where the file comes from:
 
 - **Today:** the running code that does it now, in `host-old/src`
 - **Was:** the old host file it replaces, in `agentix-retarded/host/src`
@@ -35,7 +35,7 @@ packages/
                                  · policy · reconciliation · portfolio
                     activity/    journal · stream · outbox · notifications
                     contract
-host/src/           main · composition · capabilities
+host/src/           main · composition · readiness
                     workflows/       archive-orb · revoke-trust
                     api/             server · mcp · panels · stream · routes/ (sectors, orbs, threads, strategy, missions, portfolio)
                     infrastructure/  config · queue · schedule · lock · token
@@ -53,6 +53,10 @@ host/src/           main · composition · capabilities
 5. **Imports go through `index.ts` only.**
 6. **There is one tradespace.** A paper sector tries a strategy on the wall clock. A studio test is a calculation that saves only its report.
 
+`host-old/tests/rules.test.ts` checks rules 1, 3 and 5 on the code, wherever it sits. It reads each table's owner from the
+write-ups' `Owns` lines, and allows a write only from that owner or from a host-old file its `Today` lines name, so the
+allowance shrinks as each file moves.
+
 ## Not carried over
 
 Each of these old host files has no place here, for the reason given.
@@ -69,8 +73,3 @@ Each of these old host files has no place here, for the reason given.
 - `types/orb.ts`, `types/permissions.ts`, `types/strategy.ts`: unused
 - `infrastructure/database/migrations/`: the old schema's history; the rewrite starts a new schema
 - `scripts/seed-dev-fixtures.ts`: test fixtures live in `host-old/tests/fixtures`
-
-## Still yours to decide
-
-- The kill switch's levels: hold, flatten and freeze, or the project's halt, force_exit and fenced.
-- "Capabilities" names both host's readiness report and a thread's declared abilities.

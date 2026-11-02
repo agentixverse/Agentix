@@ -3,7 +3,7 @@ import type { Sandboxes } from "../sandbox/sandboxes";
 import { ThreadUnavailable } from "../sandbox/sandboxes";
 import { RECONCILE as KEY, liftHalt, raiseHalt } from "../trading/halts";
 import { append, type By } from "../trading/journal";
-import { Amounts, Money, type MoneyWire } from "../units/money";
+import { Amounts, Money, type MoneyWire } from "@agentix/kernel";
 
 const REFLEX: By = { kind: "reflex" };
 

@@ -1,4 +1,4 @@
-import { machine } from "./machine";
+import { machine } from "@agentix/kernel";
 
 // The machines as drawn on docs/project/state-machine.mdx. A test holds each one equal to its
 // diagram. Moves to `down` from `recovering` and `open` are crashes: they are written by the

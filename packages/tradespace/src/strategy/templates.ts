@@ -1,5 +1,5 @@
 /**
- * Templates and their versions; a version never changes.
+ * Templates and their versions; a version never changes. A template is a recipe: it states its own values (pairs, interval, size), the defaults a deployment starts from.
  *
  * Owns:    templates, template_versions
  * Offers:  —

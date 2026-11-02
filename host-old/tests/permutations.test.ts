@@ -476,7 +476,6 @@ describe("host", () => {
   const ACTIONS: Record<string, (h: Host) => Promise<number>> = {
     "GET /health": async (h) => (await h.call("GET", "/health", undefined, false)).status,
     "GET /ready": async (h) => (await h.call("GET", "/ready", undefined, false)).status,
-    "GET /capabilities": async (h) => (await h.call("GET", "/capabilities", undefined, false)).status,
     "GET /sectors": async (h) => (await h.call("GET", "/sectors")).status,
     "GET /sectors, no token": async (h) => (await h.call("GET", "/sectors", undefined, false)).status,
     "POST /sectors": async (h) => (await h.call("POST", "/sectors", { command_id: fresh(), name: "S", mode: "paper" })).status,

@@ -2,20 +2,20 @@ import type { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { serve, type Status } from "../api/server";
-import { capabilities } from "../capabilities/report";
+import { readiness } from "./readiness";
 import type { Config } from "../infrastructure/config";
 import { assertChecksMatch, migrate, openDatabase } from "../infrastructure/database";
 import { acquireLock } from "../infrastructure/lock";
 import { loadToken } from "../infrastructure/token";
 import { createQueue, type HostQueue, type JobHandler } from "../infrastructure/queue";
-import { move } from "../lifecycle/machine";
+import { move, singleFlight } from "@agentix/kernel";
 import { hostMachine, type HostState } from "../lifecycle/machines";
 import { createSandboxes, type Sandboxes } from "../sandbox/sandboxes";
 import { realThreads } from "../sandbox/caller";
 import { discoverReleases } from "../threads/releases";
-import { blockRunner } from "../reflex/blocks";
+import { blockRunner, type Block } from "../reflex/blocks";
 import { acceptBalances, reconcileOrb } from "../reflex/reconcile";
-import { createReflex, singleFlight, type Reflex } from "../reflex/reflex";
+import { createReflex, type Reflex } from "../reflex/reflex";
 import { createManagers, type Managers } from "../agents/managers";
 import { toModel } from "../agents/model";
 import { createScout, noModel } from "../agents/scout";
@@ -168,12 +168,12 @@ export function createHost(config: Config, deps: Deps = {}) {
       token: loadToken(join(config.dataDir, "api.token")),
       status,
       db: () => db,
-      capabilities: () =>
-        capabilities({
+      parts: () =>
+        readiness({
           database: db !== null,
           queue: queue !== null,
           threads: !!threads,
-          sandbox: threads ? sb.capability() : { status: "absent", reason: "turned off" },
+          sandbox: threads ? sb.readiness() : { status: "absent", reason: "turned off" },
           agents: model ? { status: "ready" } : { status: "absent", reason: "no model is set: AGENTIX_MODEL" },
         }),
       trading: () => (threads === null ? null : t),
@@ -251,9 +251,8 @@ export function createHost(config: Config, deps: Deps = {}) {
     const { blocks } = d.query("SELECT blocks FROM template_versions WHERE id = ?").get(t.version_id) as { blocks: string };
     try {
       const report = await runTest({
-        dataDir: config.dataDir,
         setup: JSON.parse(t.setup) as TestSetup,
-        versionBlocks: blocks,
+        blocks: JSON.parse(blocks) as Block[],
         tapeDb: d,
         sandboxes: sb,
         evaluate,

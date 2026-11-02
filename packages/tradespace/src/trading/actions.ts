@@ -5,6 +5,7 @@
  * Offers:  —
  * Asks:    —
  * Today:   host-old/src/trading/trading.ts
+ * Today:   mint in host-old/src/trading/door.ts: the door writes the row itself, since trading.ts imports the door; once moved, the door asks actions
  * Was:     services/trading/fill-service.ts
  * Was:     services/trading/trade-action-service.ts (actions)
  * Spec:    docs/concepts/door.mdx#action-states

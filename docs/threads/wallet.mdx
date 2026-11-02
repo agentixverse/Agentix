@@ -30,7 +30,7 @@ It follows what careful wallets already do: **never sign blind, simulate before 
 
 1. **No action, no signature.** Even a sign-in message is an action, `sign`, started by you. An agent can't start one.
 2. **The wallet owns the nonce.** Two extensions on one orb, such as Uniswap and Aave, can't race each other into a stuck or doubled transaction.
-3. **A kill reaches the wallet.** `freeze` on an orb means the wallet signs nothing for it. `hold` means it signs only what takes risk off.
+3. **A kill reaches the wallet.** `freeze` on an orb means the wallet signs nothing for it. `reduce` means it signs only what takes risk off.
 4. **A crash between signing and sending is safe.** The hash is on the record and the nonce is spent once, so the thread asks the chain about that hash. It never signs a second, different transaction for the same action.
 5. **What the thread says is evidence, not instruction.** The wallet trusts the simulation, never the thread's description of its own payload.
 

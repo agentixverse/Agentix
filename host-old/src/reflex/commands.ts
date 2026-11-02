@@ -1,11 +1,9 @@
 import type { Database } from "bun:sqlite";
-import { canonicalHash } from "../infrastructure/canonical";
-import type { MoneyWire } from "../units/money";
-import { installedRelease } from "../threads/releases";
+import { canonicalHash, type MoneyWire, move } from "@agentix/kernel";
+import { deploymentMachine } from "../lifecycle/machines";
 import { Refusal } from "../tradespace/errors";
 import { storeBlock, type Block } from "./blocks";
 import { versionHash, type Deployment } from "./reflex";
-import type { TestSetup } from "./studio";
 import { intervalMs } from "./tape";
 
 /** A template must yield an entry and an exit, or there is nothing safe to run. */
@@ -26,6 +24,16 @@ export function createTemplate(db: Database, dataDir: string, c: { command_id: s
     const v = db.query("INSERT INTO template_versions (template_id, hash, blocks, created_at) VALUES (?, ?, ?, ?) RETURNING id").get(t.id, vh, JSON.stringify(blocks), Date.now()) as { id: number };
     return { created: true, template: { id: t.id, version_id: v.id, hash: vh } };
   }).immediate();
+}
+
+/** A deployment is a standing intent to trade on its orb. When the orb goes with nothing open, it winds down at once. */
+export function stopDeployments(db: Database, orbId: number) {
+  for (const d of db.query("SELECT id, state FROM deployments WHERE orb_id = ? AND state IN ('deployed', 'paused')").all(orbId) as { id: number; state: "deployed" | "paused" }[]) {
+    move(db, deploymentMachine, "deployments", d.id, d.state, "winding_down");
+  }
+  for (const { id } of db.query("SELECT id FROM deployments WHERE orb_id = ? AND state = 'winding_down'").all(orbId) as { id: number }[]) {
+    move(db, deploymentMachine, "deployments", id, "winding_down", "stopped");
+  }
 }
 
 export function createDeployment(db: Database, c: { command_id: string; version_id: number; orb_id: number; pair: string; interval: string; qty: MoneyWire }) {
@@ -51,28 +59,4 @@ export function createDeployment(db: Database, c: { command_id: string; version_
     )
     .get(orb.sector_id, c.orb_id, c.version_id, c.pair, c.interval, JSON.stringify(c.qty), c.command_id, hash, Date.now()) as Deployment;
   return { created: true, deployment };
-}
-
-export function createTest(
-  db: Database,
-  c: { command_id: string; version_id: number; thread: string; pair: string; interval: string; from: number; to: number; qty: MoneyWire; fee_bps?: number; slippage_bps?: number }
-) {
-  const { command_id, version_id, ...rest } = c;
-  const hash = canonicalHash(c);
-  const seen = db.query("SELECT id, command_hash FROM tests WHERE command_id = ?").get(command_id) as { id: number; command_hash: string } | null;
-  if (seen) {
-    if (seen.command_hash !== hash) throw new Refusal(409, `command ${command_id} already made a different test`);
-    return { created: false, id: seen.id };
-  }
-  if (!db.query("SELECT 1 FROM template_versions WHERE id = ?").get(version_id)) throw new Refusal(404, `no template version ${version_id}`);
-  const release = installedRelease(db, c.thread);
-  if (!release) throw new Refusal(400, `no installed thread called ${c.thread}`);
-  if (c.to <= c.from) throw new Refusal(400, "to must be after from");
-  // A test replays bars that closed. Past now, there are none a real venue could have sent.
-  if (c.to > Date.now()) throw new Refusal(400, "to is in the future, and a test only runs over bars that have closed");
-  const setup: TestSetup = { ...rest, release_hash: release.hash, fee_bps: c.fee_bps ?? 10, slippage_bps: c.slippage_bps ?? 5 };
-  const row = db
-    .query("INSERT INTO tests (version_id, setup, state, command_id, command_hash, created_at) VALUES (?, ?, 'queued', ?, ?, ?) RETURNING id")
-    .get(version_id, JSON.stringify(setup), command_id, hash, Date.now()) as { id: number };
-  return { created: true, id: row.id };
 }

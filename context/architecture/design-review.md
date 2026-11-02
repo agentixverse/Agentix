@@ -202,10 +202,11 @@ workflows, kill switch, harness, sandbox, `capabilities`.
 | `beat` | `schedule` | "beat" was made up in Flow 05 and never proved itself (2.1) |
 | `By` kind `policy` | removed | nothing uses it |
 
-**Open for you:** `capabilities` now names two things: the host's report of what works, and a
-thread's declared abilities in the thread spec. Which one keeps the word is your call. The kill
-switch spec's levels, `hold`, `flatten` and `freeze`, are also new words. The project already
-has `halt`, `force_exit` and `fenced` for the same three ideas.
+**Decided:** `capabilities` means only a thread's declared abilities, as in the thread spec. The
+host's report of which of its parts work moved into `/ready`. The kill switch's levels are one
+word each, saying what is still allowed: `reduce` (only what takes risk off), `flatten`
+(everything in scope closes) and `freeze` (nothing is sent). Today's `halt`, `force_exit` and
+`fenced` act like them until step 1.1 builds the levels.
 
 ## Part 4. Gaps this review found
 

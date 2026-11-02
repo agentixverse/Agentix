@@ -1,17 +1,12 @@
 import type { Database } from "bun:sqlite";
-import { mkdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
-import { canonicalHash } from "../infrastructure/canonical";
-import { migrate, openDatabase } from "../infrastructure/database";
-import { move } from "../lifecycle/machine";
+import { Amounts, canonicalHash, Money, type MoneyWire, move } from "@agentix/kernel";
 import { testMachine } from "../lifecycle/machines";
 import type { Sandboxes } from "../sandbox/sandboxes";
-import { useClock, type Fill } from "../trading/journal";
-import { createTrading } from "../trading/trading";
-import type { Evaluate } from "./blocks";
-import { createReflex, type Deployment } from "./reflex";
-import { intervalMs, readSegment, type Bar } from "./tape";
-import { Amounts, Money, type MoneyWire } from "../units/money";
+import { installedRelease } from "../threads/releases";
+import { Refusal } from "../tradespace/errors";
+import type { Block, Evaluate } from "./blocks";
+import { conditionFails, exitFires, lookback, probeFires } from "./reflex";
+import { closedBy, intervalMs, isStale, readSegment } from "./tape";
 
 export type TestSetup = {
   thread: string;
@@ -34,157 +29,118 @@ const GAPS = [
   "Reads and evaluations take no time.",
 ];
 
-// A venue that fills at the next bar's open. It sits behind the same calls as a thread, so the
-// door and the action states run exactly as they do live. An order rests until the bar turns.
-function simVenue(setup: TestSetup, currentBar: () => Bar | undefined, now: () => number) {
-  const orders = new Map<string, any>();
-  const reports = new Map<string, any>();
-  let held = 0n;
-  let cost = 0;
-  const [, quote = "USDC"] = setup.pair.split("/");
-  const quoteAsset = `sim:${quote.toLowerCase()}`;
-  const e6 = (n: number) => BigInt(Math.round(n * 1e6));
-
-  function fill(order: any, bar: Bar) {
-    const amount = BigInt(order.qty.amount);
-    const buy = order.side === "buy";
-    const slip = (setup.slippage_bps / 10_000) * bar[1];
-    const price = bar[1] + (buy ? slip : -slip);
-    const notional = (amount * e6(price)) / 10n ** BigInt(order.qty.decimals);
-    const fee = (notional * BigInt(setup.fee_bps)) / 10_000n;
-    const report: any = {
-      action_id: order.action_id,
-      state: "filled",
-      filled: order.qty,
-      price: price.toFixed(6),
-      at: bar[0], // when the bar it filled at opened, which is the price it got
-      simulated: true,
-      fee: { amount: String(fee), asset: quoteAsset, decimals: 6 },
-    };
-    if (order.effect === "open") cost = price;
-    else report.pnl = { amount: String(((amount * (e6(price) - e6(cost))) / 10n ** BigInt(order.qty.decimals)) - fee), asset: quoteAsset, decimals: 6 };
-    held += buy ? amount : -amount;
-    reports.set(order.action_id, report);
-    return report;
+export function createTest(
+  db: Database,
+  c: { command_id: string; version_id: number; thread: string; pair: string; interval: string; from: number; to: number; qty: MoneyWire; fee_bps?: number; slippage_bps?: number }
+) {
+  const { command_id, version_id, ...rest } = c;
+  const hash = canonicalHash(c);
+  const seen = db.query("SELECT id, command_hash FROM tests WHERE command_id = ?").get(command_id) as { id: number; command_hash: string } | null;
+  if (seen) {
+    if (seen.command_hash !== hash) throw new Refusal(409, `command ${command_id} already made a different test`);
+    return { created: false, id: seen.id };
   }
-
-  return {
-    async call(_scope: unknown, method: string, params: any): Promise<unknown> {
-      if (method === "tools/call" && params.name === "trade") {
-        const args = params.arguments;
-        orders.set(args.action_id, args);
-        const report = { action_id: args.action_id, state: "resting", filled: { ...args.qty, amount: "0" }, at: now() };
-        reports.set(args.action_id, report);
-        return report;
-      }
-      if (method === "resources/read" && String(params.uri).startsWith("status://action/")) {
-        const id = String(params.uri).slice("status://action/".length);
-        const order = orders.get(id);
-        const bar = currentBar();
-        // Orders are placed after a bar closes, and asked about at the start of the next, so a
-        // fill always lands on the next bar's open.
-        if (order && bar) {
-          orders.delete(id);
-          return fill(order, bar);
-        }
-        return reports.get(id) ?? { action_id: id, state: "not_found" };
-      }
-      throw new Error(`the test venue has no ${method}`);
-    },
-    held: () => held,
-  };
+  if (!db.query("SELECT 1 FROM template_versions WHERE id = ?").get(version_id)) throw new Refusal(404, `no template version ${version_id}`);
+  const release = installedRelease(db, c.thread);
+  if (!release) throw new Refusal(400, `no installed thread called ${c.thread}`);
+  if (c.to <= c.from) throw new Refusal(400, "to must be after from");
+  // A test replays bars that closed. Past now, there are none a real venue could have sent.
+  if (c.to > Date.now()) throw new Refusal(400, "to is in the future, and a test only runs over bars that have closed");
+  const setup: TestSetup = { ...rest, release_hash: release.hash, fee_bps: c.fee_bps ?? 10, slippage_bps: c.slippage_bps ?? 5 };
+  const row = db
+    .query("INSERT INTO tests (version_id, setup, state, command_id, command_hash, created_at) VALUES (?, ?, 'queued', ?, ?, ?) RETURNING id")
+    .get(version_id, JSON.stringify(setup), command_id, hash, Date.now()) as { id: number };
+  return { created: true, id: row.id };
 }
 
-/** Runs one test in its own scratch database. It can't touch a sector: it can't even see one. */
+/**
+ * A test is a calculation, not a place. The reflex's own decisions run over closed bars on the
+ * tape clock, the door's check that a pair holds one mission at a time is applied, and each order
+ * fills at the next bar's open, plus slippage and fees. It writes nothing: its caller saves the
+ * report, and there is no sector, orb, mission or journal entry to clean up.
+ */
 export async function runTest(deps: {
-  dataDir: string;
   setup: TestSetup;
-  versionBlocks: string;
+  blocks: Block[];
   tapeDb: Database;
   sandboxes: Pick<Sandboxes, "call">;
   evaluate: Evaluate;
   cancelled: () => boolean;
 }) {
-  const { setup } = deps;
+  const { setup, blocks, evaluate } = deps;
   const ms = intervalMs(setup.interval);
   const scope = { release_hash: setup.release_hash, thread: setup.thread, orb_id: 0, sector_id: 0 };
   const segment = await readSegment(deps.tapeDb, (m, p) => deps.sandboxes.call(scope, m, p), setup.thread, setup.pair, setup.interval, setup.from, setup.to);
   if (!segment.bars.length) throw new Error("the tape has no bars in that range");
 
-  const scratchDir = join(deps.dataDir, "tests");
-  mkdirSync(scratchDir, { recursive: true });
-  const scratchPath = join(scratchDir, `${crypto.randomUUID()}.db`);
-  const scratch = openDatabase(scratchPath);
-  try {
-    migrate(scratch);
-    let now = setup.from;
-    let index = -1;
-    useClock(scratch, () => now);
-    const venue = simVenue(setup, () => segment.bars[index], () => now);
+  const [, quote = "USDC"] = setup.pair.split("/");
+  const quoteAsset = `sim:${quote.toLowerCase()}`;
+  const e6 = (n: number) => BigInt(Math.round(n * 1e6));
+  const amount = BigInt(setup.qty.amount);
+  const unit = 10n ** BigInt(setup.qty.decimals);
+  const qty = { amount: setup.qty.amount, asset: setup.qty.asset, decimals: setup.qty.decimals };
 
-    const manifest = JSON.stringify({ name: "sim", version: "1.0.0", author: "test", implements: [], hosts: [], permissions: [], contributes: { actions: ["trade"] } });
-    scratch.run(`INSERT INTO sectors (user_id, command_id, name, mode, state, created_at, policy) VALUES (1, 'test', 'test', 'paper', 'active', 0, '{}')`);
-    scratch.query(`INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('sim', 'sim', '1.0.0', ?, 'installed', 0)`).run(manifest);
-    scratch.run(`INSERT INTO orbs (sector_id, command_id, network, name, state, created_at, policy) VALUES (1, 'test', 'sim', 'test', 'connected', 0, '{}')`);
-    scratch.run(`INSERT INTO threads (orb_id, release_hash, name, role, state, created_at) VALUES (1, 'sim', 'sim', 'extension', 'attached', 0)`);
-    scratch.run(`INSERT INTO templates (command_id, command_hash, name, created_at) VALUES ('test', 'test', 'test', 0)`);
-    scratch.query(`INSERT INTO template_versions (template_id, hash, blocks, created_at) VALUES (1, 'test', ?, 0)`).run(deps.versionBlocks);
-    scratch.query(`INSERT INTO deployments (sector_id, orb_id, version_id, pair, interval, qty, state, command_id, command_hash, created_at) VALUES (1, 1, 1, ?, ?, ?, 'deployed', 'test', 'test', 0)`).run(setup.pair, setup.interval, JSON.stringify(setup.qty));
-    const dep = scratch.query("SELECT * FROM deployments WHERE id = 1").get() as Deployment;
+  const signals: number[] = [];
+  const fills: Record<string, unknown>[] = [];
+  const realized = new Amounts();
+  const fees = new Amounts();
+  let missions = 0;
+  let mission: { id: number; state: "opening" | "live" | "closing" } | null = null;
+  // Placed when a bar closes, filled at the next one's open.
+  let order: { effect: "open" | "close"; side: "buy" | "sell" } | null = null;
+  let held = 0n;
+  let cost = 0;
 
-    const trading = createTrading({ db: () => scratch, sandboxes: venue, log: () => {}, callTimeoutMs: 1000, drainMs: 0 });
-    const reflex = createReflex({
-      db: () => scratch,
-      trading,
-      evaluate: deps.evaluate,
-      dataDir: deps.dataDir,
-      log: () => {},
-      // The tape clock moves bar by bar, and nothing past it can be read.
-      readBars: async (_d, from) => ({
-        bars: segment.bars.filter((b) => b[0] >= from && b[0] + ms <= now),
-        hash: segment.hash,
-        uri: segment.uri,
-        thread: setup.thread,
-      }),
-    });
+  for (const bar of segment.bars) {
+    if (deps.cancelled()) return null;
+    const now = bar[0] + ms; // this bar has just closed
 
-    for (let i = 0; i < segment.bars.length; i++) {
-      if (deps.cancelled()) return null;
-      index = i;
-      now = segment.bars[i]![0] + ms; // this bar has just closed
-      await trading.sweepOnce(); // orders placed at the last close fill at this bar's open
-      await reflex.step(dep);
+    if (order && mission) {
+      const buy = order.side === "buy";
+      const slip = (setup.slippage_bps / 10_000) * bar[1];
+      const price = bar[1] + (buy ? slip : -slip);
+      const notional = (amount * e6(price)) / unit;
+      const fee = { amount: String((notional * BigInt(setup.fee_bps)) / 10_000n), asset: quoteAsset, decimals: 6 };
+      const pnl = order.effect === "close" ? { amount: String((amount * (e6(price) - e6(cost))) / unit - BigInt(fee.amount)), asset: quoteAsset, decimals: 6 } : undefined;
+      // Stamped with the open it filled at, which is the price it got.
+      fills.push({ mission: mission.id, at: bar[0], pair: setup.pair, side: order.side, qty, price: price.toFixed(6), fee, ...(pnl ? { pnl } : {}), simulated: true });
+      fees.add(Money.from(fee));
+      if (pnl) realized.add(Money.from(pnl));
+      if (order.effect === "open") cost = price;
+      held += buy ? amount : -amount;
+      mission = order.effect === "open" ? { id: mission.id, state: "live" } : null;
+      order = null;
     }
 
-    const entries = (type: string) => scratch.query("SELECT content, at FROM journal WHERE type = ? ORDER BY seq").all(type) as { content: string; at: number }[];
-    const signals = entries("signal").map((e) => (JSON.parse(e.content) as { bar_t: number }).bar_t);
-    const fills = entries("fill").map((e) => {
-      const { action_id: _, mission_id, ...f } = JSON.parse(e.content) as Fill;
-      return { mission: mission_id, at: e.at, ...f };
-    });
-    const realized = new Amounts();
-    const fees = new Amounts();
-    for (const f of fills) {
-      if (f.pnl) realized.add(Money.from(f.pnl));
-      if (f.fee) fees.add(Money.from(f.fee));
+    const bars = closedBy(segment.bars.filter((b) => b[0] >= lookback(setup.interval, now).from), setup.interval, now);
+    const barT = bars[bars.length - 1]![0];
+    if (mission?.state === "live") {
+      const exit = await exitFires(evaluate, blocks, { bars, position: String(amount), side: "buy" });
+      if (exit.fired) {
+        mission = { ...mission, state: "closing" };
+        order = { effect: "close", side: "sell" };
+      }
     }
-    const open = (scratch.query("SELECT COUNT(*) AS n FROM missions WHERE state != 'closed'").get() as { n: number }).n;
-    const body = {
-      bars: segment.bars.length,
-      tape_hash: segment.hash,
-      signals,
-      fills,
-      realized: realized.toRecord(),
-      fees: fees.toRecord(),
-      still_open: open,
-      held_at_end: String(venue.held()),
-      fidelity_gaps: GAPS,
-    };
-    return { ...body, report_hash: canonicalHash(body) };
-  } finally {
-    scratch.close();
-    for (const suffix of ["", "-wal", "-shm"]) rmSync(`${scratchPath}${suffix}`, { force: true });
+    if (!(await probeFires(evaluate, blocks, bars)).fired) continue;
+    signals.push(barT);
+    if (isStale(barT, setup.interval, now) || (await conditionFails(evaluate, blocks, bars))) continue;
+    if (mission) continue; // the door: the pair is busy
+    mission = { id: ++missions, state: "opening" };
+    order = { effect: "open", side: "buy" };
   }
+
+  const body = {
+    bars: segment.bars.length,
+    tape_hash: segment.hash,
+    signals,
+    fills,
+    realized: realized.toRecord(),
+    fees: fees.toRecord(),
+    still_open: mission ? 1 : 0,
+    held_at_end: String(held),
+    fidelity_gaps: GAPS,
+  };
+  return { ...body, report_hash: canonicalHash(body) };
 }
 
 export const moveTest = (db: Database, id: number, from: "queued" | "running", to: "running" | "done" | "failed" | "cancelled", also: Record<string, string | null> = {}) =>

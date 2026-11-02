@@ -10,6 +10,7 @@
     "check": "tsc --noEmit"
   },
   "dependencies": {
+    "@agentix/kernel": "workspace:*",
     "@mastra/core": "1.78.0",
     "@mastra/libsql": "1.26.2",
     "@mastra/memory": "1.38.0",

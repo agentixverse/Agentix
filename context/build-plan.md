@@ -59,7 +59,7 @@ L5  proof       the deterministic simulator, then the Effect decision
 | 3.1 | **The MCP gateway**: one endpoint for the tradespace, with the router from 1.3 behind it, and the door's commands; `read:orb` for extensions | `api/` | an outside MCP client reads but can't trade except through the door | — |
 | 3.2 | **Secrets**: an encrypted store; a panel can write one, nothing can read it back | `sandbox/` | a secret never appears in a response, a log or the journal | — |
 | 3.3 | **`agx test`**: the conformance kit, run on the paper and fault threads | new package | each capability's tests | paper threads pass |
-| 4.1 | **Flow 07**: deployments fitted, approved, paused and wound down, as a strategy scope on the kill switch | | | roadmap |
+| 4.1 | **Flow 07**: deployments fitted, approved, paused and wound down, as a strategy scope on the kill switch; a template states its own values (pairs, interval, size) and fitting fills only what it leaves out, from the scout when on and from you otherwise; a trade you ask for is a one-trade deployment, and `POST /missions` goes | `api/`, `scout.ts`, `commands.ts`; the 18 tests that start missions through `POST /missions` | a trade without a deployment is refused; a one-trade deployment winds down when its mission closes | roadmap |
 | 4.2 | **Flow 08**: views in USD, with units, `as_of` and coverage, from the books | | | roadmap |
 | 5.1 | **The simulator**: the whole host on a fake clock and fake venues, driven by a seed | | | thousands of seeds checking S1–S13 |
 | 5.2 | **Decide on Effect** from what the simulator finds | | | |
@@ -93,4 +93,5 @@ The wallet and transfers wait for the first chain thread.
 |---|---|
 | 0.1 | **done.** `Money` and `Amounts` in `src/units/money.ts`; one wire shape, `MoneyWire`; asset names `type:address`; a limit in another asset refuses the trade instead of skipping it. Positions stay plain numbers until the books (1.2) give each one its account. Branded ids come module by module as the ratchet replaces casts, since no bug so far came from swapped ids |
 | 0.2 | **done.** Action ids are `act_` and 28 hex characters |
-| 0.3–5.2 | not started |
+| 0.3 | **done.** `host-old/tests/rules.test.ts` reads each table's owner from the write-ups and fails on any other writer; it failed on 13 writes, 8 of them the studio's. The studio is a calculation over the tape that calls the reflex's own decision functions and writes nothing; its reports are the same as before, to the hash, on six templates. Two writers remain, each named in its owner's write-up until its code moves: the door mints actions, and composition writes boots |
+| 0.4–5.2 | not started |

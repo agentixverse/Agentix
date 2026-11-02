@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { canonicalHash } from "../src/infrastructure/canonical";
+import { canonicalHash } from "@agentix/kernel";
 
 const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
 const THREADS = join(import.meta.dir, "../../threads");
@@ -422,13 +422,13 @@ describe("connecting", () => {
     expect(await addr(a.id)).not.toBe(await addr(b.id));
   });
 
-  test("with the sandbox off, the orb stays created and capabilities says so", async () => {
+  test("with the sandbox off, the orb stays created and /ready says so", async () => {
     const h = await start(tempDir());
     const s = (await paperSector(h)).body;
     const orb = (await h.call("POST", "/orbs", orbBody(s.id))).body;
     await Bun.sleep(300);
     expect((await h.call("GET", `/orbs/${orb.id}`)).body.state).toBe("created");
-    const caps = (await h.call("GET", "/capabilities", undefined, false)).body;
+    const caps = (await h.call("GET", "/ready", undefined, false)).body.parts;
     expect(caps.orbs.status).toBe("degraded");
     expect(caps.sandbox.status).toBe("absent");
   });

@@ -1,8 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { canonicalHash, sha256 } from "../infrastructure/canonical";
-import { move } from "../lifecycle/machine";
+import { canonicalHash, move, sha256 } from "@agentix/kernel";
 import { Refusal } from "../tradespace/errors";
 import { releaseMachine, type ReleaseState } from "../lifecycle/machines";
 import { Manifest, asksForNothingNew } from "./manifest";

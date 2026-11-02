@@ -1,7 +1,7 @@
 // Flow 05: the reflex. Blocks run in real workerd, live and over history, with the same code.
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -317,6 +317,30 @@ describe("the studio", () => {
     expect(await traces()).toBe(before);
   }, 60_000);
 
+  test("a test leaves no row but its own, and opens no second database (build plan 0.3)", async () => {
+    const { h, dir, sector } = await setup();
+    const t = (await template(h, RISING, ALWAYS)).body;
+    const traces = async () => (await journal(h, sector)).filter((e) => !e.type.startsWith("reconcile")).length;
+    const rows = () => {
+      const db = new Database(join(dir, "agentix.db"), { readonly: true });
+      const names = (db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as { name: string }[]).map((r) => r.name);
+      const counts = Object.fromEntries(names.map((n) => [n, (db.query(`SELECT COUNT(*) AS n FROM ${n}`).get() as { n: number }).n]));
+      db.close();
+      return counts;
+    };
+    const before = rows();
+    const tracesBefore = await traces();
+    const r = await runStudio(h, t.version_id, T0, T0 + 120_000);
+    expect(r.report.fills.length).toBeGreaterThan(1);
+    const after = rows();
+    // Its own row holds the report. Reading the tape keeps the segment it read, and reconciliation
+    // writes on its own schedule; neither is the test's.
+    for (const n of ["tests", "tape", "journal"]) delete before[n], delete after[n];
+    expect(after).toEqual(before);
+    expect(await traces()).toBe(tracesBefore);
+    expect(existsSync(join(dir, "tests"))).toBe(false);
+  }, 60_000);
+
   test("history and live give the same signals, with the block unchanged (RC3)", async () => {
     const { h, orb, sector } = await setup();
     const t = (await template(h, RISING, ALWAYS)).body;
@@ -343,7 +367,7 @@ describe("the studio", () => {
     expect(r.report.signals).toEqual([]);
   }, 30_000);
 
-  test("a test cut off by a crash is failed at the next boot; cancelling works; scratch files go", async () => {
+  test("a test cut off by a crash is failed at the next boot; cancelling works", async () => {
     const { h, dir, threads } = await setup();
     const t = (await template(h, RISING, ALWAYS)).body;
     await h.kill();
@@ -355,9 +379,6 @@ describe("the studio", () => {
     const q = (await b.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", pair: "ok-ok/USDC", interval: "1s", from: T0, to: T0 + 3_600_000, qty: QTY })).body;
     await b.call("POST", `/tests/${q.id}/cancel`);
     await until(async () => (await b.call("GET", `/tests/${q.id}`)).body.state === "cancelled", 10_000, "cancelled");
-    await Bun.sleep(500);
-    const scratch = join(dir, "tests");
-    expect(existsSync(scratch) ? readdirSync(scratch).filter((f) => f.endsWith(".db")) : []).toEqual([]);
   }, 40_000);
 });
 

@@ -1,7 +1,8 @@
 import type { Database } from "bun:sqlite";
-import { canonicalHash } from "../infrastructure/canonical";
-import { move } from "../lifecycle/machine";
-import { attachmentMachine, deploymentMachine, orbMachine, type OrbState } from "../lifecycle/machines";
+import { canonicalHash, move } from "@agentix/kernel";
+import { attachmentMachine, orbMachine, type OrbState } from "../lifecycle/machines";
+import { stopDeployments } from "../reflex/commands";
+import { append } from "../trading/journal";
 import { fitsNetwork, isSimulated, kindOf } from "../threads/manifest";
 import { byHash, installedRelease, type Release } from "../threads/releases";
 import { Refusal } from "./errors";
@@ -168,18 +169,29 @@ export function detachExtension(db: Database, orbId: number, attachmentId: numbe
   }).immediate();
 }
 
+/** created → connected, once its network thread has answered. */
+export const connected = (db: Database, id: number, address: string | null) =>
+  move(db, orbMachine, "orbs", id, "created", "connected", { address, last_error: null });
+
+/** Why an orb still created isn't connected yet. */
+export const connectFailed = (db: Database, id: number, reason: string) =>
+  db.query("UPDATE orbs SET last_error = ? WHERE id = ? AND state = 'created'").run(reason, id);
+
+// Each change is on the record. It affects what is checked next, never what already happened.
+export function setPolicy(db: Database, orb: Orb, policy: unknown) {
+  db.transaction(() => {
+    db.query("UPDATE orbs SET policy = ? WHERE id = ?").run(JSON.stringify(policy), orb.id);
+    append(db, { sector_id: orb.sector_id, type: "policy.changed", by: { kind: "user" }, content: { scope: { kind: "orb", id: orb.id }, policy } });
+  }).immediate();
+  return policy;
+}
+
 export function archiveOrb(db: Database, id: number): Orb {
   return db.transaction(() => {
     const orb = getOrb(db, id);
     if (orb.state !== "archived") requireNothingOpen(db, id);
     if (orb.state !== "archived") move(db, orbMachine, "orbs", id, orb.state, "archived");
-    // A deployment is a standing intent to trade here. Nothing is open, so it winds down at once.
-    for (const d of db.query("SELECT id, state FROM deployments WHERE orb_id = ? AND state IN ('deployed', 'paused')").all(id) as { id: number; state: "deployed" | "paused" }[]) {
-      move(db, deploymentMachine, "deployments", d.id, d.state, "winding_down");
-    }
-    for (const { id: dep } of db.query("SELECT id FROM deployments WHERE orb_id = ? AND state = 'winding_down'").all(id) as { id: number }[]) {
-      move(db, deploymentMachine, "deployments", dep, "winding_down", "stopped");
-    }
+    stopDeployments(db, id);
     return getOrb(db, id);
   }).immediate();
 }

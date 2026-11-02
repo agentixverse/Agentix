@@ -4,7 +4,18 @@
  * Owns:    —
  * Offers:  singleFlight
  * Asks:    —
- * Today:   host-old/src/reflex/reflex.ts, where the managers borrowing it made the agents ⇄ reflex cycle
- * Status:  built, moving
+ * Status:  built
  */
-export {};
+export function singleFlight(log: (event: string, detail?: Record<string, unknown>) => void) {
+  const running = new Map<string, Promise<void>>();
+  return {
+    run(key: string, work: () => Promise<void>) {
+      if (running.has(key)) return;
+      const p = work()
+        .catch((error) => log("unit-failed", { unit: key, reason: (error as Error).message }))
+        .finally(() => running.delete(key));
+      running.set(key, p);
+    },
+    drain: () => Promise.allSettled([...running.values()]).then(() => {}),
+  };
+}

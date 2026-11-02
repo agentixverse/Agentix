@@ -5,6 +5,7 @@
  * Offers:  —
  * Asks:    —
  * Today:   host-old/src/main.ts
+ * Today:   the boots rows in host-old/src/composition/host.ts (record, recover)
  * Today:   host-old/src/lifecycle/machines.ts (STORED)
  * Was:     server.ts
  * Spec:    docs/project/state-machine.mdx

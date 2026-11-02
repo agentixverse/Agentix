@@ -1,7 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { canonicalHash } from "../infrastructure/canonical";
-import { move } from "../lifecycle/machine";
+import { canonicalHash, move } from "@agentix/kernel";
 import { actionMachine } from "../lifecycle/machines";
 import { ThreadUnavailable, type Sandboxes, type Scope } from "../sandbox/sandboxes";
 import { Refusal } from "../tradespace/errors";

@@ -34,4 +34,4 @@ Everything one user has: every template, every installed thread, and the tradesp
 
 ## The local API
 
-The UI is one client of a local API, on `127.0.0.1` only. Being local isn't permission, because any program or web page on your machine can reach it. So everything about your tradespace needs the token in `api.token`, in the data folder, which only you can read. Only `/health`, `/ready` and `/capabilities` are open. Nothing can be changed until the door is open, and a command that makes something carries a `command_id`, so retrying it gives back what it made.
+The UI is one client of a local API, on `127.0.0.1` only. Being local isn't permission, because any program or web page on your machine can reach it. So everything about your tradespace needs the token in `api.token`, in the data folder, which only you can read. Only `/health` and `/ready` are open; `/ready` also lists which parts of the host work right now, and why not. Nothing can be changed until the door is open, and a command that makes something carries a `command_id`, so retrying it gives back what it made.

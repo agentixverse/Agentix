@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { canonicalHash } from "../infrastructure/canonical";
+import { canonicalHash } from "@agentix/kernel";
 
 export type Bar = [t: number, o: number, h: number, l: number, c: number, v: number];
 

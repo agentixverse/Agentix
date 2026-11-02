@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
-import { canonicalHash } from "../infrastructure/canonical";
-import { move } from "../lifecycle/machine";
+import { canonicalHash, move } from "@agentix/kernel";
 import { sectorMachine } from "../lifecycle/machines";
+import { append } from "../trading/journal";
 import { Refusal } from "./errors";
 
 export type Mode = "paper" | "live";
@@ -58,4 +58,13 @@ export function archiveSector(db: Database, id: number): Sector {
     move(db, sectorMachine, "sectors", id, "active", "archived");
     return getSector(db, id);
   }).immediate();
+}
+
+// Each change is on the record. It affects what is checked next, never what already happened.
+export function setPolicy(db: Database, id: number, policy: unknown) {
+  db.transaction(() => {
+    db.query("UPDATE sectors SET policy = ? WHERE id = ?").run(JSON.stringify(policy), id);
+    append(db, { sector_id: id, type: "policy.changed", by: { kind: "user" }, content: { scope: { kind: "sector", id }, policy } });
+  }).immediate();
+  return policy;
 }

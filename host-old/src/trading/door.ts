@@ -1,11 +1,9 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { AssetId } from "../units/money";
-import { move } from "../lifecycle/machine";
+import { AssetId, type MoneyWire, move, newActionId } from "@agentix/kernel";
 import { missionMachine } from "../lifecycle/machines";
 import { Manifest } from "../threads/manifest";
 import { append, type By } from "./journal";
-import type { MoneyWire } from "../units/money";
 import { FENCED, haltsOn } from "./halts";
 import { actionsOf, closableOf, filledOf, getMission, isInFlight, positionOf, type Action, type Mission, type Side } from "./positions";
 
@@ -141,9 +139,6 @@ export function checkStart(db: Database, c: Pick<StartMission, "orb_id" | "pair"
   checkPolicy(db, orb, c.pair, c.qty, true);
   return orb;
 }
-
-/** 32 characters, from an alphabet every venue accepts, so it can be the venue's own order id. */
-export const newActionId = () => `act_${crypto.randomUUID().replaceAll("-", "").slice(0, 28)}`;
 
 function mint(db: Database, a: Omit<Action, "id" | "state" | "mismatches" | "reason" | "created_at">): Action {
   const id = newActionId();

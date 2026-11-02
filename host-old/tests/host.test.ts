@@ -85,9 +85,9 @@ describe("boot and shutdown", () => {
     const h = start(dir, {}, MAIN);
     await h.opened();
     const port = await h.port();
-    expect((await fetch(`http://127.0.0.1:${port}/ready`)).status).toBe(200);
-    const caps = (await (await fetch(`http://127.0.0.1:${port}/capabilities`)).json()) as { door: { status: string } };
-    expect(caps.door.status).toBe("ready");
+    const ready = await fetch(`http://127.0.0.1:${port}/ready`);
+    expect(ready.status).toBe(200);
+    expect(((await ready.json()) as { parts: { door: { status: string } } }).parts.door.status).toBe("ready");
     expect((await fetch(`http://127.0.0.1:${port}/ready`, { method: "POST" })).status).toBe(401);
     h.proc.kill("SIGINT");
     expect(await h.proc.exited).toBe(0);
@@ -123,7 +123,7 @@ describe("boot and shutdown", () => {
     const port = await h.port();
     const during = await fetch(`http://127.0.0.1:${port}/ready`);
     expect(during.status).toBe(503);
-    expect(await during.json()).toEqual({ ready: false, state: "recovering" });
+    expect(await during.json()).toMatchObject({ ready: false, state: "recovering", parts: { database: { status: "ready" } } });
     await h.opened();
     expect((await fetch(`http://127.0.0.1:${port}/ready`)).status).toBe(200);
   });

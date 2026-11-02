@@ -116,7 +116,6 @@ Each column catches the host in that state: `recovering` with slow recovery, `dr
 |---|---|---|---|
 | `GET /health` | 200 | 200 | 200 |
 | `GET /ready` | 503 | 200 | 503 |
-| `GET /capabilities` | 200 | 200 | 200 |
 | `GET /sectors` | 200 | 200 | 200 |
 | `GET /sectors`, no token | 401 | 401 | 401 |
 | `POST /sectors` | 503 | 201 | 503 |

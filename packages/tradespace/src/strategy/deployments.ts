@@ -1,5 +1,5 @@
 /**
- * A template version fitted to a sector: fitting, awaiting your approval, deployed, wound down. A mission keeps the version it opened with.
+ * A template version fitted to a sector: fitting, awaiting your approval, deployed, wound down. Each value comes from the template, then the scout (when on), then you, and is shown with its source. A mission keeps the version it opened with.
  *
  * Owns:    deployments, the deployment machine
  * Offers:  —
@@ -7,7 +7,9 @@
  * Today:   host-old/src/reflex/commands.ts
  * Was:     services/strategy/compile-service.ts (deploy, undeploy)
  * Was:     services/trading/mission-population.ts
+ * Was:     services/strategy/compile-service.ts (fill-ins: what you didn't say, chosen and listed for your approval)
  * Spec:    docs/concepts/strategies.mdx#deploying
+ * Spec:    docs/concepts/strategies.mdx#a-trade-you-ask-for (a one-trade deployment winds down when its mission closes)
  * Status:  part built (Flow 07)
  */
 export {};

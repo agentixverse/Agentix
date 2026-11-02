@@ -1,18 +1,18 @@
 import type { Database } from "bun:sqlite";
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import type { Capability } from "../capabilities/report";
+import type { Part } from "../composition/readiness";
 import type { HostState } from "../lifecycle/machines";
 import { ThreadUnavailable } from "../sandbox/sandboxes";
 import { BlockInput, storeBlock } from "../reflex/blocks";
-import { AssetId } from "../units/money";
-import { createDeployment, createTemplate, createTest } from "../reflex/commands";
-import { moveTest } from "../reflex/studio";
+import { AssetId } from "@agentix/kernel";
+import { createDeployment, createTemplate } from "../reflex/commands";
+import { createTest, moveTest } from "../reflex/studio";
 import { kindOf } from "../threads/manifest";
 import { declineRelease, listReleases, trustRelease, type Release } from "../threads/releases";
 import { OrbPolicy, Refused, SectorPolicy } from "../trading/door";
 import { activeHalts } from "../trading/halts";
-import { append, readJournal } from "../trading/journal";
+import { readJournal } from "../trading/journal";
 import { getMission } from "../trading/positions";
 import type { Trading } from "../trading/trading";
 import type { Managers } from "../agents/managers";
@@ -68,7 +68,8 @@ export type Api = {
   port: number;
   token: string;
   status: () => Status;
-  capabilities: () => Record<string, Capability>;
+  /** Which parts of the host work right now, and why not. */
+  parts: () => Record<string, Part>;
   db: () => Database | null;
   trading: () => Trading | null;
   managers: () => Pick<Managers, "chat" | "conversation">;
@@ -84,15 +85,6 @@ function testView(db: Database, id: number) {
   const t = db.query("SELECT id, version_id, state, report, reason FROM tests WHERE id = ?").get(id) as { id: number; version_id: number; state: string; report: string | null; reason: string | null } | null;
   if (!t) throw new Refusal(404, `no test ${id}`);
   return { ...t, report: t.report ? JSON.parse(t.report) : null };
-}
-
-// Each change is on the record. It affects what is checked next, never what already happened.
-function setPolicy(db: Database, table: "sectors" | "orbs", id: number, sectorId: number, scope: { kind: "sector" | "orb"; id: number }, policy: unknown) {
-  db.transaction(() => {
-    db.query(`UPDATE ${table} SET policy = ? WHERE id = ?`).run(JSON.stringify(policy), id);
-    append(db, { sector_id: sectorId, type: "policy.changed", by: { kind: "user" }, content: { scope, policy } });
-  }).immediate();
-  return policy;
 }
 
 const publicRelease = (r: Release) => ({
@@ -125,9 +117,8 @@ export function serve(api: Api) {
       if (pathname === "/health") return json(api.status());
       if (pathname === "/ready") {
         const s = api.status();
-        return json({ ready: s.state === "open", state: s.state }, s.state === "open" ? 200 : 503);
+        return json({ ready: s.state === "open", state: s.state, parts: api.parts() }, s.state === "open" ? 200 : 503);
       }
-      if (pathname === "/capabilities") return json(api.capabilities());
     }
 
     if (!authorized(req, api.token)) return json({ error: "a valid token is required" }, 401);
@@ -230,11 +221,11 @@ export function serve(api: Api) {
         // Thresholds are stored when they change, so code the scan flags is refused here, to
         // you, instead of failing on every beat after.
         for (const t of policy.thresholds ?? []) storeBlock(requireStudio().dataDir, t.id, t.code);
-        return json(setPolicy(db, "sectors", id, id, { kind: "sector", id }, policy));
+        return json(sectors.setPolicy(db, id, policy));
       }
       case "PUT /orbs/:id/policy": {
         const orb = orbs.getOrb(db, num(parts[1]));
-        return json(setPolicy(db, "orbs", orb.id, orb.sector_id, { kind: "orb", id: orb.id }, await body(OrbPolicy)));
+        return json(orbs.setPolicy(db, orb, await body(OrbPolicy)));
       }
       case "GET /threads":
         return json(listReleases(db).map(publicRelease));

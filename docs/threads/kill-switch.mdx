@@ -3,7 +3,7 @@ title: "Kill switch"
 description: "One feature for every reason to stop. Everything that sends anything asks it first."
 ---
 
-<Warning>**This is the spec. Part of it is built.** Today the door holds a set of halt reasons. Three of them already act like the levels below: a halt (`hold`), `force_exit` (`flatten`) and `fenced` (`freeze`). Still to build: the registry of reasons, scopes for a release, a strategy and a mission, revoking trust, and the compliance officer raising a kill.</Warning>
+<Warning>**This is the spec. Part of it is built.** Today the door holds a set of halt reasons. Three of them already act like the levels below: a halt (`reduce`), `force_exit` (`flatten`) and `fenced` (`freeze`). Still to build: the registry of reasons, scopes for a release, a strategy and a mission, revoking trust, and the compliance officer raising a kill.</Warning>
 
 Trading firms and exchanges have had this for years. CME Globex has a kill switch, and industry guidance for automated trading requires one. Their shape is the same: **one action that stops new orders at once, scoped to an account or a firm. Turning trading back on is a deliberate human act, never a timer.** Agentix copies that shape and adds what an exchange can't know: why it stopped.
 
@@ -14,7 +14,7 @@ Every kill has the same four parts.
 | Part | Values |
 |---|---|
 | **Scope** | tradespace, sector, orb, thread release (every orb running it), strategy, mission |
-| **Level** | `hold`, `flatten` or `freeze` |
+| **Level** | `reduce`, `flatten` or `freeze` |
 | **Reason** | one of the registered reasons below, naming who raised it |
 | **Lifter** | who or what may end it, fixed by the reason |
 
@@ -22,23 +22,25 @@ Every kill has the same four parts.
 
 | Level | New risk | Closes and stops | Use it when |
 |---|---|---|---|
-| `hold` | refused | go | something is wrong, but taking risk off is safe |
+| `reduce` | refused | go | something is wrong, but taking risk off is safe |
 | `flatten` | refused | go, **and everything in scope is closed** | you want out |
 | `freeze` | refused | **refused too** | sending anything could be wrong: the thread can't answer, or a position is in dispute |
+
+Each name says what is still allowed. Under `reduce`, only what takes risk off goes, as in an exchange's reduce-only orders. Under `flatten`, everything in scope is closed until it is flat. Under `freeze`, nothing is sent at all.
 
 `flatten` is a standing order. While it stands, every sweep closes whatever is still open in its scope. A crash or a freeze only delays it.
 
 ## The rules
 
-1. **One way in.** Everything that sends anything asks the door, and the door asks the kill switch: the reflex, the scout, every manager, the API, a panel's Buy button, and later transfers. Nothing has a path around it.
-2. **A set, not a flag.** Many kills can stand at once. The strongest level over a thing wins: `freeze` over `flatten` over `hold`. A thing is covered by its own kills and by every scope above it.
+1. **One way in.** Everything that sends anything asks the door, and the door asks the kill switch: the reflex, the scout, every manager, the API, and later transfers. A trade you ask for, even from a panel's Buy button, enters through the reflex. Nothing has a path around it.
+2. **A set, not a flag.** Many kills can stand at once. The strongest level over a thing wins: `freeze` over `flatten` over `reduce`. A thing is covered by its own kills and by every scope above it.
 3. **Lifting ends one kill only.** It never ends another.
 4. **Only the declared lifter can lift.** You can't lift one that ends on its own condition, because it would come straight back, or it would be unsafe.
 5. **Never on a timer.** A kill ends when its lifter acts, or its condition is met.
 6. **Raising is always allowed** to anyone the reason lists. Stopping is never refused.
-7. **An agent can stop things, and never start them.** An agent may raise `hold` or `freeze`. It may never raise `flatten`, because closing everything is trading on a model's judgment. It may never lift.
+7. **An agent can stop things, and never start them.** An agent may raise `reduce` or `freeze`. It may never raise `flatten`, because closing everything is trading on a model's judgment. It may never lift.
 8. **Kills survive a restart,** because they are journal entries. The one exception is the host stopping, which ends with the process.
-9. **Protective stops stay.** `hold` never cancels a stop that guards a position. `flatten` cancels a stop only to close that same position.
+9. **Protective stops stay.** `reduce` never cancels a stop that guards a position. `flatten` cancels a stop only to close that same position.
 10. **On the record.** Every raise and lift is a journal entry naming who and why. Any view of an orb or a trade shows every kill over it, and why.
 
 ## The registry
@@ -48,32 +50,32 @@ Every reason is declared once, in one table in the code. A reason that isn't in 
 | Reason | Raised by | Scope | Level | Lifted by |
 |---|---|---|---|---|
 | You press it | you | any | you choose | you |
-| A threshold with effect `halt` | the reflex | sector | `hold` | the threshold clearing |
+| A threshold with effect `halt` | the reflex | sector | `reduce` | the threshold clearing |
 | A threshold with effect `force_exit` | the reflex | sector | `flatten` | you |
-| Money nobody has explained | [reconciliation](/threads/reconciliation) | orb | `hold` | the suspense clearing |
+| Money nobody has explained | [reconciliation](/threads/reconciliation) | orb | `reduce` | the suspense clearing |
 | A position in dispute | reconciliation | mission | `freeze` | the suspense clearing |
-| No statement from the platform | reconciliation | orb | `hold`; closes go only if you start them | a statement arriving |
-| A thread not answering | the door's timeouts | orb | `hold` | it answering, or a restart |
+| No statement from the platform | reconciliation | orb | `reduce`; closes go only if you start them | a statement arriving |
+| A thread not answering | the door's timeouts | orb | `reduce` | it answering, or a restart |
 | Actions unresolved at boot | recovery | orb | `freeze` | its actions resolved, or written off by you |
-| A thread that keeps reporting wrongly | the door | orb | `hold` | a correct answer |
-| Trust revoked | you | thread release | `hold`, or `flatten` if you choose | the last position on it closing |
-| A finding | the compliance officer | orb or sector | `hold` or `freeze` | you |
-| A strategy wound down | you | strategy | `hold`: no new entries, exits keep running | final |
-| The host stopping | the host | tradespace | `hold` | the next boot |
+| A thread that keeps reporting wrongly | the door | orb | `reduce` | a correct answer |
+| Trust revoked | you | thread release | `reduce`, or `flatten` if you choose | the last position on it closing |
+| A finding | the compliance officer | orb or sector | `reduce` or `freeze` | you |
+| A strategy wound down | you | strategy | `reduce`: no new entries, exits keep running | final |
+| The host stopping | the host | tradespace | `reduce` | the next boot |
 
 ## Revoking trust
 
 You revoke a release that has positions open:
 
 <Steps>
-  <Step title="Hold at once">Every orb running it gets `hold`. Nothing new opens through it.</Step>
+  <Step title="Stop new trades at once">Every orb running it gets `reduce`. Nothing new opens through it.</Step>
   <Step title="Keep it alive to leave">Its sandbox stays up only to close, to answer about actions it was sent, and to give statements. Choose `flatten` to close everything now; otherwise trades close as their exits fire, or as you close them.</Step>
   <Step title="Stop it">Once the last position on it is closed and every action resolved, its sandboxes stop and the release can't run again.</Step>
 </Steps>
 
 ## Every level against every action
 
-| Action | No kill | `hold` | `flatten` | `freeze` |
+| Action | No kill | `reduce` | `flatten` | `freeze` |
 |---|---|---|---|---|
 | Start a trade | allowed | refused | refused | refused |
 | An entry already sent | lands | lands, then is held | lands, then is closed | lands, then is frozen |
@@ -83,7 +85,7 @@ You revoke a release that has positions open:
 | Arm a stop | allowed | allowed | refused: it is closing anyway | refused |
 | Cancel a stop | allowed | allowed | only to close | refused |
 | A manager's tools | allowed | closes and stops only | none: it is closing | none |
-| A panel's Buy button | allowed | refused | refused | refused |
+| A trade you ask for | allowed | refused | refused | refused |
 | A transfer out | per policy | refused | refused | refused |
 | Read balances, ask about an action | allowed | allowed | allowed | allowed |
 
@@ -92,8 +94,8 @@ You revoke a release that has positions open:
 | What happens | Result |
 |---|---|
 | `flatten` on a sector with an orb frozen | the frozen orb waits. Once its freeze lifts, the sweep closes it |
-| You lift a threshold's `hold` while it is still breached | refused: its lifter is the threshold, which would raise it again |
-| `hold` on a sector and on its orb, you lift the sector's | the orb's `hold` still stands |
+| You lift a threshold's `reduce` while it is still breached | refused: its lifter is the threshold, which would raise it again |
+| `reduce` on a sector and on its orb, you lift the sector's | the orb's `reduce` still stands |
 | The host crashes during `flatten` | the next boot carries it on |
 | A trade's position is disputed during `flatten` | it stays frozen. You settle the dispute, then it closes |
 | Trust revoked with a stop resting | the stop stays as protection, and fills or is closed with its position |

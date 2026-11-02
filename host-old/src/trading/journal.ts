@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { MoneyWire } from "../units/money";
+import { MoneyWire } from "@agentix/kernel";
 
 // The sector's append-only record. One schema per type, checked on write, so a row can't say
 // POSITION_EXITED and carry anything else (17 F02). The database refuses updates and deletes.
@@ -65,18 +65,13 @@ export type Entry = {
   content: unknown;
 };
 
-// What decides now. The wall clock unless this database is a studio test's, on the tape clock.
-const clocks = new WeakMap<Database, () => number>();
-export const useClock = (db: Database, clock: () => number) => void clocks.set(db, clock);
-export const nowFor = (db: Database) => (clocks.get(db) ?? Date.now)();
-
 export function append(
   db: Database,
   e: { sector_id: number; type: EntryType; by: By; cause?: string | null; content: unknown; at?: number }
 ): void {
   const content = SCHEMAS[e.type].parse(e.content);
   const { seq } = db.query("SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM journal WHERE sector_id = ?").get(e.sector_id) as { seq: number };
-  const now = nowFor(db);
+  const now = Date.now();
   db.query(
     `INSERT INTO journal (sector_id, seq, type, at, visible_at, by_kind, by_id, cause, content)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`

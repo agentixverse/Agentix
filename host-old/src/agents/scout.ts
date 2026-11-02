@@ -1,9 +1,8 @@
 import type { Database } from "bun:sqlite";
 import { Agent } from "@mastra/core/agent";
 import { z } from "zod";
-import { canonicalHash } from "../infrastructure/canonical";
+import { canonicalHash, type MoneyWire } from "@agentix/kernel";
 import { OrbPolicy, SectorPolicy, committedOn } from "../trading/door";
-import type { MoneyWire } from "../units/money";
 import { positionOf } from "../trading/positions";
 import type { Bar } from "../reflex/tape";
 import type { Model } from "./model";

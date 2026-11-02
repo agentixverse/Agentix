@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { assertChecksMatch, migrate } from "../src/infrastructure/database";
-import { machine } from "../src/lifecycle/machine";
+import { machine } from "@agentix/kernel";
 import type { Migration } from "../src/infrastructure/migrations";
 
 const fresh = () => new Database(":memory:", { strict: true });

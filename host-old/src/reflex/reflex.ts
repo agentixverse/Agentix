@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import type { Judge } from "../agents/scout";
 import { Refused, SectorPolicy, checkStart } from "../trading/door";
 import { activeHalts, liftHalt, raiseHalt } from "../trading/halts";
-import { append, nowFor, type By } from "../trading/journal";
+import { append, type By } from "../trading/journal";
 import { positionOf, type Mission } from "../trading/positions";
 import { raiseForceExit, type Trading } from "../trading/trading";
 import { Refusal } from "../tradespace/errors";
@@ -10,8 +10,7 @@ import { getSector } from "../tradespace/sectors";
 import type { Block, Evaluate, Outcome } from "./blocks";
 import { storeBlock } from "./blocks";
 import { closedBy, intervalMs, isStale, type Bar } from "./tape";
-import { Amounts, Money, type MoneyWire } from "../units/money";
-import { canonicalHash } from "../infrastructure/canonical";
+import { Amounts, canonicalHash, Money, type MoneyWire, singleFlight } from "@agentix/kernel";
 
 const REFLEX: By = { kind: "reflex" };
 const SCOUT: By = { kind: "scout" };
@@ -34,8 +33,47 @@ const blocksOf = (db: Database, versionId: number): Block[] => {
   return JSON.parse(row.blocks) as Block[];
 };
 
-// The reflex: blocks running with no model. The same code runs live and in a studio test. Only
-// what readBars reads from and what the clock says differ.
+// What the blocks say, as plain functions: the reflex below and a studio test both call them, so a
+// test decides exactly as live does.
+
+/** The bars a block may see at `now` are the closed ones in this range. */
+export function lookback(interval: string, now: number) {
+  const ms = intervalMs(interval);
+  const to = now - (now % ms);
+  return { from: to - LOOKBACK * ms, to };
+}
+
+type CantSay = { block: Block; reason: string };
+
+/** Whether an auto exit fires, trying them in order, and the ones before it that can't say. */
+export async function exitFires(evaluate: Evaluate, blocks: Block[], input: { bars: Bar[]; position: string; side: string }) {
+  const unknown: CantSay[] = [];
+  for (const block of blocks.filter((b) => b.kind === "auto_exit")) {
+    const r = await evaluate(block.hash, input);
+    if (r.outcome === "unknown") unknown.push({ block, reason: r.reason ?? "unknown" });
+    if (r.outcome === "fired") return { fired: true, unknown };
+  }
+  return { fired: false, unknown };
+}
+
+/** Whether any probe fires, and the ones that can't say. */
+export async function probeFires(evaluate: Evaluate, blocks: Block[], bars: Bar[]) {
+  const probes = blocks.filter((b) => b.kind === "probe");
+  const results = await Promise.all(probes.map((b) => evaluate(b.hash, { bars })));
+  const unknown = results.flatMap((r, i): CantSay[] => (r.outcome === "unknown" ? [{ block: probes[i]!, reason: r.reason ?? "unknown" }] : []));
+  return { fired: results.some((r) => r.outcome === "fired"), unknown };
+}
+
+/** A condition gates the firing, and only a real yes passes. The first that doesn't, as a reason. */
+export async function conditionFails(evaluate: Evaluate, blocks: Block[], bars: Bar[]): Promise<string | null> {
+  for (const c of blocks.filter((b) => b.kind === "condition")) {
+    const r = await evaluate(c.hash, { bars });
+    if (r.outcome !== "fired") return `condition ${c.name}: ${r.outcome}`;
+  }
+  return null;
+}
+
+// The reflex: blocks running with no model, live, on the wall clock.
 export function createReflex(deps: {
   db: () => Database | null;
   trading: Pick<Trading, "startMission" | "close" | "exitScope">;
@@ -65,20 +103,14 @@ export function createReflex(deps: {
     const open = d.query("SELECT * FROM missions WHERE deployment_id = ? AND state IN ('live', 'closing')").all(dep.id) as Mission[];
     for (const m of open) {
       if (m.state !== "live") continue;
-      for (const block of blocks.filter((b) => b.kind === "auto_exit")) {
-        const r = await deps.evaluate(block.hash, { bars, position: String(positionOf(d, m.id)), side: m.side });
-        if (r.outcome === "unknown") {
-          // Can't say isn't quiet. It holds, and says so; stops at the venue still stand.
-          once(d, dep.sector_id, block.name, r.reason ?? "unknown", `unknown:${block.hash}:${m.id}:${barT}`);
-          continue;
-        }
-        if (r.outcome !== "fired") continue;
-        try {
-          await deps.trading.close(m.id, undefined, REFLEX);
-        } catch (error) {
-          if (!(error instanceof Refused)) throw error;
-        }
-        break;
+      const exit = await exitFires(deps.evaluate, blocks, { bars, position: String(positionOf(d, m.id)), side: m.side });
+      // Can't say isn't quiet. It holds, and says so; stops at the venue still stand.
+      for (const u of exit.unknown) once(d, dep.sector_id, u.block.name, u.reason, `unknown:${u.block.hash}:${m.id}:${barT}`);
+      if (!exit.fired) continue;
+      try {
+        await deps.trading.close(m.id, undefined, REFLEX);
+      } catch (error) {
+        if (!(error instanceof Refused)) throw error;
       }
     }
   }
@@ -89,13 +121,10 @@ export function createReflex(deps: {
     // One firing per deployment, pair and bar, so a restart can't fire the same bar twice.
     if (d.query("SELECT 1 FROM journal WHERE type = 'signal' AND cause = ?").get(key)) return;
 
-    const probes = blocks.filter((b) => b.kind === "probe");
-    const results = await Promise.all(probes.map((b) => deps.evaluate(b.hash, { bars })));
-    results.forEach((r, i) => {
-      // The same code can run in many deployments, so the deployment is part of what it was.
-      if (r.outcome === "unknown") once(d, dep.sector_id, probes[i]!.name, r.reason ?? "unknown", `unknown:${dep.id}:${probes[i]!.hash}:${barT}`);
-    });
-    if (!results.some((r) => r.outcome === "fired")) return;
+    const probe = await probeFires(deps.evaluate, blocks, bars);
+    // The same code can run in many deployments, so the deployment is part of what it was.
+    for (const u of probe.unknown) once(d, dep.sector_id, u.block.name, u.reason, `unknown:${dep.id}:${u.block.hash}:${barT}`);
+    if (!probe.fired) return;
 
     d.transaction(() =>
       append(d, {
@@ -115,11 +144,8 @@ export function createReflex(deps: {
 
     // The pre-check: fresh tape first, so this holds with the scout off.
     if (isStale(barT, dep.interval, now)) return blocked(`stale tape: as_of ${barT + intervalMs(dep.interval)}`);
-    // A condition gates the firing, and only a real yes passes.
-    for (const c of blocks.filter((b) => b.kind === "condition")) {
-      const r = await deps.evaluate(c.hash, { bars });
-      if (r.outcome !== "fired") return blocked(`condition ${c.name}: ${r.outcome}`);
-    }
+    const failed = await conditionFails(deps.evaluate, blocks, bars);
+    if (failed) return blocked(failed);
     // The rest of the pre-check is the door's own question, creating nothing. Nobody is asked
     // about a signal the door would refuse.
     const qty = JSON.parse(dep.qty) as MoneyWire;
@@ -158,10 +184,8 @@ export function createReflex(deps: {
   /** One beat for one deployment. A new closed bar is what moves it. */
   async function step(dep: Deployment) {
     const d = db();
-    const now = nowFor(d);
-    const ms = intervalMs(dep.interval);
-    const to = now - (now % ms);
-    const from = to - LOOKBACK * ms;
+    const now = Date.now();
+    const { from, to } = lookback(dep.interval, now);
     const segment = await deps.readBars(dep, from, to);
     const bars = closedBy(segment.bars, dep.interval, now);
     const last = bars[bars.length - 1];
@@ -262,21 +286,6 @@ function sectorFacts(d: Database, sectorId: number) {
   }
   const open = (d.query("SELECT COUNT(*) AS n FROM missions WHERE sector_id = ? AND state != 'closed'").get(sectorId) as { n: number }).n;
   return { open_missions: open, realized: realized.toRecord(), fills: rows.length };
-}
-
-/** Work keyed by what it is about: a second start while the first still runs is skipped. */
-export function singleFlight(log: (event: string, detail?: Record<string, unknown>) => void) {
-  const running = new Map<string, Promise<void>>();
-  return {
-    run(key: string, work: () => Promise<void>) {
-      if (running.has(key)) return;
-      const p = work()
-        .catch((error) => log("unit-failed", { unit: key, reason: (error as Error).message }))
-        .finally(() => running.delete(key));
-      running.set(key, p);
-    },
-    drain: () => Promise.allSettled([...running.values()]).then(() => {}),
-  };
 }
 
 export const versionHash = (blocks: Block[]) => canonicalHash(blocks.map((b) => ({ kind: b.kind, hash: b.hash })));

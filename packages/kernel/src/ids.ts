@@ -2,10 +2,11 @@
  * Branded ids, so an orb id can't be passed where a mission id is wanted, and the id makers.
  *
  * Owns:    —
- * Offers:  OrbId, SectorId, MissionId, ActionId, DeploymentId, newActionId (32 chars, a venue's client order id)
+ * Offers:  newActionId (32 chars, a venue's client order id); OrbId, SectorId, MissionId, ActionId, DeploymentId to come
  * Asks:    —
- * Today:   newActionId in host-old/src/trading/door.ts
  * Was:     types/threads.ts (RegistryRowId, ProviderSlug, AttachmentId)
- * Status:  part built
+ * Spec:    context/build-plan.md
+ * Status:  part built: newActionId; the branded ids come module by module as casts are replaced (build plan 0.1)
  */
-export {};
+/** 32 characters, from an alphabet every venue accepts, so it can be the venue's own order id. */
+export const newActionId = () => `act_${crypto.randomUUID().replaceAll("-", "").slice(0, 28)}`;

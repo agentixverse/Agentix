@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { move } from "../lifecycle/machine";
+import { move } from "@agentix/kernel";
 import { missionMachine, type ActionState, type MissionState } from "../lifecycle/machines";
 import { append, fillsOf, type By } from "./journal";
 

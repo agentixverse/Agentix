@@ -1,0 +1,83 @@
+// The rules in packages/README.md, checked on the code wherever it sits: host-old, packages/ and
+// host/. Who owns a table is read from the write-ups' Owns lines, so there is no second list to
+// drift. Build plan 0.3 is the first rule.
+import { Glob } from "bun";
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const ROOT = join(import.meta.dir, "../..");
+const read = (file: string) => readFileSync(join(ROOT, file), "utf8");
+const scan = (...patterns: string[]) => patterns.flatMap((p) => [...new Glob(p).scanSync({ cwd: ROOT })]).sort();
+
+const code = scan("host-old/src/**/*.ts", "packages/*/src/**/*.ts", "host/src/**/*.ts");
+const layout = scan("packages/*/src/**/*.ts", "host/src/**/*.ts");
+// The schema's steps create every table, and run before anything else; they write nothing else.
+const schema = code.filter((f) => /CREATE TABLE/.test(read(f)));
+const tables = new Set(schema.flatMap((f) => [...read(f).matchAll(/CREATE TABLE (?:IF NOT EXISTS )?(\w+)/g)].map((m) => m[1]!)));
+// The one function that moves a stored state writes the table its caller names; the callers are checked.
+const MOVER = /^(host-old\/src\/lifecycle\/machine|packages\/kernel\/src\/machine)\.ts$/;
+
+const field = (text: string, name: string) => [...text.matchAll(new RegExp(`^ \\* ${name}:\\s+(.*)$`, "gm"))].map((m) => m[1]!);
+
+/** table → the file that owns it, and the files in host-old its write-up says hold its code today. */
+const owners = new Map<string, { file: string; today: Set<string> }[]>();
+for (const file of layout) {
+  const text = read(file);
+  const today = new Set(field(text, "Today").flatMap((l) => l.match(/host-old\/src\/[\w/.-]+\.ts/g) ?? []));
+  for (const name of field(text, "Owns").flatMap((l) => l.split(/,\s*/))) {
+    if (tables.has(name)) owners.set(name, [...(owners.get(name) ?? []), { file, today }]);
+  }
+}
+
+function writes(text: string): string[] {
+  const sql = [...text.matchAll(/\b(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM)\s+(\$\{|\w+)/g)].map((m) => m[1]!);
+  const moved = [...text.matchAll(/\bmove\(\s*\w+\s*,\s*\w+\s*,\s*["'`](\w+)["'`]/g)].map((m) => m[1]!);
+  return [...sql, ...moved].filter((t) => t === "${" || tables.has(t));
+}
+
+describe("one owner per table", () => {
+  test("every table has exactly one owner", () => {
+    const wrong = [...tables].filter((t) => owners.get(t)?.length !== 1).map((t) => `${t}: ${owners.get(t)?.map((o) => o.file).join(", ") ?? "no owner"}`);
+    expect(wrong).toEqual([]);
+  });
+
+  test("only its owner writes a table", () => {
+    const wrong: string[] = [];
+    for (const file of code) {
+      if (schema.includes(file) || MOVER.test(file)) continue;
+      for (const table of new Set(writes(read(file)))) {
+        if (table === "${") {
+          wrong.push(`${file} writes a table it names at run time`);
+          continue;
+        }
+        const owner = owners.get(table)?.[0];
+        if (owner && owner.file !== file && !owner.today.has(file)) wrong.push(`${file} writes ${table}, which ${owner.file} owns`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+});
+
+const imports = (text: string) => [...text.matchAll(/^\s*(?:import|export)\b[^"']*?from\s+["']([^"']+)["']/gm)].map((m) => m[1]!);
+
+describe("packages", () => {
+  test("never import each other's code: only kernel sits under them", () => {
+    const wrong: string[] = [];
+    for (const file of scan("packages/*/src/**/*.ts")) {
+      const own = file.split("/")[1];
+      for (const spec of imports(read(file))) {
+        const other = /^@agentix\/([\w-]+)/.exec(spec)?.[1];
+        if (other && other !== own && other !== "kernel") wrong.push(`${file} imports ${spec}`);
+        if (spec.startsWith(".") && !join(file, "..", spec).startsWith(`packages/${own}/`)) wrong.push(`${file} reaches out with ${spec}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  test("are imported through index.ts only", () => {
+    const wrong = scan("host-old/src/**/*.ts", "host-old/tests/**/*.ts", "packages/*/src/**/*.ts", "packages/*/tests/**/*.ts", "host/src/**/*.ts")
+      .flatMap((file) => imports(read(file)).filter((s) => /^@agentix\/[\w-]+\//.test(s) || /packages\//.test(s)).map((s) => `${file} imports ${s}`));
+    expect(wrong).toEqual([]);
+  });
+});

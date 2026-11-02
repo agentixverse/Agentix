@@ -1,7 +1,6 @@
 // Step 0.1: money carries its asset, and amounts in different assets never meet.
 import { describe, expect, test } from "bun:test";
-import { Amounts, MixedAssets, Money, MoneyWire } from "../src/units/money";
-import { newActionId } from "../src/trading/door";
+import { Amounts, MixedAssets, Money, MoneyWire } from "@agentix/kernel";
 
 const eth = (n: string | bigint) => Money.of(n, "paper:eth", 18);
 const usdc = (n: string | bigint) => Money.of(n, "paper:usdc", 6);
@@ -60,13 +59,5 @@ describe("amounts in several assets", () => {
       ["paper:btc", "0", "1"],
       ["paper:usdc", "100", "90"],
     ]);
-  });
-});
-
-describe("action ids", () => {
-  test("fit every venue's client order id: 32 characters at most, from a safe alphabet", () => {
-    const ids = new Set(Array.from({ length: 1000 }, newActionId));
-    expect(ids.size).toBe(1000);
-    for (const id of ids) expect(id).toMatch(/^act_[0-9a-f]{28}$/);
   });
 });

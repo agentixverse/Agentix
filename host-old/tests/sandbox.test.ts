@@ -391,7 +391,7 @@ describe("the whole host, with real workerd", () => {
     expect(done.address).toMatch(/^0x[0-9a-f]{40}$/);
     expect(done.last_error).toBeNull();
     expect((await h.call("GET", `/orbs/${orb.id}/balances`)).balances[0].asset).toBe("paper:usdc");
-    expect((await h.call("GET", "/capabilities")).sandbox.status).toBe("ready");
+    expect((await h.call("GET", "/ready")).parts.sandbox.status).toBe("ready");
   });
 
   test("Ctrl-C stops every worker it started", async () => {
