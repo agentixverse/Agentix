@@ -1,0 +1,11 @@
+/**
+ * Says what it checked and what it didn't: eval, new Function, dynamic import, undeclared hosts.
+ *
+ * Owns:    —
+ * Offers:  scan
+ * Asks:    —
+ * Today:   host/src/threads/scan.ts
+ * Spec:    docs/threads/trust.mdx
+ * Status:  part built
+ */
+export {};

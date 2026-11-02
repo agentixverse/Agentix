@@ -1,12 +1,12 @@
 /**
- * Matches the books against a venue's statement at one moment: exact matches post, timing differences wait, the rest goes to suspense and is filed as a break.
+ * Matches Agentix's record against a venue's statement: exact matches post, timing differences wait, the rest goes to suspense.
  *
- * Owns:    reconcile.baseline, reconcile.unexplained (becoming breaks)
+ * Owns:    —
  * Offers:  —
- * Asks:    sandbox reads, trading/ledger
+ * Asks:    —
  * Today:   host/src/reflex/reconcile.ts (balances only)
+ * Was:     services/trading/reconciliation-service.ts
  * Spec:    docs/threads/reconciliation.mdx#the-process
  * Status:  part built (2.2)
- * Gap:      runs after fills and on a slow schedule, never every second: venues limit requests
  */
 export {};

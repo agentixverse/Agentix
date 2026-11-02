@@ -1,12 +1,11 @@
 /**
- * Your rules, stored and cascaded tradespace → sector → orb; every change on the record.
+ * Your rules, stored on a place and cascaded tradespace → sector → orb; every change on the record.
  *
- * Owns:    the policy columns, policy.changed
+ * Owns:    policy.changed
  * Offers:  —
  * Asks:    —
  * Today:   setPolicy in host/src/api/server.ts: the API writing data
- * Spec:    —
+ * Spec:    docs/concepts/policy.mdx
  * Status:  to move
- * Gap:     transfers need your allowed destinations, with a cooling-off period for new ones; they live here, the door checks them and the wallet checks again
  */
 export {};

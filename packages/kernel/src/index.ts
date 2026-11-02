@@ -1,11 +1,10 @@
 /**
- * kernel's whole public surface. Nothing here imports another package, or anything with side effects.
+ * kernel's whole public surface. It imports no other package and does nothing on import.
  *
  * Owns:    —
- * Offers:  everything below
+ * Offers:  everything in this folder
  * Asks:    nothing
- * Today:   new
- * Spec:    —
+ * Spec:    context/architecture/structure-study.md
  * Status:  to build
  */
 export {};

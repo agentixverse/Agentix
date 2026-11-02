@@ -1,11 +1,13 @@
 /**
- * Actions and their states: requested → sent → done | failed | unknown | resting. sent is written before sending.
+ * Actions and their states; sending through the act capability with sent written first; applying what the thread reports.
  *
- * Owns:    actions, the action machine, action.written_off
+ * Owns:    actions, the action machine, fill
  * Offers:  —
  * Asks:    —
- * Today:   host/src/trading/door.ts and trading.ts
- * Spec:    —
+ * Today:   host/src/trading/trading.ts
+ * Was:     services/trading/fill-service.ts
+ * Was:     services/trading/trade-action-service.ts (actions)
+ * Spec:    docs/concepts/door.mdx#action-states
  * Status:  built, moving
  */
 export {};

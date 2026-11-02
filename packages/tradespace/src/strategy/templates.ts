@@ -5,7 +5,10 @@
  * Offers:  —
  * Asks:    —
  * Today:   host/src/reflex/commands.ts
- * Spec:    —
+ * Was:     services/strategy/strategy-service.ts
+ * Was:     services/strategy/compile-service.ts (compile, approve)
+ * Was:     services/strategy/probe-service.ts
+ * Spec:    docs/concepts/strategies.mdx#templates-and-blocks
  * Status:  built, moving
  */
 export {};

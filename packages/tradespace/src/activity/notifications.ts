@@ -1,11 +1,11 @@
 /**
- * Telling you something needs you: an approval waiting, suspense open too long, a kill raised. Delivery (app, push, email) is host's.
+ * Telling you when something needs you.
  *
  * Owns:    —
  * Offers:  —
  * Asks:    —
- * Today:   new
- * Spec:    the old plan's notifications
+ * Was:     services/system/notification-service.ts (a stub)
+ * Spec:    docs/project/roadmap.mdx#after-that
  * Status:  to build
  */
 export {};

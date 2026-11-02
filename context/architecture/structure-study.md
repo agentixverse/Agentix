@@ -130,10 +130,9 @@ had an empty `workflows/` folder for exactly this.
 wires everything together. Is this orb archived? Which thread is its network thread? What did its
 fills move? The register and the books answer them. The sandbox goes back to running code.
 
-**The backtest stops being a special world.** It builds its scratch world with the register's own
-commands, on a scratch database, with a simulated venue and the tape clock. Then a backtest is
-simply a tradespace that happens to run on history: the same setup path, not only the same
-trading path.
+**The backtest stops being a world at all.** There is one tradespace. A test is a calculation: the
+same blocks and the same door checks over closed bars on the tape clock, with fills from the
+thread's `backtest` settings. It saves only its report. No scratch database, no fake sector or orb.
 
 ## 7. Other things found while looking
 

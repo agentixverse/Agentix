@@ -1,11 +1,12 @@
 /**
- * A position, read from the books: positionOf, closableOf, committedOn. Never written anywhere else.
+ * A position is the sum of its mission's fills, never written.
  *
  * Owns:    —
- * Offers:  —
+ * Offers:  positionOf, closableOf, committedOn
  * Asks:    —
- * Today:   host/src/trading/positions.ts (sums of fills) and committedOn in door.ts
- * Spec:    —
- * Status:  built on fills; moves onto the books in 1.2
+ * Today:   host/src/trading/positions.ts
+ * Was:     services/trading/position-effect.ts
+ * Spec:    docs/concepts/sector.mdx#rules
+ * Status:  built, moving
  */
 export {};

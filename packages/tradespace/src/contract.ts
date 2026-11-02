@@ -5,7 +5,7 @@
  * Offers:  —
  * Asks:    —
  * Today:   the zod schemas at the top of host/src/api/server.ts
- * Spec:    —
+ * Was:     interfaces/api/middleware/validation.ts
  * Status:  to move
  */
 export {};

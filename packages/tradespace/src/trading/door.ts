@@ -1,12 +1,12 @@
 /**
- * The door: the only place an action is created. Pre-trade checks in one transaction: scope, mission, kind, policy in USD, instruments, your long-or-short mandate, kills.
+ * The door: the only place an action is created. Its checks in order, in one transaction.
  *
- * Owns:    the door request, refused
+ * Owns:    refused
  * Offers:  —
  * Asks:    —
  * Today:   host/src/trading/door.ts
- * Spec:    docs/concepts/door.mdx
+ * Was:     services/trading/trade-door.ts
+ * Spec:    docs/concepts/door.mdx#what-the-door-checks-in-order
  * Status:  built, moving
- * Note:    `blocked` (a start refused) and `refused` (an action refused) are one idea filed by two offices today: they become one entry, `refused`, saying what was refused
  */
 export {};

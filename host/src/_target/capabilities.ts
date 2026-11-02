@@ -1,12 +1,11 @@
 /**
- * What works right now and why not: the capabilities report.
+ * What works right now and why not.
  *
  * Owns:    —
  * Offers:  —
  * Asks:    —
  * Today:   host/src/capabilities/report.ts
- * Spec:    —
- * Status:  built, moving
- * Open:    'capabilities' now also names a thread's declared abilities in the thread spec. Which one keeps the word is your call
+ * Status:  built, staying
+ * Note:    'capabilities' also names a thread's declared abilities; which keeps the word is still open
  */
 export {};

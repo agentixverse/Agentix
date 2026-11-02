@@ -41,7 +41,7 @@ The reflex runs blocks with no model: probes, conditions, auto exits, and policy
 | Forward test | a deployment in a paper sector | wall | scout and managers |
 | Live | a deployment in a live sector | wall | scout and managers |
 
-Tests never touch a sector. A test runs the same door and the same reflex in **its own scratch database**, on the tape clock, against a venue that fills at the next bar's open plus slippage and fees. A test's range must end before now, since only closed bars exist. Its report is named by a hash: the same test gives the same hash. Every test lists its fidelity gaps: every way live will differ.
+A test is **a calculation, not a place**. There is one tradespace. A test makes no sector, orb, mission, action or journal entry, so it can't reach money and leaves nothing to clean up. The studio runs the template's blocks over closed bars on the tape clock. It applies the door's checks, and fills each order the way the trading thread's `backtest` settings describe: the next bar's open, plus slippage and fees. The only thing it saves is its report. A test's range must end before now, since only closed bars exist. Its report is named by a hash: the same test gives the same hash. Every test lists its fidelity gaps: every way live will differ.
 
 Not built yet: borrowing a sector's setup, and probe-only tests that show how price moved after a firing.
 

@@ -1,11 +1,10 @@
 /**
- * sandbox's public surface: the spec (for thread authors), releases, the runtime, reads, the act capability, blocks, secrets, the wallet, conformance.
+ * sandbox's public surface: what a thread is (for thread authors), the registry, the spawner, calls over MCP, and blocks.
  *
  * Owns:    —
  * Offers:  —
- * Asks:    kernel, and the ports in ports.ts, which host fills in
- * Today:   new
- * Spec:    —
+ * Asks:    kernel, and ports.ts, which host fills in
+ * Spec:    context/architecture/structure-study.md
  * Status:  to build
  */
 export {};

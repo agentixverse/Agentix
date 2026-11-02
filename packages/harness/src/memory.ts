@@ -1,11 +1,13 @@
 /**
- * Mastra memory in memory.db: resource and conversation ids, never names. The agent's notes, never the truth.
+ * Mastra memory in memory.db: resource sector:<id>, the mission id as the conversation, never names. The manager's notes, never the truth.
  *
  * Owns:    —
  * Offers:  —
  * Asks:    —
- * Today:   host/src/agents/managers.ts
- * Spec:    —
+ * Today:   the Memory and LibSQLStore in host/src/agents/managers.ts
+ * Was:     interfaces/neural/agents/trading-agent.ts (its memory block)
+ * Spec:    docs/concepts/agents.mdx#managers
  * Status:  built, moving
+ * Note:    Mastra calls a conversation a 'thread'; that word stays inside this file
  */
 export {};

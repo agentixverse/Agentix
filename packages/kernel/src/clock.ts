@@ -1,11 +1,11 @@
 /**
- * What decides 'now': the wall clock, unless a database runs on the tape clock in a backtest.
+ * What decides 'now': the wall clock live, the tape clock in a studio test.
  *
  * Owns:    —
  * Offers:  Clock, nowFor, useClock
  * Asks:    —
- * Today:   host/src/trading/journal.ts
- * Spec:    —
+ * Today:   host/src/trading/journal.ts (useClock, nowFor)
+ * Spec:    docs/concepts/tape-and-clock.mdx#the-clock
  * Status:  built, moving
  */
 export {};

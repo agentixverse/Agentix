@@ -244,7 +244,7 @@ has `halt`, `force_exit` and `fenced` for the same three ideas.
 | Doing things after a commit with no outbox | the lost test, the orb requeue special case | the outbox |
 | Polling all of history | halts, 300 bars per second | projections, events and bar-close schedules |
 | A timer driving business logic | the hung tape starving other sectors | schedules per unit, events from the journal |
-| Module-level state | the backtest needing its own copy of everything | everything built by factories |
+| Module-level state | the studio copying a whole world into a scratch database to reuse the trading code | a test is a calculation; the rules are plain functions the studio and live both call |
 | Casts at boundaries | 130 `as` casts | decoders, and a ratchet that only goes down |
 | States spelled out in many places | the in-flight list in 8 places | named predicates |
 | Business logic in the transport layer | the API's policy writes | the API parses, asks and answers |

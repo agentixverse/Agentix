@@ -1,12 +1,16 @@
 /**
- * Blocks with no model: a stored marker per deployment, so every closed bar is checked once, in order; exits, then entries; the pre-check; the scout if on.
+ * Blocks with no model, at each bar's close: every closed bar checked once and in order; exits, then entries, then thresholds. A fired probe is filed as a signal.
  *
- * Owns:    signal, block.unknown, no_go entries
+ * Owns:    signal, block.unknown
  * Offers:  —
- * Asks:    sandbox reads and blocks, trading, agents/scout
+ * Asks:    —
  * Today:   host/src/reflex/reflex.ts
- * Spec:    docs/concepts/strategies.mdx
- * Status:  built, moving (fixes in 2.3)
- * Gap:      reads bars only when one closes, and only those since its cursor, not the last 300 every second
+ * Was:     infrastructure/queues/trading/strategy-monitor/processor.ts
+ * Was:     infrastructure/queues/trading/strategy-monitor/worker.ts
+ * Was:     services/strategy/intent-book.ts
+ * Was:     services/strategy/intent-service.ts
+ * Was:     services/strategy/trigger-plate.ts
+ * Spec:    docs/concepts/strategies.mdx#the-reflex
+ * Status:  built, moving
  */
 export {};

@@ -1,9 +1,11 @@
 /**
- * Following up: ask about every unknown and resting action, keep closing what is closing, carry out standing orders (a flatten kill), and resolve what a crash left at boot.
+ * Following up: ask about every unknown and resting action, keep closing what is closing, carry out a force exit, and resolve what a crash left at boot.
  *
- * Asks:    send.ts, kill-switch (may I?), sandbox threads/act
- * Today:   sweep(), recover() and driveClosing() in host/src/trading/trading.ts
+ * Owns:    —
+ * Offers:  —
+ * Asks:    —
+ * Today:   sweep, recover and driveClosing in host/src/trading/trading.ts
+ * Was:     services/trading/money-boot-pass.ts
  * Status:  built, moving
- * Note:    runs on a schedule and on events (a cancel landing asks about its stop at once), not on a 5-second timer
  */
 export {};

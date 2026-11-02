@@ -20,7 +20,7 @@ These tables replace the previous app's 18. Each one arrives with the flow that 
 | `actions` | the door's record: one row per action and its state | the execution half of `trade_actions`; `intents` (armed state now lives in the block) |
 | `tape` | cached segments, named by hash | new |
 | `templates`, `template_versions` | a template and its versions; a version never changes | the strategy tables |
-| `tests` | studio runs: setup, state and report. A run's missions and actions live in its own scratch database, removed when it ends | the legacy backtest tables |
+| `tests` | studio runs: setup, state and report. A test writes nothing else: its trades are calculated, and appear only in the report | the legacy backtest tables |
 | `managers` | one per mission: its state, and the journal `seq` it has read to | new |
 | `briefs` | what the scout saw for a decision, kept under its hash, as tape segments are. A brief never changes | new |
 
