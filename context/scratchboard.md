@@ -83,7 +83,7 @@ door; in a test, `backtest-impl` is the engine, a venue that fills and judges. S
 - Strategies act on closes of one-minute-or-longer bars. Wrong if you want sub-second reactions.
 - Blocks as expressions cover what strategies need. Wrong if users keep reaching for loops or state;
   then indicators grow, and code (JS only) comes back on the `step` protocol.
-- A CEL build compiles to WebAssembly with a type checker (build plan S1).
+- ~~A CEL build compiles to WebAssembly with a type checker~~: proven by S1 (cel-go, 24 MB, a year of 1m bars in about a second).
 - A WebAssembly module can be handed to an impl as a scoped binding (S2).
 - The router can push into workers at bar rates (S3), and a year of 1m bars runs in seconds in one
   sandbox (S4).

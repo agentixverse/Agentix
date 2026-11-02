@@ -59,7 +59,7 @@ breakout/
 
 ## The reflex
 
-**There is one program, the reflex, and a strategy is what it's given.** The reflex is the same for every strategy: Rust compiled to WebAssembly, running in the strategy's own sandbox. The folder's blocks are data, handed to it when the sandbox starts. Nobody writes a strategy as a program, in any language: you, or an agent, fill in blocks.
+**There is one program, the reflex, and a strategy is what it's given.** The reflex is the same for every strategy: Google's own CEL (cel-go) and the indicators, written in Go and compiled to WebAssembly, running in the strategy's own sandbox. The folder's blocks are data, handed to it when the sandbox starts. Nobody writes a strategy as a program, in any language: you, or an agent, fill in blocks.
 
 On each event, the reflex runs each kind of block in one fixed order, the old rule pattern of event, condition and action, applied to a trade's life:
 
