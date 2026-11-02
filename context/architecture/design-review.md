@@ -130,16 +130,17 @@ This is how any durable log with consumers works, Kafka's committed offsets incl
 | Do it inside the transaction | a thread call or a queue write can't be undone by a rollback |
 | **An outbox: the intent is written in the same transaction; a dispatcher carries it out after the commit, and again at boot until done** | one mechanism for all four cases. Recovery's special steps go. **Chosen** (the transactional-outbox pattern) |
 
-### 2.5 The order of the offices inside `tradespace`
+### 2.5 The order of the modules inside `tradespace`
 
 | Option | Why it fails or wins |
 |---|---|
-| Risk before execution, as in NautilusTrader: the desk asks risk, risk passes to execution | a `freeze` must also stop sends that execution starts itself, like retries, sweeps and standing orders. Execution would have to ask risk, which sits above it |
-| **Execution above risk: the door lives in execution and asks risk, "may I?"** | the kill switch is the one feature everything calls, so it sits low enough for every sender to ask it: the door, the sweep, the wallet's port. Risk's surveillance raises kills; its compliance officer proposes entries to the books below it. **Chosen** |
+| The kill switch above execution, as NautilusTrader puts its risk engine: a strategy asks risk, risk passes to execution | a freeze must also stop sends that execution starts itself, like retries, sweeps and standing orders. Execution would have to ask the kill switch, which sits above it |
+| **Execution above the kill switch: the door lives in `execution` and asks `kill-switch`, "may I?"** | the kill switch is the one feature everything calls, so it sits low enough for every sender to ask it: the door, the sweep, the wallet's port. `policy`'s checks after trades raise kills; the compliance officer proposes entries to the ledger below. **Chosen** |
 | Merge them | puts the thing that trades and the thing that stops trading in one module: the Barings mistake |
 
-The order is: `desk` → `execution` → `risk` → `books` → `register` → `activity`, with
-`workflows` above all of them.
+The order is: `workflows` → `strategies`, `studio`, `agents` → `missions`, `execution` →
+`kill-switch`, `policy` → `positions`, `portfolio` → `accounts`, `sectors`, `orbs`, `threads`,
+`provisioning` → `activity`, `notifications`.
 
 ### 2.6 Effect
 
@@ -178,34 +179,42 @@ starting with the scheduler, which 2.1 rewrites anyway.
 
 ## Part 3. Names
 
-| Today | Becomes | Why |
+An earlier draft of this part proposed renaming the project's own words: `threads` to
+`attachments`, `thread_registry` to `releases`, `halt` and `force_exit` to new kill entries,
+`reconcile` to `break`, `provisioning` to `connect`. That was wrong: those words are the project's,
+and new words must prove themselves. They all stay. Only names made up during the rewrite change.
+
+**Kept: the project's words.** tradespace, sector, orb, thread, `threads`, `thread_registry`,
+mission, door, reflex, scout, manager, studio, template, deployment, probe, block, signal, fill,
+position, portfolio, journal, activity, tape, halt, `force_exit`, fenced, policy, threshold,
+reconcile, `blocked`, `refused`, `no_go`, provisioning, execution, strategies, notifications,
+workflows, kill switch, harness, sandbox, `capabilities`.
+
+**Changed: names made up during the rewrite, replaced by the project's words.**
+
+| Made up | Becomes | Because |
 |---|---|---|
-| `front/`, `middle/`, `back/` | `desk/`, `execution/` and `risk/`, `books/` | what traders actually say; "back" alone reads as "backend". Execution and risk are separate offices (2.5) |
-| `sandbox/src/spec/` | `sandbox/src/contract/` | "spec" means tests in JavaScript (`*.spec.ts`); "contract" matches tradespace's |
-| `sandbox/src/reads/router.ts`, `calls/act.ts`, `storage/thread-storage.ts` | `sandbox/src/threads/read.ts`, `act.ts`, `storage.ts` | the three ways of reaching a thread, side by side |
-| `tradespace/src/contracts.ts` | `contract.ts` | one contract, singular, like sandbox's |
-| `register/provisioning.ts` | `register/connect.ts` | the original word; "provisioning" is jargon |
+| `front/`, `middle/`, `back/`, then `desk/`, `risk/`, `books/`, `register/` | the old plan's modules: `strategies`, `studio`, `agents`, `missions`, `execution`, `kill-switch`, `policy`, `positions`, `portfolio`, `accounts`, `sectors`, `orbs`, `threads`, `provisioning`, `activity`, `notifications` | the office idea is the order modules may ask each other, not a set of new folder words |
+| `sandbox/src/spec/` | `sandbox/src/contract/` | agreed: "spec" reads as test files in JavaScript |
+| `reads/router.ts`, `calls/act.ts`, `storage/thread-storage.ts` | `sandbox/src/threads/read.ts`, `act.ts`, `storage.ts` | the three ways of reaching a thread, under the project's word |
 | `harness/employ.ts` | `harness/agent.ts` | plain |
-| `front/strategies/backtests.ts`, `sim-venue.ts` | `desk/studio/tests.ts`, `desk/studio/simulated-venue.ts` | "studio" and "test" are the original words. "Simulated venue" is the trade's own term |
-| `front/strategies/batches.ts` | `desk/strategies/signals.ts` | the original word; batching is how signals are decided |
-| `middle/execution/engine.ts` | `execution/send.ts` and `execution/sweep.ts` | "engine" says nothing. One sends and hears back; the other follows up |
-| table `threads` | `attachments` | it holds attachments, and its machine is already `attachmentMachine`. "threads" also means the code |
-| table `thread_registry` | `releases` | it holds releases, and its machine is already `releaseMachine` |
-| entries `halt`, `halt.lifted`, `force_exit` | `kill.raised`, `kill.lifted` | one kill switch, one pair of entries |
-| entry `reconcile.unexplained` | `break` | an accountant's word for exactly this |
-| entries `blocked` and `refused` | `refused` | one idea |
-| `createTrading`, `Trading` | `createExecution` | it's the execution office |
-| `host/_target/beat.ts`, `parts.ts` | `schedule.ts`, `readiness.ts` | "beat" is gone (2.1); "readiness" is the standard word |
+| `engine.ts` | `execution/send.ts` and `execution/sweep.ts` | "engine" said nothing; "sweep" is already the code's word |
+| `beat` | `schedule` | "beat" was made up in Flow 05 and never proved itself (2.1) |
 | `By` kind `policy` | removed | nothing uses it |
+
+**Open for you:** `capabilities` now names two things: the host's report of what works, and a
+thread's declared abilities in the thread spec. Which one keeps the word is your call. The kill
+switch spec's levels, `hold`, `flatten` and `freeze`, are also new words. The project already
+has `halt`, `force_exit` and `fenced` for the same three ideas.
 
 ## Part 4. Gaps this review found
 
 | Gap | Fix | Where |
 |---|---|---|
 | A queued test is lost if the host dies before its job is added | the outbox | `activity/outbox.ts` |
-| 300 bars read every second per deployment | read at each bar's close, only bars since the last | `desk/strategies/reflex.ts`, `host/_target/schedule.ts` |
-| Every orb's balance read every second | after each fill, then on a slow schedule, inside the thread's rate limit | `books/reconciliation.ts` |
-| Halts recomputed from all history, 18 times per check | a projection table | `risk/kills/kill-switch.ts` |
+| 300 bars read every second per deployment | read at each bar's close, only bars since the last | `strategies/reflex.ts`, `host/_target/schedule.ts` |
+| Every orb's balance read every second | after each fill, then on a slow schedule, inside the thread's rate limit | `positions/reconciliation.ts` |
+| Halts recomputed from all history, 18 times per check | a projection table | `kill-switch/kill-switch.ts` |
 | Venues limit requests, and nothing knew a thread's limit | `capabilities.rate_limit`, honoured by every read and act | `sandbox/src/contract/capabilities.ts`, `threads/read.ts` |
 | Journal shapes will change over years | grow only; breaks get a new type name | `activity/journal.ts` |
 | One token can do everything | scoped tokens | `host/_target/access.ts` |
@@ -221,7 +230,7 @@ starting with the scheduler, which 2.1 rewrites anyway.
 | `activity/subscriptions.ts` | managers polling, the app stream, surveillance on a timer, notices, kills reacting to breaks |
 | projection tables | halts recomputed, signal outcomes recomputed |
 | `activity/approvals.ts` | four separate "you approve" flows |
-| `register/threads.ts` `threadFor` | 3 lookups |
+| `threads/threads.ts` `threadFor` | 3 lookups |
 | `harness/evidence.ts` | 2 summary functions |
 | `kernel/refusal.ts` | 2 error types |
 | `host/_target/schedule.ts` | the beat, the sweep timer and the idle timer |

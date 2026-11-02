@@ -1,5 +1,5 @@
 /**
- * Archiving an orb, in one transaction: nothing open (execution), its deployments stopped (strategies), the orb archived (register), its workers stopped.
+ * Archiving an orb, in one transaction: nothing open (execution), its deployments stopped (strategies), the orb archived (orbs), its workers stopped.
  *
  * Owns:    —
  * Offers:  —

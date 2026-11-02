@@ -1,5 +1,5 @@
 /**
- * A backtest is a tradespace on a scratch database: built with the register's own commands, run on the tape clock against a simulated venue.
+ * A backtest is a tradespace on a scratch database: built with the same commands sectors, orbs and threads use live, run on the tape clock against a simulated venue.
  *
  * Owns:    tests, the test machine
  * Offers:  —

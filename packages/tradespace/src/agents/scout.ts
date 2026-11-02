@@ -3,7 +3,7 @@
  *
  * Owns:    briefs, scout.decided
  * Offers:  —
- * Asks:    harness, books/positions, register/policy
+ * Asks:    harness, positions/positions, policy/policy
  * Today:   host/src/agents/scout.ts
  * Spec:    —
  * Status:  built, moving

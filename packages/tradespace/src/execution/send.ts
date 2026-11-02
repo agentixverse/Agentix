@@ -3,7 +3,7 @@
  *
  * Offers:  —
  * Owns:    fill, fill.not_applied
- * Asks:    sandbox act (the capability), books
+ * Asks:    sandbox act (the capability), positions/ledger
  * Today:   host/src/trading/trading.ts
  * Spec:    —
  * Status:  built, moving

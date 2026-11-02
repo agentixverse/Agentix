@@ -3,7 +3,7 @@
  *
  * Owns:    —
  * Offers:  —
- * Asks:    harness, books (proposals), approvals
+ * Asks:    harness, positions/ledger (proposals only), activity/approvals
  * Today:   new
  * Spec:    docs/threads/reconciliation.mdx#the-compliance-officer
  * Status:  to build (2.4)

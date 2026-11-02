@@ -3,7 +3,7 @@
  *
  * Owns:    —
  * Offers:  —
- * Asks:    sandbox reads, register/accounts (price source)
+ * Asks:    sandbox reads, accounts (your price source)
  * Today:   new
  * Spec:    docs/threads/spec.mdx
  * Status:  to build (1.4)

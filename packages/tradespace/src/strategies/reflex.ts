@@ -3,7 +3,7 @@
  *
  * Owns:    signal, block.unknown, no_go entries
  * Offers:  —
- * Asks:    sandbox reads and blocks, execution, desk/agents/scout
+ * Asks:    sandbox reads and blocks, execution, agents/scout
  * Today:   host/src/reflex/reflex.ts
  * Spec:    docs/concepts/strategies.mdx
  * Status:  built, moving (fixes in 2.3)
