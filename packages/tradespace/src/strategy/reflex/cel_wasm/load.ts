@@ -26,7 +26,7 @@ declare global {
   var celCheck: ((kind: string, source: string) => string) | undefined;
   var celEvaluate: ((kind: string, source: string, bars: string) => string) | undefined;
   var celReady: boolean | undefined;
-  var Go: new () => { importObject: WebAssembly.Imports; run(instance: WebAssembly.Instance): Promise<void> };
+  var Go: new () => { importObject: Parameters<typeof WebAssembly.instantiate>[1]; run(instance: WebAssembly.Instance): Promise<void> };
 }
 
 /** Where the built module is, for a runtime that reads it from disk (Bun). workerd imports it as a module instead. */
@@ -35,7 +35,7 @@ export const wasmFile = new URL("./dist/cel_wasm.wasm", import.meta.url);
 let started: Promise<CelWasm> | undefined;
 
 /** Starts the module once per isolate, from its compiled module (workerd) or its bytes (Bun). */
-export function load(wasm: WebAssembly.Module | BufferSource): Promise<CelWasm> {
+export function load(wasm: WebAssembly.Module | ArrayBuffer | Uint8Array): Promise<CelWasm> {
   started ??= (async () => {
     const go = new Go();
     const instance =
