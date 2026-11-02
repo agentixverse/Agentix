@@ -35,12 +35,15 @@ packages/
                                  · policy · reconciliation · portfolio
                     activity/    journal · stream · outbox · notifications
                     contract
+  reflex/           checker · indicators · main   (Go, built to WebAssembly: see its README)
 host/src/           main · composition · readiness
                     workflows/       archive-orb · revoke-trust
                     api/             server · mcp · panels · stream · routes/ (sectors, orbs, threads, strategy, missions, portfolio)
                     infrastructure/  config · queue · schedule · lock · token
                                      database/ (connection · migrations/ index and one file per step)
 ```
+
+`reflex/` is the one package in Go: cel-go is the only CEL with a type checker (build plan S1). It has no `package.json` or `index.ts`; JS reaches it only through the module it builds.
 
 `host/` is the new host, written out like the packages. `host-old/` is the code that runs today; it empties as each part moves. Tests arrive with the code and mirror `src`, as the old host's `tests` mirrored its `src`.
 
