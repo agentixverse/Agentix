@@ -1,4 +1,4 @@
-module agentix/reflex
+module agentix/cel_wasm
 
 go 1.27.3
 

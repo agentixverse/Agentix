@@ -3,7 +3,7 @@
  *
  * Owns:    signal, block.unknown
  * Offers:  —
- * Asks:    —
+ * Asks:    ./reflex/cel_wasm (load: check a block against its kind, evaluate it on the bar that has just closed)
  * Today:   host-old/src/reflex/reflex.ts
  * Was:     infrastructure/queues/trading/strategy-monitor/processor.ts
  * Was:     infrastructure/queues/trading/strategy-monitor/worker.ts
