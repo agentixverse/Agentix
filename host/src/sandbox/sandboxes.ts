@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { z } from "zod";
+import { MoneyWire } from "../units/money";
 import type { Capability } from "../capabilities/report";
 import { canonicalHash, sha256 } from "../infrastructure/canonical";
 import { sandboxMachine, type SandboxState } from "../lifecycle/machines";
@@ -15,16 +16,11 @@ export class ThreadUnavailable extends Error {}
 
 export type Scope = { release_hash: string; thread: string; orb_id: number; sector_id: number };
 
-export const Money = z.strictObject({
-  amount: z.string().regex(/^-?\d+$/),
-  asset: z.string().min(1),
-  decimals: z.number().int().min(0).max(36),
-});
 export const Balances = z.object({
   address: z.string().nullable().optional(),
   simulated: z.boolean().optional(),
   as_of: z.number().int().positive(),
-  balances: z.array(Money),
+  balances: z.array(MoneyWire),
 });
 
 const MAX_STORAGE = 5_000_000;

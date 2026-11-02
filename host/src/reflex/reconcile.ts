@@ -2,17 +2,18 @@ import type { Database } from "bun:sqlite";
 import type { Sandboxes } from "../sandbox/sandboxes";
 import { ThreadUnavailable } from "../sandbox/sandboxes";
 import { RECONCILE as KEY, liftHalt, raiseHalt } from "../trading/halts";
-import { append, type By, type Money } from "../trading/journal";
+import { append, type By } from "../trading/journal";
+import { Amounts, Money, type MoneyWire } from "../units/money";
 
 const REFLEX: By = { kind: "reflex" };
 
-type Baseline = { seq: number; balances: Money[] };
+type Baseline = { seq: number; balances: MoneyWire[] };
 
 function baselineOf(d: Database, sectorId: number, orbId: number): Baseline | null {
   const row = d
     .query("SELECT seq, content FROM journal WHERE sector_id = ? AND type = 'reconcile.baseline' AND json_extract(content, '$.orb_id') = ? ORDER BY seq DESC LIMIT 1")
     .get(sectorId, orbId) as { seq: number; content: string } | null;
-  return row && { seq: row.seq, balances: (JSON.parse(row.content) as { balances: Money[] }).balances };
+  return row && { seq: row.seq, balances: (JSON.parse(row.content) as { balances: MoneyWire[] }).balances };
 }
 
 // A balance change no action explains: on venues that hold their own keys, money can move without
@@ -39,20 +40,13 @@ export async function reconcileOrb(d: Database, sandboxes: Pick<Sandboxes, "bala
       append(d, { sector_id: orb.sector_id, type: "reconcile.baseline", by: REFLEX, content: { orb_id: orb.id, balances: report.balances, as_of: report.as_of } });
       return;
     }
-    const expected = new Map(base.balances.map((b) => [b.asset, BigInt(b.amount)]));
+    const expected = new Amounts().addAll(base.balances.map(Money.from));
     const fills = d
       .query(`SELECT j.content FROM journal j JOIN actions a ON a.id = j.cause WHERE j.type = 'fill' AND a.orb_id = ? AND j.seq > ?`)
       .all(orb.id, base.seq) as { content: string }[];
-    for (const f of fills) {
-      for (const m of (JSON.parse(f.content) as { moved?: Money[] }).moved ?? []) {
-        expected.set(m.asset, (expected.get(m.asset) ?? 0n) + BigInt(m.amount));
-      }
-    }
-    const reported = new Map(report.balances.map((b) => [b.asset, BigInt(b.amount)]));
-    for (const asset of new Set([...expected.keys(), ...reported.keys()])) {
-      const want = expected.get(asset) ?? 0n;
-      const got = reported.get(asset) ?? 0n;
-      if (want === got) continue;
+    for (const f of fills) expected.addAll(((JSON.parse(f.content) as { moved?: MoneyWire[] }).moved ?? []).map(Money.from));
+    const reported = new Amounts().addAll(report.balances.map(Money.from));
+    for (const { asset, want, got } of expected.differences(reported)) {
       const halted = d.query("SELECT 1 FROM journal WHERE type = 'reconcile.unexplained' AND cause = ?").get(`reconcile:${orb.id}:${base.seq}:${asset}`);
       if (!halted) {
         append(d, { sector_id: orb.sector_id, type: "reconcile.unexplained", by: REFLEX, cause: `reconcile:${orb.id}:${base.seq}:${asset}`, content: { orb_id: orb.id, asset, expected: String(want), reported: String(got), as_of: report.as_of } });

@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { canonicalHash } from "../infrastructure/canonical";
-import type { Money } from "../trading/journal";
+import type { MoneyWire } from "../units/money";
 import { installedRelease } from "../threads/releases";
 import { Refusal } from "../tradespace/errors";
 import { storeBlock, type Block } from "./blocks";
@@ -28,7 +28,7 @@ export function createTemplate(db: Database, dataDir: string, c: { command_id: s
   }).immediate();
 }
 
-export function createDeployment(db: Database, c: { command_id: string; version_id: number; orb_id: number; pair: string; interval: string; qty: Money }) {
+export function createDeployment(db: Database, c: { command_id: string; version_id: number; orb_id: number; pair: string; interval: string; qty: MoneyWire }) {
   const hash = canonicalHash(c);
   const seen = db.query("SELECT * FROM deployments WHERE command_id = ?").get(c.command_id) as (Deployment & { command_hash: string }) | null;
   if (seen) {
@@ -55,7 +55,7 @@ export function createDeployment(db: Database, c: { command_id: string; version_
 
 export function createTest(
   db: Database,
-  c: { command_id: string; version_id: number; thread: string; pair: string; interval: string; from: number; to: number; qty: Money; fee_bps?: number; slippage_bps?: number }
+  c: { command_id: string; version_id: number; thread: string; pair: string; interval: string; from: number; to: number; qty: MoneyWire; fee_bps?: number; slippage_bps?: number }
 ) {
   const { command_id, version_id, ...rest } = c;
   const hash = canonicalHash(c);

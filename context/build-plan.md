@@ -91,4 +91,6 @@ The wallet and transfers wait for the first chain thread.
 
 | # | State |
 |---|---|
-| 0.1–5.2 | not started |
+| 0.1 | **done.** `Money` and `Amounts` in `src/units/money.ts`; one wire shape, `MoneyWire`; asset names `type:address`; a limit in another asset refuses the trade instead of skipping it. Positions stay plain numbers until the books (1.2) give each one its account. Branded ids come module by module as the ratchet replaces casts, since no bug so far came from swapped ids |
+| 0.2 | **done.** Action ids are `act_` and 28 hex characters |
+| 0.3–5.2 | not started |

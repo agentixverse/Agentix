@@ -5,6 +5,7 @@ import type { Capability } from "../capabilities/report";
 import type { HostState } from "../lifecycle/machines";
 import { ThreadUnavailable } from "../sandbox/sandboxes";
 import { BlockInput, storeBlock } from "../reflex/blocks";
+import { AssetId } from "../units/money";
 import { createDeployment, createTemplate, createTest } from "../reflex/commands";
 import { moveTest } from "../reflex/studio";
 import { kindOf } from "../threads/manifest";
@@ -39,7 +40,7 @@ const CreateOrb = z.strictObject({
 });
 const UpdateOrb = z.strictObject({ name: text.optional(), context: z.string().max(20_000).optional() });
 const Attach = z.strictObject({ thread: text });
-const Qty = z.strictObject({ amount: z.string().regex(/^[1-9]\d*$/), asset: text, decimals: z.number().int().min(0).max(36) });
+const Qty = z.strictObject({ amount: z.string().regex(/^[1-9]\d*$/), asset: AssetId, decimals: z.number().int().min(0).max(36) });
 const StartMission = z.strictObject({ command_id: commandId, orb_id: z.number().int().positive(), pair: text, side: z.enum(["buy", "sell"]), qty: Qty });
 const CloseMission = z.strictObject({ qty: z.string().regex(/^[1-9]\d*$/).optional() });
 const ArmStop = z.strictObject({ trigger_price: z.string().regex(/^\d+(\.\d+)?$/) });

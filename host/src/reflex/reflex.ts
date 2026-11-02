@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import type { Judge } from "../agents/scout";
 import { Refused, SectorPolicy, checkStart } from "../trading/door";
 import { activeHalts, liftHalt, raiseHalt } from "../trading/halts";
-import { append, nowFor, type By, type Money } from "../trading/journal";
+import { append, nowFor, type By } from "../trading/journal";
 import { positionOf, type Mission } from "../trading/positions";
 import { raiseForceExit, type Trading } from "../trading/trading";
 import { Refusal } from "../tradespace/errors";
@@ -10,6 +10,7 @@ import { getSector } from "../tradespace/sectors";
 import type { Block, Evaluate, Outcome } from "./blocks";
 import { storeBlock } from "./blocks";
 import { closedBy, intervalMs, isStale, type Bar } from "./tape";
+import { Amounts, Money, type MoneyWire } from "../units/money";
 import { canonicalHash } from "../infrastructure/canonical";
 
 const REFLEX: By = { kind: "reflex" };
@@ -121,7 +122,7 @@ export function createReflex(deps: {
     }
     // The rest of the pre-check is the door's own question, creating nothing. Nobody is asked
     // about a signal the door would refuse.
-    const qty = JSON.parse(dep.qty) as Money;
+    const qty = JSON.parse(dep.qty) as MoneyWire;
     try {
       checkStart(d, { orb_id: dep.orb_id, pair: dep.pair, qty });
     } catch (error) {
@@ -253,14 +254,14 @@ export type Reflex = ReturnType<typeof createReflex>;
 
 /** What a threshold sees. Money is whole units per asset, never added across assets. */
 function sectorFacts(d: Database, sectorId: number) {
-  const realized: Record<string, string> = {};
+  const realized = new Amounts();
   const rows = d.query("SELECT content FROM journal WHERE sector_id = ? AND type = 'fill'").all(sectorId) as { content: string }[];
   for (const r of rows) {
-    const pnl = (JSON.parse(r.content) as { pnl?: Money }).pnl;
-    if (pnl) realized[pnl.asset] = String(BigInt(realized[pnl.asset] ?? "0") + BigInt(pnl.amount));
+    const pnl = (JSON.parse(r.content) as { pnl?: MoneyWire }).pnl;
+    if (pnl) realized.add(Money.from(pnl));
   }
   const open = (d.query("SELECT COUNT(*) AS n FROM missions WHERE sector_id = ? AND state != 'closed'").get(sectorId) as { n: number }).n;
-  return { open_missions: open, realized, fills: rows.length };
+  return { open_missions: open, realized: realized.toRecord(), fills: rows.length };
 }
 
 /** Work keyed by what it is about: a second start while the first still runs is skipped. */

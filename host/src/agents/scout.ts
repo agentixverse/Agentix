@@ -3,7 +3,7 @@ import { Agent } from "@mastra/core/agent";
 import { z } from "zod";
 import { canonicalHash } from "../infrastructure/canonical";
 import { OrbPolicy, SectorPolicy, committedOn } from "../trading/door";
-import type { Money } from "../trading/journal";
+import type { MoneyWire } from "../units/money";
 import { positionOf } from "../trading/positions";
 import type { Bar } from "../reflex/tape";
 import type { Model } from "./model";
@@ -24,7 +24,7 @@ export type Signal = {
   deployment_id: number;
   pair: string;
   interval: string;
-  qty: Money;
+  qty: MoneyWire;
   bar_t: number;
   tape_hash: string;
   bars: Bar[];

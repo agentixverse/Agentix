@@ -6,11 +6,12 @@ import { migrate, openDatabase } from "../infrastructure/database";
 import { move } from "../lifecycle/machine";
 import { testMachine } from "../lifecycle/machines";
 import type { Sandboxes } from "../sandbox/sandboxes";
-import { useClock, type Fill, type Money } from "../trading/journal";
+import { useClock, type Fill } from "../trading/journal";
 import { createTrading } from "../trading/trading";
 import type { Evaluate } from "./blocks";
 import { createReflex, type Deployment } from "./reflex";
 import { intervalMs, readSegment, type Bar } from "./tape";
+import { Amounts, Money, type MoneyWire } from "../units/money";
 
 export type TestSetup = {
   thread: string;
@@ -19,7 +20,7 @@ export type TestSetup = {
   interval: string;
   from: number;
   to: number;
-  qty: Money;
+  qty: MoneyWire;
   fee_bps: number;
   slippage_bps: number;
 };
@@ -161,11 +162,11 @@ export async function runTest(deps: {
       const { action_id: _, mission_id, ...f } = JSON.parse(e.content) as Fill;
       return { mission: mission_id, at: e.at, ...f };
     });
-    const realized: Record<string, string> = {};
-    const fees: Record<string, string> = {};
+    const realized = new Amounts();
+    const fees = new Amounts();
     for (const f of fills) {
-      if (f.pnl) realized[f.pnl.asset] = String(BigInt(realized[f.pnl.asset] ?? "0") + BigInt(f.pnl.amount));
-      if (f.fee) fees[f.fee.asset] = String(BigInt(fees[f.fee.asset] ?? "0") + BigInt(f.fee.amount));
+      if (f.pnl) realized.add(Money.from(f.pnl));
+      if (f.fee) fees.add(Money.from(f.fee));
     }
     const open = (scratch.query("SELECT COUNT(*) AS n FROM missions WHERE state != 'closed'").get() as { n: number }).n;
     const body = {
@@ -173,8 +174,8 @@ export async function runTest(deps: {
       tape_hash: segment.hash,
       signals,
       fills,
-      realized,
-      fees,
+      realized: realized.toRecord(),
+      fees: fees.toRecord(),
       still_open: open,
       held_at_end: String(venue.held()),
       fidelity_gaps: GAPS,

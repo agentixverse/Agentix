@@ -147,7 +147,7 @@ async function cancel(id, args, env) {
     } else if (!blob.reports[args.target]) {
       blob.burned[args.target] = true;
     }
-    const report = { action_id: args.action_id, state: "filled", filled: { amount: "0", asset: "none", decimals: 0 }, at: Date.now() };
+    const report = { action_id: args.action_id, state: "filled", at: Date.now() };
     blob.reports[args.action_id] = report;
     await write(env, etag, blob);
     return rpc(id, { result: report });

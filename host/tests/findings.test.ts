@@ -280,10 +280,19 @@ describe("a verdict reads one moment", () => {
 describe("amounts compare only within one asset", () => {
   test("a position in another asset doesn't count toward a limit in this one", async () => {
     const { h, orb } = await setup();
-    await h.call("PUT", `/orbs/${orb.id}/policy`, { max_position: { asset: "paper:eth", amount: "10" } });
+    // Opened before there was a limit.
     expect((await start(h, orb, "ok-a/USDC", { amount: "8", asset: "paper:btc", decimals: 0 })).status).toBe(201);
+    await h.call("PUT", `/orbs/${orb.id}/policy`, { max_position: { asset: "paper:eth", amount: "10" } });
     expect((await start(h, orb, "ok-b/USDC", { amount: "5", asset: "paper:eth", decimals: 0 })).status).toBe(201);
     expect((await start(h, orb, "ok-c/USDC", { amount: "6", asset: "paper:eth", decimals: 0 })).status).toBe(409);
+  });
+
+  test("a limit the door can't measure a trade against refuses it, never waves it through", async () => {
+    const { h, orb } = await setup();
+    await h.call("PUT", `/orbs/${orb.id}/policy`, { max_per_trade: { asset: "paper:usdc", amount: "100000000" } });
+    const r = await start(h, orb, "ok-ok/USDC", { amount: "5", asset: "paper:eth", decimals: 0 });
+    expect(r.status).toBe(409);
+    expect(r.body.error).toContain("can't measure");
   });
 });
 

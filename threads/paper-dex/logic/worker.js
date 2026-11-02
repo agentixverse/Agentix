@@ -299,8 +299,8 @@ async function cancelTool(id, args, env) {
   blob.resting ??= {};
   const { action_id, target } = args;
   if (blob.actions[action_id]) return rpcResult(id, blob.actions[action_id]);
-  const zero = { amount: "0", asset: "none", decimals: 0 };
-  const report = { action_id, state: "filled", filled: zero, at: Date.now(), simulated: true };
+  // A cancel fills nothing, so it reports no fill at all.
+  const report = { action_id, state: "filled", at: Date.now(), simulated: true };
   if (blob.resting[target]) {
     blob.actions[target] = { ...blob.actions[target], state: "cancelled", at: Date.now() };
     delete blob.resting[target];

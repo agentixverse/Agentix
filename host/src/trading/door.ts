@@ -1,9 +1,11 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
+import { AssetId } from "../units/money";
 import { move } from "../lifecycle/machine";
 import { missionMachine } from "../lifecycle/machines";
 import { Manifest } from "../threads/manifest";
-import { append, type By, type Money } from "./journal";
+import { append, type By } from "./journal";
+import type { MoneyWire } from "../units/money";
 import { FENCED, haltsOn } from "./halts";
 import { actionsOf, closableOf, filledOf, getMission, isInFlight, positionOf, type Action, type Mission, type Side } from "./positions";
 
@@ -21,7 +23,7 @@ export class Refused extends Error {
 }
 
 // A limit always names its asset.
-const Limit = z.strictObject({ asset: z.string().min(1), amount: z.string().regex(/^\d+$/) });
+const Limit = z.strictObject({ asset: AssetId, amount: z.string().regex(/^\d+$/) });
 export const OrbPolicy = z.strictObject({
   pairs: z.array(z.string().min(1)).optional(),
   max_per_trade: Limit.optional(),
@@ -88,7 +90,7 @@ export function committedOn(db: Database, orbId: number, asset: string): bigint 
 }
 
 // Every layer must pass. A crash in here counts as a refusal.
-function checkPolicy(db: Database, orb: ReturnType<typeof requireOrb>, pair: string, qty: Money, newMission: boolean) {
+function checkPolicy(db: Database, orb: ReturnType<typeof requireOrb>, pair: string, qty: MoneyWire, newMission: boolean) {
   let orbPolicy: z.infer<typeof OrbPolicy>;
   let sectorPolicy: z.infer<typeof SectorPolicy>;
   try {
@@ -99,12 +101,21 @@ function checkPolicy(db: Database, orb: ReturnType<typeof requireOrb>, pair: str
   }
   if (orbPolicy.pairs && !orbPolicy.pairs.includes(pair)) throw new Refused("policy", `${pair} isn't allowed on this orb`);
   const amount = BigInt(qty.amount);
+  // A limit the door can't measure this trade against refuses it, the way a crash does. It is
+  // never skipped: that let a 100 USDC limit wave through a 5 ETH trade.
+  const measurable = (limit: { asset: string }, name: string) => {
+    if (limit.asset !== qty.asset) {
+      throw new Refused("policy", `the ${name} limit is in ${limit.asset} and this trade is in ${qty.asset}, so the door can't measure it`);
+    }
+  };
   const perTrade = orbPolicy.max_per_trade;
-  if (perTrade && perTrade.asset === qty.asset && amount > BigInt(perTrade.amount)) {
-    throw new Refused("policy", `${qty.amount} ${qty.asset} is over the limit of ${perTrade.amount} per trade`);
+  if (perTrade) {
+    measurable(perTrade, "per-trade");
+    if (amount > BigInt(perTrade.amount)) throw new Refused("policy", `${qty.amount} ${qty.asset} is over the limit of ${perTrade.amount} per trade`);
   }
   const maxPos = orbPolicy.max_position;
-  if (maxPos && maxPos.asset === qty.asset) {
+  if (maxPos) {
+    measurable(maxPos, "position");
     const committed = committedOn(db, orb.id, qty.asset);
     if (committed + amount > BigInt(maxPos.amount)) {
       throw new Refused("policy", `${committed + amount} ${qty.asset} would pass the limit of ${maxPos.amount}`);
@@ -118,7 +129,7 @@ function checkPolicy(db: Database, orb: ReturnType<typeof requireOrb>, pair: str
   }
 }
 
-export type StartMission = { orb_id: number; pair: string; side: Side; qty: Money; started_by: By["kind"]; command_id: string; command_hash: string };
+export type StartMission = { orb_id: number; pair: string; side: Side; qty: MoneyWire; started_by: By["kind"]; command_id: string; command_hash: string };
 
 /** The pre-check and start_mission's guard: the same question, creating nothing. */
 export function checkStart(db: Database, c: Pick<StartMission, "orb_id" | "pair" | "qty">) {
@@ -131,8 +142,11 @@ export function checkStart(db: Database, c: Pick<StartMission, "orb_id" | "pair"
   return orb;
 }
 
+/** 32 characters, from an alphabet every venue accepts, so it can be the venue's own order id. */
+export const newActionId = () => `act_${crypto.randomUUID().replaceAll("-", "").slice(0, 28)}`;
+
 function mint(db: Database, a: Omit<Action, "id" | "state" | "mismatches" | "reason" | "created_at">): Action {
-  const id = `act_${crypto.randomUUID()}`;
+  const id = newActionId();
   db.query(
     `INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, target_id, pair, side,
        qty_amount, qty_asset, qty_decimals, trigger_price, state, started_by, created_at)
@@ -156,7 +170,7 @@ const entryOf = (db: Database, m: Mission) => actionsOf(db, m.id).find((a) => a.
 const activeStop = (db: Database, m: Mission) => actionsOf(db, m.id).find((a) => a.effect === "stop" && isInFlight(a));
 
 /** The entry. Checks everything again: the answer the pre-check gave may be stale. */
-export function admitEntry(db: Database, missionId: number, qty: Money, by: By): Action {
+export function admitEntry(db: Database, missionId: number, qty: MoneyWire, by: By): Action {
   const m = requireOpen(db, missionId);
   db.query("UPDATE missions SET entry_tried = 1 WHERE id = ?").run(m.id);
   if (m.state !== "opening") throw new Refused("mission", `mission ${m.id} is ${m.state}, so it can't enter`);

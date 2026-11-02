@@ -1,14 +1,11 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
+import { MoneyWire } from "../units/money";
 
 // The sector's append-only record. One schema per type, checked on write, so a row can't say
 // POSITION_EXITED and carry anything else (17 F02). The database refuses updates and deletes.
-export const Money = z.strictObject({
-  amount: z.string().regex(/^-?\d+$/),
-  asset: z.string().min(1),
-  decimals: z.number().int().min(0).max(36),
-});
-export type Money = z.infer<typeof Money>;
+// One shape for money on the wire, everywhere: the journal, thread replies, the API.
+export { MoneyWire };
 
 const Scope = z.strictObject({ kind: z.enum(["sector", "orb"]), id: z.number().int() });
 
@@ -22,11 +19,11 @@ const SCHEMAS = {
     mission_id: z.number(),
     pair: z.string(),
     side: z.enum(["buy", "sell"]),
-    qty: Money,
+    qty: MoneyWire,
     price: z.string(),
-    fee: Money.optional(),
-    pnl: Money.optional(),
-    moved: z.array(Money).optional(),
+    fee: MoneyWire.optional(),
+    pnl: MoneyWire.optional(),
+    moved: z.array(MoneyWire).optional(),
     simulated: z.boolean(),
   }),
   "fill.not_applied": z.strictObject({ action_id: z.string(), reason: z.string(), said: z.unknown() }),
@@ -49,7 +46,7 @@ const SCHEMAS = {
   "manager.said": z.strictObject({ mission_id: z.number(), text: z.string(), through_seq: z.number().int() }),
   "manager.failed": z.strictObject({ mission_id: z.number(), reason: z.string(), through_seq: z.number().int() }),
   "block.unknown": z.strictObject({ block: z.string(), reason: z.string() }),
-  "reconcile.baseline": z.strictObject({ orb_id: z.number(), balances: z.array(Money), as_of: z.number() }),
+  "reconcile.baseline": z.strictObject({ orb_id: z.number(), balances: z.array(MoneyWire), as_of: z.number() }),
   "reconcile.unexplained": z.strictObject({ orb_id: z.number(), asset: z.string(), expected: z.string(), reported: z.string(), as_of: z.number() }),
 } as const;
 

@@ -7,7 +7,7 @@ import { ThreadUnavailable, type Sandboxes, type Scope } from "../sandbox/sandbo
 import { Refusal } from "../tradespace/errors";
 import { Refused, admitClose, admitEntry, admitStop, checkStart, journalRefusal, threadFor, } from "./door";
 import { FENCED, FORCE_EXIT, RECONCILE, UNHEALTHY, activeHalts, isFenced, liftHalt, raiseHalt, type HaltScope } from "./halts";
-import { Money as MoneyShape, append, type By, type Money } from "./journal";
+import { MoneyWire, append, type By } from "./journal";
 import { actionsOf, closableOf, filledOf, getAction, getMission, isInFlight, positionOf, settleMission, type Action, type Mission, type Side } from "./positions";
 
 // What a thread says about an action. Parsed, never trusted, and checked against the action. Its
@@ -15,11 +15,11 @@ import { actionsOf, closableOf, filledOf, getAction, getMission, isInFlight, pos
 const Report = z.object({
   action_id: z.string(),
   state: z.enum(["filled", "cancelled", "rejected", "resting", "not_found"]),
-  filled: MoneyShape.optional(),
+  filled: MoneyWire.optional(),
   price: z.string().regex(/^\d+(\.\d+)?$/).optional(),
-  fee: MoneyShape.optional(),
-  pnl: MoneyShape.optional(),
-  moved: z.array(MoneyShape).optional(),
+  fee: MoneyWire.optional(),
+  pnl: MoneyWire.optional(),
+  moved: z.array(MoneyWire).optional(),
   simulated: z.boolean().optional(),
   at: z.number().int().positive().optional(),
   reason: z.string().optional(),
@@ -370,7 +370,7 @@ export function createTrading(deps: {
     // ── commands ──────────────────────────────────────────────────────────────
     sweepOnce: () => sweep(),
 
-    async startMission(c: { command_id: string; orb_id: number; pair: string; side: Side; qty: Money; started_by?: By["kind"]; deployment_id?: number }) {
+    async startMission(c: { command_id: string; orb_id: number; pair: string; side: Side; qty: MoneyWire; started_by?: By["kind"]; deployment_id?: number }) {
       if (closed) throw new Refusal(503, "the host is stopping, so nothing new opens");
       const d = db();
       const by: By = { kind: c.started_by ?? "user" };

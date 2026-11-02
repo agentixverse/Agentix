@@ -137,7 +137,7 @@ export function createHost(config: Config, deps: Deps = {}) {
         const d = db!;
         const thread = threadForOrb(d, dep.orb_id);
         const scope = { release_hash: thread.release_hash, thread: thread.name, orb_id: dep.orb_id, sector_id: dep.sector_id };
-        const seg = await readSegment(d, (m, p) => sb.call(scope, m, p), thread.name, dep.pair, dep.interval, from, to);
+        const seg = await readSegment(d, (m, p) => sb.call(scope, m, p, deps.callTimeoutMs), thread.name, dep.pair, dep.interval, from, to);
         return { ...seg, thread: thread.name };
       },
     });
