@@ -16,12 +16,20 @@ async function paperAddress(orbId) {
 const rpc = (id, body) => Response.json({ jsonrpc: "2.0", id, ...body });
 
 async function readBalances(env) {
+  // Every paper account starts funded with paper dollars. Trades move it, as read from this orb's
+  // fills in the journal: threads never call each other, they cooperate through the journal.
+  const held = new Map([["paper:usdc", { amount: 100000000000n, decimals: 6 }]]);
+  const res = await env.HOST.fetch("http://host/fills");
+  if (!res.ok) throw new Error(`can't read fills: ${res.status}`);
+  for (const m of await res.json()) {
+    const was = held.get(m.asset) ?? { amount: 0n, decimals: m.decimals };
+    held.set(m.asset, { amount: was.amount + BigInt(m.amount), decimals: m.decimals });
+  }
   return {
     address: await paperAddress(env.SCOPE.orb_id),
     simulated: true,
     as_of: Date.now(),
-    // Every paper account starts funded with paper dollars.
-    balances: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }],
+    balances: [...held].map(([asset, v]) => ({ amount: String(v.amount), asset, decimals: v.decimals })),
   };
 }
 

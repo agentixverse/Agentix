@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { canonicalHash } from "../infrastructure/canonical";
 import { move } from "../lifecycle/machine";
-import { attachmentMachine, orbMachine, type OrbState } from "../lifecycle/machines";
+import { attachmentMachine, deploymentMachine, orbMachine, type OrbState } from "../lifecycle/machines";
 import { fitsNetwork, isSimulated, kindOf } from "../threads/manifest";
 import { byHash, installedRelease, type Release } from "../threads/releases";
 import { Refusal } from "./errors";
@@ -157,6 +157,12 @@ export function detachExtension(db: Database, orbId: number, attachmentId: numbe
     if (!t) throw new Refusal(404, `orb ${orbId} has no attachment ${attachmentId}`);
     if (t.role === "network") throw new Refusal(409, "a network thread is fixed for the orb's life");
     requireNothingOpen(db, orbId, attachmentId);
+    // A running deployment trades through whichever thread declares `trade`. Without it, every
+    // beat after would fail.
+    const actions = byHash(db, t.release_hash)?.manifest.contributes?.actions;
+    const trades = Array.isArray(actions) && actions.includes("trade");
+    const running = db.query("SELECT COUNT(*) AS n FROM deployments WHERE orb_id = ? AND state != 'stopped'").get(orbId) as { n: number };
+    if (t.state === "attached" && trades && running.n) throw new Refusal(409, `${running.n} deployment(s) trade through ${t.name}`);
     if (t.state === "attached") move(db, attachmentMachine, "threads", attachmentId, "attached", "detached");
     return getOrb(db, orbId);
   }).immediate();
@@ -167,6 +173,13 @@ export function archiveOrb(db: Database, id: number): Orb {
     const orb = getOrb(db, id);
     if (orb.state !== "archived") requireNothingOpen(db, id);
     if (orb.state !== "archived") move(db, orbMachine, "orbs", id, orb.state, "archived");
+    // A deployment is a standing intent to trade here. Nothing is open, so it winds down at once.
+    for (const d of db.query("SELECT id, state FROM deployments WHERE orb_id = ? AND state IN ('deployed', 'paused')").all(id) as { id: number; state: "deployed" | "paused" }[]) {
+      move(db, deploymentMachine, "deployments", d.id, d.state, "winding_down");
+    }
+    for (const { id: dep } of db.query("SELECT id FROM deployments WHERE orb_id = ? AND state = 'winding_down'").all(id) as { id: number }[]) {
+      move(db, deploymentMachine, "deployments", dep, "winding_down", "stopped");
+    }
     return getOrb(db, id);
   }).immediate();
 }

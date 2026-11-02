@@ -5,7 +5,7 @@ import { missionMachine } from "../lifecycle/machines";
 import { Manifest } from "../threads/manifest";
 import { append, type By, type Money } from "./journal";
 import { FENCED, haltsOn } from "./halts";
-import { actionsOf, closableOf, getMission, isInFlight, positionOf, type Action, type Mission, type Side } from "./positions";
+import { actionsOf, closableOf, filledOf, getMission, isInFlight, positionOf, type Action, type Mission, type Side } from "./positions";
 
 // The only place an action is created. It checks and creates in one transaction, so two
 // requests can't both spend the same room. Everything is rebuilt from the database; nothing a
@@ -27,7 +27,11 @@ export const OrbPolicy = z.strictObject({
   max_per_trade: Limit.optional(),
   max_position: Limit.optional(),
 });
-export const SectorPolicy = z.strictObject({ max_open_missions: z.number().int().min(0).optional() });
+export const SectorPolicy = z.strictObject({
+  max_open_missions: z.number().int().min(0).optional(),
+  // Enforced by the reflex, on every beat. `code` runs in its own sandbox.
+  thresholds: z.array(z.strictObject({ id: z.string().min(1), code: z.string().min(1), effect: z.enum(["halt", "force_exit"]) })).optional(),
+});
 
 type OrbRow = { id: number; sector_id: number; state: string; policy: string };
 
@@ -67,15 +71,18 @@ function requireNoHalt(db: Database, sectorId: number, orbId: number) {
   if (halts.length) throw new Refused("policy", `halted: ${halts.map((h) => h.reason).join("; ")}`);
 }
 
-/** Positions plus entries still out. An `unknown` entry counts: it may have happened. */
+/**
+ * Positions in this asset plus what entries still out could add. An `unknown` entry counts: it
+ * may have happened. A position is in its entry's asset, so others never add in.
+ */
 function committedOn(db: Database, orbId: number, asset: string): bigint {
   let n = 0n;
   const missions = db.query("SELECT id FROM missions WHERE orb_id = ? AND state != 'closed'").all(orbId) as { id: number }[];
   for (const { id } of missions) {
+    const entry = actionsOf(db, id).find((a) => a.effect === "open");
+    if (!entry || entry.qty_asset !== asset) continue;
     n += positionOf(db, id);
-    for (const a of actionsOf(db, id)) {
-      if (a.effect === "open" && isInFlight(a) && a.qty_asset === asset) n += BigInt(a.qty_amount);
-    }
+    if (isInFlight(entry)) n += BigInt(entry.qty_amount) - filledOf(db, entry.id);
   }
   return n;
 }

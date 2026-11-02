@@ -61,27 +61,27 @@ flowchart LR
 
 | Machine | One per | Kind | Where it lives | Who moves it | Source |
 |---|---|---|---|---|---|
-| [Signal](#signal) | probe firing | derived | journal entries that cite it | the reflex, door, scout | stated |
+| [Signal](#signal) | probe firing | derived | journal entries that cite it | the reflex, door, scout | stated; built in Flow 05, without the scout |
 | [Door request](#door-request) | request | in memory | one transaction | the door | stated; built in Flow 04 |
 | [Mission](#mission) | position on an orb and pair | stored | `missions` | one function, on fills | stated; built in Flow 04 |
 | [Action](#action) | thing done to the outside | stored | `actions` | only the door | stated; built in Flow 04 |
 | [Position](#position) | mission | derived | the sum of its fills | nobody | stated |
 | [Manager](#manager) | mission | in memory | memory is notes; the journal is truth | events | wake rules stated; states filled in |
-| [Block](#block) | armed block | in memory | rebuilt from the deployment | the reflex | filled in, from the previous app's intent book |
-| [Threshold](#threshold) | threshold block and scope | derived | latest `policy` entry | the reflex | effects stated; writing on change filled in |
+| [Block](#block) | armed block | in memory | rebuilt from the deployment | the reflex | filled in, from the previous app's intent book; built in Flow 05 |
+| [Threshold](#threshold) | threshold block and scope | derived | latest `policy` entry | the reflex | effects stated; writing on change filled in; built in Flow 05 |
 | [Halt](#halt) | scope | derived | open `halt` entries | the reflex, door, you | effect stated; set of reasons filled in; built in Flow 04 |
-| [Reconcile](#reconcile) | orb | derived | balance reports and actions | the reflex | stated; waiting for settled actions filled in |
+| [Reconcile](#reconcile) | orb | derived | balance reports and actions | the reflex | stated; waiting for settled actions filled in; built in Flow 05 |
 | [Host](#host) | machine | in memory | the running process | boot and shutdown | stated; `draining` from the review |
 | [Sandbox](#sandbox) | release, scope and config | in memory | workerd | the spawner | `unhealthy` stated; the rest filled in; built in Flow 03 |
-| [Freshness](#freshness) | thread, pair and interval | derived | `as_of` against the clock | the clock | stated |
-| [Tape segment](#tape-segment) | range of bars | stored | `tape` | the host | stated |
+| [Freshness](#freshness) | thread, pair and interval | derived | `as_of` against the clock | the clock | stated; built in Flow 05 |
+| [Tape segment](#tape-segment) | range of bars | stored | `tape` | the host | stated; built in Flow 05, but nothing drops a segment yet |
 | [Entry](#entry) | journal entry | derived | `visible_at` against the clock | the clock | stated |
 | [Release](#release) | content hash | stored | `thread_registry` | the scan, you | stated; built in Flow 02 |
 | [Attachment](#attachment) | thread on an orb | stored | `threads` | you | filled in; built in Flow 02 |
 | [Orb](#orb) | account | stored | `orbs` | a job, you | `created`, `connected` from the map; `archived` filled in; built in Flow 02 |
 | [Sector](#sector) | sector | stored | `sectors` | you | filled in; built in Flow 02 |
 | [Template](#template) | template | stored | `templates` | you | filled in |
-| [Test](#test) | studio run | stored | `tests` | the test runner | filled in |
+| [Test](#test) | studio run | stored | `tests` | the test runner | filled in; built in Flow 05 |
 | [Deployment](#deployment) | template in a sector | stored | `deployments` | the scout, you | words from the map and roadmap; meanings filled in |
 
 The tradespace, journal and policy have no lifecycle. The tradespace exists; journal and policy only grow, one entry or version at a time. The scout holds no state: its work shows up as the signal's `judging`.
@@ -273,8 +273,11 @@ stateDiagram-v2
   open --> down: crash
 ```
 
-Recovery runs in this order. Step 6 is filled in and not modelled.
+`draining` reaches every way in, not only the API: from that moment the reflex and the door open nothing new, while closes and asks still go. **Built in Flow 05.**
 
+Recovery runs in this order. Step 7 is filled in and not modelled.
+
+1. Each `unhealthy` halt lifts. No worker survives a restart, so none is unhealthy now, and the halt was never yours to lift.
 1. Each `requested` action becomes `failed`, because `sent` is written first and this one never left.
 2. Each `sent` action becomes `unknown`, because the process that would have heard the reply is gone.
 3. Signals still in flight and missions that never tried their entry are dropped. Their moment has passed.
@@ -298,9 +301,10 @@ stateDiagram-v2
 | Reason | Raised by | Lifted by |
 |---|---|---|
 | Threshold with effect `halt` | the reflex | the threshold clearing, such as its window resetting |
-| Threshold with effect `force_exit` | the reflex; it also closes every mission in scope | you |
-| Balance change with no action | reconciliation | you |
-| Thread `unhealthy` | the door's timeouts | the thread answering again |
+| Threshold with effect `force_exit` | the reflex, with the `force_exit` halt in the same transaction | you |
+| `force_exit` | you, or a threshold. It is a **standing order**: while it stands, the sweep closes every mission in its scope, so a crash or a fence only delays it | you |
+| Balance change with no action | reconciliation | you, by accepting the balance. It can't be lifted by hand, or the drift would stay unexplained and that asset would never halt again |
+| Thread `unhealthy` | the door's timeouts | the thread answering again, its worker stopping, or a restart |
 | Fenced at boot | recovery | the thread answering, with its actions resolved |
 
 Halted means no new missions and no added risk. Closes still pass, except on a fenced orb, because its thread can't take them yet.
@@ -331,7 +335,7 @@ stateDiagram-v2
   unexplained --> matched: you look, and the new balance is the baseline
 ```
 
-While an action is in flight it may be the explanation, so reconciliation only rules on a change once that orb's actions have settled.
+While an action is in flight it may be the explanation, so reconciliation only rules on a change once that orb's actions have settled. The verdict compares two readings, so they must be of one moment: if any action started while the balance was being read, it waits for the next one.
 
 ### Sandbox
 
@@ -522,6 +526,8 @@ stateDiagram-v2
 | `winding_down` | no | yes | no |
 | `stopped` | no | none left | no |
 
+Archiving the orb moves its deployments through `winding_down` to `stopped` at once, since nothing can be open by then. A thread that a running deployment trades through can't be detached.
+
 Undeploy with **close** closes only this deployment's missions, through the door. Taking an upgrade or changing values doesn't change the state. It applies to new missions only.
 
 ## What must always be true
@@ -610,7 +616,7 @@ The model can't settle these, because they are choices about the product. Each h
 |---|---|---|---|
 | A | **Decided:** what ends an `unknown` action if its thread never comes back? | It "is resolved only by asking the thread", so a deleted thread or a closed venue account would leave it stuck forever | You can write it off by hand, as a journaled entry naming you. Built in Flow 04 |
 | B | Where do fills the venue made on its own go? Liquidation, a position closed by hand on the venue, a delisting | "A fill is accepted only if it names this action", but these have no action, so the mission keeps a position that no longer exists | The thread reports a venue event, the orb halts, and you assign it to a mission as an action with `started_by: venue` |
-| C | Which balance changes count as explained? | Deposits, funding, interest and rebases have no action, so as written each one halts the orb | Threads declare these as journal entries that reconciliation accepts. Deposits still ask you once |
+| C | **Partly decided:** which balance changes count as explained? | Deposits, funding, interest and rebases have no action, so as written each one halts the orb | A fill's `moved` list explains its own changes (built in Flow 05). Funding, interest and rebases still need threads to declare them as entries reconciliation accepts. Deposits ask you once: accepting a balance is built |
 | D | **Decided:** do transfers and signatures need a mission? | The door's second check requires one, but they have none. A panel's Buy click has the same problem | Mission check applies to `trade` kinds only. A Buy click starts a mission, with `started_by: user` |
 | E | Which deployment does a Buy click use? | `start_mission` needs one, and it supplies the exits. A manual trade has neither | Refuse without a deployment. Otherwise a position has no exit, which a template must always yield |
 | F | How does an extension sign on-chain? | Only a network thread may use the key store, and threads can't call each other, so Uniswap on Ethereum can't get its swap signed | The key store signs for the admitted action's thread when its orb's network thread uses wallet custody, and checks the action is `sent` |
@@ -620,7 +626,9 @@ The model can't settle these, because they are choices about the product. Each h
 | J | Who fits a template with the scout off? | Fitting is the scout's job, and it isn't a ten-second call | The switch governs signals only. Fitting runs regardless, or you type the values yourself |
 | K | Can you revoke trust in a release that holds a position? | Trust has no reverse move, and removing a thread could strand a close | Revoking halts its orbs and stops new work. The sandbox stays up until each position is closed |
 | L | **Decided:** how many times is a mismatched fill asked about? | "Asked again" has no end if the thread keeps sending the wrong one | After three, halt the orb and tell you. The action stays `unknown`. Built in Flow 04 |
-| M | Does a threshold crash in the reflex halt? | The door refuses on a crash, but nothing says what the reflex does when it can't evaluate | Yes: treat it as `violated`, and name the block |
+| M | **Decided:** does a threshold crash in the reflex halt? | The door refuses on a crash, but nothing says what the reflex does when it can't evaluate | Yes: treat it as `violated`, and name the block. Built in Flow 05 |
+| N | Does a limit in one asset bind a trade sized in another? | "Every limit names its asset", and the door checks a limit only against trades in that asset. A per-trade limit in USDC never binds a trade sized in ETH, and nothing tells you | Fail closed, as a crash does: admit a trade only if each limit is in its asset or names a price source. A limit the door can't measure counts as broken |
+| O | How does an orb with a resting stop get reconciled? | Reconciliation waits for actions to settle, and a resting stop hasn't. A stop resting for a week leaves its orb unreconciled for a week | Ask about the resting stops in the same read: if none filled, rule; if one did, wait for its fill |
 
 [Open questions](/project/open-questions) lists four more that were already there.
 
@@ -634,5 +642,5 @@ Run it with `npm run state:check`. It writes `context/state-model/results.md` an
 4. **This page against the model.** For the five modelled machines, every move the model makes must be drawn here, and every drawn move must happen in the model or be listed as not modelled. Every machine must be well formed: all states reachable, all states able to finish, no way out of a final state. Every move door.mdx and agents.mdx state must be kept, every failure row mapped, and every new word declared.
 
 <Note>
-**What this does not prove.** The model is small: one orb, up to two pairs, a few units and a limited number of faults. Bugs that need more than that can hide. The other 17 machines are checked for shape only, not behaviour. The model is a design, not the code. The host, release, attachment, orb, sector, action, mission and sandbox machines exist in code so far, and a test holds each one equal to its diagram here. See the [roadmap](/project/roadmap) for what runs. The conformance test for those guarantees still has to be written against real workerd and the real migrated database.
+**What this does not prove.** The model is small: one orb, up to two pairs, a few units and a limited number of faults. Bugs that need more than that can hide. The other 17 machines are checked for shape only, not behaviour. The model is a design, not the code. The host, release, attachment, orb, sector, action, mission, deployment, test and sandbox machines exist in code so far, and a test holds each one equal to its diagram here. See the [roadmap](/project/roadmap) for what runs. The conformance test for those guarantees still has to be written against real workerd and the real migrated database.
 </Note>

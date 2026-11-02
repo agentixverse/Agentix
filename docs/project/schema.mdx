@@ -19,7 +19,8 @@ These tables replace the previous app's 18. Each one arrives with the flow that 
 | `journal` | typed entries, fills among them, owned by a sector or a test. The database refuses updates and deletes | `journal_entries`, `fills` |
 | `actions` | the door's record: one row per action and its state | the execution half of `trade_actions`; `intents` (armed state now lives in the block) |
 | `tape` | cached segments, named by hash | new |
-| `tests` | studio runs, results, borrowed sector | the legacy backtest tables |
+| `templates`, `template_versions` | a template and its versions; a version never changes | the strategy tables |
+| `tests` | studio runs: setup, state and report. A run's missions and actions live in its own scratch database, removed when it ends | the legacy backtest tables |
 
 A release's files live in `releases/<hash>/` in the data folder, and are checked against the hash before they run, so an orb pinned to an old release can still run it. A running sandbox's files are in `sandboxes/`, and they are removed when it stops or at the next boot.
 

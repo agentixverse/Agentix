@@ -37,5 +37,8 @@ export function liftHalt(db: Database, sectorId: number, scope: HaltScope, key: 
 }
 
 export const FENCED = "fenced";
+export const FORCE_EXIT = "force_exit";
+export const RECONCILE = "reconcile";
+export const UNHEALTHY = "unhealthy:";
 export const isFenced = (db: Database, sectorId: number, orbId: number) =>
   haltsOn(db, sectorId, orbId).some((h) => h.key === FENCED);

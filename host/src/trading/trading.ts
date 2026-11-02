@@ -6,21 +6,22 @@ import { actionMachine } from "../lifecycle/machines";
 import { ThreadUnavailable, type Sandboxes, type Scope } from "../sandbox/sandboxes";
 import { Refusal } from "../tradespace/errors";
 import { Refused, admitClose, admitEntry, admitStop, checkStart, journalRefusal, threadFor, } from "./door";
-import { FENCED, activeHalts, liftHalt, raiseHalt, type HaltScope } from "./halts";
-import { append, type By, type Money } from "./journal";
+import { FENCED, FORCE_EXIT, RECONCILE, UNHEALTHY, activeHalts, isFenced, liftHalt, raiseHalt, type HaltScope } from "./halts";
+import { Money as MoneyShape, append, type By, type Money } from "./journal";
 import { actionsOf, closableOf, filledOf, getAction, getMission, isInFlight, positionOf, settleMission, type Action, type Mission, type Side } from "./positions";
 
-const MoneyShape = z.object({ amount: z.string().regex(/^-?\d+$/), asset: z.string(), decimals: z.number().int() });
-// What a thread says about an action. Parsed, never trusted, and checked against the action.
+// What a thread says about an action. Parsed, never trusted, and checked against the action. Its
+// money has the journal's own shape, so nothing that passes here can fail to be written there.
 const Report = z.object({
   action_id: z.string(),
   state: z.enum(["filled", "cancelled", "rejected", "resting", "not_found"]),
   filled: MoneyShape.optional(),
-  price: z.string().optional(),
+  price: z.string().regex(/^\d+(\.\d+)?$/).optional(),
   fee: MoneyShape.optional(),
   pnl: MoneyShape.optional(),
+  moved: z.array(MoneyShape).optional(),
   simulated: z.boolean().optional(),
-  at: z.number().optional(),
+  at: z.number().int().positive().optional(),
   reason: z.string().optional(),
   pair: z.string().optional(),
   side: z.string().optional(),
@@ -31,9 +32,19 @@ const MISMATCHES_BEFORE_HALT = 3;
 const USER: By = { kind: "user" };
 const HOST: By = { kind: "host" };
 
+/**
+ * A force exit is a standing order, not a call: the halt is the record of it, and the sweep keeps
+ * closing what is in its scope until you lift it. A crash, or a fence, only delays it.
+ */
+export function raiseForceExit(d: Database, sectorId: number, scope: HaltScope, reason: string, by: By) {
+  if (activeHalts(d, sectorId).some((h) => h.key === FORCE_EXIT && h.scope.kind === scope.kind && h.scope.id === scope.id)) return;
+  raiseHalt(d, sectorId, scope, FORCE_EXIT, reason, by);
+  append(d, { sector_id: sectorId, type: "force_exit", by, content: { scope, reason } });
+}
+
 export function createTrading(deps: {
   db: () => Database | null;
-  sandboxes: Sandboxes;
+  sandboxes: Pick<Sandboxes, "call">;
   log: (event: string, detail?: Record<string, unknown>) => void;
   callTimeoutMs?: number;
   sweepMs?: number;
@@ -43,6 +54,7 @@ export function createTrading(deps: {
   const inFlight = new Set<Promise<unknown>>();
   let sweepTimer: ReturnType<typeof setInterval> | null = null;
   let sweeping: Promise<void> | null = null;
+  let closed = false;
 
   const db = () => {
     const d = deps.db();
@@ -93,7 +105,19 @@ export function createTrading(deps: {
     const total = r.filled ? BigInt(r.filled.amount) : 0n;
     if (total < 0n || total > BigInt(a.qty_amount)) return mismatch(a, `the fill of ${total} is outside what was asked`, raw);
     if (total > 0n && !r.price) return mismatch(a, "a fill with no price isn't a fill", raw);
+    // Fills are only ever added, so a report of less than the record holds contradicts it.
+    if (total < filledOf(d, a.id)) return mismatch(a, `the report says ${total} filled, and the record holds ${filledOf(d, a.id)}`, raw);
 
+    try {
+      record(d, a, r, total, raw);
+    } catch (error) {
+      // Nothing a thread says may throw out of here, or an action would stay in `sent`, and the
+      // same report asked about at boot would stop the host from starting.
+      mismatch(a, `the record can't hold this report: ${(error as Error).message.slice(0, 200)}`, raw);
+    }
+  }
+
+  function record(d: Database, a: Action, r: Report, total: bigint, raw: unknown) {
     d.transaction(() => {
       const fresh = getAction(d, a.id)!;
       if (fresh.state === "done" || fresh.state === "failed") {
@@ -121,6 +145,7 @@ export function createTrading(deps: {
             price: r.price!,
             ...(r.fee ? { fee: r.fee } : {}),
             ...(r.pnl ? { pnl: r.pnl } : {}),
+            ...(r.moved ? { moved: r.moved } : {}),
             simulated: r.simulated === true,
           },
         });
@@ -212,6 +237,35 @@ export function createTrading(deps: {
     if (action) await track(send((action as Action).id));
   }
 
+  /**
+   * Closes what is open in a scope. Missions already closing are driven by the sweep. As a
+   * standing order it waits quietly on a fenced orb, rather than journaling a refusal each sweep.
+   */
+  async function exitScope(scope: HaltScope, by: By, standing = false) {
+    const d = db();
+    const sectorId = scope.kind === "sector" ? scope.id : (d.query("SELECT sector_id FROM orbs WHERE id = ?").get(scope.id) as { sector_id: number }).sector_id;
+    const col = scope.kind === "sector" ? "sector_id" : "orb_id";
+    const open = d.query(`SELECT id FROM missions WHERE ${col} = ? AND state != 'closed'`).all(scope.id) as { id: number }[];
+    await Promise.all(
+      open.map(async ({ id }) => {
+        let action: Action | null = null;
+        d.transaction(() => {
+          const m = getMission(d, id)!;
+          if (m.state === "closed" || m.state === "closing") return;
+          if (standing && isFenced(d, m.sector_id, m.orb_id)) return;
+          try {
+            action = admitClose(d, id, by);
+          } catch (error) {
+            if (!(error instanceof Refused)) throw error;
+            journalRefusal(d, sectorId, id, "close", error, by);
+          }
+        }).immediate();
+        if (action) await track(send((action as Action).id));
+        await driveClosing(id, by);
+      })
+    );
+  }
+
   // ── the sweep ──────────────────────────────────────────────────────────────
   async function sweep() {
     const d = deps.db();
@@ -221,14 +275,22 @@ export function createTrading(deps: {
       try {
         await ask(a);
       } catch (error) {
-        if (!(error instanceof ThreadUnavailable)) throw error;
+        // One action's trouble is that action's: the rest of the sweep still runs.
+        if (!(error instanceof ThreadUnavailable)) deps.log("sweep-ask-failed", { action: a.id, reason: (error as Error).message });
       }
+      if (!deps.db()) return;
     }
     if (!deps.db()) return;
     const closing = d.query("SELECT id FROM missions WHERE state = 'closing'").all() as { id: number }[];
     for (const { id } of closing) await driveClosing(id);
+    const sectors = d.query("SELECT id FROM sectors").all() as { id: number }[];
+    // Standing orders: whatever a force exit covers keeps closing until you lift it.
+    for (const s of sectors) {
+      for (const h of activeHalts(d, s.id)) if (h.key === FORCE_EXIT) await exitScope(h.scope, HOST, true);
+    }
+    if (!deps.db()) return;
     // Fences lift once the thread has answered for everything.
-    for (const s of d.query("SELECT id FROM sectors").all() as { id: number }[]) {
+    for (const s of sectors) {
       for (const h of activeHalts(d, s.id)) {
         if (h.key !== FENCED || h.scope.kind !== "orb") continue;
         const unresolved = d.query("SELECT 1 FROM actions WHERE orb_id = ? AND state IN ('sent', 'unknown') LIMIT 1").get(h.scope.id);
@@ -242,6 +304,13 @@ export function createTrading(deps: {
     async recover() {
       const d = db();
       d.transaction(() => {
+        // No worker survives a restart, so no worker is unhealthy now. A halt about one that is
+        // gone could never lift, and it isn't yours to lift.
+        for (const { id } of d.query("SELECT id FROM sectors").all() as { id: number }[]) {
+          for (const h of activeHalts(d, id)) {
+            if (h.key.startsWith(UNHEALTHY)) liftHalt(d, id, h.scope, h.key, "its worker is gone: the host restarted", HOST);
+          }
+        }
         for (const a of d.query("SELECT * FROM actions WHERE state = 'requested'").all() as Action[]) {
           // `sent` is written before sending, so this one never left.
           move(d, actionMachine, "actions", a.id, "requested", "failed", { reason: "found at boot: it never left" });
@@ -261,12 +330,14 @@ export function createTrading(deps: {
         try {
           await ask(a, Math.min(callTimeout, 3000));
         } catch (error) {
-          if (!(error instanceof ThreadUnavailable)) throw error;
+          // Whatever went wrong, it stops this orb, never the boot.
+          const reason = (error as Error).message;
+          if (!(error instanceof ThreadUnavailable)) deps.log("recover-ask-failed", { action: a.id, reason });
           if (getAction(d, a.id)!.state !== "unknown") continue;
           // One dead thread stops its own orb, not everyone else's.
           fenced.add(a.orb_id);
-          d.transaction(() => raiseHalt(d, a.sector_id, { kind: "orb", id: a.orb_id }, FENCED, `its thread can't answer: ${error.message}`, HOST)).immediate();
-          deps.log("orb-fenced", { orb: a.orb_id, reason: error.message });
+          d.transaction(() => raiseHalt(d, a.sector_id, { kind: "orb", id: a.orb_id }, FENCED, `its thread can't answer: ${reason}`, HOST)).immediate();
+          deps.log("orb-fenced", { orb: a.orb_id, reason });
         }
       }
     },
@@ -282,8 +353,14 @@ export function createTrading(deps: {
       }, ms);
     },
 
+    /** From here nothing new opens. Closes, stops and asks still go: they only take risk off. */
+    closeDoor() {
+      closed = true;
+    },
+
     /** Stops the sweep and lets what's in flight finish. What doesn't is asked about next boot. */
     async stop() {
+      closed = true;
       if (sweepTimer) clearInterval(sweepTimer);
       sweepTimer = null;
       const work = [...inFlight, ...(sweeping ? [sweeping] : [])];
@@ -291,7 +368,10 @@ export function createTrading(deps: {
     },
 
     // ── commands ──────────────────────────────────────────────────────────────
-    async startMission(c: { command_id: string; orb_id: number; pair: string; side: Side; qty: Money; started_by?: By["kind"] }) {
+    sweepOnce: () => sweep(),
+
+    async startMission(c: { command_id: string; orb_id: number; pair: string; side: Side; qty: Money; started_by?: By["kind"]; deployment_id?: number }) {
+      if (closed) throw new Refusal(503, "the host is stopping, so nothing new opens");
       const d = db();
       const by: By = { kind: c.started_by ?? "user" };
       const hash = canonicalHash({ orb_id: c.orb_id, pair: c.pair, side: c.side, qty: c.qty });
@@ -311,10 +391,10 @@ export function createTrading(deps: {
           const thread = threadFor(d, c.orb_id, "trade");
           const row = d
             .query(
-              `INSERT INTO missions (sector_id, orb_id, thread_id, pair, side, started_by, state, entry_tried, command_id, command_hash, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, 'opening', 0, ?, ?, ?) RETURNING id`
+              `INSERT INTO missions (sector_id, orb_id, thread_id, deployment_id, pair, side, started_by, state, entry_tried, command_id, command_hash, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, 'opening', 0, ?, ?, ?) RETURNING id`
             )
-            .get(orb.sector_id, c.orb_id, thread.id, c.pair, c.side, by.kind, c.command_id, hash, Date.now()) as { id: number };
+            .get(orb.sector_id, c.orb_id, thread.id, c.deployment_id ?? null, c.pair, c.side, by.kind, c.command_id, hash, Date.now()) as { id: number };
           missionId = row.id;
           append(d, { sector_id: orb.sector_id, type: "mission.started", by, cause: c.command_id, content: { mission_id: row.id, orb_id: c.orb_id, pair: c.pair, side: c.side } });
         }).immediate();
@@ -339,17 +419,17 @@ export function createTrading(deps: {
       return { mission: getMission(d, missionId)!, created: true };
     },
 
-    async close(missionId: number, qty?: string) {
+    async close(missionId: number, qty?: string, by: By = USER) {
       const d = db();
       const m = getMission(d, missionId);
       if (!m) throw new Refusal(404, `no mission ${missionId}`);
       let action: Action | null = null;
       d.transaction(() => {
-        action = admitClose(d, missionId, USER, qty === undefined ? undefined : BigInt(qty));
+        action = admitClose(d, missionId, by, qty === undefined ? undefined : BigInt(qty));
       }).immediate();
       if (action) await track(send((action as Action).id));
-      else await driveClosing(missionId, USER);
-      await driveClosing(missionId, USER);
+      else await driveClosing(missionId, by);
+      await driveClosing(missionId, by);
       return getMission(d, missionId)!;
     },
 
@@ -369,28 +449,12 @@ export function createTrading(deps: {
       const d = db();
       const sectorId = scope.kind === "sector" ? scope.id : (d.query("SELECT sector_id FROM orbs WHERE id = ?").get(scope.id) as { sector_id: number } | null)?.sector_id;
       if (!sectorId) throw new Refusal(404, `no ${scope.kind} ${scope.id}`);
-      d.transaction(() => {
-        raiseHalt(d, sectorId, scope, "force_exit", reason, by);
-        append(d, { sector_id: sectorId, type: "force_exit", by, content: { scope, reason } });
-      }).immediate();
-      const col = scope.kind === "sector" ? "sector_id" : "orb_id";
-      const open = d.query(`SELECT id FROM missions WHERE ${col} = ? AND state != 'closed'`).all(scope.id) as { id: number }[];
-      await Promise.all(
-        open.map(async ({ id }) => {
-          let action: Action | null = null;
-          d.transaction(() => {
-            try {
-              action = admitClose(d, id, by);
-            } catch (error) {
-              if (!(error instanceof Refused)) throw error;
-              journalRefusal(d, sectorId, id, "close", error, by);
-            }
-          }).immediate();
-          if (action) await track(send((action as Action).id));
-          await driveClosing(id, by);
-        })
-      );
+      d.transaction(() => raiseForceExit(d, sectorId, scope, reason, by)).immediate();
+      await exitScope(scope, by);
     },
+
+    /** For a force exit already on the record, raised in the caller's own transaction. */
+    exitScope: (scope: HaltScope, by: By) => exitScope(scope, by),
 
     /** You, on the record. For a thread that will never answer again. */
     writeOff(actionId: string, note: string) {
@@ -417,7 +481,9 @@ export function createTrading(deps: {
 
     liftHalt(sectorId: number, scope: HaltScope, key: string) {
       const d = db();
-      if (key === FENCED || key.startsWith("unhealthy:")) throw new Refusal(409, "this one lifts when its thread answers");
+      if (key === FENCED || key.startsWith(UNHEALTHY)) throw new Refusal(409, "this one lifts when its thread answers");
+      // Lifting it by hand would leave the drift unexplained and silence it for good.
+      if (key === RECONCILE) throw new Refusal(409, "this one lifts when you accept the balance: POST /orbs/:id/accept_balances");
       d.transaction(() => liftHalt(d, sectorId, scope, key, "you lifted it", USER)).immediate();
       return activeHalts(d, sectorId);
     },

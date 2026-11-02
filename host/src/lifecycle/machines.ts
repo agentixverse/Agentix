@@ -58,6 +58,25 @@ export const missionMachine = machine("mission", {
 });
 export type MissionState = (typeof missionMachine.states)[number];
 
+export const deploymentMachine = machine("deployment", {
+  fitting: ["awaiting_approval", "stopped"],
+  awaiting_approval: ["fitting", "deployed", "stopped"],
+  deployed: ["paused", "winding_down"],
+  paused: ["deployed", "winding_down"],
+  winding_down: ["stopped"],
+  stopped: [],
+});
+export type DeploymentState = (typeof deploymentMachine.states)[number];
+
+export const testMachine = machine("test", {
+  queued: ["running", "cancelled"],
+  running: ["done", "failed", "cancelled"],
+  done: [],
+  failed: [],
+  cancelled: [],
+});
+export type TestState = (typeof testMachine.states)[number];
+
 // In memory: a sandbox's state dies with the host, and nothing is healthy until it answers.
 export const sandboxMachine = machine("sandbox", {
   starting: ["ready", "stopped"],
@@ -77,4 +96,6 @@ export const STORED = [
   { machine: sectorMachine, table: "sectors", column: "state" },
   { machine: actionMachine, table: "actions", column: "state" },
   { machine: missionMachine, table: "missions", column: "state" },
+  { machine: deploymentMachine, table: "deployments", column: "state" },
+  { machine: testMachine, table: "tests", column: "state" },
 ];

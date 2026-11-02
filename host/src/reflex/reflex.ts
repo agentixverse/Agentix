@@ -1,0 +1,256 @@
+import type { Database } from "bun:sqlite";
+import { Refused, SectorPolicy } from "../trading/door";
+import { activeHalts, liftHalt, raiseHalt } from "../trading/halts";
+import { append, nowFor, type By, type Money } from "../trading/journal";
+import { positionOf, type Mission } from "../trading/positions";
+import { raiseForceExit, type Trading } from "../trading/trading";
+import { Refusal } from "../tradespace/errors";
+import type { Block, Evaluate, Outcome } from "./blocks";
+import { storeBlock } from "./blocks";
+import { closedBy, intervalMs, isStale, type Bar } from "./tape";
+import { canonicalHash } from "../infrastructure/canonical";
+
+const REFLEX: By = { kind: "reflex" };
+const LOOKBACK = 300;
+
+export type Deployment = {
+  id: number;
+  sector_id: number;
+  orb_id: number;
+  version_id: number;
+  pair: string;
+  interval: string;
+  qty: string;
+  state: string;
+};
+export type ReadBars = (d: Deployment, from: number, to: number) => Promise<{ bars: Bar[]; hash: string; uri: string; thread: string }>;
+
+const blocksOf = (db: Database, versionId: number): Block[] => {
+  const row = db.query("SELECT blocks FROM template_versions WHERE id = ?").get(versionId) as { blocks: string };
+  return JSON.parse(row.blocks) as Block[];
+};
+
+// The reflex: blocks running with no model. The same code runs live and in a studio test. Only
+// what readBars reads from and what the clock says differ.
+export function createReflex(deps: {
+  db: () => Database | null;
+  trading: Pick<Trading, "startMission" | "close" | "exitScope">;
+  evaluate: Evaluate;
+  readBars: ReadBars;
+  dataDir: string;
+  log: (event: string, detail?: Record<string, unknown>) => void;
+}) {
+  const seen = new Map<number, number>(); // deployment → newest bar evaluated
+  const flights = singleFlight(deps.log);
+  let admitting = true;
+  const db = () => {
+    const d = deps.db();
+    if (!d) throw new Error("the database is closed");
+    return d;
+  };
+
+  const once = (d: Database, sectorId: number, block: string, reason: string, cause: string) => {
+    const already = d.query("SELECT 1 FROM journal WHERE type = 'block.unknown' AND cause = ?").get(cause);
+    if (!already) d.transaction(() => append(d, { sector_id: sectorId, type: "block.unknown", by: REFLEX, cause, content: { block, reason } })).immediate();
+  };
+
+  async function exits(dep: Deployment, blocks: Block[], bars: Bar[], barT: number) {
+    const d = db();
+    const open = d.query("SELECT * FROM missions WHERE deployment_id = ? AND state IN ('live', 'closing')").all(dep.id) as Mission[];
+    for (const m of open) {
+      if (m.state !== "live") continue;
+      for (const block of blocks.filter((b) => b.kind === "auto_exit")) {
+        const r = await deps.evaluate(block.hash, { bars, position: String(positionOf(d, m.id)), side: m.side });
+        if (r.outcome === "unknown") {
+          // Can't say isn't quiet. It holds, and says so; stops at the venue still stand.
+          once(d, dep.sector_id, block.name, r.reason ?? "unknown", `unknown:${block.hash}:${m.id}:${barT}`);
+          continue;
+        }
+        if (r.outcome !== "fired") continue;
+        try {
+          await deps.trading.close(m.id, undefined, REFLEX);
+        } catch (error) {
+          if (!(error instanceof Refused)) throw error;
+        }
+        break;
+      }
+    }
+  }
+
+  async function entries(dep: Deployment, blocks: Block[], segment: Awaited<ReturnType<ReadBars>>, bars: Bar[], barT: number, now: number, from: number) {
+    const d = db();
+    const key = `signal:${dep.id}:${dep.pair}:${barT}`;
+    // One firing per deployment, pair and bar, so a restart can't fire the same bar twice.
+    if (d.query("SELECT 1 FROM journal WHERE type = 'signal' AND cause = ?").get(key)) return;
+
+    const probes = blocks.filter((b) => b.kind === "probe");
+    const results = await Promise.all(probes.map((b) => deps.evaluate(b.hash, { bars })));
+    results.forEach((r, i) => {
+      // The same code can run in many deployments, so the deployment is part of what it was.
+      if (r.outcome === "unknown") once(d, dep.sector_id, probes[i]!.name, r.reason ?? "unknown", `unknown:${dep.id}:${probes[i]!.hash}:${barT}`);
+    });
+    if (!results.some((r) => r.outcome === "fired")) return;
+
+    d.transaction(() =>
+      append(d, {
+        sector_id: dep.sector_id,
+        type: "signal",
+        by: REFLEX,
+        cause: key,
+        content: {
+          key, deployment_id: dep.id, orb_id: dep.orb_id, pair: dep.pair, bar_t: barT,
+          input: { thread: segment.thread, uri: segment.uri, from, to: now, tape_hash: segment.hash },
+        },
+      })
+    ).immediate();
+
+    const blocked = (reason: string) =>
+      d.transaction(() => append(d, { sector_id: dep.sector_id, type: "blocked", by: REFLEX, cause: key, content: { orb_id: dep.orb_id, pair: dep.pair, reason } })).immediate();
+
+    // The pre-check: fresh tape first, so this holds with the scout off.
+    if (isStale(barT, dep.interval, now)) return blocked(`stale tape: as_of ${barT + intervalMs(dep.interval)}`);
+    // A condition gates the firing, and only a real yes passes.
+    for (const c of blocks.filter((b) => b.kind === "condition")) {
+      const r = await deps.evaluate(c.hash, { bars });
+      if (r.outcome !== "fired") return blocked(`condition ${c.name}: ${r.outcome}`);
+    }
+    // A stop asked for while this was being checked wins: draining admits nothing new.
+    if (!admitting) {
+      d.transaction(() => append(d, { sector_id: dep.sector_id, type: "no_go", by: REFLEX, cause: key, content: { key, reason: "the host is stopping" } })).immediate();
+      return;
+    }
+    try {
+      await deps.trading.startMission({
+        command_id: key, orb_id: dep.orb_id, pair: dep.pair, side: "buy", qty: JSON.parse(dep.qty) as Money,
+        started_by: "reflex", deployment_id: dep.id,
+      });
+    } catch (error) {
+      if (!(error instanceof Refusal)) throw error; // the door journaled it as blocked
+    }
+  }
+
+  /** One beat for one deployment. A new closed bar is what moves it. */
+  async function step(dep: Deployment) {
+    const d = db();
+    const now = nowFor(d);
+    const ms = intervalMs(dep.interval);
+    const to = now - (now % ms);
+    const from = to - LOOKBACK * ms;
+    const segment = await deps.readBars(dep, from, to);
+    const bars = closedBy(segment.bars, dep.interval, now);
+    const last = bars[bars.length - 1];
+    if (!last) return;
+    const barT = last[0];
+    if ((seen.get(dep.id) ?? -1) >= barT) return;
+    seen.set(dep.id, barT);
+
+    const blocks = blocksOf(d, dep.version_id);
+    await exits(dep, blocks, bars, barT);
+    if (dep.state === "deployed") await entries(dep, blocks, segment, bars, barT, now, from);
+  }
+
+  async function thresholds(sectorId: number) {
+    const d = db();
+    const row = d.query("SELECT policy FROM sectors WHERE id = ?").get(sectorId) as { policy: string };
+    const list = SectorPolicy.parse(JSON.parse(row.policy)).thresholds ?? [];
+    if (!list.length) return;
+    const facts = sectorFacts(d, sectorId);
+    const scope = { kind: "sector" as const, id: sectorId };
+    for (const t of list) {
+      const key = `threshold:${t.id}`;
+      let r: Outcome;
+      try {
+        r = await deps.evaluate(storeBlock(deps.dataDir, t.id, t.code), facts);
+      } catch (error) {
+        r = { outcome: "unknown", reason: (error as Error).message };
+      }
+      // A threshold that can't be evaluated counts as violated, and names itself.
+      const violated = r.outcome !== "quiet";
+      const reason = r.outcome === "unknown" ? `threshold ${t.id} can't be evaluated: ${r.reason}` : `threshold ${t.id} is violated`;
+      const held = activeHalts(d, sectorId).some((h) => h.key === key);
+      if (violated && !held) {
+        // Both halts in one transaction: the force exit is a standing order from this moment,
+        // so a crash before the closes go out can't lose it.
+        d.transaction(() => {
+          raiseHalt(d, sectorId, scope, key, reason, REFLEX);
+          if (t.effect === "force_exit") raiseForceExit(d, sectorId, scope, reason, REFLEX);
+        }).immediate();
+        if (t.effect === "force_exit") await deps.trading.exitScope(scope, REFLEX);
+      } else if (!violated && held && t.effect === "halt") {
+        d.transaction(() => liftHalt(d, sectorId, { kind: "sector", id: sectorId }, key, `threshold ${t.id} is clear`, REFLEX)).immediate();
+      }
+    }
+  }
+
+  return {
+    step,
+    thresholds,
+
+    /**
+     * Starts each sector's thresholds and each deployment's step as its own unit, unless that unit
+     * is still running from an earlier beat. A hung thread holds up its own deployment only.
+     */
+    tick() {
+      const d = deps.db();
+      if (!d) return;
+      for (const s of d.query("SELECT id FROM sectors WHERE state = 'active'").all() as { id: number }[]) {
+        flights.run(`thresholds:${s.id}`, () => thresholds(s.id));
+      }
+      const deployments = d
+        .query(
+          `SELECT d.* FROM deployments d JOIN orbs o ON o.id = d.orb_id
+           WHERE d.state IN ('deployed', 'paused', 'winding_down') AND o.state = 'connected'`
+        )
+        .all() as Deployment[];
+      for (const dep of deployments) flights.run(`step:${dep.id}`, () => step(dep));
+    },
+
+    /** From here no signal opens a mission. Exits and thresholds still run. */
+    close() {
+      admitting = false;
+    },
+    drain: () => flights.drain(),
+
+    /** A signal with no outcome when the host died has missed its moment. */
+    recover() {
+      const d = db();
+      d.transaction(() => {
+        const rows = d.query("SELECT sector_id, cause FROM journal WHERE type = 'signal'").all() as { sector_id: number; cause: string }[];
+        for (const { sector_id, cause } of rows) {
+          const settled = d.query("SELECT 1 FROM journal WHERE cause = ? AND type IN ('blocked', 'no_go', 'mission.started') LIMIT 1").get(cause);
+          if (!settled) append(d, { sector_id, type: "no_go", by: REFLEX, cause, content: { key: cause, reason: "the host restarted, and this signal is too old" } });
+        }
+      }).immediate();
+    },
+  };
+}
+export type Reflex = ReturnType<typeof createReflex>;
+
+/** What a threshold sees. Money is whole units per asset, never added across assets. */
+function sectorFacts(d: Database, sectorId: number) {
+  const realized: Record<string, string> = {};
+  const rows = d.query("SELECT content FROM journal WHERE sector_id = ? AND type = 'fill'").all(sectorId) as { content: string }[];
+  for (const r of rows) {
+    const pnl = (JSON.parse(r.content) as { pnl?: Money }).pnl;
+    if (pnl) realized[pnl.asset] = String(BigInt(realized[pnl.asset] ?? "0") + BigInt(pnl.amount));
+  }
+  const open = (d.query("SELECT COUNT(*) AS n FROM missions WHERE sector_id = ? AND state != 'closed'").get(sectorId) as { n: number }).n;
+  return { open_missions: open, realized, fills: rows.length };
+}
+
+/** Work keyed by what it is about: a second start while the first still runs is skipped. */
+export function singleFlight(log: (event: string, detail?: Record<string, unknown>) => void) {
+  const running = new Map<string, Promise<void>>();
+  return {
+    run(key: string, work: () => Promise<void>) {
+      if (running.has(key)) return;
+      const p = work()
+        .catch((error) => log("unit-failed", { unit: key, reason: (error as Error).message }))
+        .finally(() => running.delete(key));
+      running.set(key, p);
+    },
+    drain: () => Promise.allSettled([...running.values()]).then(() => {}),
+  };
+}
+
+export const versionHash = (blocks: Block[]) => canonicalHash(blocks.map((b) => ({ kind: b.kind, hash: b.hash })));

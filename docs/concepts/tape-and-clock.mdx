@@ -27,6 +27,6 @@ The clock decides "now". A reader only sees journal entries and bars with `visib
 | Live and forward tests | the wall clock |
 | Studio tests | the tape clock, moving bar by bar |
 
-Look-ahead is blocked in one place, for the journal and the tape alike, so the same code reads the same way in tests and live.
+Look-ahead is blocked in one place, for the journal and the tape alike, so the same code reads the same way in tests and live. A bar becomes visible when it closes, even if a thread sends later ones. Tested: over the same bars, the studio fires on exactly the bars live fired on.
 
 <Warning>Stale tape is a no-go. When the tape is older than its interval allows, the pre-check refuses and journals why, so this holds with the scout off. If it goes stale while the scout is judging, the scout says no-go.</Warning>

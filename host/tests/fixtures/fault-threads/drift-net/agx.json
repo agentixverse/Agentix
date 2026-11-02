@@ -1,0 +1,10 @@
+{
+  "name": "drift-net",
+  "version": "1.0.0",
+  "author": "test",
+  "network": { "id": "paper", "custody": "thread" },
+  "implements": ["balances"],
+  "hosts": [],
+  "permissions": ["storage", "journal:fills"],
+  "tape": { "simulated": true }
+}

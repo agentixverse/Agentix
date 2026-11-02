@@ -13,7 +13,7 @@ export function capabilities(parts: { database: boolean; queue: boolean; threads
       : { status: "degraded", reason: "orbs can be created but stay `created`: connecting needs the sandbox" },
     sandbox: parts.sandbox,
     door: parts.threads ? { status: "ready" } : { status: "absent", reason: "the sandbox is off" },
-    reflex: { status: "absent", reason: "built in flow 05" },
+    reflex: parts.threads ? { status: "ready" } : { status: "absent", reason: "the sandbox is off" },
     agents: { status: "absent", reason: "built in flow 06" },
   };
 }

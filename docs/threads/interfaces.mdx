@@ -27,6 +27,10 @@ Standard interfaces let the reflex, the door, the agents and core blocks use any
   price: "4199.999265",
   fee: { amount: "1050000", asset: "paper:usdc", decimals: 6 },
   pnl: { amount: "…", asset: "paper:usdc", decimals: 6 },  // on a close, your own number
+  moved: [                       // what this did to the orb's balances
+    { amount: "250000000000000000", asset: "paper:eth", decimals: 18 },
+    { amount: "-1051050000", asset: "paper:usdc", decimals: 6 },
+  ],
   simulated: true,
   at: 1793598637714,
 }
@@ -41,6 +45,10 @@ A report is checked against the action. A wrong side, pair or asset, more than w
 - **Answering "not found" burns the id.** Refuse that id from then on, even if the message arrives later. Agentix has already marked it failed.
 - Say when an order is resting at the venue, then report its fill when it fills, or that it was cancelled.
 - Report each fill with units, epoch-ms time, and your own P&L for the action.
+
+## Reading the journal
+
+A network thread that can't see its venue's balances itself, like a paper network, can ask for `journal:fills`. Then `env.HOST.fetch("http://host/fills")` returns what its orb's fills moved, and nothing else. Threads still never call each other: this is how they cooperate through the journal.
 
 ## Rules for history
 

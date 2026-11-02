@@ -39,6 +39,8 @@ const host = createHost(config, {
   connectBackoffMs: 50,
   callTimeoutMs: env.CALL_MS ? Number(env.CALL_MS) : undefined,
   sweepMs: env.SWEEP_MS ? Number(env.SWEEP_MS) : undefined,
+  reflexMs: env.REFLEX_MS ? Number(env.REFLEX_MS) : undefined,
+  blockIdleMs: env.BLOCK_IDLE_MS ? Number(env.BLOCK_IDLE_MS) : undefined,
   recoverers: [
     {
       name: "fixture",

@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
-import { cpSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import { canonicalHash, sha256 } from "../infrastructure/canonical";
 import { move } from "../lifecycle/machine";
 import { Refusal } from "../tradespace/errors";
@@ -107,6 +107,21 @@ function storeRelease(dataDir: string, from: string, hash: string) {
   rmSync(temp, { recursive: true, force: true });
   cpSync(from, temp, { recursive: true });
   renameSync(temp, to);
+}
+
+/** Stores files under their hash, with no registry row. A block's code runs this way. */
+export function storeFiles(dataDir: string, manifest: Manifest, files: Files): string {
+  const hash = hashRelease(manifest, files);
+  const to = storedAt(dataDir, hash);
+  if (existsSync(to)) return hash;
+  const temp = `${to}.partial`;
+  rmSync(temp, { recursive: true, force: true });
+  for (const [path, bytes] of Object.entries(files)) {
+    mkdirSync(dirname(join(temp, path)), { recursive: true });
+    writeFileSync(join(temp, path), bytes);
+  }
+  renameSync(temp, to);
+  return hash;
 }
 
 /** The files of a release, proved to be the bytes it was named for (16 F04). */

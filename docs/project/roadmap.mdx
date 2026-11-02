@@ -3,7 +3,7 @@ title: "Roadmap"
 description: "What runs today, and the order things get built."
 ---
 
-<Warning>**Flows 01 to 04 run so far: you can open and close paper positions by hand, through the door, and they survive crashes. Nothing trades by itself yet: the reflex and agents are next.** The previous app (`agentix-retarded`) had a working paper-trading lifecycle; this rebuild lifts its code into the design these docs describe.</Warning>
+<Warning>**Flows 01 to 05 run so far: blocks you write fire signals, start missions and close them on their own, the same code runs over history in the studio, and thresholds and reconciliation guard the sector. No agent judges anything yet: the scout and managers are next.** The previous app (`agentix-retarded`) had a working paper-trading lifecycle; this rebuild lifts its code into the design these docs describe.</Warning>
 
 Each flow ends with something you can run and see, and each stands on the one before.
 
@@ -13,7 +13,7 @@ Each flow ends with something you can run and see, and each stands on the one be
 | **02 Paper orb** | create a paper orb with paper-net and paper-dex; retry-safe | Done |
 | **03 Sandbox** | threads run in workerd with scope fixed at start; no outbound by default | Done; threads that declare `hosts` refuse to start until the allowlist is built |
 | **04 Door and actions** | open and close through the door, with action ids, `unknown`, and boot recovery | Done, for trades. Transfers and signatures aren't built, and a manual mission has no deployment until Flow 07 |
-| **05 Reflex** | one block runs over history, then live, unchanged | Planned |
+| **05 Reflex** | one block runs over history, then live, unchanged | Done. A deployment is created already deployed; fitting, pause and wind-down come in Flow 07 |
 | **06 Scout and managers** | a signal wakes the scout, a mission starts, its manager watches | Planned |
 | **07 Deployments** | deploy, pause, wind down, undeploy | Planned |
 | **08 Truthful views** | portfolio and P&L with units, `as_of` and coverage | Planned |

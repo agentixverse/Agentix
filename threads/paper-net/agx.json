@@ -11,7 +11,9 @@
     "balances"
   ],
   "hosts": [],
-  "permissions": [],
+  "permissions": [
+    "journal:fills"
+  ],
   "tape": {
     "simulated": true
   }

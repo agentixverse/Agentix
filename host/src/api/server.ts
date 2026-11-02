@@ -4,6 +4,9 @@ import { z } from "zod";
 import type { Capability } from "../capabilities/report";
 import type { HostState } from "../lifecycle/machines";
 import { ThreadUnavailable } from "../sandbox/sandboxes";
+import { BlockInput, storeBlock } from "../reflex/blocks";
+import { createDeployment, createTemplate, createTest } from "../reflex/commands";
+import { moveTest } from "../reflex/studio";
 import { kindOf } from "../threads/manifest";
 import { declineRelease, listReleases, trustRelease, type Release } from "../threads/releases";
 import { OrbPolicy, Refused, SectorPolicy } from "../trading/door";
@@ -41,6 +44,21 @@ const CloseMission = z.strictObject({ qty: z.string().regex(/^[1-9]\d*$/).option
 const ArmStop = z.strictObject({ trigger_price: z.string().regex(/^\d+(\.\d+)?$/) });
 const WriteOff = z.strictObject({ note: z.string().trim().min(1).max(2000) });
 const Reason = z.strictObject({ reason: z.string().trim().min(1).max(2000) });
+const Blocks = z.array(BlockInput).min(1).max(50);
+const CreateTemplate = z.strictObject({ command_id: commandId, name: text, blocks: Blocks });
+const CreateDeployment = z.strictObject({ command_id: commandId, version_id: z.number().int().positive(), orb_id: z.number().int().positive(), pair: text, interval: text, qty: Qty });
+const CreateTest = z.strictObject({
+  command_id: commandId,
+  version_id: z.number().int().positive(),
+  thread: text,
+  pair: text,
+  interval: text,
+  from: z.number().int().positive(),
+  to: z.number().int().positive(),
+  qty: Qty,
+  fee_bps: z.number().int().min(0).max(1000).optional(),
+  slippage_bps: z.number().int().min(0).max(1000).optional(),
+});
 const Lift = z.strictObject({ scope: z.enum(["sector", "orb"]), id: z.number().int().positive(), key: text });
 
 export type Api = {
@@ -50,12 +68,19 @@ export type Api = {
   capabilities: () => Record<string, Capability>;
   db: () => Database | null;
   trading: () => Trading | null;
+  studio: () => { dataDir: string; enqueueTest: (id: number) => Promise<void>; accept: (orb: { id: number; sector_id: number }) => Promise<void> } | null;
   sandboxes: () => unknown;
   stopSandboxes: (orbId: number, thread?: string) => Promise<void>;
   balances: (orbId: number) => Promise<unknown>;
   /** Called after a new orb commits. A crash in between is covered by boot recovery. */
   onOrbCreated: (orbId: number) => Promise<void>;
 };
+
+function testView(db: Database, id: number) {
+  const t = db.query("SELECT id, version_id, state, report, reason FROM tests WHERE id = ?").get(id) as { id: number; version_id: number; state: string; report: string | null; reason: string | null } | null;
+  if (!t) throw new Refusal(404, `no test ${id}`);
+  return { ...t, report: t.report ? JSON.parse(t.report) : null };
+}
 
 // Each change is on the record. It affects what is checked next, never what already happened.
 function setPolicy(db: Database, table: "sectors" | "orbs", id: number, sectorId: number, scope: { kind: "sector" | "orb"; id: number }, policy: unknown) {
@@ -109,6 +134,11 @@ export function serve(api: Api) {
       if (!t) throw new Refusal(409, "the door needs the sandbox, which is off");
       return t;
     };
+    const requireStudio = () => {
+      const s = api.studio();
+      if (!s) throw new Refusal(409, "the reflex needs the sandbox, which is off");
+      return s;
+    };
     const body = async <T>(schema: z.ZodType<T>) => {
       const parsed = schema.safeParse(await req.json().catch(() => undefined));
       if (!parsed.success) throw new Refusal(400, z.prettifyError(parsed.error));
@@ -128,6 +158,32 @@ export function serve(api: Api) {
     }
 
     switch (`${method} /${parts[0] ?? ""}${parts[1] ? "/:id" : ""}${parts[2] ? `/${parts[2]}` : ""}${parts[3] ? "/:sub" : ""}`) {
+      case "POST /templates": {
+        const r = createTemplate(db, requireStudio().dataDir, await body(CreateTemplate));
+        return json(r.template, r.created ? 201 : 200);
+      }
+      case "POST /deployments": {
+        const r = createDeployment(db, await body(CreateDeployment));
+        return json(r.deployment, r.created ? 201 : 200);
+      }
+      case "POST /tests": {
+        const r = createTest(db, await body(CreateTest));
+        if (r.created) await requireStudio().enqueueTest(r.id);
+        return json(testView(db, r.id), r.created ? 201 : 200);
+      }
+      case "GET /tests/:id":
+        return json(testView(db, num(parts[1])));
+      case "POST /tests/:id/cancel": {
+        const t = testView(db, num(parts[1]));
+        if (t.state !== "queued" && t.state !== "running") throw new Refusal(409, `test ${t.id} is ${t.state}`);
+        moveTest(db, t.id, t.state as "queued" | "running", "cancelled");
+        return json(testView(db, t.id));
+      }
+      case "POST /orbs/:id/accept_balances": {
+        const orb = orbs.requireNotArchived(orbs.getOrb(db, num(parts[1])));
+        await requireStudio().accept(orb);
+        return json(activeHalts(db, orb.sector_id));
+      }
       case "POST /missions": {
         const { mission, created } = await trading().startMission(await body(StartMission));
         return json(trading().view(mission), created ? 201 : 200);
@@ -162,7 +218,11 @@ export function serve(api: Api) {
       }
       case "PUT /sectors/:id/policy": {
         const id = sectors.getSector(db, num(parts[1])).id;
-        return json(setPolicy(db, "sectors", id, id, { kind: "sector", id }, await body(SectorPolicy)));
+        const policy = await body(SectorPolicy);
+        // Thresholds are stored when they change, so code the scan flags is refused here, to
+        // you, instead of failing on every beat after.
+        for (const t of policy.thresholds ?? []) storeBlock(requireStudio().dataDir, t.id, t.code);
+        return json(setPolicy(db, "sectors", id, id, { kind: "sector", id }, policy));
       }
       case "PUT /orbs/:id/policy": {
         const orb = orbs.getOrb(db, num(parts[1]));

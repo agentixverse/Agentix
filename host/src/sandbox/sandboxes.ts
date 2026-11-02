@@ -44,6 +44,8 @@ type Live = {
   hostServer: ReturnType<typeof Bun.serve> | null;
   timeouts: number[];
   stopping: Promise<void> | null;
+  calls: number;
+  usedAt: number;
 };
 
 function workerdBinary(): string | null {
@@ -77,12 +79,24 @@ export function createSandboxes(deps: {
   db: () => Database | null;
   log: (event: string, detail?: Record<string, unknown>) => void;
   onHealth?: (scope: Scope, unhealthy: boolean) => void;
+  idleMs?: number;
 }) {
   const { dataDir, log } = deps;
   const root = join(dataDir, "sandboxes");
   const live = new Map<string, Live>();
   const startingNow = new Map<string, Promise<Live>>();
   let stopped = false;
+
+  // A worker for no orb (a block, a test's tape) has no lifecycle of its own to end it, so it
+  // ends when unused, or every block ever tested would keep a process until the host stopped.
+  const idleMs = deps.idleMs ?? 60_000;
+  const idleTimer = setInterval(() => {
+    const now = Date.now();
+    for (const s of live.values()) {
+      if (s.scope.orb_id === 0 && s.state === "ready" && !s.calls && now - s.usedAt > idleMs) void stop(s);
+    }
+  }, Math.max(50, Math.min(idleMs / 2, 10_000)));
+  idleTimer.unref();
 
   const setState = (s: Live, to: SandboxState) => {
     if (s.state === to) return;
@@ -95,7 +109,7 @@ export function createSandboxes(deps: {
 
   // The only way out of a sandbox. It is bound to one thread on one orb when the sandbox starts,
   // and requests carry no ids, so there is nothing to forge (07 F01).
-  function hostSide(path: string, scope: Scope) {
+  function hostSide(path: string, scope: Scope, can: { storage: boolean; fills: boolean }) {
     const db = () => {
       const d = deps.db();
       if (!d) throw new Error("the database is closed");
@@ -104,7 +118,18 @@ export function createSandboxes(deps: {
     return Bun.serve({
       unix: path,
       async fetch(req) {
-        if (new URL(req.url).pathname !== "/storage") return new Response("not found", { status: 404 });
+        const { pathname } = new URL(req.url);
+        if (pathname === "/fills" && can.fills && req.method === "GET") {
+          // Read-only, and only this orb's: what its trades moved, and nothing else.
+          const rows = db()
+            .query(
+              `SELECT j.content FROM journal j JOIN actions a ON a.id = j.cause
+               WHERE j.type = 'fill' AND a.orb_id = ? ORDER BY j.seq`
+            )
+            .all(scope.orb_id) as { content: string }[];
+          return Response.json(rows.flatMap((r) => (JSON.parse(r.content) as { moved?: unknown[] }).moved ?? []));
+        }
+        if (pathname !== "/storage" || !can.storage) return new Response("not found", { status: 404 });
         const read = () =>
           db()
             .query("SELECT data, version FROM thread_storage WHERE thread = ? AND orb_id = ?")
@@ -190,18 +215,19 @@ export function createSandboxes(deps: {
     }
     if (!modules.includes("worker.js")) throw new ThreadUnavailable(`${scope.thread} has no logic/worker.js`);
 
-    const wantsStorage = manifest.permissions.includes("storage");
+    const can = { storage: manifest.permissions.includes("storage"), fills: manifest.permissions.includes("journal:fills") };
+    const wantsStorage = can.storage || can.fills;
     writeFileSync(join(dir, "scope.json"), JSON.stringify({ orb_id: scope.orb_id, sector_id: scope.sector_id }));
     writeFileSync(join(dir, "config.capnp"), workerdConfig({ modules, socket, hostSocket: wantsStorage ? hostSocket : null }));
 
-    const hostServer = wantsStorage ? hostSide(hostSocket, scope) : null;
+    const hostServer = wantsStorage ? hostSide(hostSocket, scope, can) : null;
     const proc = Bun.spawn([binary, "serve", join(dir, "config.capnp")], {
       stdout: "ignore",
       stderr: "pipe",
       env: {}, // nothing of the host's environment goes in (RC10)
       cwd: dir,
     });
-    const s: Live = { id, scope, state: "starting", proc, socket, dir, hostServer, timeouts: [], stopping: null };
+    const s: Live = { id, scope, state: "starting", proc, socket, dir, hostServer, timeouts: [], stopping: null, calls: 0, usedAt: Date.now() };
     log("sandbox", { id: id.slice(0, 12), thread: scope.thread, orb: scope.orb_id, state: "starting", pid: proc.pid });
 
     let stderr = "";
@@ -299,8 +325,16 @@ export function createSandboxes(deps: {
 
   /** One JSON-RPC call. Replies are parsed, never trusted, and timeouts count against health. */
   async function call(scope: Scope, method: string, params: unknown, timeoutMs = CALL_TIMEOUT_MS): Promise<unknown> {
+    // The one way into any worker, so the one place an archived orb is refused (RC9). Orb 0 is
+    // no orb: pure code, which has nothing to archive.
+    if (scope.orb_id !== 0) {
+      const orb = deps.db()?.query("SELECT state FROM orbs WHERE id = ?").get(scope.orb_id) as { state: string } | null | undefined;
+      if (orb?.state === "archived") throw new ThreadUnavailable(`orb ${scope.orb_id} is archived, so nothing runs for it`);
+    }
     const s = await get(scope);
     let body: { result?: unknown; error?: { message?: string } };
+    s.calls++;
+    s.usedAt = Date.now();
     try {
       const res = await post(s.socket, { jsonrpc: "2.0", id: 1, method, params }, timeoutMs);
       body = (await res.json()) as typeof body;
@@ -312,6 +346,9 @@ export function createSandboxes(deps: {
         throw new ThreadUnavailable(`${scope.thread} didn't answer within ${timeoutMs} ms`);
       }
       throw new ThreadUnavailable(`${scope.thread}: ${(error as Error).message}`);
+    } finally {
+      s.calls--;
+      s.usedAt = Date.now();
     }
     s.timeouts = [];
     if (s.state === "unhealthy") setState(s, "ready");
@@ -360,6 +397,7 @@ export function createSandboxes(deps: {
 
     async stopAll() {
       stopped = true;
+      clearInterval(idleTimer);
       await Promise.allSettled([...startingNow.values()]);
       await Promise.all([...live.values()].map(stop));
     },

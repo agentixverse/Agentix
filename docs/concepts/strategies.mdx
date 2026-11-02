@@ -15,6 +15,20 @@ A template is files of prose and **blocks**. Prose carries the judgement; blocks
 
 A template must yield an **entry** (a condition over a fired probe) and an **exit** (an auto exit). Templates belong to the tradespace, so every sector can deploy any of them. The studio lists templates made in the current sector first, with a toggle for all.
 
+## A block
+
+A block is a module that exports `evaluate(input)` and returns `true` or `false`. It runs in its own workerd sandbox, with no network and nothing of the host, and its input is frozen.
+
+```js
+// A probe: fires when the last close rose above the one before.
+export function evaluate({ bars }) {     // bars: [[t, open, high, low, close, volume], …], closed only
+  const [a, b] = bars.slice(-2);
+  return b[4] > a[4];
+}
+```
+
+Anything other than `true` or `false`, a crash or a timeout is **unknown**. Unknown is never quiet: it holds, and it is journaled. Built so far: `probe` and `condition` for entries, `auto_exit` for exits.
+
 ## The reflex
 
 The reflex runs blocks with no model: probes, conditions, auto exits, and policy thresholds. When a probe fires, it writes a `signal` entry. It is the same code in studio tests and live.
@@ -27,7 +41,9 @@ The reflex runs blocks with no model: probes, conditions, auto exits, and policy
 | Forward test | a deployment in a paper sector | wall | scout and managers |
 | Live | a deployment in a live sector | wall | scout and managers |
 
-Tests never touch a sector. A test keeps its own scratch journal and can **borrow a sector's setup** (orbs, pairs, policy) to answer "how would this do there?". Probe tests show how price moved after a firing, never P&L. Every test lists its fidelity gaps: every way live will differ.
+Tests never touch a sector. A test runs the same door and the same reflex in **its own scratch database**, on the tape clock, against a venue that fills at the next bar's open plus slippage and fees. A test's range must end before now, since only closed bars exist. Its report is named by a hash: the same test gives the same hash. Every test lists its fidelity gaps: every way live will differ.
+
+Not built yet: borrowing a sector's setup, and probe-only tests that show how price moved after a firing.
 
 ## Deploying
 

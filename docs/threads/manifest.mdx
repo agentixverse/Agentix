@@ -37,5 +37,6 @@ The manifest extends the agentixverse `AGX.json`.
 | `implements` | The [standard interfaces](/threads/interfaces) it supports. |
 | `hosts` | The only hosts it may reach. The scan checks the code against this list. **Not built yet:** with no allowlist, a thread that declares any host refuses to start rather than failing later. With none, `fetch` reaches nothing. |
 | `contributes.actions` | The only action kinds the door will admit for it. |
+| `permissions` | What its `HOST` binding may do: `storage` for private storage, `journal:fills` for what its orb's fills moved. With none, it has no binding at all. |
 | `tape` | How far back it serves history, and whether it is simulated. |
 | `test_fills` | Fee and slippage rules, so a studio test fills like the real venue. |

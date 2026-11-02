@@ -13,7 +13,13 @@ import { hostMachine, type HostState } from "../lifecycle/machines";
 import { createSandboxes, type Sandboxes } from "../sandbox/sandboxes";
 import { realThreads } from "../sandbox/caller";
 import { discoverReleases } from "../threads/releases";
+import { blockRunner } from "../reflex/blocks";
+import { acceptBalances, reconcileOrb } from "../reflex/reconcile";
+import { createReflex, singleFlight, type Reflex } from "../reflex/reflex";
+import { moveTest, runTest, type TestSetup } from "../reflex/studio";
+import { readSegment } from "../reflex/tape";
 import { createTrading, type Trading } from "../trading/trading";
+import { threadFor } from "../trading/door";
 import { CONNECT_JOB, connectHandler, requeueUnconnected, type ThreadCaller } from "../tradespace/connect";
 
 /** One recovery step. Each flow that has something to resolve adds its own. */
@@ -29,6 +35,9 @@ type Deps = {
   connectBackoffMs?: number;
   callTimeoutMs?: number;
   sweepMs?: number;
+  reflexMs?: number;
+  /** How long a worker for no orb (a block, a test's tape) may sit unused before it stops. */
+  blockIdleMs?: number;
   log?: (event: string, detail?: Record<string, unknown>) => void;
 };
 
@@ -49,6 +58,9 @@ export function createHost(config: Config, deps: Deps = {}) {
   let server: ReturnType<typeof serve> | null = null;
   let sandboxes: Sandboxes | null = null;
   let trading: Trading | null = null;
+  let reflex: Reflex | null = null;
+  let reflexTimer: ReturnType<typeof setInterval> | null = null;
+  const reconciling = singleFlight(log);
   let unlock: (() => void) | null = null;
   let bootId: number | null = null;
   let previous = "first";
@@ -101,10 +113,27 @@ export function createHost(config: Config, deps: Deps = {}) {
     log("schema", { ran });
     closeUnfinishedBoots(d);
     discoverReleases(d, config.threadsDir, config.dataDir, log);
-    const sb = createSandboxes({ dataDir: config.dataDir, db: () => db, log, onHealth: (s, bad) => trading?.healthChanged(s, bad) });
+    const sb = createSandboxes({ dataDir: config.dataDir, db: () => db, log, idleMs: deps.blockIdleMs, onHealth: (s, bad) => trading?.healthChanged(s, bad) });
     sandboxes = sb;
     trading = createTrading({ db: () => db, sandboxes: sb, log, callTimeoutMs: deps.callTimeoutMs, sweepMs: deps.sweepMs, drainMs: config.drainMs });
     const t = trading;
+    const evaluate = blockRunner(sb);
+    // Live bars come from the thread that trades the pair, the same as any other read.
+    const r = createReflex({
+      db: () => db,
+      trading: t,
+      evaluate,
+      dataDir: config.dataDir,
+      log,
+      readBars: async (dep, from, to) => {
+        const d = db!;
+        const thread = threadForOrb(d, dep.orb_id);
+        const scope = { release_hash: thread.release_hash, thread: thread.name, orb_id: dep.orb_id, sector_id: dep.sector_id };
+        const seg = await readSegment(d, (m, p) => sb.call(scope, m, p), thread.name, dep.pair, dep.interval, from, to);
+        return { ...seg, thread: thread.name };
+      },
+    });
+    reflex = r;
     await sb.reapOrphans(); // workers left by a host that died
 
     const row = d
@@ -116,7 +145,11 @@ export function createHost(config: Config, deps: Deps = {}) {
     checkStop();
 
     const threads = deps.threads === undefined ? realThreads(sb) : deps.threads;
-    const jobs = { ...deps.jobs, ...(threads ? { [CONNECT_JOB]: connectHandler(() => db, threads) } : {}) };
+    const jobs = {
+      ...deps.jobs,
+      ...(threads ? { [CONNECT_JOB]: connectHandler(() => db, threads) } : {}),
+      "test.run": async (data: unknown) => runStudioTest((data as { id: number }).id, sb, evaluate),
+    };
     const q = createQueue(join(config.dataDir, "jobs.db"), jobs);
     await q.open();
     queue = q;
@@ -135,6 +168,14 @@ export function createHost(config: Config, deps: Deps = {}) {
           sandbox: threads ? sb.capability() : { status: "absent", reason: "turned off" },
         }),
       trading: () => (threads === null ? null : t),
+      studio: () =>
+        threads === null
+          ? null
+          : {
+              dataDir: config.dataDir,
+              enqueueTest: async (id) => void (await q.add("test.run", { id })),
+              accept: (orb) => acceptBalances(db!, sb, orb),
+            },
       sandboxes: () => sb.list(),
       stopSandboxes: (orbId, thread) => sb.stopFor(orbId, thread),
       balances: (orbId) => sb.balancesOf(orbId),
@@ -146,6 +187,16 @@ export function createHost(config: Config, deps: Deps = {}) {
 
     const recoverers: Recoverer[] = [
       { name: "actions", run: () => t.recover() },
+      { name: "signals", run: () => r.recover() },
+      {
+        name: "tests",
+        // A test cut off by a crash is failed, and running it again costs nothing.
+        run: (x: Database) => {
+          for (const { id } of x.query("SELECT id FROM tests WHERE state = 'running'").all() as { id: number }[]) {
+            moveTest(x, id, "running", "failed", { reason: "the host restarted during this test" });
+          }
+        },
+      },
       ...(threads ? [{ name: "orbs still connecting", run: (x: Database) => requeueUnconnected(x, q, deps.connectBackoffMs) }] : []),
       ...(deps.recoverers ?? []),
     ];
@@ -158,7 +209,49 @@ export function createHost(config: Config, deps: Deps = {}) {
 
     go("open", { opened_at: Date.now() });
     q.start();
-    if (threads !== null) t.startSweep();
+    if (threads !== null) {
+      t.startSweep();
+      reflexTimer = setInterval(() => beat(r, sb), deps.reflexMs ?? 1000);
+    }
+  }
+
+  // Each unit on a beat runs on its own, so one slow thread delays only what depends on it.
+  function beat(r: Reflex, sb: Sandboxes) {
+    r.tick();
+    const d = db;
+    if (!d) return;
+    for (const orb of d.query("SELECT id, sector_id FROM orbs WHERE state = 'connected'").all() as { id: number; sector_id: number }[]) {
+      reconciling.run(`reconcile:${orb.id}`, () => reconcileOrb(d, sb, orb));
+    }
+  }
+
+  function threadForOrb(d: Database, orbId: number) {
+    const row = threadFor(d, orbId, "trade");
+    return { release_hash: row.release_hash, name: row.name };
+  }
+
+  async function runStudioTest(id: number, sb: Sandboxes, evaluate: ReturnType<typeof blockRunner>) {
+    const d = db;
+    if (!d) throw new Error("the database is closed");
+    const t = d.query("SELECT state, setup, version_id FROM tests WHERE id = ?").get(id) as { state: string; setup: string; version_id: number };
+    if (t.state !== "queued") return; // delivered twice, or cancelled: nothing to do
+    moveTest(d, id, "queued", "running");
+    const { blocks } = d.query("SELECT blocks FROM template_versions WHERE id = ?").get(t.version_id) as { blocks: string };
+    try {
+      const report = await runTest({
+        dataDir: config.dataDir,
+        setup: JSON.parse(t.setup) as TestSetup,
+        versionBlocks: blocks,
+        tapeDb: d,
+        sandboxes: sb,
+        evaluate,
+        cancelled: () => (d.query("SELECT state FROM tests WHERE id = ?").get(id) as { state: string }).state === "cancelled",
+      });
+      if (report) moveTest(d, id, "running", "done", { report: JSON.stringify(report) });
+    } catch (error) {
+      const still = (d.query("SELECT state FROM tests WHERE id = ?").get(id) as { state: string }).state;
+      if (still === "running") moveTest(d, id, "running", "failed", { reason: (error as Error).message });
+    }
   }
 
   function teardown() {
@@ -203,7 +296,13 @@ export function createHost(config: Config, deps: Deps = {}) {
         if (starting) await starting.catch(() => {});
         if (state !== "open") return; // boot unwound itself
         go("draining"); // from here /ready is false and nothing new is admitted
+        // The API isn't the only way in: the reflex and the door hear it too.
+        trading?.closeDoor();
+        reflex?.close();
         log("stopping", { reason });
+        if (reflexTimer) clearInterval(reflexTimer);
+        const beats = Promise.allSettled([reflex?.drain(), reconciling.drain()]);
+        await Promise.race([beats, Bun.sleep(config.drainMs)]);
         await trading?.stop();
         await queue?.stop(config.drainMs);
         queue = null;

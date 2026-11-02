@@ -10,6 +10,9 @@
 //   liar          does it, and first reports the wrong side
 //   wrong_fill    does it, and first reports more than was asked
 //   always_liar   does it, and reports the wrong side every time, even when asked
+//   bad_fee       does it, and reports a fee with no asset, every time
+//   bad_price     does it, and reports a price that isn't a number, every time
+//   shrink        does all of it but rests, then says less filled when asked
 //
 // Only the first trade of each effect in each pair has the fault. Retries behave, or the mission
 // could never finish. `blob.executed` is what really happened, for tests to compare against.
@@ -60,7 +63,10 @@ function act(blob, args, amount) {
   blob.executed[args.action_id] = String(BigInt(blob.executed[args.action_id] ?? "0") + n);
   const signed = args.side === "buy" ? n : -n;
   blob.positions[args.pair] = String(BigInt(blob.positions[args.pair] ?? "0") + signed);
-  const report = { action_id: args.action_id, state: "filled", filled: { ...args.qty, amount: String(n) }, price: "100.000000", at: Date.now(), simulated: true };
+  const report = {
+    action_id: args.action_id, state: "filled", filled: { ...args.qty, amount: String(n) }, price: "100.000000", at: Date.now(), simulated: true,
+    moved: [{ amount: String(signed), asset: args.qty.asset, decimals: args.qty.decimals }],
+  };
   blob.reports[args.action_id] = report;
   return report;
 }
@@ -95,8 +101,16 @@ async function trade(id, args, env, ctx) {
     const amount = fault === "partial" ? BigInt(args.qty.amount) / 2n || 1n : BigInt(args.qty.amount);
     const report = act(blob, args, amount);
     if (fault === "always_liar") blob.reports[args.action_id] = { ...report, side: args.side === "buy" ? "sell" : "buy" };
+    if (fault === "bad_fee") blob.reports[args.action_id] = { ...report, fee: { amount: "1", asset: "", decimals: 6 } };
+    if (fault === "bad_price") blob.reports[args.action_id] = { ...report, price: "a lot" };
+    if (fault === "shrink") {
+      const half = String(BigInt(args.qty.amount) / 2n || 1n);
+      blob.reports[args.action_id] = { ...report, state: "resting", filled: { ...report.filled, amount: half } };
+      await write(env, etag, blob);
+      return { reply: { ...report, state: "resting" } };
+    }
     await write(env, etag, blob);
-    if (fault === "always_liar") return { reply: blob.reports[args.action_id] };
+    if (["always_liar", "bad_fee", "bad_price"].includes(fault)) return { reply: blob.reports[args.action_id] };
     if (fault === "lost_reply") return { hang: true };
     if (fault === "liar") return { reply: { ...report, side: args.side === "buy" ? "sell" : "buy" } };
     if (fault === "wrong_fill") return { reply: { ...report, filled: { ...report.filled, amount: String(BigInt(args.qty.amount) * 10n) } } };
@@ -161,10 +175,43 @@ async function status(id, actionId, env) {
   });
 }
 
+// A tape at any interval, the same every time: each bar's price comes from a hash of its time.
+// A pair whose name starts "stale" stops ten seconds short of now, like a feed that died, and
+// one starting "future" sends bars that haven't happened yet, which no reader may ever see.
+// One starting "hang" never answers at all.
+const STEP = { "1s": 1000, "1m": 60000 };
+function price(t) {
+  let h = (t / 1000) | 0;
+  h = Math.imul(h ^ (h >>> 16), 0x45d9f3b);
+  h = Math.imul(h ^ (h >>> 16), 0x45d9f3b);
+  h ^= h >>> 16;
+  return 100 + ((h >>> 0) % 2000) / 100;
+}
+function tape(id, uri) {
+  const m = /^market:\/\/([^/]+)\/([^/]+)\/ohlc\?(.*)$/.exec(uri);
+  if (!m) return rpc(id, { error: { message: "bad uri" } });
+  const q = new URLSearchParams(m[3]);
+  const step = STEP[q.get("interval")];
+  const from = Number(q.get("from"));
+  let to = Number(q.get("to"));
+  if (!step || !q.get("from") || !q.get("to")) return rpc(id, { error: { message: "interval, from and to are required" } });
+  // A timer, so workerd sees work pending and doesn't cancel it as a promise that can't settle.
+  if (decodeURIComponent(m[1]).startsWith("hang")) return sleep(60_000).then(() => rpc(id, { error: { message: "too late" } }));
+  if (decodeURIComponent(m[1]).startsWith("stale")) to = Math.min(to, Date.now() - 10_000);
+  if (decodeURIComponent(m[1]).startsWith("future")) to = Date.now() + 30_000;
+  const bars = [];
+  for (let t = Math.ceil(from / step) * step; t < to; t += step) {
+    const o = price(t - step), c = price(t);
+    bars.push([t, o, Math.max(o, c), Math.min(o, c), c, 1]);
+  }
+  return rpc(id, { result: { simulated: true, provenance: "test tape", bars } });
+}
+
 export default {
   async fetch(request, env, ctx) {
     const { id, method, params } = await request.json();
     if (method === "ping") return rpc(id, { result: {} });
+    if (method === "resources/read" && String(params?.uri).startsWith("market://")) return tape(id, params.uri);
     if (method === "resources/read" && String(params?.uri).startsWith("status://action/")) {
       return status(id, params.uri.slice("status://action/".length), env);
     }

@@ -13,7 +13,7 @@ export function scan(manifest: Manifest, files: Record<string, string>): ScanRep
     for (const m of text.matchAll(/https?:\/\/([a-zA-Z0-9.-]+)/g)) {
       const host = m[1]!;
       // `http://host/...` is how code addresses its HOST binding, not a place on the network.
-      if (host === "host" && manifest.permissions.includes("storage")) continue;
+      if (host === "host" && manifest.permissions.length) continue;
       if (!manifest.hosts.includes(host)) flags.push(`${path}: undeclared host ${host}`);
     }
   }

@@ -217,4 +217,66 @@ export const MIGRATIONS: Migration[] = [
       hasColumns(db, "actions", ["mission_id", "effect", "state", "qty_amount", "started_by"]);
     },
   },
+  {
+    id: "0006-reflex",
+    sql: `
+      CREATE TABLE tape (
+        hash     TEXT PRIMARY KEY,
+        thread   TEXT NOT NULL,
+        uri      TEXT NOT NULL,
+        from_ms  INTEGER NOT NULL,
+        to_ms    INTEGER NOT NULL,
+        bars     TEXT NOT NULL,
+        fetched_at INTEGER NOT NULL
+      ) STRICT;
+
+      CREATE TABLE templates (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        command_id   TEXT NOT NULL UNIQUE,
+        command_hash TEXT NOT NULL,
+        name         TEXT NOT NULL,
+        created_at   INTEGER NOT NULL
+      ) STRICT;
+      CREATE TABLE template_versions (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        template_id INTEGER NOT NULL REFERENCES templates (id),
+        hash        TEXT NOT NULL,
+        blocks      TEXT NOT NULL,
+        created_at  INTEGER NOT NULL
+      ) STRICT;
+      CREATE TRIGGER versions_are_fixed BEFORE UPDATE ON template_versions
+      BEGIN SELECT RAISE(ABORT, 'a template version never changes'); END;
+
+      CREATE TABLE deployments (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        sector_id    INTEGER NOT NULL REFERENCES sectors (id),
+        orb_id       INTEGER NOT NULL REFERENCES orbs (id),
+        version_id   INTEGER NOT NULL REFERENCES template_versions (id),
+        pair         TEXT NOT NULL,
+        interval     TEXT NOT NULL,
+        qty          TEXT NOT NULL,
+        state        TEXT NOT NULL CHECK (state IN ('fitting', 'awaiting_approval', 'deployed', 'paused', 'winding_down', 'stopped')),
+        command_id   TEXT NOT NULL UNIQUE,
+        command_hash TEXT NOT NULL,
+        created_at   INTEGER NOT NULL
+      ) STRICT;
+
+      CREATE TABLE tests (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        version_id   INTEGER NOT NULL REFERENCES template_versions (id),
+        setup        TEXT NOT NULL,
+        state        TEXT NOT NULL CHECK (state IN ('queued', 'running', 'done', 'failed', 'cancelled')),
+        report       TEXT,
+        reason       TEXT,
+        command_id   TEXT NOT NULL UNIQUE,
+        command_hash TEXT NOT NULL,
+        created_at   INTEGER NOT NULL
+      ) STRICT;
+    `,
+    verify(db) {
+      hasColumns(db, "tape", ["hash", "bars"]);
+      hasColumns(db, "deployments", ["orb_id", "version_id", "state"]);
+      hasColumns(db, "tests", ["version_id", "state", "report"]);
+    },
+  },
 ];
