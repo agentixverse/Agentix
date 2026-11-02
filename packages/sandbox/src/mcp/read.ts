@@ -3,7 +3,7 @@
  *
  * Owns:    tape
  * Offers:  read(scope, uri), subscribe(scope, uri)
- * Asks:    —
+ * Asks:    mcp/client, ports
  * Today:   readSegment in host-old/src/reflex/tape.ts
  * Today:   the readBars closure in host-old/src/composition/host.ts
  * Was:     services/strategy/thread-tape-service.ts

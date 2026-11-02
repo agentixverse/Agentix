@@ -16,13 +16,13 @@ The grouping follows the old host's areas:
 
 ```
 packages/
-  kernel/src/       money · ids · hash · machine · clock · refusal · once · single-flight
+  kernel/src/       money · ids · hash · rows · machine · clock · refusal · once · single-flight
   sandbox/          bin/agx
     src/            threads/     manifest · capabilities · market · statement · report
                     registry/    discovery · store · scan · trust · conformance
                     spawner/     workers · workerd · health
                     bindings/    host · storage · wallet · secrets · outbound
-                    mcp/         read · act
+                    mcp/         client · read · act
                     blocks/      registry · run
                     ports
   harness/src/      agents/      scout · manager · compliance
@@ -38,7 +38,8 @@ packages/
 host/src/           main · composition · capabilities
                     workflows/       archive-orb · revoke-trust
                     api/             server · mcp · panels · stream · routes/ (sectors, orbs, threads, strategy, missions, portfolio)
-                    infrastructure/  config · database · migrations · queue · schedule · lock · token
+                    infrastructure/  config · queue · schedule · lock · token
+                                     database/ (connection · migrations/ index and one file per step)
 ```
 
 `host/` is the new host, written out like the packages. `host-old/` is the code that runs today; it empties as each part moves. Tests arrive with the code and mirror `src`, as the old host's `tests` mirrored its `src`.
@@ -46,7 +47,7 @@ host/src/           main · composition · capabilities
 ## The rules
 
 1. **One owner per fact.** Every table, journal entry type and stored machine has one owner. Others ask it through its exports.
-2. **One database.** Every table lives in `agentix.db`, created by one ordered list in `host/src/infrastructure/migrations.ts`. Tables reference across packages both ways, so they can't be split. Mastra's `memory.db` and the queue's `jobs.db` are separate files, each schema owned by its library.
+2. **One database.** Every table lives in `agentix.db`, created by the steps in `host/src/infrastructure/database/migrations/`, one file each, run in order at boot. Tables reference across packages both ways, so they can't be split. Mastra's `memory.db` and the queue's `jobs.db` are separate files, each schema owned by its library.
 3. **Packages never import each other's code.** `kernel` sits under all of them. `sandbox`, `harness` and `tradespace` are siblings, and `host` wires them together: it answers the `ports.ts` that sandbox and harness declare, and hands tradespace the `act` capability. This is the old plan's rule (`repository-structure.md` §7).
 4. **The door holds the only key.** Host hands sandbox's `act` to `trading/door` alone. An agent's tools reach the door through `harness/ports.ts`.
 5. **Imports go through `index.ts` only.**
