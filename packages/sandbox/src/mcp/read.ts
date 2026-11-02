@@ -8,7 +8,7 @@
  * Today:   the readBars closure in host-old/src/composition/host.ts
  * Was:     services/strategy/thread-tape-service.ts
  * Spec:    docs/threads/spec.mdx#the-gateway
- * Spec:    docs/concepts/tape-and-clock.mdx#the-tape
+ * Spec:    docs/threads/spec.mdx#market-data
  * Status:  part built (1.3)
  */
 export {};

@@ -13,16 +13,15 @@ These tables replace the previous app's 18. Each one arrives with the flow that 
 | `orbs` | sector and network (both fixed for life), name, your context, address, key reference, policy | `orbs` |
 | `thread_registry`, `threads` | releases installed in the tradespace; which orb each network thread made and which extensions are on it | the same two tables |
 | `thread_storage` | private thread state, per thread and orb, versioned so writers can't overwrite each other, never money truth | the isolated and network storage tables |
-| `templates` (+ files, blocks, versions, probes) | the studio | the strategy and probe tables |
-| `deployments` | sector, template version, sector values, status | `strategies.deployed_compilation_id` |
+| `deployments` | sector, orb, template version, its values (pair, interval, size) and where each came from, state | `strategies.deployed_compilation_id` |
 | `missions` | deployment (empty until Flow 07), orb, the thread it trades through, pair, side, state, started_by | `trade_actions` |
-| `journal` | typed entries, fills among them, owned by a sector or a test. The database refuses updates and deletes | `journal_entries`, `fills` |
+| `journal` | typed entries, fills among them, owned by a sector. The database refuses updates and deletes | `journal_entries`, `fills` |
 | `actions` | the door's record: one row per action and its state | the execution half of `trade_actions`; `intents` (armed state now lives in the block) |
-| `tape` | cached segments, named by hash | new |
-| `templates`, `template_versions` | a template and its versions; a version never changes | the strategy tables |
+| `tape` | fetched bars, named by hash. Goes in build plan 1.3: a decision keeps a fingerprint, and history stays in the market thread's store | new |
+| `templates`, `template_versions` | a template and its versions, each with its blocks and its own values; a version never changes | the strategy tables |
 | `tests` | studio runs: setup, state and report. A test writes nothing else: its trades are calculated, and appear only in the report | the legacy backtest tables |
 | `managers` | one per mission: its state, and the journal `seq` it has read to | new |
-| `briefs` | what the scout saw for a decision, kept under its hash, as tape segments are. A brief never changes | new |
+| `briefs` | what the scout saw for a decision, kept under its hash. A brief never changes | new |
 
 A release's files live in `releases/<hash>/` in the data folder, and are checked against the hash before they run, so an orb pinned to an old release can still run it. A running sandbox's files are in `sandboxes/`, and they are removed when it stops or at the next boot.
 

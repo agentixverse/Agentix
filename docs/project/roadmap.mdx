@@ -14,8 +14,8 @@ Each flow ends with something you can run and see, and each stands on the one be
 | **03 Sandbox** | threads run in workerd with scope fixed at start; no outbound by default | Done; threads that declare `hosts` refuse to start until the allowlist is built |
 | **04 Door and actions** | open and close through the door, with action ids, `unknown`, and boot recovery | Done, for trades. Transfers and signatures aren't built, and a manual mission has no deployment until Flow 07 |
 | **05 Reflex** | one block runs over history, then live, unchanged | Done. A deployment is created already deployed; fitting, pause and wind-down come in Flow 07 |
-| **06 Scout and managers** | a signal wakes the scout, a mission starts, its manager watches | Done, on Mastra. The scout judges each signal alone, so decision I is open; asking the scout for a trade comes in Flow 07, and scheduled check-ins aren't built |
-| **07 Deployments** | fit, approve, deploy, pause, wind down, undeploy; and a trade you ask the scout for, as a one-trade deployment | Planned |
+| **06 Scout and managers** | a signal wakes the scout, a mission starts, its manager watches | Done, on Mastra. The scout judges each signal alone; batching one bar's signals is build plan 2.3; asking the scout for a trade comes in Flow 07, and scheduled check-ins aren't built |
+| **07 Deployments** | fit, approve, deploy, pause, wind down, undeploy; and a trade you ask the scout for, as a one-trade deployment | Started: templates state their values, a deployment waits for your approval of exactly what you saw, and the studio fills the way its thread says |
 | **08 Truthful views** | portfolio and P&L with units, `as_of` and coverage | Planned |
 
 ## The "it works" test
@@ -27,3 +27,14 @@ A candle sniffer enters, arms a stop, survives a restart, and closes with a reco
 Live network threads, thread-contributed UI ([the plan](/project/thread-ui-plan)), bridges and lending, notifications.
 
 **The scout asks you.** A sector's checklist block can mark a line as needing a person. When a signal reaches that line, the scout asks you instead of deciding, with a deadline, and silence is a no-go. Not specified yet: where the question appears, and how long the deadline is.
+
+## Open
+
+1. Does the tradespace policy stand alone, or is it a default that sectors copy?
+2. Is the scout's deadline a fixed ten seconds, or a sector setting?
+3. Money in expressions: CEL has no number big enough for an amount in wei, so limits need a money type of their own.
+4. Which CEL build the reflex uses: it must compile to WebAssembly and carry a type checker. cel-rust (0.15) parses and evaluates but has no checker and no cost limits, so it would need ours.
+5. Can a WebAssembly module be handed to a module's impl as one of its scoped bindings in workerd? The reflex needs that.
+6. Indicators you write yourself, or that a thread contributes: how they are written and checked.
+7. How a thread describes fills its `backtest` settings can't, such as a pool's price curve or a loan's interest.
+8. A strategy with legs on two orbs, such as an arbitrage: two missions that open and close together.

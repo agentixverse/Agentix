@@ -7,9 +7,9 @@ A sector is the file that every participant writes to or reads from, the way man
 
 | Part | What it holds | Who writes it |
 |---|---|---|
-| **Journal** | Append-only, typed entries: signals, decisions, policy hits, fills, notes | threads, the reflex, the scout, managers, the host |
+| **Journal** | Append-only, typed entries: signals, decisions, policy hits, fills, notes | each entry type has one owner: the reflex, the scout, managers, the door, the host |
 | **Actions** | One row per thing done to the outside world, with its state | only the [door](/concepts/door) |
-| **Positions** | One per mission: the sum of that mission's own fills | nobody: they are computed |
+| **Positions** | One per mission, read from the record: its own [double-entry postings](/threads/reconciliation#double-entry) | nobody: they are computed |
 
 ## A journal entry
 
@@ -36,10 +36,10 @@ A sector is the file that every participant writes to or reads from, the way man
     A fill is a journal entry of type `fill` whose `cause` is the action id. There is no second copy that could disagree with it.
   </Step>
   <Step title="Positions belong to missions">
-    A position is the sum of one mission's fills, never written directly. If an orb already held 2 ETH and a mission buys and sells 0.25, the mission is flat and the orb still holds 2 ETH. The orb's balance is its network thread's report.
+    A position is one mission's own postings, never written directly. If an orb already held 2 ETH and a mission buys and sells 0.25, the mission is flat and the orb still holds 2 ETH. The orb's balance is its network thread's report.
   </Step>
-  <Step title="Everyone reads through the clock">
-    A reader sees only what was visible at the clock's now. See [Tape and clock](/concepts/tape-and-clock).
+  <Step title="Nothing is read before it is visible">
+    An entry or a bar can be read only from its `visible_at`. That is what stops a strategy seeing the future, live or in a test. See [a message](/threads/bus#a-message).
   </Step>
 </Steps>
 

@@ -50,8 +50,8 @@ Every reason is declared once, in one table in the code. A reason that isn't in 
 | Reason | Raised by | Scope | Level | Lifted by |
 |---|---|---|---|---|
 | You press it | you | any | you choose | you |
-| A threshold with effect `halt` | the reflex | sector | `reduce` | the threshold clearing |
-| A threshold with effect `force_exit` | the reflex | sector | `flatten` | you |
+| A threshold with effect `reduce` | the reflex | sector | `reduce` | the threshold clearing |
+| A threshold with effect `flatten` | the reflex | sector | `flatten` | you |
 | Money nobody has explained | [reconciliation](/threads/reconciliation) | orb | `reduce` | the suspense clearing |
 | A position in dispute | reconciliation | mission | `freeze` | the suspense clearing |
 | No statement from the platform | reconciliation | orb | `reduce`; closes go only if you start them | a statement arriving |

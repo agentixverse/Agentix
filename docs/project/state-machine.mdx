@@ -21,7 +21,7 @@ Agentix is not one state machine. It is 22 small ones that never share a field. 
 
 Three rules hold across all of them:
 
-1. **Each state is stored, derived or in memory, and never more than one of these.** Status strings anyone could overwrite were root cause [RC5](/project/root-causes). A stored state has one transition function, guarded by its current state. A derived state has no column to overwrite. A state held in memory is rebuilt after a crash.
+1. **Each state is stored, derived or in memory, and never more than one of these.** Status strings anyone could overwrite were a root cause of the old app's failures (RC5). A stored state has one transition function, guarded by its current state. A derived state has no column to overwrite. A state held in memory is rebuilt after a crash.
 2. **Action states record what Agentix knows, not what happened.** A venue can fill an order while the action still says `sent`. Only `requested` proves nothing left the box, and only `done` and `failed` prove the outcome. Most of the recovery rules follow from this.
 3. **Risk goes up slowly and comes down easily.** Everything that adds risk has to pass guards, and when in doubt it stops. Everything that reduces risk gets through unless Agentix can't prove what it would be closing.
 
@@ -74,7 +74,7 @@ flowchart LR
 | [Host](#host) | machine | in memory | the running process | boot and shutdown | stated; `draining` from the review |
 | [Sandbox](#sandbox) | release, scope and config | in memory | workerd | the spawner | `unhealthy` stated; the rest filled in; built in Flow 03 |
 | [Freshness](#freshness) | thread, pair and interval | derived | `as_of` against the clock | the clock | stated; built in Flow 05 |
-| [Tape segment](#tape-segment) | range of bars | stored | `tape` | the host | stated; built in Flow 05, but nothing drops a segment yet |
+| [Tape segment](#tape-segment) | range of bars | stored | `tape` | the host | built in Flow 05; goes in build plan 1.3 |
 | [Entry](#entry) | journal entry | derived | `visible_at` against the clock | the clock | stated |
 | [Release](#release) | content hash | stored | `thread_registry` | the scan, you | stated; built in Flow 02 |
 | [Attachment](#attachment) | thread on an orb | stored | `threads` | you | filled in; built in Flow 02 |
@@ -244,7 +244,7 @@ stateDiagram-v2
   disarmed --> armed: deployment deployed, or mission live for an exit
   armed --> fired: condition true
   fired --> armed: the next bar, or the close it asked for failed
-  armed --> disarmed: paused, stale tape, or a data block has no value
+  armed --> disarmed: paused, stale data, or a data block has no value
   disarmed --> ended: deployment stopped or mission closed
   ended --> [*]
 ```
@@ -372,6 +372,8 @@ stateDiagram-v2
 
 ### Tape segment
 
+<Note>**Goes in build plan 1.3.** Agentix stops keeping bars: a decision keeps a fingerprint of the window it read, and history stays in the market thread's own store. This machine describes the code until then.</Note>
+
 Named by its hash. A failed fetch leaves no segment, and bytes that don't match their hash are refused.
 
 ```mermaid
@@ -476,7 +478,7 @@ Archiving hides a template. Versions a deployment pins stay.
 
 ### Test
 
-Pinned to a template version and to tape hashes, so a run can be repeated exactly. A crash fails the run, and running it again is free.
+Pinned to a template version and to the fingerprints of the bars it read, so a run can be repeated exactly. A crash fails the run, and running it again is free.
 
 ```mermaid
 stateDiagram-v2
@@ -500,12 +502,14 @@ A template version fitted to one sector. `stopped` is derived from the deploymen
 stateDiagram-v2
   %% machine: deployment
   %% not modelled: [*]>fitting
+  %% not modelled: [*]>awaiting_approval
   %% not modelled: fitting>awaiting_approval
   %% not modelled: fitting>stopped
   %% not modelled: awaiting_approval>fitting
   %% not modelled: awaiting_approval>deployed
   %% not modelled: awaiting_approval>stopped
   [*] --> fitting
+  [*] --> awaiting_approval: every value given
   fitting --> awaiting_approval: every value listed, with its source
   fitting --> stopped: abandoned
   awaiting_approval --> fitting: you ask for a change
@@ -526,7 +530,9 @@ stateDiagram-v2
 | `winding_down` | no | yes | no |
 | `stopped` | no | none left | no |
 
-Archiving the orb moves its deployments through `winding_down` to `stopped` at once, since nothing can be open by then. A thread that a running deployment trades through can't be detached.
+A deployment whose values all come from you and its template skips `fitting`: there is nothing to wait for. `fitting` is the scout at work.
+
+Archiving the orb moves its deployments through `winding_down` to `stopped` at once, since nothing can be open by then, and one still awaiting approval to `stopped`. A thread that a running deployment trades through can't be detached.
 
 Undeploy with **close** closes only this deployment's missions, through the door. Taking an upgrade or changing values doesn't change the state. It applies to new missions only.
 
@@ -545,7 +551,7 @@ These are checked in every reachable state of the [model](#how-this-was-checked)
 | **S7** | No action is ever created on a closed mission |
 | **S8** | The door never opens with an action unresolved, unless its orb is fenced |
 | **S9** | No mission starts behind a `force_exit` |
-| **S10** | No mission starts on stale tape |
+| **S10** | No mission starts on stale market data |
 | **S11** | Nothing acts on a signal older than the last restart |
 | **S12** | A `stopped` deployment has no open missions |
 | **S13** | With nothing in flight, a mission's fills and the venue agree |
@@ -564,9 +570,9 @@ Every row of [When things break](/concepts/failures):
 | A reply is lost | action `sent → unknown`, then `unknown → done` or `failed` |
 | The host crashes mid-send | host `down → recovering`; action `sent → unknown` |
 | A thread hangs | sandbox `ready → unhealthy`; orb gets a halt reason; at boot, the orb is fenced |
-| The tape is stale | freshness `fresh → stale`; signal `fired → blocked` or `judging → no_go` |
+| Market data is stale | freshness `fresh → stale`; signal `fired → blocked` or `judging → no_go` |
 | The scout is late | signal `judging → no_go` |
-| Threshold code crashes | door request `policy → refused`; threshold `clear → violated` in the reflex |
+| A threshold fails to evaluate | door request `policy → refused`; threshold `clear → violated` in the reflex |
 | A fill doesn't match its action | action `sent → unknown`; the fill isn't applied |
 | A message arrives after "not found" | the thread refuses the burned id; action stays `failed` |
 | A stop fires while Agentix is down | action `resting → done`, asked about at boot |
@@ -593,7 +599,7 @@ The concept pages didn't have these until this page was written. Each was tested
 | 9 | Fence the orb instead of holding the door | If recovery waited for every action, one dead thread would block every orb, closes included | L2 |
 | 10 | `force_exit` also halts | Everything closes, then the next signal opens a new mission in the same breach | S9 |
 | 11 | Signals and unstarted entries expire at a restart | A signal from before the crash starts a mission on an old price | S11 |
-| 12 | Stale tape is refused in the pre-check | If only the scout checked it, nothing would with the scout off | S10 |
+| 12 | Stale market data is refused in the pre-check | If only the scout checked it, nothing would with the scout off | S10 |
 
 ### New words
 
@@ -630,7 +636,7 @@ The model can't settle these, because they are choices about the product. Each h
 | N | **Decided:** does a limit in one asset bind a trade sized in another? | "Every limit names its asset", and the door checks a limit only against trades in that asset. A per-trade limit in USDC never binds a trade sized in ETH, and nothing tells you | A limit the door can't measure refuses the trade, the way a crash does. Built in step 0.1. Measuring through your price source, in USD, is step 1.4 |
 | O | **Decided:** how does an orb with a resting stop get reconciled? | Reconciliation waits for actions to settle, and a resting stop hasn't. A stop resting for a week leaves its orb unreconciled for a week | The statement lists open orders, so a waiting stop is read, not skipped. See [what each case becomes](/threads/reconciliation#what-each-case-becomes) |
 
-[Open questions](/project/open-questions) lists four more that were already there.
+The [roadmap](/project/roadmap#open) lists the questions still open.
 
 ## How this was checked
 

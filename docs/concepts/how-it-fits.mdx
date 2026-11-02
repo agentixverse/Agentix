@@ -4,16 +4,22 @@ description: "The tradespace, its sectors and orbs, and what sits outside the bo
 ---
 
 ```text
-┌ YOUR MACHINE ───────────────────────────────────────────────────────┐
-│ Tradespace: studio (templates, tests) · threads · tradespace policy │
-│ └ Sector: journal · actions · positions · policy · scout            │
-│    ├ Orbs: one network thread each · extensions · orb policy        │
-│    ├ Deployments: reflex blocks watching the orbs                   │
-│    └ Missions: one per orb and pair · each with a manager           │
-│ Door · key store · tape cache · clock · UI                          │
-└─────────────────────────────────────────────────────────────────────┘
+┌ YOUR MACHINE ─────────────────────────────────────────────────────────┐
+│ The host  roads: the bus and its modules · each thread's store ·      │
+│                  the sandbox                                          │
+│           laws:  the door and its kill switch · the record            │
+│ Tradespace: studio (templates, tests) · threads · tradespace policy   │
+│ └ Sector: journal · actions · positions · policy · scout              │
+│    ├ Orbs: one network thread each · extensions · orb policy          │
+│    ├ Deployments: a template version running on the sector's orbs     │
+│    └ Missions: one per orb and pair · each with a manager             │
+└───────────────────────────────────────────────────────────────────────┘
   Outside: venues & chains · extra data · the model · you
 ```
+
+## The host
+
+The host builds infrastructure and serves no one directly, like a government. Its roads: [the modules](/threads/bus), each with a written spec and an impl the host picks, and the bus under them, where every piece of data travels as a message; each thread's store, for its own durable files; and the workerd sandbox every thread and strategy runs in. Network threads are the only threads the host calls into. Its laws: [the door](/concepts/door), the only way money moves, with its [kill switch](/threads/kill-switch); and the record, the journal. Threads build everything else on top.
 
 ## Tradespace
 

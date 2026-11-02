@@ -7,7 +7,7 @@ A thread is a **conduit for one venue**. It carries the venue's data out and the
 
 One page, so you, or the model writing your thread, can follow it end to end. `agx test` will check a thread against it before it can be installed.
 
-<Warning>**This is the target.** Built today: the manifest's `implements`, `hosts`, `permissions` and `contributes`; `trade`, `cancel`, `status` and `ohlc`; `balances://orb`, which the statement replaces; private storage and `journal:fills`; asset names in `type:address` form; action ids of 32 characters. Everything else on this page is spec.</Warning>
+<Warning>**This is the target.** Built today: the manifest's `implements`, `hosts`, `permissions` and `contributes`; `trade`, `cancel`, `status` and `ohlc`; `balances://orb`, which the statement replaces; private storage and `journal:fills`; asset names in `type:address` form; action ids of 32 characters. Everything else on this page is spec, and so is [the bus and its modules](/threads/bus).</Warning>
 
 ## From your side
 
@@ -18,7 +18,7 @@ What you do, and which part of the spec makes it work.
 | Install a thread | You see, in plain words, what it can do with your account: read balances, place orders, short, move money out, sign. Then you trust it or you don't | [capabilities](#capabilities) |
 | Make an orb with it | Its own setup panel asks for whatever it needs: an API key, a login. Agentix stores the secret; the thread can use it, and nothing can read it back | [secrets](#what-the-host-gives-a-thread), [panels](/threads/ui) |
 | Open a trade | The door checks it against your rules and the thread's declared limits, then the thread sends it | [trading](#trading) |
-| Watch the market | Bars, quotes and the order book come from the thread, to the reflex, the agents, panels and any MCP client you connect | [market data](#market-data), [the gateway](#the-gateway) |
+| Watch the market | Bars, quotes and the order book are published by the thread on [the bus](/threads/bus), to strategies, the agents, panels and any MCP client you connect | [market data](#market-data), [the bus](/threads/bus) |
 | See your money | Balances, positions and orders come from the thread's statement. Agentix's record is checked against it | [statement](#the-statement), [reconciliation](/threads/reconciliation) |
 | Sign on chain | The wallet signs only what the door admitted, and shows you what it means | [the wallet](/threads/wallet) |
 | Stop it | The kill switch holds or closes everything it touches. Revoking trust keeps it alive only to close | [kill switch](/threads/kill-switch) |
@@ -41,10 +41,12 @@ What you do, and which part of the spec makes it work.
   account: "Reads your balances and orders, and places and cancels spot and futures orders. It can't withdraw.",
 
   hosts: ["api.binance.com", "fapi.binance.com"],
-  permissions: ["storage", "secrets", "read:orb"],
+  permissions: ["storage", "store", "secrets", "read:orb"],
+  publishes: ["market.binance.*", "orders.{orb}.report", "statement.{orb}"],
+  subscribes: ["bar.1m", "bar.1h"],
   contributes: { panels, blocks, journal_types },
   ui: { entry: "ui/dist", panels: [{ id, slot, size }] },
-  backtest: { fee_bps: 10, slippage_bps: 5, fill: "next_bar_open" },
+  backtest: { fee_bps: 10, slippage_bps: 5, fill: "next_bar_open", latency_ms: 250, max_volume_share: 0.1 },
 }
 ```
 
@@ -56,9 +58,10 @@ What you do, and which part of the spec makes it work.
 | `capabilities` | **The one declaration.** It drives the install screen, the door's checks, the agents' tools and the app's buttons. Nothing else declares the same thing again |
 | `account` | One plain sentence, shown at install, saying what it does with your account. It must agree with `capabilities`; `agx test` checks |
 | `hosts` | The only places on the internet it may reach. The scan checks the code against it |
-| `permissions` | What its `HOST` binding may do. See [what the host gives a thread](#what-the-host-gives-a-thread) |
-| `contributes` | Panels, studio blocks, and journal entry types of its own |
-| `backtest` | How a backtest should fill orders so it behaves like this venue: fees, slippage, and when an order fills |
+| `permissions` | Which modules it gets, each one a binding. See [what the host gives a thread](#what-the-host-gives-a-thread) |
+| `publishes`, `subscribes` | The subjects it may publish and read on [the bus](/threads/bus). `{orb}` is filled in when its sandbox starts |
+| `contributes` | Panels, studio blocks (expressions over its own data, such as `funding-rate`), and journal entry types of its own |
+| `backtest` | How [the engine](/concepts/strategies#one-engine) should fill orders so a test behaves like this venue: fees, slippage, when an order fills, the venue's delay, and the most of a bar's volume one order can take. The same thread serves live and tests, so this is the only thing a test adds. Without it, the studio refuses to test against the thread. Fills these settings can't describe, such as a pool's price curve or a loan's interest, aren't specified yet |
 
 ## Capabilities
 
@@ -82,7 +85,7 @@ A thread is an MCP server: **resources** are reads, **tools** are actions. Agent
 
 - **The declared surface is the whole surface.** A resource or tool the manifest's capabilities don't imply is never used, whatever the thread lists at runtime. A thread can't show one face to the check and another to the agents.
 - **Tools that move money are never handed to an agent.** An agent reads through the gateway; it acts by asking the door. The door is the only caller of `trade`, `cancel` and `transfer`.
-- **Live data uses MCP subscriptions.** `resources/subscribe` on a quote or an order book, and the thread sends updates as they happen. Panels and agents get pushes without polling.
+- **MCP rides [the bus](/threads/bus).** Each call is a request on `mcp.<thread>`, answered on the reply subject it names. Live data is published on the bus, never asked for call by call. An MCP client subscribes the usual way (`resources/subscribe`), and the gateway turns it into a subscription on the bus.
 
 ### Market data
 
@@ -95,7 +98,10 @@ market://{base}/{quote}/depth          // the order book
 - A **bar** is one candle: open, high, low, close and volume over one interval, such as one minute. `[t, o, h, l, c, v]`, with `t` the time it opened, in epoch ms.
 - `from` and `to` are required. A "last N bars" read gives a different answer every minute, and nothing built on it can be repeated.
 - Serve only bars that have **closed**. A bar still forming is not history.
+- **Publish each bar when it closes** on `market.<venue>.<pair>.bar.<interval>`: when the venue pushes it, or when you hear the host's `bar.<interval>` and read it. Agentix runs strategies on these messages.
+- **Keep your history in your store,** every bar you publish included, and serve `from`/`to` reads from it, filling gaps from the venue. Tests then read exactly what live saw. The format is yours to choose.
 - Mark simulated data `simulated: true`, with a `provenance` note.
+- **Mark prices** are read from you at now, stamped with `as_of` and their source, and never stored.
 - Agentix doesn't keep your bars. A decision keeps the **fingerprint** of what it read, and reads again from you when it needs them. If your history changes, the fingerprint says so.
 
 Data threads serve their own items the same way, each with the time it became known (`visible_at`), so a backtest can't see the future.
@@ -151,11 +157,12 @@ An asset is named `type:address`, from the agentixverse standard: `native:eth`, 
 
 ## What the host gives a thread
 
-Through the `HOST` binding, only what `permissions` asks for.
+Each permission is one binding: a [module](/threads/bus#modules-the-roads-each-with-a-spec) with its own spec, scoped to this thread's sector and orb when its sandbox starts. The thread gets only what `permissions` asks for, and the host chooses the impl behind each one. Built today, all of them come through one `HOST` binding.
 
 | Permission | Gives | Rule |
 |---|---|---|
 | `storage` | private storage for this thread on this orb | versioned: a write sends the version it read, so two writers can't overwrite each other. Never the truth about money |
+| `store` | durable files of its own, such as a market thread's history | the format is the thread's choice; space has a quota; never the truth about money |
 | `secrets` | put and get the orb's credentials | stored encrypted by Agentix; a panel can write one but nothing can read it back out; never logged |
 | `read:orb` | read another thread's resources on the same orb, through the gateway | reads only. This is how an extension gets prices from its network thread. Threads still never call each other directly |
 | `journal:fills` | what this orb's fills moved | for a network that can't see its venue's balances itself, like a paper network |
@@ -177,7 +184,7 @@ It serves reads, and the door's own commands: start a mission, close it, arm a s
 ## Rules that apply to every thread
 
 1. One network thread per orb, fixed for life. An extension only goes on orbs its network made.
-2. Threads never call each other. They cooperate through the gateway's reads, the journal and the door.
+2. Threads never call each other. They cooperate through [the bus](/threads/bus), the gateway's reads and the door. The host calls into network threads; nothing calls into the others.
 3. Units are always explicit. Time is epoch ms. Amounts are whole numbers in strings, with their asset and decimals.
 4. Simulated is always marked. A paper thread answers this same spec.
 5. A thread reports its own P&L in each fill. Agentix works it out too, and flags a difference.

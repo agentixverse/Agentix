@@ -944,7 +944,7 @@ const STRATS = {
       refs:{c:'templates', rc:'RC3 RC6'}},
     palette:{name:'Palette', icon:'palette', col:'--prop', r:40, pos:[-0.55,0.5], role:'studio',
       t:'Palette', d:'The blocks you can place. Core blocks ship with Agentix; installed threads add their own.',
-      holds:['context · probe · condition · auto exit · threshold · pairs · checklist','Thread blocks, e.g. limit-entry, funding-rate','Data-thread blocks, e.g. news-score'],
+      holds:['context · probe · condition · auto exit · threshold · checklist','Thread blocks, e.g. limit-entry, funding-rate','Data-thread blocks, e.g. news-score'],
       never:['Is a closed list']},
     tape:{name:'Tape', icon:'tape', col:'--read', r:40, pos:[0.15,-1.2], role:'beside',
       t:'Tape', d:'History from the thread that trades the pair, over a fixed range, cited by hash.'},
@@ -959,7 +959,7 @@ const STRATS = {
     sector:{name:'Credit desk', icon:null, col:'--ink', r:52, pos:[1.25,-0.3], role:'sector',
       t:'Sector: Credit desk', d:'A sector can hold many deployments. Its setup can be borrowed by a test.'},
     scout:{name:'Scout', icon:'scout', col:'--agent', r:40, pos:[0.85,0.95], role:'agent',
-      t:'Scout', d:'When you deploy, the sector\'s scout fits the template to the sector and lists every value it chose.'},
+      t:'Scout', d:'When you deploy, each value comes from you, then the template, then the sector\'s scout for what is still missing. Every value is listed with where it came from. With the scout off, you type what is missing.'},
     deployment:{name:'Deployment', icon:'reflex', col:'--prop', r:40, pos:[1.25,0.5], role:'studio',
       t:'Deployment', d:'A template version fitted to one sector: its orbs, pairs, sizes and limits. Changing values edits the deployment; changing logic edits the template.',
       holds:['Pinned template version','The sector\'s values','Status: deployed, winding down, stopped'],
@@ -988,12 +988,12 @@ const STRATS = {
   probe      breakout-20      (pinned v3)
   condition  probe fired AND no mission on the pair
   auto exit  stop 1.0 × ATR(14) · target 2R
-  pairs      ETH/USDC`},
+  values     pairs ETH/USDC · interval 1h`},
     {from:'palette', to:'template', tag:'block', t:'Blocks come from the palette', state:'block placed',
      a:'Core blocks, thread blocks and data-thread blocks sit in one palette. Installing Binance added limit-entry; installing crypto-news added news-score. Nothing about authoring changed.',
      p:`palette
   core     context · probe · condition · auto exit
-           threshold · pairs · checklist
+           threshold · checklist
   threads  limit-entry  (binance)
            funding-rate (binance-futures)
   data     news-score   (crypto-news)`},
@@ -1004,7 +1004,7 @@ const STRATS = {
   tape: { thread: "paper-dex", pair: "ETH/USDC", interval: "1h",
           from: 1787702400000, to: 1793109600000 },
   clock: "tape",
-  fills: "paper-dex test_fills (next bar open, 10 bps)"
+  fills: "paper-dex backtest settings (next bar open, 10 bps)"
 }`},
     {from:'tape', to:'test', tag:'bars', t:'Bars arrive through the tape clock', state:'bar by bar',
      a:'The test can only see bars up to its own now. It never reads the wall clock.',
@@ -1027,18 +1027,19 @@ fidelity
   · news-score replayed from crypto-news history (visible_at ≤ now)
   · fills at next bar open + 10 bps (paper-dex rules)`},
     {from:'template', to:'scout', tag:'deploy', t:'Deploy to a sector', state:'fitting',
-     a:'You press deploy on Credit desk. The scout fits the template to that sector and writes down every value it had to choose.',
-     p:`fit tpl_12@v4 → sec_7
-  orb        Main (paper-net + paper-dex)
-  size       1% risk per trade   // you never said
-  max open   1 mission per pair  // from sector policy
-  hours      all                 // template says "trending hours"`},
+     a:'You press deploy on Credit desk and pick the orb. Each value comes from the first place that has it: you, then the template, then the scout for what is still missing. Every value says where it came from.',
+     p:`deploy tpl_12@v4 → sec_7
+  orb        Main        // you
+  pair       ETH/USDC    // template
+  interval   1h          // template
+  size       0.5 ETH     // scout: you never said`},
     {from:'scout', to:'user', tag:'fill-ins', t:'You approve what it chose', state:'awaiting approval',
-     a:'Each choice is shown on its own, so approving means something. You change "hours" to 08:00–20:00 UTC.',
-     p:`fill-ins (3)
-  ✓ size 1% risk per trade
-  ✓ max open 1 per pair
-  ✎ hours  all → 08:00–20:00 UTC`},
+     a:'Each value is shown with where it came from, so approving means something. Approving sends back the hash of exactly what you saw, and is refused if anything changed.',
+     p:`awaiting approval   values_hash 7c1e…
+  ✓ pair      ETH/USDC   template
+  ✓ interval  1h         template
+  ✓ size      0.5 ETH    scout
+approve { values_hash: "7c1e…" }`},
     {from:'scout', to:'deployment', tag:'pinned', t:'The deployment is pinned', state:'deployed · dep_3',
      a:'The deployment pins template v4 plus the sector\'s values. Editing the template later does not change it.',
      p:`{

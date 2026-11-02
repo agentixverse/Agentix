@@ -9,6 +9,10 @@ description: "A local-first tradespace where agents trade for you across venues,
 
 Agentix runs on your machine. You connect accounts on exchanges, brokers and chains, write strategies, set the rules, and let agents trade within them. When something goes wrong, Agentix says what it knows, what it doesn't, and does nothing new until it can prove what happened.
 
+## The host builds roads; threads build on them
+
+The host is like a government. It builds the roads ([the bus and its modules](/threads/bus), each thread's store, the sandbox) and keeps the laws ([the door](/concepts/door) and the record). Everything else is a thread or a strategy: venues, chains, data and paper markets all come in through threads, and their data travels on the bus. A strategy is a client of a venue, so the same folder runs against the engine in a test and against the real venue live.
+
 ## Think of VS Code
 
 | VS Code | Agentix |
@@ -24,7 +28,7 @@ Agentix runs on your machine. You connect accounts on exchanges, brokers and cha
 ## The loop in one line
 
 ```text
-venue → thread → tape → reflex → signal → door (early check) → scout → mission
+venue → thread → bus → reflex → signal → door (early check) → scout → mission
   → door → thread → venue → fill → journal → manager → you
 ```
 

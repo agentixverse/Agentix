@@ -1,0 +1,130 @@
+---
+title: "The bus and the modules"
+description: "Threads and strategies reach the host through modules with a written spec. Under them runs one pub/sub bus. The host picks which implementation sits behind each one."
+---
+
+<Warning>**This is the spec. It isn't built yet.** Today a thread gets one `HOST` binding, threads only answer requests, and the reflex, managers, reconciliation and the sweep poll on timers.</Warning>
+
+**The host is the government; threads build on its roads.** The host doesn't make data or trade. It builds the roads, keeps them safe and fast, and enforces who may use which. Everything else is a thread or a strategy built on top.
+
+## Modules: the roads, each with a spec
+
+Every road is a **module**: an interface with a written spec, which a thread or a strategy imports. Behind each module sits an **impl**, the file that does the work. The host picks the impl when it starts a sandbox, so the same code runs against a real venue or a test without knowing which.
+
+| Module | For | Live impl | Test impl |
+|---|---|---|---|
+| `agentix:trade` | strategies: what they read, and buy, sell, close, set a stop | `trade-impl`: each order goes to [the door](/concepts/door), and the door calls the thread's `trade` tool | `backtest-impl`: [the engine](/concepts/strategies#one-engine) fills it |
+| `agentix:data` | reading subjects, and history by `from` and `to` | the bus and the threads' stores | the stored history, in the order it became visible |
+| `agentix:storage` | a thread's private state | the host's database | memory |
+| `agentix:store` | a thread's durable files, such as a market thread's history | the host's files, with a quota | read-only |
+| `agentix:secrets` | a thread's credentials | encrypted by the host; nothing reads them back | none |
+| `agentix:wallet` | signing, for a network thread whose custody is the wallet | the key store, only for an action the door admitted | none |
+| `agentix:bus` | anything no spec covers | the host's router | the test's own router |
+
+- **Each `permission` in a thread's manifest is one of these bindings.** A thread that didn't ask for one doesn't have it.
+- **A binding is scoped when the sandbox starts.** The sector, the orb and the subjects it may use are fixed inside the binding, and the thread can't change them. The previous app did exactly this for storage and the wallet: a workerd `wrapped` binding, given its scope through `innerBindings`.
+- **This is how Cloudflare's own bindings work on workerd.** KV, D1 and Queues are bindings with an impl behind them. Agentix writes its own impls, so it runs its own small Cloudflare on your machine.
+- **The specced modules are the safe roads.** Each has conformance tests, and every one that touches money ends at the door live, or at the same checks in a test. `agentix:bus` is the open road: no spec beyond the message, so developers are never boxed in, and nothing on it can move money.
+
+## What runs in a sandbox
+
+- **A thread** is JS, as a workerd worker, and uses its bindings directly.
+- **A strategy** is the [reflex](/concepts/strategies#the-reflex), compiled to WebAssembly, with its blocks handed to it as data. WebAssembly can call only the functions it is handed, so the reflex reaches nothing but `agentix:trade` and `agentix:data`. Blocks are never code, so nothing a user writes ever runs as a program.
+
+## The bus
+
+One primitive: **a message on a subject.** Everything else is a pattern on top of it.
+
+| Pattern | For |
+|---|---|
+| **Publish** | a bar closed, a fill, a journal entry, news |
+| **Request and reply** | an MCP call, a command to the door. The request names the subject its reply comes back on |
+| **Latest value** | quotes, order books |
+| **Durable log** | anything that must arrive |
+
+**Data flows; money asks.** A command to the door is a request that only the door answers. A message can say a trade happened; only the door can make one happen.
+
+**MCP is an interface on the bus.** A thread is still an MCP server, and agents and outside clients still speak MCP. Each call is a request on `mcp.<thread>`, with its reply on the subject it named. MCP doesn't depend on its transport, so nothing else changes.
+
+### A message
+
+Every message is a header and a body. The header follows [CloudEvents](https://cloudevents.io), so anyone can read anything:
+
+```js
+{
+  id: "msg_…",                              // unique, so a duplicate is dropped
+  source: "binance@1.2.0",                  // the release that published it
+  type: "market.bar.closed",                // what the body is; one schema per type
+  subject: "market.binance.ETH-USDC.bar.1h",
+  seq: 18842,                               // order within this subject
+  time: 1793109600000,                      // when it happened at the venue
+  visible_at: 1793109600412,                // when Agentix could know it
+  schema: 1,                                // a type's shape only grows; a break is a new type
+}
+// body: [1793106000000, 3101.2, 3122.0, 3098.5, 3117.9, 842.1]
+```
+
+Small bodies are JSON. Bulk history travels as a batch in a columnar format, so a year of bars isn't half a million separate objects.
+
+### Subjects
+
+Names with dots, read from left to right, with wildcards for subscribing:
+
+| Subject | Published by |
+|---|---|
+| `market.<venue>.<pair>.bar.<interval>` | the thread that trades that pair |
+| `market.<venue>.<pair>.quote`, `….depth` | the same thread |
+| `orders.<orb>.report` | the trading thread, for each action it reports on |
+| `statement.<orb>` | the network thread |
+| `data.<thread>.<topic>` | a data thread, such as `data.cryptonews.ETH` |
+| `journal.<sector>.<type>` | the owner of each entry type, after it is written |
+| `bar.<interval>` | the host's clock, at each close: the fallback for venues that don't push |
+
+`market.*.ETH-USDC.bar.1h` subscribes to that pair's hourly bars from every venue. An orb's threads see only their own orb's `orders` and `statement` subjects.
+
+### Delivery
+
+| | Must arrive | Latest wins |
+|---|---|---|
+| For | bars closing, order reports, statements, journal entries, data | quotes, order books |
+| Kept | in a durable log, in order | only the newest value |
+| A subscriber that was away | catches up from the last `seq` it read | gets the newest value |
+| A slow subscriber | falls behind on its own and catches up | skips to the newest |
+
+- **The router delivers by calling the subscriber's handler,** the way Cloudflare Queues calls a consumer's `queue()` handler. Nothing polls.
+- **Each subscriber has its own bounded queue,** and requests to the door have their own. A slow subscriber never slows anyone else, and a flood of quotes never delays a trade.
+- **Push first, poll as the fallback.** A venue that pushes gets its news onto the bus the moment it happens. One that doesn't is still covered: at each close the host's clock publishes `bar.<interval>`, and the market thread reads the venue and publishes the bar. Order reports are published as they arrive, and the door's sweep still asks about anything in flight that has gone quiet. Every message carries its `id`, so the same fact arriving both ways is kept once. A gap in `seq` is a missed message, and it is said out loud.
+
+### Who may publish and subscribe
+
+A thread declares both in its manifest, and you see them at install, like any other permission:
+
+```js
+publishes: ["market.binance.*", "orders.{orb}.report", "statement.{orb}"],
+subscribes: ["bar.1m", "bar.1h"],
+```
+
+- A thread publishes only under subjects its manifest names, and the router checks every message.
+- `{orb}` is filled in when the sandbox starts, so a thread can never publish or read for another orb.
+- Strategies, agents and panels subscribe through the host on your behalf, scoped to their sector or orb.
+- An MCP client you connect subscribes the usual MCP way (`resources/subscribe` on `market://…`), and [the gateway](/threads/spec#the-gateway) turns it into a subscription on the bus.
+
+## Network threads are the special ones
+
+**The host calls into network threads,** never the other way round: for the statement, the balances and signing for the orb each one defines. Every other thread you install is a record of what you have. It does its work through the modules and the bus when an orb or a deployment uses it.
+
+## Seeing it
+
+Every subject shows its rate and every subscriber its lag, so you can watch data move and see a jam where it forms.
+
+## What it copies
+
+| System | Taken from it |
+|---|---|
+| workerd and Cloudflare bindings | a module with an impl behind it, scoped when the worker starts |
+| kdb+/tick, banks' market data | a feed handler publishes to a ticker plant that logs and fans out; history lives on disk. The market thread is the feed handler, the bus the ticker plant, its store the history |
+| NATS JetStream, Kafka | named subjects, request and reply on a reply subject, a durable log, subscribers that remember their place |
+| MQTT | the newest value kept on a subject, and permissions per subject |
+| CloudEvents | the header |
+
+The router runs inside the host: in memory for speed, with a SQLite log for what must arrive. One machine needs no broker of its own.

@@ -148,7 +148,7 @@ One deployment, one sector's thresholds, one orb's reconciliation and one action
 
 | Fault | Reaches |
 |---|---|
-| A venue's tape hangs | its own deployment, which waits for its call. Every other unit runs on its own |
+| A venue's market data read hangs | its own deployment, which waits for its call. Every other unit runs on its own |
 | A threshold's code fails the scan | nothing: it is refused when you set it. One stored anyway halts its own sector, named |
 | A thread reports money the journal can't hold, such as a fee with no asset | that action: a mismatch, `unknown`, and after three its orb halts. Nothing a thread reports can stop the sweep or the boot |
 | A thread reports a price that isn't a number | that action: a mismatch |
@@ -209,7 +209,7 @@ The API isn't the only way thread code runs.
 | A deployment | stopped with its orb, and its calls refused | finishes its step |
 | A reflex entry | — | ends `no_go`: "the host is stopping" |
 | The door | — | opens nothing new; closes still go |
-| Workers for no orb: blocks, and a test's tape | — | end after a minute unused |
+| Workers for no orb: blocks, and a test's reads | — | end after a minute unused |
 | Detaching a thread | refused while a deployment trades through it | — |
 
 ### A verdict reads one moment

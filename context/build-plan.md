@@ -14,15 +14,18 @@ only the order of work and its status, and it is deleted once every line is done
 5. **Everything green:** tests, `tsc`, `state:check`, `docs:check`.
 6. **Flip the docs:** the spec's "not built" note becomes "built".
 7. **One commit per step.**
+8. **It lands in the new layout.** The files a step rebuilds move from `host-old/` into `packages/` and
+   `host/`, as `packages/README.md` lays out. `host-old/` is deleted when it is empty.
 
 ## The order, from the root up
 
 ```
-L0  ground      units and ids · one writer per table · fail points
-L1  mechanisms  kill switch · books · reads through one router · valuation · capabilities
-L2  processes   the door's checks · statement and reconciliation · the reflex's fixes · compliance officer
+S   spikes      CEL in WebAssembly · a WebAssembly binding · the router's push · a year in one sandbox
+L0  ground      units and ids · one writer per table · named predicates · fail points
+L1  mechanisms  kill switch · books and the one engine · the bus and its modules · valuation · capabilities
+L2  processes   the door's checks · statement and reconciliation · the reflex · the engine as a venue · compliance officer
 L3  edges       MCP gateway · secrets · agx test
-L4  flows       07 deployments · 08 truthful views
+L4  flows       07 deployments · 08 truthful views · the shadow
 L5  proof       the deterministic simulator, then the Effect decision
 ```
 
@@ -30,10 +33,12 @@ L5  proof       the deterministic simulator, then the Effect decision
 
 | Option | What it costs |
 |---|---|
+| Spikes last | the reflex, the bus and the engine get built on four guesses: a CEL build, a binding, push into a worker, the speed of a test. **Rejected**: each spike is small and decides a shape |
 | Books after valuation | the USD limits get written on today's position maths, then rewritten when the books land. **Rejected** |
 | Kills after books | the suspense freeze gets raised through today's halts, then moved. **Rejected** |
 | Statement before books | there is nothing to reconcile the statement against. **Rejected** |
-| Reflex fixes before the read router | the reflex's read path is written twice. **Rejected**: one internal router comes in L1, and the outside MCP endpoint in L3 |
+| The reflex before the bus | the reflex is fed by timers, then rewired to subscriptions. **Rejected** |
+| The engine before decide and apply are shared | the studio's copy of the fills and the pair-busy check gets ported, then deleted. **Rejected** |
 | Kills before types | fine: types reach only 20 money sites, so redoing them is cheap. But putting types first means every new mechanism starts typed. **Types first** |
 | Simulator first | mechanisms are still changing shape, so it would churn. **After L2**, when their shapes are fixed |
 | Big rewrite | everything breaks at once, with no tests guarding it. **Rejected**: one step at a time, always green |
@@ -42,25 +47,31 @@ L5  proof       the deterministic simulator, then the Effect decision
 
 | # | Step | Reaches | Tests that must fail first | Done when |
 |---|---|---|---|---|
+| S1 | **CEL in WebAssembly, with a type checker**: pick the build; check a probe and an entry against their kinds; evaluate a probe over a year of 1m bars in workerd and in Bun | scratch only | — | one build chosen, with its checker, its speed and the same answers in both runtimes written down; the roadmap's open question 4 closed |
+| S2 | **A WebAssembly module handed to a module's impl** as a scoped binding in workerd | scratch only | — | it works, or the other way in is written down; open question 5 closed |
+| S3 | **The router pushes into a worker**: a handler called per message at bar rates, and request and reply carrying an MCP call | scratch only | — | the rate and the cost per message written down |
+| S4 | **A year in one sandbox**: a stand-in reflex and fill loop over a year of 1m bars, in lockstep | scratch only | — | the time written down; the docs' "seconds" proven or corrected |
 | 0.1 | **Money carries its asset**: one `Money` type whose arithmetic refuses two assets. Asset ids `type:address`. Branded ids for orb, sector, mission and action | the 20 money sites; `journal`, `door`, `positions`, `trading` | adding two assets throws; an orb id isn't accepted as a mission id (a type test) | every amount in the host is a `Money` |
 | 0.2 | **Action ids of 32 characters or fewer** | `door.mint` | an id is at most 32 characters, from a fixed alphabet | — |
-| 0.3 | **One writer per table**: a test that maps each table to the one module allowed to write it. The studio stops writing tables: a test is a calculation over the tape that saves only its report, so its scratch database and fake sector, orb and thread go | `studio.ts` and other cross-writers | the ownership test fails on the code as it stands; a test that leaves any row besides its report fails | the test passes, and the studio opens no second database |
+| 0.3 | **One writer per table**: a test that maps each table to the one module allowed to write it. The studio stops writing tables: a test is a calculation that saves only its report | `studio.ts` and other cross-writers | the ownership test fails on the code as it stands; a test that leaves any row besides its report fails | the test passes, and the studio opens no second database |
 | 0.4 | **Named predicates**: `inFlight` and the rest, written once; a spelled-out state list anywhere else fails the ratchet | 8 places | the ratchet | — |
 | 0.5 | **Fail points**: named spots in the code a test can switch on to crash, delay or error (as TiKV does) | infrastructure | a crash between a threshold's two halts (the gap left from Flow 05) | the two changes untested so far get tests |
 | 1.1 | **The kill switch**: a registry of reasons, three levels and six scopes, with the door asking one function. It replaces the nine halt keys | 7 source files, about 20 test assertions | each rule on the spec page, and every level against every action | the kill switch page reads "built" |
-| 1.2 | **The books**: double-entry postings per orb, a trading account per coin, and suspense. Fills post entries; positions and balances are read from the books. `positionOf` and the rest keep their names | `positions`, `trading`, `door`, `reflex`, `scout` | an entry that doesn't balance is refused; a position read from the books equals the old sum of fills, across the fuzzer | the fuzzer's S1–S13 still hold |
-| 1.3 | **Reads through one router**: the reflex, scout and managers read thread resources through one host function, scoped to an orb, with fingerprints and no stored bars | `host.ts` readBars, `tape.ts`, `scout.ts` | a decision cites a fingerprint; no bars are stored | the `tape` table holds fingerprints only |
+| 1.2 | **The books and the one engine**: double-entry postings per orb, a trading account per coin, and suspense; decide and apply as plain functions, with money in whole numbers, that run in Bun and in workerd. Positions and balances are read from the books. The studio's copy of the fills and the pair-busy check goes | `positions`, `trading`, `door`, `reflex`, `scout`, `studio` | an entry that doesn't balance is refused; a position read from the books equals the old sum of fills, across the fuzzer; the studio and the door refuse the same trades | the fuzzer's S1–S13 still hold |
+| 1.3 | **The bus and its modules**: the router (publish, request and reply, latest value, a durable log in SQLite); one wrapped binding per permission in place of `HOST`; push into handlers; then each poller becomes a subscriber: the reflex, managers, reconciliation, the sweep, the app stream. Decisions cite a fingerprint, and the `tape` table goes | `sandbox/bindings`, `host.ts` readBars, `tape.ts`, `reflex.ts`, `managers.ts`, the sweep | a thread can't publish outside its subjects or for another orb; a missed `seq` is said out loud; a decision cites a fingerprint; no bars are stored | the bus page reads "built"; no timer re-reads bars |
 | 1.4 | **Valuation**: any `Money` to USD as of a time, from your price source, refusing when the price is old | new; used by the door and views | no price means refusal; a USDC that slips changes the USD value | — |
 | 1.5 | **Capabilities and instruments**: the manifest's `capabilities` parsed; `instruments://` read | `manifest.ts`, paper threads, fault threads | an undeclared order type or side is refused; a size off the lot step is rounded or refused | the install view shows the `account` sentence |
-| 2.1 | **The door's checks before a trade, in USD**: limits, instruments, your long-or-short mandate, and threshold rules that can be known before the trade | `door.ts` | the $100 limit stops a 5 ETH trade; a short is refused without both keys | fix 2 closed |
+| 2.1 | **The door's checks before a trade, in USD**: limits, instruments, your long-or-short mandate, and threshold blocks evaluated with the reflex binary | `door.ts` | the $100 limit stops a 5 ETH trade; a short is refused without both keys | fix 2 closed |
 | 2.2 | **The statement and reconciliation's code half**: paper threads answer `statement://orb`; match, suspense, freeze; reduce-only closes capped by the venue's position | `reconcile.ts` replaced; paper and fault threads | an exit on a position the venue already closed sends nothing; a waiting stop no longer blinds the check | fixes 1 and 5 closed |
-| 2.3 | **The reflex's fixes**: a stored marker so every closed bar runs in order; same-bar batches; direction from the probe; missions pinned to their version; rules about outcomes run on each fill | `reflex.ts`, migrations | a late timer skips no bar; two strategies on one bar resolve to the earlier signal; a short signal opens a short where allowed | fixes 4, 6, 7, 8 and 9 closed |
-| 2.4 | **The compliance officer**: investigates suspense, proposes entries; code verifies; you approve above a size; the daily close | `agents/` | a proposal that doesn't balance is refused; the agent can't lift a kill | the reconciliation page reads "built" |
-| 3.1 | **The MCP gateway**: one endpoint for the tradespace, with the router from 1.3 behind it, and the door's commands; `read:orb` for extensions | `api/` | an outside MCP client reads but can't trade except through the door | — |
+| 2.3 | **The reflex**: one Rust program compiled to WebAssembly, in the strategy's sandbox; blocks as CEL expressions, checked at save against their kind (types, no look-ahead, needs and warm-up read from them, bounded cost); the indicator library; the fixed order probe, condition, entry, auto exit, threshold; a stored marker so every closed bar runs in order; same-bar batches; missions pinned to their version. Today's JS blocks are converted | a new Rust crate; `blocks/`, `reflex.ts`, `studio.ts`, migrations | a block that reads past the close is refused at save; a late timer skips no bar; two strategies on one bar resolve to the earlier signal; a short signal opens a short where allowed; the old JS blocks and their expressions fire on the same bars | fixes 4, 6, 7, 8 and 9 closed |
+| 2.4 | **The engine as a venue**: `agentix:trade` with `trade-impl` (to the door) and `backtest-impl` (fills); a test as the whole deployment, in one sandbox, in lockstep: needs, disarming with `pass` or `block`, recorded model answers, starting balances, the venue's delay and volume cap, the stop first inside one bar, the report's fidelity gaps; sweeps | `strategy/studio`, `strategy/deployments`, `threads/manifest` | a test refuses what the door refuses; a disarmed `pass` gate is listed as a gap; the same test gives the same hash | the strategies page's "not built" note shrinks to the shadow |
+| 2.5 | **The compliance officer**: investigates suspense, proposes entries; code verifies; you approve above a size; the daily close | `agents/` | a proposal that doesn't balance is refused; the agent can't lift a kill | the reconciliation page reads "built" |
+| 3.1 | **The MCP gateway**: one endpoint for the tradespace, MCP riding the bus, and the door's commands; `read:orb` for extensions | `api/` | an outside MCP client reads but can't trade except through the door | — |
 | 3.2 | **Secrets**: an encrypted store; a panel can write one, nothing can read it back | `sandbox/` | a secret never appears in a response, a log or the journal | — |
 | 3.3 | **`agx test`**: the conformance kit, run on the paper and fault threads | new package | each capability's tests | paper threads pass |
-| 4.1 | **Flow 07**: deployments fitted, approved, paused and wound down, as a strategy scope on the kill switch; a template states its own values (pairs, interval, size) and fitting fills only what it leaves out, from the scout when on and from you otherwise; a trade you ask for is a one-trade deployment, and `POST /missions` goes | `api/`, `scout.ts`, `commands.ts`; the 18 tests that start missions through `POST /missions` | a trade without a deployment is refused; a one-trade deployment winds down when its mission closes | roadmap |
+| 4.1 | **Flow 07**: deployments with their needs matched, values fitted and approved, paused and wound down, as a strategy scope on the kill switch; a template states its own values and fitting fills only what it leaves out, from the scout when on and from you otherwise; a trade you ask for is a one-trade deployment, and `POST /missions` goes | `api/`, `scout.ts`, `commands.ts`; the 18 tests that start missions through `POST /missions` | a trade without a deployment is refused; a need nothing meets is refused by name; a one-trade deployment winds down when its mission closes | roadmap |
 | 4.2 | **Flow 08**: views in USD, with units, `as_of` and coverage, from the books | | | roadmap |
+| 4.3 | **The shadow**: each live deployment's test over the bars live saw, compared trade by trade, each difference named from the journal | `strategy/` | a kill, a no-go and a refusal each show as a named difference | the strategies page reads "built" |
 | 5.1 | **The simulator**: the whole host on a fake clock and fake venues, driven by a seed | | | thousands of seeds checking S1–S13 |
 | 5.2 | **Decide on Effect** from what the simulator finds | | | |
 
@@ -72,16 +83,18 @@ The wallet and transfers wait for the first chain thread.
 |---|---|---|
 | Limits in USD | [thread spec](../docs/threads/spec.mdx) | 1.4, 2.1 |
 | A waiting stop blinds the check | [reconciliation](../docs/threads/reconciliation.mdx) | 2.2 |
-| Signals on the same bar | the agents page (to add) | 2.3 |
+| Signals on the same bar | [agents](../docs/concepts/agents.mdx) | 2.3 |
 | Trades the venue makes without us, and the accidental short | reconciliation, thread spec (reduce-only) | 2.2 |
-| A manual trade with no strategy | **your choice: require a stop or not** | 2.1 |
+| A manual trade with no strategy | [a trade you ask for](../docs/concepts/strategies.mdx): it is a one-trade deployment, so it always has an exit | 4.1 |
 | Exit rules pinned | — | 2.3 |
 | One kill switch | [kill switch](../docs/threads/kill-switch.mdx) | 1.1 |
-| Balance changes with no trade | reconciliation | 2.2, 2.4 |
+| Balance changes with no trade | reconciliation | 2.2, 2.5 |
 | Long and short | thread spec | 1.5, 2.1, 2.3 |
 | Rules checked after the fact | — | 2.1, 2.3 |
 | Bars skipped | — | 2.3 |
-| Storing tape | thread spec | 1.3 |
+| Storing tape | [the bus](../docs/threads/bus.mdx), thread spec | 1.3 |
+| Pollers where data should flow | the bus | 1.3 |
+| The studio's own trading copy | [one engine](../docs/concepts/strategies.mdx) | 1.2, 2.4 |
 | Transfers and signatures | [wallet](../docs/threads/wallet.mdx) | with the first chain thread |
 | Crash testing | — | 0.5, 5.1 |
 | Ids too long for Binance | thread spec | 0.2 |
@@ -94,4 +107,6 @@ The wallet and transfers wait for the first chain thread.
 | 0.1 | **done.** `Money` and `Amounts` in `src/units/money.ts`; one wire shape, `MoneyWire`; asset names `type:address`; a limit in another asset refuses the trade instead of skipping it. Positions stay plain numbers until the books (1.2) give each one its account. Branded ids come module by module as the ratchet replaces casts, since no bug so far came from swapped ids |
 | 0.2 | **done.** Action ids are `act_` and 28 hex characters |
 | 0.3 | **done.** `host-old/tests/rules.test.ts` reads each table's owner from the write-ups and fails on any other writer; it failed on 13 writes, 8 of them the studio's. The studio is a calculation over the tape that calls the reflex's own decision functions and writes nothing; its reports are the same as before, to the hash, on six templates. Two writers remain, each named in its owner's write-up until its code moves: the door mints actions, and composition writes boots |
-| 0.4–5.2 | not started |
+| S1–S4 | not started |
+| 0.4–5.2 | not started, except 4.1 |
+| 4.1 | **started.** Templates state their values; a deployment fills from you, then its template, refuses a missing value by name, and waits in `awaiting_approval` until you approve its `values_hash`. The studio takes its fees and slippage from the thread's `backtest` settings. Still to build: the scout filling values, pause and wind-down, a trade you ask for, and `POST /missions` going |

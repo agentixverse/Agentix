@@ -11,10 +11,13 @@ description: "The only place an action is created, and how it moves to done."
   <Step title="Scope">The asker may act for this sector; this orb belongs to this sector; this thread is on this orb. Rebuilt from the database, never trusted from the caller.</Step>
   <Step title="Mission">It is open, and the action belongs to it. This applies to trades; a transfer or signature has no mission.</Step>
   <Step title="Kind">The thread declared this action kind. Anything undeclared fails closed.</Step>
+  <Step title="Kills">Nothing over this orb, mission, strategy or sector stops new risk. See the [kill switch](/threads/kill-switch).</Step>
   <Step title="Policy">Every layer passes. A crash or a timeout counts as a refusal.</Step>
   <Step title="Create">The door mints the action id and writes it as `requested` **before anything leaves the box**.</Step>
   <Step title="Send">The door writes `sent`, **then** the action goes to the thread, which uses the id as its idempotency key at the venue. Writing first means a crash can never hide something that already left.</Step>
 </Steps>
+
+These checks are one function, **decide**. The door runs it live, and a test runs the same one, so a test refuses what live would refuse. See [one engine](/concepts/strategies#one-engine).
 
 ## Action states
 

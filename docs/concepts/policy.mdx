@@ -29,11 +29,11 @@ Policy is not a gate in front of the door. A second gate could be walked around,
 | Where | When | Effect |
 |---|---|---|
 | **Door** | before every action | refuses if a check fails, crashes or times out; the refusal is journaled |
-| **Reflex** | on every fill, tick, clock beat and balance report | `halt` stops new missions in that scope; `force_exit` also halts it and closes everything in it through the door, so nothing new opens behind it. It stands until you lift it, so a crash or a fenced orb only delays the closes |
+| **Reflex** | on every bar close and every fill | a violated threshold raises a [kill](/threads/kill-switch): `reduce` stops new trades in its scope; `flatten` also closes everything in it through the door, so nothing new opens behind it. It stands until it clears or you lift it, so a crash or a `freeze` only delays the closes |
 | **Venue** | where the thread supports it | stops rest at the venue, so they hold while Agentix is offline |
 
 - **Pre-check:** before the scout wakes, the door is asked the same question without creating anything. A doomed signal costs no model call; only the real check counts.
-- **Reconciliation** is a core threshold block: a balance change with no action behind it is journaled and halts the orb. What explains a change is the `moved` list each fill carries. While an action is in flight it waits, since that action may be the explanation. You lift the halt by accepting the balance, which becomes the new starting point.
-- **A threshold block** is code the reflex runs on every beat, with the sector's facts: open missions, fills, and realized P&L per asset. It is written when it changes, not on every beat. **If it crashes, it counts as violated**, and the halt names it.
+- **[Reconciliation](/threads/reconciliation)** checks Agentix's record against the venue's statement, in double entry. A difference nobody has explained waits in suspense, and the orb takes no new risk until it clears.
+- **A threshold block** is an [expression](/concepts/strategies#a-block) over the sector's facts: open missions, fills, and realized P&L per asset. The reflex evaluates it on every bar close and every fill, and the door evaluates the same one before an action. It is checked when it is saved, so it always finishes. It is stored when it changes. **If it fails to evaluate, it counts as violated**, and the kill names it.
 - **Closes are never refused by risk limits.** A close is the opposite side of the mission's position, for no more than that position **minus closes already in flight**. A resting stop is cancelled before anything closes around it; otherwise both fire and the mission ends up short.
 - The UI says which limits hold offline and which only hold while Agentix runs.

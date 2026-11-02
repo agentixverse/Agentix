@@ -22,33 +22,41 @@
             ]
           },
           {
-            "group": "Concepts",
+            "group": "How Agentix works",
             "pages": [
               "concepts/sector",
               "concepts/threads",
-              "concepts/tape-and-clock",
               "concepts/strategies",
-              "concepts/policy",
               "concepts/agents",
               "concepts/door",
+              "concepts/policy",
               "concepts/failures"
             ]
           }
         ]
       },
       {
-        "tab": "Build threads",
+        "tab": "The spec",
         "groups": [
           {
-            "group": "Thread authors",
+            "group": "Threads",
             "pages": [
               "threads/overview",
               "threads/spec",
-              "threads/wallet",
-              "threads/reconciliation",
-              "threads/kill-switch",
+              "threads/bus",
+              "threads/trust",
               "threads/ui",
-              "threads/trust"
+              "threads/wallet"
+            ]
+          },
+          {
+            "group": "The laws",
+            "pages": [
+              "threads/kill-switch",
+              "threads/reconciliation",
+              "project/state-machine",
+              "project/permutations",
+              "project/schema"
             ]
           }
         ]
@@ -60,14 +68,9 @@
             "group": "Project",
             "pages": [
               "project/roadmap",
-              "project/root-causes",
-              "project/state-machine",
-              "project/permutations",
-              "project/thread-ui-plan",
               "project/app-ui",
-              "project/schema",
-              "project/words",
-              "project/open-questions"
+              "project/thread-ui-plan",
+              "project/words"
             ]
           }
         ]

@@ -10,10 +10,10 @@ description: "Agentix uses its original words. A new word has to prove no existi
 | **orb** | One account where money sits, made by exactly one network thread | `orbs` |
 | **thread** | An installed extension that brings a facility into Agentix | `thread_registry`, `threads` |
 | **pair / asset** | What can be traded in an orb; assets use ids like `erc20:0x…` and `native:eth` | the agentixverse thread spec |
-| **template** | A strategy as written and tested in the studio | the studio |
+| **template** | A strategy as written: a folder of files, tested in the studio | the studio's strategy folders |
 | **deployment** | A template version fitted to one sector | deployment cards, `deployed_compilation_id` |
-| **block** | One unit of a strategy or policy: context, probe, condition, auto exit, threshold, pairs, checklist | the strategy model |
-| **reflex** | Blocks running with no model | `how-things-move.md` |
+| **block** | One unit of a strategy or policy, written as an expression: probe, condition, entry, auto exit, threshold; or prose: context, checklist | the strategy model |
+| **reflex** | The one program that runs every strategy's blocks, with no model | `how-things-move.md` |
 | **policy** | Blocks that belong to a place: tradespace, sector, orb | "Sector Policy" |
 | **scout** | The sector's agent: go or no-go, and which deployment | the agents page |
 | **mission** | The life of one position on one orb and pair | `trade_actions` |
@@ -22,11 +22,18 @@ description: "Agentix uses its original words. A new word has to prove no existi
 | **action** | Anything done to the outside world: a trade, a transfer or a signature | `trade_actions` |
 | **fill** | What a thread reports back for an action, kept in the journal | `fills` |
 | **door** | The only place an action is created | "one door" |
-| **fenced** | An orb whose thread can't answer at boot: the door refuses it and opens for everything else | new; proved on the [state machine](/project/state-machine) page |
-| **tape** | Market history, served by the thread that trades it | `thread-tape-service` |
-| **clock** | What decides now: the wall clock live, the tape clock in tests | the strategy model |
+| **bus** | Where data travels: messages, each a header and a body, on named subjects | pub/sub; [the bus](/threads/bus) |
+| **subject** | A named stream on the bus, such as `market.binance.ETH-USDC.bar.1h` | NATS and MQTT |
+| **module** | A road with a written spec that a thread or strategy imports, such as `agentix:trade` | workerd |
+| **impl** | The file behind a module, chosen by the host: `trade-impl` live, `backtest-impl` in a test | workerd extensions; the previous app's `storage-impl` |
+| **engine** | The venue a test trades against, and the judge of every run | [one engine](/concepts/strategies#one-engine) |
+| **expression** | A block written as a formula that always finishes | CEL |
+| **indicator** | A pure function over a series, such as `atr(14)` | trading |
+| **store** | A thread's own durable files, such as a market thread's history | new |
+| **kill** | One reason to stop, with a scope, a level (`reduce`, `flatten`, `freeze`) and who lifts it | the [kill switch](/threads/kill-switch) |
+| **shadow** | A live deployment's own test, over the bars live saw, compared trade by trade | QuantConnect's live reconciliation |
 
-**Retired:** Book, log, ledger, views, cursor, envelope, Vault, supervisor, operation, receipt, intent (now a block's armed state), probe as a separate noun (now a block kind), attempt, workload, invocation, continuation, watcher (now the reflex).
+**Retired:** Book, books, log, ledger, views, cursor, envelope, Vault, supervisor, operation, receipt, intent (now a block's armed state), probe as a separate noun (now a block kind), attempt, workload, invocation, continuation, watcher (now the reflex), tape (now market data, the thread's), the clock as a thing, beat, fenced (now `freeze`), halt and force_exit as levels (now `reduce` and `flatten`), highway (now the bus), lanes (MCP rides the bus).
 
 <Note>Mastra calls a conversation a "thread". That word stays inside the agent memory store; everywhere else, a thread is an Agentix thread.</Note>
 
