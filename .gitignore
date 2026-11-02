@@ -13,3 +13,6 @@ coverage/
 .env.*
 !.env.example
 *.tsbuildinfo
+
+# host data
+.data/
