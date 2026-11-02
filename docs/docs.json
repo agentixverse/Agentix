@@ -45,6 +45,8 @@
               "threads/overview",
               "threads/manifest",
               "threads/interfaces",
+              "threads/reconciliation",
+              "threads/kill-switch",
               "threads/ui",
               "threads/trust"
             ]

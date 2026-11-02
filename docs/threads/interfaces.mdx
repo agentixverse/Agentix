@@ -14,6 +14,7 @@ Standard interfaces let the reflex, the door, the agents and core blocks use any
 | `cancel` | action | `{ action_id, target }`: cancels a resting order, or burns the id if it hasn't arrived |
 | `ohlc` | read | `market://{base}/{quote}/ohlc?interval&from&to`, with `from` and `to` required |
 | `status` | read | `status://action/{id}`: "what happened to action X?", answered with a report |
+| `statement` | read | `statement://orb?after=<cursor>`: balances, positions, open orders and the platform's own lines, as of one moment. What [reconciliation](/threads/reconciliation) checks the books against. *Spec only* |
 
 ## A report
 
