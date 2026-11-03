@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { Sandboxes } from "../sandbox/sandboxes";
 import { ThreadUnavailable } from "../sandbox/sandboxes";
+import { balancesOf } from "../trading/books";
 import { liftKill, raiseKill } from "../trading/kills";
 import { append, type By } from "../trading/journal";
 import { Amounts, Money, type MoneyWire, sqlList } from "@agentix/kernel";
@@ -41,11 +42,8 @@ export async function reconcileOrb(d: Database, sandboxes: Pick<Sandboxes, "bala
       append(d, { sector_id: orb.sector_id, type: "reconcile.baseline", by: REFLEX, content: { orb_id: orb.id, balances: report.balances, as_of: report.as_of } });
       return;
     }
-    const expected = new Amounts().addAll(base.balances.map(Money.from));
-    const fills = d
-      .query(`SELECT j.content FROM journal j JOIN actions a ON a.id = j.cause WHERE j.type = 'fill' AND a.orb_id = ? AND j.seq > ?`)
-      .all(orb.id, base.seq) as { content: string }[];
-    for (const f of fills) expected.addAll(((JSON.parse(f.content) as { moved?: MoneyWire[] }).moved ?? []).map(Money.from));
+    // The baseline, plus what the books say the orb's coins moved by since.
+    const expected = new Amounts().addAll(base.balances.map(Money.from)).addAll(balancesOf(d, orb.id, base.seq).toWire().map(Money.from));
     const reported = new Amounts().addAll(report.balances.map(Money.from));
     for (const { asset, want, got } of expected.differences(reported)) {
       const halted = d.query("SELECT 1 FROM journal WHERE type = 'reconcile.unexplained' AND cause = ?").get(`reconcile:${orb.id}:${base.seq}:${asset}`);

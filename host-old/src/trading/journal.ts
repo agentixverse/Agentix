@@ -79,7 +79,7 @@ export type Entry = {
 export function append(
   db: Database,
   e: { sector_id: number; type: EntryType; by: By; cause?: string | null; content: unknown; at?: number }
-): void {
+): number {
   const content = SCHEMAS[e.type].parse(e.content);
   const { seq } = db.query("SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM journal WHERE sector_id = ?").get(e.sector_id) as { seq: number };
   const now = Date.now();
@@ -87,6 +87,7 @@ export function append(
     `INSERT INTO journal (sector_id, seq, type, at, visible_at, by_kind, by_id, cause, content)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(e.sector_id, seq, e.type, e.at ?? now, now, e.by.kind, e.by.id ?? null, e.cause ?? null, JSON.stringify(content));
+  return seq;
 }
 
 type Row = Omit<Entry, "by" | "content"> & { by_kind: By["kind"]; by_id: string | null; content: string };

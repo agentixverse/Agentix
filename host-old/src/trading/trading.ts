@@ -6,6 +6,7 @@ import { ThreadUnavailable, type Sandboxes, type Scope } from "../sandbox/sandbo
 import { Refusal } from "../tradespace/errors";
 import { Refused, admitClose, admitEntry, admitStop, checkStart, journalRefusal, threadFor, } from "./door";
 import { covers, type KillScope, killsOver, type Level, levelOf, liftKill, missionTarget, raiseKill, standingKills } from "./kills";
+import { fillLegs, post } from "./books";
 import { MoneyWire, append, type By } from "./journal";
 import { ActionRow, actionsOf, closableOf, filledOf, getAction, getMission, isInFlight, MissionRow, positionOf, settleMission, type Action, type Mission, type Side } from "./positions";
 
@@ -133,7 +134,8 @@ export function createTrading(deps: {
       }
       const delta = total - filledOf(d, a.id);
       if (delta > 0n && a.mission_id !== null) {
-        append(d, {
+        const qty = { amount: String(delta), asset: a.qty_asset, decimals: a.qty_decimals };
+        const seq = append(d, {
           sector_id: a.sector_id,
           type: "fill",
           by: { kind: "thread", id: String(a.thread_id) },
@@ -144,7 +146,7 @@ export function createTrading(deps: {
             mission_id: a.mission_id,
             pair: a.pair!,
             side: a.side!,
-            qty: { amount: String(delta), asset: a.qty_asset, decimals: a.qty_decimals },
+            qty,
             price: r.price!,
             ...(r.fee ? { fee: r.fee } : {}),
             ...(r.pnl ? { pnl: r.pnl } : {}),
@@ -152,6 +154,8 @@ export function createTrading(deps: {
             simulated: r.simulated === true,
           },
         });
+        // The same fill in the books, in the same transaction: the position and the orb's coins.
+        post(d, { sectorId: a.sector_id, orbId: a.orb_id, seq, entry: `fill:${a.id}:${seq}`, legs: fillLegs({ missionId: a.mission_id, opens: a.effect === "open", qty, fee: r.fee, moved: r.moved }) });
       }
       const to =
         r.state === "filled" || r.state === "cancelled" ? "done" : r.state === "resting" ? "resting" : "failed";

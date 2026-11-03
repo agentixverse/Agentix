@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { isOneOf, move, stateSchema } from "@agentix/kernel";
 import { ACTION_IN_FLIGHT, actionMachine, missionMachine, type MissionState } from "../lifecycle/machines";
+import { accounts, balanceOf } from "./books";
 import { append, BY_KINDS, fillsOf, type By } from "./journal";
 
 const SideSchema = z.enum(["buy", "sell"]);
@@ -58,15 +59,8 @@ export const getAction = (db: Database, id: string): Action | null => db.query("
 export const filledOf = (db: Database, actionId: string): bigint =>
   fillsOf(db, actionId).reduce((n, f) => n + BigInt(f.qty.amount), 0n);
 
-/** A position is the sum of one mission's own fills, never written anywhere. */
-export function positionOf(db: Database, missionId: number): bigint {
-  let n = 0n;
-  for (const a of actionsOf(db, missionId)) {
-    if (a.effect === "open") n += filledOf(db, a.id);
-    if (a.effect === "close" || a.effect === "stop") n -= filledOf(db, a.id);
-  }
-  return n;
-}
+/** A position is its mission's account in the books, never written anywhere else. */
+export const positionOf = (db: Database, missionId: number): bigint => balanceOf(db, accounts.position(missionId));
 
 /** What is left to close: the position minus closes already out. */
 export function closableOf(db: Database, missionId: number): bigint {

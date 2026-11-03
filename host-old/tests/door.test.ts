@@ -10,6 +10,7 @@ import { ACTION_IN_FLIGHT } from "../src/lifecycle/machines";
 import { migrate } from "../src/infrastructure/database";
 import { committedOn } from "../src/trading/door";
 import { append } from "../src/trading/journal";
+import { fillLegs, post } from "../src/trading/books";
 
 const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
 const THREADS = join(import.meta.dir, "../../threads");
@@ -150,6 +151,9 @@ function checkInvariants(dir: string, orbId: number) {
       if (a.effect === "close" || a.effect === "stop") pos -= fills(a.id);
     }
     if (pos < 0n) throw new Error(`S1: mission ${m.id} went negative: ${pos}`);
+    // Build plan 1.2: the books hold the same position the fills add up to.
+    const booked = (db.query("SELECT amount FROM postings WHERE account = ?").all(`position:${m.id}`) as { amount: string }[]).reduce((t, r) => t + BigInt(r.amount), 0n);
+    if (booked !== pos) throw new Error(`Books: mission ${m.id}: the books hold ${booked}, its fills add up to ${pos}`);
     if (m.state === "closed" && pos !== 0n) throw new Error(`S4: mission ${m.id} closed holding ${pos}`);
     if (m.state === "closed" && own.some((a) => IN_FLIGHT.includes(a.state))) throw new Error(`S4: mission ${m.id} closed with an action in flight`);
     if (m.state !== "closed") open.set(m.pair, (open.get(m.pair) ?? 0) + 1);
@@ -680,8 +684,12 @@ describe("what's committed on an orb", () => {
       "INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, pair, side, qty_amount, qty_asset, qty_decimals, state, started_by, created_at) VALUES (?, 1, 1, ?, 1, 'trade', 'open', 'x', 'buy', ?, ?, 0, ?, 'user', ?)",
       [id, missionId, amount, asset, state, now]
     );
-  const fill = (actionId: string, missionId: number, amount: string, asset = "paper:eth") =>
-    append(db, { sector_id: 1, type: "fill", by: { kind: "thread" }, cause: actionId, content: { action_id: actionId, mission_id: missionId, pair: "x", side: "buy", qty: { amount, asset, decimals: 0 }, price: "100", simulated: true } });
+  // A fill goes into the journal and the books together, as the door's record of it does.
+  const fill = (actionId: string, missionId: number, amount: string, asset = "paper:eth") => {
+    const qty = { amount, asset, decimals: 0 };
+    const seq = append(db, { sector_id: 1, type: "fill", by: { kind: "thread" }, cause: actionId, content: { action_id: actionId, mission_id: missionId, pair: "x", side: "buy", qty, price: "100", simulated: true } });
+    post(db, { sectorId: 1, orbId: 1, seq, entry: `fill:${actionId}:${seq}`, legs: fillLegs({ missionId, opens: true, qty }) });
+  };
 
   test("an entry still resting counts what it could still add: its size less what has filled", () => {
     mission(1, "a/USDC");

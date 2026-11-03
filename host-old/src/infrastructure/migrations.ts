@@ -344,4 +344,35 @@ export const MIGRATIONS: Migration[] = [
       if (old) throw new Error("a sector's policy still names a halt effect");
     },
   },
+  {
+    // Build plan 1.2, the books: double entry per orb. Each row is one leg of an entry; an entry's
+    // legs cancel out coin by coin, which the code checks before writing. Amounts are whole
+    // numbers in text, since a coin's smallest units outgrow SQLite's integers. Positions and
+    // balances are read from here. Fills from before the books have no entries, so a database
+    // that has any is refused: rebuilding them would be a second, untested writer.
+    id: "0010-books",
+    sql: `
+      CREATE TABLE postings (
+        id        INTEGER PRIMARY KEY AUTOINCREMENT,
+        sector_id INTEGER NOT NULL REFERENCES sectors (id),
+        orb_id    INTEGER NOT NULL REFERENCES orbs (id),
+        seq       INTEGER NOT NULL,
+        entry     TEXT NOT NULL,
+        account   TEXT NOT NULL,
+        asset     TEXT NOT NULL,
+        decimals  INTEGER NOT NULL,
+        amount    TEXT NOT NULL CHECK (amount GLOB '[0-9]*' OR amount GLOB '-[0-9]*')
+      ) STRICT;
+      CREATE INDEX postings_account ON postings (account);
+      CREATE INDEX postings_orb ON postings (orb_id, seq);
+      CREATE TRIGGER postings_no_update BEFORE UPDATE ON postings
+      BEGIN SELECT RAISE(ABORT, 'the books are append-only'); END;
+      CREATE TRIGGER postings_no_delete BEFORE DELETE ON postings
+      BEGIN SELECT RAISE(ABORT, 'the books are append-only'); END;
+    `,
+    verify(db) {
+      hasColumns(db, "postings", ["sector_id", "orb_id", "seq", "entry", "account", "asset", "decimals", "amount"]);
+      if (db.query("SELECT 1 FROM journal WHERE type = 'fill' LIMIT 1").get()) throw new Error("this database has fills from before the books; start a new data folder");
+    },
+  },
 ];

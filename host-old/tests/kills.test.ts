@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { migrate } from "../src/infrastructure/database";
+import { fillLegs, post } from "../src/trading/books";
 import { admitClose, admitStop, checkStart, Refused } from "../src/trading/door";
 import { append, type By } from "../src/trading/journal";
 import { type Act, KillRefused, killsOver, type Level, levelOf, liftKill, missionTarget, orbTarget, raiseKill, refusal, standingKills } from "../src/trading/kills";
@@ -40,7 +41,10 @@ function world() {
       "INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, pair, side, qty_amount, qty_asset, qty_decimals, state, started_by, created_at) VALUES (?, 1, ?, ?, ?, 'trade', 'open', ?, 'buy', ?, 'paper:eth', 0, 'done', 'user', ?)",
       [`act_e${id}`, orb, id, orb, pair, held, now]
     );
-    append(db, { sector_id: 1, type: "fill", by: { kind: "thread" }, cause: `act_e${id}`, content: { action_id: `act_e${id}`, mission_id: id, pair, side: "buy", qty: { ...QTY, amount: held }, price: "100", simulated: true } });
+    // A fill goes into the journal and the books together, as the door's record of it does.
+    const qty = { ...QTY, amount: held };
+    const seq = append(db, { sector_id: 1, type: "fill", by: { kind: "thread" }, cause: `act_e${id}`, content: { action_id: `act_e${id}`, mission_id: id, pair, side: "buy", qty, price: "100", simulated: true } });
+    post(db, { sectorId: 1, orbId: orb, seq, entry: `fill:act_e${id}:${seq}`, legs: fillLegs({ missionId: id, opens: true, qty }) });
   };
   mission(1, 1, "a/USDC", "10", 7);
   mission(2, 1, "b/USDC", "5", null);
