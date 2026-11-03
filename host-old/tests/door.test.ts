@@ -7,6 +7,9 @@ import { cpSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ACTION_IN_FLIGHT } from "../src/lifecycle/machines";
+import { migrate } from "../src/infrastructure/database";
+import { committedOn } from "../src/trading/door";
+import { append } from "../src/trading/journal";
 
 const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
 const THREADS = join(import.meta.dir, "../../threads");
@@ -658,3 +661,45 @@ describe("the fuzzer", () => {
     }, 90_000);
   }
 });
+
+// The permutations page's "an entry still out, in what's committed": its size less what has
+// filled, never its whole size twice and never nothing (build plan 0.5).
+describe("what's committed on an orb", () => {
+  const db = new Database(":memory:", { strict: true });
+  migrate(db);
+  const now = Date.now();
+  // The migrations make the one user.
+  db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
+  db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
+  db.run("INSERT INTO thread_registry (id, hash, name, version, manifest, state, found_at) VALUES (1, 'h', 'fault-dex', '1.0.0', '{}', 'installed', ?)", [now]);
+  db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'h', 'fault-dex', 'extension', 'attached', ?)", [now]);
+  const mission = (id: number, pair: string) =>
+    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, pair, side, started_by, state, command_id, command_hash, created_at) VALUES (?, 1, 1, 1, ?, 'buy', 'user', 'live', ?, 'x', ?)", [id, pair, `c-m${id}`, now]);
+  const entry = (id: string, missionId: number, amount: string, state: string, asset = "paper:eth") =>
+    db.run(
+      "INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, pair, side, qty_amount, qty_asset, qty_decimals, state, started_by, created_at) VALUES (?, 1, 1, ?, 1, 'trade', 'open', 'x', 'buy', ?, ?, 0, ?, 'user', ?)",
+      [id, missionId, amount, asset, state, now]
+    );
+  const fill = (actionId: string, missionId: number, amount: string, asset = "paper:eth") =>
+    append(db, { sector_id: 1, type: "fill", by: { kind: "thread" }, cause: actionId, content: { action_id: actionId, mission_id: missionId, pair: "x", side: "buy", qty: { amount, asset, decimals: 0 }, price: "100", simulated: true } });
+
+  test("an entry still resting counts what it could still add: its size less what has filled", () => {
+    mission(1, "a/USDC");
+    entry("act_resting", 1, "10", "resting");
+    fill("act_resting", 1, "4");
+    // 4 held, and 6 more could still fill.
+    expect(committedOn(db, 1, "paper:eth")).toBe(10n);
+  });
+
+  test("a finished entry counts only what it holds, and another asset never adds in", () => {
+    mission(2, "b/USDC");
+    entry("act_done", 2, "10", "done");
+    fill("act_done", 2, "3");
+    mission(3, "c/USDC");
+    entry("act_other", 3, "50", "resting", "paper:btc");
+    // 10 from the resting entry above, 3 held here; the btc entry is in another asset.
+    expect(committedOn(db, 1, "paper:eth")).toBe(13n);
+    expect(committedOn(db, 1, "paper:btc")).toBe(50n);
+  });
+});
+

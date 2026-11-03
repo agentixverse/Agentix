@@ -11,7 +11,7 @@ import { getSector } from "../tradespace/sectors";
 import type { Block, Evaluate, Outcome } from "./blocks";
 import { storeBlock } from "./blocks";
 import { closedBy, intervalMs, isStale, type Bar } from "./tape";
-import { Amounts, canonicalHash, Money, type MoneyWire, rows, singleFlight, sqlList } from "@agentix/kernel";
+import { Amounts, canonicalHash, failPoint, Money, type MoneyWire, rows, singleFlight, sqlList } from "@agentix/kernel";
 import { DEPLOYMENT_WATCHED, MISSION_HOLDING } from "../lifecycle/machines";
 
 const REFLEX: By = { kind: "reflex" };
@@ -230,6 +230,7 @@ export function createReflex(deps: {
         // so a crash before the closes go out can't lose it.
         d.transaction(() => {
           raiseHalt(d, sectorId, scope, key, reason, REFLEX);
+          failPoint("reflex.threshold.between-halts");
           if (t.effect === "force_exit") raiseForceExit(d, sectorId, scope, reason, REFLEX);
         }).immediate();
         if (t.effect === "force_exit") await deps.trading.exitScope(scope, REFLEX);

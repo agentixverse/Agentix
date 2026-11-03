@@ -288,6 +288,26 @@ describe("thresholds", () => {
     expect(halts).toContain("force_exit");
   });
 
+  test("a crash between a threshold's two halts leaves neither, and the next boot raises both and closes (build plan 0.5)", async () => {
+    const { h, orb, sector, dir, threads } = await setup({ AGENTIX_FAIL_POINTS: "reflex.threshold.between-halts=crash" });
+    const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, pair: "ok-ok/USDC", side: "buy", qty: QTY })).body;
+    await until(async () => (await h.call("GET", `/missions/${m.id}`)).body.state === "live", 8000, "the entry to fill");
+    await h.call("PUT", `/sectors/${sector.id}/policy`, { thresholds: [{ id: "stop-all", code: "export function evaluate(f) { return f.fills > 0; }", effect: "force_exit" }] });
+    // The host dies inside the transaction, after its own halt and before the force exit.
+    await Promise.race([h.proc.exited, Bun.sleep(8000)]);
+    expect(h.proc.signalCode).toBe("SIGKILL");
+    const db = new Database(join(dir, "agentix.db"), { readonly: true });
+    const halts = db.query("SELECT content FROM journal WHERE sector_id = ? AND type = 'halt'").all(sector.id) as { content: string }[];
+    db.close();
+    expect(halts.map((r) => JSON.parse(r.content).key)).toEqual([]);
+    // The next boot, with nothing armed, evaluates again and writes both, then closes.
+    const b = await host(dir, threads);
+    await until(async () => (await b.call("GET", `/missions/${m.id}`)).body.state === "closed", 10_000, "the close");
+    const keys = (await b.call("GET", `/sectors/${sector.id}/halts`)).body.map((x: any) => x.key);
+    expect(keys).toContain("threshold:stop-all");
+    expect(keys).toContain("force_exit");
+  }, 40_000);
+
   test("a threshold that crashes halts, and names itself (decision M)", async () => {
     const { h, sector } = await setup();
     await h.call("PUT", `/sectors/${sector.id}/policy`, { thresholds: [{ id: "broken", code: "export function evaluate() { throw new Error('bug'); }", effect: "halt" }] });

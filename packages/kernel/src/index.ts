@@ -5,8 +5,9 @@
  * Offers:  everything in this folder
  * Asks:    nothing
  * Spec:    context/architecture/structure-study.md
- * Status:  built for money, ids, hash, machine, rows and single-flight
+ * Status:  built for money, ids, hash, machine, rows, fail points and single-flight
  */
+export * from "./fail";
 export * from "./hash";
 export * from "./ids";
 export * from "./machine";

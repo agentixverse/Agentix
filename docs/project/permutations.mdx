@@ -162,7 +162,7 @@ Everything the host commits to is a row, or follows from rows, so the next boot 
 |---|---|---|
 | You close a mission | the mission moves to `closing` as the close is admitted | the sweep keeps closing it |
 | You force an exit | the `force_exit` halt. It is a **standing order**: while it stands, the sweep closes everything in its scope | carried on. A fenced orb only delays it |
-| A threshold forces an exit | its own halt and the `force_exit` halt, in one transaction. *Not tested on its own* | carried on |
+| A threshold forces an exit | its own halt and the `force_exit` halt, in one transaction. A test kills the host between the two: neither is written, and the next boot writes both and closes | carried on |
 | A signal fires | the signal entry | dropped as too old (rule 11) |
 | An action goes out | `sent`, before it is sent | asked about (rules 1 and 2) |
 | A test is queued | a durable job | runs. One that was running fails |
@@ -196,7 +196,7 @@ A key that leaves out a part makes two things look like one, and the second goes
 | Comparison | Counts |
 |---|---|
 | A position limit against what's committed | positions in the limit's asset only |
-| An entry still out, in what's committed | what it could still add: its size less what has filled. *Not tested on its own* |
+| An entry still out, in what's committed | what it could still add: its size less what has filled |
 | A per-trade or position limit against a trade | only when both are in one asset. A limit in another asset refuses the trade: the door can't measure it, so it never waves it through |
 
 ### Every runner hears the lifecycle
