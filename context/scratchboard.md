@@ -68,7 +68,6 @@ door; in a test, `backtest-impl` is the engine, a venue that fills and judges. S
 - **Positions as a sum of fills** beside double entry. Build plan 1.2.
 - **The `tape` table** and the state machine's tape segment: today's code, pinned by tests. Build plan
   1.3, then the state machine and permutations pages.
-- **Halt and fenced** in the state machine and permutations pages: today's code. Build plan 1.1.
 - **The context folder is a museum:** `deep-validation.md`, `hackathon-narrative.md`,
   `agentix-spec.md`, `pi-harness-study.md`, `structure-study.md`, `design-review.md` and the older maps
   hold history beside the docs. It should shrink to this board, the build plan and the house map, with

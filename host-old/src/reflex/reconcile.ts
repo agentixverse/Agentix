@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { Sandboxes } from "../sandbox/sandboxes";
 import { ThreadUnavailable } from "../sandbox/sandboxes";
-import { RECONCILE as KEY, liftHalt, raiseHalt } from "../trading/halts";
+import { liftKill, raiseKill } from "../trading/kills";
 import { append, type By } from "../trading/journal";
 import { Amounts, Money, type MoneyWire, sqlList } from "@agentix/kernel";
 import { ACTION_IN_FLIGHT } from "../lifecycle/machines";
@@ -51,7 +51,7 @@ export async function reconcileOrb(d: Database, sandboxes: Pick<Sandboxes, "bala
       const halted = d.query("SELECT 1 FROM journal WHERE type = 'reconcile.unexplained' AND cause = ?").get(`reconcile:${orb.id}:${base.seq}:${asset}`);
       if (!halted) {
         append(d, { sector_id: orb.sector_id, type: "reconcile.unexplained", by: REFLEX, cause: `reconcile:${orb.id}:${base.seq}:${asset}`, content: { orb_id: orb.id, asset, expected: String(want), reported: String(got), as_of: report.as_of } });
-        raiseHalt(d, orb.sector_id, { kind: "orb", id: orb.id }, KEY, `${asset} is ${got}, and the record explains ${want}`, REFLEX);
+        raiseKill(d, orb.sector_id, { reason: "unexplained_money", scope: { kind: "orb", id: orb.id }, why: `${asset} is ${got}, and the record explains ${want}` }, REFLEX);
       }
     }
   }).immediate();
@@ -62,6 +62,7 @@ export async function acceptBalances(d: Database, sandboxes: Pick<Sandboxes, "ba
   const report = await sandboxes.balancesOf(orb.id);
   d.transaction(() => {
     append(d, { sector_id: orb.sector_id, type: "reconcile.baseline", by: { kind: "user" }, content: { orb_id: orb.id, balances: report.balances, as_of: report.as_of } });
-    liftHalt(d, orb.sector_id, { kind: "orb", id: orb.id }, KEY, "you looked, and accepted the balance", { kind: "user" });
+    // Accepting the balance is the condition this kill ends on; lifting it by hand isn't allowed.
+    liftKill(d, orb.sector_id, `unexplained_money:orb-${orb.id}`, "you looked, and accepted the balance", { kind: "user" }, "conditionMet");
   }).immediate();
 }

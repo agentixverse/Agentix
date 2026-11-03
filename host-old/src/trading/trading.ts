@@ -1,13 +1,13 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { canonicalHash, isOneOf, move, rows, sqlList } from "@agentix/kernel";
+import { canonicalHash, isOneOf, move, row, rows, sqlList } from "@agentix/kernel";
 import { ACTION_ASKED_ABOUT, ACTION_FINAL, ACTION_UNANSWERED, actionMachine, MISSION_CLOSABLE } from "../lifecycle/machines";
 import { ThreadUnavailable, type Sandboxes, type Scope } from "../sandbox/sandboxes";
 import { Refusal } from "../tradespace/errors";
 import { Refused, admitClose, admitEntry, admitStop, checkStart, journalRefusal, threadFor, } from "./door";
-import { FENCED, FORCE_EXIT, RECONCILE, UNHEALTHY, activeHalts, isFenced, liftHalt, raiseHalt, type HaltScope } from "./halts";
+import { covers, type KillScope, killsOver, type Level, levelOf, liftKill, missionTarget, raiseKill, standingKills } from "./kills";
 import { MoneyWire, append, type By } from "./journal";
-import { ActionRow, actionsOf, closableOf, filledOf, getAction, getMission, isInFlight, positionOf, settleMission, type Action, type Mission, type Side } from "./positions";
+import { ActionRow, actionsOf, closableOf, filledOf, getAction, getMission, isInFlight, MissionRow, positionOf, settleMission, type Action, type Mission, type Side } from "./positions";
 
 // What a thread says about an action. Parsed, never trusted, and checked against the action. Its
 // money has the journal's own shape, so nothing that passes here can fail to be written there.
@@ -27,19 +27,23 @@ const Report = z.object({
 });
 type Report = z.infer<typeof Report>;
 
-const MISMATCHES_BEFORE_HALT = 3;
+const MISMATCHES_BEFORE_KILL = 3;
 const USER: By = { kind: "user" };
 const HOST: By = { kind: "host" };
 
-/**
- * A force exit is a standing order, not a call: the halt is the record of it, and the sweep keeps
- * closing what is in its scope until you lift it. A crash, or a fence, only delays it.
- */
-export function raiseForceExit(d: Database, sectorId: number, scope: HaltScope, reason: string, by: By) {
-  if (activeHalts(d, sectorId).some((h) => h.key === FORCE_EXIT && h.scope.kind === scope.kind && h.scope.id === scope.id)) return;
-  raiseHalt(d, sectorId, scope, FORCE_EXIT, reason, by);
-  append(d, { sector_id: sectorId, type: "force_exit", by, content: { scope, reason } });
+/** A kill you press names something in that sector; nothing a caller says about scope is believed. */
+function requireInSector(d: Database, sectorId: number, scope: KillScope) {
+  const owner = (table: "orbs" | "missions" | "deployments", id: number) => row(z.object({ sector_id: z.number() }), d.query(`SELECT sector_id FROM ${table} WHERE id = ?`).get(id));
+  const ok =
+    scope.kind === "sector" ? scope.id === sectorId
+    : scope.kind === "orb" ? owner("orbs", scope.id)?.sector_id === sectorId
+    : scope.kind === "mission" ? owner("missions", scope.id)?.sector_id === sectorId
+    : scope.kind === "strategy" ? owner("deployments", scope.id)?.sector_id === sectorId
+    : scope.kind === "release" ? !!d.query("SELECT 1 FROM threads t JOIN orbs o ON o.id = t.orb_id WHERE t.release_hash = ? AND o.sector_id = ?").get(scope.hash, sectorId)
+    : false;
+  if (!ok) throw new Refusal(404, `sector ${sectorId} has no such ${scope.kind}`);
 }
+
 
 export function createTrading(deps: {
   db: () => Database | null;
@@ -83,8 +87,8 @@ export function createTrading(deps: {
       const fresh = getAction(d, a.id)!;
       d.query("UPDATE actions SET mismatches = mismatches + 1 WHERE id = ?").run(a.id);
       if (fresh.state === "sent") move(d, actionMachine, "actions", a.id, "sent", "unknown");
-      if (fresh.mismatches + 1 >= MISMATCHES_BEFORE_HALT) {
-        raiseHalt(d, a.sector_id, { kind: "orb", id: a.orb_id }, `mismatch:${a.id}`, `the thread keeps reporting ${a.id} wrongly: ${reason}`, HOST);
+      if (fresh.mismatches + 1 >= MISMATCHES_BEFORE_KILL) {
+        raiseKill(d, a.sector_id, { reason: "keeps_lying", scope: { kind: "orb", id: a.orb_id }, detail: a.id, why: `the thread keeps reporting ${a.id} wrongly: ${reason}` }, HOST);
       }
     }).immediate();
   }
@@ -123,7 +127,7 @@ export function createTrading(deps: {
         // Final stays final. Money may still have moved, so it's on the record and the orb stops.
         if (total > filledOf(d, a.id)) {
           notApplied(d, a, `this action is already ${fresh.state}`, raw);
-          raiseHalt(d, a.sector_id, { kind: "orb", id: a.orb_id }, `late:${a.id}`, `a fill arrived for ${a.id}, already ${fresh.state}`, HOST);
+          raiseKill(d, a.sector_id, { reason: "fill_for_final", scope: { kind: "orb", id: a.orb_id }, detail: a.id, why: `a fill arrived for ${a.id}, already ${fresh.state}` }, HOST);
         }
         return;
       }
@@ -158,9 +162,9 @@ export function createTrading(deps: {
   }
 
   function liftResolved(d: Database, sectorId: number, orbId: number, actionId: string) {
-    liftHalt(d, sectorId, { kind: "orb", id: orbId }, `mismatch:${actionId}`, "it answered correctly", HOST);
+    liftKill(d, sectorId, `keeps_lying:orb-${orbId}:${actionId}`, "it answered correctly", HOST, "conditionMet");
     const unresolved = d.query(`SELECT 1 FROM actions WHERE orb_id = ? AND state IN ${sqlList(ACTION_UNANSWERED)} LIMIT 1`).get(orbId);
-    if (!unresolved) liftHalt(d, sectorId, { kind: "orb", id: orbId }, FENCED, "its actions are resolved", HOST);
+    if (!unresolved) liftKill(d, sectorId, `unresolved_at_boot:orb-${orbId}`, "its actions are resolved", HOST, "conditionMet");
   }
 
   // ── sending ────────────────────────────────────────────────────────────────
@@ -240,18 +244,17 @@ export function createTrading(deps: {
    * Closes what is open in a scope. Missions already closing are driven by the sweep. As a
    * standing order it waits quietly on a fenced orb, rather than journaling a refusal each sweep.
    */
-  async function exitScope(scope: HaltScope, by: By, standing = false) {
+  /** Closes every open mission a kill's scope covers. A standing order skips what is frozen: it waits. */
+  async function exitScope(sectorId: number, scope: KillScope, by: By, standing = false) {
     const d = db();
-    const sectorId = scope.kind === "sector" ? scope.id : (d.query("SELECT sector_id FROM orbs WHERE id = ?").get(scope.id) as { sector_id: number }).sector_id;
-    const col = scope.kind === "sector" ? "sector_id" : "orb_id";
-    const open = d.query(`SELECT id FROM missions WHERE ${col} = ? AND state != 'closed'`).all(scope.id) as { id: number }[];
+    const open = rows(MissionRow, d.query("SELECT * FROM missions WHERE sector_id = ? AND state != 'closed'").all(sectorId)).filter((m) => covers(scope, missionTarget(d, m)));
     await Promise.all(
       open.map(async ({ id }) => {
         let action: Action | null = null;
         d.transaction(() => {
           const m = getMission(d, id)!;
           if (!isOneOf(MISSION_CLOSABLE, m.state)) return;
-          if (standing && isFenced(d, m.sector_id, m.orb_id)) return;
+          if (standing && levelOf(killsOver(d, missionTarget(d, m))) === "freeze") return;
           try {
             action = admitClose(d, id, by);
           } catch (error) {
@@ -283,17 +286,17 @@ export function createTrading(deps: {
     const closing = d.query("SELECT id FROM missions WHERE state = 'closing'").all() as { id: number }[];
     for (const { id } of closing) await driveClosing(id);
     const sectors = d.query("SELECT id FROM sectors").all() as { id: number }[];
-    // Standing orders: whatever a force exit covers keeps closing until you lift it.
+    // Standing orders: whatever a flatten covers keeps closing until it is lifted.
     for (const s of sectors) {
-      for (const h of activeHalts(d, s.id)) if (h.key === FORCE_EXIT) await exitScope(h.scope, HOST, true);
+      for (const k of standingKills(d, s.id)) if (k.level === "flatten") await exitScope(s.id, k.scope, HOST, true);
     }
     if (!deps.db()) return;
-    // Fences lift once the thread has answered for everything.
+    // A freeze from boot lifts once the thread has answered for everything.
     for (const s of sectors) {
-      for (const h of activeHalts(d, s.id)) {
-        if (h.key !== FENCED || h.scope.kind !== "orb") continue;
-        const unresolved = d.query(`SELECT 1 FROM actions WHERE orb_id = ? AND state IN ${sqlList(ACTION_UNANSWERED)} LIMIT 1`).get(h.scope.id);
-        if (!unresolved) d.transaction(() => liftHalt(d, s.id, h.scope, FENCED, "its actions are resolved", HOST)).immediate();
+      for (const k of standingKills(d, s.id)) {
+        if (k.reason !== "unresolved_at_boot" || k.scope.kind !== "orb") continue;
+        const unresolved = d.query(`SELECT 1 FROM actions WHERE orb_id = ? AND state IN ${sqlList(ACTION_UNANSWERED)} LIMIT 1`).get(k.scope.id);
+        if (!unresolved) d.transaction(() => liftKill(d, s.id, k.id, "its actions are resolved", HOST, "conditionMet")).immediate();
       }
     }
   }
@@ -303,11 +306,11 @@ export function createTrading(deps: {
     async recover() {
       const d = db();
       d.transaction(() => {
-        // No worker survives a restart, so no worker is unhealthy now. A halt about one that is
+        // No worker survives a restart, so no thread is unanswering now. A kill about one that is
         // gone could never lift, and it isn't yours to lift.
         for (const { id } of d.query("SELECT id FROM sectors").all() as { id: number }[]) {
-          for (const h of activeHalts(d, id)) {
-            if (h.key.startsWith(UNHEALTHY)) liftHalt(d, id, h.scope, h.key, "its worker is gone: the host restarted", HOST);
+          for (const k of standingKills(d, id)) {
+            if (k.reason === "unanswering") liftKill(d, id, k.id, "its worker is gone: the host restarted", HOST, "conditionMet");
           }
         }
         for (const a of d.query("SELECT * FROM actions WHERE state = 'requested'").all() as Action[]) {
@@ -335,7 +338,7 @@ export function createTrading(deps: {
           if (getAction(d, a.id)!.state !== "unknown") continue;
           // One dead thread stops its own orb, not everyone else's.
           fenced.add(a.orb_id);
-          d.transaction(() => raiseHalt(d, a.sector_id, { kind: "orb", id: a.orb_id }, FENCED, `its thread can't answer: ${reason}`, HOST)).immediate();
+          d.transaction(() => raiseKill(d, a.sector_id, { reason: "unresolved_at_boot", scope: { kind: "orb", id: a.orb_id }, why: `its thread can't answer: ${reason}` }, HOST)).immediate();
           deps.log("orb-fenced", { orb: a.orb_id, reason });
         }
       }
@@ -443,17 +446,27 @@ export function createTrading(deps: {
       return getMission(d, missionId)!;
     },
 
-    /** Halts the scope first, then closes everything in it, so nothing opens behind it. */
-    async forceExit(scope: HaltScope, reason: string, by: By = USER) {
+    /**
+     * You press the kill switch. `flatten` is on the record before anything closes, so nothing
+     * opens behind it and a crash only delays the closes.
+     */
+    async kill(sectorId: number, scope: KillScope, level: Level, why: string) {
       const d = db();
-      const sectorId = scope.kind === "sector" ? scope.id : (d.query("SELECT sector_id FROM orbs WHERE id = ?").get(scope.id) as { sector_id: number } | null)?.sector_id;
-      if (!sectorId) throw new Refusal(404, `no ${scope.kind} ${scope.id}`);
-      d.transaction(() => raiseForceExit(d, sectorId, scope, reason, by)).immediate();
-      await exitScope(scope, by);
+      requireInSector(d, sectorId, scope);
+      const k = d.transaction(() => raiseKill(d, sectorId, { reason: "pressed", scope, level, detail: crypto.randomUUID(), why }, USER)).immediate();
+      if (level === "flatten") await exitScope(sectorId, scope, USER);
+      return k;
     },
 
-    /** For a force exit already on the record, raised in the caller's own transaction. */
-    exitScope: (scope: HaltScope, by: By) => exitScope(scope, by),
+    /** You lift one kill. Only a kill whose lifter is you; any other ends on its own. */
+    lift(sectorId: number, id: string) {
+      const d = db();
+      d.transaction(() => liftKill(d, sectorId, id, "you lifted it", USER, "asLifter")).immediate();
+      return standingKills(d, sectorId);
+    },
+
+    /** Closes what a kill raised in the caller's own transaction covers. */
+    exitScope: (sectorId: number, scope: KillScope, by: By) => exitScope(sectorId, scope, by),
 
     /** You, on the record. For a thread that will never answer again. */
     writeOff(actionId: string, note: string) {
@@ -470,31 +483,12 @@ export function createTrading(deps: {
       }).immediate();
     },
 
-    halt(scope: HaltScope, reason: string) {
-      const d = db();
-      const sectorId = scope.kind === "sector" ? scope.id : (d.query("SELECT sector_id FROM orbs WHERE id = ?").get(scope.id) as { sector_id: number } | null)?.sector_id;
-      if (!sectorId) throw new Refusal(404, `no ${scope.kind} ${scope.id}`);
-      d.transaction(() => raiseHalt(d, sectorId, scope, `user:${crypto.randomUUID()}`, reason, USER)).immediate();
-      return activeHalts(d, sectorId);
-    },
-
-    liftHalt(sectorId: number, scope: HaltScope, key: string) {
-      const d = db();
-      if (key === FENCED || key.startsWith(UNHEALTHY)) throw new Refusal(409, "this one lifts when its thread answers");
-      // Lifting it by hand would leave the drift unexplained and silence it for good.
-      if (key === RECONCILE) throw new Refusal(409, "this one lifts when you accept the balance: POST /orbs/:id/accept_balances");
-      d.transaction(() => liftHalt(d, sectorId, scope, key, "you lifted it", USER)).immediate();
-      return activeHalts(d, sectorId);
-    },
-
     healthChanged(s: Scope, unhealthy: boolean) {
       const d = deps.db();
       if (!d) return;
-      const scope: HaltScope = { kind: "orb", id: s.orb_id };
-      const key = `unhealthy:${s.thread}`;
       d.transaction(() => {
-        if (unhealthy) raiseHalt(d, s.sector_id, scope, key, `${s.thread} isn't answering`, HOST);
-        else liftHalt(d, s.sector_id, scope, key, `${s.thread} is answering again`, HOST);
+        if (unhealthy) raiseKill(d, s.sector_id, { reason: "unanswering", scope: { kind: "orb", id: s.orb_id }, detail: s.thread, why: `${s.thread} isn't answering` }, HOST);
+        else liftKill(d, s.sector_id, `unanswering:orb-${s.orb_id}:${s.thread}`, `${s.thread} is answering again`, HOST, "conditionMet");
       }).immediate();
     },
 

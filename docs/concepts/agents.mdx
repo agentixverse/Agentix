@@ -14,7 +14,7 @@ Two agents with narrow jobs.
 
 <Steps>
   <Step title="Signal">A deployment's probe fires on an orb and pair, and a `signal` entry is written.</Step>
-  <Step title="Pre-check">The door is asked without creating anything: is anything halted, is there room under every limit, is the orb and pair free, is the market data fresh? If not, a `blocked` entry is written and nothing else happens. The scout is never asked about a signal the door would refuse.</Step>
+  <Step title="Pre-check">The door is asked without creating anything: is a kill over it, is there room under every limit, is the orb and pair free, is the market data fresh? If not, a `blocked` entry is written and nothing else happens. The scout is never asked about a signal the door would refuse.</Step>
   <Step title="The scout judges">It has about ten seconds. It reads the **brief**, built on the spot: recent bars, open positions, room under each limit, and recent entries. The brief is kept under its hash, and the decision cites it. **A missed deadline is a no-go**, and so is an answer in the wrong shape or a model that fails.</Step>
   <Step title="The mission starts">`start_mission({ deployment, orb, pair, started_by })` creates the mission, in `opening`, and its manager.</Step>
   <Step title="The entry goes to the door">The door checks everything again, then hands the action to the thread.</Step>
@@ -48,7 +48,7 @@ Signals in flight and missions that never tried their entry are dropped at a res
 ## Managers
 
 - Memory lives in the Mastra DB, with resource `sector:<id>` and the mission id as the conversation. Never names.
-- **It wakes only on events,** which it subscribes to on [the bus](/threads/bus): its mission's fills, a refusal, a halt over it, your chat, and its mission closing. Never on every tick; exits are reflex blocks. Check-ins you schedule aren't built yet.
+- **It wakes only on events,** which it subscribes to on [the bus](/threads/bus): its mission's fills, a refusal, a kill over it, your chat, and its mission closing. Never on every tick; exits are reflex blocks. Check-ins you schedule aren't built yet.
 - **You talk to it** with `POST /missions/:id/chat`, and read the conversation with `GET /missions/:id/chat`. With no model, chat is refused rather than left unanswered.
 - What a thread said word for word never reaches it: only the host's own account of what happened.
 - It can close all or part of its mission, or arm a stop, and nothing else. Each goes through the door as `manager`, so policy holds. Once its mission is closed it still answers you, and is offered nothing to act with.

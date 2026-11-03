@@ -267,51 +267,52 @@ describe("restarts", () => {
 });
 
 describe("thresholds", () => {
-  test("a halt threshold halts while violated and lifts when clear", async () => {
+  test("a reduce threshold kills new risk while violated and lifts when clear", async () => {
     const { h, orb, sector } = await setup();
     await h.call("PUT", `/sectors/${sector.id}/policy`, {
-      thresholds: [{ id: "one-at-a-time", code: "export function evaluate(f) { return f.open_missions > 0; }", effect: "halt" }],
+      thresholds: [{ id: "one-at-a-time", code: "export function evaluate(f) { return f.open_missions > 0; }", effect: "reduce" }],
     });
     const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, pair: "ok-ok/USDC", side: "buy", qty: QTY })).body;
-    await until(async () => (await h.call("GET", `/sectors/${sector.id}/halts`)).body.some((x: any) => x.key === "threshold:one-at-a-time"), 8000, "the halt");
+    await until(async () => (await h.call("GET", `/sectors/${sector.id}/kills`)).body.some((x: any) => x.id === `threshold_reduce:sector-${sector.id}:one-at-a-time`), 8000, "the kill");
     expect((await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, pair: "ok-b/USDC", side: "buy", qty: QTY })).status).toBe(409);
     await h.call("POST", `/missions/${m.id}/close`, {});
-    await until(async () => !(await h.call("GET", `/sectors/${sector.id}/halts`)).body.length, 8000, "the halt to lift");
+    await until(async () => !(await h.call("GET", `/sectors/${sector.id}/kills`)).body.length, 8000, "the kill to lift");
   });
 
-  test("a force_exit threshold closes everything and stays halted until you lift it", async () => {
+  test("a flatten threshold closes everything and stands until you lift it", async () => {
     const { h, orb, sector } = await setup();
     const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, pair: "ok-ok/USDC", side: "buy", qty: QTY })).body;
-    await h.call("PUT", `/sectors/${sector.id}/policy`, { thresholds: [{ id: "stop-all", code: "export function evaluate(f) { return f.fills > 0; }", effect: "force_exit" }] });
+    await h.call("PUT", `/sectors/${sector.id}/policy`, { thresholds: [{ id: "stop-all", code: "export function evaluate(f) { return f.fills > 0; }", effect: "flatten" }] });
     await until(async () => (await h.call("GET", `/missions/${m.id}`)).body.state === "closed", 8000, "the close");
-    const halts = (await h.call("GET", `/sectors/${sector.id}/halts`)).body.map((x: any) => x.key);
-    expect(halts).toContain("force_exit");
+    const kills = (await h.call("GET", `/sectors/${sector.id}/kills`)).body;
+    expect(kills.map((x: any) => [x.reason, x.level])).toEqual([["threshold_flatten", "flatten"]]);
+    // It ends when you say so, not when the threshold clears.
+    expect((await h.call("POST", `/sectors/${sector.id}/lift`, { id: kills[0].id })).status).toBe(200);
   });
 
-  test("a crash between a threshold's two halts leaves neither, and the next boot raises both and closes (build plan 0.5)", async () => {
-    const { h, orb, sector, dir, threads } = await setup({ AGENTIX_FAIL_POINTS: "reflex.threshold.between-halts=crash" });
+  test("a crash after a flatten threshold's kill and before its closes: the kill stands, and the next boot closes (build plans 0.5 and 1.1)", async () => {
+    const { h, orb, sector, dir, threads } = await setup({ AGENTIX_FAIL_POINTS: "reflex.threshold.before-close=crash" });
     const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, pair: "ok-ok/USDC", side: "buy", qty: QTY })).body;
     await until(async () => (await h.call("GET", `/missions/${m.id}`)).body.state === "live", 8000, "the entry to fill");
-    await h.call("PUT", `/sectors/${sector.id}/policy`, { thresholds: [{ id: "stop-all", code: "export function evaluate(f) { return f.fills > 0; }", effect: "force_exit" }] });
-    // The host dies inside the transaction, after its own halt and before the force exit.
+    await h.call("PUT", `/sectors/${sector.id}/policy`, { thresholds: [{ id: "stop-all", code: "export function evaluate(f) { return f.fills > 0; }", effect: "flatten" }] });
+    // The host dies after the kill is on the record and before a single close goes out.
     await Promise.race([h.proc.exited, Bun.sleep(8000)]);
     expect(h.proc.signalCode).toBe("SIGKILL");
     const db = new Database(join(dir, "agentix.db"), { readonly: true });
-    const halts = db.query("SELECT content FROM journal WHERE sector_id = ? AND type = 'halt'").all(sector.id) as { content: string }[];
+    const kills = db.query("SELECT content FROM journal WHERE sector_id = ? AND type = 'kill'").all(sector.id) as { content: string }[];
+    const closes = db.query("SELECT COUNT(*) AS n FROM actions WHERE effect = 'close'").get() as { n: number };
     db.close();
-    expect(halts.map((r) => JSON.parse(r.content).key)).toEqual([]);
-    // The next boot, with nothing armed, evaluates again and writes both, then closes.
+    expect(kills.map((r) => JSON.parse(r.content).reason)).toEqual(["threshold_flatten"]);
+    expect(closes.n).toBe(0);
+    // The kill is a standing order: the next boot's sweep closes what it covers.
     const b = await host(dir, threads);
     await until(async () => (await b.call("GET", `/missions/${m.id}`)).body.state === "closed", 10_000, "the close");
-    const keys = (await b.call("GET", `/sectors/${sector.id}/halts`)).body.map((x: any) => x.key);
-    expect(keys).toContain("threshold:stop-all");
-    expect(keys).toContain("force_exit");
   }, 40_000);
 
-  test("a threshold that crashes halts, and names itself (decision M)", async () => {
+  test("a threshold that crashes kills new risk, and names itself (decision M)", async () => {
     const { h, sector } = await setup();
-    await h.call("PUT", `/sectors/${sector.id}/policy`, { thresholds: [{ id: "broken", code: "export function evaluate() { throw new Error('bug'); }", effect: "halt" }] });
-    await until(async () => (await h.call("GET", `/sectors/${sector.id}/halts`)).body.some((x: any) => x.reason.includes("broken") && x.reason.includes("bug")), 8000, "a named halt");
+    await h.call("PUT", `/sectors/${sector.id}/policy`, { thresholds: [{ id: "broken", code: "export function evaluate() { throw new Error('bug'); }", effect: "reduce" }] });
+    await until(async () => (await h.call("GET", `/sectors/${sector.id}/kills`)).body.some((x: any) => x.why.includes("broken") && x.why.includes("bug")), 8000, "a named kill");
   });
 });
 
@@ -325,21 +326,21 @@ describe("reconciliation", () => {
     expect(bal.find((b: any) => b.asset === "paper:eth").amount).toBe(qty.amount);
     expect(BigInt(bal.find((b: any) => b.asset === "paper:usdc").amount)).toBeLessThan(100000000000n);
     await Bun.sleep(600);
-    expect((await h.call("GET", `/sectors/${sector.id}/halts`)).body).toEqual([]);
+    expect((await h.call("GET", `/sectors/${sector.id}/kills`)).body).toEqual([]);
     expect((await journal(h, sector)).some((e) => e.type === "reconcile.baseline")).toBe(true);
   });
 
-  test("money that moved with no action halts the orb until you accept it", async () => {
+  test("money that moved with no action kills new risk on the orb until you accept it", async () => {
     const { h, orb, sector, dir } = await setup({}, "drift-net", ["fault-dex"]);
     await until(async () => (await journal(h, sector)).some((e) => e.type === "reconcile.baseline"), 8000, "a baseline");
     const db = new Database(join(dir, "agentix.db"));
     db.query("INSERT INTO thread_storage (thread, orb_id, data, updated_at, version) VALUES ('drift-net', ?, '{\"drift\":\"-500\"}', 1, 1)").run(orb.id);
     db.close();
-    await until(async () => (await h.call("GET", `/sectors/${sector.id}/halts`)).body.some((x: any) => x.key === "reconcile"), 8000, "the halt");
+    await until(async () => (await h.call("GET", `/sectors/${sector.id}/kills`)).body.some((x: any) => x.reason === "unexplained_money"), 8000, "the kill");
     expect((await journal(h, sector)).find((e) => e.type === "reconcile.unexplained").content.asset).toBe("paper:usdc");
     expect((await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, pair: "ok-ok/USDC", side: "buy", qty: QTY })).status).toBe(409);
     await h.call("POST", `/orbs/${orb.id}/accept_balances`);
-    expect((await h.call("GET", `/sectors/${sector.id}/halts`)).body).toEqual([]);
+    expect((await h.call("GET", `/sectors/${sector.id}/kills`)).body).toEqual([]);
     expect((await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, pair: "ok-ok/USDC", side: "buy", qty: QTY })).status).toBe(201);
   });
 

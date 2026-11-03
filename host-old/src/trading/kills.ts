@@ -1,0 +1,157 @@
+import type { Database } from "bun:sqlite";
+import { z } from "zod";
+import { rows } from "@agentix/kernel";
+import { append, BY_KINDS, type By, KILL_LEVELS, KillEntry, KillScope } from "./journal";
+
+// The kill switch (docs/threads/kill-switch.mdx). One way to stop, for every reason: a kill has a
+// scope, a level, a registered reason and the lifter that reason fixes. Kills are journal entries,
+// so they survive a restart, and they are a set: many stand at once and the strongest wins.
+
+export const LEVELS = KILL_LEVELS;
+export type Level = (typeof LEVELS)[number];
+const STRENGTH: Record<Level, number> = { reduce: 1, flatten: 2, freeze: 3 };
+
+export type KillScope = z.infer<typeof KillScope>;
+type ScopeKind = KillScope["kind"];
+
+/** Who ends a kill: you; its own condition being met, which only code can say; or nobody. */
+type Lifter = "you" | "condition" | "final";
+type Reason = { raisedBy: readonly By["kind"][]; scopes: readonly ScopeKind[]; levels: readonly Level[]; lifter: Lifter };
+
+// The registry. A reason that isn't here can't be raised. The reasons the spec lists that nothing
+// raises yet (a disputed position, no statement, trust revoked, a finding, a strategy wound down,
+// the host stopping) arrive with the step that raises them.
+export const REASONS = {
+  /** You press it. */
+  pressed: { raisedBy: ["user"], scopes: ["sector", "orb", "release", "strategy", "mission"], levels: LEVELS, lifter: "you" },
+  /** A threshold with effect `reduce`: it lifts when the threshold clears. */
+  threshold_reduce: { raisedBy: ["reflex"], scopes: ["sector"], levels: ["reduce"], lifter: "condition" },
+  /** A threshold with effect `flatten`: closing everything was its call; reopening is yours. */
+  threshold_flatten: { raisedBy: ["reflex"], scopes: ["sector"], levels: ["flatten"], lifter: "you" },
+  /** Money nobody has explained, found by reconciliation: it lifts when you accept the balance. */
+  unexplained_money: { raisedBy: ["reflex"], scopes: ["orb"], levels: ["reduce"], lifter: "condition" },
+  /** A thread not answering: it lifts when it answers, or at a restart. */
+  unanswering: { raisedBy: ["host"], scopes: ["orb"], levels: ["reduce"], lifter: "condition" },
+  /** Actions unresolved at boot: it lifts when they are resolved, or you write them off. */
+  unresolved_at_boot: { raisedBy: ["host"], scopes: ["orb"], levels: ["freeze"], lifter: "condition" },
+  /** A thread that keeps reporting one action wrongly: it lifts on a correct answer. */
+  keeps_lying: { raisedBy: ["host"], scopes: ["orb"], levels: ["reduce"], lifter: "condition" },
+  /** A fill for an action already final: money may have moved, so you look. */
+  fill_for_final: { raisedBy: ["host"], scopes: ["orb"], levels: ["reduce"], lifter: "you" },
+} as const satisfies Record<string, Reason>;
+export type ReasonName = keyof typeof REASONS;
+export const ReasonName = z.custom<ReasonName>((v) => typeof v === "string" && Object.hasOwn(REASONS, v));
+
+const Kill = KillEntry.extend({ reason: ReasonName });
+export type Kill = z.infer<typeof Kill> & { by: By["kind"] };
+
+export class KillRefused extends Error {}
+
+// Agents can stop things and never start them: no flatten, and no lifting (rule 7).
+const AGENTS: readonly By["kind"][] = ["scout", "manager"];
+
+const scopeKey = (s: KillScope) => (s.kind === "tradespace" ? "tradespace" : s.kind === "release" ? `release-${s.hash}` : `${s.kind}-${s.id}`);
+
+/** Every kill standing in a sector, read from its journal: raised and not yet lifted. */
+export function standingKills(db: Database, sectorId: number): Kill[] {
+  const entries = rows(
+    z.object({ type: z.enum(["kill", "kill.lifted"]), by_kind: z.enum(BY_KINDS), content: z.string() }),
+    db.query("SELECT type, by_kind, content FROM journal WHERE sector_id = ? AND type IN ('kill', 'kill.lifted') ORDER BY seq").all(sectorId)
+  );
+  const open = new Map<string, Kill>();
+  for (const e of entries) {
+    const c: unknown = JSON.parse(e.content);
+    if (e.type === "kill") {
+      const k = Kill.parse(c);
+      open.set(k.id, { ...k, by: e.by_kind });
+    } else open.delete(z.object({ id: z.string() }).parse(c).id);
+  }
+  return [...open.values()];
+}
+
+/**
+ * Raises a kill, if this one isn't already standing. Raising is always allowed to whoever the
+ * reason lists; anyone else, a scope or level the reason doesn't have, or an agent asking for
+ * `flatten`, is refused.
+ */
+export function raiseKill(
+  db: Database,
+  sectorId: number,
+  k: { reason: ReasonName; scope: KillScope; level?: Level; detail?: string; why: string },
+  by: By
+): Kill {
+  const r: Reason = REASONS[k.reason];
+  const level = k.level ?? r.levels[0]!;
+  if (!r.raisedBy.includes(by.kind)) throw new KillRefused(`${by.kind} can't raise a ${k.reason} kill`);
+  if (!r.scopes.includes(k.scope.kind)) throw new KillRefused(`a ${k.reason} kill can't cover a ${k.scope.kind}`);
+  if (!r.levels.includes(level)) throw new KillRefused(`a ${k.reason} kill can't be ${level}`);
+  if (AGENTS.includes(by.kind) && level === "flatten") throw new KillRefused("an agent can't raise flatten: closing everything isn't a model's call");
+  const id = [k.reason, scopeKey(k.scope), ...(k.detail ? [k.detail] : [])].join(":");
+  const standing = standingKills(db, sectorId).find((x) => x.id === id);
+  if (standing) return standing;
+  const kill = { id, reason: k.reason, scope: k.scope, level, why: k.why };
+  append(db, { sector_id: sectorId, type: "kill", by, content: kill });
+  return { ...kill, by: by.kind };
+}
+
+/**
+ * Ends one kill, and only that one. `asLifter` is you lifting it, allowed only for a kill you
+ * lift; `conditionMet` is code that has seen the kill's own condition happen, allowed only for a
+ * kill that ends on one. Agents never lift, and a final kill never ends.
+ */
+export function liftKill(db: Database, sectorId: number, id: string, why: string, by: By, how: "asLifter" | "conditionMet"): boolean {
+  const k = standingKills(db, sectorId).find((x) => x.id === id);
+  if (!k) return false;
+  const reason: Reason = REASONS[k.reason];
+  const lifter = reason.lifter;
+  if (AGENTS.includes(by.kind)) throw new KillRefused("an agent can stop things, never start them again");
+  if (lifter === "final") throw new KillRefused(`a ${k.reason} kill is final`);
+  if (how === "asLifter" && (lifter !== "you" || by.kind !== "user")) {
+    throw new KillRefused(`this one ends on its own: ${k.why}. Lifting it by hand would bring it straight back, or be unsafe`);
+  }
+  if (how === "conditionMet" && lifter !== "condition") throw new KillRefused(`a ${k.reason} kill is lifted by you`);
+  append(db, { sector_id: sectorId, type: "kill.lifted", by, content: { id, why } });
+  return true;
+}
+
+/** What a kill can cover: a mission, and every scope above it. An orb alone leaves the mission out. */
+export type Target = { sectorId: number; orbId?: number; missionId?: number; strategyId?: number | null; releases?: readonly string[] };
+
+export const covers = (s: KillScope, t: Target) =>
+  s.kind === "tradespace" ||
+  s.kind === "sector" ||
+  (s.kind === "orb" && s.id === t.orbId) ||
+  (s.kind === "mission" && s.id === t.missionId) ||
+  (s.kind === "strategy" && s.id === t.strategyId) ||
+  (s.kind === "release" && (t.releases ?? []).includes(s.hash));
+
+/** Every kill over a thing: its own, and those of every scope above it. Kills are per sector. */
+export const killsOver = (db: Database, t: Target) => standingKills(db, t.sectorId).filter((k) => covers(k.scope, t));
+
+/** The strongest level over a thing, or null when nothing covers it: freeze over flatten over reduce. */
+export const levelOf = (kills: readonly Kill[]): Level | null =>
+  kills.reduce<Level | null>((top, k) => (top === null || STRENGTH[k.level] > STRENGTH[top] ? k.level : top), null);
+
+/** The target a mission is: itself, its strategy, its orb, the releases on its orb, its sector. */
+export function missionTarget(db: Database, m: { id: number; sector_id: number; orb_id: number; deployment_id: number | null }): Target {
+  return { sectorId: m.sector_id, orbId: m.orb_id, missionId: m.id, strategyId: m.deployment_id, releases: releasesOn(db, m.orb_id) };
+}
+export const orbTarget = (db: Database, sectorId: number, orbId: number): Target => ({ sectorId, orbId, releases: releasesOn(db, orbId) });
+const releasesOn = (db: Database, orbId: number) =>
+  rows(z.object({ release_hash: z.string() }), db.query("SELECT release_hash FROM threads WHERE orb_id = ? AND state = 'attached'").all(orbId)).map((r) => r.release_hash);
+
+/** What the door can be asked to send. */
+export type Act = "start" | "close" | "close_part" | "arm_stop";
+
+/**
+ * Every level against every action (docs/threads/kill-switch.mdx#every-level-against-every-action).
+ * Null means it may go. Under `flatten` a part close goes, and the caller closes the whole.
+ */
+export function refusal(level: Level | null, act: Act, by: By["kind"]): string | null {
+  if (level === null) return null;
+  if (act === "start") return `no new risk under ${level}`;
+  if (by === "manager" && level !== "reduce") return level === "flatten" ? "a manager has no tools while its mission is closing" : "nothing is sent under freeze";
+  if (level === "freeze") return "nothing is sent under freeze";
+  if (act === "arm_stop" && level === "flatten") return "no stop under flatten: it is closing anyway";
+  return null;
+}

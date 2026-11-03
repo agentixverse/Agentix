@@ -9,6 +9,16 @@ export { MoneyWire };
 
 const Scope = z.strictObject({ kind: z.enum(["sector", "orb"]), id: z.number().int() });
 
+// A kill's shape, here so the journal can check it on write; its rules live in kills.ts.
+/** Each name says what is still allowed. */
+export const KILL_LEVELS = ["reduce", "flatten", "freeze"] as const;
+export const KillScope = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("tradespace") }),
+  z.strictObject({ kind: z.enum(["sector", "orb", "strategy", "mission"]), id: z.number().int() }),
+  z.strictObject({ kind: z.literal("release"), hash: z.string().min(1) }),
+]);
+export const KillEntry = z.strictObject({ id: z.string(), reason: z.string(), scope: KillScope, level: z.enum(KILL_LEVELS), why: z.string() });
+
 const SCHEMAS = {
   "mission.started": z.strictObject({ mission_id: z.number(), orb_id: z.number(), pair: z.string(), side: z.enum(["buy", "sell"]) }),
   "mission.closed": z.strictObject({ mission_id: z.number() }),
@@ -28,9 +38,8 @@ const SCHEMAS = {
   }),
   "fill.not_applied": z.strictObject({ action_id: z.string(), reason: z.string(), said: z.unknown() }),
   "action.written_off": z.strictObject({ action_id: z.string(), note: z.string() }),
-  halt: z.strictObject({ scope: Scope, key: z.string(), reason: z.string() }),
-  "halt.lifted": z.strictObject({ scope: Scope, key: z.string(), reason: z.string() }),
-  "force_exit": z.strictObject({ scope: Scope, reason: z.string() }),
+  kill: KillEntry,
+  "kill.lifted": z.strictObject({ id: z.string(), why: z.string() }),
   "policy.changed": z.strictObject({ scope: Scope, policy: z.unknown() }),
   signal: z.strictObject({
     key: z.string(),

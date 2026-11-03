@@ -4,7 +4,7 @@ import { AssetId, isOneOf, type MoneyWire, move, newActionId } from "@agentix/ke
 import { MISSION_CLOSABLE, missionMachine } from "../lifecycle/machines";
 import { Manifest } from "../threads/manifest";
 import { append, type By } from "./journal";
-import { FENCED, haltsOn } from "./halts";
+import { type Act, killsOver, levelOf, missionTarget, orbTarget, refusal, type Target } from "./kills";
 import { actionsOf, closableOf, filledOf, getMission, isInFlight, positionOf, type Action, type Mission, type Side } from "./positions";
 
 // The only place an action is created. It checks and creates in one transaction, so two
@@ -13,7 +13,7 @@ import { actionsOf, closableOf, filledOf, getMission, isInFlight, positionOf, ty
 
 export class Refused extends Error {
   constructor(
-    readonly step: "scope" | "mission" | "kind" | "policy",
+    readonly step: "scope" | "mission" | "kind" | "kill" | "policy",
     message: string
   ) {
     super(message);
@@ -29,8 +29,9 @@ export const OrbPolicy = z.strictObject({
 });
 export const SectorPolicy = z.strictObject({
   max_open_missions: z.number().int().min(0).optional(),
-  // Enforced by the reflex, on every beat. `code` runs in its own sandbox.
-  thresholds: z.array(z.strictObject({ id: z.string().min(1), code: z.string().min(1), effect: z.enum(["halt", "force_exit"]) })).optional(),
+  // Enforced by the reflex, on every beat. `code` runs in its own sandbox. The effect is the
+  // level of the kill a breach raises.
+  thresholds: z.array(z.strictObject({ id: z.string().min(1), code: z.string().min(1), effect: z.enum(["reduce", "flatten"]) })).optional(),
 });
 
 type OrbRow = { id: number; sector_id: number; state: string; policy: string };
@@ -66,9 +67,13 @@ export function threadFor(db: Database, orbId: number, kind: string): { id: numb
   return thread;
 }
 
-function requireNoHalt(db: Database, sectorId: number, orbId: number) {
-  const halts = haltsOn(db, sectorId, orbId);
-  if (halts.length) throw new Refused("policy", `halted: ${halts.map((h) => h.reason).join("; ")}`);
+/** The door's one question to the kill switch: may this go, under every kill over it? Returns the level that stands. */
+function requireAllowed(db: Database, act: Act, target: Target, by: By["kind"]) {
+  const kills = killsOver(db, target);
+  const level = levelOf(kills);
+  const why = refusal(level, act, by);
+  if (why) throw new Refused("kill", `${why}: ${kills.map((k) => k.why).join("; ")}`);
+  return level;
 }
 
 /**
@@ -135,7 +140,7 @@ export function checkStart(db: Database, c: Pick<StartMission, "orb_id" | "pair"
   threadFor(db, c.orb_id, "trade");
   const busy = db.query("SELECT id FROM missions WHERE orb_id = ? AND pair = ? AND state != 'closed'").get(c.orb_id, c.pair);
   if (busy) throw new Refused("mission", `${c.pair} is busy on orb ${c.orb_id}`);
-  requireNoHalt(db, orb.sector_id, orb.id);
+  requireAllowed(db, "start", orbTarget(db, orb.sector_id, orb.id), "user");
   checkPolicy(db, orb, c.pair, c.qty, true);
   return orb;
 }
@@ -170,7 +175,7 @@ export function admitEntry(db: Database, missionId: number, qty: MoneyWire, by: 
   db.query("UPDATE missions SET entry_tried = 1 WHERE id = ?").run(m.id);
   if (m.state !== "opening") throw new Refused("mission", `mission ${m.id} is ${m.state}, so it can't enter`);
   const orb = requireOrb(db, m.orb_id);
-  requireNoHalt(db, orb.sector_id, orb.id);
+  requireAllowed(db, "start", missionTarget(db, m), by.kind);
   checkPolicy(db, orb, m.pair, qty, false);
   return mint(db, {
     sector_id: m.sector_id, orb_id: m.orb_id, mission_id: m.id, thread_id: m.thread_id, kind: "trade", effect: "open",
@@ -180,7 +185,7 @@ export function admitEntry(db: Database, missionId: number, qty: MoneyWire, by: 
 }
 
 /**
- * Closes pass halts and risk limits, but only as far as what is left: the position minus closes
+ * Closes pass `reduce` and risk limits, but only as far as what is left: the position minus closes
  * in flight, so two closes can't flip it short. A resting stop is cancelled first, or both
  * would fire. Returns what to send; null means there's nothing to do until something settles.
  */
@@ -188,9 +193,9 @@ export function admitClose(db: Database, missionId: number, by: By, partial?: bi
   const m = requireOpen(db, missionId);
   const orb = db.query("SELECT state FROM orbs WHERE id = ?").get(m.orb_id) as { state: string };
   if (orb.state === "archived") throw new Refused("scope", `orb ${m.orb_id} is archived`);
-  if (haltsOn(db, m.sector_id, m.orb_id).some((h) => h.key === FENCED)) {
-    throw new Refused("scope", `orb ${m.orb_id} is fenced: its thread can't answer`);
-  }
+  // Under flatten a part close closes the whole: everything in scope is being closed anyway.
+  const level = requireAllowed(db, partial === undefined ? "close" : "close_part", missionTarget(db, m), by.kind);
+  if (level === "flatten") partial = undefined;
 
   const stop = activeStop(db, m);
   if (partial !== undefined) {
@@ -229,6 +234,7 @@ export function admitStop(db: Database, missionId: number, triggerPrice: string,
   const m = requireOpen(db, missionId);
   if (m.state !== "live") throw new Refused("mission", `mission ${m.id} is ${m.state}, so it can't arm a stop`);
   requireOrb(db, m.orb_id);
+  requireAllowed(db, "arm_stop", missionTarget(db, m), by.kind);
   if (activeStop(db, m)) throw new Refused("mission", "a stop is already resting");
   const pos = positionOf(db, m.id);
   if (closableOf(db, m.id) !== pos || pos <= 0n) throw new Refused("mission", "a close is in flight");

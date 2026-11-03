@@ -419,8 +419,8 @@ describe("mission", () => {
   }
 });
 
-// ── halts ───────────────────────────────────────────────────────────────────
-describe("halts", () => {
+// ── kills ───────────────────────────────────────────────────────────────────
+describe("kills", () => {
   let h: Host;
   const threads = mkdtempSync(join(tmpdir(), "agentix-ph-"));
   cpSync(THREADS, threads, { recursive: true });
@@ -430,30 +430,30 @@ describe("halts", () => {
     h = await boot({ AGENTIX_THREADS_DIR: threads, CONNECT: "real", CALL_MS: "2000", SWEEP_MS: "100000000" });
     await h.opened;
   });
-  // A fresh sector with a live mission, then the halt under test.
+  // A fresh sector with a live mission, then the kill under test.
   async function under(state: string) {
     const sector = await sectorOn(h);
     const o = (await h.call("POST", "/orbs", { command_id: fresh(), sector_id: sector.id, name: "M", network: "paper-net", extensions: ["fault-dex"] })).body;
     for (let i = 0; i < 200 && (await h.call("GET", `/orbs/${o.id}`)).body.state !== "connected"; i++) await Bun.sleep(15);
     const m = (await h.call("POST", "/missions", { command_id: fresh(), orb_id: o.id, pair: "ok-ok/USDC", side: "buy", qty: QTY })).body;
-    if (state === "orb halted") await h.call("POST", `/orbs/${o.id}/halt`, { reason: "r" });
-    if (state === "sector halted") await h.call("POST", `/sectors/${sector.id}/halt`, { reason: "r" });
+    const press = (scope: unknown, level: string) => h.call("POST", `/sectors/${sector.id}/kill`, { scope, level, why: "r" });
+    if (state === "orb reduce") await press({ kind: "orb", id: o.id }, "reduce");
+    if (state === "sector reduce") await press({ kind: "sector", id: sector.id }, "reduce");
+    if (state === "flatten") await press({ kind: "sector", id: sector.id }, "flatten");
+    if (state === "freeze") await press({ kind: "orb", id: o.id }, "freeze");
     return { o, m, sector };
   }
   const ACTIONS: Record<string, (state: string) => Promise<number>> = {
     "start a mission": async (s) => {
-      const { o, sector } = await under(s);
-      if (s === "force_exit") await h.call("POST", `/sectors/${sector.id}/force_exit`, { reason: "r" });
+      const { o } = await under(s);
       return (await h.call("POST", "/missions", { command_id: fresh(), orb_id: o.id, pair: "ok-b/USDC", side: "buy", qty: QTY })).status;
     },
     "close a mission": async (s) => {
-      const { m, sector } = await under(s);
-      if (s === "force_exit") await h.call("POST", `/sectors/${sector.id}/force_exit`, { reason: "r" });
-      return s === "force_exit" ? (await h.call("GET", `/missions/${m.id}`)).status : (await h.call("POST", `/missions/${m.id}/close`, {})).status;
+      const { m } = await under(s);
+      return s === "flatten" ? (await h.call("GET", `/missions/${m.id}`)).status : (await h.call("POST", `/missions/${m.id}/close`, {})).status;
     },
     "arm a stop": async (s) => {
-      const { m, sector } = await under(s);
-      if (s === "force_exit") await h.call("POST", `/sectors/${sector.id}/force_exit`, { reason: "r" });
+      const { m } = await under(s);
       return (await h.call("POST", `/missions/${m.id}/stop`, { trigger_price: "0" })).status;
     },
     "read a mission": async (s) => {
@@ -461,7 +461,7 @@ describe("halts", () => {
       return (await h.call("GET", `/missions/${m.id}`)).status;
     },
   };
-  for (const row of table("halts")) {
+  for (const row of table("kills")) {
     for (const [state, want] of Object.entries(row.cells)) {
       test(`${row.label} · ${state}`, async () => {
         expect(ACTIONS[row.label]).toBeDefined();

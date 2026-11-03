@@ -330,7 +330,7 @@ export function events(s0, cfg, fx, rules) {
           g.st = "blocked";
           return;
         }
-        if (s.breach) s.g = "S9: mission started behind a force_exit";
+        if (s.breach) s.g = "S9: mission started behind a flatten";
         if (g.sc) s.g = "S10: mission started on stale tape";
         if (g.old) s.g = "S11: mission started from a signal older than the restart";
         g.st = "started";

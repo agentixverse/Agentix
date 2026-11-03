@@ -41,7 +41,7 @@ stateDiagram-v2
 - **`unknown` means the reply was lost.** It is resolved only by asking the thread about the same action id, never by sending a new trade. Until then it counts as spent.
 - **A "not found" answer burns the id.** The thread must refuse that id from then on, so a slow message can't fill an action already marked `failed`.
 - **`resting` means the venue holds the order,** like a stop, and it can fill at any moment. It counts as spent, and recovery asks about it too. A stop cancelled at the venue ends `done` with no fills.
-- `done` and `failed` are final. A fill that arrives for a final action isn't applied: it is journaled and the orb halts, because money may have moved.
+- `done` and `failed` are final. A fill that arrives for a final action isn't applied: it is journaled and the orb gets a `reduce` kill, because money may have moved.
 - **If a thread never answers again,** you can write off an `unknown` action by hand. It is journaled under your name, and it is the only other way out of `unknown`.
 - A fill is accepted only if it names this action, pair and side. It is written as a journal entry citing the action.
 - Who started each action is recorded: `reflex`, `scout`, `manager`, `user` or `policy`.

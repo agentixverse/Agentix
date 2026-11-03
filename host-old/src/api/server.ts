@@ -11,8 +11,8 @@ import { createTest, moveTest } from "../reflex/studio";
 import { kindOf } from "../threads/manifest";
 import { declineRelease, listReleases, trustRelease, type Release } from "../threads/releases";
 import { OrbPolicy, Refused, SectorPolicy } from "../trading/door";
-import { activeHalts } from "../trading/halts";
-import { readJournal } from "../trading/journal";
+import { KillRefused, LEVELS, standingKills } from "../trading/kills";
+import { KillScope, readJournal } from "../trading/journal";
 import { getMission } from "../trading/positions";
 import type { Trading } from "../trading/trading";
 import type { Managers } from "../agents/managers";
@@ -46,7 +46,6 @@ const CloseMission = z.strictObject({ qty: z.string().regex(/^[1-9]\d*$/).option
 const ArmStop = z.strictObject({ trigger_price: z.string().regex(/^\d+(\.\d+)?$/) });
 const Chat = z.strictObject({ text: z.string().trim().min(1).max(4000) });
 const WriteOff = z.strictObject({ note: z.string().trim().min(1).max(2000) });
-const Reason = z.strictObject({ reason: z.string().trim().min(1).max(2000) });
 const Blocks = z.array(BlockInput).min(1).max(50);
 // What a template states for itself; a deployment takes these unless you give your own.
 const Defaults = z.strictObject({ pairs: z.array(text).min(1).optional(), interval: text.optional(), qty: Qty.optional() });
@@ -63,7 +62,9 @@ const CreateTest = z.strictObject({
   to: z.number().int().positive(),
   qty: Qty,
 });
-const Lift = z.strictObject({ scope: z.enum(["sector", "orb"]), id: z.number().int().positive(), key: text });
+// You press the kill switch: a scope in that sector, a level, and why.
+const Kill = z.strictObject({ scope: KillScope, level: z.enum(LEVELS), why: z.string().trim().min(1).max(2000) });
+const Lift = z.strictObject({ id: text });
 
 export type Api = {
   port: number;
@@ -184,7 +185,7 @@ export function serve(api: Api) {
       case "POST /orbs/:id/accept_balances": {
         const orb = orbs.requireNotArchived(orbs.getOrb(db, num(parts[1])));
         await requireStudio().accept(orb);
-        return json(activeHalts(db, orb.sector_id));
+        return json(standingKills(db, orb.sector_id));
       }
       case "POST /missions": {
         const { mission, created } = await trading().startMission(await body(StartMission));
@@ -207,21 +208,15 @@ export function serve(api: Api) {
         return json(trading().writeOff(parts[1]!, (await body(WriteOff)).note));
       case "GET /sectors/:id/journal":
         return json(readJournal(db, sectors.getSector(db, num(parts[1])).id, Number(new URL(req.url).searchParams.get("after") ?? 0)));
-      case "GET /sectors/:id/halts":
-        return json(activeHalts(db, sectors.getSector(db, num(parts[1])).id));
-      case "POST /sectors/:id/halt":
-        return json(trading().halt({ kind: "sector", id: num(parts[1]) }, (await body(Reason)).reason));
-      case "POST /orbs/:id/halt":
-        return json(trading().halt({ kind: "orb", id: num(parts[1]) }, (await body(Reason)).reason));
-      case "POST /sectors/:id/lift": {
-        const b = await body(Lift);
-        return json(trading().liftHalt(sectors.getSector(db, num(parts[1])).id, { kind: b.scope, id: b.id }, b.key));
-      }
-      case "POST /sectors/:id/force_exit": {
+      case "GET /sectors/:id/kills":
+        return json(standingKills(db, sectors.getSector(db, num(parts[1])).id));
+      case "POST /sectors/:id/kill": {
         const id = sectors.getSector(db, num(parts[1])).id;
-        await trading().forceExit({ kind: "sector", id }, (await body(Reason)).reason);
-        return json(activeHalts(db, id));
+        const b = await body(Kill);
+        return json(await trading().kill(id, b.scope, b.level, b.why), 201);
       }
+      case "POST /sectors/:id/lift":
+        return json(trading().lift(sectors.getSector(db, num(parts[1])).id, (await body(Lift)).id));
       case "PUT /sectors/:id/policy": {
         const id = sectors.getSector(db, num(parts[1])).id;
         const policy = await body(SectorPolicy);
@@ -305,6 +300,7 @@ export function serve(api: Api) {
       } catch (error) {
         if (error instanceof Refusal) return json({ error: error.message }, error.status);
         if (error instanceof Refused) return json({ error: error.message, step: error.step }, 409);
+        if (error instanceof KillRefused) return json({ error: error.message }, 409);
         if (error instanceof ThreadUnavailable) return json({ error: error.message }, 502);
         console.error(error);
         return json({ error: "internal error" }, 500);

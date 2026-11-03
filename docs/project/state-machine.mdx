@@ -15,7 +15,7 @@ Agentix is not one state machine. It is 22 small ones that never share a field. 
 
 | Link | Meaning | Example |
 |---|---|---|
-| **Guard** | A machine reads another's state before it moves | The door reads the orb's halts |
+| **Guard** | A machine reads another's state before it moves | The door reads the kills over the orb |
 | **Fact** | A machine writes a fact, and others move because of it | A fill lands, then the mission moves |
 | **Derivation** | A state is computed from facts, so it can't disagree with them | A position is the sum of its fills |
 
@@ -35,7 +35,7 @@ flowchart LR
   end
   subgraph Guards
     host[Host]
-    halt[Halt]
+    kill[Kill]
     freshness[Freshness]
     sandbox[Sandbox]
   end
@@ -51,10 +51,10 @@ flowchart LR
   deployment --> block
   orb --> door
   host -. guards .-> door
-  halt -. guards .-> door
+  kill -. guards .-> door
   freshness -. guards .-> signal
   sandbox -. guards .-> action
-  position -. raises .-> halt
+  position -. raises .-> kill
 ```
 
 ## All 22 machines
@@ -69,7 +69,7 @@ flowchart LR
 | [Manager](#manager) | mission | stored | `managers`, with its conversation in Mastra's memory | events | wake rules stated; states filled in; built in Flow 06 |
 | [Block](#block) | armed block | in memory | rebuilt from the deployment | the reflex | filled in, from the previous app's `intent-book.ts`; built in Flow 05 |
 | [Threshold](#threshold) | threshold block and scope | derived | latest `policy` entry | the reflex | effects stated; writing on change filled in; built in Flow 05 |
-| [Halt](#halt) | scope | derived | open `halt` entries | the reflex, door, you | effect stated; set of reasons filled in; built in Flow 04 |
+| [Kill](#kill) | scope | derived | `kill` entries not yet lifted | whoever its reason lists | built in build plan 1.1 |
 | [Reconcile](#reconcile) | orb | derived | balance reports and actions | the reflex | stated; waiting for settled actions filled in; built in Flow 05 |
 | [Host](#host) | machine | in memory | the running process | boot and shutdown | stated; `draining` from the review |
 | [Sandbox](#sandbox) | release, scope and config | in memory | workerd | the spawner | `unhealthy` stated; the rest filled in; built in Flow 03 |
@@ -122,7 +122,7 @@ stateDiagram-v2
   judging --> go: scout says go
   judging --> no_go: scout says no, late, or stale
   go --> started: start_mission succeeds
-  go --> blocked: pair busy or halted
+  go --> blocked: pair busy or under a kill
   go --> no_go: restart, too old
   blocked --> [*]
   no_go --> [*]
@@ -161,7 +161,7 @@ stateDiagram-v2
   opening --> live: first fill
   opening --> closed: entry refused or failed, no fills
   opening --> closing: close asked before a fill
-  live --> closing: whole close admitted, force_exit, or a fill leaves it flat
+  live --> closing: whole close admitted, a flatten kill, or a fill leaves it flat
   closing --> closed: flat and nothing in flight
   closed --> [*]
 ```
@@ -224,7 +224,7 @@ One per mission. When it wakes it reads everything that happened since it last l
 stateDiagram-v2
   %% machine: manager
   [*] --> asleep: start_mission
-  asleep --> thinking: fill, exit fired, halt, chat or check-in
+  asleep --> thinking: fill, exit fired, a kill, chat or check-in
   thinking --> asleep: queue empty
   thinking --> thinking: next queued event
   asleep --> ended: mission closed
@@ -266,7 +266,7 @@ stateDiagram-v2
   %% not modelled: draining>down
   [*] --> down
   down --> recovering: schema at head
-  recovering --> open: every action resolved, or its orb fenced
+  recovering --> open: every action resolved, or its orb frozen
   recovering --> down: crash
   open --> draining: shutdown, stop admitting
   draining --> down: thread sandboxes stopped
@@ -277,37 +277,27 @@ stateDiagram-v2
 
 Recovery runs in this order. Step 7 is filled in and not modelled.
 
-1. Each `unhealthy` halt lifts. No worker survives a restart, so none is unhealthy now, and the halt was never yours to lift.
+1. Each `unanswering` kill lifts. No worker survives a restart, so none is unanswering now, and the kill was never yours to lift.
 1. Each `requested` action becomes `failed`, because `sent` is written first and this one never left.
 2. Each `sent` action becomes `unknown`, because the process that would have heard the reply is gone.
 3. Signals still in flight and missions that never tried their entry are dropped. Their moment has passed.
 4. Each `unknown` and `resting` action is asked about. A stop that fired while offline lands here as an ordinary fill.
-5. An orb whose thread can't answer is **fenced**: it is halted and the door refuses it. The door then opens for everything else.
+5. An orb whose thread can't answer gets a **`freeze`** kill: nothing is sent to it. The door then opens for everything else.
 6. Exits are armed before entries. Bars missed while offline count for exits and don't fire entries.
 
-### Halt
+### Kill
 
-Per scope: tradespace, sector, orb or deployment. It is a **set of reasons, not a flag**, so one lifting doesn't clear another. A scope is halted while any reason is open, and a parent's halt covers everything under it.
+One reason to stop, from [the kill switch](/threads/kill-switch): a scope, a level, a registered reason and its lifter. Kills are a **set, not a flag**: many stand at once, lifting one never ends another, and the strongest level over a thing wins.
 
 ```mermaid
 stateDiagram-v2
-  %% machine: halt
-  %% no end
-  [*] --> clear
-  clear --> halted: first reason opens
-  halted --> clear: last reason lifts
+  %% machine: kill
+  [*] --> standing: raised by whoever its reason lists
+  standing --> lifted: its lifter, or its condition met
+  lifted --> [*]
 ```
 
-| Reason | Raised by | Lifted by |
-|---|---|---|
-| Threshold with effect `halt` | the reflex | the threshold clearing, such as its window resetting |
-| Threshold with effect `force_exit` | the reflex, with the `force_exit` halt in the same transaction | you |
-| `force_exit` | you, or a threshold. It is a **standing order**: while it stands, the sweep closes every mission in its scope, so a crash or a fence only delays it | you |
-| Balance change with no action | reconciliation | you, by accepting the balance. It can't be lifted by hand, or the drift would stay unexplained and that asset would never halt again |
-| Thread `unhealthy` | the door's timeouts | the thread answering again, its worker stopping, or a restart |
-| Fenced at boot | recovery | the thread answering, with its actions resolved |
-
-Halted means no new missions and no added risk. Closes still pass, except on a fenced orb, because its thread can't take them yet.
+The reasons, who raises each and who lifts it, are [the registry](/threads/kill-switch#the-registry). Under `reduce` nothing new opens and closes still pass; under `flatten` everything in scope is closed, as a standing order the sweep keeps until it is lifted; under `freeze` nothing is sent, because the thread can't take it or a position is in dispute.
 
 ### Threshold
 
@@ -445,7 +435,7 @@ stateDiagram-v2
   archived --> [*]
 ```
 
-An orb can't change sector or network. Being halted or unhealthy sits on top of `connected`; it isn't a state of the orb.
+An orb can't change sector or network. A kill over it, or its sandbox being unhealthy, sits on top of `connected`; it isn't a state of the orb.
 
 ### Sector
 
@@ -549,15 +539,15 @@ These are checked in every reachable state of the [model](#how-this-was-checked)
 | **S5** | At most one open mission per orb and pair |
 | **S6** | Exposure never passes a limit, even with actions `unknown` |
 | **S7** | No action is ever created on a closed mission |
-| **S8** | The door never opens with an action unresolved, unless its orb is fenced |
-| **S9** | No mission starts behind a `force_exit` |
+| **S8** | The door never opens with an action unresolved, unless its orb is frozen |
+| **S9** | No mission starts behind a `flatten` |
 | **S10** | No mission starts on stale market data |
 | **S11** | Nothing acts on a signal older than the last restart |
 | **S12** | A `stopped` deployment has no open missions |
 | **S13** | With nothing in flight, a mission's fills and the venue agree |
 | **L1** | From any state, once faults stop, every mission, signal and action can settle |
 | **L2** | A hung thread can't keep the door shut |
-| **L3** | A halt can't stop an open mission from closing |
+| **L3** | A `reduce` kill can't stop an open mission from closing |
 
 Two more are checked on the moves themselves: **final states have no way out**, and **missions and actions only move forward**.
 
@@ -569,7 +559,7 @@ Every row of [When things break](/concepts/failures):
 |---|---|
 | A reply is lost | action `sent → unknown`, then `unknown → done` or `failed` |
 | The host crashes mid-send | host `down → recovering`; action `sent → unknown` |
-| A thread hangs | sandbox `ready → unhealthy`; orb gets a halt reason; at boot, the orb is fenced |
+| A thread hangs | sandbox `ready → unhealthy`; its orb gets an `unanswering` kill; at boot, a `freeze` |
 | Market data is stale | freshness `fresh → stale`; signal `fired → blocked` or `judging → no_go` |
 | The scout is late | signal `judging → no_go` |
 | A threshold fails to evaluate | door request `policy → refused`; threshold `clear → violated` in the reflex |
@@ -580,7 +570,7 @@ Every row of [When things break](/concepts/failures):
 | The thread's P&L disagrees | no state moves: a `flag` entry beside the thread's number |
 | A manager loses its memory | manager `asleep → thinking`, rebuilt from the journal |
 | An update asks for more | release stays `scanned`; the old one stays `installed` |
-| A balance changes with no action | reconcile `matched → unexplained`; orb gets a halt reason |
+| A balance changes with no action | reconcile `matched → unexplained`; its orb gets an `unexplained_money` kill |
 
 ## Why these twelve rules exist
 
@@ -597,7 +587,7 @@ The concept pages didn't have these until this page was written. Each was tested
 | 7 | Action state `resting` | Call a resting stop `done`, and its later fill has nowhere to go. Call it `sent`, and boot can never resolve it, so the door never opens | S13 |
 | 8 | Cancel a resting stop before closing around it | The exit closes the position and the stop fires too. The mission ends short | S1 |
 | 9 | Fence the orb instead of holding the door | If recovery waited for every action, one dead thread would block every orb, closes included | L2 |
-| 10 | `force_exit` also halts | Everything closes, then the next signal opens a new mission in the same breach | S9 |
+| 10 | `flatten` also refuses new risk | Everything closes, then the next signal opens a new mission in the same breach | S9 |
 | 11 | Signals and unstarted entries expire at a restart | A signal from before the crash starts a mission on an old price | S11 |
 | 12 | Stale market data is refused in the pre-check | If only the scout checked it, nothing would with the scout off | S10 |
 
@@ -608,7 +598,7 @@ The naming rule says a new word has to prove itself. These state words were new 
 | Word | Why it's needed |
 |---|---|
 | `opening` | Rule 5. A mission before its first fill |
-| `fenced` | Rule 9. A halt reason the door treats more strictly, since not even closes can reach that thread |
+| `freeze` | Rule 9. The level that refuses closes too, since not even closes can reach that thread |
 | `asleep`, `thinking` | The agents page says a manager "wakes only on events"; these name the two sides of that |
 | `draining` | The review's shutdown order says "drain"; this names that step |
 | `detached` | The opposite of "attached", which the trust page uses |
@@ -622,7 +612,7 @@ The model can't settle these, because they are choices about the product. Each h
 |---|---|---|---|
 | A | **Decided:** what ends an `unknown` action if its thread never comes back? | It "is resolved only by asking the thread", so a deleted thread or a closed venue account would leave it stuck forever | You can write it off by hand, as a journaled entry naming you. Built in Flow 04 |
 | B | **Decided:** where do fills the venue made on its own go? Liquidation, a position closed by hand on the venue, a delisting | "A fill is accepted only if it names this action", but these have no action, so the mission keeps a position that no longer exists | Reconciliation finds them in the venue's statement. Explained, such as a liquidation, they post and the trade closes; unexplained, the trade is disputed until you decide. See [what each case becomes](/threads/reconciliation#what-each-case-becomes) |
-| C | **Decided:** which balance changes count as explained? | Deposits, funding, interest and rebases have no action, so as written each one halts the orb | Fees, funding, interest and deposits that the statement explains are posted; anything unexplained goes to suspense and to you. See [what each case becomes](/threads/reconciliation#what-each-case-becomes) |
+| C | **Decided:** which balance changes count as explained? | Deposits, funding, interest and rebases have no action, so as written each one kills new risk on the orb | Fees, funding, interest and deposits that the statement explains are posted; anything unexplained goes to suspense and to you. See [what each case becomes](/threads/reconciliation#what-each-case-becomes) |
 | D | **Decided:** do transfers and signatures need a mission? | The door's second check requires one, but they have none. A panel's Buy click has the same problem | Mission check applies to `trade` kinds only. A trade you ask for starts its mission through a one-trade deployment, with `started_by: user` |
 | E | **Decided:** which deployment does a Buy click use? | `start_mission` needs one, and it supplies the exits. A manual trade has neither | Its own: the scout fits a one-trade deployment from your request, with your exits, and you approve it. There is no way to start a trade without a deployment. See [a trade you ask for](/concepts/strategies#a-trade-you-ask-for) |
 | F | **Decided:** how does an extension sign on-chain? | Only a network thread may use the key store, and threads can't call each other, so Uniswap on Ethereum can't get its swap signed | The wallet signs for the admitted action's thread, after checking it is that action, and owns the nonce, so two extensions can't race. See [the wallet](/threads/wallet). Built with the first chain thread |
@@ -631,8 +621,8 @@ The model can't settle these, because they are choices about the product. Each h
 | I | **Decided:** when several deployments fire together, does the scout pick or does the earlier signal win? | The agents page says both: one for the scout's job, one under scout off | Scout on: signals from the same bar go to it as one batch. Scout off: the earlier signal wins. Build plan step 2.3 |
 | J | **Decided:** who fits a template with the scout off? | Fitting is the scout's job, and it isn't a ten-second call | Nobody needs to: a template is a recipe that states its own values, pairs, interval and size. With the scout off, those are used and you type any it leaves out, then approve. No model is needed. The old studio's compile did the same, listing what it filled in. See [deploying](/concepts/strategies#deploying) |
 | K | **Decided:** can you revoke trust in a release that holds a position? | Trust has no reverse move, and removing a thread could strand a close | Yes: its orbs hold at once, its sandbox stays up only to close, and it stops when the last position closes. See [revoking trust](/threads/kill-switch#revoking-trust) |
-| L | **Decided:** how many times is a mismatched fill asked about? | "Asked again" has no end if the thread keeps sending the wrong one | After three, halt the orb and tell you. The action stays `unknown`. Built in Flow 04 |
-| M | **Decided:** does a threshold crash in the reflex halt? | The door refuses on a crash, but nothing says what the reflex does when it can't evaluate | Yes: treat it as `violated`, and name the block. Built in Flow 05 |
+| L | **Decided:** how many times is a mismatched fill asked about? | "Asked again" has no end if the thread keeps sending the wrong one | After three, a `keeps_lying` kill on the orb, and you are told. The action stays `unknown`. Built in Flow 04 |
+| M | **Decided:** does a threshold crash in the reflex raise its kill? | The door refuses on a crash, but nothing says what the reflex does when it can't evaluate | Yes: treat it as `violated`, and name the block. Built in Flow 05 |
 | N | **Decided:** does a limit in one asset bind a trade sized in another? | "Every limit names its asset", and the door checks a limit only against trades in that asset. A per-trade limit in USDC never binds a trade sized in ETH, and nothing tells you | A limit the door can't measure refuses the trade, the way a crash does. Built in step 0.1. Measuring through your price source, in USD, is step 1.4 |
 | O | **Decided:** how does an orb with a resting stop get reconciled? | Reconciliation waits for actions to settle, and a resting stop hasn't. A stop resting for a week leaves its orb unreconciled for a week | The statement lists open orders, so a waiting stop is read, not skipped. See [what each case becomes](/threads/reconciliation#what-each-case-becomes) |
 
@@ -642,7 +632,7 @@ The [roadmap](/project/roadmap#open) lists the questions still open.
 
 Run it with `npm run state:check`. It writes `context/state-model/results.md` and fails if anything below fails.
 
-1. **Every reachable state.** `context/state-model/` is an executable model of the run path: signals, missions, actions, positions, the deployment and the host, across a crash, a lost message, a slow thread, a hung thread, partial fills, rejections, resting stops, halts and `force_exit`. The checker walks every state of nine scenarios and tests the properties above.
+1. **Every reachable state.** `context/state-model/` is an executable model of the run path: signals, missions, actions, positions, the deployment and the host, across a crash, a lost message, a slow thread, a hung thread, partial fills, rejections, resting stops, and kills at `reduce` and `flatten`. The checker walks every state of nine scenarios and tests the properties above.
 2. **Take each rule out.** With each of the 12 rules above and 7 others from the concept pages removed one at a time, the checker must fail. A rule nothing fails without hasn't proved it is needed. This is also how we know the checker can catch anything at all.
 3. **Scripted scenarios.** The roadmap's "it works" test, plus the previous app's real bugs (11 F01, 11 F02, 06 F02).
 4. **This page against the model.** For the five modelled machines, every move the model makes must be drawn here, and every drawn move must happen in the model or be listed as not modelled. Every machine must be well formed: all states reachable, all states able to finish, no way out of a final state. Every move door.mdx and agents.mdx state must be kept, every failure row mapped, and every new word declared.

@@ -177,7 +177,7 @@ describe("the scout", () => {
 
   test("a signal the door would refuse is blocked before anyone asks the scout", async () => {
     const { h, sector, orb } = await setup();
-    await h.call("POST", `/orbs/${orb.id}/halt`, { reason: "hands off" });
+    await h.call("POST", `/sectors/${sector.id}/kill`, { scope: { kind: "orb", id: orb.id }, level: "reduce", why: "hands off" });
     await deploy(h, orb);
     await until(async () => of(await journal(h, sector), "blocked").length > 0, 8000, "a block");
     await Bun.sleep(500);

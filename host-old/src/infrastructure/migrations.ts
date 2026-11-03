@@ -1,4 +1,6 @@
 import type { Database } from "bun:sqlite";
+import { z } from "zod";
+import { rows } from "@agentix/kernel";
 
 export type Migration = {
   id: string;
@@ -316,6 +318,30 @@ export const MIGRATIONS: Migration[] = [
     verify(db) {
       hasColumns(db, "template_versions", ["defaults"]);
       hasColumns(db, "deployments", ["sources"]);
+    },
+  },
+  {
+    // Build plan 1.1, the kill switch. A threshold's effect is the level of the kill it raises.
+    // Halts were journal entries, and the journal can't be rewritten, so an open one is refused
+    // rather than carried over silently: lift it with the version that raised it, then upgrade.
+    id: "0009-kill-switch",
+    sql: `
+      UPDATE sectors SET policy = replace(replace(policy, '"effect":"halt"', '"effect":"reduce"'), '"effect":"force_exit"', '"effect":"flatten"');
+    `,
+    verify(db) {
+      const open = new Map<string, string>();
+      const Halt = z.object({ scope: z.object({ kind: z.string(), id: z.number() }), key: z.string(), reason: z.string().optional() });
+      for (const e of rows(z.object({ type: z.string(), content: z.string() }), db.query("SELECT type, content FROM journal WHERE type IN ('halt', 'halt.lifted') ORDER BY sector_id, seq").all())) {
+        const c = Halt.parse(JSON.parse(e.content));
+        const id = `${c.scope.kind}:${c.scope.id}:${c.key}`;
+        if (e.type === "halt") open.set(id, c.reason ?? c.key);
+        else open.delete(id);
+      }
+      // A thread's unanswering halt was lifted at every boot anyway.
+      const left = [...open].filter(([id]) => !id.includes(":unhealthy:"));
+      if (left.length) throw new Error(`halts still open, which the kill switch can't carry over: ${left.map(([id, why]) => `${id} (${why})`).join("; ")}. Lift them first`);
+      const old = db.query(`SELECT id FROM sectors WHERE policy LIKE '%"effect":"halt"%' OR policy LIKE '%"effect":"force_exit"%'`).get();
+      if (old) throw new Error("a sector's policy still names a halt effect");
     },
   },
 ];

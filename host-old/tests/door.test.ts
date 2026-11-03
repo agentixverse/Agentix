@@ -103,6 +103,8 @@ async function setup(env: Record<string, string> = {}, extensions = ["fault-dex"
 }
 const start = (h: Host, orb: any, pair: string, amount = "10", command_id = cmd()) =>
   h.call("POST", "/missions", { command_id, orb_id: orb.id, pair, side: "buy", qty: QTY(amount) });
+// You press the kill switch on something in a sector.
+const press = (h: Host, sector: any, scope: unknown, level: string, why: string) => h.call("POST", `/sectors/${sector.id}/kill`, { scope, level, why });
 const mission = async (h: Host, id: number) => (await h.call("GET", `/missions/${id}`)).body;
 const settled = (h: Host, id: number, state: string, ms = 8000) =>
   until(async () => {
@@ -274,10 +276,10 @@ describe("what can go wrong at the venue", () => {
     checkInvariants(dir, orb.id);
   });
 
-  test("a thread that keeps reporting wrongly halts the orb after three times, and says so", async () => {
+  test("a thread that keeps reporting wrongly gets its orb a reduce kill after three times, and says so", async () => {
     const { h, orb, sector } = await setup();
     const m = (await start(h, orb, "always_liar-ok/USDC")).body;
-    await until(async () => (await h.call("GET", `/sectors/${sector.id}/halts`)).body.some((x: any) => x.key.startsWith("mismatch:")), 8000, "a mismatch halt");
+    await until(async () => (await h.call("GET", `/sectors/${sector.id}/kills`)).body.some((x: any) => x.reason === "keeps_lying"), 8000, "a keeps_lying kill");
     const now = await mission(h, m.id);
     expect(now.position).toBe("0");
     expect(now.actions[0].state).toBe("unknown");
@@ -364,7 +366,7 @@ describe("closing safely", () => {
   });
 });
 
-describe("policy and halts", () => {
+describe("policy and kills", () => {
   test("two missions can't both spend the last of a limit, even with one unknown", async () => {
     const { h, orb, dir } = await setup({ SWEEP_MS: "100000" });
     await h.call("PUT", `/orbs/${orb.id}/policy`, { max_position: { asset: "paper:eth", amount: "10" } });
@@ -399,33 +401,31 @@ describe("policy and halts", () => {
     expect((await start(h, orb, "ok-other/USDC", "1")).status).toBe(409);
   });
 
-  test("a halt stops new missions, and closes still pass", async () => {
+  test("a reduce kill stops new missions, and closes still pass", async () => {
     const { h, orb, dir, sector } = await setup();
     const m = (await start(h, orb, "ok-ok/USDC")).body;
-    await h.call("POST", `/orbs/${orb.id}/halt`, { reason: "I want to look" });
+    const k = (await press(h, sector, { kind: "orb", id: orb.id }, "reduce", "I want to look")).body;
     expect((await start(h, orb, "ok-b/USDC")).status).toBe(409);
     expect((await h.call("POST", `/missions/${m.id}/close`, {})).body.state).toBe("closed");
-    const halts = (await h.call("GET", `/sectors/${sector.id}/halts`)).body;
-    await h.call("POST", `/sectors/${sector.id}/lift`, { scope: "orb", id: orb.id, key: halts[0].key });
+    await h.call("POST", `/sectors/${sector.id}/lift`, { id: k.id });
     expect((await start(h, orb, "ok-b/USDC")).status).toBe(201);
     checkInvariants(dir, orb.id);
   });
 
   test("two reasons: lifting one doesn't clear the other", async () => {
     const { h, orb, sector } = await setup();
-    await h.call("POST", `/orbs/${orb.id}/halt`, { reason: "one" });
-    await h.call("POST", `/orbs/${orb.id}/halt`, { reason: "two" });
-    const [first] = (await h.call("GET", `/sectors/${sector.id}/halts`)).body;
-    await h.call("POST", `/sectors/${sector.id}/lift`, { scope: "orb", id: orb.id, key: first.key });
-    expect((await h.call("GET", `/sectors/${sector.id}/halts`)).body.length).toBe(1);
+    const first = (await press(h, sector, { kind: "orb", id: orb.id }, "reduce", "one")).body;
+    await press(h, sector, { kind: "orb", id: orb.id }, "reduce", "two");
+    await h.call("POST", `/sectors/${sector.id}/lift`, { id: first.id });
+    expect((await h.call("GET", `/sectors/${sector.id}/kills`)).body.length).toBe(1);
     expect((await start(h, orb, "ok-ok/USDC")).status).toBe(409);
   });
 
-  test("force_exit closes everything, and nothing opens behind it", async () => {
+  test("flatten closes everything, and nothing opens behind it", async () => {
     const { h, orb, dir, sector } = await setup();
     const a = (await start(h, orb, "ok-ok/USDC")).body;
     const b = (await start(h, orb, "ok-two/USDC")).body;
-    await h.call("POST", `/sectors/${sector.id}/force_exit`, { reason: "daily loss" });
+    await press(h, sector, { kind: "sector", id: sector.id }, "flatten", "daily loss");
     await settled(h, a.id, "closed");
     await settled(h, b.id, "closed");
     expect((await start(h, orb, "ok-three/USDC")).status).toBe(409);
@@ -579,13 +579,13 @@ describe("a thread that can't answer at boot", () => {
 
     const b = await host(dir, threads, { SWEEP_MS: "60", CALL_MS: "100" });
     expect(b.events.some((e) => e.event === "orb-fenced")).toBe(true);
-    const halts = (await b.call("GET", `/sectors/${sector.id}/halts`)).body;
-    expect(halts.map((x: any) => x.key)).toContain("fenced");
+    const kills = (await b.call("GET", `/sectors/${sector.id}/kills`)).body;
+    expect(kills.map((x: any) => x.reason)).toContain("unresolved_at_boot");
     expect((await b.call("POST", `/missions/${stuck.id}/close`, {})).status).toBe(409);
     expect((await start(b, orb, "ok-x/USDC")).status).toBe(409);
     expect(stuck.id).toBeGreaterThan(0);
     await Bun.write(stored, real);
-    await until(async () => !(await b.call("GET", `/sectors/${sector.id}/halts`)).body.some((x: any) => x.key === "fenced"), 8000, "the fence to lift");
+    await until(async () => !(await b.call("GET", `/sectors/${sector.id}/kills`)).body.some((x: any) => x.reason === "unresolved_at_boot"), 8000, "the freeze to lift");
     expect((await b.call("GET", `/missions/${stuck.id}`)).body.state).toBe("live");
     checkInvariants(dir, orb.id);
   }, 40_000);
@@ -642,9 +642,9 @@ describe("the fuzzer", () => {
             h = await host(dir, threads);
             checkInvariants(dir, orb.id);
           } else {
-            await h.call("POST", `/orbs/${orb.id}/halt`, { reason: "fuzz" });
-            const halts = (await h.call("GET", `/sectors/${sector.id}/halts`)).body;
-            for (const x of halts) await h.call("POST", `/sectors/${sector.id}/lift`, { scope: "orb", id: orb.id, key: x.key });
+            await press(h, sector, { kind: "orb", id: orb.id }, "reduce", "fuzz");
+            const kills = (await h.call("GET", `/sectors/${sector.id}/kills`)).body;
+            for (const x of kills) await h.call("POST", `/sectors/${sector.id}/lift`, { id: x.id });
           }
         } catch (error) {
           if (/S\d+:/.test(String(error))) throw error;

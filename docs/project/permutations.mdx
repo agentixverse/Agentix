@@ -97,15 +97,17 @@ Each cell uses a fresh mission in that state, on a venue set up to hold it there
 | detach its thread | 409 | 409 | 409 | 200 |
 | archive its orb | 409 | 409 | 409 | 200 |
 
-## Halts
+## Kills
 
-{/* table: halts */}
-| Command | no halt | orb halted | sector halted | force_exit |
-|---|---|---|---|---|
-| start a mission | 201 | 409 | 409 | 409 |
-| close a mission | 200 | 200 | 200 | 200 |
-| arm a stop | 200 | 200 | 200 | 409 |
-| read a mission | 200 | 200 | 200 | 200 |
+Each column has a kill you press: `reduce` on the orb or on its sector, `flatten` on the sector, `freeze` on the orb. Under `flatten` the sweep sends the close, so the mission is only read. See [the kill switch](/threads/kill-switch#every-level-against-every-action).
+
+{/* table: kills */}
+| Command | no kill | orb reduce | sector reduce | flatten | freeze |
+|---|---|---|---|---|---|
+| start a mission | 201 | 409 | 409 | 409 | 409 |
+| close a mission | 200 | 200 | 200 | 200 | 409 |
+| arm a stop | 200 | 200 | 200 | 409 | 409 |
+| read a mission | 200 | 200 | 200 | 200 | 200 |
 
 ## Host
 
@@ -149,8 +151,8 @@ One deployment, one sector's thresholds, one orb's reconciliation and one action
 | Fault | Reaches |
 |---|---|
 | A venue's market data read hangs | its own deployment, which waits for its call. Every other unit runs on its own |
-| A threshold's code fails the scan | nothing: it is refused when you set it. One stored anyway halts its own sector, named |
-| A thread reports money the journal can't hold, such as a fee with no asset | that action: a mismatch, `unknown`, and after three its orb halts. Nothing a thread reports can stop the sweep or the boot |
+| A threshold's code fails the scan | nothing: it is refused when you set it. One stored anyway raises a `reduce` kill on its own sector, named |
+| A thread reports money the journal can't hold, such as a fee with no asset | that action: a mismatch, `unknown`, and after three its orb gets a `reduce` kill. Nothing a thread reports can stop the sweep or the boot |
 | A thread reports a price that isn't a number | that action: a mismatch |
 | A thread reports less filled than the record holds | that action: a mismatch |
 
@@ -161,23 +163,15 @@ Everything the host commits to is a row, or follows from rows, so the next boot 
 | Promise | Written as | After a crash |
 |---|---|---|
 | You close a mission | the mission moves to `closing` as the close is admitted | the sweep keeps closing it |
-| You force an exit | the `force_exit` halt. It is a **standing order**: while it stands, the sweep closes everything in its scope | carried on. A fenced orb only delays it |
-| A threshold forces an exit | its own halt and the `force_exit` halt, in one transaction. A test kills the host between the two: neither is written, and the next boot writes both and closes | carried on |
+| You press `flatten` | the kill. It is a **standing order**: while it stands, the sweep closes everything in its scope | carried on. A frozen orb only delays it |
+| A threshold with effect `flatten` | one kill, on the record before anything closes. A test kills the host after the kill and before the closes: the kill stands, and the next boot closes | carried on |
 | A signal fires | the signal entry | dropped as too old (rule 11) |
 | An action goes out | `sent`, before it is sent | asked about (rules 1 and 2) |
 | A test is queued | a durable job | runs. One that was running fails |
 
-### Every halt has an owner who can end it
+### Every kill has a lifter
 
-| Halt | Raised by | Lifted by |
-|---|---|---|
-| A threshold's `halt` | the reflex | the threshold clearing |
-| `force_exit` | you, or a threshold | you |
-| An unexplained balance | reconciliation | you, by accepting the balance. Lifting it by hand is refused: the drift would stay unexplained, and that asset couldn't halt again |
-| `unhealthy` | the door's timeouts | the thread answering, its worker stopping, or a restart, since no worker survives one |
-| Fenced | recovery | the thread answering, or you writing the action off |
-| A thread that keeps lying | three mismatches | a correct answer |
-| A fill for a final action | the door | you |
+Each reason fixes who ends it: see [the registry](/threads/kill-switch#the-registry). A kill that ends on its own condition can't be lifted by hand: an unexplained balance ends when you accept it, since lifting it would leave the drift unexplained and that orb could never be killed for it again.
 
 ### Every key holds every part of what it names
 

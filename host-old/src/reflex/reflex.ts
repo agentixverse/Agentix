@@ -2,10 +2,10 @@ import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import type { Judge } from "../agents/scout";
 import { Refused, SectorPolicy, checkStart } from "../trading/door";
-import { activeHalts, liftHalt, raiseHalt } from "../trading/halts";
+import { liftKill, raiseKill, type ReasonName, standingKills } from "../trading/kills";
 import { append, type By } from "../trading/journal";
 import { MissionRow, positionOf } from "../trading/positions";
-import { raiseForceExit, type Trading } from "../trading/trading";
+import type { Trading } from "../trading/trading";
 import { Refusal } from "../tradespace/errors";
 import { getSector } from "../tradespace/sectors";
 import type { Block, Evaluate, Outcome } from "./blocks";
@@ -214,7 +214,8 @@ export function createReflex(deps: {
     const facts = sectorFacts(d, sectorId);
     const scope = { kind: "sector" as const, id: sectorId };
     for (const t of list) {
-      const key = `threshold:${t.id}`;
+      const reason: ReasonName = t.effect === "flatten" ? "threshold_flatten" : "threshold_reduce";
+      const id = `${reason}:sector-${sectorId}:${t.id}`;
       let r: Outcome;
       try {
         r = await deps.evaluate(storeBlock(deps.dataDir, t.id, t.code), facts);
@@ -223,19 +224,16 @@ export function createReflex(deps: {
       }
       // A threshold that can't be evaluated counts as violated, and names itself.
       const violated = r.outcome !== "quiet";
-      const reason = r.outcome === "unknown" ? `threshold ${t.id} can't be evaluated: ${r.reason}` : `threshold ${t.id} is violated`;
-      const held = activeHalts(d, sectorId).some((h) => h.key === key);
+      const why = r.outcome === "unknown" ? `threshold ${t.id} can't be evaluated: ${r.reason}` : `threshold ${t.id} is violated`;
+      const held = standingKills(d, sectorId).some((k) => k.id === id);
       if (violated && !held) {
-        // Both halts in one transaction: the force exit is a standing order from this moment,
-        // so a crash before the closes go out can't lose it.
-        d.transaction(() => {
-          raiseHalt(d, sectorId, scope, key, reason, REFLEX);
-          failPoint("reflex.threshold.between-halts");
-          if (t.effect === "force_exit") raiseForceExit(d, sectorId, scope, reason, REFLEX);
-        }).immediate();
-        if (t.effect === "force_exit") await deps.trading.exitScope(scope, REFLEX);
-      } else if (!violated && held && t.effect === "halt") {
-        d.transaction(() => liftHalt(d, sectorId, { kind: "sector", id: sectorId }, key, `threshold ${t.id} is clear`, REFLEX)).immediate();
+        // One kill, on the record before anything closes: a flatten is a standing order from this
+        // moment, so a crash before the closes go out only delays them.
+        d.transaction(() => raiseKill(d, sectorId, { reason, scope, detail: t.id, why }, REFLEX)).immediate();
+        failPoint("reflex.threshold.before-close");
+        if (t.effect === "flatten") await deps.trading.exitScope(sectorId, scope, REFLEX);
+      } else if (!violated && held && t.effect === "reduce") {
+        d.transaction(() => liftKill(d, sectorId, id, `threshold ${t.id} is clear`, REFLEX, "conditionMet")).immediate();
       }
     }
   }

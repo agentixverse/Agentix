@@ -68,7 +68,7 @@ export function explore(cfg, fx, rules, { stopAtViolation = true, maxStates = 3_
       states: states.length,
     };
 
-  // Closes must not depend on a halt lifting.
+  // Closes must not depend on a kill lifting.
   const held = cantReach(
     states.length,
     edges,
@@ -78,7 +78,7 @@ export function explore(cfg, fx, rules, { stopAtViolation = true, maxStates = 3_
   );
   if (held >= 0)
     return {
-      violation: "L3: a halt stops an open mission from closing",
+      violation: "L3: a reduce kill stops an open mission from closing",
       trace: trace(held),
       at: states[held],
       states: states.length,

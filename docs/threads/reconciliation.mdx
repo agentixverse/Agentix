@@ -3,7 +3,7 @@ title: "Reconciliation"
 description: "How Agentix keeps its record in agreement with the platform's, and who settles a difference."
 ---
 
-<Warning>**This is the spec. It isn't built yet.** Today the host compares balances only: a difference halts the orb until you accept the new balance.</Warning>
+<Warning>**This is the spec. It isn't built yet.** Today the host compares balances only: a difference raises an `unexplained_money` kill on the orb, at `reduce`, until you accept the new balance.</Warning>
 
 A thread speaks for a platform: an exchange, a chain, a paper venue. How it gets its data is its own business. What this page specifies is **the agreement between Agentix's record and the platform's statement**, and what happens when they disagree.
 

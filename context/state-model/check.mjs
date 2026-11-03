@@ -33,7 +33,7 @@ const CONFIGS = {
   "a resting stop, a hung thread": { signals: 1, qty: 1, stops: 1, crash: 1, down: 1 },
   "two signals on one pair": { signals: 2, qty: 1, crash: 1, depMoves: 2, scout: true },
   "two pairs, one limit": { signals: 2, pairs: 2, qty: 1, limit: 1, slow: 1 },
-  "halts, force_exit, undeploy": { signals: 2, qty: 1, halts: 1, forceExit: 1, stales: 1, depMoves: 2 },
+  "kills, flatten, undeploy": { signals: 2, qty: 1, halts: 1, forceExit: 1, stales: 1, depMoves: 2 },
 };
 
 // ── 1. the design ───────────────────────────────────────────────────────────
@@ -136,7 +136,7 @@ const SCENARIOS = [
     expect: (s, can) => s.m[0].st === "closed" && !can.some((n) => /(close|reduce|arm_stop)_0/.test(n)),
   },
   {
-    name: "A hung thread at boot: its orb is fenced and the door opens anyway",
+    name: "A hung thread at boot: its orb is frozen and the door opens anyway",
     cfg: { signals: 1, qty: 1, crash: 1, down: 1, scout: true },
     script: [...enter, "thread_hangs", "crash", "boot", "fence_orb"],
     expect: (s) => s.h === "open" && s.f === 1,
@@ -184,15 +184,15 @@ const MEANING = {
   quietClose: "`closed` needs nothing in flight",
   resting: "the `resting` action state",
   cancelFirst: "cancel a resting stop before closing around it",
-  orbFence: "fence one orb instead of holding the door",
-  exitHalts: "`force_exit` also halts",
+  orbFence: "freeze one orb instead of holding the door",
+  exitHalts: "`flatten` also refuses new risk",
   bootExpiry: "signals and unstarted entries expire at a restart",
   staleCheck: "the pre-check refuses stale tape",
   checkAtMint: "the door checks limits as it mints",
   unknownSpent: "`unknown` counts as spent",
   noSquash: "`unknown` never becomes `failed` without asking",
   recoverFirst: "the door opens only after recovery",
-  closeThroughHalt: "closes pass a halt",
+  closeThroughHalt: "closes pass `reduce`",
   onePerPair: "one open mission per orb and pair",
   fillsClose: "a mission closes on fills, not an agent's word",
 };

@@ -3,7 +3,7 @@ title: "Kill switch"
 description: "One feature for every reason to stop. Everything that sends anything asks it first."
 ---
 
-<Warning>**This is the spec. Part of it is built.** Today the door holds a set of halt reasons. Three of them already act like the levels below: a halt (`reduce`), `force_exit` (`flatten`) and `fenced` (`freeze`). Still to build: the registry of reasons, scopes for a release, a strategy and a mission, revoking trust, and the compliance officer raising a kill.</Warning>
+<Note>**Built (build plan 1.1):** kills as journal entries, the three levels, all six scopes, the registry, the rules on raising and lifting, and the door asking one function for every action in the table below. **Not built yet:** the reasons whose raiser isn't built: a position in dispute and no statement (reconciliation, build plan 2.2), trust revoked, a finding (the compliance officer, 2.5), a strategy wound down (Flow 07) and the host stopping as a kill (today the host refuses new work while it drains); a manager's tools asking it by name; and a transfer out, which isn't built at all.</Note>
 
 Trading firms and exchanges have had this for years. CME Globex has a kill switch, and industry guidance for automated trading requires one. Their shape is the same: **one action that stops new orders at once, scoped to an account or a firm. Turning trading back on is a deliberate human act, never a timer.** Agentix copies that shape and adds what an exchange can't know: why it stopped.
 
@@ -58,6 +58,7 @@ Every reason is declared once, in one table in the code. A reason that isn't in 
 | A thread not answering | the door's timeouts | orb | `reduce` | it answering, or a restart |
 | Actions unresolved at boot | recovery | orb | `freeze` | its actions resolved, or written off by you |
 | A thread that keeps reporting wrongly | the door | orb | `reduce` | a correct answer |
+| A fill for an action already final | the door | orb | `reduce` | you: money may have moved |
 | Trust revoked | you | thread release | `reduce`, or `flatten` if you choose | the last position on it closing |
 | A finding | the compliance officer | orb or sector | `reduce` or `freeze` | you |
 | A strategy wound down | you | strategy | `reduce`: no new entries, exits keep running | final |

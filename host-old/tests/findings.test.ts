@@ -110,26 +110,26 @@ const deploy = async (h: Host, version_id: number, orb: any, pair = "ok-ok/USDC"
 };
 const journal = async (h: Host, sector: any) => (await h.call("GET", `/sectors/${sector.id}/journal`)).body as any[];
 const start = (h: Host, orb: any, pair: string, qty = QTY) => h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, pair, side: "buy", qty });
-const halts = async (h: Host, sector: any) => (await h.call("GET", `/sectors/${sector.id}/halts`)).body as any[];
+const kills = async (h: Host, sector: any) => (await h.call("GET", `/sectors/${sector.id}/kills`)).body as any[];
 
 describe("a promise the host made survives a crash", () => {
-  test("a force exit whose closes never went out still closes everything at the next boot", async () => {
+  test("a flatten whose closes never went out still closes everything at the next boot", async () => {
     const { h, dir, threads, sector, orb } = await setup();
     const m = (await start(h, orb, "ok-ok/USDC")).body;
     expect(m.state).toBe("live");
     await h.kill();
-    // The halt committed, and the host died before sending a single close.
-    inject(dir, sector.id, "halt", { scope: { kind: "sector", id: sector.id }, key: "force_exit", reason: "you pressed it" });
+    // The kill committed, and the host died before sending a single close.
+    inject(dir, sector.id, "kill", { id: `pressed:sector-${sector.id}:x`, reason: "pressed", scope: { kind: "sector", id: sector.id }, level: "flatten", why: "you pressed it" });
     const b = await host(dir, threads);
     await until(async () => (await b.call("GET", `/missions/${m.id}`)).body.state === "closed", 8000, "the close");
   }, 30_000);
 
-  test("a force exit that the door refused for a fenced orb goes ahead once the fence lifts", async () => {
+  test("a flatten over a frozen orb waits, and goes ahead once the freeze lifts", async () => {
     const { h, dir, threads, sector, orb } = await setup();
     const m = (await start(h, orb, "ok-ok/USDC")).body;
     await h.kill();
-    inject(dir, sector.id, "halt", { scope: { kind: "orb", id: orb.id }, key: "fenced", reason: "its thread couldn't answer" });
-    inject(dir, sector.id, "halt", { scope: { kind: "orb", id: orb.id }, key: "force_exit", reason: "you pressed it" });
+    inject(dir, sector.id, "kill", { id: `unresolved_at_boot:orb-${orb.id}`, reason: "unresolved_at_boot", scope: { kind: "orb", id: orb.id }, level: "freeze", why: "its thread couldn't answer" });
+    inject(dir, sector.id, "kill", { id: `pressed:orb-${orb.id}:x`, reason: "pressed", scope: { kind: "orb", id: orb.id }, level: "flatten", why: "you pressed it" });
     const b = await host(dir, threads);
     await until(async () => (await b.call("GET", `/missions/${m.id}`)).body.state === "closed", 8000, "the close");
   }, 30_000);
@@ -139,20 +139,20 @@ describe("one bad unit reaches only its own scope", () => {
   test("a threshold the scan would flag is refused when you set it", async () => {
     const { h, sector } = await setup();
     const code = "// see https://example.com\nexport function evaluate(f) { return false; }";
-    const r = await h.call("PUT", `/sectors/${sector.id}/policy`, { thresholds: [{ id: "linked", code, effect: "halt" }] });
+    const r = await h.call("PUT", `/sectors/${sector.id}/policy`, { thresholds: [{ id: "linked", code, effect: "reduce" }] });
     expect(r.status).toBe(400);
   });
 
-  test("a threshold that can't even be stored halts its own sector, and the reflex goes on everywhere else", async () => {
+  test("a threshold that can't even be stored kills new risk in its own sector, and the reflex goes on everywhere else", async () => {
     const { h, dir, sector, orb } = await setup();
     const other = await desk(h);
     const t = (await template(h, ALWAYS)).body;
     await deploy(h, t.version_id, other.orb);
     // As if it got in before the check existed.
     const db = new Database(join(dir, "agentix.db"));
-    db.query("UPDATE sectors SET policy = ? WHERE id = ?").run(JSON.stringify({ thresholds: [{ id: "linked", code: "export const evaluate = () => eval('false');", effect: "halt" }] }), sector.id);
+    db.query("UPDATE sectors SET policy = ? WHERE id = ?").run(JSON.stringify({ thresholds: [{ id: "linked", code: "export const evaluate = () => eval('false');", effect: "reduce" }] }), sector.id);
     db.close();
-    await until(async () => (await halts(h, sector)).some((x) => x.key === "threshold:linked" && x.reason.includes("linked")), 8000, "a named halt");
+    await until(async () => (await kills(h, sector)).some((x) => x.reason === "threshold_reduce" && x.why.includes("linked")), 8000, "a named kill");
     const before = (await journal(h, other.sector)).filter((e) => e.type === "signal").length;
     await Bun.sleep(2500);
     expect((await journal(h, other.sector)).filter((e) => e.type === "signal").length).toBeGreaterThan(before);
@@ -240,13 +240,13 @@ describe("nothing is removed from under what depends on it", () => {
   });
 });
 
-describe("every halt can end", () => {
-  test("an unhealthy mark from before a crash is gone at boot, since its worker is gone", async () => {
+describe("every kill can end", () => {
+  test("an unanswering kill from before a crash is gone at boot, since its worker is gone", async () => {
     const { h, dir, threads, sector, orb } = await setup();
     await h.kill();
-    inject(dir, sector.id, "halt", { scope: { kind: "orb", id: orb.id }, key: "unhealthy:fault-dex", reason: "fault-dex isn't answering" });
+    inject(dir, sector.id, "kill", { id: `unanswering:orb-${orb.id}:fault-dex`, reason: "unanswering", scope: { kind: "orb", id: orb.id }, level: "reduce", why: "fault-dex isn't answering" });
     const b = await host(dir, threads);
-    expect(await halts(b, sector)).toEqual([]);
+    expect(await kills(b, sector)).toEqual([]);
     expect((await start(b, orb, "ok-ok/USDC")).status).toBe(201);
   }, 30_000);
 
@@ -256,8 +256,8 @@ describe("every halt can end", () => {
     const db = new Database(join(dir, "agentix.db"));
     db.query("INSERT INTO thread_storage (thread, orb_id, data, updated_at, version) VALUES ('drift-net', ?, '{\"drift\":\"-500\"}', 1, 1)").run(orb.id);
     db.close();
-    await until(async () => (await halts(h, sector)).some((x) => x.key === "reconcile"), 8000, "the halt");
-    const lift = await h.call("POST", `/sectors/${sector.id}/lift`, { scope: "orb", id: orb.id, key: "reconcile" });
+    await until(async () => (await kills(h, sector)).some((x) => x.reason === "unexplained_money"), 8000, "the kill");
+    const lift = await h.call("POST", `/sectors/${sector.id}/lift`, { id: `unexplained_money:orb-${orb.id}` });
     expect(lift.status).toBe(409);
   }, 30_000);
 });

@@ -1,13 +1,13 @@
 /**
  * Every reason to stop, by scope and level, and who may lift it. Asked by the door and every sender.
  *
- * Owns:    halt, halt.lifted, force_exit, kills (the current set)
+ * Owns:    kill, kill.lifted, kills (the current set)
  * Offers:  —
  * Asks:    —
- * Today:   host-old/src/trading/halts.ts
+ * Today:   host-old/src/trading/kills.ts
  * Spec:    docs/threads/kill-switch.mdx
  * Spec:    context/architecture/design-review.md (2.3: current state from history)
- * Status:  part built (1.1)
- * Gap:     halts are recomputed from every halt the sector ever had, at 18 call sites. The current set becomes a projection table, written in the same transaction as its entry and rebuildable from the journal; a test rebuilds it and compares
+ * Status:  built (1.1): the registry, three levels, six scopes, the door's one question; reasons arrive with the steps that raise them
+ * Gap:     the standing set is recomputed from every kill the sector ever had, on each question. The current set becomes a projection table, written in the same transaction as its entry and rebuildable from the journal; a test rebuilds it and compares
  */
 export {};
