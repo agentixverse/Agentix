@@ -393,6 +393,19 @@ describe("the studio", () => {
     expect(silent.body.error).toContain("backtest");
   }, 30_000);
 
+  test("a test refuses what the door refuses, with the door's own reason (build plan 1.2)", async () => {
+    const { h, orb } = await setup();
+    // Entering on every bar and never exiting: every signal after the first finds the pair busy.
+    const t = (await template(h, ALWAYS, NEVER)).body;
+    const r = (await runStudio(h, t.version_id, T0, T0 + 10_000)).report;
+    expect(r.signals.length).toBeGreaterThan(2);
+    expect(r.refused).toEqual(r.signals.slice(1).map((at: number) => ({ at, step: "mission", reason: "ok-ok/USDC is busy on orb 0" })));
+    // Live, the door says the same words, naming its real orb.
+    await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, pair: "ok-ok/USDC", side: "buy", qty: QTY });
+    const again = await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, pair: "ok-ok/USDC", side: "buy", qty: QTY });
+    expect([again.status, again.body.error]).toEqual([409, `ok-ok/USDC is busy on orb ${orb.id}`]);
+  }, 30_000);
+
   test("a test leaves no row but its own, and opens no second database (build plan 0.3)", async () => {
     const { h, dir, sector } = await setup();
     const t = (await template(h, RISING, ALWAYS)).body;

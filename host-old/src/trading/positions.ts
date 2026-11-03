@@ -3,6 +3,7 @@ import { z } from "zod";
 import { isOneOf, move, stateSchema } from "@agentix/kernel";
 import { ACTION_IN_FLIGHT, actionMachine, missionMachine, type MissionState } from "../lifecycle/machines";
 import { accounts, balanceOf } from "./books";
+import { settle } from "./engine";
 import { append, BY_KINDS, fillsOf, type By } from "./journal";
 
 const SideSchema = z.enum(["buy", "sell"]);
@@ -76,18 +77,18 @@ export function closableOf(db: Database, missionId: number): bigint {
 export function settleMission(db: Database, missionId: number, by: By = { kind: "host" }): MissionState {
   const m = getMission(db, missionId);
   if (!m) throw new Error(`no mission ${missionId}`);
-  const pos = positionOf(db, missionId);
-  const actions = actionsOf(db, missionId);
-  const busy = actions.some(isInFlight);
+  const busy = actionsOf(db, missionId).some(isInFlight);
+  // Where the facts put it, decided by the engine; each step is a move the machine allows.
+  const target = settle({ state: m.state, entryTried: m.entry_tried === 1 }, positionOf(db, missionId), busy);
   let state = m.state;
   const go = (to: MissionState) => {
     move(db, missionMachine, "missions", missionId, state, to);
     state = to;
   };
-  if (state === "opening" && pos > 0n) go("live");
-  if (state === "opening" && m.entry_tried && pos === 0n && !busy) go("closed");
-  if (state === "live" && pos === 0n) go("closing");
-  if (state === "closing" && pos === 0n && !busy) go("closed");
+  if (state !== target) {
+    if (!missionMachine.can(state, target)) go("closing"); // live to closed passes through closing
+    go(target);
+  }
   if (state === "closed" && m.state !== "closed") {
     append(db, { sector_id: m.sector_id, type: "mission.closed", by, cause: String(missionId), content: { mission_id: missionId } });
   }

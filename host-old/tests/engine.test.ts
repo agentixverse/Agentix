@@ -1,0 +1,73 @@
+// Build plan 1.2: the one engine. Decide and apply as plain functions: no database, no clock.
+import { describe, expect, test } from "bun:test";
+import { apply, type Book, decideClose, decideEntry, decideStart, decideStop, type MissionView, missionOf, NO_KILLS, orbOf, type OrbView, settle } from "../src/trading/engine";
+
+const QTY = { amount: "5", asset: "paper:eth", decimals: 0 };
+const orb = (o: Partial<OrbView> = {}): OrbView => ({
+  id: 1, sectorId: 1, state: "connected", sectorActive: true, traders: 1, busy: new Set(), committed: () => 0n, openMissions: 0,
+  rules: { orb: {}, sector: {} }, kills: NO_KILLS, ...o,
+});
+const mission = (m: Partial<MissionView> = {}): MissionView => ({ id: 9, pair: "a/USDC", state: "live", position: 10n, closable: 10n, stop: null, kills: NO_KILLS, ...m });
+
+describe("decide", () => {
+  test("starting: scope, the thread, the pair, kills, then policy, each with its reason", () => {
+    expect(decideStart(orb(), { pair: "a/USDC", qty: QTY })).toBeNull();
+    expect(decideStart(orb({ state: "archived" }), { pair: "a/USDC", qty: QTY })?.step).toBe("scope");
+    expect(decideStart(orb({ traders: 2 }), { pair: "a/USDC", qty: QTY })?.step).toBe("kind");
+    expect(decideStart(orb({ busy: new Set(["a/USDC"]) }), { pair: "a/USDC", qty: QTY })).toEqual({ step: "mission", reason: "a/USDC is busy on orb 1" });
+    expect(decideStart(orb({ kills: { level: "reduce", why: ["you pressed it"] } }), { pair: "a/USDC", qty: QTY })).toEqual({ step: "kill", reason: "no new risk under reduce: you pressed it" });
+    const rules = (orbRules: object, sector: object = {}) => ({ rules: { orb: orbRules, sector } });
+    expect(decideStart(orb(rules({ pairs: ["b/USDC"] })), { pair: "a/USDC", qty: QTY })?.reason).toBe("a/USDC isn't allowed on this orb");
+    expect(decideStart(orb(rules({ max_per_trade: { asset: "paper:eth", amount: "4" } })), { pair: "a/USDC", qty: QTY })?.step).toBe("policy");
+    expect(decideStart(orb(rules({ max_per_trade: { asset: "paper:usdc", amount: "4" } })), { pair: "a/USDC", qty: QTY })?.reason).toContain("can't measure it");
+    expect(decideStart(orb({ ...rules({ max_position: { asset: "paper:eth", amount: "12" } }), committed: () => 8n }), { pair: "a/USDC", qty: QTY })?.reason).toBe("13 paper:eth would pass the limit of 12");
+    expect(decideStart(orb({ ...rules({}, { max_open_missions: 1 }), openMissions: 1 }), { pair: "a/USDC", qty: QTY })?.step).toBe("policy");
+    expect(decideStart(orb({ rules: { unreadable: "bad json" } }), { pair: "a/USDC", qty: QTY })?.reason).toBe("the policy can't be read: bad json");
+  });
+
+  test("an entry needs an opening mission; the pair being busy is its own mission", () => {
+    expect(decideEntry(orb({ busy: new Set(["a/USDC"]) }), mission({ state: "opening", position: 0n }), QTY, "reflex")).toBeNull();
+    expect(decideEntry(orb(), mission({ state: "live" }), QTY, "reflex")?.reason).toBe("mission 9 is live, so it can't enter");
+  });
+
+  test("a close goes as far as what is left; a resting stop is cancelled first; flatten closes the whole", () => {
+    const o = { id: 1, state: "connected" };
+    expect(decideClose(o, mission({ closable: 7n }), "user")).toEqual({ closing: true, send: { close: 7n } });
+    expect(decideClose(o, mission({ stop: { id: "act_s", cancelAsked: false } }), "user")).toEqual({ closing: true, send: { cancel: "act_s" } });
+    expect(decideClose(o, mission({ stop: { id: "act_s", cancelAsked: true } }), "user")).toEqual({ closing: true, send: null });
+    expect(decideClose(o, mission(), "user", 3n)).toEqual({ closing: false, send: { close: 3n } });
+    expect(decideClose(o, mission({ closable: 2n }), "user", 3n)).toEqual({ refusal: { step: "policy", reason: "only 2 is left to close" } });
+    expect(decideClose(o, mission({ kills: { level: "flatten", why: ["out"] } }), "user", 3n)).toEqual({ closing: true, send: { close: 10n } });
+    expect("refusal" in decideClose(o, mission({ kills: { level: "freeze", why: ["x"] } }), "user")).toBe(true);
+    expect("refusal" in decideClose({ id: 1, state: "archived" }, mission(), "user")).toBe(true);
+  });
+
+  test("a stop covers the whole position, and never while a close is out", () => {
+    expect(decideStop(orb(), mission(), "user")).toEqual({ qty: 10n });
+    expect(decideStop(orb(), mission({ closable: 4n }), "user")).toEqual({ refusal: { step: "mission", reason: "a close is in flight" } });
+    expect(decideStop(orb(), mission({ stop: { id: "s", cancelAsked: false } }), "user")).toEqual({ refusal: { step: "mission", reason: "a stop is already resting" } });
+  });
+});
+
+describe("apply", () => {
+  test("a mission follows its facts: live on a fill, closed when flat and quiet", () => {
+    expect(settle({ state: "opening", entryTried: true }, 5n, false)).toBe("live");
+    expect(settle({ state: "opening", entryTried: true }, 0n, false)).toBe("closed");
+    expect(settle({ state: "opening", entryTried: true }, 0n, true)).toBe("opening");
+    expect(settle({ state: "live", entryTried: true }, 0n, true)).toBe("closing");
+    expect(settle({ state: "closing", entryTried: true }, 0n, false)).toBe("closed");
+  });
+
+  test("a book in memory runs a mission to closed, and the door's rules read it", () => {
+    const book: Book = { orb: { id: 1, sectorId: 0, state: "connected", sectorActive: true, traders: 1, rules: { orb: {}, sector: {} }, kills: NO_KILLS }, missions: new Map(), next: 0 };
+    const m = apply(book, { kind: "started", pair: "a/USDC" });
+    expect(decideStart(orbOf(book), { pair: "a/USDC", qty: QTY })?.reason).toBe("a/USDC is busy on orb 1");
+    apply(book, { kind: "sent", mission: m.id });
+    expect(apply(book, { kind: "filled", mission: m.id, opens: true, qty: 5n }).state).toBe("live");
+    const close = decideClose({ id: 1, state: "connected" }, missionOf(m), "reflex");
+    expect(close).toEqual({ closing: true, send: { close: 5n } });
+    expect(apply(book, { kind: "sent", mission: m.id, closing: true }).state).toBe("closing");
+    expect(apply(book, { kind: "filled", mission: m.id, opens: false, qty: 5n }).state).toBe("closed");
+    expect(decideStart(orbOf(book), { pair: "a/USDC", qty: QTY })).toBeNull();
+  });
+});

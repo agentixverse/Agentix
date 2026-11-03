@@ -1,10 +1,11 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { AssetId, isOneOf, type MoneyWire, move, newActionId } from "@agentix/kernel";
+import { AssetId, isOneOf, type MoneyWire, move, newActionId, row, rows } from "@agentix/kernel";
 import { MISSION_CLOSABLE, missionMachine } from "../lifecycle/machines";
 import { Manifest } from "../threads/manifest";
 import { append, type By } from "./journal";
-import { type Act, killsOver, levelOf, missionTarget, orbTarget, refusal, type Target } from "./kills";
+import { decideClose, decideEntry, decideStart, decideStop, type Kills, type MissionView, type OrbView, type Refusal } from "./engine";
+import { killsOver, levelOf, missionTarget, orbTarget, type Target } from "./kills";
 import { actionsOf, closableOf, filledOf, getMission, isInFlight, positionOf, type Action, type Mission, type Side } from "./positions";
 
 // The only place an action is created. It checks and creates in one transaction, so two
@@ -51,29 +52,27 @@ export function requireOrb(db: Database, orbId: number): OrbRow & { sector_state
 
 /** The attached thread on this orb that declared this kind. It is config, never the asker's choice. */
 export function threadFor(db: Database, orbId: number, kind: string): { id: number; release_hash: string; name: string } {
-  const rows = db
-    .query(
-      `SELECT t.id, t.release_hash, t.name, r.manifest FROM threads t
-       JOIN thread_registry r ON r.hash = t.release_hash WHERE t.orb_id = ? AND t.state = 'attached'`
-    )
-    .all(orbId) as { id: number; release_hash: string; name: string; manifest: string }[];
-  const declaring = rows.filter((r) => {
-    const actions = Manifest.parse(JSON.parse(r.manifest)).contributes?.actions;
-    return Array.isArray(actions) && actions.includes(kind);
-  });
-  if (!declaring.length) throw new Refused("kind", `no thread on orb ${orbId} declares ${kind}`);
-  if (declaring.length > 1) throw new Refused("kind", `more than one thread on orb ${orbId} declares ${kind}`);
-  const { manifest: _, ...thread } = declaring[0]!;
-  return thread;
+  const found = declaring(db, orbId, kind);
+  if (!found.length) throw new Refused("kind", `no thread on orb ${orbId} declares ${kind}`);
+  if (found.length > 1) throw new Refused("kind", `more than one thread on orb ${orbId} declares ${kind}`);
+  return found[0]!;
 }
 
-/** The door's one question to the kill switch: may this go, under every kill over it? Returns the level that stands. */
-function requireAllowed(db: Database, act: Act, target: Target, by: By["kind"]) {
-  const kills = killsOver(db, target);
-  const level = levelOf(kills);
-  const why = refusal(level, act, by);
-  if (why) throw new Refused("kill", `${why}: ${kills.map((k) => k.why).join("; ")}`);
-  return level;
+/** The attached threads on an orb whose manifests declare this kind. */
+function declaring(db: Database, orbId: number, kind: string) {
+  const attached = rows(
+    z.object({ id: z.number(), release_hash: z.string(), name: z.string(), manifest: z.string() }),
+    db.query(
+      `SELECT t.id, t.release_hash, t.name, r.manifest FROM threads t
+       JOIN thread_registry r ON r.hash = t.release_hash WHERE t.orb_id = ? AND t.state = 'attached'`
+    ).all(orbId)
+  );
+  return attached
+    .filter((r) => {
+      const actions = Manifest.parse(JSON.parse(r.manifest)).contributes?.actions;
+      return Array.isArray(actions) && actions.includes(kind);
+    })
+    .map(({ manifest: _, ...thread }) => thread);
 }
 
 /**
@@ -92,57 +91,72 @@ export function committedOn(db: Database, orbId: number, asset: string): bigint 
   return n;
 }
 
-// Every layer must pass. A crash in here counts as a refusal.
-function checkPolicy(db: Database, orb: ReturnType<typeof requireOrb>, pair: string, qty: MoneyWire, newMission: boolean) {
-  let orbPolicy: z.infer<typeof OrbPolicy>;
-  let sectorPolicy: z.infer<typeof SectorPolicy>;
+export type StartMission = { orb_id: number; pair: string; side: Side; qty: MoneyWire; started_by: By["kind"]; command_id: string; command_hash: string };
+
+// The door reads what the engine needs from the database, asks the engine, and writes what it
+// decides. Every check lives in the engine once; a studio test asks the same functions.
+
+const killsOn = (db: Database, t: Target): Kills => {
+  const kills = killsOver(db, t);
+  return { level: levelOf(kills), why: kills.map((k) => k.why) };
+};
+
+/** The orb as the engine sees it, or null when there is no such orb. */
+export function orbView(db: Database, orbId: number): OrbView | null {
+  const orb = row(
+    z.object({ id: z.number(), sector_id: z.number(), state: z.string(), policy: z.string(), sector_state: z.string(), sector_policy: z.string() }),
+    db.query(
+      `SELECT o.id, o.sector_id, o.state, o.policy, s.state AS sector_state, s.policy AS sector_policy
+       FROM orbs o JOIN sectors s ON s.id = o.sector_id WHERE o.id = ?`
+    ).get(orbId)
+  );
+  if (!orb) return null;
+  let rules: OrbView["rules"];
   try {
-    orbPolicy = OrbPolicy.parse(JSON.parse(orb.policy));
-    sectorPolicy = SectorPolicy.parse(JSON.parse(orb.sector_policy));
+    rules = { orb: OrbPolicy.parse(JSON.parse(orb.policy)), sector: SectorPolicy.parse(JSON.parse(orb.sector_policy)) };
   } catch (error) {
-    throw new Refused("policy", `the policy can't be read: ${(error as Error).message}`);
+    rules = { unreadable: (error as Error).message };
   }
-  if (orbPolicy.pairs && !orbPolicy.pairs.includes(pair)) throw new Refused("policy", `${pair} isn't allowed on this orb`);
-  const amount = BigInt(qty.amount);
-  // A limit the door can't measure this trade against refuses it, the way a crash does. It is
-  // never skipped: that let a 100 USDC limit wave through a 5 ETH trade.
-  const measurable = (limit: { asset: string }, name: string) => {
-    if (limit.asset !== qty.asset) {
-      throw new Refused("policy", `the ${name} limit is in ${limit.asset} and this trade is in ${qty.asset}, so the door can't measure it`);
-    }
+  const open = rows(z.object({ pair: z.string() }), db.query("SELECT pair FROM missions WHERE orb_id = ? AND state != 'closed'").all(orbId));
+  const openMissions = row(z.object({ n: z.number() }), db.query("SELECT COUNT(*) AS n FROM missions WHERE sector_id = ? AND state != 'closed'").get(orb.sector_id))?.n ?? 0;
+  return {
+    id: orb.id,
+    sectorId: orb.sector_id,
+    state: orb.state,
+    sectorActive: orb.sector_state === "active",
+    traders: declaring(db, orbId, "trade").length,
+    busy: new Set(open.map((m) => m.pair)),
+    committed: (asset) => committedOn(db, orbId, asset),
+    openMissions,
+    rules,
+    kills: killsOn(db, orbTarget(db, orb.sector_id, orb.id)),
   };
-  const perTrade = orbPolicy.max_per_trade;
-  if (perTrade) {
-    measurable(perTrade, "per-trade");
-    if (amount > BigInt(perTrade.amount)) throw new Refused("policy", `${qty.amount} ${qty.asset} is over the limit of ${perTrade.amount} per trade`);
-  }
-  const maxPos = orbPolicy.max_position;
-  if (maxPos) {
-    measurable(maxPos, "position");
-    const committed = committedOn(db, orb.id, qty.asset);
-    if (committed + amount > BigInt(maxPos.amount)) {
-      throw new Refused("policy", `${committed + amount} ${qty.asset} would pass the limit of ${maxPos.amount}`);
-    }
-  }
-  if (newMission && sectorPolicy.max_open_missions !== undefined) {
-    const { n } = db
-      .query("SELECT COUNT(*) AS n FROM missions WHERE sector_id = ? AND state != 'closed'")
-      .get(orb.sector_id) as { n: number };
-    if (n >= sectorPolicy.max_open_missions) throw new Refused("policy", `the sector is at its limit of ${sectorPolicy.max_open_missions} open missions`);
-  }
 }
 
-export type StartMission = { orb_id: number; pair: string; side: Side; qty: MoneyWire; started_by: By["kind"]; command_id: string; command_hash: string };
+/** A mission as the engine sees it. */
+export function missionView(db: Database, m: Mission): MissionView {
+  const stop = activeStop(db, m);
+  return {
+    id: m.id,
+    pair: m.pair,
+    state: m.state,
+    position: positionOf(db, m.id),
+    closable: closableOf(db, m.id),
+    stop: stop ? { id: stop.id, cancelAsked: actionsOf(db, m.id).some((a) => a.effect === "cancel" && a.target_id === stop.id && a.state !== "failed") } : null,
+    kills: killsOn(db, missionTarget(db, m)),
+  };
+}
+
+const refuse = (r: Refusal | null) => {
+  if (r) throw new Refused(r.step, r.reason);
+};
 
 /** The pre-check and start_mission's guard: the same question, creating nothing. */
 export function checkStart(db: Database, c: Pick<StartMission, "orb_id" | "pair" | "qty">) {
-  const orb = requireOrb(db, c.orb_id);
-  threadFor(db, c.orb_id, "trade");
-  const busy = db.query("SELECT id FROM missions WHERE orb_id = ? AND pair = ? AND state != 'closed'").get(c.orb_id, c.pair);
-  if (busy) throw new Refused("mission", `${c.pair} is busy on orb ${c.orb_id}`);
-  requireAllowed(db, "start", orbTarget(db, orb.sector_id, orb.id), "user");
-  checkPolicy(db, orb, c.pair, c.qty, true);
-  return orb;
+  const o = orbView(db, c.orb_id);
+  if (!o) throw new Refused("scope", `no orb ${c.orb_id}`);
+  refuse(decideStart(o, c));
+  return requireOrb(db, c.orb_id);
 }
 
 function mint(db: Database, a: Omit<Action, "id" | "state" | "mismatches" | "reason" | "created_at">): Action {
@@ -173,10 +187,7 @@ const activeStop = (db: Database, m: Mission) => actionsOf(db, m.id).find((a) =>
 export function admitEntry(db: Database, missionId: number, qty: MoneyWire, by: By): Action {
   const m = requireOpen(db, missionId);
   db.query("UPDATE missions SET entry_tried = 1 WHERE id = ?").run(m.id);
-  if (m.state !== "opening") throw new Refused("mission", `mission ${m.id} is ${m.state}, so it can't enter`);
-  const orb = requireOrb(db, m.orb_id);
-  requireAllowed(db, "start", missionTarget(db, m), by.kind);
-  checkPolicy(db, orb, m.pair, qty, false);
+  refuse(decideEntry(orbView(db, m.orb_id)!, missionView(db, m), qty, by.kind));
   return mint(db, {
     sector_id: m.sector_id, orb_id: m.orb_id, mission_id: m.id, thread_id: m.thread_id, kind: "trade", effect: "open",
     target_id: null, pair: m.pair, side: m.side, qty_amount: qty.amount, qty_asset: qty.asset, qty_decimals: qty.decimals,
@@ -191,33 +202,18 @@ export function admitEntry(db: Database, missionId: number, qty: MoneyWire, by: 
  */
 export function admitClose(db: Database, missionId: number, by: By, partial?: bigint): Action | null {
   const m = requireOpen(db, missionId);
-  const orb = db.query("SELECT state FROM orbs WHERE id = ?").get(m.orb_id) as { state: string };
-  if (orb.state === "archived") throw new Refused("scope", `orb ${m.orb_id} is archived`);
-  // Under flatten a part close closes the whole: everything in scope is being closed anyway.
-  const level = requireAllowed(db, partial === undefined ? "close" : "close_part", missionTarget(db, m), by.kind);
-  if (level === "flatten") partial = undefined;
-
-  const stop = activeStop(db, m);
-  if (partial !== undefined) {
-    if (m.state !== "live") throw new Refused("mission", `mission ${m.id} is ${m.state}, so it can't reduce`);
-    if (stop) throw new Refused("mission", "a stop is resting; close the whole position or cancel it first");
-    const closable = closableOf(db, m.id);
-    if (partial <= 0n || partial > closable) throw new Refused("policy", `only ${closable} is left to close`);
-    return mintClose(db, m, partial, by);
-  }
-
-  if (isOneOf(MISSION_CLOSABLE, m.state)) move(db, missionMachine, "missions", m.id, m.state, "closing");
-
-  if (stop) {
-    const asked = actionsOf(db, m.id).some((a) => a.effect === "cancel" && a.target_id === stop.id && a.state !== "failed");
-    if (asked) return null;
+  const orb = row(z.object({ id: z.number(), state: z.string() }), db.query("SELECT id, state FROM orbs WHERE id = ?").get(m.orb_id))!;
+  const d = decideClose(orb, missionView(db, m), by.kind, partial);
+  if ("refusal" in d) throw new Refused(d.refusal.step, d.refusal.reason);
+  if (d.closing && isOneOf(MISSION_CLOSABLE, m.state)) move(db, missionMachine, "missions", m.id, m.state, "closing");
+  if (!d.send) return null;
+  if ("cancel" in d.send) {
     return mint(db, {
       sector_id: m.sector_id, orb_id: m.orb_id, mission_id: m.id, thread_id: m.thread_id, kind: "cancel", effect: "cancel",
-      target_id: stop.id, pair: null, side: null, qty_amount: "0", qty_asset: "none", qty_decimals: 0, trigger_price: null, started_by: by.kind,
+      target_id: d.send.cancel, pair: null, side: null, qty_amount: "0", qty_asset: "none", qty_decimals: 0, trigger_price: null, started_by: by.kind,
     });
   }
-  const closable = closableOf(db, m.id);
-  return closable > 0n ? mintClose(db, m, closable, by) : null;
+  return mintClose(db, m, d.send.close, by);
 }
 
 function mintClose(db: Database, m: Mission, qty: bigint, by: By): Action {
@@ -232,12 +228,9 @@ function mintClose(db: Database, m: Mission, qty: bigint, by: By): Action {
 /** A stop that rests at the venue, so it holds while Agentix is offline. */
 export function admitStop(db: Database, missionId: number, triggerPrice: string, by: By): Action {
   const m = requireOpen(db, missionId);
-  if (m.state !== "live") throw new Refused("mission", `mission ${m.id} is ${m.state}, so it can't arm a stop`);
-  requireOrb(db, m.orb_id);
-  requireAllowed(db, "arm_stop", missionTarget(db, m), by.kind);
-  if (activeStop(db, m)) throw new Refused("mission", "a stop is already resting");
-  const pos = positionOf(db, m.id);
-  if (closableOf(db, m.id) !== pos || pos <= 0n) throw new Refused("mission", "a close is in flight");
+  const d = decideStop(orbView(db, m.orb_id)!, missionView(db, m), by.kind);
+  if ("refusal" in d) throw new Refused(d.refusal.step, d.refusal.reason);
+  const pos = d.qty;
   const entry = entryOf(db, m)!;
   return mint(db, {
     sector_id: m.sector_id, orb_id: m.orb_id, mission_id: m.id, thread_id: m.thread_id, kind: "trade", effect: "stop",

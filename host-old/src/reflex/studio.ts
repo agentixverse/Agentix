@@ -6,6 +6,7 @@ import { installedRelease } from "../threads/releases";
 import { Refusal } from "../tradespace/errors";
 import type { Block, Evaluate } from "./blocks";
 import { conditionFails, exitFires, lookback, probeFires } from "./reflex";
+import { apply, type Book, decideClose, decideStart, missionOf, NO_KILLS, orbOf } from "../trading/engine";
 import { closedBy, intervalMs, isStale, readSegment } from "./tape";
 
 export type TestSetup = {
@@ -83,53 +84,70 @@ export async function runTest(deps: {
   const qty = { amount: setup.qty.amount, asset: setup.qty.asset, decimals: setup.qty.decimals };
 
   const signals: number[] = [];
+  const refused: { at: number; step: string; reason: string }[] = [];
   const fills: Record<string, unknown>[] = [];
   const realized = new Amounts();
   const fees = new Amounts();
-  let missions = 0;
-  let mission: { id: number; state: "opening" | "live" | "closing" } | null = null;
+  // The engine's book, in memory: the same rules the door decides with, and no database. A test
+  // trades on no orb, so its orb is 0, with no policy and no kills (build plan 2.4 adds both).
+  const book: Book = {
+    orb: { id: 0, sectorId: 0, state: "connected", sectorActive: true, traders: 1, rules: { orb: {}, sector: {} }, kills: NO_KILLS },
+    missions: new Map(),
+    next: 0,
+  };
+  const openMission = () => [...book.missions.values()].find((m) => m.state !== "closed") ?? null;
   // Placed when a bar closes, filled at the next one's open.
-  let order: { effect: "open" | "close"; side: "buy" | "sell" } | null = null;
-  let held = 0n;
+  let order: { mission: number; opens: boolean; side: "buy" | "sell" } | null = null;
   let cost = 0;
 
   for (const bar of segment.bars) {
     if (deps.cancelled()) return null;
     const now = bar[0] + ms; // this bar has just closed
 
-    if (order && mission) {
+    if (order) {
       const buy = order.side === "buy";
       const slip = (setup.backtest.slippage_bps / 10_000) * bar[1];
       const price = bar[1] + (buy ? slip : -slip);
       const notional = (amount * e6(price)) / unit;
       const fee = { amount: String((notional * BigInt(setup.backtest.fee_bps)) / 10_000n), asset: quoteAsset, decimals: 6 };
-      const pnl = order.effect === "close" ? { amount: String((amount * (e6(price) - e6(cost))) / unit - BigInt(fee.amount)), asset: quoteAsset, decimals: 6 } : undefined;
+      const pnl = !order.opens ? { amount: String((amount * (e6(price) - e6(cost))) / unit - BigInt(fee.amount)), asset: quoteAsset, decimals: 6 } : undefined;
       // Stamped with the open it filled at, which is the price it got.
-      fills.push({ mission: mission.id, at: bar[0], pair: setup.pair, side: order.side, qty, price: price.toFixed(6), fee, ...(pnl ? { pnl } : {}), simulated: true });
+      fills.push({ mission: order.mission, at: bar[0], pair: setup.pair, side: order.side, qty, price: price.toFixed(6), fee, ...(pnl ? { pnl } : {}), simulated: true });
       fees.add(Money.from(fee));
       if (pnl) realized.add(Money.from(pnl));
-      if (order.effect === "open") cost = price;
-      held += buy ? amount : -amount;
-      mission = order.effect === "open" ? { id: mission.id, state: "live" } : null;
+      if (order.opens) cost = price;
+      apply(book, { kind: "filled", mission: order.mission, opens: order.opens, qty: amount });
       order = null;
     }
 
     const bars = closedBy(segment.bars.filter((b) => b[0] >= lookback(setup.interval, now).from), setup.interval, now);
     const barT = bars[bars.length - 1]![0];
-    if (mission?.state === "live") {
-      const exit = await exitFires(evaluate, blocks, { bars, position: String(amount), side: "buy" });
+    const live = openMission();
+    if (live?.state === "live") {
+      const exit = await exitFires(evaluate, blocks, { bars, position: String(live.position), side: "buy" });
       if (exit.fired) {
-        mission = { ...mission, state: "closing" };
-        order = { effect: "close", side: "sell" };
+        const close = decideClose(book.orb, missionOf(live), "reflex");
+        if ("refusal" in close) refused.push({ at: barT, ...close.refusal });
+        else if (close.send && "close" in close.send) {
+          apply(book, { kind: "sent", mission: live.id, closing: close.closing });
+          order = { mission: live.id, opens: false, side: "sell" };
+        }
       }
     }
     if (!(await probeFires(evaluate, blocks, bars)).fired) continue;
     signals.push(barT);
     if (isStale(barT, setup.interval, now) || (await conditionFails(evaluate, blocks, bars))) continue;
-    if (mission) continue; // the door: the pair is busy
-    mission = { id: ++missions, state: "opening" };
-    order = { effect: "open", side: "buy" };
+    // The door's own question: here it refuses while the pair is busy, as live does.
+    const no = decideStart(orbOf(book), { pair: setup.pair, qty });
+    if (no) {
+      refused.push({ at: barT, ...no });
+      continue;
+    }
+    const m = apply(book, { kind: "started", pair: setup.pair });
+    apply(book, { kind: "sent", mission: m.id });
+    order = { mission: m.id, opens: true, side: "buy" };
   }
+  const still = openMission();
 
   const body = {
     bars: segment.bars.length,
@@ -138,8 +156,9 @@ export async function runTest(deps: {
     fills,
     realized: realized.toRecord(),
     fees: fees.toRecord(),
-    still_open: mission ? 1 : 0,
-    held_at_end: String(held),
+    refused,
+    still_open: still ? 1 : 0,
+    held_at_end: String(still?.position ?? 0n),
     backtest: { thread: setup.thread, ...setup.backtest },
     fidelity_gaps: GAPS,
   };

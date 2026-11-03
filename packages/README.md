@@ -31,7 +31,7 @@ packages/
                     config · memory · context · tool-authorization · ports
   tradespace/src/   user/        accounts · sectors · orbs · threads · provisioning
                     strategy/    templates · deployments · reflex (+ reflex/cel_wasm, in Go) · studio
-                    trading/     door · actions · missions · positions · sweep · kill-switch
+                    trading/     engine · door · books · actions · missions · positions · sweep · kill-switch
                                  · policy · reconciliation · portfolio
                     activity/    journal · stream · outbox · notifications
                     contract
