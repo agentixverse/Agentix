@@ -15,4 +15,4 @@ Trust works like VS Code extensions: the store scans, you decide.
 
 **Revoking trust** in a release that holds positions is a [kill](/threads/kill-switch#revoking-trust): nothing new opens through it, and it stays up only until its last position is closed.
 
-**Updates that ask for more** (a new host, a new permission) stay paused until you trust them again, and the old release keeps running. You are never asked twice for the same release: declining is final. A release older than the one installed can't be trusted, because a pin only moves forward.
+**Updates that ask for more** (a new host, a new permission, [more capability](/threads/spec#what-counts-as-asking-for-more)) stay paused until you trust them again, and the old release keeps running. You are never asked twice for the same release: declining is final. A release older than the one installed can't be trusted, because a pin only moves forward.
