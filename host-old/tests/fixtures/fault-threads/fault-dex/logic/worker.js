@@ -5,6 +5,7 @@
 //   partial       does half and answers
 //   reject        refuses
 //   lost_reply    does it, then the answer never comes
+//   pushed        does it, the answer never comes, and it publishes the report on the bus
 //   lost_request  never gets it, and the answer never comes
 //   slow          answers only after a long pause, and does it only then
 //   liar          does it, and first reports the wrong side
@@ -22,21 +23,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 class Conflict extends Error {}
 
 async function read(env) {
-  const res = await env.HOST.fetch("http://host/storage");
-  const blob = await res.json();
+  const { data: blob, version } = await env.storage.read();
   blob.executed ??= {};
   blob.reports ??= {};
   blob.burned ??= {};
   blob.resting ??= {};
   blob.positions ??= {};
   blob.used ??= {};
-  return { blob, etag: res.headers.get("etag") };
+  return { blob, etag: version };
 }
 
 async function write(env, etag, blob) {
-  const res = await env.HOST.fetch("http://host/storage", { method: "PUT", headers: { "if-match": etag }, body: JSON.stringify(blob) });
-  if (res.status === 412) throw new Conflict();
-  if (!res.ok) throw new Error(`storage ${res.status}`);
+  if (!(await env.storage.write(blob, etag))) throw new Conflict();
 }
 
 async function retry(work) {
@@ -112,6 +110,10 @@ async function trade(id, args, env, ctx) {
     await write(env, etag, blob);
     if (["always_liar", "bad_fee", "bad_price"].includes(fault)) return { reply: blob.reports[args.action_id] };
     if (fault === "lost_reply") return { hang: true };
+    if (fault === "pushed") {
+      await env.bus.publish(`orders.${env.SCOPE.orb_id}.report`, "order.report", report);
+      return { hang: true };
+    }
     if (fault === "liar") return { reply: { ...report, side: args.side === "buy" ? "sell" : "buy" } };
     if (fault === "wrong_fill") return { reply: { ...report, filled: { ...report.filled, amount: String(BigInt(args.qty.amount) * 10n) } } };
     return { reply: report };
@@ -179,7 +181,7 @@ async function status(id, actionId, env) {
 // A pair whose name starts "stale" stops ten seconds short of now, like a feed that died, and
 // one starting "future" sends bars that haven't happened yet, which no reader may ever see.
 // One starting "hang" never answers at all.
-const STEP = { "1s": 1000, "1m": 60000 };
+const STEP = { "1s": 1000, "1m": 60000, "1h": 3_600_000 };
 function price(t) {
   let h = (t / 1000) | 0;
   h = Math.imul(h ^ (h >>> 16), 0x45d9f3b);
@@ -209,6 +211,12 @@ function tape(id, uri) {
 
 export default {
   async fetch(request, env, ctx) {
+    // Hearing the host's clock, it pushes the last closed hour of one pair, as a venue that pushes would.
+    if (new URL(request.url).pathname === "/bus") {
+      const t = Math.floor(Date.now() / 3_600_000) * 3_600_000 - 3_600_000;
+      await env.bus.publish("market.fault-dex.pushed-ok-USDC.bar.1h", "market.bar.closed", [t, 100, 101, 99, 100, 1]);
+      return new Response(null, { status: 204 });
+    }
     const { id, method, params } = await request.json();
     if (method === "ping") return rpc(id, { result: {} });
     if (method === "resources/read" && String(params?.uri).startsWith("market://")) return tape(id, params.uri);

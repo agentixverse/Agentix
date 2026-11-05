@@ -12,6 +12,7 @@ import { createSandboxes, ThreadUnavailable, type Sandboxes, type Scope } from "
 import { byHash, discoverReleases, installedRelease, listReleases, trustRelease } from "../src/threads/releases";
 import { createOrb } from "../src/tradespace/orbs";
 import { createSector } from "../src/tradespace/sectors";
+import { createBus, type Bus, type Message } from "../src/infrastructure/bus";
 
 const REPO_THREADS = join(import.meta.dir, "../../threads");
 
@@ -20,6 +21,13 @@ const PROBE = `
 const rpc = (id, body) => Response.json({ jsonrpc: "2.0", id, ...body });
 export default {
   async fetch(request, env) {
+    if (new URL(request.url).pathname === "/bus") {
+      const m = await request.json();
+      for (;;) {
+        const { data, version } = await env.storage.read();
+        if (await env.storage.write({ ...data, delivered: [...(data.delivered ?? []), m.subject] }, version)) return new Response(null, { status: 204 });
+      }
+    }
     const { id, method, params } = await request.json();
     if (method === "ping") return rpc(id, { result: {} });
     if (method === "probe/env") return rpc(id, { result: { keys: Object.keys(env), scope: env.SCOPE, process: typeof process } });
@@ -28,15 +36,26 @@ export default {
       catch (e) { return rpc(id, { result: { blocked: true } }); }
     }
     if (method === "probe/host") {
-      if (!env.HOST) return rpc(id, { result: { nobinding: true } });
-      const headers = {};
-      if (params.method === "PUT") {
-        const seen = await env.HOST.fetch("http:" + "//host/storage");
-        headers["if-match"] = params.ifMatch ?? seen.headers.get("etag");
+      if (!env.storage) return rpc(id, { result: { nobinding: true } });
+      try {
+        if (params.method !== "PUT") return rpc(id, { result: { status: 200, text: JSON.stringify((await env.storage.read()).data) } });
+        const version = params.ifMatch ?? (await env.storage.read()).version;
+        const wrote = await env.storage.write(JSON.parse(params.body), version);
+        return rpc(id, { result: { status: wrote ? 204 : 412 } });
+      } catch (e) {
+        return rpc(id, { result: { status: Number(/\d+/.exec(e.message)?.[0]), text: e.message } });
       }
-      const r = await env.HOST.fetch("http:" + "//host" + params.path, { method: params.method ?? "GET", body: params.body, headers });
-      return rpc(id, { result: { status: r.status, text: await r.text() } });
     }
+    if (method === "probe/publish") {
+      if (!env.bus) return rpc(id, { result: { nobinding: true } });
+      try {
+        await env.bus.publish(params.subject, "probe", params.body ?? {}, params.more ?? {});
+        return rpc(id, { result: { published: true } });
+      } catch (e) {
+        return rpc(id, { result: { refused: e.message } });
+      }
+    }
+    if (method === "probe/delivered") return rpc(id, { result: (await env.storage.read()).data.delivered ?? [] });
     if (method === "probe/sleep") { await new Promise((r) => setTimeout(r, params.ms)); return rpc(id, { result: {} }); }
     if (method === "resources/read") return rpc(id, { result: { as_of: 1, balances: [{ amount: params?.bad ? "1e18" : "5", asset: "paper:usdc", decimals: 6 }] } });
     return rpc(id, { error: { message: "no such method" } });
@@ -52,7 +71,7 @@ function writeThread(threads: string, name: string, manifest: object, code = PRO
   );
 }
 
-type World = { dataDir: string; threads: string; db: Database; sandboxes: Sandboxes; scope(thread: string, orb: number): Scope; orb(name: string): number; logs: object[] };
+type World = { dataDir: string; threads: string; db: Database; sandboxes: Sandboxes; bus: Bus; scope(thread: string, orb: number): Scope; orb(name: string): number; logs: object[] };
 const worlds: World[] = [];
 const toStop: { kill(s?: string | number): void }[] = [];
 const hosts: ReturnType<typeof Bun.spawn>[] = [];
@@ -82,13 +101,15 @@ function world(extra?: (threads: string) => void): World {
   const logs: object[] = [];
   const log = (event: string, detail?: Record<string, unknown>) => void logs.push({ event, ...detail });
   discoverReleases(db, threads, dataDir, log);
-  const sandboxes = createSandboxes({ dataDir, db: () => db, log });
+  const bus = createBus({ db: () => db, log });
+  const sandboxes = createSandboxes({ dataDir, db: () => db, log, bus });
   const { sector } = createSector(db, { command_id: "sector-cmd-1", name: "S", mode: "paper" });
   const w: World = {
     dataDir,
     threads,
     db,
     sandboxes,
+    bus,
     logs,
     orb: (name) => createOrb(db, { command_id: `orb-cmd-${name}`, sector_id: sector.id, name, network: "probe-net", extensions: ["probe-ext"] }).orb.id,
     scope: (thread, orb) => ({ thread, orb_id: orb, sector_id: sector.id, release_hash: installedRelease(db, thread)!.hash }),
@@ -141,14 +162,67 @@ describe("scope is fixed when the sandbox starts (16 F01, 07 F01)", () => {
     expect(other.text).toBe("{}");
   });
 
-  test("the host side offers storage and nothing else", async () => {
+  test("the host's side is out of a thread's reach: it holds only the bindings it asked for", async () => {
     const w = world();
-    const s = w.scope("probe-net", w.orb("a"));
-    for (const path of ["/wallet/rpc", "/rpc/storage", "/orbs/1", "/sign", "/"]) {
-      expect(((await w.sandboxes.call(s, "probe/host", { path })) as any).status).toBe(404);
+    const env = (await w.sandboxes.call(w.scope("probe-net", w.orb("a")), "probe/env", {})) as any;
+    expect(env.keys).not.toContain("HOST");
+  });
+});
+
+describe("the bus, from a thread (build plan 1.3)", () => {
+  const PUB = { network: { id: "paper", custody: "thread" }, permissions: ["storage"], publishes: ["market.pub.*", "orders.{orb}.report"], subscribes: ["bar.1s", "orders.{orb}.report"] };
+  const pubWorld = () => {
+    const w = world((t) => writeThread(t, "pub-net", PUB));
+    const [a, b] = ["pa", "pb"].map((name) => createOrb(w.db, { command_id: `orb-${name}`, sector_id: 1, name, network: "pub-net" }).orb.id) as [number, number];
+    return { w, a, b };
+  };
+
+  test("a thread publishes under its manifest's subjects, stamped with its release", async () => {
+    const { w, a } = pubWorld();
+    const got: Message[] = [];
+    w.bus.subscribe("market.*", (m) => void got.push(m));
+    const r = (await w.sandboxes.call(w.scope("pub-net", a), "probe/publish", { subject: "market.pub.ETH-USDC.bar.1h", body: [1, 2, 3] })) as any;
+    expect(r.published).toBe(true);
+    expect(got[0]).toMatchObject({ source: "pub-net@1.0.0", type: "probe", subject: "market.pub.ETH-USDC.bar.1h", body: [1, 2, 3] });
+  });
+
+  test("a thread can't publish outside its subjects, or for another orb", async () => {
+    const { w, a, b } = pubWorld();
+    const publish = (subject: string) => w.sandboxes.call(w.scope("pub-net", a), "probe/publish", { subject }) as Promise<any>;
+    expect((await publish("market.binance.ETH-USDC.bar.1h")).refused).toContain("403");
+    expect((await publish(`orders.${b}.report`)).refused).toContain("403");
+    expect((await publish(`orders.${a}.report`)).published).toBe(true);
+    expect(w.bus.since(`orders.${b}.report`, 0)).toEqual([]);
+  });
+
+  test("a thread that declares no subjects has no bus at all", async () => {
+    const w = world();
+    expect((await w.sandboxes.call(w.scope("probe-net", w.orb("a")), "probe/publish", { subject: "market.x" }) as any).nobinding).toBe(true);
+  });
+
+  test("what a thread subscribes to reaches its worker; another orb's doesn't", async () => {
+    const { w, a, b } = pubWorld();
+    const s = w.scope("pub-net", a);
+    await w.sandboxes.get(s);
+    const publish = (subject: string) => w.bus.publish({ source: "host", type: "t", subject, body: {} });
+    publish("bar.1s");
+    publish(`orders.${b}.report`);
+    publish(`orders.${a}.report`);
+    publish("bar.1h");
+    let delivered: string[] = [];
+    for (let i = 0; i < 100 && delivered.length < 2; i++) {
+      await Bun.sleep(20);
+      delivered = (await w.sandboxes.call(s, "probe/delivered", {})) as string[];
     }
-    const bad = (await w.sandboxes.call(s, "probe/host", { path: "/storage", method: "PUT", body: "not json" })) as any;
-    expect(bad.status).toBe(400);
+    expect(delivered.sort()).toEqual(["bar.1s", `orders.${a}.report`].sort());
+  });
+
+  test("once its worker stops, nothing more is sent to it", async () => {
+    const { w, a } = pubWorld();
+    const s = w.scope("pub-net", a);
+    await w.sandboxes.get(s);
+    await w.sandboxes.stopFor(a);
+    expect(w.bus.stats().subscribers.filter((x) => x.name.startsWith("thread:"))).toEqual([]);
   });
 });
 
@@ -166,7 +240,7 @@ describe("permissions bound what a thread can reach (16 F03)", () => {
   test("no signing or wallet binding exists for any thread", async () => {
     const w = world();
     const env = (await w.sandboxes.call(w.scope("probe-net", w.orb("a")), "probe/env", {})) as any;
-    expect(env.keys.sort()).toEqual(["HOST", "SCOPE"]);
+    expect(env.keys.sort()).toEqual(["SCOPE", "storage"]);
   });
 
   test("fetch reaches nothing: not your machine, not your network, not the host's API", async () => {
@@ -478,15 +552,6 @@ describe("things at the same time", () => {
     const put = (body: string) => w.sandboxes.call(s, "probe/host", { path: "/storage", method: "PUT", body, ifMatch: '"0"' });
     const results = (await Promise.all([put('{"who":"a"}'), put('{"who":"b"}')])) as any[];
     expect(results.map((r) => r.status).sort()).toEqual([204, 412]);
-  });
-
-  test("a write that names no version is refused", async () => {
-    const w = world((t) =>
-      writeThread(t, "raw-net", { network: { id: "paper", custody: "thread" }, permissions: ["storage"] }, PROBE.replace('headers["if-match"] = params.ifMatch ?? seen.headers.get("etag");', ""))
-    );
-    const { orb } = createOrb(w.db, { command_id: "orb-cmd-raw", sector_id: 1, name: "r", network: "raw-net" });
-    const r = (await w.sandboxes.call(w.scope("raw-net", orb.id), "probe/host", { path: "/storage", method: "PUT", body: "{}" })) as any;
-    expect(r.status).toBe(428);
   });
 
   test("a call while its worker is stopping gets a fresh worker", async () => {

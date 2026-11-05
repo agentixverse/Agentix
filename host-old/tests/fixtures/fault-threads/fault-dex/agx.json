@@ -6,6 +6,8 @@
   "implements": ["trade", "status"],
   "hosts": [],
   "permissions": ["storage", "actions:trade"],
+  "publishes": ["orders.{orb}.report", "market.fault-dex.*"],
+  "subscribes": ["bar.1s"],
   "contributes": { "actions": ["trade", "cancel"] },
   "tape": { "simulated": true },
   "backtest": { "fee_bps": 10, "slippage_bps": 5, "fill": "next_bar_open" }

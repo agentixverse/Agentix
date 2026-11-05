@@ -5,6 +5,8 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { z } from "zod";
+import { type Bus, subjectMatches } from "../infrastructure/bus";
+import { BINDINGS, type BindingName } from "./bindings";
 import { canonicalHash, isOneOf, MoneyWire, sha256 } from "@agentix/kernel";
 import type { Part } from "../composition/readiness";
 import { SANDBOX_ENDING, SANDBOX_STOPPABLE, sandboxMachine, type SandboxState } from "../lifecycle/machines";
@@ -37,6 +39,9 @@ type Live = {
   socket: string;
   dir: string;
   hostServer: ReturnType<typeof Bun.serve> | null;
+  /** The subjects its manifest subscribes to, for this orb. */
+  hearing: string[];
+  unsubscribe: (() => void)[];
   timeouts: number[];
   stopping: Promise<void> | null;
   calls: number;
@@ -69,7 +74,10 @@ function socketFolder(dataDir: string): string {
   return dir;
 }
 
+const Published = z.strictObject({ subject: z.string().min(1), type: z.string().min(1), body: z.unknown(), id: z.string().optional(), seq: z.number().int().positive().optional(), time: z.number().int().positive().optional() });
+
 export function createSandboxes(deps: {
+  bus?: Bus;
   dataDir: string;
   db: () => Database | null;
   log: (event: string, detail?: Record<string, unknown>) => void;
@@ -104,7 +112,7 @@ export function createSandboxes(deps: {
 
   // The only way out of a sandbox. It is bound to one thread on one orb when the sandbox starts,
   // and requests carry no ids, so there is nothing to forge (07 F01).
-  function hostSide(path: string, scope: Scope, can: { storage: boolean; fills: boolean }) {
+  function hostSide(path: string, scope: Scope, can: { storage: boolean; fills: boolean }, publishing: { source: string; subjects: readonly string[] }) {
     const db = () => {
       const d = deps.db();
       if (!d) throw new Error("the database is closed");
@@ -114,6 +122,14 @@ export function createSandboxes(deps: {
       unix: path,
       async fetch(req) {
         const { pathname } = new URL(req.url);
+        if (pathname === "/publish" && req.method === "POST" && publishing.subjects.length && deps.bus) {
+          const p = Published.safeParse(await req.json().catch(() => null));
+          if (!p.success) return new Response("a message is a subject, a type and a body", { status: 400 });
+          // The router checks every message against what this thread's manifest named.
+          if (!publishing.subjects.some((pattern) => subjectMatches(pattern, p.data.subject))) return new Response(`${scope.thread} doesn't publish ${p.data.subject}`, { status: 403 });
+          deps.bus.publish({ ...p.data, source: publishing.source });
+          return new Response(null, { status: 204 });
+        }
         if (pathname === "/fills" && can.fills && req.method === "GET") {
           // Read-only, and only this orb's: what its trades moved, and nothing else.
           const rows = db()
@@ -211,18 +227,23 @@ export function createSandboxes(deps: {
     if (!modules.includes("worker.js")) throw new ThreadUnavailable(`${scope.thread} has no logic/worker.js`);
 
     const can = { storage: manifest.permissions.includes("storage"), fills: manifest.permissions.includes("journal:fills") };
-    const wantsStorage = can.storage || can.fills;
+    const forOrb = (subjects: readonly string[] = []) => subjects.map((x) => x.replaceAll("{orb}", String(scope.orb_id)));
+    const publishes = forOrb(manifest.publishes);
+    const bindings: BindingName[] = [...(can.storage ? (["storage"] as const) : []), ...(can.fills ? (["fills"] as const) : []), ...(publishes.length ? (["bus"] as const) : [])];
+    mkdirSync(join(dir, "ext"), { recursive: true });
+    for (const b of bindings) writeFileSync(join(dir, "ext", `${b}.js`), BINDINGS[b]);
+    const wantsHost = bindings.length > 0;
     writeFileSync(join(dir, "scope.json"), JSON.stringify({ orb_id: scope.orb_id, sector_id: scope.sector_id }));
-    writeFileSync(join(dir, "config.capnp"), workerdConfig({ modules, socket, hostSocket: wantsStorage ? hostSocket : null }));
+    writeFileSync(join(dir, "config.capnp"), workerdConfig({ modules, socket, hostSocket: wantsHost ? hostSocket : null, bindings }));
 
-    const hostServer = wantsStorage ? hostSide(hostSocket, scope, can) : null;
+    const hostServer = wantsHost ? hostSide(hostSocket, scope, can, { source: `${scope.thread}@${manifest.version}`, subjects: publishes }) : null;
     const proc = Bun.spawn([binary, "serve", join(dir, "config.capnp")], {
       stdout: "ignore",
       stderr: "pipe",
       env: {}, // nothing of the host's environment goes in (RC10)
       cwd: dir,
     });
-    const s: Live = { id, scope, state: "starting", proc, socket, dir, hostServer, timeouts: [], stopping: null, calls: 0, usedAt: Date.now() };
+    const s: Live = { id, scope, state: "starting", proc, socket, dir, hostServer, timeouts: [], stopping: null, calls: 0, usedAt: Date.now(), hearing: forOrb(manifest.subscribes), unsubscribe: [] };
     log("sandbox", { id: id.slice(0, 12), thread: scope.thread, orb: scope.orb_id, state: "starting", pid: proc.pid });
 
     let stderr = "";
@@ -267,11 +288,22 @@ export function createSandboxes(deps: {
     }
 
     setState(s, "ready");
+    // The router delivers by calling the worker. A worker that is gone hears nothing more.
+    if (deps.bus) {
+      for (const pattern of s.hearing) {
+        s.unsubscribe.push(
+          deps.bus.subscribe(pattern, async (m) => {
+            await fetch("http://thread/bus", { method: "POST", body: JSON.stringify(m), signal: AbortSignal.timeout(10_000), unix: s.socket } as RequestInit);
+          }, `thread:${scope.thread}:${scope.orb_id}`)
+        );
+      }
+    }
     live.set(id, s);
     return s;
   }
 
   function cleanup(s: Live) {
+    for (const off of s.unsubscribe.splice(0)) off();
     s.hostServer?.stop(true);
     s.hostServer = null;
     rmSync(s.socket, { force: true });

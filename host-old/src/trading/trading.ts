@@ -487,6 +487,16 @@ export function createTrading(deps: {
       }).immediate();
     },
 
+    /** A thread published a report. It is the same fact a status ask would bring, checked the same way. */
+    reported(orbId: number, raw: unknown) {
+      const d = deps.db();
+      if (!d) return;
+      const id = z.object({ action_id: z.string() }).safeParse(raw);
+      const a = id.success ? getAction(d, id.data.action_id) : null;
+      if (!a || a.orb_id !== orbId) return deps.log("report-ignored", { orb: orbId, reason: "it names no action on this orb" });
+      apply(a.id, raw);
+    },
+
     healthChanged(s: Scope, unhealthy: boolean) {
       const d = deps.db();
       if (!d) return;

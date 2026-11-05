@@ -124,7 +124,7 @@ export function createHost(config: Config, deps: Deps = {}) {
     discoverReleases(d, config.threadsDir, config.dataDir, log);
     const b = createBus({ db: () => db, log });
     bus = b;
-    const sb = createSandboxes({ dataDir: config.dataDir, db: () => db, log, idleMs: deps.blockIdleMs, onHealth: (s, bad) => trading?.healthChanged(s, bad) });
+    const sb = createSandboxes({ bus: b, dataDir: config.dataDir, db: () => db, log, idleMs: deps.blockIdleMs, onHealth: (s, bad) => trading?.healthChanged(s, bad) });
     sandboxes = sb;
     trading = createTrading({ db: () => db, sandboxes: sb, log, callTimeoutMs: deps.callTimeoutMs, sweepMs: deps.sweepMs, drainMs: config.drainMs });
     const t = trading;
@@ -140,6 +140,7 @@ export function createHost(config: Config, deps: Deps = {}) {
       dataDir: config.dataDir,
       log,
       judge: model ? createScout(model, config.scoutMs) : noModel,
+      venueOf: (dep) => threadForOrb(db!, dep.orb_id).name,
       readBars: async (dep, from, to) => {
         const d = db!;
         const thread = threadForOrb(d, dep.orb_id);
@@ -260,6 +261,13 @@ export function createHost(config: Config, deps: Deps = {}) {
     for (const pattern of ["journal.*.fill", "journal.*.mission.*", "journal.*.policy.changed"]) b.subscribe(pattern, (m) => r.checkThresholds(sectorOf(m.subject)), "thresholds");
     b.subscribe("journal.*", () => managers?.tick(), "managers");
     b.subscribe("journal.*.fill", (m) => reconcile(d, sb, sectorOf(m.subject)), "reconciliation");
+    // Push first: a venue that pushes moves the reflex at once, and the clock is the fallback.
+    b.subscribe("market.*", (m) => {
+      const bar = /^market\.([^.]+)\.([^.]+)\.bar\.([^.]+)$/.exec(m.subject);
+      const t = z.array(z.number()).safeParse(m.body);
+      if (bar && t.success && t.data[0] !== undefined) r.barPushed(bar[1]!, bar[2]!, bar[3]!, t.data[0]);
+    }, "reflex");
+    b.subscribe("orders.*.report", (m) => trading?.reported(Number(m.subject.split(".")[1]), m.body), "the door");
     b.subscribe("schedule.recheck", () => {
       if (!db) return;
       r.checkThresholds();

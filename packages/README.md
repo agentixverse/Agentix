@@ -21,7 +21,7 @@ packages/
     src/            threads/     manifest · capabilities · market · statement · report
                     registry/    discovery · store · scan · trust · conformance
                     spawner/     workers · workerd · health
-                    bindings/    host · storage · wallet · secrets · outbound
+                    bindings/    host · storage · bus · wallet · secrets · outbound
                     mcp/         client · read · act
                     blocks/      registry · run
                     ports

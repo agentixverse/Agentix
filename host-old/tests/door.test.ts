@@ -187,6 +187,16 @@ describe("a round trip", () => {
     checkInvariants(dir, orb.id);
   });
 
+  test("a report the thread publishes settles the action, with no reply and no sweep (build plan 1.3)", async () => {
+    const { h, orb, dir } = await setup({ SWEEP_MS: "100000000", CALL_MS: "600" });
+    const m = (await start(h, orb, "pushed-ok/USDC")).body;
+    const now = await mission(h, m.id);
+    expect(now.state).toBe("live");
+    expect(now.position).toBe("10");
+    expect(now.actions[0].state).toBe("done");
+    checkInvariants(dir, orb.id);
+  });
+
   test("with the real paper-dex: a fill carries units, a fee and the venue's own P&L", async () => {
     const { h, orb, sector } = await setup({ CALL_MS: "3000" }, ["paper-dex"]);
     const qty = { amount: "250000000000000000", asset: "paper:eth", decimals: 18 };

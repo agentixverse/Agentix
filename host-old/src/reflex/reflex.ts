@@ -87,6 +87,8 @@ export function createReflex(deps: {
   trading: Pick<Trading, "startMission" | "close" | "exitScope">;
   evaluate: Evaluate;
   readBars: ReadBars;
+  /** The thread a deployment trades through, which names the venue on the bus. */
+  venueOf?: (d: Deployment) => string;
   /** How soon a failed read, or a bar not served yet, is tried again. */
   retryMs?: number;
   dataDir: string;
@@ -292,6 +294,14 @@ export function createReflex(deps: {
     barClosed(interval: string, close: number) {
       if (!deps.db()) return;
       for (const dep of watched()) if (dep.interval === interval) stepUnit(dep, close);
+    },
+
+    /** A venue pushed a closed bar: its deployments on that pair and interval step at once. */
+    barPushed(venue: string, pair: string, interval: string, t: number) {
+      if (!deps.db()) return;
+      for (const dep of watched()) {
+        if (dep.interval === interval && dep.pair.replace("/", "-") === pair && deps.venueOf?.(dep) === venue) stepUnit(dep, t + intervalMs(interval));
+      }
     },
 
     /** A sector's thresholds, unless they are still running. Every sector when none is named. */

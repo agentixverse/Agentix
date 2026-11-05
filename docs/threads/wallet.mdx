@@ -19,7 +19,7 @@ It follows what careful wallets already do: **never sign blind, simulate before 
 
 <Steps>
   <Step title="The door admits an action">A trade or a transfer passes your rules and becomes `sent`. Nothing is signed without an admitted action.</Step>
-  <Step title="The thread builds the payload">The transaction, or the typed message, ready to sign. It asks the wallet through its `HOST` binding: the action id, the payload, and the standard it follows (`eip1559`, `eip712`, `eip191`, `solana`).</Step>
+  <Step title="The thread builds the payload">The transaction, or the typed message, ready to sign. It asks the wallet through its wallet binding: the action id, the payload, and the standard it follows (`eip1559`, `eip712`, `eip191`, `solana`).</Step>
   <Step title="The wallet checks it is that action">The action exists, it is `sent`, and it belongs to this orb and to the thread asking. The payload is **simulated**: the balance changes it would cause must match the action, meaning the same destination, the same asset and no more than the amount. A swap of 100 USDC that would also approve unlimited spending is refused.</Step>
   <Step title="The wallet checks your limits">The destination is on your list of allowed addresses; a new address waits a cooling-off period before it can receive anything. Token approvals are for the exact amount, never unlimited. Each transfer and each day stay under your USD limits.</Step>
   <Step title="You approve, if it matters">Below a size you set, it signs. Above it, or for anything unusual, you see what it does in plain words, such as "Send 500 USDC to 0x9f…a1 (your Ledger)", never a blob of hex. That is **clear signing**. You approve or refuse.</Step>

@@ -61,13 +61,6 @@ door; in a test, `backtest-impl` is the engine, a venue that fills and judges. S
 
 ## Gunk still open
 
-- **Polling where data should flow:** the reflex's 100 ms timer re-reading 300 bars (`reflex.ts`),
-  managers' 1 s `seen_seq` poll (`managers.ts`), reconciliation and thresholds on timers, the sweep,
-  the app asking again. Build plan 1.3.
-- **The studio's own fills and pair-busy check** (`studio.ts`), beside the door. Build plan 1.2.
-- **Positions as a sum of fills** beside double entry. Build plan 1.2.
-- **The `tape` table** and the state machine's tape segment: today's code, pinned by tests. Build plan
-  1.3, then the state machine and permutations pages.
 - **The context folder is a museum:** `deep-validation.md`, `hackathon-narrative.md`,
   `agentix-spec.md`, `pi-harness-study.md`, `structure-study.md`, `design-review.md` and the older maps
   hold history beside the docs. It should shrink to this board, the build plan and the house map, with

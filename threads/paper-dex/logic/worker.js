@@ -30,21 +30,13 @@ function paperPrice(symbol, at = Date.now()) {
 const VERSION = Symbol("version");
 
 async function readStorage(env) {
-  const res = await env.HOST.fetch("http://host/storage");
-  if (!res.ok) throw new Error(`storage read failed: ${res.status}`);
-  const blob = await res.json();
-  blob[VERSION] = res.headers.get("etag");
-  return blob;
+  const { data, version } = await env.storage.read();
+  data[VERSION] = version;
+  return data;
 }
 
 async function writeStorage(env, blob) {
-  const res = await env.HOST.fetch("http://host/storage", {
-    method: "PUT",
-    headers: { "if-match": blob[VERSION] },
-    body: JSON.stringify(blob),
-  });
-  if (res.status === 412) throw new StorageConflict();
-  if (!res.ok) throw new Error(`storage write failed: ${res.status}`);
+  if (!(await env.storage.write(blob, blob[VERSION]))) throw new StorageConflict();
 }
 
 class StorageConflict extends Error {}

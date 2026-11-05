@@ -261,6 +261,16 @@ describe("the bus moves it", () => {
     expect(reads()).toBeLessThanOrEqual(4);
   }, 20_000);
 
+  test("a venue that pushes moves the reflex before the clock would (push first)", async () => {
+    const { h, orb, sector } = await setup();
+    const t = (await template(h, ALWAYS, NEVER)).body;
+    // An hourly deployment on the pair the venue pushes; the 1s one keeps its worker hearing the clock.
+    const hourly = (await deploy(h, t.version_id, orb, "pushed-ok/USDC", "1h")).body;
+    await deploy(h, t.version_id, orb, "ok-ok/USDC", "1s");
+    await until(async () => (await journal(h, sector)).some((e) => e.type === "signal" && e.content.deployment_id === hourly.id), 8000, "a signal from the pushed bar");
+    expect((await h.call("GET", "/bus")).body.subjects["market.fault-dex.pushed-ok-USDC.bar.1h"].count).toBeGreaterThan(0);
+  }, 20_000);
+
   test("the app hears the journal as it happens, and the bus shows what moves", async () => {
     const { h, orb, sector, dir } = await setup();
     const token = readFileSync(join(dir, "api.token"), "utf8");

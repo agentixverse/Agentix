@@ -1,0 +1,47 @@
+// One binding per permission (docs/threads/bus.mdx#modules-the-roads-each-with-a-spec). Each is a
+// workerd extension module with a written shape, wrapping the one way back to the host, which
+// stays inside it: a thread holds `env.storage`, never a socket it could point anywhere. The
+// server on the other end is bound to this one thread on this one orb, so no call carries an id.
+
+export const BINDINGS = {
+  /** Private state, never the truth about money. A write names the version it read. */
+  storage: `class Storage {
+  #host;
+  constructor(host) { this.#host = host; }
+  async read() {
+    const r = await this.#host.fetch("http://host/storage");
+    if (!r.ok) throw new Error("storage read failed: " + r.status);
+    return { data: await r.json(), version: r.headers.get("etag") };
+  }
+  /** False if someone else wrote first. */
+  async write(data, version) {
+    const r = await this.#host.fetch("http://host/storage", { method: "PUT", headers: { "if-match": version }, body: JSON.stringify(data) });
+    if (r.status === 412) return false;
+    if (!r.ok) throw new Error("storage write failed: " + r.status);
+    return true;
+  }
+}
+export default (env) => new Storage(env.host);`,
+  /** What this orb's fills moved, read only. */
+  fills: `class Fills {
+  #host;
+  constructor(host) { this.#host = host; }
+  async moved() {
+    const r = await this.#host.fetch("http://host/fills");
+    if (!r.ok) throw new Error("can't read fills: " + r.status);
+    return r.json();
+  }
+}
+export default (env) => new Fills(env.host);`,
+  /** Publishes under the subjects the manifest names; the router checks every message. */
+  bus: `class Bus {
+  #host;
+  constructor(host) { this.#host = host; }
+  async publish(subject, type, body, more = {}) {
+    const r = await this.#host.fetch("http://host/publish", { method: "POST", body: JSON.stringify({ ...more, subject, type, body }) });
+    if (!r.ok) throw new Error("publish refused: " + r.status + " " + (await r.text()));
+  }
+}
+export default (env) => new Bus(env.host);`,
+} as const;
+export type BindingName = keyof typeof BINDINGS;
