@@ -4,14 +4,19 @@ import { canonicalHash, isOneOf, move, row, rows, sqlList } from "@agentix/kerne
 import { ACTION_ASKED_ABOUT, ACTION_FINAL, ACTION_UNANSWERED, actionMachine, MISSION_CLOSABLE } from "../lifecycle/machines";
 import { ThreadUnavailable, type Sandboxes, type Scope } from "../sandbox/sandboxes";
 import { Refusal } from "../tradespace/errors";
-import { fitQty, fitTrigger } from "./instruments";
-import { Instrument } from "../threads/market";
+import { atRisk, checkVenue, fitQty, fitTrigger, withBuffer } from "./instruments";
+import { Instrument, Quote } from "../threads/market";
+import { type Evaluate, type Outcome, storeBlock } from "../reflex/blocks";
+import { NoValue, type Valuation } from "./valuation";
+import type { UsdMeasure } from "./engine";
 import { byHash } from "../threads/releases";
-import { Refused, admitClose, admitEntry, admitStop, checkStart, journalRefusal, threadFor, } from "./door";
+import { OrbPolicy, Refused, SectorPolicy, admitClose, admitEntry, admitStop, checkStart, committedByMission, journalRefusal, sectorFacts, threadFor } from "./door";
 import { covers, type KillScope, killsOver, type Level, levelOf, liftKill, missionTarget, raiseKill, standingKills } from "./kills";
 import { fillLegs, post } from "./books";
 import { MoneyWire, append, type By } from "./journal";
 import { ActionRow, actionsOf, closableOf, filledOf, getAction, getMission, isInFlight, MissionRow, positionOf, settleMission, type Action, type Mission, type Side } from "./positions";
+
+type Prepared = { qty: MoneyWire; usd: UsdMeasure | undefined; facts: string };
 
 // A venue's rules are small and cached by no one, so a slow answer isn't a stuck one.
 const INSTRUMENTS_TIMEOUT_MS = 5_000;
@@ -59,6 +64,11 @@ export function createTrading(deps: {
   callTimeoutMs?: number;
   sweepMs?: number;
   drainMs: number;
+  /** Prices, from your price source. */
+  valuation: Valuation;
+  /** A threshold block: the same one the reflex evaluates. */
+  evaluate: Evaluate;
+  dataDir: string;
 }) {
   const callTimeout = deps.callTimeoutMs ?? 10_000;
   const inFlight = new Set<Promise<unknown>>();
@@ -226,6 +236,96 @@ export function createTrading(deps: {
     if (!kinds.includes(found.kind)) throw new Refused("instrument", `${t.name} doesn't declare ${found.kind}, and ${pair} is one`);
     if (side === "sell" && !found.shortable) throw new Refused("instrument", `${pair} can't be shorted on ${t.name}`);
     return found;
+  }
+
+  /** A venue's own quote for a pair, when it declares them: only it knows if its market is open. */
+  async function venueQuote(orbId: number, threadId: number, pair: string): Promise<Quote | null> {
+    const d = db();
+    const t = d.query("SELECT t.release_hash, t.name, o.sector_id FROM threads t JOIN orbs o ON o.id = t.orb_id WHERE t.id = ?").get(threadId) as { release_hash: string; name: string; sector_id: number };
+    if (!byHash(d, t.release_hash)?.manifest.capabilities.market_data?.quotes) return null;
+    try {
+      const reply = await deps.sandboxes.call({ release_hash: t.release_hash, thread: t.name, orb_id: orbId, sector_id: t.sector_id }, "resources/read", { uri: `market://${pair.split("/").map(encodeURIComponent).join("/")}/quote` }, Math.max(callTimeout, INSTRUMENTS_TIMEOUT_MS));
+      const quote = Quote.safeParse(reply);
+      if (!quote.success) throw new Refused("instrument", `${t.name} sent ${pair}'s quote in the wrong shape`);
+      return quote.data;
+    } catch (error) {
+      if (!(error instanceof ThreadUnavailable)) throw error;
+      throw new Refused("instrument", `${t.name} can't quote ${pair}: ${error.message}`);
+    }
+  }
+
+  /**
+   * Prices and the rules for each pair can't be read inside the door's transaction, so they are
+   * read first. The quantities are read inside it, so two entries can't both spend the same room.
+   */
+  async function measureUsd(orbId: number, thread: number, i: Instrument, side: Side, qty: MoneyWire, venue: Quote | null): Promise<UsdMeasure | undefined> {
+    const d = db();
+    const orb = d.query("SELECT o.policy, s.mode FROM orbs o JOIN sectors s ON s.id = o.sector_id WHERE o.id = ?").get(orbId) as { policy: string; mode: "paper" | "live" };
+    const limits = OrbPolicy.safeParse(JSON.parse(orb.policy));
+    if (!limits.success || ![limits.data.max_per_trade, limits.data.max_position].some((l) => l?.asset === "fiat:usd")) return undefined;
+    try {
+      const open = committedByMission(d, orbId);
+      const rules = new Map<string, { i: Instrument; venue: Quote | null }>([[i.pair, { i, venue }]]);
+      for (const m of open) {
+        if (!rules.has(m.pair)) rules.set(m.pair, { i: await instrumentOf(orbId, m.thread_id, m.pair), venue: await venueQuote(orbId, m.thread_id, m.pair) });
+      }
+      const riskOf = (pair: string, s: Side, q: MoneyWire) => atRisk(rules.get(pair)!.i, s, q, rules.get(pair)!.venue);
+      const assets = new Set([riskOf(i.pair, side, qty).asset, ...open.map((m) => riskOf(m.pair, m.side, m.qty).asset)]);
+      const prices = new Map(await Promise.all([...assets].map(async (asset) => [asset, await deps.valuation.priced(asset, { mode: orb.mode })] as const)));
+      const risk = riskOf(i.pair, side, qty);
+      if (prices.get(risk.asset)!.closed) throw new Refused("instrument", `the market for ${risk.asset} is closed, so nothing new opens`);
+      return {
+        trade: withBuffer(prices.get(risk.asset)!.usd(risk)),
+        // Read inside the transaction. A mission opened since on a pair not read above can't be priced, so it refuses.
+        committed: () =>
+          committedByMission(d, orbId).reduce((total, m) => {
+            if (!rules.has(m.pair)) throw new Refused("policy", `${m.pair} opened while this was being checked, so the door can't price it`);
+            const r = riskOf(m.pair, m.side, m.qty);
+            const price = prices.get(r.asset);
+            if (!price) throw new Refused("policy", `${r.asset} has no price yet`);
+            return total + price.usd(r);
+          }, 0n),
+      };
+    } catch (error) {
+      if (!(error instanceof NoValue)) throw error;
+      throw new Refused("policy", `the limit is in USD and this can't be valued: ${error.message}`);
+    }
+  }
+
+  /** A threshold on what is known before the trade, read as if this one had opened. A crash counts as violated. */
+  async function checkThresholds(sectorId: number) {
+    const d = db();
+    const policy = d.query("SELECT policy FROM sectors WHERE id = ?").get(sectorId) as { policy: string };
+    const parsed = SectorPolicy.safeParse(JSON.parse(policy.policy));
+    const facts = sectorFacts(d, sectorId);
+    for (const t of parsed.success ? (parsed.data.thresholds ?? []) : []) {
+      let r: Outcome;
+      try {
+        r = await deps.evaluate(storeBlock(deps.dataDir, t.id, t.code), { ...facts, open_missions: facts.open_missions + 1 });
+      } catch (error) {
+        r = { outcome: "unknown", reason: (error as Error).message };
+      }
+      if (r.outcome === "unknown") throw new Refused("policy", `threshold ${t.id} can't be evaluated: ${r.reason}`);
+      if (r.outcome !== "quiet") throw new Refused("policy", `this would violate threshold ${t.id}`);
+    }
+    return JSON.stringify(facts);
+  }
+
+  /** Everything the door needs that can't be read inside its transaction, and the door's own question. It creates nothing. */
+  async function prepare(c: { orb_id: number; pair: string; side: Side; qty: MoneyWire }): Promise<Prepared> {
+    const d = db();
+    // Everything that needs no reading first, so nobody is asked about a trade already refused.
+    checkStart(d, c, { trade: 0n, committed: () => 0n });
+    const thread = threadFor(d, c.orb_id, "trade");
+    const sector = d.query("SELECT sector_id FROM orbs WHERE id = ?").get(c.orb_id) as { sector_id: number };
+    const instrument = await instrumentOf(c.orb_id, thread.id, c.pair, c.side);
+    const qty = fitQty(instrument, c.qty);
+    const venue = await venueQuote(c.orb_id, thread.id, c.pair);
+    checkVenue(instrument, qty, c.side, venue, Date.now());
+    const usd = await measureUsd(c.orb_id, thread.id, instrument, c.side, qty, venue);
+    const facts = await checkThresholds(sector.sector_id);
+    checkStart(d, { ...c, qty }, usd);
+    return { qty, usd, facts };
   }
 
   const toThread = (a: Action) =>
@@ -405,6 +505,9 @@ export function createTrading(deps: {
     // ── commands ──────────────────────────────────────────────────────────────
     sweepOnce: () => sweep(),
 
+    /** The pre-check: the door's whole question, creating nothing, so a doomed signal costs no model. */
+    prepare,
+
     async startMission(c: { command_id: string; orb_id: number; pair: string; side: Side; qty: MoneyWire; started_by?: By["kind"]; deployment_id?: number }) {
       if (closed) throw new Refusal(503, "the host is stopping, so nothing new opens");
       const d = db();
@@ -420,13 +523,16 @@ export function createTrading(deps: {
       if (!sectorRow) throw new Refusal(404, `no orb ${c.orb_id}`);
 
       let missionId = 0;
-      let qty = c.qty;
+      let ready: Prepared;
       try {
-        // Asked before anything is created: the venue's rules for this pair, read from the thread.
-        checkStart(d, c);
-        qty = fitQty(await instrumentOf(c.orb_id, threadFor(d, c.orb_id, "trade").id, c.pair, c.side), c.qty);
+        // A fact that moved while it was being read means reading again, not trading on a stale answer.
+        for (let tries = 0; ; tries++) {
+          ready = await prepare(c);
+          if (JSON.stringify(sectorFacts(d, sectorRow.sector_id)) === ready.facts || tries === 2) break;
+        }
         d.transaction(() => {
-          const orb = checkStart(d, c);
+          if (JSON.stringify(sectorFacts(d, sectorRow.sector_id)) !== ready.facts) throw new Refused("policy", "the sector changed while its thresholds were being checked");
+          const orb = checkStart(d, c, ready.usd);
           const thread = threadFor(d, c.orb_id, "trade");
           const row = d
             .query(
@@ -447,7 +553,7 @@ export function createTrading(deps: {
       let entry: Action | null = null;
       d.transaction(() => {
         try {
-          entry = admitEntry(d, missionId, qty, by);
+          entry = admitEntry(d, missionId, ready.qty, by, ready.usd);
         } catch (error) {
           if (!(error instanceof Refused)) throw error;
           journalRefusal(d, sectorRow.sector_id, missionId, "open", error, by);

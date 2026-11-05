@@ -254,7 +254,8 @@ describe("through the door, with real workerd", () => {
   }, 30_000);
 
   test("what the thread didn't declare is refused: a short, a stop, a kind, a pair it doesn't list", async () => {
-    const { start, call } = await world();
+    const { start, call, sector } = await world();
+    await call("PUT", `/sectors/${sector.id}/policy`, { allow_short: true }); // your key, so it is the venue's that refuses
     const short = await start({ side: "sell", qty: QTY("100") });
     expect(short.status).toBe(409);
     expect(short.body.error).toContain("doesn't declare short");

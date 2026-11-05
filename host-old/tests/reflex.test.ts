@@ -315,10 +315,11 @@ describe("restarts", () => {
 describe("thresholds", () => {
   test("a reduce threshold kills new risk while violated and lifts when clear", async () => {
     const { h, orb, sector } = await setup();
+    // Opened first: with the threshold already there, the door would have refused this trade.
+    const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, pair: "ok-ok/USDC", side: "buy", qty: QTY })).body;
     await h.call("PUT", `/sectors/${sector.id}/policy`, {
       thresholds: [{ id: "one-at-a-time", code: "export function evaluate(f) { return f.open_missions > 0; }", effect: "reduce" }],
     });
-    const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, pair: "ok-ok/USDC", side: "buy", qty: QTY })).body;
     await until(async () => (await h.call("GET", `/sectors/${sector.id}/kills`)).body.some((x: any) => x.id === `threshold_reduce:sector-${sector.id}:one-at-a-time`), 8000, "the kill");
     expect((await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, pair: "ok-b/USDC", side: "buy", qty: QTY })).status).toBe(409);
     await h.call("POST", `/missions/${m.id}/close`, {});

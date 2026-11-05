@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import type { Judge } from "../agents/scout";
-import { Refused, SectorPolicy, checkStart } from "../trading/door";
+import { Refused, SectorPolicy, sectorFacts } from "../trading/door";
 import { liftKill, raiseKill, type ReasonName, standingKills } from "../trading/kills";
 import { append, type By } from "../trading/journal";
 import { MissionRow, positionOf } from "../trading/positions";
@@ -84,7 +84,7 @@ export async function conditionFails(evaluate: Evaluate, blocks: Block[], bars: 
 // The reflex: blocks running with no model, live, on the wall clock.
 export function createReflex(deps: {
   db: () => Database | null;
-  trading: Pick<Trading, "startMission" | "close" | "exitScope">;
+  trading: Pick<Trading, "startMission" | "close" | "exitScope" | "prepare">;
   evaluate: Evaluate;
   readBars: ReadBars;
   /** The thread a deployment trades through, which names the venue on the bus. */
@@ -163,7 +163,7 @@ export function createReflex(deps: {
     // about a signal the door would refuse.
     const qty = JSON.parse(dep.qty) as MoneyWire;
     try {
-      checkStart(d, { orb_id: dep.orb_id, pair: dep.pair, qty, side: "buy" });
+      await deps.trading.prepare({ orb_id: dep.orb_id, pair: dep.pair, qty, side: "buy" });
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
       return blocked(error.message);
@@ -334,15 +334,5 @@ export function createReflex(deps: {
 export type Reflex = ReturnType<typeof createReflex>;
 
 /** What a threshold sees. Money is whole units per asset, never added across assets. */
-function sectorFacts(d: Database, sectorId: number) {
-  const realized = new Amounts();
-  const rows = d.query("SELECT content FROM journal WHERE sector_id = ? AND type = 'fill'").all(sectorId) as { content: string }[];
-  for (const r of rows) {
-    const pnl = (JSON.parse(r.content) as { pnl?: MoneyWire }).pnl;
-    if (pnl) realized.add(Money.from(pnl));
-  }
-  const open = (d.query("SELECT COUNT(*) AS n FROM missions WHERE sector_id = ? AND state != 'closed'").get(sectorId) as { n: number }).n;
-  return { open_missions: open, realized: realized.toRecord(), fills: rows.length };
-}
 
 export const versionHash = (blocks: Block[], defaults: Defaults) => canonicalHash({ blocks: blocks.map((b) => ({ kind: b.kind, hash: b.hash })), defaults });

@@ -1,10 +1,10 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { AssetId, isOneOf, type MoneyWire, move, newActionId, row, rows } from "@agentix/kernel";
+import { Amounts, AssetId, isOneOf, Money, MoneyWire, move, newActionId, row, rows } from "@agentix/kernel";
 import { MISSION_CLOSABLE, missionMachine } from "../lifecycle/machines";
 import { parseStored } from "../threads/manifest";
 import { append, type By } from "./journal";
-import { decideClose, decideEntry, decideStart, decideStop, type Kills, type MissionView, type OrbView, type Refusal } from "./engine";
+import { decideClose, decideEntry, decideStart, decideStop, type Kills, type MissionView, type OrbView, type Refusal, type UsdMeasure } from "./engine";
 import { killsOver, levelOf, missionTarget, orbTarget, type Target } from "./kills";
 import { actionsOf, closableOf, filledOf, getMission, isInFlight, positionOf, type Action, type Mission, type Side } from "./positions";
 
@@ -30,6 +30,8 @@ export const OrbPolicy = z.strictObject({
 });
 export const SectorPolicy = z.strictObject({
   max_open_missions: z.number().int().min(0).optional(),
+  // Your mandate: long-only unless this says otherwise. A short also needs the venue to declare it.
+  allow_short: z.boolean().optional(),
   // Enforced by the reflex, on each close and fill. `code` runs in its own sandbox. The effect is the
   // level of the kill a breach raises.
   thresholds: z.array(z.strictObject({ id: z.string().min(1), code: z.string().min(1), effect: z.enum(["reduce", "flatten"]) })).optional(),
@@ -91,15 +93,32 @@ export function requireDeclared(db: Database, threadId: number, ask: { side?: Si
  * may have happened. A position is in its entry's asset, so others never add in.
  */
 export function committedOn(db: Database, orbId: number, asset: string): bigint {
-  let n = 0n;
-  const missions = db.query("SELECT id FROM missions WHERE orb_id = ? AND state != 'closed'").all(orbId) as { id: number }[];
-  for (const { id } of missions) {
-    const entry = actionsOf(db, id).find((a) => a.effect === "open");
-    if (!entry || entry.qty_asset !== asset) continue;
-    n += positionOf(db, id);
-    if (isInFlight(entry)) n += BigInt(entry.qty_amount) - filledOf(db, entry.id);
+  return committedByMission(db, orbId)
+    .filter((m) => m.qty.asset === asset)
+    .reduce((n, m) => n + BigInt(m.qty.amount), 0n);
+}
+
+/** What each open mission on an orb has committed: its position, and what its entry could still add. */
+export function committedByMission(db: Database, orbId: number) {
+  const missions = rows(z.object({ id: z.number(), pair: z.string(), side: z.enum(["buy", "sell"]), thread_id: z.number() }), db.query("SELECT id, pair, side, thread_id FROM missions WHERE orb_id = ? AND state != 'closed'").all(orbId));
+  return missions.flatMap((m) => {
+    const entry = actionsOf(db, m.id).find((a) => a.effect === "open");
+    if (!entry) return [];
+    const amount = positionOf(db, m.id) + (isInFlight(entry) ? BigInt(entry.qty_amount) - filledOf(db, entry.id) : 0n);
+    return [{ ...m, qty: { amount: String(amount), asset: entry.qty_asset, decimals: entry.qty_decimals } satisfies MoneyWire }];
+  });
+}
+
+/** The sector's facts, as a threshold reads them. */
+export function sectorFacts(d: Database, sectorId: number) {
+  const realized = new Amounts();
+  const fills = rows(z.object({ content: z.string() }), d.query("SELECT content FROM journal WHERE sector_id = ? AND type = 'fill'").all(sectorId));
+  for (const r of fills) {
+    const pnl = z.object({ pnl: MoneyWire.optional() }).parse(JSON.parse(r.content)).pnl;
+    if (pnl) realized.add(Money.from(pnl));
   }
-  return n;
+  const open = row(z.object({ n: z.number() }), d.query("SELECT COUNT(*) AS n FROM missions WHERE sector_id = ? AND state != 'closed'").get(sectorId))?.n ?? 0;
+  return { open_missions: open, realized: realized.toRecord(), fills: fills.length };
 }
 
 export type StartMission = { orb_id: number; pair: string; side: Side; qty: MoneyWire; started_by: By["kind"]; command_id: string; command_hash: string };
@@ -163,10 +182,10 @@ const refuse = (r: Refusal | null) => {
 };
 
 /** The pre-check and start_mission's guard: the same question, creating nothing. */
-export function checkStart(db: Database, c: Pick<StartMission, "orb_id" | "pair" | "qty"> & { side?: Side }) {
+export function checkStart(db: Database, c: Pick<StartMission, "orb_id" | "pair" | "qty"> & { side?: Side }, usd?: UsdMeasure) {
   const o = orbView(db, c.orb_id);
   if (!o) throw new Refused("scope", `no orb ${c.orb_id}`);
-  refuse(decideStart(o, c));
+  refuse(decideStart({ ...o, usd }, c));
   if (c.side) requireDeclared(db, threadFor(db, c.orb_id, "trade").id, { side: c.side });
   return requireOrb(db, c.orb_id);
 }
@@ -196,10 +215,10 @@ const entryOf = (db: Database, m: Mission) => actionsOf(db, m.id).find((a) => a.
 const activeStop = (db: Database, m: Mission) => actionsOf(db, m.id).find((a) => a.effect === "stop" && isInFlight(a));
 
 /** The entry. Checks everything again: the answer the pre-check gave may be stale. */
-export function admitEntry(db: Database, missionId: number, qty: MoneyWire, by: By): Action {
+export function admitEntry(db: Database, missionId: number, qty: MoneyWire, by: By, usd?: UsdMeasure): Action {
   const m = requireOpen(db, missionId);
   db.query("UPDATE missions SET entry_tried = 1 WHERE id = ?").run(m.id);
-  refuse(decideEntry(orbView(db, m.orb_id)!, missionView(db, m), qty, by.kind));
+  refuse(decideEntry({ ...orbView(db, m.orb_id)!, usd }, missionView(db, m), qty, by.kind, m.side));
   requireDeclared(db, m.thread_id, { side: m.side });
   return mint(db, {
     sector_id: m.sector_id, orb_id: m.orb_id, mission_id: m.id, thread_id: m.thread_id, kind: "trade", effect: "open",

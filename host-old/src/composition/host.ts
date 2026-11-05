@@ -127,10 +127,10 @@ export function createHost(config: Config, deps: Deps = {}) {
     bus = b;
     const sb = createSandboxes({ bus: b, dataDir: config.dataDir, db: () => db, log, idleMs: deps.blockIdleMs, onHealth: (s, bad) => trading?.healthChanged(s, bad) });
     sandboxes = sb;
-    trading = createTrading({ db: () => db, sandboxes: sb, log, callTimeoutMs: deps.callTimeoutMs, sweepMs: deps.sweepMs, drainMs: config.drainMs });
-    const t = trading;
     const valuation = createValuation({ db: () => db, sandboxes: sb, timeoutMs: deps.callTimeoutMs });
     const evaluate = blockRunner(sb);
+    trading = createTrading({ db: () => db, sandboxes: sb, log, callTimeoutMs: deps.callTimeoutMs, sweepMs: deps.sweepMs, drainMs: config.drainMs, valuation, evaluate, dataDir: config.dataDir });
+    const t = trading;
     const model = toModel(config.model);
     const mg = createManagers({ db: () => db, model, dataDir: config.dataDir, trading: t, log });
     managers = mg;

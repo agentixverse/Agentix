@@ -34,8 +34,7 @@
         "1d",
         "1w"
       ],
-      "history_days": 3650,
-      "quotes": true
+      "history_days": 3650
     },
     "instruments": {
       "kinds": [

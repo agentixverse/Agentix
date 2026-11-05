@@ -1,0 +1,15 @@
+{
+  "name": "rules-dex",
+  "version": "1.0.0",
+  "author": "test",
+  "requires": { "network": "paper@^1" },
+  "account": "Simulated: a venue whose pairs are closed, expired or have a minimum.",
+  "hosts": [],
+  "permissions": [],
+  "capabilities": {
+    "simulated": true,
+    "market_data": { "quotes": true },
+    "instruments": { "kinds": ["spot"] },
+    "trade": { "order_types": ["market"], "sides": ["long"] }
+  }
+}

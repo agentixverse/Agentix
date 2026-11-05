@@ -14,7 +14,12 @@ export type Step = "scope" | "mission" | "kind" | "kill" | "policy";
 export type Refusal = { step: Step; reason: string };
 
 type Limit = { asset: string; amount: string };
-export type Rules = { orb: { pairs?: string[]; max_per_trade?: Limit; max_position?: Limit }; sector: { max_open_missions?: number } };
+export type Rules = { orb: { pairs?: string[]; max_per_trade?: Limit; max_position?: Limit }; sector: { max_open_missions?: number; allow_short?: boolean } };
+/**
+ * A trade in USD, as the door read it before its transaction: this entry, and everything committed
+ * on the orb, whole numbers at 8 places. The prices are read first; the quantities are read inside.
+ */
+export type UsdMeasure = { trade: bigint; committed: () => bigint };
 /** The strongest kill over a thing, and why each kill over it was raised. */
 export type Kills = { level: Level | null; why: readonly string[] };
 export const NO_KILLS: Kills = { level: null, why: [] };
@@ -35,6 +40,8 @@ export type OrbView = {
   openMissions: number;
   rules: Rules | { unreadable: string };
   kills: Kills;
+  /** Absent means nothing was read, so a limit in USD can't be measured and refuses. */
+  usd?: UsdMeasure;
 };
 
 /** What the door sees of a mission when it decides. */
@@ -74,23 +81,28 @@ function killed(k: Kills, act: Act, by: Who): Refusal | null {
  * Every layer of policy. A limit the door can't measure a trade against refuses it, the way a
  * crash does: it is never skipped, since that let a 100 USDC limit wave through a 5 ETH trade.
  */
-function policy(o: OrbView, pair: string, qty: MoneyWire, newMission: boolean): Refusal | null {
+function policy(o: OrbView, pair: string, qty: MoneyWire, newMission: boolean, side?: "buy" | "sell"): Refusal | null {
   if ("unreadable" in o.rules) return refused("policy", `the policy can't be read: ${o.rules.unreadable}`);
   const { orb, sector } = o.rules;
   if (orb.pairs && !orb.pairs.includes(pair)) return refused("policy", `${pair} isn't allowed on this orb`);
+  // The second key: long-only until you say otherwise. The venue's is its declaration.
+  if (side === "sell" && !sector.allow_short) return refused("policy", "your policy doesn't allow shorts");
   const amount = BigInt(qty.amount);
+  const USD = "fiat:usd";
   const unmeasurable = (limit: Limit, name: string) =>
-    limit.asset !== qty.asset ? refused("policy", `the ${name} limit is in ${limit.asset} and this trade is in ${qty.asset}, so the door can't measure it`) : null;
+    limit.asset === USD ? (o.usd ? null : refused("policy", `the ${name} limit is in USD and nothing could price this trade`)) : limit.asset !== qty.asset ? refused("policy", `the ${name} limit is in ${limit.asset} and this trade is in ${qty.asset}, so the door can't measure it`) : null;
   if (orb.max_per_trade) {
     const r = unmeasurable(orb.max_per_trade, "per-trade");
     if (r) return r;
-    if (amount > BigInt(orb.max_per_trade.amount)) return refused("policy", `${qty.amount} ${qty.asset} is over the limit of ${orb.max_per_trade.amount} per trade`);
+    const measured = orb.max_per_trade.asset === USD ? o.usd!.trade : amount;
+    if (measured > BigInt(orb.max_per_trade.amount)) return refused("policy", `${measured} ${orb.max_per_trade.asset} is over the limit of ${orb.max_per_trade.amount} per trade`);
   }
   if (orb.max_position) {
     const r = unmeasurable(orb.max_position, "position");
     if (r) return r;
-    const committed = o.committed(qty.asset);
-    if (committed + amount > BigInt(orb.max_position.amount)) return refused("policy", `${committed + amount} ${qty.asset} would pass the limit of ${orb.max_position.amount}`);
+    const inUsd = orb.max_position.asset === USD;
+    const after = inUsd ? o.usd!.committed() + o.usd!.trade : o.committed(qty.asset) + amount;
+    if (after > BigInt(orb.max_position.amount)) return refused("policy", `${after} ${orb.max_position.asset} would pass the limit of ${orb.max_position.amount}`);
   }
   if (newMission && sector.max_open_missions !== undefined && o.openMissions >= sector.max_open_missions) {
     return refused("policy", `the sector is at its limit of ${sector.max_open_missions} open missions`);
@@ -99,14 +111,14 @@ function policy(o: OrbView, pair: string, qty: MoneyWire, newMission: boolean): 
 }
 
 /** Starting a mission: the pre-check and start_mission's guard, the same question. */
-export const decideStart = (o: OrbView, c: { pair: string; qty: MoneyWire }): Refusal | null =>
-  scope(o) ?? kind(o) ?? (o.busy.has(c.pair) ? refused("mission", `${c.pair} is busy on orb ${o.id}`) : null) ?? killed(o.kills, "start", "user") ?? policy(o, c.pair, c.qty, true);
+export const decideStart = (o: OrbView, c: { pair: string; qty: MoneyWire; side?: "buy" | "sell" }): Refusal | null =>
+  scope(o) ?? kind(o) ?? (o.busy.has(c.pair) ? refused("mission", `${c.pair} is busy on orb ${o.id}`) : null) ?? killed(o.kills, "start", "user") ?? policy(o, c.pair, c.qty, true, c.side);
 
 /** The entry. Checks everything again: the answer the pre-check gave may be stale. */
-export function decideEntry(o: OrbView, m: MissionView, qty: MoneyWire, by: Who): Refusal | null {
+export function decideEntry(o: OrbView, m: MissionView, qty: MoneyWire, by: Who, side?: "buy" | "sell"): Refusal | null {
   if (m.state === "closed") return refused("mission", `mission ${m.id} is closed`);
   if (m.state !== "opening") return refused("mission", `mission ${m.id} is ${m.state}, so it can't enter`);
-  return scope(o) ?? killed(m.kills, "start", by) ?? policy(o, m.pair, qty, false);
+  return scope(o) ?? killed(m.kills, "start", by) ?? policy(o, m.pair, qty, false, side);
 }
 
 export type Close = { refusal: Refusal } | { closing: boolean; send: { cancel: string } | { close: bigint } | null };

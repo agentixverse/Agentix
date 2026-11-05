@@ -12,7 +12,7 @@ description: "The only place an action is created, and how it moves to done."
   <Step title="Mission">It is open, and the action belongs to it. This applies to trades; a transfer or signature has no mission.</Step>
   <Step title="Kind">The thread [declared](/threads/spec#capabilities) this action kind, side and order type. Anything undeclared fails closed. For an entry, the pair is one it lists, of a kind it declared, and the size goes on the lot step and over the minimum. A close isn't asked: it must always be able to go.</Step>
   <Step title="Kills">Nothing over this orb, mission, strategy or sector stops new risk. See the [kill switch](/threads/kill-switch).</Step>
-  <Step title="Policy">Every layer passes. A crash or a timeout counts as a refusal.</Step>
+  <Step title="Policy">Every layer passes: limits in USD, your long-or-short mandate, thresholds. A crash or a timeout counts as a refusal. So does a market that is closed, a pair past its expiry, or a price that can't be read. Prices can't be read inside the transaction, so they are read just before it, and the quantities they multiply are read inside it, so two entries can't both spend the same room.</Step>
   <Step title="Create">The door mints the action id and writes it as `requested` **before anything leaves the box**.</Step>
   <Step title="Send">The door writes `sent`, **then** the action goes to the thread, which uses the id as its idempotency key at the venue. Writing first means a crash can never hide something that already left.</Step>
 </Steps>

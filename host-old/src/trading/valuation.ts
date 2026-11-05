@@ -75,11 +75,22 @@ export function createValuation(deps: { db: () => Database | null; sandboxes: Pi
   return {
     /** A paper sector uses the paper venue's prices; a live one, the source you chose. */
     async value(m: Money, o: { mode: "paper" | "live"; at?: number }): Promise<Value> {
+      const { quote, source } = await this.quoteOf(m.asset, o);
+      return valueInUsd(m, quote, { at: o.at ?? Date.now(), maxAgeMs, source });
+    },
+
+    /** One asset's price, to value amounts with later, when reading it isn't possible: inside the door's transaction. */
+    async priced(asset: string, o: { mode: "paper" | "live" }) {
+      const { quote, source } = await this.quoteOf(asset, o);
+      return { closed: quote.closed === true, usd: (m: Money) => valueInUsd(m, quote, { at: Date.now(), maxAgeMs, source }).usd.amount };
+    },
+
+    async quoteOf(asset: string, o: { mode: "paper" | "live"; at?: number }) {
       const d = deps.db();
       if (!d) throw new NoValue("the database is closed");
       const release = o.mode === "paper" ? paperVenue(d) : chosenSource(d);
       const source = release.manifest.name;
-      const uri = `market://${encodeURIComponent(m.asset)}/${encodeURIComponent(USD.asset)}/quote${o.at === undefined ? "" : `?at=${o.at}`}`;
+      const uri = `market://${encodeURIComponent(asset)}/${encodeURIComponent(USD.asset)}/quote${o.at === undefined ? "" : `?at=${o.at}`}`;
       let reply: unknown;
       try {
         reply = await deps.sandboxes.call({ release_hash: release.hash, thread: source, orb_id: 0, sector_id: 0 }, "resources/read", { uri }, deps.timeoutMs);
@@ -88,7 +99,7 @@ export function createValuation(deps: { db: () => Database | null; sandboxes: Pi
       }
       const quote = Quote.safeParse(reply);
       if (!quote.success) throw new NoValue(`${source} answered in the wrong shape`);
-      return valueInUsd(m, quote.data, { at: o.at ?? Date.now(), maxAgeMs, source });
+      return { quote: quote.data, source };
     },
   };
 }

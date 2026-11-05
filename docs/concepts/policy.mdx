@@ -12,12 +12,15 @@ Every layer must pass.
 | Layer | Example |
 |---|---|
 | Tradespace | at most 20% of USDC holdings at risk |
-| Sector | reserve floor 1,000 USDC; at most 3 open missions |
-| Orb | only ETH/USDC; at most 0.5 ETH per trade; no weekend trading |
+| Sector | reserve floor 1,000 USDC; at most 3 open missions; shorts allowed or not |
+| Orb | only ETH/USDC; at most $100 per trade; at most $1,000 in positions; no weekend trading |
 | Deployment | the strategy's own thresholds |
 
 - A strategy can tighten a policy, never loosen it.
-- **Every limit names its asset.** A trade the door can't measure against a limit, because they are in different assets, is refused, never waved through. Any amount can be valued in USD at your price source, refusing when the price is missing or old. The door measures limits in USD with it next.
+- **Every limit names its asset, and USD is the one that fits everything.** A limit in `fiat:usd` measures every trade, whatever its asset, at [what it can lose](/threads/spec#what-a-usd-limit-measures), valued at [your price source](/threads/spec#your-price-source). Its amount is a whole number at 8 places: $100 is `10000000000`. A limit in any other asset measures only trades in that asset, and any other trade is refused, never waved through.
+- **A price that can't be read refuses the trade.** No source, a source that is down, an old price: nothing opens. The same limit never stops a close.
+- **An entry is measured 1% high,** since the price can move before it fills. A position that grows in USD as the price rises blocks new entries, and never force-sells. A threshold can do that if you want it.
+- **Long-only until you say otherwise.** `allow_short` on the sector is your key; the thread [declaring `short`](/threads/spec#capabilities) is the venue's. A short needs both.
 - You can change a policy. You can't bypass it, even for your own trades.
 
 ## Policy is the list; the door is the bouncer
@@ -34,6 +37,6 @@ Policy is not a gate in front of the door. A second gate could be walked around,
 
 - **Pre-check:** before the scout wakes, the door is asked the same question without creating anything. A doomed signal costs no model call; only the real check counts.
 - **[Reconciliation](/threads/reconciliation)** checks Agentix's record against the venue's statement, in double entry. A difference nobody has explained waits in suspense, and the orb takes no new risk until it clears.
-- **A threshold block** is an [expression](/concepts/strategies#a-block) over the sector's facts: open missions, fills, and realized P&L per asset. The reflex evaluates it on every bar close and every fill, and the door evaluates the same one before an action. It is checked when it is saved, so it always finishes. It is stored when it changes. **If it fails to evaluate, it counts as violated**, and the kill names it.
+- **A threshold block** is an [expression](/concepts/strategies#a-block) over the sector's facts: open missions, fills, and realized P&L per asset. The reflex evaluates it on every bar close and every fill, and the door evaluates the same one before a trade opens, reading the facts as if it had. So a limit on open missions refuses the trade that would break it, rather than raising a kill after. It is checked when it is saved, so it always finishes. It is stored when it changes. **If it fails to evaluate, it counts as violated**, and the kill names it.
 - **Closes are never refused by risk limits.** A close is the opposite side of the mission's position, for no more than that position **minus closes already in flight**. A resting stop is cancelled before anything closes around it; otherwise both fire and the mission ends up short.
 - The UI says which limits hold offline and which only hold while Agentix runs.

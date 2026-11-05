@@ -1,5 +1,5 @@
-import type { MoneyWire } from "@agentix/kernel";
-import { DECIMAL, type Instrument } from "../threads/market";
+import { Money, type MoneyWire } from "@agentix/kernel";
+import { DECIMAL, type Instrument, type Quote } from "../threads/market";
 import { Refused } from "./door";
 import type { Side } from "./positions";
 
@@ -39,4 +39,47 @@ export function fitTrigger(i: Instrument, trigger: string, side: Side): string {
   const whole = text.slice(0, text.length - at);
   const fraction = text.slice(text.length - at).replace(/0+$/, "");
   return fraction ? `${whole}.${fraction}` : whole;
+}
+
+/** Times a decimal string, keeping every digit. */
+function times(amount: bigint, decimals: number, by: string): { amount: bigint; decimals: number } {
+  return { amount: amount * scaled(by, places(by)), decimals: decimals + places(by) };
+}
+
+const venuePrice = (i: Instrument, venue: Quote | null, side: "bid" | "ask") => {
+  const price = venue?.[side];
+  if (!price) throw new Refused("instrument", `the venue can't say what ${i.pair} costs, and only it knows`);
+  return price;
+};
+
+/**
+ * The most this trade can lose, as far as that can be known, in the asset to value it in. The table
+ * is docs/threads/spec.mdx#what-a-usd-limit-measures. An option's or an outcome's price is the
+ * venue's, since no price source has one; everything else is valued at your source.
+ */
+export function atRisk(i: Instrument, side: Side, qty: MoneyWire, venue: Quote | null): Money {
+  const n = BigInt(qty.amount);
+  const of = (x: { amount: bigint; decimals: number }, asset: string) => Money.of(x.amount, asset, x.decimals);
+  const size = times(n, qty.decimals, i.contract_size);
+  if (i.kind === "perp" || i.kind === "future" || (i.kind === "option" && side === "sell")) return of(size, i.contract_asset);
+  if (i.kind === "option") return of(times(size.amount, size.decimals, venuePrice(i, venue, "ask")), i.price_asset);
+  if (i.kind === "outcome" && side === "sell") return of(size, i.settle);
+  if (i.kind === "outcome") return of(times(size.amount, size.decimals, venuePrice(i, venue, "ask")), i.price_asset);
+  return of(size, i.base);
+}
+
+// The price can move between this check and the fill, so an entry is measured a little high.
+const BUFFER_BPS = 100n;
+export const withBuffer = (usd: bigint) => (usd * (10_000n + BUFFER_BPS) + 9_999n) / 10_000n;
+
+/** What the venue says about this pair now. A venue that serves no quotes has no market state to check. */
+export function checkVenue(i: Instrument, qty: MoneyWire, side: Side, venue: Quote | null, now: number) {
+  if (i.expiry !== undefined && i.expiry <= now) throw new Refused("instrument", `${i.pair} has expired`);
+  if (venue?.closed) throw new Refused("instrument", `the market for ${i.pair} is closed, so nothing new opens`);
+  const price = side === "buy" ? venue?.ask : venue?.bid;
+  if (i.min_notional && price) {
+    const worth = times(BigInt(qty.amount), qty.decimals, price);
+    const at = Math.max(worth.decimals, places(i.min_notional));
+    if (worth.amount * 10n ** BigInt(at - worth.decimals) < scaled(i.min_notional, at)) throw new Refused("instrument", `${i.pair} has a minimum value of ${i.min_notional}`);
+  }
 }
