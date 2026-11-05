@@ -17,7 +17,6 @@ These tables replace the previous app's 18. Each one arrives with the flow that 
 | `missions` | deployment (empty until Flow 07), orb, the thread it trades through, pair, side, state, started_by | `trade_actions` |
 | `journal` | typed entries, fills among them, owned by a sector. The database refuses updates and deletes | `journal_entries`, `fills` |
 | `actions` | the door's record: one row per action and its state | the execution half of `trade_actions`; `intents` (armed state now lives in the block) |
-| `tape` | fetched bars, named by hash. Goes in build plan 1.3: a decision keeps a fingerprint, and history stays in the market thread's store | new |
 | `templates`, `template_versions` | a template and its versions, each with its blocks and its own values; a version never changes | the strategy tables |
 | `tests` | studio runs: setup, state and report. A test writes nothing else: its trades are calculated, and appear only in the report | the legacy backtest tables |
 | `managers` | one per mission: its state, and the journal `seq` it has read to | new |

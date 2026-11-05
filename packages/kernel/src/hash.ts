@@ -1,5 +1,5 @@
 /**
- * Canonical JSON and its sha256: how a command, a release, a tape read, a brief or a report is named by what it is.
+ * Canonical JSON and its sha256: how a command, a release, a read of bars, a brief or a report is named by what it is.
  *
  * Owns:    —
  * Offers:  canonical, sha256, canonicalHash

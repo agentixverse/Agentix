@@ -284,7 +284,7 @@ export const MIGRATIONS: Migration[] = [
   {
     // Flow 06. A manager per mission: where it has read the journal to, so a crash re-delivers
     // what it hadn't finished. Its conversation lives in Mastra's memory, never here. A brief is
-    // what the scout saw, kept under its hash, as tape segments are.
+    // what the scout saw, kept under its hash.
     id: "0007-agents",
     sql: `
       CREATE TABLE managers (
@@ -373,6 +373,15 @@ export const MIGRATIONS: Migration[] = [
     verify(db) {
       hasColumns(db, "postings", ["sector_id", "orb_id", "seq", "entry", "account", "asset", "decimals", "amount"]);
       if (db.query("SELECT 1 FROM journal WHERE type = 'fill' LIMIT 1").get()) throw new Error("this database has fills from before the books; start a new data folder");
+    },
+  },
+  {
+    // Build plan 1.3. Bars are the market thread's, in its own store. A decision keeps a
+    // fingerprint of what it read, and Agentix keeps no bars.
+    id: "0011-no-stored-bars",
+    sql: `DROP TABLE tape;`,
+    verify(db) {
+      if (db.query("SELECT 1 FROM sqlite_master WHERE name = 'tape'").get()) throw new Error("the tape table is still here");
     },
   },
 ];

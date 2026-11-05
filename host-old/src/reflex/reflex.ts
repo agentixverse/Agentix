@@ -10,7 +10,7 @@ import { Refusal } from "../tradespace/errors";
 import { getSector } from "../tradespace/sectors";
 import type { Block, Evaluate, Outcome } from "./blocks";
 import { storeBlock } from "./blocks";
-import { closedBy, intervalMs, isStale, type Bar } from "./tape";
+import { closedBy, intervalMs, isStale, type Bar } from "./bars";
 import { Amounts, canonicalHash, failPoint, Money, type MoneyWire, rows, singleFlight, sqlList } from "@agentix/kernel";
 import { DEPLOYMENT_WATCHED, MISSION_HOLDING } from "../lifecycle/machines";
 
@@ -33,7 +33,7 @@ export const DeploymentRow = z.object({
 export type Deployment = z.infer<typeof DeploymentRow>;
 /** What a template states for itself, as a recipe states its quantities. Every value is optional. */
 export type Defaults = { pairs?: string[]; interval?: string; qty?: MoneyWire };
-export type ReadBars = (d: Deployment, from: number, to: number) => Promise<{ bars: Bar[]; hash: string; uri: string; thread: string }>;
+export type ReadBars = (d: Deployment, from: number, to: number) => Promise<{ bars: Bar[]; fingerprint: string; uri: string; thread: string }>;
 
 const blocksOf = (db: Database, versionId: number): Block[] => {
   const row = db.query("SELECT blocks FROM template_versions WHERE id = ?").get(versionId) as { blocks: string };
@@ -141,7 +141,7 @@ export function createReflex(deps: {
         cause: key,
         content: {
           key, deployment_id: dep.id, orb_id: dep.orb_id, pair: dep.pair, bar_t: barT,
-          input: { thread: segment.thread, uri: segment.uri, from, to: now, tape_hash: segment.hash },
+          input: { thread: segment.thread, uri: segment.uri, from, to: now, fingerprint: segment.fingerprint },
         },
       })
     ).immediate();
@@ -149,8 +149,8 @@ export function createReflex(deps: {
     const blocked = (reason: string) =>
       d.transaction(() => append(d, { sector_id: dep.sector_id, type: "blocked", by: REFLEX, cause: key, content: { orb_id: dep.orb_id, pair: dep.pair, reason } })).immediate();
 
-    // The pre-check: fresh tape first, so this holds with the scout off.
-    if (isStale(barT, dep.interval, now)) return blocked(`stale tape: as_of ${barT + intervalMs(dep.interval)}`);
+    // The pre-check: fresh market data first, so this holds with the scout off.
+    if (isStale(barT, dep.interval, now)) return blocked(`stale market data: as_of ${barT + intervalMs(dep.interval)}`);
     const failed = await conditionFails(deps.evaluate, blocks, bars);
     if (failed) return blocked(failed);
     // The rest of the pre-check is the door's own question, creating nothing. Nobody is asked
@@ -165,7 +165,7 @@ export function createReflex(deps: {
     let by: By["kind"] = "reflex";
     if (deps.judge && getSector(d, dep.sector_id).scout_on) {
       const j = await deps.judge(d, {
-        key, sector_id: dep.sector_id, orb_id: dep.orb_id, deployment_id: dep.id, pair: dep.pair, interval: dep.interval, qty, bar_t: barT, tape_hash: segment.hash, bars,
+        key, sector_id: dep.sector_id, orb_id: dep.orb_id, deployment_id: dep.id, pair: dep.pair, interval: dep.interval, qty, bar_t: barT, fingerprint: segment.fingerprint, bars,
       });
       d.transaction(() => {
         append(d, { sector_id: dep.sector_id, type: "scout.decided", by: SCOUT, cause: key, content: { key, go: j.go, reason: j.reason, brief_hash: j.brief_hash, ms: j.ms } });

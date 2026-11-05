@@ -196,7 +196,11 @@ describe("live", () => {
     const entries = await journal(h, sector);
     const signals = entries.filter((e) => e.type === "signal");
     expect(new Set(signals.map((e) => e.content.bar_t)).size).toBe(signals.length);
-    expect(signals[0].content.input.tape_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(signals[0].content.input.fingerprint).toMatch(/^[0-9a-f]{64}$/);
+    // A decision cites what it read, and no bars are stored (build plan 1.3).
+    const stored = new Database(join(dir, "agentix.db"), { readonly: true });
+    expect(stored.query("SELECT 1 FROM sqlite_master WHERE name = 'tape'").get()).toBeNull();
+    stored.close();
     const started = entries.filter((e) => e.type === "mission.started");
     expect(started.every((e) => e.by.kind === "reflex")).toBe(true);
     const db = new Database(join(dir, "agentix.db"), { readonly: true });
@@ -224,7 +228,7 @@ describe("live", () => {
     expect(entries.filter((e) => e.type === "block.unknown")).toEqual([]);
   });
 
-  test("stale tape is refused in the pre-check, with no scout to ask (rule 12)", async () => {
+  test("stale market data is refused in the pre-check, with no scout to ask (rule 12)", async () => {
     const { h, orb, sector } = await setup();
     const t = (await template(h, ALWAYS, NEVER)).body;
     await deploy(h, t.version_id, orb, "stale-ok/USDC");
@@ -254,7 +258,7 @@ describe("restarts", () => {
     const db = new Database(join(dir, "agentix.db"));
     const seq = (db.query("SELECT MAX(seq) AS s FROM journal WHERE sector_id = ?").get(sector.id) as { s: number }).s + 1;
     db.query(`INSERT INTO journal (sector_id, seq, type, at, visible_at, by_kind, cause, content) VALUES (?, ?, 'signal', 1, 1, 'reflex', 'signal:pending', ?)`).run(
-      sector.id, seq, JSON.stringify({ key: "signal:pending", deployment_id: dep.id, orb_id: orb.id, pair: "x", bar_t: 1, input: { thread: "x", uri: "x", from: 0, to: 1, tape_hash: "x" } })
+      sector.id, seq, JSON.stringify({ key: "signal:pending", deployment_id: dep.id, orb_id: orb.id, pair: "x", bar_t: 1, input: { thread: "x", uri: "x", from: 0, to: 1, fingerprint: "x" } })
     );
     db.close();
     const b = await host(dir, threads);
@@ -422,9 +426,9 @@ describe("the studio", () => {
     const r = await runStudio(h, t.version_id, T0, T0 + 120_000);
     expect(r.report.fills.length).toBeGreaterThan(1);
     const after = rows();
-    // Its own row holds the report. Reading the tape keeps the segment it read, and reconciliation
+    // Its own row holds the report, and reconciliation
     // writes on its own schedule; neither is the test's.
-    for (const n of ["tests", "tape", "journal"]) delete before[n], delete after[n];
+    for (const n of ["tests", "journal"]) delete before[n], delete after[n];
     expect(after).toEqual(before);
     expect(await traces()).toBe(tracesBefore);
     expect(existsSync(join(dir, "tests"))).toBe(false);
@@ -471,7 +475,7 @@ describe("the studio", () => {
   }, 40_000);
 });
 
-describe("the paper tape", () => {
+describe("paper market data", () => {
   test("paper-dex refuses a last-N read and serves from/to the same way every time", async () => {
     const { h, orb } = await setup({}, "paper-net", ["paper-dex"]);
     const t = (await template(h, ALWAYS, NEVER)).body;
@@ -482,7 +486,8 @@ describe("the paper tape", () => {
     await until(async () => (await h.call("GET", `/tests/${b.id}`)).body.state === "done", 20_000, "done");
     const ra = (await h.call("GET", `/tests/${a.id}`)).body.report;
     const rb = (await h.call("GET", `/tests/${b.id}`)).body.report;
-    expect(ra.tape_hash).toBe(rb.tape_hash);
+    expect(ra.fingerprint).toMatch(/^[0-9a-f]{64}$/);
+    expect(ra.fingerprint).toBe(rb.fingerprint);
     expect(ra.bars).toBe(48);
     void orb;
   }, 40_000);

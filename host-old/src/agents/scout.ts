@@ -4,7 +4,7 @@ import { z } from "zod";
 import { canonicalHash, type MoneyWire } from "@agentix/kernel";
 import { OrbPolicy, SectorPolicy, committedOn } from "../trading/door";
 import { positionOf } from "../trading/positions";
-import type { Bar } from "../reflex/tape";
+import type { Bar } from "../reflex/bars";
 import type { Model } from "./model";
 
 // The scout: one per sector, with no memory. It gets a brief built from local data and a few
@@ -25,7 +25,7 @@ export type Signal = {
   interval: string;
   qty: MoneyWire;
   bar_t: number;
-  tape_hash: string;
+  fingerprint: string;
   bars: Bar[];
 };
 
@@ -58,7 +58,7 @@ export function buildBrief(db: Database, s: Signal) {
     .reverse()
     .map((e) => ({ seq: e.seq, type: e.type, at: e.at, ...summary(e.type, JSON.parse(e.content)) }));
   return {
-    signal: { deployment_id: s.deployment_id, pair: s.pair, interval: s.interval, bar_t: s.bar_t, qty: s.qty, tape_hash: s.tape_hash },
+    signal: { deployment_id: s.deployment_id, pair: s.pair, interval: s.interval, bar_t: s.bar_t, qty: s.qty, fingerprint: s.fingerprint },
     bars: s.bars.slice(-BRIEF_BARS),
     open_on_orb: open,
     limits: { orb: policy, sector: { ...sectorPolicy, thresholds: (thresholds ?? []).map((t) => t.id) }, committed_in_asset: committed },

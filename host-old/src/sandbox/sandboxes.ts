@@ -82,7 +82,7 @@ export function createSandboxes(deps: {
   const startingNow = new Map<string, Promise<Live>>();
   let stopped = false;
 
-  // A worker for no orb (a block, a test's tape) has no lifecycle of its own to end it, so it
+  // A worker for no orb (a block, a test's reads) has no lifecycle of its own to end it, so it
   // ends when unused, or every block ever tested would keep a process until the host stopped.
   const idleMs = deps.idleMs ?? 60_000;
   const idleTimer = setInterval(() => {

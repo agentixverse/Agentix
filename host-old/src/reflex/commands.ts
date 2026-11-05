@@ -5,7 +5,7 @@ import { DEPLOYMENT_WINDABLE, deploymentMachine } from "../lifecycle/machines";
 import { Refusal } from "../tradespace/errors";
 import { storeBlock, type Block } from "./blocks";
 import { versionHash, type Defaults, type Deployment } from "./reflex";
-import { intervalMs } from "./tape";
+import { intervalMs } from "./bars";
 
 /** A template must yield an entry and an exit, or there is nothing safe to run. */
 export function createTemplate(db: Database, dataDir: string, c: { command_id: string; name: string; blocks: { kind: Block["kind"]; name: string; code: string }[]; values?: Defaults }) {

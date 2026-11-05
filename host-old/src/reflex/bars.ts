@@ -1,10 +1,9 @@
-import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { canonicalHash } from "@agentix/kernel";
 
 export type Bar = [t: number, o: number, h: number, l: number, c: number, v: number];
 
-const TapeReply = z.object({
+const BarsReply = z.object({
   simulated: z.boolean().optional(),
   provenance: z.string().optional(),
   bars: z.array(z.tuple([z.number(), z.number(), z.number(), z.number(), z.number(), z.number()])),
@@ -17,7 +16,7 @@ export function intervalMs(interval: string): number {
   return Number(m[1]) * UNITS[m[2]!]!;
 }
 
-export const tapeUri = (pair: string, interval: string, from: number, to: number) => {
+export const barsUri = (pair: string, interval: string, from: number, to: number) => {
   const [base, quote = "USDC"] = pair.split("/");
   return `market://${encodeURIComponent(base!)}/${encodeURIComponent(quote)}/ohlc?interval=${interval}&from=${from}&to=${to}`;
 };
@@ -34,24 +33,19 @@ export function isStale(lastBarT: number | undefined, interval: string, now: num
   return lastBarT === undefined || now - (lastBarT + ms) > 2 * ms;
 }
 
-// Reads a range from the thread that trades it, and keeps the segment under its hash. Decisions
-// cite the segment and never copy its bars.
-export async function readSegment(
-  db: Database,
+// Reads a range from the thread that trades it. Nothing is stored: the bars are the thread's, and
+// a decision keeps only this fingerprint of what it read, so a later read can say they changed.
+export async function readBars(
   call: (method: string, params: unknown) => Promise<unknown>,
   thread: string,
   pair: string,
   interval: string,
   from: number,
   to: number
-): Promise<{ bars: Bar[]; hash: string; uri: string }> {
-  const uri = tapeUri(pair, interval, from, to);
-  const parsed = TapeReply.safeParse(await call("resources/read", { uri }));
-  if (!parsed.success) throw new Error(`${thread} sent its tape in the wrong shape`);
+): Promise<{ bars: Bar[]; fingerprint: string; uri: string }> {
+  const uri = barsUri(pair, interval, from, to);
+  const parsed = BarsReply.safeParse(await call("resources/read", { uri }));
+  if (!parsed.success) throw new Error(`${thread} sent its bars in the wrong shape`);
   const bars = parsed.data.bars as Bar[];
-  const hash = canonicalHash({ thread, pair, interval, bars });
-  db.query("INSERT OR IGNORE INTO tape (hash, thread, uri, from_ms, to_ms, bars, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?)").run(
-    hash, thread, uri, from, to, JSON.stringify(bars), Date.now()
-  );
-  return { bars, hash, uri };
+  return { bars, fingerprint: canonicalHash({ thread, pair, interval, bars }), uri };
 }

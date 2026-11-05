@@ -1,5 +1,5 @@
 /**
- * A test is a calculation, not a place: the template's blocks and the door's checks over closed bars on the tape clock, with fills priced by the costs the test is given. It saves only its report, named by its hash.
+ * A test is a calculation, not a place: the template's blocks and the door's checks over closed bars, with fills priced by the costs the test is given. It saves only its report, named by its hash.
  *
  * Owns:    tests, the test machine
  * Offers:  —

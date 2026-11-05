@@ -147,7 +147,7 @@ describe("the scout", () => {
     expect(of(e, "mission.started")).toEqual([]);
   });
 
-  test("a go starts the mission as the scout, citing a stored brief that cites the tape", async () => {
+  test("a go starts the mission as the scout, citing a stored brief that cites what it read", async () => {
     const { h, dir, sector, orb } = await setup();
     await deploy(h, orb);
     await until(async () => of(await journal(h, sector), "mission.started").length > 0, 8000, "a mission");
@@ -158,7 +158,7 @@ describe("the scout", () => {
     const db = new Database(join(dir, "agentix.db"), { readonly: true });
     const brief = JSON.parse((db.query("SELECT content FROM briefs WHERE hash = ?").get(decided.content.brief_hash) as { content: string }).content);
     db.close();
-    expect(brief.signal.tape_hash).toBe(of(e, "signal")[0].content.input.tape_hash);
+    expect(brief.signal.fingerprint).toBe(of(e, "signal")[0].content.input.fingerprint);
     expect(brief.bars.length).toBeGreaterThan(0);
     expect(asked.find((a) => a.who === "scout")!.body.response_format.type).toBe("json_schema");
   });

@@ -176,7 +176,7 @@ describe("one bad unit reaches only its own scope", () => {
     expect((await journal(h, sector)).some((e) => e.type === "fill")).toBe(false);
   });
 
-  test("a venue whose tape hangs doesn't make another sector's reflex skip bars", async () => {
+  test("a venue whose market data hangs doesn't make another sector's reflex skip bars", async () => {
     const { h, orb } = await setup();
     const other = await desk(h);
     const t = (await template(h, ALWAYS)).body;

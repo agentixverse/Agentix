@@ -47,7 +47,7 @@ const SCHEMAS = {
     orb_id: z.number(),
     pair: z.string(),
     bar_t: z.number(),
-    input: z.strictObject({ thread: z.string(), uri: z.string(), from: z.number(), to: z.number(), tape_hash: z.string() }),
+    input: z.strictObject({ thread: z.string(), uri: z.string(), from: z.number(), to: z.number(), fingerprint: z.string() }),
   }),
   no_go: z.strictObject({ key: z.string(), reason: z.string() }),
   "scout.decided": z.strictObject({ key: z.string(), go: z.boolean(), reason: z.string(), brief_hash: z.string(), ms: z.number().int() }),

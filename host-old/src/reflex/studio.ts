@@ -7,7 +7,7 @@ import { Refusal } from "../tradespace/errors";
 import type { Block, Evaluate } from "./blocks";
 import { conditionFails, exitFires, lookback, probeFires } from "./reflex";
 import { apply, type Book, decideClose, decideStart, missionOf, NO_KILLS, orbOf } from "../trading/engine";
-import { closedBy, intervalMs, isStale, readSegment } from "./tape";
+import { closedBy, intervalMs, isStale, readBars } from "./bars";
 
 export type TestSetup = {
   thread: string;
@@ -58,14 +58,13 @@ export function createTest(
 
 /**
  * A test is a calculation, not a place. The reflex's own decisions run over closed bars on the
- * tape clock, the door's check that a pair holds one mission at a time is applied, and each order
+ * bar they closed on, the door's check that a pair holds one mission at a time is applied, and each order
  * fills at the next bar's open, plus slippage and fees. It writes nothing: its caller saves the
  * report, and there is no sector, orb, mission or journal entry to clean up.
  */
 export async function runTest(deps: {
   setup: TestSetup;
   blocks: Block[];
-  tapeDb: Database;
   sandboxes: Pick<Sandboxes, "call">;
   evaluate: Evaluate;
   cancelled: () => boolean;
@@ -73,8 +72,8 @@ export async function runTest(deps: {
   const { setup, blocks, evaluate } = deps;
   const ms = intervalMs(setup.interval);
   const scope = { release_hash: setup.release_hash, thread: setup.thread, orb_id: 0, sector_id: 0 };
-  const segment = await readSegment(deps.tapeDb, (m, p) => deps.sandboxes.call(scope, m, p), setup.thread, setup.pair, setup.interval, setup.from, setup.to);
-  if (!segment.bars.length) throw new Error("the tape has no bars in that range");
+  const segment = await readBars((m, p) => deps.sandboxes.call(scope, m, p), setup.thread, setup.pair, setup.interval, setup.from, setup.to);
+  if (!segment.bars.length) throw new Error("the thread has no bars in that range");
 
   const [, quote = "USDC"] = setup.pair.split("/");
   const quoteAsset = `sim:${quote.toLowerCase()}`;
@@ -151,7 +150,7 @@ export async function runTest(deps: {
 
   const body = {
     bars: segment.bars.length,
-    tape_hash: segment.hash,
+    fingerprint: segment.fingerprint,
     signals,
     fills,
     realized: realized.toRecord(),

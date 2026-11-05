@@ -11,7 +11,7 @@ Every move here is either **stated** by a concept page or the map, or **filled i
 
 ## The shape
 
-Agentix is not one state machine. It is 22 small ones that never share a field. They affect each other in only three ways:
+Agentix is not one state machine. It is 21 small ones that never share a field. They affect each other in only three ways:
 
 | Link | Meaning | Example |
 |---|---|---|
@@ -57,7 +57,7 @@ flowchart LR
   position -. raises .-> kill
 ```
 
-## All 22 machines
+## All 21 machines
 
 | Machine | One per | Kind | Where it lives | Who moves it | Source |
 |---|---|---|---|---|---|
@@ -74,7 +74,6 @@ flowchart LR
 | [Host](#host) | machine | in memory | the running process | boot and shutdown | stated; `draining` from the review |
 | [Sandbox](#sandbox) | release, scope and config | in memory | workerd | the spawner | `unhealthy` stated; the rest filled in; built in Flow 03 |
 | [Freshness](#freshness) | thread, pair and interval | derived | `as_of` against the clock | the clock | stated; built in Flow 05 |
-| [Tape segment](#tape-segment) | range of bars | stored | `tape` | the host | built in Flow 05; goes in build plan 1.3 |
 | [Entry](#entry) | journal entry | derived | `visible_at` against the clock | the clock | stated |
 | [Release](#release) | content hash | stored | `thread_registry` | the scan, you | stated; built in Flow 02 |
 | [Attachment](#attachment) | thread on an orb | stored | `threads` | you | filled in; built in Flow 02 |
@@ -358,20 +357,6 @@ stateDiagram-v2
   [*] --> fresh
   fresh --> stale: older than its interval allows
   stale --> fresh: a new bar
-```
-
-### Tape segment
-
-<Note>**Goes in build plan 1.3.** Agentix stops keeping bars: a decision keeps a fingerprint of the window it read, and history stays in the market thread's own store. This machine describes the code until then.</Note>
-
-Named by its hash. A failed fetch leaves no segment, and bytes that don't match their hash are refused.
-
-```mermaid
-stateDiagram-v2
-  %% machine: segment
-  [*] --> cached: bars served and hashed
-  cached --> dropped: nothing cites it
-  dropped --> [*]
 ```
 
 ### Entry

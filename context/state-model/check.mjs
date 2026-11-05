@@ -27,7 +27,7 @@ const say = (line = "") => {
 const CONFIGS = {
   "lost replies, a crash, a hung thread": { signals: 1, qty: 1, crash: 1, lost: 1, slow: 1, down: 1, scout: true },
   "two crashes": { signals: 1, qty: 1, crash: 2, lost: 1, scout: true },
-  "scout off, stale tape": { signals: 1, qty: 1, crash: 1, lost: 1, scout: false, stales: 1 },
+  "scout off, stale market data": { signals: 1, qty: 1, crash: 1, lost: 1, scout: false, stales: 1 },
   "partial fills, rejections": { signals: 1, qty: 2, partial: 1, reject: 1, crash: 1, slow: 1 },
   "a resting stop": { signals: 1, qty: 1, stops: 1, crash: 1, lost: 1, slow: 1 },
   "a resting stop, a hung thread": { signals: 1, qty: 1, stops: 1, crash: 1, down: 1 },
@@ -187,7 +187,7 @@ const MEANING = {
   orbFence: "freeze one orb instead of holding the door",
   exitHalts: "`flatten` also refuses new risk",
   bootExpiry: "signals and unstarted entries expire at a restart",
-  staleCheck: "the pre-check refuses stale tape",
+  staleCheck: "the pre-check refuses stale market data",
   checkAtMint: "the door checks limits as it mints",
   unknownSpent: "`unknown` counts as spent",
   noSquash: "`unknown` never becomes `failed` without asking",

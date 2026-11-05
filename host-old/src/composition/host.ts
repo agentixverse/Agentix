@@ -20,7 +20,7 @@ import { createManagers, type Managers } from "../agents/managers";
 import { toModel } from "../agents/model";
 import { createScout, noModel } from "../agents/scout";
 import { moveTest, runTest, type TestSetup } from "../reflex/studio";
-import { readSegment } from "../reflex/tape";
+import { readBars } from "../reflex/bars";
 import { createTrading, type Trading } from "../trading/trading";
 import { threadFor } from "../trading/door";
 import { CONNECT_JOB, connectHandler, requeueUnconnected, type ThreadCaller } from "../tradespace/connect";
@@ -39,7 +39,7 @@ type Deps = {
   callTimeoutMs?: number;
   sweepMs?: number;
   reflexMs?: number;
-  /** How long a worker for no orb (a block, a test's tape) may sit unused before it stops. */
+  /** How long a worker for no orb (a block, a test's reads) may sit unused before it stops. */
   blockIdleMs?: number;
   log?: (event: string, detail?: Record<string, unknown>) => void;
 };
@@ -137,7 +137,7 @@ export function createHost(config: Config, deps: Deps = {}) {
         const d = db!;
         const thread = threadForOrb(d, dep.orb_id);
         const scope = { release_hash: thread.release_hash, thread: thread.name, orb_id: dep.orb_id, sector_id: dep.sector_id };
-        const seg = await readSegment(d, (m, p) => sb.call(scope, m, p, deps.callTimeoutMs), thread.name, dep.pair, dep.interval, from, to);
+        const seg = await readBars((m, p) => sb.call(scope, m, p, deps.callTimeoutMs), thread.name, dep.pair, dep.interval, from, to);
         return { ...seg, thread: thread.name };
       },
     });
@@ -253,7 +253,6 @@ export function createHost(config: Config, deps: Deps = {}) {
       const report = await runTest({
         setup: JSON.parse(t.setup) as TestSetup,
         blocks: JSON.parse(blocks) as Block[],
-        tapeDb: d,
         sandboxes: sb,
         evaluate,
         cancelled: () => (d.query("SELECT state FROM tests WHERE id = ?").get(id) as { state: string }).state === "cancelled",
