@@ -51,6 +51,16 @@ describe("the sum", () => {
     expect(no("3001", "3000")).toThrow("crossed");
   });
 
+  test("a closed market values at its last price however old, and says so; an open one doesn't", () => {
+    const old = { ...at("283.45", NOW - 86_400_000 * 2), closed: true };
+    const v = valueInUsd(Money.of(10n ** 18n, "equity:goog", 18), old, opts);
+    expect(v.usd.amount).toBe(283_45000000n);
+    expect(v.closed).toBe(true);
+    expect(valueInUsd(ETH(1n), at("1"), opts).closed).toBe(false);
+    expect(() => valueInUsd(ETH(1n), { ...old, closed: false }, opts)).toThrow("old");
+    expect(() => valueInUsd(ETH(1n), { ...at("1", NOW + 10_000), closed: true }, opts)).toThrow("after the time");
+  });
+
   test("as of a time: the age is measured from the time asked about", () => {
     expect(valueInUsd(USDC(1_000000n), at("1", NOW - 500_000), { ...opts, at: NOW - 499_000 }).as_of).toBe(NOW - 500_000);
   });

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { Money, row, rows } from "@agentix/kernel";
 import type { Sandboxes } from "../sandbox/sandboxes";
 import { isSimulated } from "../threads/manifest";
+import { DECIMAL, Quote } from "../threads/market";
 import { installedRelease } from "../threads/releases";
 import { Refusal } from "../tradespace/errors";
 
@@ -13,13 +14,10 @@ import { Refusal } from "../tradespace/errors";
 // its own trade.
 
 export const USD = { asset: "fiat:usd", decimals: 8 };
-/** docs/threads/spec.mdx#market-data. A source with one number says bid = ask; an empty side is null. */
-export const Quote = z.object({ bid: z.string().nullable(), ask: z.string().nullable(), as_of: z.number() });
-export type Quote = z.infer<typeof Quote>;
-export type Value = { usd: Money; as_of: number; source: string };
+/** `closed`: the market isn't trading, so this is its last price. The door takes no new entry on it. */
+export type Value = { usd: Money; as_of: number; source: string; closed: boolean };
 export class NoValue extends Error {}
 
-const DECIMAL = /^\d+(\.\d{1,18})?$/;
 // A clock may run a little ahead of ours; more than this and it isn't a price as of that time.
 const SKEW_MS = 5_000;
 
@@ -38,11 +36,11 @@ export function valueInUsd(m: Money, quote: Quote | null, o: { at: number; maxAg
   if (bid === 0n || ask === 0n) throw new NoValue(`${whose} is zero`);
   if (bid > ask) throw new NoValue(`${whose} is crossed: ${quote.bid} over ${quote.ask}`);
   if (quote.as_of > o.at + SKEW_MS) throw new NoValue(`${whose} is from after the time asked about`);
-  if (o.at - quote.as_of > o.maxAgeMs) throw new NoValue(`${whose} is ${o.at - quote.as_of} ms old, and at most ${o.maxAgeMs} will do`);
+  if (!quote.closed && o.at - quote.as_of > o.maxAgeMs) throw new NoValue(`${whose} is ${o.at - quote.as_of} ms old, and at most ${o.maxAgeMs} will do`);
   const top = (m.amount < 0n ? -m.amount : m.amount) * (bid + ask) * 10n ** BigInt(USD.decimals);
   const bottom = 2n * 10n ** BigInt(m.decimals + places);
   const size = (top + bottom - 1n) / bottom;
-  return { usd: Money.of(m.amount < 0n ? -size : size, USD.asset, USD.decimals), as_of: quote.as_of, source: o.source };
+  return { usd: Money.of(m.amount < 0n ? -size : size, USD.asset, USD.decimals), as_of: quote.as_of, source: o.source, closed: quote.closed === true };
 }
 
 /** You choose where prices come from. A thread that doesn't serve them can't be it. */

@@ -1,0 +1,185 @@
+{
+ "_about": "Real public responses, captured 2026-11-05, trimmed to the fields a thread would use. Uniswap is QuoterV2 quoteExactInputSingle: USDC out for ETH in, by pool fee and ETH size.",
+ "binance_spot_book": {
+  "symbol": "ETHUSDC",
+  "bidPrice": "2256.09000000",
+  "bidQty": "6.24890000",
+  "askPrice": "2256.10000000",
+  "askQty": "6.29030000"
+ },
+ "binance_perp_mark": {
+  "symbol": "ETHUSDC",
+  "markPrice": "2254.89575948",
+  "indexPrice": "2256.33682546",
+  "estimatedSettlePrice": "2265.94996255",
+  "lastFundingRate": "0.00006837",
+  "interestRate": "0.00010000",
+  "nextFundingTime": 1793923200000,
+  "time": 1793898331000
+ },
+ "binance_perp_book": {
+  "symbol": "ETHUSDC",
+  "bidPrice": "2254.45",
+  "bidQty": "26.688",
+  "askPrice": "2254.46",
+  "askQty": "2.619",
+  "time": 1793898332449
+ },
+ "binance_perp_info": {
+  "symbol": "ETHUSDC",
+  "contractType": "PERPETUAL",
+  "baseAsset": "ETH",
+  "quoteAsset": "USDC",
+  "marginAsset": "USDC",
+  "filters": [
+   {
+    "tickSize": "0.01",
+    "minPrice": "0.01",
+    "maxPrice": "100000",
+    "filterType": "PRICE_FILTER"
+   },
+   {
+    "maxQty": "8000",
+    "stepSize": "0.001",
+    "filterType": "LOT_SIZE",
+    "minQty": "0.001"
+   },
+   {
+    "filterType": "MIN_NOTIONAL",
+    "notional": "20"
+   }
+  ]
+ },
+ "deribit_perp_ticker": {
+  "timestamp": 1793898334753,
+  "state": "open",
+  "best_bid_price": 2255.6,
+  "best_bid_amount": 11766.0,
+  "best_ask_price": 2255.65,
+  "best_ask_amount": 1726.0,
+  "mark_price": 2255.5,
+  "index_price": 2255.17,
+  "funding_8h": 0.000134
+ },
+ "deribit_perp_instrument": {
+  "instrument_name": "ETH-PERPETUAL",
+  "kind": "future",
+  "contract_size": 1,
+  "tick_size": 0.05,
+  "min_trade_amount": 1,
+  "base_currency": "ETH",
+  "quote_currency": "USD",
+  "settlement_currency": "ETH",
+  "instrument_type": "reversed",
+  "settlement_period": "perpetual"
+ },
+ "deribit_option_instrument": {
+  "instrument_name": "ETH-6NOV26-2200-C",
+  "kind": "option",
+  "strike": 2200.0,
+  "option_type": "call",
+  "expiration_timestamp": 1793952000000,
+  "contract_size": 1.0,
+  "tick_size": 0.0001,
+  "min_trade_amount": 1,
+  "quote_currency": "ETH",
+  "settlement_currency": "ETH",
+  "counter_currency": "USD",
+  "base_currency": "ETH"
+ },
+ "deribit_option_ticker": {
+  "timestamp": 1793898391009,
+  "state": "open",
+  "best_bid_price": 0.026,
+  "best_bid_amount": 230.0,
+  "best_ask_price": 0.0305,
+  "best_ask_amount": 30.0,
+  "mark_price": 0.0278,
+  "underlying_price": 2254.46
+ },
+ "kraken_ticker": {
+  "a": [
+   "2255.00000",
+   "1",
+   "1.000"
+  ],
+  "b": [
+   "2254.88000",
+   "1",
+   "1.000"
+  ]
+ },
+ "coinbase_book": {
+  "bids": [
+   [
+    "2254.98",
+    "0.56715967",
+    1
+   ]
+  ],
+  "asks": [
+   [
+    "2255.06",
+    "2.792",
+    1
+   ]
+  ],
+  "time": "2026-11-05T17:05:34.763402809Z"
+ },
+ "polymarket_market": {
+  "id": "559651",
+  "question": "Xi Jinping out before 2027?",
+  "endDate": "2027-01-01T04:59:00Z",
+  "outcomes": "[\"Yes\", \"No\"]",
+  "bestBid": 0.017,
+  "bestAsk": 0.018,
+  "orderPriceMinTickSize": 0.001,
+  "orderMinSize": 5
+ },
+ "yahoo_goog": {
+  "symbol": "GOOG",
+  "currency": "USD",
+  "regularMarketPrice": 283.45,
+  "regularMarketTime": 1793898390,
+  "currentTradingPeriod": {
+   "pre": {
+    "timezone": "EST",
+    "start": 1793869200,
+    "end": 1793889000,
+    "gmtoffset": -18000
+   },
+   "regular": {
+    "timezone": "EST",
+    "start": 1793889000,
+    "end": 1793912400,
+    "gmtoffset": -18000
+   },
+   "post": {
+    "timezone": "EST",
+    "start": 1793912400,
+    "end": 1793926800,
+    "gmtoffset": -18000
+   }
+  }
+ },
+ "uniswap_quotes": {
+  "500:1": 2255.207692,
+  "500:1000": 2207616.716324,
+  "500:20000": 40575495.022497,
+  "3000:1": 2255.103504,
+  "3000:1000": 2206155.534933,
+  "3000:20000": 15571810.546629
+ },
+ "hn_items": [
+  {
+   "objectID": "50363367",
+   "title": "Show HN: An on-chain 1x1 black pixel in 69 bytes of pure SVG on Ethereum",
+   "created_at_i": 1793786343
+  },
+  {
+   "objectID": "50298707",
+   "title": "Binance Hacker Hunts for Exit Ramps as DeFi Exchanges Pause Markets",
+   "created_at_i": 1793323066
+  }
+ ]
+}

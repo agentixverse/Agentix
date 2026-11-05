@@ -246,7 +246,7 @@ export function serve(api: Api) {
         if (!v) throw new Refusal(503, "the host isn't running threads, so nothing can be priced");
         try {
           const r = await v.value(Money.from(b.money), { mode: sector.mode, at: b.at });
-          return json({ usd: r.usd.toWire(), as_of: r.as_of, source: r.source });
+          return json({ usd: r.usd.toWire(), as_of: r.as_of, source: r.source, closed: r.closed });
         } catch (error) {
           if (error instanceof NoValue) throw new Refusal(409, error.message);
           throw error;

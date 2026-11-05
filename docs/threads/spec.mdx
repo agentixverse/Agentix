@@ -115,7 +115,7 @@ A **pair** is one thing you can trade at a venue, named by its thread. Everythin
 | `pool` | `ETH/USDC@500` | `@` and which pool, because one pair of assets can have several |
 | `outcome` | `FED-CUT-DEC-YES/USDC` | one side of a prediction, as a base |
 
-The form is the [CCXT](https://docs.ccxt.com) convention, extended for pools and outcomes, so a pair reads the same on every thread. **Nothing above a thread parses a name.** What a pair is comes from [`instruments://`](#instruments).
+The form is [CCXT's unified symbol](https://github.com/ccxt/ccxt/wiki/Manual#contract-naming-conventions), extended for pools and outcomes, so a pair reads the same on every thread. **Nothing above a thread parses a name.** What a pair is comes from [`instruments://`](#instruments).
 
 In a URL, everything between `market://` and the last word is the pair. Its slash stays; anything else reserved is percent-encoded. On the bus, `/` becomes `-` and `.` becomes `_`, so one pair is one word in a subject: `market.binance.ETH-USDC:USDC.quote`.
 
@@ -140,19 +140,19 @@ market://{pair}/funding?from=<ms>&to=<ms>    // what longs and shorts pay each o
 
 #### A quote
 
-One unit of the pair's base is worth this much of its quote, according to you, at this moment. The read answers with this, and `market.<venue>.<pair>.quote` carries it as its body, under the type `market.quote`:
+One unit of the pair's base is worth this much of its `price_asset`, according to you, at this moment. The read answers with this, and `market.<venue>.<pair>.quote` carries it as its body, under the type `market.quote`:
 
 ```js
 { bid: "3117.20", bid_size: "1.5", ask: "3117.30", ask_size: "0.8", as_of: 1793106000000, simulated: true }
 ```
 
 - **Prices and sizes are decimal strings,** so nothing is lost to rounding. Bars stay plain numbers: they are for calculating, and a quote can decide money.
-- **`as_of` is required:** the time this was true at the venue, in epoch ms.
+- **`as_of` is required:** the time this was true at the venue, in epoch ms. Some venues give none, such as Binance's spot book: then it is when you received it.
 - **An empty side is `null`,** never `0`. So is a size you don't know.
 - **One number is a quote whose sides agree.** An oracle or a paper venue answers `bid` equal to `ask`, with sizes `null`.
 - **`bid` is never above `ask`.** A crossed quote is refused.
 - **`at` asks about a past time.** If you can't answer, say so. Never answer with now.
-- **`size` asks what that quantity would get,** for a venue where the price depends on it, such as a pool. Echo it as `size`. Without it, answer for the smallest trade. A thread declares this with `sized_quotes`.
+- **`size` asks what that quantity would get,** for a venue where the price depends on it, such as a pool. Echo it as `size`. Without it, answer for the smallest trade. A side you can't give for that size is `null`. A thread declares this with `sized_quotes`.
 - **`closed: true` means the market isn't trading,** as with a stock on a Saturday. Answer with the last price and its time. It can value what you hold, shown as closed, however old it is. The door takes no new entry on it.
 
 #### The book
@@ -171,10 +171,10 @@ For contracts. A venue values positions and liquidates at its own mark, not at t
 
 ```js
 market://{pair}/mark      { mark: "3117.25", index: "3116.90", as_of }
-market://{pair}/funding   { next: { rate: "0.0001", at }, past: [{ rate, at }] }
+market://{pair}/funding   { next: { rate: "0.0001", at, interval_ms }, past: [{ rate, at }] }
 ```
 
-A `rate` is a fraction of the position's value, paid by longs to shorts when positive. What funding actually cost you arrives in the [statement](#the-statement), as `lines`.
+A `rate` is a fraction of the position's value over `interval_ms`, paid by longs to shorts when positive. `at` is `null` where funding accrues all the time, as on Deribit. `index` is `null` if the venue has none. What funding actually cost you arrives in the [statement](#the-statement), as `lines`.
 
 #### Data
 
@@ -202,8 +202,8 @@ What each pair is, and its rules. The fields are the ones venues already publish
 ```js
 instruments://
 [{ pair: "ETH/USDC:USDC", kind: "perp",
-   base: "erc20:0x…", quote: "erc20:0xA0b8…", settle: "erc20:0xA0b8…",
-   qty_asset: "contract:ETH/USDC:USDC", contract_size: "0.01",
+   base: "native:eth", quote: "erc20:0xA0b8…", settle: "erc20:0xA0b8…", price_asset: "erc20:0xA0b8…",
+   qty_asset: "contract:ETH/USDC:USDC", contract_size: "1", contract_asset: "native:eth",
    expiry, strike, right,                     // when they apply
    lot_step, min_qty, min_notional, tick_size, shortable, max_leverage }]
 ```
@@ -212,15 +212,29 @@ instruments://
 |---|---|
 | `kind` | `spot`, `perp`, `future`, `option`, `pool` or `outcome` |
 | `settle` | what profit and loss are paid in. For spot and a pool, the quote |
+| `price_asset` | what its prices are in. Usually the quote. A Deribit option is `ETH/USD`, with a strike in dollars and a price in ETH |
 | `qty_asset` | the asset `qty` counts. For spot and a pool, the base; for a contract, `contract:<pair>` |
-| `contract_size` | how much base one contract is. `"1"` when `qty_asset` is the base |
+| `contract_size`, `contract_asset` | what one unit of `qty` is. Binance's linear perp: `"1"` of ETH. Deribit's inverse perp: `"1"` of `fiat:usd`. For spot, `"1"` of the base |
 | `expiry` | when a future or option expires, or an outcome resolves, in epoch ms |
 | `strike`, `right` | an option's strike, and `call` or `put` |
 
 - A venue refuses an order of 0.123456789 ETH if its step is 0.0001. The door rounds and checks first, so a refusal never reaches the venue.
 - The door refuses a new entry on a pair past its `expiry`.
 - A contract is its own asset, so the [books](/threads/reconciliation#double-entry) hold it like any coin. What happens at expiry reaches them as statement `lines`, like funding.
-- A limit in USD measures a perp or a future at its notional: quantity, times `contract_size`, times the base's USD price.
+
+#### What a USD limit measures
+
+**The most the trade can lose, as far as that can be known.** A limit caps money at risk, so it measures the money at risk, whatever the kind. All of it comes from the fields above and [your price source](#your-price-source).
+
+| Trade | Measured at | Why |
+|---|---|---|
+| Buy spot, a pool or an outcome | quantity × price | what you pay is all you can lose |
+| A perp or a future, either side | notional: quantity × `contract_size` × `contract_asset` in USD | the loss isn't capped by what you put up |
+| Buy an option | the premium: quantity × price × `price_asset` in USD | it can only expire worthless |
+| Sell an option | notional, as for a perp | a sold call has no ceiling, so today's size of the position stands in for it. Brokers ask a seller for margin for the same reason |
+| Sell an outcome | quantity × its full payout | it can resolve against you |
+
+A close is never measured against a limit: it takes risk off.
 
 ### Trading
 
