@@ -406,4 +406,12 @@ export const MIGRATIONS: Migration[] = [
       hasColumns(db, "bus_log", ["id", "source", "type", "subject", "seq", "time", "visible_at", "schema", "body"]);
     },
   },
+  {
+    // Build plan 1.4. Where your prices come from: a thread you chose, none until you do.
+    id: "0013-price-source",
+    sql: `ALTER TABLE users ADD COLUMN price_source TEXT;`,
+    verify(db) {
+      hasColumns(db, "users", ["price_source"]);
+    },
+  },
 ];

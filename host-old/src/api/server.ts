@@ -6,7 +6,8 @@ import type { Part } from "../composition/readiness";
 import { type HostState, TEST_CANCELLABLE } from "../lifecycle/machines";
 import { ThreadUnavailable } from "../sandbox/sandboxes";
 import { BlockInput, storeBlock } from "../reflex/blocks";
-import { AssetId, isOneOf } from "@agentix/kernel";
+import { AssetId, isOneOf, Money, MoneyWire } from "@agentix/kernel";
+import { NoValue, priceSource, setPriceSource, type Valuation } from "../trading/valuation";
 import { approveDeployment, createDeployment, createTemplate, declineDeployment, readDeployment } from "../reflex/commands";
 import { createTest, moveTest } from "../reflex/studio";
 import { kindOf } from "../threads/manifest";
@@ -66,6 +67,8 @@ const CreateTest = z.strictObject({
 // You press the kill switch: a scope in that sector, a level, and why.
 const Kill = z.strictObject({ scope: KillScope, level: z.enum(LEVELS), why: z.string().trim().min(1).max(2000) });
 const Lift = z.strictObject({ id: text });
+const PriceSource = z.strictObject({ thread: text });
+const ValueOf = z.strictObject({ money: MoneyWire, at: z.number().int().positive().optional() });
 
 export type Api = {
   port: number;
@@ -76,6 +79,7 @@ export type Api = {
   db: () => Database | null;
   trading: () => Trading | null;
   bus: () => Bus | null;
+  valuation: () => Valuation | null;
   managers: () => Pick<Managers, "chat" | "conversation">;
   studio: () => { dataDir: string; enqueueTest: (id: number) => Promise<void>; accept: (orb: { id: number; sector_id: number }) => Promise<void> } | null;
   sandboxes: () => unknown;
@@ -228,6 +232,26 @@ export function serve(api: Api) {
         return json(readJournal(db, sectors.getSector(db, num(parts[1])).id, Number(new URL(req.url).searchParams.get("after") ?? 0)));
       case "GET /sectors/:id/stream":
         return stream(api, sectors.getSector(db, num(parts[1])).id);
+      case "GET /price_source":
+        return json({ thread: priceSource(db) });
+      case "PUT /price_source": {
+        const { thread } = await body(PriceSource);
+        setPriceSource(db, thread);
+        return json({ thread });
+      }
+      case "POST /sectors/:id/value": {
+        const sector = sectors.getSector(db, num(parts[1]));
+        const b = await body(ValueOf);
+        const v = api.valuation();
+        if (!v) throw new Refusal(503, "the host isn't running threads, so nothing can be priced");
+        try {
+          const r = await v.value(Money.from(b.money), { mode: sector.mode, at: b.at });
+          return json({ usd: r.usd.toWire(), as_of: r.as_of, source: r.source });
+        } catch (error) {
+          if (error instanceof NoValue) throw new Refusal(409, error.message);
+          throw error;
+        }
+      }
       case "GET /bus":
         return json(api.bus()?.stats() ?? { subjects: {}, subscribers: [] });
       case "GET /sectors/:id/kills":

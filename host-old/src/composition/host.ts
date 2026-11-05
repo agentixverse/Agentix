@@ -21,6 +21,7 @@ import { toModel } from "../agents/model";
 import { createScout, noModel } from "../agents/scout";
 import { moveTest, runTest, type TestSetup } from "../reflex/studio";
 import { z } from "zod";
+import { createValuation } from "../trading/valuation";
 import { createBus, type Bus } from "../infrastructure/bus";
 import { startClock } from "../infrastructure/clock";
 import { onAppended } from "../trading/journal";
@@ -128,6 +129,7 @@ export function createHost(config: Config, deps: Deps = {}) {
     sandboxes = sb;
     trading = createTrading({ db: () => db, sandboxes: sb, log, callTimeoutMs: deps.callTimeoutMs, sweepMs: deps.sweepMs, drainMs: config.drainMs });
     const t = trading;
+    const valuation = createValuation({ db: () => db, sandboxes: sb, timeoutMs: deps.callTimeoutMs });
     const evaluate = blockRunner(sb);
     const model = toModel(config.model);
     const mg = createManagers({ db: () => db, model, dataDir: config.dataDir, trading: t, log });
@@ -187,6 +189,7 @@ export function createHost(config: Config, deps: Deps = {}) {
         }),
       trading: () => (threads === null ? null : t),
       bus: () => bus,
+      valuation: () => (threads === null ? null : valuation),
       managers: () => mg,
       studio: () =>
         threads === null

@@ -17,7 +17,7 @@ Every layer must pass.
 | Deployment | the strategy's own thresholds |
 
 - A strategy can tighten a policy, never loosen it.
-- **Every limit names its asset.** A trade the door can't measure against a limit, because they are in different assets, is refused, never waved through. Limits in USD, valued at your price source, are next.
+- **Every limit names its asset.** A trade the door can't measure against a limit, because they are in different assets, is refused, never waved through. Any amount can be valued in USD at your price source, refusing when the price is missing or old. The door measures limits in USD with it next.
 - You can change a policy. You can't bypass it, even for your own trades.
 
 ## Policy is the list; the door is the bouncer

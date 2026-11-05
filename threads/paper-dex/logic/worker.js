@@ -1,8 +1,8 @@
 /**
  * Paper DEX: a simulated venue, behind the same interfaces as a real one.
  *
- *   POST /mcp   tools `trade` and `cancel`, and resources `status://action/{id}` and
- *               `market://{base}/{quote}/ohlc`
+ *   POST /mcp   tools `trade` and `cancel`, and resources `status://action/{id}`,
+ *               `market://{base}/{quote}/ohlc` and `price://{asset}`
  *
  * It never acts twice for one action id, and answering "not found" burns the id. Prices are
  * deterministic, and nothing touches real money. Its book lives in the thread's private storage,
@@ -178,6 +178,18 @@ const RESOURCES = [
   },
 ];
 
+// price://paper%3Aeth?at=<ms>: one asset in USD, now or as of a time. This venue's paper dollar is
+// always worth a dollar, and everything else follows its price wave.
+function readPriceResource(id, uri) {
+  const match = /^price:\/\/([^?]+)(?:\?at=(\d+))?$/.exec(uri);
+  const asset = match && decodeURIComponent(match[1]);
+  if (!asset?.startsWith("paper:")) return rpcError(id, -32602, `No price for: ${uri}`);
+  const symbol = asset.slice("paper:".length).toUpperCase();
+  if (!(symbol in BASE_PRICES)) return rpcError(id, -32602, `No price for: ${asset}`);
+  const at = match[2] ? Number(match[2]) : Date.now();
+  return rpcResult(id, { usd: String(symbol === "USDC" ? 1 : paperPrice(symbol, at)), as_of: at });
+}
+
 function readOhlcResource(id, uri) {
   // market://ETH/USDC/ohlc?interval=1h&from=<ms>&to=<ms>. A "last N bars" read gives a different
   // answer every hour, and nothing built on it can be repeated, so from and to are required.
@@ -335,7 +347,7 @@ async function readStatus(id, actionId, env) {
   return rpcResult(id, known);
 }
 
-const RESOURCE_LIST = [...RESOURCES, { uri: "status://action/{id}", name: "Action status" }];
+const RESOURCE_LIST = [...RESOURCES, { uri: "price://{asset}", name: "Price in USD" }, { uri: "status://action/{id}", name: "Action status" }];
 
 async function handleMcp(request, env) {
   if (request.method !== "POST") return new Response("Method Not Allowed", { status: 405 });
@@ -351,6 +363,7 @@ async function handleMcp(request, env) {
       case "resources/read": {
         const uri = String(params?.uri || "");
         if (uri.startsWith("status://action/")) return readStatus(id, uri.slice("status://action/".length), env);
+        if (uri.startsWith("price://")) return readPriceResource(id, uri);
         return readOhlcResource(id, uri);
       }
       case "tools/call":

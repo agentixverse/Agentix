@@ -1,0 +1,184 @@
+// Build plan 1.4: any Money to USD as of a time, from your price source, refusing when it can't.
+import { Database } from "bun:sqlite";
+import { afterEach, describe, expect, test } from "bun:test";
+import { cpSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Money } from "@agentix/kernel";
+import { migrate } from "../src/infrastructure/database";
+import { createValuation, NoValue, setPriceSource, valueInUsd } from "../src/trading/valuation";
+
+const NOW = 1_800_000_000_000;
+const ETH = (amount: bigint | string) => Money.of(amount, "erc20:eth", 18);
+const USDC = (amount: bigint | string) => Money.of(amount, "erc20:usdc", 6);
+const opts = { at: NOW, maxAgeMs: 60_000, source: "s" };
+
+describe("the sum", () => {
+  test("whole units times the price, exactly, in USD", () => {
+    const v = valueInUsd(ETH(5n * 10n ** 18n), { usd: "3117.25", as_of: NOW - 1000 }, opts);
+    expect(v.usd.toWire()).toEqual({ amount: String(15586_25n * 10n ** 6n), asset: "fiat:usd", decimals: 8 });
+    expect([v.as_of, v.source]).toEqual([NOW - 1000, "s"]);
+  });
+
+  test("a USDC that slips changes the USD value: it is never assumed to be a dollar", () => {
+    const thousand = USDC(1000_000000n);
+    expect(valueInUsd(thousand, { usd: "1", as_of: NOW }, opts).usd.amount).toBe(1000_00000000n);
+    expect(valueInUsd(thousand, { usd: "0.90", as_of: NOW }, opts).usd.amount).toBe(900_00000000n);
+  });
+
+  test("a fraction of the smallest unit rounds up, so a value never understates a limit", () => {
+    expect(valueInUsd(ETH(1n), { usd: "1", as_of: NOW }, opts).usd.amount).toBe(1n);
+    expect(valueInUsd(ETH(-1n), { usd: "1", as_of: NOW }, opts).usd.amount).toBe(-1n);
+  });
+
+  test("no price, an old price, one from the future, or a price that isn't one is refused", () => {
+    const no = (price: Parameters<typeof valueInUsd>[1]) => () => valueInUsd(ETH(1n), price, opts);
+    expect(no(null)).toThrow(NoValue);
+    expect(no({ usd: "3000", as_of: NOW - 60_001 })).toThrow("old");
+    expect(no({ usd: "3000", as_of: NOW + 10_000 })).toThrow(NoValue);
+    expect(no({ usd: "0", as_of: NOW })).toThrow(NoValue);
+    expect(no({ usd: "-3", as_of: NOW })).toThrow(NoValue);
+    expect(no({ usd: "1e3", as_of: NOW })).toThrow(NoValue);
+  });
+
+  test("as of a time: the age is measured from the time asked about", () => {
+    expect(valueInUsd(USDC(1_000000n), { usd: "1", as_of: NOW - 500_000 }, { ...opts, at: NOW - 499_000 }).as_of).toBe(NOW - 500_000);
+  });
+});
+
+describe("your price source", () => {
+  const MANIFEST = (name: string, implementing: string[], simulated: boolean) => JSON.stringify({ name, version: "1.0.0", author: "t", implements: implementing, hosts: [], permissions: [], ...(simulated ? { tape: { simulated } } : {}) });
+  function world() {
+    const db = new Database(":memory:", { strict: true });
+    migrate(db);
+    const add = (name: string, implementing: string[], simulated = false) =>
+      db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES (?, ?, '1.0.0', ?, 'installed', 1)", [`h-${name}`, name, MANIFEST(name, implementing, simulated)]);
+    add("oracle", ["prices"]);
+    add("paper-venue", ["prices"], true);
+    add("paper-network", ["trade"], true);
+    add("venue", ["trade"]);
+    const asked: { thread: string; uri: string }[] = [];
+    const replies: Record<string, unknown> = {};
+    const v = createValuation({
+      db: () => db,
+      sandboxes: {
+        async call(scope, _method, params) {
+          const uri = (params as { uri: string }).uri;
+          asked.push({ thread: scope.thread, uri });
+          const r = replies[scope.thread];
+          if (r instanceof Error) throw r;
+          return r;
+        },
+      },
+      maxAgeMs: 60_000,
+    });
+    return { db, v, asked, replies, add };
+  }
+
+  test("none chosen in a live sector: refused, never guessed", async () => {
+    const { v, asked } = world();
+    await expect(v.value(ETH(1n), { mode: "live" })).rejects.toThrow("no price source");
+    expect(asked).toEqual([]);
+  });
+
+  test("it reads the source you chose, never the thread that trades", async () => {
+    const { db, v, asked, replies } = world();
+    setPriceSource(db, "oracle");
+    replies.oracle = { usd: "3000", as_of: Date.now() };
+    const r = await v.value(ETH(2n * 10n ** 18n), { mode: "live" });
+    expect(r.usd.amount).toBe(6000_00000000n);
+    expect(r.source).toBe("oracle");
+    expect(asked.map((a) => a.thread)).toEqual(["oracle"]);
+    expect(asked[0]!.uri).toBe(`price://erc20%3Aeth`);
+  });
+
+  test("a thread that doesn't serve prices can't be your source", () => {
+    const { db } = world();
+    expect(() => setPriceSource(db, "venue")).toThrow("doesn't serve prices");
+    expect(() => setPriceSource(db, "nobody")).toThrow("no installed thread");
+  });
+
+  test("a source that is down, or answers in the wrong shape, is refused", async () => {
+    const { db, v, replies } = world();
+    setPriceSource(db, "oracle");
+    replies.oracle = new Error("down");
+    await expect(v.value(ETH(1n), { mode: "live" })).rejects.toThrow(NoValue);
+    replies.oracle = { price: 3 };
+    await expect(v.value(ETH(1n), { mode: "live" })).rejects.toThrow(NoValue);
+  });
+
+  test("a paper sector uses the paper venue's prices, whatever you chose for live", async () => {
+    const { db, v, asked, replies } = world();
+    setPriceSource(db, "oracle");
+    replies["paper-venue"] = { usd: "1", as_of: Date.now() };
+    expect((await v.value(USDC(1n), { mode: "paper" })).source).toBe("paper-venue");
+    expect(asked.map((a) => a.thread)).toEqual(["paper-venue"]);
+  });
+
+  test("two paper venues serving prices: refused, not guessed between", async () => {
+    const { v, add } = world();
+    add("paper-other", ["prices"], true);
+    await expect(v.value(USDC(1n), { mode: "paper" })).rejects.toThrow("more than one paper venue");
+  });
+
+  test("a time is passed to the source", async () => {
+    const { db, v, asked, replies } = world();
+    setPriceSource(db, "oracle");
+    replies.oracle = { usd: "2", as_of: NOW };
+    await v.value(USDC(1n), { mode: "live", at: NOW + 1000 });
+    expect(asked[0]!.uri).toBe(`price://erc20%3Ausdc?at=${NOW + 1000}`);
+  });
+});
+
+describe("through the API, with the real paper venue", () => {
+  const procs: ReturnType<typeof Bun.spawn>[] = [];
+  afterEach(async () => {
+    for (const p of procs.splice(0)) {
+      p.kill("SIGTERM");
+      await p.exited;
+    }
+  });
+
+  test("a paper sector values paper ETH at paper-dex's price; a live one has no source until you choose", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "agentix-v-"));
+    const threads = mkdtempSync(join(tmpdir(), "agentix-vt-"));
+    cpSync(join(import.meta.dir, "../../threads"), threads, { recursive: true });
+    const proc = Bun.spawn(["bun", "run", join(import.meta.dir, "fixtures/host.ts")], {
+      env: { ...process.env, AGENTIX_DATA_DIR: dir, AGENTIX_PORT: "0", AGENTIX_THREADS_DIR: threads, CONNECT: "real" },
+      stdout: "pipe",
+      stderr: "ignore",
+    });
+    procs.push(proc);
+    let port = 0;
+    let tail = "";
+    for await (const c of proc.stdout as ReadableStream<Uint8Array>) {
+      tail += new TextDecoder().decode(c);
+      for (const l of tail.split("\n")) if (l.includes('"listening"')) port = JSON.parse(l).port;
+      if (port && tail.includes('"state":"open"')) break;
+    }
+    const token = readFileSync(join(dir, "api.token"), "utf8");
+    const call = async (method: string, path: string, body?: unknown) => {
+      const res = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { authorization: `Bearer ${token}` }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+      return { status: res.status, body: (await res.json()) as any };
+    };
+    const money = { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 };
+    const paper = (await call("POST", "/sectors", { command_id: "s-p-0001", name: "P", mode: "paper" })).body;
+    const r = await call("POST", `/sectors/${paper.id}/value`, { money });
+    expect(r.status).toBe(200);
+    expect(r.body.source).toBe("paper-dex");
+    expect(r.body.usd.asset).toBe("fiat:usd");
+    const dollars = Number(BigInt(r.body.usd.amount) / 100000000n);
+    expect(dollars).toBeGreaterThan(4000);
+    expect(dollars).toBeLessThan(4400);
+    const usdc = await call("POST", `/sectors/${paper.id}/value`, { money: { amount: "1000000", asset: "paper:usdc", decimals: 6 } });
+    expect(usdc.body.usd.amount).toBe("100000000");
+
+    const live = (await call("POST", "/sectors", { command_id: "s-l-0001", name: "L", mode: "live" })).body;
+    const none = await call("POST", `/sectors/${live.id}/value`, { money });
+    expect(none.status).toBe(409);
+    expect(none.body.error).toContain("no price source");
+    expect((await call("PUT", "/price_source", { thread: "paper-net" })).status).toBe(409);
+    expect((await call("PUT", "/price_source", { thread: "paper-dex" })).status).toBe(200);
+    expect((await call("POST", `/sectors/${live.id}/value`, { money })).body.source).toBe("paper-dex");
+  }, 30_000);
+});

@@ -7,7 +7,7 @@ A thread is a **conduit for one venue**. It carries the venue's data out and the
 
 One page, so you, or the model writing your thread, can follow it end to end. `agx test` will check a thread against it before it can be installed.
 
-<Warning>**This is the target.** Built today: the manifest's `implements`, `hosts`, `permissions` and `contributes`; `trade`, `cancel`, `status` and `ohlc`; `balances://orb`, which the statement replaces; private storage and `journal:fills`; `publishes` and `subscribes`; asset names in `type:address` form; action ids of 32 characters. Everything else on this page is spec; [the bus and its modules](/threads/bus) says what of it runs.</Warning>
+<Warning>**This is the target.** Built today: the manifest's `implements`, `hosts`, `permissions` and `contributes`; `trade`, `cancel`, `status`, `ohlc` and `prices`; `balances://orb`, which the statement replaces; private storage and `journal:fills`; `publishes` and `subscribes`; asset names in `type:address` form; action ids of 32 characters. Everything else on this page is spec; [the bus and its modules](/threads/bus) says what of it runs.</Warning>
 
 ## From your side
 
@@ -91,6 +91,7 @@ A thread is an MCP server: **resources** are reads, **tools** are actions. Agent
 market://{base}/{quote}/ohlc?interval=1m&from=<ms>&to=<ms>
 market://{base}/{quote}/quote          // best bid and ask, now
 market://{base}/{quote}/depth          // the order book
+price://{asset}?at=<ms>                // one asset in USD: { usd: "3117.25", as_of }; no `at` means now
 ```
 
 - A **bar** is one candle: open, high, low, close and volume over one interval, such as one minute. `[t, o, h, l, c, v]`, with `t` the time it opened, in epoch ms.
@@ -99,7 +100,7 @@ market://{base}/{quote}/depth          // the order book
 - **Publish each bar when it closes** on `market.<venue>.<pair>.bar.<interval>`: when the venue pushes it, or when you hear the host's `bar.<interval>` and read it. Agentix runs strategies on these messages.
 - **Keep your history in your store,** every bar you publish included, and serve `from`/`to` reads from it, filling gaps from the venue. Tests then read exactly what live saw. The format is yours to choose.
 - Mark simulated data `simulated: true`, with a `provenance` note.
-- **Mark prices** are read from you at now, stamped with `as_of` and their source, and never stored.
+- **Mark prices** are read from you at now, stamped with `as_of` and their source, and never stored. A thread that serves them says `prices` in its `implements`, and only such a thread can be your price source. `usd` is a decimal string, so nothing is lost to rounding. A price for a stablecoin is still a price: never answer 1 unless it is 1.
 - Agentix doesn't keep your bars. A decision keeps the **fingerprint** of what it read, and reads again from you when it needs them. If your history changes, the fingerprint says so.
 
 Data threads serve their own items the same way, each with the time it became known (`visible_at`), so a backtest can't see the future.

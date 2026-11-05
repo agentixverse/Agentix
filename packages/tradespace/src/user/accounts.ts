@@ -6,7 +6,8 @@
  * Asks:    —
  * Was:     services/user/auth-service.ts
  * Was:     services/user/profile-service.ts
- * Status:  to build
+ * Today:   host-old/src/trading/valuation.ts (setPriceSource, the one writer of users.price_source)
+ * Status:  to build; the price source is built (1.4)
  * Note:    one user today
  */
 export {};
