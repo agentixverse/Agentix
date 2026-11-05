@@ -1,7 +1,7 @@
 // Build plan 1.3: the bus, against docs/threads/bus.mdx.
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { createBus, type Message, subjectMatches } from "../src/infrastructure/bus";
+import { createBus, type Message, NoAnswer, subjectMatches } from "../src/infrastructure/bus";
 import { migrate } from "../src/infrastructure/database";
 
 function bus(capacity?: number) {
@@ -161,9 +161,25 @@ describe("request and reply", () => {
     expect(await b.request("mcp.paper-dex", { jsonrpc: "2.0", id: 7, method: "tools/call" }, { source: "host", type: "mcp.call", timeoutMs: 200 })).toEqual({ jsonrpc: "2.0", id: 7, result: "ok" });
   });
 
+  test("a request carries its deadline, and a finished one leaves nothing behind", async () => {
+    const { b } = bus();
+    let deadline: number | undefined;
+    b.subscribe("mcp.x", (m) => {
+      deadline = m.deadline;
+      b.reply(m, "ok");
+    });
+    const before = Date.now();
+    await b.request("mcp.x", {}, { source: "host", type: "mcp.call", timeoutMs: 500 });
+    expect(deadline).toBeGreaterThanOrEqual(before + 500);
+    await settled();
+    const s = b.stats();
+    expect(Object.keys(s.subjects)).toEqual(["mcp.x"]);
+    expect(s.subscribers.map((x) => x.pattern)).toEqual(["mcp.x"]);
+  });
+
   test("nobody answering is a timeout, not a hang", async () => {
     const { b } = bus();
-    await expect(b.request("mcp.nobody", {}, { source: "host", type: "mcp.call", timeoutMs: 20 })).rejects.toThrow("nobody answered");
+    await expect(b.request("mcp.nobody", {}, { source: "host", type: "mcp.call", timeoutMs: 20 })).rejects.toThrow(NoAnswer);
   });
 });
 

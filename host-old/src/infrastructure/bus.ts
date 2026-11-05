@@ -16,9 +16,13 @@ export type Message = {
   visible_at: number;
   schema: number;
   reply?: string;
+  /** A request: when the asker stops waiting. Nobody should start work on it after this. */
+  deadline?: number;
   body: unknown;
 };
-export type Publish = Pick<Message, "source" | "type" | "subject" | "body"> & Partial<Pick<Message, "id" | "seq" | "time" | "schema" | "reply">>;
+export type Publish = Pick<Message, "source" | "type" | "subject" | "body"> & Partial<Pick<Message, "id" | "seq" | "time" | "schema" | "reply" | "deadline">>;
+export class NoAnswer extends Error {}
+const isInbox = (subject: string) => subject.startsWith("_inbox.");
 export type Handler = (m: Message) => void | Promise<void>;
 
 /** Names read left to right. `*` is one word; a last `*` is all the words that are left. */
@@ -154,9 +158,11 @@ export function createBus(deps: { db: () => Database | null; log: (event: string
       visible_at: now,
       schema: p.schema ?? 1,
       ...(p.reply ? { reply: p.reply } : {}),
+      ...(p.deadline ? { deadline: p.deadline } : {}),
       body: p.body,
     };
-    seqs.set(m.subject, m.seq);
+    // An inbox lives for one answer, so nothing is kept for it.
+    if (!isInbox(m.subject)) seqs.set(m.subject, m.seq);
     if (p.id) {
       recentIds.add(p.id);
       if (recentIds.size > 10_000) recentIds.delete(recentIds.values().next().value!);
@@ -165,8 +171,10 @@ export function createBus(deps: { db: () => Database | null; log: (event: string
       deps.db()?.query("INSERT INTO bus_log (id, source, type, subject, seq, time, visible_at, schema, body) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(m.id, m.source, m.type, m.subject, m.seq, m.time, m.visible_at, m.schema, JSON.stringify(m.body));
     }
     if (kind === "latest") newest.set(m.subject, m);
-    const c = counts.get(m.subject);
-    counts.set(m.subject, { count: (c?.count ?? 0) + 1, last_at: now });
+    if (!isInbox(m.subject)) {
+      const c = counts.get(m.subject);
+      counts.set(m.subject, { count: (c?.count ?? 0) + 1, last_at: now });
+    }
     deliver(m);
     return m;
   }
@@ -199,16 +207,16 @@ export function createBus(deps: { db: () => Database | null; log: (event: string
         });
         const timer = setTimeout(() => {
           off();
-          reject(new Error(`nobody answered on ${subject} within ${o.timeoutMs} ms`));
+          reject(new NoAnswer(`nobody answered on ${subject} within ${o.timeoutMs} ms`));
         }, o.timeoutMs);
-        publish({ source: o.source, type: o.type, subject, body, reply: inbox });
+        publish({ source: o.source, type: o.type, subject, body, reply: inbox, deadline: Date.now() + o.timeoutMs });
       });
     },
 
     stats() {
       return {
-        subjects: Object.fromEntries([...counts].filter(([s]) => !s.startsWith("_inbox."))),
-        subscribers: [...subscribers].filter((s) => !s.pattern.startsWith("_inbox.")).map((s) => ({ name: s.name, pattern: s.pattern, queued: s.queue.length, behind: s.behind.size, dropped: s.dropped })),
+        subjects: Object.fromEntries(counts),
+        subscribers: [...subscribers].filter((s) => !isInbox(s.pattern)).map((s) => ({ name: s.name, pattern: s.pattern, queued: s.queue.length, behind: s.behind.size, dropped: s.dropped })),
       };
     },
 

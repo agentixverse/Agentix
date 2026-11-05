@@ -3,7 +3,7 @@ title: "The bus and the modules"
 description: "Threads and strategies reach the host through modules with a written spec. Under them runs one pub/sub bus. The host picks which implementation sits behind each one."
 ---
 
-<Note>**Built (build plan 1.3):** the router, with subjects, a log for what must arrive, the newest value, gaps said out loud, request and reply, and a queue per subscriber. A binding per permission for `agentix:storage`, `agentix:fills` and `agentix:bus`. Threads publish under their manifest's subjects and hear what they subscribe to. The clock, and the reflex, thresholds, managers and reconciliation as subscribers; the app's stream. **Not built yet:** `agentix:trade`, `agentix:data` and its history (build plan 2.4), `agentix:store`, `agentix:secrets` (3.2) and `agentix:wallet`. MCP still travels by its own HTTP call, and rides the bus with the gateway (3.1). Delivery into a worker is one HTTP request per message; the one WebSocket per sandbox waits until rates need it. The door's sweep stays on its timer until threads publish their reports. The log is never trimmed.</Note>
+<Note>**Built (build plan 1.3):** the router, with subjects, a log for what must arrive, the newest value, gaps said out loud, request and reply, and a queue per subscriber. A binding per permission for `agentix:storage`, `agentix:fills` and `agentix:bus`. Threads publish under their manifest's subjects and hear what they subscribe to. The clock, and the reflex, thresholds, managers and reconciliation as subscribers; the app's stream. **Not built yet:** `agentix:trade`, `agentix:data` and its history (build plan 2.4), `agentix:store`, `agentix:secrets` (3.2) and `agentix:wallet`. Every call to a thread is a request on the bus. The gateway that puts outside MCP clients on it is step 3.1. Delivery into a worker, in either direction, is one HTTP request per message over its private socket: that socket is the bus's wire, not a second path; the one WebSocket per sandbox waits until rates need it. The door's sweep stays on its timer until threads publish their reports. The log is never trimmed.</Note>
 
 **The host is the government; threads build on its roads.** The host doesn't make data or trade. It builds the roads, keeps them safe and fast, and enforces who may use which. Everything else is a thread or a strategy built on top.
 
@@ -45,7 +45,7 @@ One primitive: **a message on a subject.** Everything else is a pattern on top o
 
 **Data flows; money asks.** A command to the door is a request that only the door answers. A message can say a trade happened; only the door can make one happen.
 
-**MCP is an interface on the bus.** A thread is still an MCP server, and agents and outside clients still speak MCP. Each call is a request on `mcp.<thread>`, with its reply on the subject it named. MCP doesn't depend on its transport, so nothing else changes.
+**MCP is an interface on the bus.** A thread is still an MCP server, and agents and outside clients still speak MCP. Each call is a request on `mcp.<thread>.<orb>.<release>`, one worker's own subject, with its reply on the subject it named and its `deadline` in the header, past which no work starts. MCP doesn't depend on its transport, so nothing else changes.
 
 ### A message
 
@@ -75,6 +75,7 @@ Names with dots, read from left to right, with wildcards for subscribing:
 |---|---|
 | `market.<venue>.<pair>.bar.<interval>` | the thread that trades that pair |
 | `market.<venue>.<pair>.quote`, `….depth` | the same thread |
+| `mcp.<thread>.<orb>.<release>` | the host, for each call to that worker. A thread can't name these, or begin a subject with a wildcard |
 | `orders.<orb>.report` | the trading thread, for each action it reports on |
 | `statement.<orb>` | the network thread |
 | `data.<thread>.<topic>` | a data thread, such as `data.cryptonews.ETH` |

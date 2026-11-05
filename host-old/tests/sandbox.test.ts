@@ -8,8 +8,9 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { migrate, openDatabase } from "../src/infrastructure/database";
-import { createSandboxes, ThreadUnavailable, type Sandboxes, type Scope } from "../src/sandbox/sandboxes";
+import { callSubject, createSandboxes, ThreadUnavailable, type Sandboxes, type Scope } from "../src/sandbox/sandboxes";
 import { byHash, discoverReleases, installedRelease, listReleases, trustRelease } from "../src/threads/releases";
+import { Manifest } from "../src/threads/manifest";
 import { createOrb } from "../src/tradespace/orbs";
 import { createSector } from "../src/tradespace/sectors";
 import { createBus, type Bus, type Message } from "../src/infrastructure/bus";
@@ -215,6 +216,43 @@ describe("the bus, from a thread (build plan 1.3)", () => {
       delivered = (await w.sandboxes.call(s, "probe/delivered", {})) as string[];
     }
     expect(delivered.sort()).toEqual(["bar.1s", `orders.${a}.report`].sort());
+  });
+
+  test("a call to a thread is a request on the bus, and only its own orb's worker answers", async () => {
+    const { w, a, b } = pubWorld();
+    const heard: Message[] = [];
+    w.bus.subscribe("mcp.*", (m) => void heard.push(m), "tap");
+    const [one, other] = [w.scope("pub-net", a), w.scope("pub-net", b)];
+    await Promise.all([w.sandboxes.get(one), w.sandboxes.get(other)]);
+    // Both workers are up. A write on one orb must reach only that orb's worker.
+    await w.sandboxes.call(one, "probe/host", { method: "PUT", body: JSON.stringify({ who: "one" }) });
+    await Bun.sleep(100);
+    const read = (await w.sandboxes.call(other, "probe/host", {})) as any;
+    expect(read.text).not.toContain("one");
+    expect(heard.map((m) => m.subject)).toEqual([callSubject(one), callSubject(other)]);
+    expect(heard[0]!.body).toMatchObject({ jsonrpc: "2.0", method: "probe/host" });
+    expect(w.bus.stats().subjects[callSubject(one)]).toMatchObject({ count: expect.any(Number) });
+  });
+
+  test("a slow call doesn't hold up the next one on the same worker", async () => {
+    const { w, a } = pubWorld();
+    const one = w.scope("pub-net", a);
+    await w.sandboxes.get(one);
+    const slow = w.sandboxes.call(one, "probe/sleep", { ms: 1500 });
+    const started = Date.now();
+    await w.sandboxes.call(one, "ping", {});
+    expect(Date.now() - started).toBeLessThan(1000);
+    await slow;
+  });
+
+  test("a thread can't name the subjects calls travel on: no forging a trade, no listening in", () => {
+    const base = { name: "x", version: "1.0.0", author: "t", implements: [], hosts: [], permissions: [] };
+    const allowed = (m: object) => Manifest.safeParse({ ...base, ...m }).success;
+    for (const subject of ["mcp.paper-dex.1.h", "mcp.*", "_inbox.a", "*", "*.paper-dex"]) {
+      expect(allowed({ publishes: [subject] })).toBe(false);
+      expect(allowed({ subscribes: [subject] })).toBe(false);
+    }
+    expect(allowed({ publishes: ["market.x.*"], subscribes: ["bar.1m"] })).toBe(true);
   });
 
   test("once its worker stops, nothing more is sent to it", async () => {

@@ -12,37 +12,47 @@ const NOW = 1_800_000_000_000;
 const ETH = (amount: bigint | string) => Money.of(amount, "erc20:eth", 18);
 const USDC = (amount: bigint | string) => Money.of(amount, "erc20:usdc", 6);
 const opts = { at: NOW, maxAgeMs: 60_000, source: "s" };
+// One number from a source is a quote whose two sides agree.
+const at = (price: string, as_of = NOW) => ({ bid: price, ask: price, as_of });
 
 describe("the sum", () => {
   test("whole units times the price, exactly, in USD", () => {
-    const v = valueInUsd(ETH(5n * 10n ** 18n), { usd: "3117.25", as_of: NOW - 1000 }, opts);
+    const v = valueInUsd(ETH(5n * 10n ** 18n), at("3117.25", NOW - 1000), opts);
     expect(v.usd.toWire()).toEqual({ amount: String(15586_25n * 10n ** 6n), asset: "fiat:usd", decimals: 8 });
     expect([v.as_of, v.source]).toEqual([NOW - 1000, "s"]);
   });
 
   test("a USDC that slips changes the USD value: it is never assumed to be a dollar", () => {
     const thousand = USDC(1000_000000n);
-    expect(valueInUsd(thousand, { usd: "1", as_of: NOW }, opts).usd.amount).toBe(1000_00000000n);
-    expect(valueInUsd(thousand, { usd: "0.90", as_of: NOW }, opts).usd.amount).toBe(900_00000000n);
+    expect(valueInUsd(thousand, at("1"), opts).usd.amount).toBe(1000_00000000n);
+    expect(valueInUsd(thousand, at("0.90"), opts).usd.amount).toBe(900_00000000n);
   });
 
   test("a fraction of the smallest unit rounds up, so a value never understates a limit", () => {
-    expect(valueInUsd(ETH(1n), { usd: "1", as_of: NOW }, opts).usd.amount).toBe(1n);
-    expect(valueInUsd(ETH(-1n), { usd: "1", as_of: NOW }, opts).usd.amount).toBe(-1n);
+    expect(valueInUsd(ETH(1n), at("1"), opts).usd.amount).toBe(1n);
+    expect(valueInUsd(ETH(-1n), at("1"), opts).usd.amount).toBe(-1n);
   });
 
   test("no price, an old price, one from the future, or a price that isn't one is refused", () => {
     const no = (price: Parameters<typeof valueInUsd>[1]) => () => valueInUsd(ETH(1n), price, opts);
     expect(no(null)).toThrow(NoValue);
-    expect(no({ usd: "3000", as_of: NOW - 60_001 })).toThrow("old");
-    expect(no({ usd: "3000", as_of: NOW + 10_000 })).toThrow(NoValue);
-    expect(no({ usd: "0", as_of: NOW })).toThrow(NoValue);
-    expect(no({ usd: "-3", as_of: NOW })).toThrow(NoValue);
-    expect(no({ usd: "1e3", as_of: NOW })).toThrow(NoValue);
+    expect(no(at("3000", NOW - 60_001))).toThrow("old");
+    expect(no(at("3000", NOW + 10_000))).toThrow(NoValue);
+    expect(no(at("0"))).toThrow(NoValue);
+    expect(no(at("-3"))).toThrow(NoValue);
+    expect(no(at("1e3"))).toThrow(NoValue);
+  });
+
+  test("two sides value at the middle; one side, or a crossed book, is no value", () => {
+    expect(valueInUsd(ETH(10n ** 18n), { bid: "3000", ask: "3002.5", as_of: NOW }, opts).usd.amount).toBe(3001_25000000n);
+    const no = (bid: string | null, ask: string | null) => () => valueInUsd(ETH(1n), { bid, ask, as_of: NOW }, opts);
+    expect(no(null, "3000")).toThrow("one side");
+    expect(no("3000", null)).toThrow("one side");
+    expect(no("3001", "3000")).toThrow("crossed");
   });
 
   test("as of a time: the age is measured from the time asked about", () => {
-    expect(valueInUsd(USDC(1_000000n), { usd: "1", as_of: NOW - 500_000 }, { ...opts, at: NOW - 499_000 }).as_of).toBe(NOW - 500_000);
+    expect(valueInUsd(USDC(1_000000n), at("1", NOW - 500_000), { ...opts, at: NOW - 499_000 }).as_of).toBe(NOW - 500_000);
   });
 });
 
@@ -53,8 +63,8 @@ describe("your price source", () => {
     migrate(db);
     const add = (name: string, implementing: string[], simulated = false) =>
       db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES (?, ?, '1.0.0', ?, 'installed', 1)", [`h-${name}`, name, MANIFEST(name, implementing, simulated)]);
-    add("oracle", ["prices"]);
-    add("paper-venue", ["prices"], true);
+    add("oracle", ["quote"]);
+    add("paper-venue", ["quote"], true);
     add("paper-network", ["trade"], true);
     add("venue", ["trade"]);
     const asked: { thread: string; uri: string }[] = [];
@@ -84,17 +94,17 @@ describe("your price source", () => {
   test("it reads the source you chose, never the thread that trades", async () => {
     const { db, v, asked, replies } = world();
     setPriceSource(db, "oracle");
-    replies.oracle = { usd: "3000", as_of: Date.now() };
+    replies.oracle = at("3000", Date.now());
     const r = await v.value(ETH(2n * 10n ** 18n), { mode: "live" });
     expect(r.usd.amount).toBe(6000_00000000n);
     expect(r.source).toBe("oracle");
     expect(asked.map((a) => a.thread)).toEqual(["oracle"]);
-    expect(asked[0]!.uri).toBe(`price://erc20%3Aeth`);
+    expect(asked[0]!.uri).toBe("market://erc20%3Aeth/fiat%3Ausd/quote");
   });
 
   test("a thread that doesn't serve prices can't be your source", () => {
     const { db } = world();
-    expect(() => setPriceSource(db, "venue")).toThrow("doesn't serve prices");
+    expect(() => setPriceSource(db, "venue")).toThrow("doesn't serve quotes");
     expect(() => setPriceSource(db, "nobody")).toThrow("no installed thread");
   });
 
@@ -110,23 +120,23 @@ describe("your price source", () => {
   test("a paper sector uses the paper venue's prices, whatever you chose for live", async () => {
     const { db, v, asked, replies } = world();
     setPriceSource(db, "oracle");
-    replies["paper-venue"] = { usd: "1", as_of: Date.now() };
+    replies["paper-venue"] = at("1", Date.now());
     expect((await v.value(USDC(1n), { mode: "paper" })).source).toBe("paper-venue");
     expect(asked.map((a) => a.thread)).toEqual(["paper-venue"]);
   });
 
   test("two paper venues serving prices: refused, not guessed between", async () => {
     const { v, add } = world();
-    add("paper-other", ["prices"], true);
+    add("paper-other", ["quote"], true);
     await expect(v.value(USDC(1n), { mode: "paper" })).rejects.toThrow("more than one paper venue");
   });
 
   test("a time is passed to the source", async () => {
     const { db, v, asked, replies } = world();
     setPriceSource(db, "oracle");
-    replies.oracle = { usd: "2", as_of: NOW };
+    replies.oracle = at("2");
     await v.value(USDC(1n), { mode: "live", at: NOW + 1000 });
-    expect(asked[0]!.uri).toBe(`price://erc20%3Ausdc?at=${NOW + 1000}`);
+    expect(asked[0]!.uri).toBe(`market://erc20%3Ausdc/fiat%3Ausd/quote?at=${NOW + 1000}`);
   });
 });
 

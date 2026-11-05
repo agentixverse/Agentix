@@ -7,7 +7,7 @@
     "network": "paper@^1"
   },
   "implements": [
-    "prices",
+    "quote",
     "trade",
     "ohlc",
     "status"

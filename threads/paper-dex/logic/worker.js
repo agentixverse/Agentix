@@ -2,7 +2,7 @@
  * Paper DEX: a simulated venue, behind the same interfaces as a real one.
  *
  *   POST /mcp   tools `trade` and `cancel`, and resources `status://action/{id}`,
- *               `market://{base}/{quote}/ohlc` and `price://{asset}`
+ *               `market://{base}/{quote}/ohlc` and `market://{base}/{quote}/quote`
  *
  * It never acts twice for one action id, and answering "not found" burns the id. Prices are
  * deterministic, and nothing touches real money. Its book lives in the thread's private storage,
@@ -178,16 +178,25 @@ const RESOURCES = [
   },
 ];
 
-// price://paper%3Aeth?at=<ms>: one asset in USD, now or as of a time. This venue's paper dollar is
-// always worth a dollar, and everything else follows its price wave.
-function readPriceResource(id, uri) {
-  const match = /^price:\/\/([^?]+)(?:\?at=(\d+))?$/.exec(uri);
-  const asset = match && decodeURIComponent(match[1]);
-  if (!asset?.startsWith("paper:")) return rpcError(id, -32602, `No price for: ${uri}`);
-  const symbol = asset.slice("paper:".length).toUpperCase();
-  if (!(symbol in BASE_PRICES)) return rpcError(id, -32602, `No price for: ${asset}`);
-  const at = match[2] ? Number(match[2]) : Date.now();
-  return rpcResult(id, { usd: String(symbol === "USDC" ? 1 : paperPrice(symbol, at)), as_of: at });
+// One name in a pair: a symbol, or an asset by its full name. The paper dollar and USD are worth
+// a dollar, and everything else follows its price wave.
+function paperSymbol(raw) {
+  const name = decodeURIComponent(raw);
+  if (name === "fiat:usd") return "USD";
+  if (name.includes(":") && !name.startsWith("paper:")) return null;
+  const symbol = name.replace("paper:", "").toUpperCase();
+  return symbol === "USD" || symbol in BASE_PRICES ? symbol : null;
+}
+const dollarsPer = (symbol, at) => (symbol === "USD" || symbol === "USDC" ? 1 : paperPrice(symbol, at));
+
+// market://paper%3Aeth/fiat%3Ausd/quote?at=<ms>. A paper venue has no book: one number, so bid = ask.
+function readQuoteResource(id, uri) {
+  const match = /^market:\/\/([^/]+)\/([^/]+)\/quote(?:\?at=(\d+))?$/.exec(uri);
+  const [base, quote] = match ? [paperSymbol(match[1]), paperSymbol(match[2])] : [];
+  if (!base || !quote) return rpcError(id, -32602, `No quote for: ${uri}`);
+  const at = match[3] ? Number(match[3]) : Date.now();
+  const price = (dollarsPer(base, at) / dollarsPer(quote, at)).toFixed(12);
+  return rpcResult(id, { bid: price, bid_size: null, ask: price, ask_size: null, as_of: at, simulated: true });
 }
 
 function readOhlcResource(id, uri) {
@@ -347,7 +356,7 @@ async function readStatus(id, actionId, env) {
   return rpcResult(id, known);
 }
 
-const RESOURCE_LIST = [...RESOURCES, { uri: "price://{asset}", name: "Price in USD" }, { uri: "status://action/{id}", name: "Action status" }];
+const RESOURCE_LIST = [...RESOURCES, { uri: "market://{base}/{quote}/quote", name: "Quote" }, { uri: "status://action/{id}", name: "Action status" }];
 
 async function handleMcp(request, env) {
   if (request.method !== "POST") return new Response("Method Not Allowed", { status: 405 });
@@ -363,7 +372,7 @@ async function handleMcp(request, env) {
       case "resources/read": {
         const uri = String(params?.uri || "");
         if (uri.startsWith("status://action/")) return readStatus(id, uri.slice("status://action/".length), env);
-        if (uri.startsWith("price://")) return readPriceResource(id, uri);
+        if (uri.endsWith("/quote") || uri.includes("/quote?")) return readQuoteResource(id, uri);
         return readOhlcResource(id, uri);
       }
       case "tools/call":

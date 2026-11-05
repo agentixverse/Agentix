@@ -23,6 +23,8 @@ export const Manifest = z
     backtest: z.strictObject({ fee_bps: z.number().int().min(0).max(1000), slippage_bps: z.number().int().min(0).max(1000), fill: z.literal("next_bar_open") }).optional(),
   })
   .refine((m) => !(m.network && m.requires), "a thread is a network or an extension, not both")
+  // Calls and their replies travel on these, and every call to every thread would match a leading *.
+  .refine((m) => [...(m.publishes ?? []), ...(m.subscribes ?? [])].every((s) => !["mcp", "_inbox", "*"].includes(s.split(".")[0]!)), "a thread can't name mcp or _inbox subjects, or begin one with a wildcard")
   .refine((m) => [...(m.publishes ?? []), ...(m.subscribes ?? [])].every((s) => !/^(orders|statement)\./.test(s) || s.split(".")[1] === "{orb}"), "a thread's orders and statement subjects name {orb}: it can only speak for its own");
 export type Manifest = z.infer<typeof Manifest>;
 

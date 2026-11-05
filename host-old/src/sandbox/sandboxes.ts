@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { type Bus, subjectMatches } from "../infrastructure/bus";
+import { type Bus, type Message, NoAnswer, subjectMatches } from "../infrastructure/bus";
 import { BINDINGS, type BindingName } from "./bindings";
 import { canonicalHash, isOneOf, MoneyWire, sha256 } from "@agentix/kernel";
 import type { Part } from "../composition/readiness";
@@ -76,8 +76,11 @@ function socketFolder(dataDir: string): string {
 
 const Published = z.strictObject({ subject: z.string().min(1), type: z.string().min(1), body: z.unknown(), id: z.string().optional(), seq: z.number().int().positive().optional(), time: z.number().int().positive().optional() });
 
+/** One worker's calls: a thread on an orb at a release. Orb 0 is no orb, and an orb is in one sector. */
+export const callSubject = (s: Scope) => `mcp.${s.thread}.${s.orb_id}.${s.release_hash}`;
+
 export function createSandboxes(deps: {
-  bus?: Bus;
+  bus: Bus;
   dataDir: string;
   db: () => Database | null;
   log: (event: string, detail?: Record<string, unknown>) => void;
@@ -122,7 +125,7 @@ export function createSandboxes(deps: {
       unix: path,
       async fetch(req) {
         const { pathname } = new URL(req.url);
-        if (pathname === "/publish" && req.method === "POST" && publishing.subjects.length && deps.bus) {
+        if (pathname === "/publish" && req.method === "POST" && publishing.subjects.length) {
           const p = Published.safeParse(await req.json().catch(() => null));
           if (!p.success) return new Response("a message is a subject, a type and a body", { status: 400 });
           // The router checks every message against what this thread's manifest named.
@@ -289,15 +292,15 @@ export function createSandboxes(deps: {
 
     setState(s, "ready");
     // The router delivers by calling the worker. A worker that is gone hears nothing more.
-    if (deps.bus) {
-      for (const pattern of s.hearing) {
-        s.unsubscribe.push(
-          deps.bus.subscribe(pattern, async (m) => {
-            await fetch("http://thread/bus", { method: "POST", body: JSON.stringify(m), signal: AbortSignal.timeout(10_000), unix: s.socket } as RequestInit);
-          }, `thread:${scope.thread}:${scope.orb_id}`)
-        );
-      }
+    for (const pattern of s.hearing) {
+      s.unsubscribe.push(
+        deps.bus.subscribe(pattern, async (m) => {
+          await fetch("http://thread/bus", { method: "POST", body: JSON.stringify(m), signal: AbortSignal.timeout(10_000), unix: s.socket } as RequestInit);
+        }, `thread:${scope.thread}:${scope.orb_id}`)
+      );
     }
+    // Not awaited: a subscriber takes one message at a time, and a slow call mustn't hold up the next.
+    s.unsubscribe.push(deps.bus.subscribe(callSubject(scope), (m) => void answer(s, m), `calls:${scope.thread}:${scope.orb_id}`));
     live.set(id, s);
     return s;
   }
@@ -350,7 +353,20 @@ export function createSandboxes(deps: {
     return starting;
   }
 
-  /** One JSON-RPC call. Replies are parsed, never trusted, and timeouts count against health. */
+  /** The worker's side of a call: over its socket, and back on the subject the request named. Past the deadline nobody is waiting. */
+  async function answer(s: Live, m: Message) {
+    const left = (m.deadline ?? 0) - Date.now();
+    if (left <= 0) return;
+    const source = `${s.scope.thread}@${s.scope.release_hash}`;
+    try {
+      const res = await post(s.socket, m.body, left);
+      deps.bus.reply(m, await res.json(), source);
+    } catch (error) {
+      if ((error as Error).name !== "TimeoutError") deps.bus.reply(m, { error: { message: (error as Error).message } }, source);
+    }
+  }
+
+  /** One JSON-RPC call, as a request on the bus. Replies are parsed, never trusted, and timeouts count against health. */
   async function call(scope: Scope, method: string, params: unknown, timeoutMs = CALL_TIMEOUT_MS): Promise<unknown> {
     // The one way into any worker, so the one place an archived orb is refused (RC9). Orb 0 is
     // no orb: pure code, which has nothing to archive.
@@ -363,10 +379,9 @@ export function createSandboxes(deps: {
     s.calls++;
     s.usedAt = Date.now();
     try {
-      const res = await post(s.socket, { jsonrpc: "2.0", id: 1, method, params }, timeoutMs);
-      body = (await res.json()) as typeof body;
+      body = (await deps.bus.request(callSubject(scope), { jsonrpc: "2.0", id: 1, method, params }, { source: "host", type: "mcp.call", timeoutMs })) as typeof body;
     } catch (error) {
-      if ((error as Error).name === "TimeoutError") {
+      if (error instanceof NoAnswer) {
         const now = Date.now();
         s.timeouts = [...s.timeouts.filter((t) => now - t < UNHEALTHY_WINDOW_MS), now];
         if (s.timeouts.length >= UNHEALTHY_AFTER && s.state === "ready") setState(s, "unhealthy");
