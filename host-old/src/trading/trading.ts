@@ -4,11 +4,17 @@ import { canonicalHash, isOneOf, move, row, rows, sqlList } from "@agentix/kerne
 import { ACTION_ASKED_ABOUT, ACTION_FINAL, ACTION_UNANSWERED, actionMachine, MISSION_CLOSABLE } from "../lifecycle/machines";
 import { ThreadUnavailable, type Sandboxes, type Scope } from "../sandbox/sandboxes";
 import { Refusal } from "../tradespace/errors";
+import { fitQty, fitTrigger } from "./instruments";
+import { Instrument } from "../threads/market";
+import { byHash } from "../threads/releases";
 import { Refused, admitClose, admitEntry, admitStop, checkStart, journalRefusal, threadFor, } from "./door";
 import { covers, type KillScope, killsOver, type Level, levelOf, liftKill, missionTarget, raiseKill, standingKills } from "./kills";
 import { fillLegs, post } from "./books";
 import { MoneyWire, append, type By } from "./journal";
 import { ActionRow, actionsOf, closableOf, filledOf, getAction, getMission, isInFlight, MissionRow, positionOf, settleMission, type Action, type Mission, type Side } from "./positions";
+
+// A venue's rules are small and cached by no one, so a slow answer isn't a stuck one.
+const INSTRUMENTS_TIMEOUT_MS = 5_000;
 
 // What a thread says about an action. Parsed, never trusted, and checked against the action. Its
 // money has the journal's own shape, so nothing that passes here can fail to be written there.
@@ -200,6 +206,28 @@ export function createTrading(deps: {
     }
   }
 
+  /** What a pair is and its rules, from the thread that trades it. Never kept: it can change. */
+  async function instrumentOf(orbId: number, threadId: number, pair: string, side?: Side): Promise<Instrument> {
+    const d = db();
+    const t = d.query("SELECT t.release_hash, t.name, o.sector_id FROM threads t JOIN orbs o ON o.id = t.orb_id WHERE t.id = ?").get(threadId) as { release_hash: string; name: string; sector_id: number };
+    let reply: unknown;
+    try {
+      reply = await deps.sandboxes.call({ release_hash: t.release_hash, thread: t.name, orb_id: orbId, sector_id: t.sector_id }, "resources/read", { uri: `instruments://${pair.split("/").map(encodeURIComponent).join("/")}` }, Math.max(callTimeout, INSTRUMENTS_TIMEOUT_MS));
+    } catch (error) {
+      if (!(error instanceof ThreadUnavailable)) throw error;
+      throw new Refused("instrument", `${t.name} can't say what ${pair} is: ${error.message}`);
+    }
+    const answer = Instrument.nullable().safeParse(reply);
+    if (!answer.success) throw new Refused("instrument", `${t.name} sent ${pair}'s rules in the wrong shape`);
+    const found = answer.data;
+    if (!found) throw new Refused("instrument", `${t.name} has no pair ${pair}`);
+    if (found.pair !== pair) throw new Refused("instrument", `${t.name} answered about ${found.pair} when asked about ${pair}`);
+    const kinds = byHash(d, t.release_hash)?.manifest.capabilities.instruments?.kinds ?? [];
+    if (!kinds.includes(found.kind)) throw new Refused("instrument", `${t.name} doesn't declare ${found.kind}, and ${pair} is one`);
+    if (side === "sell" && !found.shortable) throw new Refused("instrument", `${pair} can't be shorted on ${t.name}`);
+    return found;
+  }
+
   const toThread = (a: Action) =>
     a.effect === "cancel"
       ? { action_id: a.id, target: a.target_id }
@@ -209,6 +237,7 @@ export function createTrading(deps: {
           pair: a.pair,
           side: a.side,
           qty: { amount: a.qty_amount, asset: a.qty_asset, decimals: a.qty_decimals },
+          order_type: a.effect === "stop" ? "stop" : "market",
           ...(a.trigger_price ? { trigger_price: a.trigger_price } : {}),
         };
 
@@ -391,7 +420,11 @@ export function createTrading(deps: {
       if (!sectorRow) throw new Refusal(404, `no orb ${c.orb_id}`);
 
       let missionId = 0;
+      let qty = c.qty;
       try {
+        // Asked before anything is created: the venue's rules for this pair, read from the thread.
+        checkStart(d, c);
+        qty = fitQty(await instrumentOf(c.orb_id, threadFor(d, c.orb_id, "trade").id, c.pair, c.side), c.qty);
         d.transaction(() => {
           const orb = checkStart(d, c);
           const thread = threadFor(d, c.orb_id, "trade");
@@ -414,7 +447,7 @@ export function createTrading(deps: {
       let entry: Action | null = null;
       d.transaction(() => {
         try {
-          entry = admitEntry(d, missionId, c.qty, by);
+          entry = admitEntry(d, missionId, qty, by);
         } catch (error) {
           if (!(error instanceof Refused)) throw error;
           journalRefusal(d, sectorRow.sector_id, missionId, "open", error, by);
@@ -441,10 +474,17 @@ export function createTrading(deps: {
 
     async armStop(missionId: number, triggerPrice: string, by: By = USER) {
       const d = db();
-      if (!getMission(d, missionId)) throw new Refusal(404, `no mission ${missionId}`);
+      const m = getMission(d, missionId);
+      if (!m) throw new Refusal(404, `no mission ${missionId}`);
+      // A stop protects a position, so a venue that can't say its tick doesn't keep it from going.
+      const instrument = await instrumentOf(m.orb_id, m.thread_id, m.pair).catch((error) => {
+        if (error instanceof Refused) return null;
+        throw error;
+      });
+      const trigger = instrument ? fitTrigger(instrument, triggerPrice, m.side === "buy" ? "sell" : "buy") : triggerPrice;
       let action: Action | null = null;
       d.transaction(() => {
-        action = admitStop(d, missionId, triggerPrice, by);
+        action = admitStop(d, missionId, trigger, by);
       }).immediate();
       if (action) await track(send((action as Action).id));
       return getMission(d, missionId)!;

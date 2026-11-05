@@ -178,6 +178,25 @@ const RESOURCES = [
   },
 ];
 
+// Every pair against the paper dollar. A paper venue takes any size, so its steps are the finest there are.
+const INSTRUMENTS = Object.keys(BASE_PRICES)
+  .filter((symbol) => symbol !== "USDC")
+  .map((symbol) => ({
+    pair: `${symbol}/USDC`,
+    kind: "spot",
+    base: `paper:${symbol.toLowerCase()}`,
+    quote: "paper:usdc",
+    settle: "paper:usdc",
+    price_asset: "paper:usdc",
+    qty_asset: `paper:${symbol.toLowerCase()}`,
+    contract_size: "1",
+    contract_asset: `paper:${symbol.toLowerCase()}`,
+    lot_step: "0.000000000000000001",
+    min_qty: "0.000000000000000001",
+    tick_size: "0.000001",
+    shortable: true,
+  }));
+
 // One name in a pair: a symbol, or an asset by its full name. The paper dollar and USD are worth
 // a dollar, and everything else follows its price wave.
 function paperSymbol(raw) {
@@ -356,7 +375,7 @@ async function readStatus(id, actionId, env) {
   return rpcResult(id, known);
 }
 
-const RESOURCE_LIST = [...RESOURCES, { uri: "market://{base}/{quote}/quote", name: "Quote" }, { uri: "status://action/{id}", name: "Action status" }];
+const RESOURCE_LIST = [...RESOURCES, { uri: "market://{base}/{quote}/quote", name: "Quote" }, { uri: "instruments://", name: "Instruments" }, { uri: "status://action/{id}", name: "Action status" }];
 
 async function handleMcp(request, env) {
   if (request.method !== "POST") return new Response("Method Not Allowed", { status: 405 });
@@ -372,6 +391,8 @@ async function handleMcp(request, env) {
       case "resources/read": {
         const uri = String(params?.uri || "");
         if (uri.startsWith("status://action/")) return readStatus(id, uri.slice("status://action/".length), env);
+        if (uri === "instruments://") return rpcResult(id, INSTRUMENTS);
+        if (uri.startsWith("instruments://")) return rpcResult(id, INSTRUMENTS.find((i) => i.pair === decodeURIComponent(uri.slice("instruments://".length))) ?? null);
         if (uri.endsWith("/quote") || uri.includes("/quote?")) return readQuoteResource(id, uri);
         return readOhlcResource(id, uri);
       }

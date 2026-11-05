@@ -67,7 +67,8 @@ describe("the sum", () => {
 });
 
 describe("your price source", () => {
-  const MANIFEST = (name: string, implementing: string[], simulated: boolean) => JSON.stringify({ name, version: "1.0.0", author: "t", implements: implementing, hosts: [], permissions: [], ...(simulated ? { tape: { simulated } } : {}) });
+  const MANIFEST = (name: string, implementing: string[], simulated: boolean) =>
+    JSON.stringify({ name, version: "1.0.0", author: "t", hosts: [], permissions: [], capabilities: { ...(simulated ? { simulated } : {}), ...(implementing.includes("quote") ? { market_data: { quotes: true } } : {}) } });
   function world() {
     const db = new Database(":memory:", { strict: true });
     migrate(db);

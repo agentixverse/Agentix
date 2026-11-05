@@ -37,7 +37,7 @@ const Reply = z.object({ outcome: z.enum(["fired", "quiet", "unknown"]), reason:
 
 /** Stores a block's code under its hash, once it passes the scan. */
 export function storeBlock(dataDir: string, name: string, code: string): string {
-  const manifest = Manifest.parse({ name: "block", version: "1.0.0", author: "you", implements: [], hosts: [], permissions: [] });
+  const manifest = Manifest.parse({ name: "block", version: "1.0.0", author: "you", hosts: [], permissions: [] });
   const report = scan(manifest, { [name]: code });
   if (report.flags.length) throw new Refusal(400, `block ${name}: ${report.flags.join("; ")}`);
   const encode = (s: string) => new TextEncoder().encode(s);

@@ -88,7 +88,7 @@ describe("orb", () => {
   // A second network and a data thread to try attaching.
   mkdirSync(join(threads, "other-ext/logic"), { recursive: true });
   writeFileSync(join(threads, "other-ext/logic/worker.js"), "export default { fetch() { return new Response('x'); } };");
-  writeFileSync(join(threads, "other-ext/agx.json"), JSON.stringify({ name: "other-ext", version: "1.0.0", author: "t", requires: { network: "elsewhere@^1" }, implements: [], hosts: [], permissions: [] }));
+  writeFileSync(join(threads, "other-ext/agx.json"), JSON.stringify({ name: "other-ext", version: "1.0.0", author: "t", requires: { network: "elsewhere@^1" }, hosts: [], permissions: [], capabilities: { simulated: true } }));
 
   async function orbIn(state: string, extensions: string[] = ["paper-dex"]) {
     const h = state === "connected" ? real : off;
@@ -217,11 +217,11 @@ describe("network", () => {
   const write = (name: string, m: object) => {
     mkdirSync(join(threads, name, "logic"), { recursive: true });
     writeFileSync(join(threads, name, "logic/worker.js"), "export default { fetch() { return new Response('x'); } };");
-    writeFileSync(join(threads, name, "agx.json"), JSON.stringify({ name, version: "1.0.0", author: "t", implements: [], hosts: [], permissions: [], ...m }));
+    writeFileSync(join(threads, name, "agx.json"), JSON.stringify({ name, version: "1.0.0", author: "t", hosts: [], permissions: [], account: "A test thread.", ...m }));
   };
-  write("sim-net", { network: { id: "sim", custody: "thread" }, tape: { simulated: true } });
-  write("real-net", { network: { id: "real", custody: "thread" } });
-  write("an-ext", { requires: { network: "sim@^1" } });
+  write("sim-net", { network: { id: "sim", custody: "thread" }, capabilities: { simulated: true, statement: {} } });
+  write("real-net", { network: { id: "real", custody: "thread" }, permissions: ["secrets"], capabilities: { statement: {}, credentials: { kinds: ["api_key"] } } });
+  write("an-ext", { requires: { network: "sim@^1" }, capabilities: { simulated: true } });
   write("a-data", {});
   const NAMES: Record<string, string> = { "simulated network": "sim-net", "real network": "real-net", "extension thread": "an-ext", "data thread": "a-data" };
   test("set up", async () => {

@@ -7,7 +7,7 @@ A thread is a **conduit for one venue**. It carries the venue's data out and the
 
 One page, so you, or the model writing your thread, can follow it end to end. `agx test` will check a thread against it before it can be installed.
 
-<Warning>**This is the target.** Built today: the manifest's `implements`, `hosts`, `permissions` and `contributes`; `trade`, `cancel`, `status://action/{id}`, `…/ohlc` and `…/quote`, for spot pairs; `balances://orb`, which the statement replaces; private storage and `journal:fills`; `publishes` and `subscribes`; asset names in `type:address` form; action ids of 32 characters. Everything else on this page is spec; [the bus and its modules](/threads/bus) says what of it runs.</Warning>
+<Warning>**This is the target.** Built today: the manifest, with `capabilities` and `account` checked at install and at attach; `instruments://{pair}`, with sizes on the lot step, the minimum quantity, stops on the tick, and undeclared kinds, sides and order types refused; `trade`, `cancel`, `status://action/{id}`, `…/ohlc` and `…/quote`, for spot pairs; `balances://orb`, which the statement replaces; private storage and `journal:fills`; `publishes` and `subscribes`; asset names in `type:address` form; action ids of 32 characters. Everything else on this page is spec; [the bus and its modules](/threads/bus) says what of it runs.</Warning>
 
 ## From your side
 
@@ -133,6 +133,7 @@ Each rule is checked at install from the manifest alone, except the two marked *
 | `credentials` needs the `secrets` permission, and `sign` the `wallet` permission | a capability can't work without its binding |
 | `custody: "thread"` on a network that isn't simulated needs `credentials` | it holds your venue account, so it needs a login |
 | `data` publishes under `data.<its name>.*` | its items have to reach subscribers |
+| `statement`, `trade`, `transfer` or `sign` needs `account` | you are told in plain words what it does with your account |
 | **At attach:** an extension's `simulated` matches its network's | a paper extension on a live orb would report fills that never happened |
 | **At attach:** an extension declaring `sign` needs a network with `custody: "wallet"` | otherwise there is no wallet for this orb |
 
@@ -140,25 +141,29 @@ Each rule is checked at install from the manifest alone, except the two marked *
 
 ```js
 // A live exchange: holds your API key, trades spot and perps.
-{ network: { id: "binance", custody: "thread" }, permissions: ["secrets", "store"],
+{ name: "binance", network: { id: "binance", custody: "thread" }, permissions: ["secrets", "store"],
+  account: "Reads your balances and orders, and places and cancels spot and perpetual orders. It can't withdraw.",
   capabilities: { market_data: { intervals: ["1m", "1h"], history_days: 365, quotes: true, depth: true, marks: true, funding: true },
     instruments: { kinds: ["spot", "perp"] },
     trade: { order_types: ["market", "limit", "stop"], sides: ["long", "short"], reduce_only: true, brackets: true },
     statement: { lines: true, positions: true, fees: true }, credentials: { kinds: ["api_key"] } } }
 
 // A chain, and a DEX on it: the network holds the account, the extension trades and signs.
-{ network: { id: "ethereum", custody: "wallet" }, permissions: ["wallet"],
+{ name: "ethereum", network: { id: "ethereum", custody: "wallet" }, permissions: ["wallet"],
+  account: "Reads your balances on Ethereum.",
   capabilities: { statement: { lines: true }, sign: { chains: ["eip155:1"], standards: ["eip1559", "eip712"] } } }
-{ requires: { network: "ethereum@^1" }, permissions: ["wallet", "store"],
+{ name: "uniswap", requires: { network: "ethereum@^1" }, permissions: ["wallet", "store"],
+  account: "Swaps tokens on Uniswap, each swap signed by your wallet.",
   capabilities: { market_data: { quotes: true, sized_quotes: true }, instruments: { kinds: ["pool"] },
     trade: { order_types: ["market"], sides: ["long"] }, sign: { chains: ["eip155:1"], standards: ["eip1559"] } } }
 
 // A paper network: no login, no market data, but still an account.
-{ network: { id: "paper", custody: "thread" }, permissions: ["journal:fills"], capabilities: { simulated: true, statement: {} } }
+{ name: "paper-net", network: { id: "paper", custody: "thread" }, permissions: ["journal:fills"],
+  account: "Keeps a simulated account. No real money.", capabilities: { simulated: true, statement: {} } }
 
 // Data threads: a price source, and a news feed. No orb, no money.
-{ capabilities: { market_data: { quotes: true } } }
-{ publishes: ["data.cryptonews.*"], capabilities: { data: { topics: [{ name: "news-eth", history_days: 90 }] } } }
+{ name: "oracle", capabilities: { market_data: { quotes: true } } }
+{ name: "cryptonews", publishes: ["data.cryptonews.*"], capabilities: { data: { topics: [{ name: "news-eth", history_days: 90 }] } } }
 ```
 
 ### Refused threads
@@ -177,6 +182,7 @@ Each rule is checked at install from the manifest alone, except the two marked *
 | `simulated: true` with `transfer` | no real money to move |
 | `transfer: { assets: ["*"] }` | every asset must be named |
 | `credentials` with no `secrets` permission | nowhere to keep the login |
+| `trade` with no `account` | you wouldn't be told what it does with your account |
 | `intervals: ["1M"]` | a month has no one length |
 
 ### What each one means for you
@@ -237,6 +243,7 @@ A thread is an MCP server: **resources** are reads, **tools** are actions. Agent
 | `market://{pair}/mark?at` | the venue's mark and index price | `market_data.marks` |
 | `market://{pair}/funding?from&to` | funding, past and next | `market_data.funding` |
 | `instruments://` | every pair, what it is and its rules | `instruments` |
+| `instruments://{pair}` | one pair, or `null` if you have no such pair | `instruments` |
 | `data://{topic}?from&to` | a data thread's items | `data` |
 | `status://action/{id}` | where one action stands | `trade`, `transfer` |
 | `statement://orb?after` | what the venue says you hold | `statement` |
@@ -359,6 +366,7 @@ instruments://
 | `expiry` | when a future or option expires, or an outcome resolves, in epoch ms |
 | `strike`, `right` | an option's strike, and `call` or `put` |
 
+- `instruments://{pair}` answers one record. The door reads this before each entry, so a venue with thousands of pairs isn't asked for all of them. Agentix never keeps it, because a venue can change its rules.
 - A venue refuses an order of 0.123456789 ETH if its step is 0.0001. The door rounds and checks first, so a refusal never reaches the venue.
 - The door refuses a new entry on a pair past its `expiry`.
 - A contract is its own asset, so the [books](/threads/reconciliation#double-entry) hold it like any coin. What happens at expiry reaches them as statement `lines`, like funding.

@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { Money, row, rows } from "@agentix/kernel";
 import type { Sandboxes } from "../sandbox/sandboxes";
-import { isSimulated } from "../threads/manifest";
+import { isSimulated, servesQuotes } from "../threads/manifest";
 import { DECIMAL, Quote } from "../threads/market";
 import { installedRelease } from "../threads/releases";
 import { Refusal } from "../tradespace/errors";
@@ -47,7 +47,7 @@ export function valueInUsd(m: Money, quote: Quote | null, o: { at: number; maxAg
 export function setPriceSource(db: Database, thread: string) {
   const release = installedRelease(db, thread);
   if (!release) throw new Refusal(409, `no installed thread called ${thread}`);
-  if (!release.manifest.implements.includes("quote")) throw new Refusal(409, `${thread} doesn't serve quotes`);
+  if (!servesQuotes(release.manifest)) throw new Refusal(409, `${thread} doesn't serve quotes`);
   db.query("UPDATE users SET price_source = ?").run(thread);
 }
 
@@ -57,14 +57,14 @@ function chosenSource(db: Database) {
   const source = priceSource(db);
   if (!source) throw new NoValue("no price source is chosen: PUT /price_source");
   const release = installedRelease(db, source);
-  if (!release?.manifest.implements.includes("quote")) throw new NoValue(`${source} doesn't serve quotes`);
+  if (!release || !servesQuotes(release.manifest)) throw new NoValue(`${source} doesn't serve quotes`);
   return release;
 }
 
 /** The simulated thread that serves quotes. With two of them, which one a paper dollar means isn't ours to guess. */
 function paperVenue(db: Database) {
   const names = rows(z.object({ name: z.string() }), db.query("SELECT name FROM thread_registry WHERE state = 'installed' ORDER BY name").all());
-  const venues = names.map((n) => installedRelease(db, n.name)!).filter((r) => isSimulated(r.manifest) && r.manifest.implements.includes("quote"));
+  const venues = names.map((n) => installedRelease(db, n.name)!).filter((r) => isSimulated(r.manifest) && servesQuotes(r.manifest));
   if (venues.length !== 1) throw new NoValue(venues.length ? `more than one paper venue serves quotes: ${venues.map((v) => v.manifest.name).join(", ")}` : "no paper venue serves quotes");
   return venues[0]!;
 }

@@ -6,29 +6,46 @@
   "requires": {
     "network": "paper@^1"
   },
-  "implements": [
-    "quote",
-    "trade",
-    "ohlc",
-    "status"
-  ],
   "hosts": [],
   "permissions": [
-    "storage",
-    "actions:trade"
+    "storage"
   ],
-  "contributes": {
-    "actions": [
-      "trade",
-      "cancel"
-    ]
-  },
-  "tape": {
-    "simulated": true
-  },
   "backtest": {
     "fee_bps": 10,
     "slippage_bps": 5,
     "fill": "next_bar_open"
+  },
+  "account": "Simulated: places and cancels paper orders. No real money.",
+  "capabilities": {
+    "simulated": true,
+    "market_data": {
+      "intervals": [
+        "1m",
+        "5m",
+        "15m",
+        "1h",
+        "4h",
+        "1d",
+        "1w"
+      ],
+      "history_days": 3650,
+      "quotes": true
+    },
+    "instruments": {
+      "kinds": [
+        "spot"
+      ]
+    },
+    "trade": {
+      "order_types": [
+        "market",
+        "stop"
+      ],
+      "sides": [
+        "long",
+        "short"
+      ],
+      "reduce_only": true
+    }
   }
 }

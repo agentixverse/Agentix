@@ -7,14 +7,13 @@
     "id": "paper",
     "custody": "thread"
   },
-  "implements": [
-    "balances"
-  ],
   "hosts": [],
   "permissions": [
     "journal:fills"
   ],
-  "tape": {
-    "simulated": true
+  "account": "Keeps a simulated account. No real money.",
+  "capabilities": {
+    "simulated": true,
+    "statement": {}
   }
 }

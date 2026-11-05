@@ -105,6 +105,8 @@ const publicRelease = (r: Release) => ({
   kind: kindOf(r.manifest),
   hosts: r.manifest.hosts,
   permissions: r.manifest.permissions,
+  account: r.manifest.account ?? null,
+  capabilities: r.manifest.capabilities,
   custody: r.manifest.network?.custody ?? null,
 });
 

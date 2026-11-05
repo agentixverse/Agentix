@@ -4,7 +4,7 @@ import { dirname, join, relative } from "node:path";
 import { canonicalHash, move, sha256 } from "@agentix/kernel";
 import { Refusal } from "../tradespace/errors";
 import { releaseMachine, type ReleaseState } from "../lifecycle/machines";
-import { Manifest, asksForNothingNew } from "./manifest";
+import { Manifest, asksForNothingNew, parseStored } from "./manifest";
 import { scan, type ScanReport } from "./scan";
 
 type Log = (event: string, detail?: Record<string, unknown>) => void;
@@ -24,7 +24,7 @@ type Row = Omit<Release, "manifest" | "scan"> & { manifest: string; scan: string
 const COLUMNS = "id, hash, name, version, manifest, scan, trusted_by, state";
 const decode = (r: Row): Release => ({
   ...r,
-  manifest: Manifest.parse(JSON.parse(r.manifest)),
+  manifest: parseStored(JSON.parse(r.manifest)),
   scan: r.scan ? (JSON.parse(r.scan) as ScanReport) : null,
 });
 
@@ -59,7 +59,7 @@ function readFolder(dir: string): Files {
 }
 
 /** The release's name: the manifest plus every byte, as bytes, so an image counts too (RC6). */
-function hashRelease(manifest: Manifest, files: Files): string {
+function hashRelease(manifest: unknown, files: Files): string {
   const code = Object.fromEntries(Object.entries(files).map(([p, bytes]) => [p, sha256(bytes)]));
   return canonicalHash({ manifest, code });
 }
@@ -128,8 +128,10 @@ export function loadRelease(dataDir: string, hash: string): { manifest: Manifest
   const dir = storedAt(dataDir, hash);
   if (!existsSync(dir)) throw new Error(`release ${hash.slice(0, 12)} has no stored files`);
   const files = readFolder(dir);
-  const manifest = Manifest.parse(JSON.parse(text(files["agx.json"] ?? new Uint8Array())));
-  if (hashRelease(manifest, files) !== hash) {
+  const stored: unknown = JSON.parse(text(files["agx.json"] ?? new Uint8Array()));
+  const manifest = parseStored(stored);
+  // Named by what was written, so a release from before a change to the shape keeps its name.
+  if (hashRelease(stored, files) !== hash) {
     throw new Error(`release ${hash.slice(0, 12)} doesn't match its hash; its files were changed`);
   }
   return { manifest, files };
@@ -149,9 +151,10 @@ export function discoverReleases(db: Database, threadsDir: string, dataDir: stri
     if (folder.startsWith(".") || !statSync(dir).isDirectory()) continue;
     if (!existsSync(join(dir, "agx.json"))) continue;
     try {
-      const manifest = Manifest.parse(JSON.parse(readFileSync(join(dir, "agx.json"), "utf8")));
+      const written: unknown = JSON.parse(readFileSync(join(dir, "agx.json"), "utf8"));
+      const manifest = Manifest.parse(written);
       const files = readFolder(dir);
-      const hash = hashRelease(manifest, files);
+      const hash = hashRelease(written, files);
       storeRelease(dataDir, dir, hash);
       if (byHash(db, hash)) continue;
       db.transaction(() => admit(db, manifest, files, hash, log))();

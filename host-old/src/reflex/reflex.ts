@@ -163,7 +163,7 @@ export function createReflex(deps: {
     // about a signal the door would refuse.
     const qty = JSON.parse(dep.qty) as MoneyWire;
     try {
-      checkStart(d, { orb_id: dep.orb_id, pair: dep.pair, qty });
+      checkStart(d, { orb_id: dep.orb_id, pair: dep.pair, qty, side: "buy" });
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
       return blocked(error.message);

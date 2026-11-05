@@ -69,6 +69,16 @@ function act(blob, args, amount) {
   return report;
 }
 
+// A pair's name says what this venue should do to it, so it has rules for any pair: the finest there are.
+const instrument = (pair) => {
+  const asset = pair.includes("btc") ? "paper:btc" : "paper:eth";
+  return {
+    pair, kind: "spot", base: asset, quote: "paper:usdc", settle: "paper:usdc", price_asset: "paper:usdc",
+    qty_asset: asset, contract_size: "1", contract_asset: asset,
+    lot_step: "0.000000000000000001", min_qty: "0.000000000000000001", tick_size: "0.000001", shortable: true,
+  };
+};
+
 async function trade(id, args, env, ctx) {
   const decide = retry(async () => {
     const { blob, etag } = await read(env);
@@ -219,6 +229,7 @@ export default {
     }
     const { id, method, params } = await request.json();
     if (method === "ping") return rpc(id, { result: {} });
+    if (method === "resources/read" && String(params?.uri).startsWith("instruments://")) return rpc(id, { result: instrument(decodeURIComponent(params.uri.slice("instruments://".length))) });
     if (method === "resources/read" && String(params?.uri).startsWith("market://")) return tape(id, params.uri);
     if (method === "resources/read" && String(params?.uri).startsWith("status://action/")) {
       return status(id, params.uri.slice("status://action/".length), env);

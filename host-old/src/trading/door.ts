@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { AssetId, isOneOf, type MoneyWire, move, newActionId, row, rows } from "@agentix/kernel";
 import { MISSION_CLOSABLE, missionMachine } from "../lifecycle/machines";
-import { Manifest } from "../threads/manifest";
+import { parseStored } from "../threads/manifest";
 import { append, type By } from "./journal";
 import { decideClose, decideEntry, decideStart, decideStop, type Kills, type MissionView, type OrbView, type Refusal } from "./engine";
 import { killsOver, levelOf, missionTarget, orbTarget, type Target } from "./kills";
@@ -14,7 +14,7 @@ import { actionsOf, closableOf, filledOf, getMission, isInFlight, positionOf, ty
 
 export class Refused extends Error {
   constructor(
-    readonly step: "scope" | "mission" | "kind" | "kill" | "policy",
+    readonly step: "scope" | "mission" | "kind" | "kill" | "policy" | "instrument",
     message: string
   ) {
     super(message);
@@ -69,10 +69,21 @@ function declaring(db: Database, orbId: number, kind: string) {
   );
   return attached
     .filter((r) => {
-      const actions = Manifest.parse(JSON.parse(r.manifest)).contributes?.actions;
-      return Array.isArray(actions) && actions.includes(kind);
+      const c = parseStored(JSON.parse(r.manifest)).capabilities;
+      return kind === "transfer" ? !!c.transfer : !!c.trade;
     })
     .map(({ manifest: _, ...thread }) => thread);
+}
+
+/** Only what the thread declared gets through. A close is never asked: it must always be able to go. */
+export function requireDeclared(db: Database, threadId: number, ask: { side?: Side; order_type?: "stop" }) {
+  const r = row(z.object({ name: z.string(), manifest: z.string() }), db.query("SELECT t.name, r.manifest FROM threads t JOIN thread_registry r ON r.hash = t.release_hash WHERE t.id = ?").get(threadId));
+  if (!r) throw new Refused("kind", `no thread ${threadId}`);
+  const trade = parseStored(JSON.parse(r.manifest)).capabilities.trade;
+  if (!trade) throw new Refused("kind", `${r.name} doesn't declare trade`);
+  if (ask.side === "sell" && !trade.sides.includes("short")) throw new Refused("kind", `${r.name} doesn't declare short`);
+  if (ask.side === "buy" && !trade.sides.includes("long")) throw new Refused("kind", `${r.name} doesn't declare long`);
+  if (ask.order_type && !trade.order_types.includes(ask.order_type)) throw new Refused("kind", `${r.name} doesn't declare ${ask.order_type} orders`);
 }
 
 /**
@@ -152,10 +163,11 @@ const refuse = (r: Refusal | null) => {
 };
 
 /** The pre-check and start_mission's guard: the same question, creating nothing. */
-export function checkStart(db: Database, c: Pick<StartMission, "orb_id" | "pair" | "qty">) {
+export function checkStart(db: Database, c: Pick<StartMission, "orb_id" | "pair" | "qty"> & { side?: Side }) {
   const o = orbView(db, c.orb_id);
   if (!o) throw new Refused("scope", `no orb ${c.orb_id}`);
   refuse(decideStart(o, c));
+  if (c.side) requireDeclared(db, threadFor(db, c.orb_id, "trade").id, { side: c.side });
   return requireOrb(db, c.orb_id);
 }
 
@@ -188,6 +200,7 @@ export function admitEntry(db: Database, missionId: number, qty: MoneyWire, by: 
   const m = requireOpen(db, missionId);
   db.query("UPDATE missions SET entry_tried = 1 WHERE id = ?").run(m.id);
   refuse(decideEntry(orbView(db, m.orb_id)!, missionView(db, m), qty, by.kind));
+  requireDeclared(db, m.thread_id, { side: m.side });
   return mint(db, {
     sector_id: m.sector_id, orb_id: m.orb_id, mission_id: m.id, thread_id: m.thread_id, kind: "trade", effect: "open",
     target_id: null, pair: m.pair, side: m.side, qty_amount: qty.amount, qty_asset: qty.asset, qty_decimals: qty.decimals,
@@ -230,6 +243,7 @@ export function admitStop(db: Database, missionId: number, triggerPrice: string,
   const m = requireOpen(db, missionId);
   const d = decideStop(orbView(db, m.orb_id)!, missionView(db, m), by.kind);
   if ("refusal" in d) throw new Refused(d.refusal.step, d.refusal.reason);
+  requireDeclared(db, m.thread_id, { order_type: "stop" });
   const pos = d.qty;
   const entry = entryOf(db, m)!;
   return mint(db, {

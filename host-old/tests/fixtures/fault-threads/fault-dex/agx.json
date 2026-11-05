@@ -2,13 +2,56 @@
   "name": "fault-dex",
   "version": "1.0.0",
   "author": "test",
-  "requires": { "network": "paper@^1" },
-  "implements": ["trade", "status"],
+  "requires": {
+    "network": "paper@^1"
+  },
   "hosts": [],
-  "permissions": ["storage", "actions:trade"],
-  "publishes": ["orders.{orb}.report", "market.fault-dex.*"],
-  "subscribes": ["bar.1s"],
-  "contributes": { "actions": ["trade", "cancel"] },
-  "tape": { "simulated": true },
-  "backtest": { "fee_bps": 10, "slippage_bps": 5, "fill": "next_bar_open" }
+  "permissions": [
+    "storage"
+  ],
+  "publishes": [
+    "orders.{orb}.report",
+    "market.fault-dex.*"
+  ],
+  "subscribes": [
+    "bar.1s"
+  ],
+  "backtest": {
+    "fee_bps": 10,
+    "slippage_bps": 5,
+    "fill": "next_bar_open"
+  },
+  "account": "Simulated: places and cancels paper orders. No real money.",
+  "capabilities": {
+    "simulated": true,
+    "market_data": {
+      "intervals": [
+        "1m",
+        "5m",
+        "15m",
+        "1h",
+        "4h",
+        "1d",
+        "1w"
+      ],
+      "history_days": 3650,
+      "quotes": true
+    },
+    "instruments": {
+      "kinds": [
+        "spot"
+      ]
+    },
+    "trade": {
+      "order_types": [
+        "market",
+        "stop"
+      ],
+      "sides": [
+        "long",
+        "short"
+      ],
+      "reduce_only": true
+    }
+  }
 }

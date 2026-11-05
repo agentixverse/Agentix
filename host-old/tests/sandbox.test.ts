@@ -68,7 +68,7 @@ function writeThread(threads: string, name: string, manifest: object, code = PRO
   writeFileSync(join(threads, name, "logic/worker.js"), code);
   writeFileSync(
     join(threads, name, "agx.json"),
-    JSON.stringify({ name, version: "1.0.0", author: "test", implements: [], hosts: [], permissions: [], tape: { simulated: true }, ...manifest })
+    JSON.stringify({ name, version: "1.0.0", author: "test", hosts: [], permissions: [], account: "A test thread.", capabilities: { simulated: true, ...("network" in manifest ? { statement: {} } : {}) }, ...manifest })
   );
 }
 
@@ -246,7 +246,7 @@ describe("the bus, from a thread (build plan 1.3)", () => {
   });
 
   test("a thread can't name the subjects calls travel on: no forging a trade, no listening in", () => {
-    const base = { name: "x", version: "1.0.0", author: "t", implements: [], hosts: [], permissions: [] };
+    const base = { name: "x", version: "1.0.0", author: "t", hosts: [], permissions: [] };
     const allowed = (m: object) => Manifest.safeParse({ ...base, ...m }).success;
     for (const subject of ["mcp.paper-dex.1.h", "mcp.*", "_inbox.a", "*", "*.paper-dex"]) {
       expect(allowed({ publishes: [subject] })).toBe(false);
@@ -629,7 +629,7 @@ describe("things at the same time", () => {
   test("a release trusted by you installs, and supersedes the old one", async () => {
     const w = world();
     const old = installedRelease(w.db, "probe-net")!;
-    writeThread(w.threads, "probe-net", { version: "1.1.0", network: { id: "paper", custody: "thread" }, permissions: ["storage", "more"] });
+    writeThread(w.threads, "probe-net", { version: "1.1.0", network: { id: "paper", custody: "thread" }, permissions: ["storage", "store"] });
     discoverReleases(w.db, w.threads, w.dataDir, () => {});
     const next = listReleases(w.db).find((r) => r.version === "1.1.0")!;
     expect(next.state).toBe("scanned");

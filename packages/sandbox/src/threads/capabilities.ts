@@ -5,7 +5,8 @@
  * Offers:  Capabilities
  * Asks:    —
  * Was:     utils/permissions.ts (the trade::execute vocabulary, grantsTradeExecute)
+ * Today:   host-old/src/threads/manifest.ts (Capabilities and its rules)
  * Spec:    docs/threads/spec.mdx#capabilities
- * Status:  to build (1.5)
+ * Status:  built, moving (1.5)
  */
 export {};

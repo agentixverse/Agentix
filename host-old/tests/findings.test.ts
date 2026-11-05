@@ -150,6 +150,7 @@ describe("one bad unit reaches only its own scope", () => {
     await deploy(h, t.version_id, other.orb);
     // As if it got in before the check existed.
     const db = new Database(join(dir, "agentix.db"));
+    db.run("PRAGMA busy_timeout = 5000"); // the host is writing too
     db.query("UPDATE sectors SET policy = ? WHERE id = ?").run(JSON.stringify({ thresholds: [{ id: "linked", code: "export const evaluate = () => eval('false');", effect: "reduce" }] }), sector.id);
     db.close();
     await until(async () => (await kills(h, sector)).some((x) => x.reason === "threshold_reduce" && x.why.includes("linked")), 8000, "a named kill");
@@ -284,7 +285,7 @@ describe("amounts compare only within one asset", () => {
   test("a position in another asset doesn't count toward a limit in this one", async () => {
     const { h, orb } = await setup();
     // Opened before there was a limit.
-    expect((await start(h, orb, "ok-a/USDC", { amount: "8", asset: "paper:btc", decimals: 0 })).status).toBe(201);
+    expect((await start(h, orb, "ok-btc/USDC", { amount: "8", asset: "paper:btc", decimals: 0 })).status).toBe(201);
     await h.call("PUT", `/orbs/${orb.id}/policy`, { max_position: { asset: "paper:eth", amount: "10" } });
     expect((await start(h, orb, "ok-b/USDC", { amount: "5", asset: "paper:eth", decimals: 0 })).status).toBe(201);
     expect((await start(h, orb, "ok-c/USDC", { amount: "6", asset: "paper:eth", decimals: 0 })).status).toBe(409);

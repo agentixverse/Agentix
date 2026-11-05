@@ -62,6 +62,9 @@ function requireFits(extension: Release, network: Release) {
   if (!fitsNetwork(extension.manifest, network.manifest)) {
     throw new Refusal(400, `${extension.name} needs ${extension.manifest.requires?.network}; this orb's network is ${network.name}`);
   }
+  // A paper extension on a live orb would report fills that never happened.
+  if (isSimulated(extension.manifest) !== isSimulated(network.manifest)) throw new Refusal(400, `${extension.name} and ${network.name} aren't both simulated, or both real`);
+  if (extension.manifest.capabilities.sign && network.manifest.network?.custody !== "wallet") throw new Refusal(400, `${extension.name} signs, and ${network.name} has no wallet`);
 }
 
 export type CreateOrb = {
@@ -161,8 +164,7 @@ export function detachExtension(db: Database, orbId: number, attachmentId: numbe
     requireNothingOpen(db, orbId, attachmentId);
     // A running deployment trades through whichever thread declares `trade`. Without it, every
     // check after would fail.
-    const actions = byHash(db, t.release_hash)?.manifest.contributes?.actions;
-    const trades = Array.isArray(actions) && actions.includes("trade");
+    const trades = !!byHash(db, t.release_hash)?.manifest.capabilities.trade;
     const running = db.query("SELECT COUNT(*) AS n FROM deployments WHERE orb_id = ? AND state != 'stopped'").get(orbId) as { n: number };
     if (t.state === "attached" && trades && running.n) throw new Refusal(409, `${running.n} deployment(s) trade through ${t.name}`);
     if (t.state === "attached") move(db, attachmentMachine, "threads", attachmentId, "attached", "detached");
