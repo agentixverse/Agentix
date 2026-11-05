@@ -181,7 +181,8 @@ describe("a round trip", () => {
     expect(closed.state).toBe("closed");
     expect(closed.position).toBe("0");
     expect(venue(dir, orb.id).positions["ok-ok/USDC"]).toBe("0");
-    const types = (await h.call("GET", `/sectors/${sector.id}/journal`)).body.map((e: any) => e.type);
+    // Reconciliation hears each fill and writes on its own account, so it isn't counted.
+    const types = (await h.call("GET", `/sectors/${sector.id}/journal`)).body.map((e: any) => e.type).filter((t: string) => !t.startsWith("reconcile"));
     expect(types).toEqual(["mission.started", "fill", "fill", "mission.closed"]);
     checkInvariants(dir, orb.id);
   });

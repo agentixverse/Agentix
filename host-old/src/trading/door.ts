@@ -30,7 +30,7 @@ export const OrbPolicy = z.strictObject({
 });
 export const SectorPolicy = z.strictObject({
   max_open_missions: z.number().int().min(0).optional(),
-  // Enforced by the reflex, on every beat. `code` runs in its own sandbox. The effect is the
+  // Enforced by the reflex, on each close and fill. `code` runs in its own sandbox. The effect is the
   // level of the kill a breach raises.
   thresholds: z.array(z.strictObject({ id: z.string().min(1), code: z.string().min(1), effect: z.enum(["reduce", "flatten"]) })).optional(),
 });

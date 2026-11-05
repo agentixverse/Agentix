@@ -4,9 +4,9 @@
  * Owns:    —
  * Offers:  subscribe(name, from_seq, filter)
  * Asks:    activity/journal
- * Today:   the seen_seq polling in host-old/src/agents/managers.ts, every second
+ * Today:   onAppended in host-old/src/trading/journal.ts, published on the bus by host-old/src/composition/host.ts; GET /sectors/:id/stream in host-old/src/api/server.ts
  * Was:     services/trading/trade-stream-service.ts (its broker; the SSE part goes to the API)
  * Spec:    context/architecture/design-review.md (2.2: how a part learns what happened)
- * Status:  to build
+ * Status:  built (1.3), moving
  */
 export {};

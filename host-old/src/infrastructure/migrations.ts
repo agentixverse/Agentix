@@ -384,4 +384,26 @@ export const MIGRATIONS: Migration[] = [
       if (db.query("SELECT 1 FROM sqlite_master WHERE name = 'tape'").get()) throw new Error("the tape table is still here");
     },
   },
+  {
+    // Build plan 1.3. The bus's log: what must arrive, in order per subject, so a subscriber that
+    // was away or fell behind can read it again from any seq.
+    id: "0012-bus-log",
+    sql: `
+      CREATE TABLE bus_log (
+        id         TEXT PRIMARY KEY,
+        source     TEXT NOT NULL,
+        type       TEXT NOT NULL,
+        subject    TEXT NOT NULL,
+        seq        INTEGER NOT NULL,
+        time       INTEGER NOT NULL,
+        visible_at INTEGER NOT NULL,
+        schema     INTEGER NOT NULL,
+        body       TEXT NOT NULL,
+        UNIQUE (subject, seq)
+      ) STRICT;
+    `,
+    verify(db) {
+      hasColumns(db, "bus_log", ["id", "source", "type", "subject", "seq", "time", "visible_at", "schema", "body"]);
+    },
+  },
 ];

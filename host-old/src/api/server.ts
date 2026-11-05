@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
+import type { Bus } from "../infrastructure/bus";
 import type { Part } from "../composition/readiness";
 import { type HostState, TEST_CANCELLABLE } from "../lifecycle/machines";
 import { ThreadUnavailable } from "../sandbox/sandboxes";
@@ -74,6 +75,7 @@ export type Api = {
   parts: () => Record<string, Part>;
   db: () => Database | null;
   trading: () => Trading | null;
+  bus: () => Bus | null;
   managers: () => Pick<Managers, "chat" | "conversation">;
   studio: () => { dataDir: string; enqueueTest: (id: number) => Promise<void>; accept: (orb: { id: number; sector_id: number }) => Promise<void> } | null;
   sandboxes: () => unknown;
@@ -106,6 +108,22 @@ function authorized(req: Request, token: string): boolean {
   const given = Buffer.from(req.headers.get("authorization") ?? "");
   const want = Buffer.from(`Bearer ${token}`);
   return given.length === want.length && timingSafeEqual(given, want);
+}
+
+/** The sector's journal as it happens: the app hears each entry instead of asking again. */
+function stream(api: Api, sectorId: number) {
+  const bus = api.bus();
+  if (!bus) throw new Refusal(503, "the host isn't running its bus");
+  let off = () => {};
+  const body = new ReadableStream<Uint8Array>({
+    start(c) {
+      const encoder = new TextEncoder();
+      c.enqueue(encoder.encode(": connected\n\n"));
+      off = bus.subscribe(`journal.${sectorId}.*`, (m) => c.enqueue(encoder.encode(`event: ${m.type}\ndata: ${JSON.stringify(m.body)}\n\n`)), `stream:${sectorId}`);
+    },
+    cancel: () => off(),
+  });
+  return new Response(body, { headers: { "content-type": "text/event-stream", "cache-control": "no-store" } });
 }
 
 // Only ever on loopback. Reads work once the database is open; anything that changes the
@@ -208,6 +226,10 @@ export function serve(api: Api) {
         return json(trading().writeOff(parts[1]!, (await body(WriteOff)).note));
       case "GET /sectors/:id/journal":
         return json(readJournal(db, sectors.getSector(db, num(parts[1])).id, Number(new URL(req.url).searchParams.get("after") ?? 0)));
+      case "GET /sectors/:id/stream":
+        return stream(api, sectors.getSector(db, num(parts[1])).id);
+      case "GET /bus":
+        return json(api.bus()?.stats() ?? { subjects: {}, subscribers: [] });
       case "GET /sectors/:id/kills":
         return json(standingKills(db, sectors.getSector(db, num(parts[1])).id));
       case "POST /sectors/:id/kill": {
@@ -221,7 +243,7 @@ export function serve(api: Api) {
         const id = sectors.getSector(db, num(parts[1])).id;
         const policy = await body(SectorPolicy);
         // Thresholds are stored when they change, so code the scan flags is refused here, to
-        // you, instead of failing on every beat after.
+        // you, instead of failing on every check after.
         for (const t of policy.thresholds ?? []) storeBlock(requireStudio().dataDir, t.id, t.code);
         return json(sectors.setPolicy(db, id, policy));
       }
@@ -294,6 +316,7 @@ export function serve(api: Api) {
   return Bun.serve({
     hostname: "127.0.0.1",
     port: api.port,
+    idleTimeout: 0, // a stream may be quiet for as long as nothing happens
     async fetch(req) {
       try {
         return await route(req);

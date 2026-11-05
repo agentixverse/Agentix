@@ -76,6 +76,13 @@ export type Entry = {
   content: unknown;
 };
 
+// The journal's live tail. A transaction here is synchronous, so a microtask runs after it has
+// committed or rolled back: whoever listens reads what is really there, and never polls.
+const tails = new WeakMap<Database, () => void>();
+export function onAppended(db: Database, listener: () => void) {
+  tails.set(db, listener);
+}
+
 export function append(
   db: Database,
   e: { sector_id: number; type: EntryType; by: By; cause?: string | null; content: unknown; at?: number }
@@ -87,6 +94,8 @@ export function append(
     `INSERT INTO journal (sector_id, seq, type, at, visible_at, by_kind, by_id, cause, content)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(e.sector_id, seq, e.type, e.at ?? now, now, e.by.kind, e.by.id ?? null, e.cause ?? null, JSON.stringify(content));
+  const tail = tails.get(db);
+  if (tail) queueMicrotask(tail);
   return seq;
 }
 

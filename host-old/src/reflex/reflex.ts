@@ -33,6 +33,7 @@ export const DeploymentRow = z.object({
 export type Deployment = z.infer<typeof DeploymentRow>;
 /** What a template states for itself, as a recipe states its quantities. Every value is optional. */
 export type Defaults = { pairs?: string[]; interval?: string; qty?: MoneyWire };
+class NotYet extends Error {}
 export type ReadBars = (d: Deployment, from: number, to: number) => Promise<{ bars: Bar[]; fingerprint: string; uri: string; thread: string }>;
 
 const blocksOf = (db: Database, versionId: number): Block[] => {
@@ -86,12 +87,15 @@ export function createReflex(deps: {
   trading: Pick<Trading, "startMission" | "close" | "exitScope">;
   evaluate: Evaluate;
   readBars: ReadBars;
+  /** How soon a failed read, or a bar not served yet, is tried again. */
+  retryMs?: number;
   dataDir: string;
   log: (event: string, detail?: Record<string, unknown>) => void;
   /** The scout, for sectors that have it on. A studio test has none: it tests the reflex alone. */
   judge?: Judge;
 }) {
   const seen = new Map<number, number>(); // deployment → newest bar evaluated
+  const latest = new Map<number, number>(); // deployment → the close it is working on
   const flights = singleFlight(deps.log);
   let admitting = true;
   const db = () => {
@@ -188,8 +192,8 @@ export function createReflex(deps: {
     }
   }
 
-  /** One beat for one deployment. A new closed bar is what moves it. */
-  async function step(dep: Deployment) {
+  /** One deployment on one close. A new closed bar is what moves it. */
+  async function step(dep: Deployment, close?: number) {
     const d = db();
     const now = Date.now();
     const { from, to } = lookback(dep.interval, now);
@@ -198,13 +202,46 @@ export function createReflex(deps: {
     const last = bars[bars.length - 1];
     if (!last) return;
     const barT = last[0];
-    if ((seen.get(dep.id) ?? -1) >= barT) return;
-    seen.set(dep.id, barT);
-
-    const blocks = blocksOf(d, dep.version_id);
-    await exits(dep, blocks, bars, barT);
-    if (dep.state === "deployed") await entries(dep, blocks, segment, bars, barT, now, from);
+    if ((seen.get(dep.id) ?? -1) < barT) {
+      seen.set(dep.id, barT);
+      const blocks = blocksOf(d, dep.version_id);
+      await exits(dep, blocks, bars, barT);
+      if (dep.state === "deployed") await entries(dep, blocks, segment, bars, barT, now, from);
+    }
+    // The clock said this bar closed, and the venue hasn't served it yet: read again shortly.
+    if (close !== undefined && barT + intervalMs(dep.interval) < close) throw new NotYet(`${dep.pair} ${dep.interval} hasn't served the bar closing at ${close}`);
   }
+
+  /**
+   * A read that failed, or a bar not served yet, is tried again until it works or the next close
+   * takes over. A hung thread holds up its own deployment only.
+   */
+  function stepUnit(dep: Deployment, close?: number) {
+    latest.set(dep.id, close ?? 0);
+    flights.run(`step:${dep.id}`, async () => {
+      try {
+        await step(dep, close);
+      } catch (error) {
+        if (!(error instanceof NotYet)) deps.log("step-failed", { deployment: dep.id, reason: (error as Error).message });
+        if (!admitting) return;
+        const retry = setTimeout(() => {
+          if (admitting && latest.get(dep.id) === (close ?? 0)) stepUnit(dep, close);
+        }, deps.retryMs ?? 1000);
+        retry.unref();
+      }
+    });
+  }
+
+  const watched = () =>
+    rows(
+      DeploymentRow,
+      db()
+        .query(
+          `SELECT d.* FROM deployments d JOIN orbs o ON o.id = d.orb_id
+           WHERE d.state IN ${sqlList(DEPLOYMENT_WATCHED)} AND o.state = 'connected'`
+        )
+        .all()
+    );
 
   async function thresholds(sectorId: number) {
     const d = db();
@@ -242,26 +279,27 @@ export function createReflex(deps: {
     step,
     thresholds,
 
-    /**
-     * Starts each sector's thresholds and each deployment's step as its own unit, unless that unit
-     * is still running from an earlier beat. A hung thread holds up its own deployment only.
-     */
-    tick() {
+    /** Every deployment once, at boot: bars missed while offline still count for exits. */
+    catchUp() {
+      if (!deps.db()) return;
+      for (const dep of watched()) stepUnit(dep);
+    },
+
+    /** The intervals deployments run on, which the clock watches. */
+    intervals: () => [...new Set(deps.db() ? watched().map((d) => d.interval) : [])].map((name) => ({ name, ms: intervalMs(name) })),
+
+    /** A bar closed: the deployments on that interval step, each as its own unit. */
+    barClosed(interval: string, close: number) {
+      if (!deps.db()) return;
+      for (const dep of watched()) if (dep.interval === interval) stepUnit(dep, close);
+    },
+
+    /** A sector's thresholds, unless they are still running. Every sector when none is named. */
+    checkThresholds(sectorId?: number) {
       const d = deps.db();
       if (!d) return;
-      for (const s of d.query("SELECT id FROM sectors WHERE state = 'active'").all() as { id: number }[]) {
-        flights.run(`thresholds:${s.id}`, () => thresholds(s.id));
-      }
-      const deployments = rows(
-        DeploymentRow,
-        d
-          .query(
-            `SELECT d.* FROM deployments d JOIN orbs o ON o.id = d.orb_id
-             WHERE d.state IN ${sqlList(DEPLOYMENT_WATCHED)} AND o.state = 'connected'`
-          )
-          .all()
-      );
-      for (const dep of deployments) flights.run(`step:${dep.id}`, () => step(dep));
+      const ids = sectorId !== undefined ? [sectorId] : (d.query("SELECT id FROM sectors WHERE state = 'active'").all() as { id: number }[]).map((s) => s.id);
+      for (const id of ids) flights.run(`thresholds:${id}`, () => thresholds(id));
     },
 
     /** From here no signal opens a mission. Exits and thresholds still run. */

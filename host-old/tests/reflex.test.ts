@@ -247,6 +247,38 @@ describe("live", () => {
   });
 });
 
+describe("the bus moves it", () => {
+  test("no timer re-reads bars: one read per close, and none before a close (build plan 1.3)", async () => {
+    const { h, orb } = await setup();
+    const t = (await template(h, NEVER, NEVER)).body;
+    const reads = () => h.events.filter((e) => e.event === "bars-read").length;
+    await deploy(h, t.version_id, orb, "ok-ok/USDC", "1h");
+    await Bun.sleep(1200);
+    expect(reads()).toBe(0); // ticks every 100 ms, and an hour hasn't closed
+    await deploy(h, t.version_id, orb, "ok-b/USDC", "1s");
+    await Bun.sleep(3200);
+    expect(reads()).toBeGreaterThanOrEqual(2);
+    expect(reads()).toBeLessThanOrEqual(4);
+  }, 20_000);
+
+  test("the app hears the journal as it happens, and the bus shows what moves", async () => {
+    const { h, orb, sector, dir } = await setup();
+    const token = readFileSync(join(dir, "api.token"), "utf8");
+    const port = h.events.find((e) => e.event === "listening").port;
+    const res = await fetch(`http://127.0.0.1:${port}/sectors/${sector.id}/stream`, { headers: { authorization: `Bearer ${token}` } });
+    expect(res.headers.get("content-type")).toBe("text/event-stream");
+    await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, pair: "ok-ok/USDC", side: "buy", qty: QTY });
+    const reader = res.body!.getReader();
+    let got = "";
+    while (!got.includes("event: fill")) got += new TextDecoder().decode((await reader.read()).value);
+    expect(got).toContain("event: mission.started");
+    await reader.cancel();
+    const stats = (await h.call("GET", "/bus")).body;
+    expect(stats.subjects[`journal.${sector.id}.fill`].count).toBe(1);
+    expect(stats.subscribers.map((s: any) => s.name)).toEqual(expect.arrayContaining(["reflex", "managers", "reconciliation", "thresholds"]));
+  }, 20_000);
+});
+
 describe("restarts", () => {
   test("kill -9 while live: no bar fires twice, signals in flight end no_go, and the exit still closes it", async () => {
     const { h, orb, sector, dir, threads } = await setup();

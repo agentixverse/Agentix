@@ -20,6 +20,10 @@ import { createManagers, type Managers } from "../agents/managers";
 import { toModel } from "../agents/model";
 import { createScout, noModel } from "../agents/scout";
 import { moveTest, runTest, type TestSetup } from "../reflex/studio";
+import { z } from "zod";
+import { createBus, type Bus } from "../infrastructure/bus";
+import { startClock } from "../infrastructure/clock";
+import { onAppended } from "../trading/journal";
 import { readBars } from "../reflex/bars";
 import { createTrading, type Trading } from "../trading/trading";
 import { threadFor } from "../trading/door";
@@ -63,7 +67,8 @@ export function createHost(config: Config, deps: Deps = {}) {
   let trading: Trading | null = null;
   let reflex: Reflex | null = null;
   let managers: Managers | null = null;
-  let reflexTimer: ReturnType<typeof setInterval> | null = null;
+  let bus: Bus | null = null;
+  let stopClock: (() => void) | null = null;
   const reconciling = singleFlight(log);
   let unlock: (() => void) | null = null;
   let bootId: number | null = null;
@@ -117,6 +122,8 @@ export function createHost(config: Config, deps: Deps = {}) {
     log("schema", { ran });
     closeUnfinishedBoots(d);
     discoverReleases(d, config.threadsDir, config.dataDir, log);
+    const b = createBus({ db: () => db, log });
+    bus = b;
     const sb = createSandboxes({ dataDir: config.dataDir, db: () => db, log, idleMs: deps.blockIdleMs, onHealth: (s, bad) => trading?.healthChanged(s, bad) });
     sandboxes = sb;
     trading = createTrading({ db: () => db, sandboxes: sb, log, callTimeoutMs: deps.callTimeoutMs, sweepMs: deps.sweepMs, drainMs: config.drainMs });
@@ -137,6 +144,7 @@ export function createHost(config: Config, deps: Deps = {}) {
         const d = db!;
         const thread = threadForOrb(d, dep.orb_id);
         const scope = { release_hash: thread.release_hash, thread: thread.name, orb_id: dep.orb_id, sector_id: dep.sector_id };
+        log("bars-read", { deployment: dep.id });
         const seg = await readBars((m, p) => sb.call(scope, m, p, deps.callTimeoutMs), thread.name, dep.pair, dep.interval, from, to);
         return { ...seg, thread: thread.name };
       },
@@ -177,6 +185,7 @@ export function createHost(config: Config, deps: Deps = {}) {
           agents: model ? { status: "ready" } : { status: "absent", reason: "no model is set: AGENTIX_MODEL" },
         }),
       trading: () => (threads === null ? null : t),
+      bus: () => bus,
       managers: () => mg,
       studio: () =>
         threads === null
@@ -222,19 +231,47 @@ export function createHost(config: Config, deps: Deps = {}) {
     q.start();
     if (threads !== null) {
       t.startSweep();
-      reflexTimer = setInterval(() => beat(r, sb), deps.reflexMs ?? 1000);
+      subscribeUnits(d, r, sb);
+      // The journal's tail, then the clock, then everything once: what happened while it was down.
+      r.catchUp();
+      r.checkThresholds();
+      mg.tick();
+      reconcile(d, sb);
+      const tickMs = deps.reflexMs ?? 1000;
+      stopClock = startClock({ bus: b, intervals: () => r.intervals(), tickMs, recheckMs: tickMs * 5 });
     }
   }
 
-  // Each unit on a beat runs on its own, so one slow thread delays only what depends on it.
-  function beat(r: Reflex, sb: Sandboxes) {
-    r.tick();
-    managers?.tick();
-    const d = db;
-    if (!d) return;
-    for (const orb of d.query("SELECT id, sector_id FROM orbs WHERE state = 'connected'").all() as { id: number; sector_id: number }[]) {
-      reconciling.run(`reconcile:${orb.id}`, () => reconcileOrb(d, sb, orb));
-    }
+  // Each unit runs on its own, so one slow thread delays only what depends on it. They hear what
+  // happened on the bus; nothing re-reads on a timer.
+  function subscribeUnits(d: Database, r: Reflex, sb: Sandboxes) {
+    const b = bus!;
+    let read = (d.query("SELECT COALESCE(MAX(id), 0) AS id FROM journal").get() as { id: number }).id;
+    onAppended(d, () => {
+      if (!db) return;
+      const fresh = d.query("SELECT id, sector_id, seq, type, cause FROM journal WHERE id > ? ORDER BY id").all(read) as { id: number; sector_id: number; seq: number; type: string; cause: string | null }[];
+      for (const e of fresh) {
+        read = e.id;
+        b.publish({ source: "host", type: e.type, subject: `journal.${e.sector_id}.${e.type}`, body: { seq: e.seq, cause: e.cause } });
+      }
+    });
+    const sectorOf = (subject: string) => Number(subject.split(".")[1]);
+    b.subscribe("bar.*", (m) => r.barClosed(m.subject.slice("bar.".length), z.object({ close: z.number() }).parse(m.body).close), "reflex");
+    for (const pattern of ["journal.*.fill", "journal.*.mission.*", "journal.*.policy.changed"]) b.subscribe(pattern, (m) => r.checkThresholds(sectorOf(m.subject)), "thresholds");
+    b.subscribe("journal.*", () => managers?.tick(), "managers");
+    b.subscribe("journal.*.fill", (m) => reconcile(d, sb, sectorOf(m.subject)), "reconciliation");
+    b.subscribe("schedule.recheck", () => {
+      if (!db) return;
+      r.checkThresholds();
+      managers?.tick();
+      reconcile(d, sb);
+    }, "recheck");
+  }
+
+  function reconcile(d: Database, sb: Sandboxes, sectorId?: number) {
+    if (!db) return;
+    const orbs = d.query("SELECT id, sector_id FROM orbs WHERE state = 'connected'").all() as { id: number; sector_id: number }[];
+    for (const orb of orbs) if (sectorId === undefined || orb.sector_id === sectorId) reconciling.run(`reconcile:${orb.id}`, () => reconcileOrb(d, sb, orb));
   }
 
   function threadForOrb(d: Database, orbId: number) {
@@ -310,9 +347,9 @@ export function createHost(config: Config, deps: Deps = {}) {
         trading?.closeDoor();
         reflex?.close();
         log("stopping", { reason });
-        if (reflexTimer) clearInterval(reflexTimer);
-        const beats = Promise.allSettled([reflex?.drain(), reconciling.drain(), managers?.drain()]);
-        await Promise.race([beats, Bun.sleep(config.drainMs)]);
+        stopClock?.();
+        const units = Promise.allSettled([bus?.drain(), reflex?.drain(), reconciling.drain(), managers?.drain()]);
+        await Promise.race([units, Bun.sleep(config.drainMs)]);
         await trading?.stop();
         await queue?.stop(config.drainMs);
         queue = null;

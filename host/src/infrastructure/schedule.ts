@@ -4,13 +4,13 @@
  * Owns:    —
  * Offers:  —
  * Asks:    bunqueue upsertJobScheduler, removeJobScheduler, getJobSchedulers
- * Today:   the beat in host-old/src/composition/host.ts: one in-memory 1-second timer, lost on a crash
+ * Today:   host-old/src/infrastructure/clock.ts: publishes bar.<interval> at each close and schedule.recheck, in memory; boot catches up what it missed
  * Was:     infrastructure/cron/trading/trade-cycler.ts (repeatable jobs reconciled every 5 minutes)
  * Was:     services/trading/mission-population.ts (the desired schedules, as pure maths)
  * Was:     infrastructure/cron/system/thread-discovery.ts
  * Was:     infrastructure/cron/system/thread-cleanup.ts
  * Spec:    docs/threads/trust.mdx
- * Status:  built as a timer; to rebuild as queue schedules
+ * Status:  built as the clock (1.3); to rebuild as queue schedules
  * Note:    that bunqueue keeps schedules across a kill -9 is to be proved by a test, as durable adds were
  */
 export {};

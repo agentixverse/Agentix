@@ -160,7 +160,7 @@ export function detachExtension(db: Database, orbId: number, attachmentId: numbe
     if (t.role === "network") throw new Refusal(409, "a network thread is fixed for the orb's life");
     requireNothingOpen(db, orbId, attachmentId);
     // A running deployment trades through whichever thread declares `trade`. Without it, every
-    // beat after would fail.
+    // check after would fail.
     const actions = byHash(db, t.release_hash)?.manifest.contributes?.actions;
     const trades = Array.isArray(actions) && actions.includes("trade");
     const running = db.query("SELECT COUNT(*) AS n FROM deployments WHERE orb_id = ? AND state != 'stopped'").get(orbId) as { n: number };

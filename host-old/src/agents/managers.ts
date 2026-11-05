@@ -5,7 +5,7 @@ import { createTool } from "@mastra/core/tools";
 import { LibSQLStore } from "@mastra/libsql";
 import { Memory } from "@mastra/memory";
 import { z } from "zod";
-import { move, singleFlight } from "@agentix/kernel";
+import { move, row, singleFlight } from "@agentix/kernel";
 import { managerMachine } from "../lifecycle/machines";
 import { Refused } from "../trading/door";
 import { append, type By } from "../trading/journal";
@@ -168,6 +168,26 @@ export function createManagers(deps: {
     }).immediate();
   }
 
+  function tick() {
+    const d = deps.db();
+    if (!d || !memory) return;
+    enlist(d);
+    // Ended managers stay listed, so they can still answer you. They can't act.
+    const rows = d
+      .query(`SELECT id FROM managers m WHERE EXISTS (SELECT 1 FROM journal j WHERE j.sector_id = m.sector_id AND j.seq > m.seen_seq AND j.type IN (${WAKES.map(() => "?").join(", ")}))`)
+      .all(...WAKES) as { id: number }[];
+    for (const { id } of rows) {
+      flights.run(`manager:${id}`, async () => {
+        const seenBy = () => row(z.object({ seen_seq: z.number() }), d.query("SELECT seen_seq FROM managers WHERE id = ?").get(id))?.seen_seq ?? 0;
+        const before = seenBy();
+        await wake(id);
+        // What arrived while it was thinking has no message left to wake it. If it made no
+        // progress, the next recheck tries again.
+        if (seenBy() > before) queueMicrotask(tick);
+      });
+    }
+  }
+
   return {
     available: () => memory !== null,
 
@@ -178,16 +198,7 @@ export function createManagers(deps: {
       }
     },
 
-    tick() {
-      const d = deps.db();
-      if (!d || !memory) return;
-      enlist(d);
-      // Ended managers stay listed, so they can still answer you. They can't act.
-      const rows = d
-        .query(`SELECT id FROM managers m WHERE EXISTS (SELECT 1 FROM journal j WHERE j.sector_id = m.sector_id AND j.seq > m.seen_seq AND j.type IN (${WAKES.map(() => "?").join(", ")}))`)
-        .all(...WAKES) as { id: number }[];
-      for (const { id } of rows) flights.run(`manager:${id}`, () => wake(id));
-    },
+    tick,
 
     /** You write to a mission's manager. It is a journal entry, so it can't be lost. */
     chat(missionId: number, text: string) {
