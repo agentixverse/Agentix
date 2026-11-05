@@ -46,7 +46,8 @@
               "threads/bus",
               "threads/trust",
               "threads/ui",
-              "threads/wallet"
+              "threads/wallet",
+              "threads/paper"
             ]
           },
           {

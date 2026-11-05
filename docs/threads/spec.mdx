@@ -100,6 +100,8 @@ capabilities: {
 
 `simulated` sits alone because it describes the whole thread, and a paper network with no market data still needs it.
 
+<Note>[The paper venue](/threads/paper) changes some rules on this page when it is built. [That page lists them](/threads/paper#what-changes-when-it-is-built). The tables here describe today's code, and tests read them.</Note>
+
 ### Who can declare what
 
 A thread's shape comes from [the manifest](#the-manifest).
@@ -341,7 +343,7 @@ You choose one thread that declares `quotes` as your price source. Agentix value
 
 - It answers for every asset it can price in USD, and an error for the rest. A stablecoin is an asset like any other: never answer 1 unless it is 1.
 - No price, an old price, a source that is down, a one-sided or crossed quote: the value is refused, never guessed.
-- A paper sector uses the simulated thread that declares `quotes`, whatever you chose for live.
+- A paper sector uses your source too. The exception is an orb on a [simulated thread](/threads/paper#simulated-threads), since only it can price its made-up assets. **Built today:** a paper sector uses the simulated thread that declares `quotes`.
 
 ### Instruments
 
@@ -456,7 +458,7 @@ It serves reads, and the door's own commands: start a mission, close it, arm a s
 1. One network thread per orb, fixed for life. An extension only goes on orbs its network made.
 2. Threads never call each other. They cooperate through [the bus](/threads/bus), the gateway's reads and the door. The host calls into network threads; nothing calls into the others.
 3. Units are always explicit. Time is epoch ms. Amounts are whole numbers in strings, with their asset and decimals.
-4. Simulated is always marked. A paper thread answers this same spec, and declares `simulated: true`.
+4. Simulated is always marked. A simulated thread answers this same spec, and declares `simulated: true`.
 5. A thread reports its own P&L in each fill. Agentix works it out too, and flags a difference.
 
 ## Conformance

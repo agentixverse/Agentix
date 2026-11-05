@@ -14,7 +14,7 @@ description: "The only place an action is created, and how it moves to done."
   <Step title="Kills">Nothing over this orb, mission, strategy or sector stops new risk. See the [kill switch](/threads/kill-switch).</Step>
   <Step title="Policy">Every layer passes: limits in USD, your long-or-short mandate, thresholds. A crash or a timeout counts as a refusal. So does a market that is closed, a pair past its expiry, or a price that can't be read. Prices can't be read inside the transaction, so they are read just before it, and the quantities they multiply are read inside it, so two entries can't both spend the same room.</Step>
   <Step title="Create">The door mints the action id and writes it as `requested` **before anything leaves the box**.</Step>
-  <Step title="Send">The door writes `sent`, **then** the action goes to the thread, which uses the id as its idempotency key at the venue. Writing first means a crash can never hide something that already left.</Step>
+  <Step title="Send">The door writes `sent`, **then** the action goes to the thread, which uses the id as its idempotency key at the venue. Writing first means a crash can never hide something that already left. In a paper sector it goes to [the paper venue](/threads/paper) instead, through these same steps.</Step>
 </Steps>
 
 These checks are one function, **decide**. The door runs it live, and a test runs the same one, so a test refuses what live would refuse. See [one engine](/concepts/strategies#one-engine).

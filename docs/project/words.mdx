@@ -26,6 +26,7 @@ description: "Agentix uses its original words. A new word has to prove no existi
 | **subject** | A named stream on the bus, such as `market.binance.ETH-USDC.bar.1h` | NATS and MQTT |
 | **module** | A road with a written spec that a thread or strategy imports, such as `agentix:trade` | workerd |
 | **impl** | The file behind a module, chosen by the host: `trade-impl` live, `backtest-impl` in a test | workerd extensions; the previous app's `storage-impl` |
+| **paper venue** | What answers orders and statements on a paper orb, over the real thread's prices, with a simulated account | [the paper venue](/threads/paper) |
 | **engine** | The venue a test trades against, and the judge of every run | [one engine](/concepts/strategies#one-engine) |
 | **expression** | A block written as a formula that always finishes | CEL |
 | **indicator** | A pure function over a series, such as `atr(14)` | trading |

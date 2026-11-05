@@ -168,7 +168,7 @@ A test is **a calculation, not a place**. There is one tradespace. A test makes 
 
 - **Each cost is one value or a range.** A range runs the test once for each combination and shows how the result changes, so you see how much cost the strategy can bear before it stops paying. It costs little: the blocks decide the same way whatever the costs, so the reflex runs once and only the fills are priced again.
 - **A cost you don't set takes its default,** and the report names where each one came from: you, your account, your fills, or a fixed default.
-- **The defaults get better as you trade.** The fee is your account's real rate, when the venue's thread serves it in [the statement](/threads/spec#the-statement). Slippage and delay are measured from your own fills on that venue, each against the bar it was placed at. Funding and borrow costs come from the venue's own history, when it serves it. Until there are fills to measure, a fixed default is used, and the report lists it as a fidelity gap.
+- **The defaults get better as you trade.** The fee is your account's real rate, when the venue's thread serves it in [the statement](/threads/spec#the-statement). Slippage and delay are measured from your own live fills on that venue, each against the bar it was placed at. Funding and borrow costs come from the venue's own history, when it serves it. Until there are fills to measure, a fixed default is used, and the report lists it as a fidelity gap.
 
 **And it is honest about itself:**
 

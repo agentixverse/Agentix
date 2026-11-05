@@ -35,7 +35,9 @@ Data threads bring in what venues don't have: news, sentiment, research. They pu
 
 ## Paper threads
 
-Paper threads simulate liquidity behind the same interfaces as live ones, so nothing above them changes. `paper-net` + `paper-dex` is the pair Agentix ships; `gecko-paper-network` + `gecko-paper-dex` trades simulated against CoinGecko prices. A data source becomes something you can trade against by being wrapped as a paper network.
+A paper sector uses the real thread, with its real prices and pair rules. Only execution is replaced: [the paper venue](/threads/paper) answers orders and statements from a simulated account, and no order reaches the venue. Any thread whose market data reads without a login can be traded on paper, so no thread needs a paper version of itself.
+
+A thread can also declare `simulated: true`, for made-up prices that work offline, or for a testnet, demo account or chain fork that answers its own orders. [Simulated threads](/threads/paper#simulated-threads) has both.
 
 ## Groups
 
