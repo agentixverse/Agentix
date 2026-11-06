@@ -38,6 +38,8 @@ const host = createHost(config, {
   threads,
   connectBackoffMs: 50,
   callTimeoutMs: env.CALL_MS ? Number(env.CALL_MS) : undefined,
+  // Never the machine's keychain, which a test run would fill. "none" is a machine with no keychain.
+  masterKey: async () => (env.MASTER_KEY === "none" ? null : Buffer.alloc(32, env.MASTER_KEY ?? "k")),
   sweepMs: env.SWEEP_MS ? Number(env.SWEEP_MS) : undefined,
   gateMaxMs: env.GATE_MAX_MS ? Number(env.GATE_MAX_MS) : undefined,
   reflexMs: env.REFLEX_MS ? Number(env.REFLEX_MS) : undefined,

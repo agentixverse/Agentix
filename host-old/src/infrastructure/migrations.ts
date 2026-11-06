@@ -502,4 +502,21 @@ export const MIGRATIONS: Migration[] = [
       hasColumns(db, "adjustments", ["issue_id", "state", "cites"]);
     },
   },
+  {
+    id: "0019-secrets",
+    sql: `
+      CREATE TABLE secrets (
+        thread TEXT NOT NULL,
+        orb_id INTEGER NOT NULL REFERENCES orbs (id),
+        name   TEXT NOT NULL,
+        value  BLOB NOT NULL,
+        size   INTEGER NOT NULL,
+        set_at INTEGER NOT NULL,
+        PRIMARY KEY (thread, orb_id, name)
+      );
+    `,
+    verify(db) {
+      hasColumns(db, "secrets", ["thread", "orb_id", "name", "value", "size"]);
+    },
+  },
 ];

@@ -8,7 +8,7 @@
   },
   "hosts": [],
   "permissions": [
-    "storage",
+    "storage::isolated",
     "secrets"
   ],
   "account": "Reads your balances and orders, and places and cancels orders.",

@@ -41,7 +41,7 @@ What you do, and which part of the spec makes it work.
   account: "Reads your balances and orders, and places and cancels spot and futures orders. It can't withdraw.",
 
   hosts: ["https://api.binance.com", "https://fapi.binance.com"],
-  permissions: ["storage", "store", "secrets", "read:orb"],
+  permissions: ["storage::isolated", "store", "secrets", "read:orb"],
   publishes: ["market.binance.*", "orders.{orb}.report", "statement.{orb}"],
   subscribes: ["bar.1m", "bar.1h"],
   contributes: { panels, blocks, journal_types },
@@ -548,12 +548,10 @@ const names = await env.secrets.list();
 
 - **Encrypted at rest,** each value bound to its thread, orb and name, so a row can't be moved. The master key is in your operating system's keychain, so the host can restart with nobody there. With no keychain the store refuses, and everything else runs.
 - **Any value:** an API key, a cookie, a token or a key file. **Limits:** a name is at most 256 characters, a value at most 1 MiB, and one thread on one orb at most 16 MiB. Past them, `put` refuses and says which.
-- **You store one** through the app's own field, when a `connect` panel asks: `PUT /orbs/:id/secrets/:name`, on REST's token only. `GET /orbs/:id/secrets` lists names and when each was set. Nothing outside the thread can read a value back, through REST or MCP. The journal records only the name.
-- **Archiving an orb keeps them.** They go when the orb is deleted.
+- **You store one** through the app's own field, when a `connect` panel asks: `PUT /orbs/:id/secrets/:name`, on REST's token only. Its body names the thread and the value. `GET /orbs/:id/secrets` lists each thread's names and when each was set. Nothing outside the thread can read a value back, through REST or MCP. The journal records only the name.
+- **Archiving an orb keeps them.** They go when the orb is deleted, which doesn't exist yet.
 
 **What this means for you.** `get` hands a thread its secret, and [nothing limits where it can send one](#hosts). That is the trust you give what you install. So use a key with **no withdrawal permission, tied to your IP** where the venue allows, and it is the one limit that holds if a thread turns out bad. The [wallet](/threads/wallet) is a separate feature, for network threads on pure crypto.
-
-<Note>**Not built yet (build plan 3.2),** and neither is `storage::network`. `storage::isolated` is built under the name `storage`, until that step renames it.</Note>
 
 ## The gateway
 

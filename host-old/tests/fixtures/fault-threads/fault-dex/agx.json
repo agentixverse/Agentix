@@ -7,7 +7,7 @@
   },
   "hosts": [],
   "permissions": [
-    "storage"
+    "storage::isolated"
   ],
   "publishes": [
     "market.fault-dex.*",

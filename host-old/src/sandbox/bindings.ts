@@ -33,6 +33,40 @@ export default (env) => new Storage(env.host);`,
   }
 }
 export default (env) => new Fills(env.host);`,
+  /** A value kept for this thread on this orb, encrypted. Nothing outside the thread reads it back. */
+  secrets: `class Secrets {
+  #host;
+  constructor(host) { this.#host = host; }
+  async #ask(body) {
+    const r = await this.#host.fetch("http://host/secrets", { method: "POST", body: JSON.stringify(body) });
+    const said = await r.json();
+    if (!r.ok) throw new Error(said.error);
+    return said.result;
+  }
+  get(name) { return this.#ask({ op: "get", name }); }
+  async put(name, value) { await this.#ask({ op: "put", name, value }); }
+  async delete(name) { await this.#ask({ op: "delete", name }); }
+  list() { return this.#ask({ op: "list" }); }
+}
+export default (env) => new Secrets(env.host);`,
+  /** The network thread's storage on this orb: it writes, and an extension that asked reads. */
+  network_storage: `class NetworkStorage {
+  #host;
+  constructor(host) { this.#host = host; }
+  async read() {
+    const r = await this.#host.fetch("http://host/network-storage");
+    if (!r.ok) throw new Error("network storage read failed: " + r.status);
+    return { data: await r.json(), version: r.headers.get("etag") };
+  }
+  /** False if someone else wrote first. Only the network thread can. */
+  async write(data, version) {
+    const r = await this.#host.fetch("http://host/network-storage", { method: "PUT", headers: { "if-match": version }, body: JSON.stringify(data) });
+    if (r.status === 412) return false;
+    if (!r.ok) throw new Error("network storage write refused: " + r.status);
+    return true;
+  }
+}
+export default (env) => new NetworkStorage(env.host);`,
   /** A paper orb's account, for the entry in front of its threads. The thread itself never holds this. */
   account: `class Account {
   #host;

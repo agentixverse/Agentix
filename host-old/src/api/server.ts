@@ -25,6 +25,8 @@ import { OrbPolicy, Refused, SectorPolicy } from "../trading/door";
 import { KillRefused, LEVELS, standingKills } from "../trading/kills";
 import { KillScope, readJournal } from "../trading/journal";
 import type { Trading } from "../trading/trading";
+import { SecretRefused, type Secrets } from "../sandbox/secrets";
+import { byHash } from "../threads/releases";
 import type { Managers } from "../agents/managers";
 import { Refusal } from "../tradespace/errors";
 import * as orbs from "../tradespace/orbs";
@@ -38,6 +40,7 @@ const json = (body: unknown, status = 200) => Response.json(body, { status });
 // sector_id is an error rather than a move to someone else's sector (05 F01).
 const text = z.string().trim().min(1).max(200);
 const commandId = z.string().min(8).max(200);
+const PutSecret = z.strictObject({ thread: z.string().min(1), value: z.string() });
 const CreateSector = z.strictObject({ command_id: commandId, name: text, mode: z.enum(["paper", "live"]) });
 const UpdateSector = z.strictObject({ name: text.optional(), scout_on: z.boolean().optional() });
 const CreateOrb = z.strictObject({
@@ -117,6 +120,7 @@ export type Api = {
   bus: () => Bus | null;
   /** The endpoint for outside assistants, with its own token. Null until it exists. */
   mcp: () => { fetch(req: Request): Promise<Response> } | null;
+  secrets: () => Secrets;
   valuation: () => Valuation | null;
   managers: () => Pick<Managers, "chat" | "conversation">;
   officer: () => Pick<Officer, "chat" | "view">;
@@ -370,6 +374,25 @@ export function serve(api: Api) {
     },
     "GET /sandboxes": async (_) => {
         return json(api.sandboxes());
+    },
+    // The app's own field writes one when a `connect` panel asks. Nothing here can read a value back.
+    "PUT /orbs/:id/secrets/:sub": async ({ db, body, num, at, sub }) => {
+      const orb = orbs.requireNotArchived(orbs.getOrb(db, num(at)));
+      const { thread, value } = await body(PutSecret);
+      const asked = orb.threads.find((t) => t.name === thread);
+      if (!asked || !byHash(db, asked.release_hash)?.manifest.permissions.includes("secrets")) throw new Refusal(400, `${thread} isn't on this orb with the secrets permission`);
+      try {
+        await api.secrets().put({ thread, orb_id: orb.id }, decodeURIComponent(sub), value);
+      } catch (error) {
+        if (error instanceof SecretRefused) throw new Refusal(400, error.message);
+        throw error;
+      }
+      append(db, { sector_id: orb.sector_id, type: "secret.stored", by: { kind: "user" }, content: { orb_id: orb.id, thread, name: decodeURIComponent(sub) } });
+      return json({ thread, name: decodeURIComponent(sub) });
+    },
+    "GET /orbs/:id/secrets": async ({ db, num, at }) => {
+      const orb = orbs.getOrb(db, num(at));
+      return json(orb.threads.map((t) => ({ thread: t.name, secrets: api.secrets().list({ thread: t.name, orb_id: orb.id }) })));
     },
     "GET /orbs/:id/balances": async ({ db, num, at }) => {
         // It can start a worker, so like any other work it waits for the door.

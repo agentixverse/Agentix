@@ -10,6 +10,7 @@ import { loadToken } from "../infrastructure/token";
 import { createQueue, type HostQueue, type JobHandler } from "../infrastructure/queue";
 import { move, onBrokenRule, row, rows, singleFlight } from "@agentix/kernel";
 import { hostMachine, type HostState } from "../lifecycle/machines";
+import { createSecrets } from "../sandbox/secrets";
 import { createSandboxes, type Sandboxes } from "../sandbox/sandboxes";
 import { realThreads } from "../sandbox/caller";
 import { discoverReleases } from "../threads/releases";
@@ -55,6 +56,8 @@ type Deps = {
   threads?: ThreadCaller | null;
   connectBackoffMs?: number;
   callTimeoutMs?: number;
+  /** Where the secrets' master key comes from. By default, the OS keychain. */
+  masterKey?: () => Promise<Buffer | null>;
   sweepMs?: number;
   reflexMs?: number;
   /** How often the officer reviews a batch of fills. */
@@ -157,7 +160,7 @@ export function createHost(config: Config, deps: Deps = {}) {
     const b = createBus({ db: () => db, log });
     bus = b;
     if (config.devMode) log("dev-mode", { says: "threads with hosts can reach this machine and its network" });
-    const sb = createSandboxes({ bus: b, devMode: config.devMode, dataDir: config.dataDir, db: () => db, log, idleMs: deps.blockIdleMs, gateMaxMs: deps.gateMaxMs, onHealth: (s, bad) => trading?.healthChanged(s, bad), onThreadSaid: (s, kind, standing) => trading?.threadSaid(s, kind, standing) });
+    const sb = createSandboxes({ ...(deps.masterKey ? { secrets: createSecrets({ db: () => db, masterKey: deps.masterKey }) } : {}), bus: b, devMode: config.devMode, dataDir: config.dataDir, db: () => db, log, idleMs: deps.blockIdleMs, gateMaxMs: deps.gateMaxMs, onHealth: (s, bad) => trading?.healthChanged(s, bad), onThreadSaid: (s, kind, standing) => trading?.threadSaid(s, kind, standing) });
     sandboxes = sb;
     const reading = deps.callTimeoutMs === undefined ? {} : { timeoutMs: deps.callTimeoutMs };
     const valuation = createValuation({ db: () => db, sandboxes: sb, timeoutMs: deps.callTimeoutMs });
@@ -236,6 +239,7 @@ export function createHost(config: Config, deps: Deps = {}) {
       port: config.port,
       token: loadToken(join(config.dataDir, "api.token")),
       mcp: () => mcp,
+      secrets: () => sb.secrets,
       status,
       db: () => db,
       parts: () =>

@@ -49,7 +49,7 @@ const Shape = z.strictObject({
   capabilities: Capabilities.default({}),
   account: z.string().min(1).optional(),
   hosts: z.array(z.string()),
-  permissions: z.array(z.enum(["storage", "store", "secrets", "read:orb", "journal:fills", "wallet"])),
+  permissions: z.array(z.enum(["storage::isolated", "storage::network", "store", "secrets", "read:orb", "journal:fills", "wallet"])),
   // The subjects it may publish and read on the bus. {orb} is filled in when its sandbox starts.
   publishes: z.array(z.string()).optional(),
   subscribes: z.array(z.string()).optional(),

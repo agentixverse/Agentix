@@ -8,7 +8,7 @@
   },
   "hosts": [],
   "permissions": [
-    "storage",
+    "storage::isolated",
     "journal:fills"
   ],
   "account": "Keeps a simulated account. No real money.",

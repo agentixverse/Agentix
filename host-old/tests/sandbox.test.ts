@@ -94,9 +94,9 @@ afterEach(async () => {
 function world(extra?: (threads: string) => void): World {
   const dataDir = mkdtempSync(join(tmpdir(), "agentix-sb-"));
   const threads = mkdtempSync(join(tmpdir(), "agentix-th-"));
-  writeThread(threads, "probe-net", { network: { id: "paper", custody: "thread" }, permissions: ["storage"] });
+  writeThread(threads, "probe-net", { network: { id: "paper", custody: "thread" }, permissions: ["storage::isolated"] });
   writeThread(threads, "bare-net", { requires: { network: "paper@^1" } });
-  writeThread(threads, "probe-ext", { requires: { network: "paper@^1" }, permissions: ["storage"] });
+  writeThread(threads, "probe-ext", { requires: { network: "paper@^1" }, permissions: ["storage::isolated"] });
   extra?.(threads);
   const db = openDatabase(join(dataDir, "agentix.db"));
   migrate(db);
@@ -173,7 +173,7 @@ describe("scope is fixed when the sandbox starts (16 F01, 07 F01)", () => {
 });
 
 describe("the bus, from a thread (build plan 1.3)", () => {
-  const PUB = { network: { id: "paper", custody: "thread" }, permissions: ["storage"], publishes: ["market.pub.*", "orders.{orb}.report"], subscribes: ["bar.1s", "orders.{orb}.report"] };
+  const PUB = { network: { id: "paper", custody: "thread" }, permissions: ["storage::isolated"], publishes: ["market.pub.*", "orders.{orb}.report"], subscribes: ["bar.1s", "orders.{orb}.report"] };
   const pubWorld = () => {
     const w = world((t) => writeThread(t, "pub-net", PUB));
     const [a, b] = ["pa", "pb"].map((name) => createOrb(w.db, { command_id: `orb-${name}`, sector_id: 1, name, network: "pub-net" }).orb.id) as [number, number];
@@ -474,11 +474,11 @@ describe("the paper walls, below the door", () => {
     expect(await w.sandboxes.read(thread, "instruments://")).toHaveLength(1);
   }, 30_000);
 
-  test("it has no login: a thread that asks for secrets gets no such binding", async () => {
+  test("the entry's account and its settings stay out of the thread's reach", async () => {
     const w = paperWorld();
     const { thread } = onPaper(w);
     const given = (await w.sandboxes.read(thread, "probe://env")) as string[];
-    for (const name of ["secrets", "account", "PAPER", "orb"]) expect(given).not.toContain(name); // it asked for no read:orb, and this is the entry's
+    for (const name of ["account", "PAPER", "orb"]) expect(given).not.toContain(name); // it asked for no read:orb, and this is the entry's
   }, 30_000);
 
   test("the same thread on a live orb does take tools", async () => {
@@ -567,7 +567,7 @@ describe("things at the same time", () => {
   test("a downgrade in the folder stays waiting, and the installed release stays", async () => {
     const w = world();
     const installed = installedRelease(w.db, "probe-net")!;
-    writeThread(w.threads, "probe-net", { version: "0.9.0", network: { id: "paper", custody: "thread" }, permissions: ["storage"] });
+    writeThread(w.threads, "probe-net", { version: "0.9.0", network: { id: "paper", custody: "thread" }, permissions: ["storage::isolated"] });
     discoverReleases(w.db, w.threads, w.dataDir, () => {});
     expect(installedRelease(w.db, "probe-net")!.hash).toBe(installed.hash);
     const older = listReleases(w.db).find((r) => r.version === "0.9.0")!;
@@ -579,7 +579,7 @@ describe("things at the same time", () => {
   test("a release trusted by you installs, and supersedes the old one", async () => {
     const w = world();
     const old = installedRelease(w.db, "probe-net")!;
-    writeThread(w.threads, "probe-net", { version: "1.1.0", network: { id: "paper", custody: "thread" }, permissions: ["storage", "store"] });
+    writeThread(w.threads, "probe-net", { version: "1.1.0", network: { id: "paper", custody: "thread" }, permissions: ["storage::isolated", "store"] });
     discoverReleases(w.db, w.threads, w.dataDir, () => {});
     const next = listReleases(w.db).find((r) => r.version === "1.1.0")!;
     expect(next.state).toBe("scanned");

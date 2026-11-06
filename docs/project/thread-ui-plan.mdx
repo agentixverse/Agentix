@@ -326,7 +326,7 @@ This whole phase comes last in the build plan, so U4's and U5's needs are met by
 - **Orbs that need a key:** today every orb starts connecting at once. A thread with a `connect` panel must wait for you instead, or the job burns its retries before you have typed anything.
 - **The scan:** it runs the panel check on `ui/`. A release that fails is refused.
 - **The manifest:** `ui` becomes `{ panels: [{ id, slot, size, file, logic, reads }] }`, with `entry` gone since there is no bundle. See [the spec](/threads/spec).
-- **`thread_storage` holds plain text.** That's fine for a paper venue's balances and not for an API key. U4 waits for 3.2.
+- **Secrets are built (build plan 3.2),** encrypted, and U4's field writes them with `PUT /orbs/:id/secrets/:name`.
 - **The bridge routes:** the host needs one route per ask, each taking the attachment id and nothing else.
 
 ## What we don't know yet

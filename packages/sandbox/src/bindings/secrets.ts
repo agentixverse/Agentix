@@ -1,12 +1,12 @@
 /**
- * Credentials a thread needs, such as an API key or login cookies: encrypted at rest, usable by its thread, never readable back out.
+ * A thread's secure storage: a private, encrypted key-value store for one thread on one orb. What it does with a value is its own business.
  *
- * Owns:    the secret store
+ * Owns:    secrets
  * Offers:  —
  * Asks:    —
- * Spec:    docs/threads/spec.mdx#what-the-host-gives-a-thread
- * Spec:    context/architecture/design-review.md (2.7: secrets)
- * Status:  to build (3.2)
- * Note:    one encrypted file in the data folder, whose single key lives in the OS keychain: one keychain entry per machine, one code path for the rest
+ * Today:   host-old/src/sandbox/secrets.ts
+ * Spec:    docs/threads/spec.mdx#secrets
+ * Status:  built, moving
+ * Note:    a table in our database rather than a file of its own, measured fast enough; one master key per data folder, in the OS keychain
  */
 export {};

@@ -205,34 +205,6 @@ Everything found open by reading this file's status rows, the docs' "not built" 
 | Limit in another asset refused, not converted | 4.2 · never | **stays** | Decided (state machine N): a USD limit measures anything, so nothing is lost |
 | The sweep's timer | 3.4 · stays | **stays** | The bus page keeps it as the fallback for what has gone quiet |
 
-## Plan for 3.2, waiting for approval (permuted 2026-11-06)
-
-### 3.2: secure storage
-
-**As [the spec](../docs/threads/spec.mdx#secrets) now says.** `env.secrets` over the binding's socket; a `secrets` table, AES-256-GCM, bound to thread, orb and name; the master key in the OS keychain through `Bun.secrets`. `PUT /orbs/:id/secrets/:name` on REST's token only. **`storage` becomes `storage::isolated`**, the old app's word, and **`storage::network` is new:** the network thread writes, extensions that ask read, on one orb.
-
-| Permutation | Result |
-|---|---|
-| Our SQLite | **chosen.** Measured with `synchronous = NORMAL`: encrypted reads 197,000 a second, writes 38,000; over a socket 16,700. Ours runs `FULL`, unmeasured, and keys are rarely written |
-| Durable Objects, `Bun.secrets` alone, Redis or LMDB | **rejected:** `--experimental`; right for one key, not a store; a dependency for speed nothing needs |
-| A keychain, or a password at each start | **keychain:** a trading host has to survive a restart |
-| Two threads on an orb, or one on two orbs | each sees only its own secrets |
-| No `secrets` permission | no binding |
-| **Any orb, paper or live** | the same: no paper rule, since your key is yours to give, and a venue's data may need one |
-| **Dev mode** | no rule of its own: the flag stays, and only opens local addresses |
-| A moved row, or the wrong master key | decryption fails, and says so rather than looking empty |
-| No keychain | the store refuses, and everything else runs |
-| **Archiving an orb** | keeps its rows. They go when an orb is deleted, which doesn't exist yet |
-| A value past its limit | refused, naming it: 256 characters, 1 MiB, 16 MiB |
-| A value in a reply, log, journal entry or error | never: a test sends a marker through every path |
-| `storage::network` written by an extension, or asked for by a thread on another orb | refused |
-| `storage::network` with no network thread writing yet | empty, not an error |
-| An update asking for `secrets` or `storage::network` | waits for you |
-
-**Threads calling threads stays closed:** `read:orb` and `storage::network` cover everything we run. `trade`, `cancel` and `transfer` stay door-only whatever happens. Revisit at C1 if a chain thread proves a need, with declared non-money tools on one orb.
-
-**Not in this step:** `connect` (U4), `agentix:store`, revoking (3.2c), the AI review (L1).
-
 ## Status
 
 | # | State |
@@ -271,5 +243,6 @@ Everything found open by reading this file's status rows, the docs' "not built" 
 | 3.1d | **done (2026-11-06), from your question about what we hand-rolled.** `threads/kit/mcp.ts` puts the official `@modelcontextprotocol/server` under the author's `serve`, so its transport rules are the SDK's, not ours. It and `broadcast.js` are supplied by the sandbox as `agentix:mcp` and `agentix:broadcast`, built once from source, so a release holds only its author's code and the 17 pairs of copies are gone. A thread broadcasts by calling its own read, with no fake request. `api/server.ts` uses `Bun.serve` routes, in place of a hand-built pattern string. `parseStored` no longer rewrites releases from before 1.5, which no real install holds. 15 rules were broken on purpose: 11 caught at once, 2 needed tests added, 1 break had hit the wrong line, and 1, a bad id's 404, only repeats what the lookup already answers. **Trade-off:** a release's hash no longer pins the helper, so its bytes move with the host. **Spiked, not changed:** workerd's own storage (Durable Objects with SQL): 200 atomic writes in 46 ms, and they survive `kill -9`, but only with workerd's `--experimental` flag, and a read and write with an await between them still lost updates, so it needs its sync transaction. Thread storage stays as it is; decide this before `agentix:store` is built (3.2) |
 | 3.2a | **done (2026-11-06), by your call: no address checks in the sandbox.** A thread with `hosts` gets workerd's `network` service, public addresses only, and plain `fetch`; one with none stays `blocked`; `AGENTIX_DEV_MODE=1` adds your machine and network. `hosts` is a list of origins you can read, and the scan explains each: plain `http`, `http` with a login, local, a raw IP, and an address in the code it doesn't list each make a release wait for you. **Differs from the plan as first written:** no gate, no bindings, no wrapper; `hosts` is no longer a wall, and a thread can reach any public address it hides from the scan, which the report says. A local address it lists is refused outside dev mode when called, and warned at install |
 | 3.1e | **done (2026-11-06), from your question about what paper really needs.** On a paper orb each thread's sandbox starts with `threads/kit/paper-entry.js` in front of it: it answers `trade`, `cancel`, the statement and an action's status, refuses every other tool, and passes everything else to the thread, unchanged. The orb has one account, whichever thread is asked, and the network's entry speaks for it. A thread's own broadcast of its statement or orders is dropped, and its other subjects pass. `threads/paper-venue` is gone. In the host, `threads/paper.ts` is one question, `onPaper`, asked at a sandbox's start, by the gateway, by agents' tools, for the door's rules, and to set up an account; the second wall, the door's `paperServed`, `PAPER_VENUE` and the sweep's special case went. 19 rules were broken on purpose; the first run overcounted, as a broken test and two empty filters read as caught, and after fixing them one rule, the sweep's special case, did nothing, so it was removed. **Differs from the plan:** the trim was small: only limit orders went, so the code is about the same size, 571 lines to 552, because the entry itself is new; depth pricing stays, as the spec names it. `paper-dex` now declares `trade`, which a simulated extension may on any network. A thread on paper may read itself through `env.orb`. **Not here:** a thread starting a real order by itself isn't stopped: with no key the venue refuses it |
-| 3.2–C2, R1, R2 | not started, except 4.1. Steps 2.1b through 2.7 are uncommitted, against rule 7 |
+| 3.2 | **done (2026-11-06), by your call: a thread is trusted, and we only store.** `sandbox/secrets.ts` is an encrypted key-value store on our own SQLite: AES-256-GCM, each value bound to its thread, orb and name, with the master key in the OS keychain through `Bun.secrets`, one per data folder. `env.secrets.get`, `put`, `delete` and `list`, scoped by the sandbox's socket. `PUT /orbs/:id/secrets/:name` on REST's token only, naming the thread, and `GET /orbs/:id/secrets` lists names. The journal records only the name. Limits are 256 characters, 1 MiB and 16 MiB. `storage` is now `storage::isolated`, the old app's word, and `storage::network` is new, as `env.network_storage`: the network writes, extensions that ask read, on one orb. Paper and dev mode have no rule here. 23 rules were broken on purpose: 21 caught at once, and 2 needed sharper tests. **Not here:** a way to delete an orb, which would remove its rows; `connect` (U4); `agentix:store` |
+| 3.2c–C2, R1, R2 | not started, except 4.1 |
 | 4.1 | **started.** Templates state their values; a deployment fills from you, then its template, refuses a missing value by name, and waits in `awaiting_approval` until you approve its `values_hash`. 2.4 moved fee and slippage into the test's settings, and 2.4b made values, needs and fitting. Still to build: the scout filling values, pause and wind-down, a trade you ask for, and `POST /missions` going |

@@ -8,7 +8,7 @@
   },
   "hosts": [],
   "permissions": [
-    "storage"
+    "storage::isolated"
   ],
   "account": "A simulated venue that fails the way a test says.",
   "capabilities": {

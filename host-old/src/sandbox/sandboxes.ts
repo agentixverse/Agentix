@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { z } from "zod";
 import { BrokenRule } from "@agentix/kernel";
 import { declared, matches, MONEY_READS } from "../threads/gateway";
+import { createSecrets, keychainKey, SecretRefused, type Secrets } from "./secrets";
 import { threadKit } from "../threads/kit/build";
 import { decode, mcpHeaders, mcpRequest, MCP_VERSION, speaksOurs, type Decoded } from "../threads/mcp";
 import { type Bus, type Message, NoAnswer, subjectMatches } from "../infrastructure/bus";
@@ -53,6 +54,8 @@ export const Statement = z.object({
 export type Statement = z.infer<typeof Statement>;
 
 const PAPER_ACCOUNT = "paper";
+const NETWORK_STORAGE = "network";
+const SecretCall = z.object({ op: z.enum(["get", "put", "delete", "list"]), name: z.string().optional(), value: z.string().optional() });
 const MAX_STORAGE = 5_000_000;
 const CALL_TIMEOUT_MS = 10_000;
 const START_TIMEOUT_MS = 10_000;
@@ -121,10 +124,13 @@ export function createSandboxes(deps: {
   idleMs?: number;
   /** Threads with `hosts` can also reach your machine and network, for a local node. Read when each sandbox starts. */
   devMode?: boolean;
+  /** Where a thread's secrets are kept. By default, encrypted under a key in the OS keychain. */
+  secrets?: Secrets;
   /** The longest a rate limit is a wait: past it, nobody can check the orb. */
   gateMaxMs?: number;
 }) {
   const { dataDir, log } = deps;
+  const secrets = deps.secrets ?? createSecrets({ db: deps.db, masterKey: () => keychainKey(dataDir) });
   const root = join(dataDir, "sandboxes");
   const live = new Map<string, Live>();
   const gateMaxMs = deps.gateMaxMs ?? 300_000;
@@ -165,7 +171,7 @@ export function createSandboxes(deps: {
 
   // The only way out of a sandbox. It is bound to one thread on one orb when the sandbox starts,
   // and requests carry no ids, so there is nothing to forge (07 F01).
-  function hostSide(path: string, scope: Scope, can: { storage: boolean; fills: boolean; orb: boolean; account: boolean }, publishing: { source: string; subjects: readonly string[] }) {
+  function hostSide(path: string, scope: Scope, can: { storage: boolean; secrets: boolean; networkStorage: boolean; writesNetwork: boolean; fills: boolean; orb: boolean; account: boolean }, publishing: { source: string; subjects: readonly string[] }) {
     const db = () => {
       const d = deps.db();
       if (!d) throw new Error("the database is closed");
@@ -211,10 +217,29 @@ export function createSandboxes(deps: {
             return Response.json({ error: (error as Error).message, ...no }, { status: 502 });
           }
         }
-        // The account a paper orb's threads share, under one name, or a thread's own.
+        if (pathname === "/secrets" && can.secrets && req.method === "POST") {
+          // Scoped by the socket: a request can't name another thread or orb. A refusal says what's wrong, never a value.
+          const asked = SecretCall.safeParse(await req.json().catch(() => null));
+          if (!asked.success) return Response.json({ error: "that isn't a secrets call" }, { status: 400 });
+          const whose = { thread: scope.thread, orb_id: scope.orb_id };
+          const { op, name, value } = asked.data;
+          try {
+            if (op === "list") return Response.json({ result: secrets.list(whose) });
+            if (op === "get") return Response.json({ result: await secrets.get(whose, name ?? "") });
+            if (op === "delete") secrets.delete(whose, name ?? "");
+            else await secrets.put(whose, name ?? "", value ?? "");
+            return Response.json({ result: null });
+          } catch (error) {
+            if (error instanceof SecretRefused) return Response.json({ error: error.message }, { status: 400 });
+            throw error;
+          }
+        }
+        // A thread's own, the orb's network storage, or the account a paper orb's threads share.
         const account = pathname === "/account" && can.account;
-        if (!account && (pathname !== "/storage" || !can.storage)) return new Response("not found", { status: 404 });
-        const owner = account ? PAPER_ACCOUNT : scope.thread;
+        const network = pathname === "/network-storage" && can.networkStorage;
+        if (network && req.method !== "GET" && !can.writesNetwork) return new Response("only the network thread writes this", { status: 403 });
+        if (!account && !network && (pathname !== "/storage" || !can.storage)) return new Response("not found", { status: 404 });
+        const owner = account ? PAPER_ACCOUNT : network ? NETWORK_STORAGE : scope.thread;
         const stored = () =>
           db()
             .query("SELECT data, version FROM thread_storage WHERE thread = ? AND orb_id = ?")
@@ -296,11 +321,12 @@ export function createSandboxes(deps: {
     if (!modules.includes("worker.js")) throw new ThreadUnavailable(`${scope.thread} has no logic/worker.js`);
 
     const onPaperOrb = scope.orb_id !== 0 && !!deps.db() && onPaper(deps.db()!, scope.orb_id);
+    const isNetworkThread = row(z.object({ role: z.string() }), deps.db()?.query("SELECT role FROM threads WHERE orb_id = ? AND name = ?").get(scope.orb_id, scope.thread) ?? null)?.role === "network";
     const asked = { orb: manifest.permissions.includes("read:orb"), bus: !!(manifest.publishes?.length || manifest.subscribes?.length) };
-    const can = { storage: manifest.permissions.includes("storage"), fills: manifest.permissions.includes("journal:fills"), orb: asked.orb || onPaperOrb, account: onPaperOrb };
+    const can = { storage: manifest.permissions.includes("storage::isolated"), secrets: manifest.permissions.includes("secrets"), networkStorage: manifest.permissions.includes("storage::network"), writesNetwork: isNetworkThread && manifest.permissions.includes("storage::network"), fills: manifest.permissions.includes("journal:fills"), orb: asked.orb || onPaperOrb, account: onPaperOrb };
     const forOrb = (subjects: readonly string[] = []) => subjects.map((x) => x.replaceAll("{orb}", String(scope.orb_id)));
     const publishes = forOrb([...(manifest.publishes ?? []), ...(onPaperOrb ? ["statement.{orb}", "orders.{orb}.report"] : [])]);
-    const bindings: BindingName[] = [...(can.storage ? (["storage"] as const) : []), ...(can.fills ? (["fills"] as const) : []), ...(can.orb ? (["orb"] as const) : []), ...(can.account ? (["account"] as const) : []), ...(publishes.length ? (["bus"] as const) : [])];
+    const bindings: BindingName[] = [...(can.storage ? (["storage"] as const) : []), ...(can.secrets ? (["secrets"] as const) : []), ...(can.networkStorage ? (["network_storage"] as const) : []), ...(can.fills ? (["fills"] as const) : []), ...(can.orb ? (["orb"] as const) : []), ...(can.account ? (["account"] as const) : []), ...(publishes.length ? (["bus"] as const) : [])];
     mkdirSync(join(dir, "ext"), { recursive: true });
     for (const b of bindings) writeFileSync(join(dir, "ext", `${b}.js`), BINDINGS[b]);
     const kit = await threadKit();
@@ -312,8 +338,7 @@ export function createSandboxes(deps: {
         writeFileSync(join(dir, "logic", name), text);
         modules.push(name);
       }
-      const role = row(z.object({ role: z.string() }), deps.db()!.query("SELECT role FROM threads WHERE orb_id = ? AND name = ?").get(scope.orb_id, scope.thread));
-      paper = { speaks: role?.role === "network" };
+      paper = { speaks: isNetworkThread };
       writeFileSync(join(dir, "paper.json"), JSON.stringify({ thread: scope.thread, speaks: paper.speaks, asked }));
     }
     const wantsHost = bindings.length > 0;
@@ -548,6 +573,7 @@ export function createSandboxes(deps: {
   return {
     get,
     read,
+    secrets,
     /** Anything but a read, which goes through `read`: the door's tools, and Agentix's own workers. */
     call(scope: Scope, method: string, params: unknown, timeoutMs?: number) {
       if (method === "resources/read") throw new BrokenRule("a read goes through the gateway");

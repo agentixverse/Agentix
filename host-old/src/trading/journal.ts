@@ -78,6 +78,7 @@ const SCHEMAS = {
   "reconcile.disputed": z.strictObject({ mission_id: z.number(), ours: z.string(), venue: z.string(), as_of: z.number() }),
   "reconcile.accepted": z.strictObject({ orb_id: z.number(), moved: z.array(MoneyWire) }),
   "entry.levels": z.strictObject({ mission_id: z.number(), stop: z.string().optional(), target: z.string().optional() }),
+  "secret.stored": z.strictObject({ orb_id: z.number(), thread: z.string(), name: z.string() }),
   "agent.read": z.strictObject({ thread: z.string(), uri: z.string(), hash: z.string().optional(), bytes: z.number().int().optional(), failed: z.string().optional() }),
   "position.dust": z.strictObject({ mission_id: z.number(), moved: MoneyWire, why: z.string() }),
   drill: z.strictObject({ orb_id: z.number(), drill: z.unknown() }),

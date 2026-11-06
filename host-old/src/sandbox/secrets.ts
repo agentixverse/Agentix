@@ -1,0 +1,108 @@
+/**
+ * A thread's secure storage (docs/threads/spec.mdx#secrets): a private, encrypted key-value store
+ * for one thread on one orb. What a thread does with a value is its own business. The master key is
+ * in the OS keychain, by `Bun.secrets`, so the host can restart with nobody there.
+ */
+import type { Database } from "bun:sqlite";
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { z } from "zod";
+import { rows } from "@agentix/kernel";
+
+export const MAX_NAME_CHARS = 256;
+export const MAX_VALUE_BYTES = 1024 * 1024;
+export const MAX_TOTAL_BYTES = 16 * 1024 * 1024;
+
+export type Owner = { thread: string; orb_id: number };
+
+/** Says what is wrong, never what the value was. */
+export class SecretRefused extends Error {}
+
+const KEY_BYTES = 32;
+const IV_BYTES = 12;
+const TAG_BYTES = 16;
+
+/** The master key for this data folder, from the keychain, made on first use. Null with no keychain. */
+export async function keychainKey(dataDir: string): Promise<Buffer | null> {
+  const where = { service: "agentix", name: `master:${dataDir}` };
+  try {
+    const found = await Bun.secrets.get(where);
+    if (found) return Buffer.from(found, "base64");
+    const made = randomBytes(KEY_BYTES);
+    await Bun.secrets.set({ ...where, value: made.toString("base64") });
+    return made;
+  } catch {
+    return null;
+  }
+}
+
+// Bound to whose it is, so a row copied to another thread, orb or name can't be read there.
+const boundTo = (o: Owner, name: string) => Buffer.from(JSON.stringify([o.thread, o.orb_id, name]));
+
+export function createSecrets(deps: { db: () => Database | null; masterKey: () => Promise<Buffer | null> }) {
+  let key: Promise<Buffer | null> | null = null;
+  const master = async () => {
+    key ??= deps.masterKey().catch(() => null);
+    const found = await key;
+    if (!found || found.length !== KEY_BYTES) throw new SecretRefused("secrets are unavailable: this machine has no keychain to hold their key");
+    return found;
+  };
+  const db = () => {
+    const d = deps.db();
+    if (!d) throw new SecretRefused("the database is closed");
+    return d;
+  };
+  const checkName = (name: string) => {
+    if (!name || name.length > MAX_NAME_CHARS) throw new SecretRefused(`a secret's name is 1 to ${MAX_NAME_CHARS} characters`);
+  };
+  const Sealed = z.object({ value: z.instanceof(Uint8Array) });
+  const Used = z.object({ used: z.number() });
+
+  return {
+    /** Null if there is none. A row that can't be decrypted says so, rather than looking empty. */
+    async get(o: Owner, name: string): Promise<string | null> {
+      checkName(name);
+      const k = await master();
+      const row = Sealed.nullable().parse(db().query("SELECT value FROM secrets WHERE thread = ? AND orb_id = ? AND name = ?").get(o.thread, o.orb_id, name));
+      if (!row) return null;
+      try {
+        const b = Buffer.from(row.value);
+        const d = createDecipheriv("aes-256-gcm", k, b.subarray(0, IV_BYTES));
+        d.setAuthTag(b.subarray(IV_BYTES, IV_BYTES + TAG_BYTES));
+        d.setAAD(boundTo(o, name));
+        return Buffer.concat([d.update(b.subarray(IV_BYTES + TAG_BYTES)), d.final()]).toString();
+      } catch {
+        throw new SecretRefused(`the secret ${name} can't be decrypted: its key or its row has changed`);
+      }
+    },
+
+    async put(o: Owner, name: string, value: string) {
+      checkName(name);
+      const bytes = Buffer.byteLength(value);
+      if (bytes > MAX_VALUE_BYTES) throw new SecretRefused(`a secret's value is at most ${MAX_VALUE_BYTES} bytes, and this is ${bytes}`);
+      const k = await master();
+      const iv = randomBytes(IV_BYTES);
+      const c = createCipheriv("aes-256-gcm", k, iv);
+      c.setAAD(boundTo(o, name));
+      const sealed = Buffer.concat([c.update(value), c.final()]);
+      const stored = Buffer.concat([iv, c.getAuthTag(), sealed]);
+      const d = db();
+      d.transaction(() => {
+        const { used } = Used.parse(d.query("SELECT COALESCE(SUM(size), 0) AS used FROM secrets WHERE thread = ? AND orb_id = ? AND name != ?").get(o.thread, o.orb_id, name));
+        if (used + bytes > MAX_TOTAL_BYTES) throw new SecretRefused(`a thread's secrets on an orb are at most ${MAX_TOTAL_BYTES} bytes, and this would be ${used + bytes}`);
+        d.query(
+          `INSERT INTO secrets (thread, orb_id, name, value, size, set_at) VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT (thread, orb_id, name) DO UPDATE SET value = excluded.value, size = excluded.size, set_at = excluded.set_at`
+        ).run(o.thread, o.orb_id, name, stored, bytes, Date.now());
+      }).immediate();
+    },
+
+    delete(o: Owner, name: string) {
+      checkName(name);
+      db().query("DELETE FROM secrets WHERE thread = ? AND orb_id = ? AND name = ?").run(o.thread, o.orb_id, name);
+    },
+
+    /** Names and when each was set. Never a value. */
+    list: (o: Owner) => rows(z.object({ name: z.string(), set_at: z.number() }), db().query("SELECT name, set_at FROM secrets WHERE thread = ? AND orb_id = ? ORDER BY name").all(o.thread, o.orb_id)),
+  };
+}
+export type Secrets = ReturnType<typeof createSecrets>;
