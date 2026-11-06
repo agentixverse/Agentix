@@ -33,6 +33,23 @@ export default (env) => new Storage(env.host);`,
   }
 }
 export default (env) => new Fills(env.host);`,
+  /** A paper orb's account, for the entry in front of its threads. The thread itself never holds this. */
+  account: `class Account {
+  #host;
+  constructor(host) { this.#host = host; }
+  async read() {
+    const r = await this.#host.fetch("http://host/account");
+    if (!r.ok) throw new Error("account read failed: " + r.status);
+    return { data: await r.json(), version: r.headers.get("etag") };
+  }
+  async write(data, version) {
+    const r = await this.#host.fetch("http://host/account", { method: "PUT", headers: { "if-match": version }, body: JSON.stringify(data) });
+    if (r.status === 412) return false;
+    if (!r.ok) throw new Error("account write failed: " + r.status);
+    return true;
+  }
+}
+export default (env) => new Account(env.host);`,
   /** Reads, and only reads, from another thread on this orb. Which orb isn't the thread's to say. */
   orb: `class Orb {
   #host;

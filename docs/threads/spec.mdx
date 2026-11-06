@@ -16,7 +16,7 @@ What you do, and which part of the spec makes it work.
 | You | What happens | Spec |
 |---|---|---|
 | Install a thread | You see, in plain words, what it can do with your account: read balances, place orders, short, move money out, sign. Then you trust it or you don't | [capabilities](#capabilities) |
-| Make an orb with it | Its own setup panel asks for whatever it needs: an API key, a login. Agentix stores the secret; the thread can use it, and nothing can read it back | [secrets](#what-the-host-gives-a-thread), [panels](/threads/ui) |
+| Make an orb with it | Its own setup panel asks for whatever it needs: an API key, a login. Agentix stores it, encrypted, for that thread alone, and nothing else can read it back | [secrets](#what-the-host-gives-a-thread), [panels](/threads/ui) |
 | Open a trade | The door checks it against your rules and the thread's declared limits, then the thread sends it | [trading](#trading) |
 | Watch the market | Bars, quotes and the order book are published by the thread on [the bus](/threads/bus), to strategies, the agents, panels and any MCP client you connect | [market data](#market-data), [the bus](/threads/bus) |
 | See your money | Balances, positions and orders come from the thread's statement. Agentix's record is checked against it | [statement](#the-statement), [reconciliation](/threads/reconciliation) |
@@ -116,7 +116,7 @@ The statement is the network thread's because an orb has one account, however ma
 
 ### What must go together
 
-Each rule is checked at install from the manifest alone, except the three marked **at attach**, which need the network thread as well.
+Each rule is checked at install from the manifest alone, except the two marked **at attach**, which need the network thread as well.
 
 | Rule | Why |
 |---|---|
@@ -135,7 +135,6 @@ Each rule is checked at install from the manifest alone, except the three marked
 | `data` publishes under `data.<its name>.*` | its items have to reach subscribers |
 | `statement`, `trade`, `transfer` or `sign` needs `account` | you are told in plain words what it does with your account |
 | **At attach:** an extension's `simulated` matches its network's | a paper extension on a live orb would report fills that never happened |
-| **At attach:** a simulated network with no `statement` refuses an extension declaring `trade` | nothing would keep its account: [the paper venue](/threads/paper#simulated-threads) answers orders there |
 | **At attach:** an extension declaring `sign` needs a network with `custody: "wallet"` | otherwise there is no wallet for this orb |
 
 ### Valid threads
@@ -160,7 +159,7 @@ Each rule is checked at install from the manifest alone, except the three marked
   capabilities: { market_data: { quotes: true, sized_quotes: true }, instruments: { kinds: ["pool"] },
     trade: { order_types: ["market"], sides: ["long"] }, sign: { chains: ["eip155:1"], standards: ["eip1559"] } } }
 
-// A simulated network with no account: on its orbs, the paper venue keeps it.
+// A simulated network with no account: on its orbs, the paper venue answers for it.
 { name: "paper-net", network: { id: "paper", custody: "thread" }, capabilities: { simulated: true } }
 
 // Data threads: a price source, and a news feed. No orb, no money.
@@ -224,7 +223,7 @@ These make a release wait for you. None refuses it:
 | `statement` | "Reads your balances" | — | `statement://orb` |
 | `transfer` | "Can move money out: *its assets*" | only to destinations you've allowed; USD limits | `transfer`, `status://action/{id}` |
 | `sign` | "Signs with your wallet on *its chains*" | only what the door admitted, shown to you in plain words | through [the wallet](/threads/wallet) |
-| `credentials` | "Stores *its kinds*" | — | uses the `secrets` binding |
+| `credentials` | "Stores *its kinds*" | — | uses [the `secrets` binding](#secrets) |
 | `simulated` | "Simulated: no real money" | only in a paper sector; any other thread can be in either | every answer marked `simulated` |
 
 **Shorting is two keys, held by two people.** The thread declares whether the venue *can* short (`sides: ["long", "short"]`). Your policy says whether you *allow* it, long-only by default, like a fund's mandate. The door needs both.
@@ -514,7 +513,7 @@ One gate per thread, across every orb using it, since a venue limits by account 
 
 - **The wait is the venue's,** at most 5 minutes, and a close going through doesn't shorten it. If the venue gave none, it starts at 1 second and doubles to at most 60.
 - **A gate shut for more than 5 minutes stops being a wait.** The orb goes [unverified](/threads/reconciliation#what-each-case-becomes), because nobody can check it.
-- **The paper venue's reads share the gate** of the thread they read, so a paper orb can't use up a live orb's allowance unseen.
+- **On a paper orb, a thread's gate is that orb's alone,** since its account is, and the entry's reads share it.
 
 ### Assets
 
@@ -526,14 +525,35 @@ Each permission is one binding: a [module](/threads/bus#modules-the-roads-each-w
 
 | Permission | Gives | Rule |
 |---|---|---|
-| `storage` | private storage for this thread on this orb | versioned: a write sends the version it read, so two writers can't overwrite each other. Never the truth about money |
+| `storage::isolated` | private storage for this thread on this orb | versioned: a write sends the version it read, so two writers can't overwrite each other. At most 16 MiB. Never the truth about money |
+| `storage::network` | the network thread's storage on this orb: it writes, and an extension that asks for this reads | one writer, so no conflicts; one orb, never another's. At most 16 MiB. Never the truth about money |
 | `store` | durable files of its own, such as a market thread's history | the format is the thread's choice; space has a quota; never the truth about money |
-| `secrets` | put and get the orb's credentials | stored encrypted by Agentix; a panel can write one but nothing can read it back out; never logged |
+| `secrets` | [a private, encrypted key-value store](#secrets) for this thread on this orb | never shared with another thread; never logged |
 | `read:orb` | read another thread's resources on the same orb, through the gateway | reads only. This is how an extension gets prices from its network thread. Threads still never call each other directly |
 | `journal:fills` | what this orb's fills moved | for a simulated network whose extension answers its orders, such as a test fixture |
 | `wallet` | ask [the wallet](/threads/wallet) to sign | only with the `sign` capability; the wallet decides, not the thread |
 
-What a thread can never do: reach a host it didn't declare, act for any orb but its own, see the host's environment, open a port, or sign with the wallet unless its custody says so.
+What a thread can never do: reach your machine or network outside dev mode, act for any orb but its own, see the host's environment, open a port, or sign with the wallet unless its custody says so.
+
+### Secrets
+
+A thread is trusted code, like an installed extension. How it signs a request, and what happens when a venue changes how, is its author's job. All it needs from Agentix is somewhere safe to keep a login, as a wallet extension needs from its browser.
+
+```js
+await env.secrets.put("api_secret", value);
+const secret = await env.secrets.get("api_secret");   // null if there is none
+await env.secrets.delete("api_secret");
+const names = await env.secrets.list();
+```
+
+- **Encrypted at rest,** each value bound to its thread, orb and name, so a row can't be moved. The master key is in your operating system's keychain, so the host can restart with nobody there. With no keychain the store refuses, and everything else runs.
+- **Any value:** an API key, a cookie, a token or a key file. **Limits:** a name is at most 256 characters, a value at most 1 MiB, and one thread on one orb at most 16 MiB. Past them, `put` refuses and says which.
+- **You store one** through the app's own field, when a `connect` panel asks: `PUT /orbs/:id/secrets/:name`, on REST's token only. `GET /orbs/:id/secrets` lists names and when each was set. Nothing outside the thread can read a value back, through REST or MCP. The journal records only the name.
+- **Archiving an orb keeps them.** They go when the orb is deleted.
+
+**What this means for you.** `get` hands a thread its secret, and [nothing limits where it can send one](#hosts). That is the trust you give what you install. So use a key with **no withdrawal permission, tied to your IP** where the venue allows, and it is the one limit that holds if a thread turns out bad. The [wallet](/threads/wallet) is a separate feature, for network threads on pure crypto.
+
+<Note>**Not built yet (build plan 3.2),** and neither is `storage::network`. `storage::isolated` is built under the name `storage`, until that step renames it.</Note>
 
 ## The gateway
 
@@ -565,11 +585,11 @@ reads: [{ name: "open_interest", uri_template: "oi://{+pair}{?at}", description:
 
 | Comes from | Tools |
 |---|---|
-| Each thread on the orb | what it declares. On a paper orb, the paper venue answers `statement` and `action` |
+| Each thread on the orb | what it declares. On a paper orb the network thread answers `statement` and `action`, simulated, and no other thread has them |
 | Each data thread installed | its topics, wherever the agent is. In a live sector, not a simulated one |
 | Agentix itself | `agentix_journal`, the sector's record, as `journal://recent` |
 
-- **Tools that move money are never among them.** `tools/call` comes only from the door, and from the paper venue's own setup and drills.
+- **Tools that move money are never among them.** `tools/call` comes only from the door, and from the host setting up and drilling a paper orb's account.
 - **A venue's answer arrives marked as evidence,** not instructions, and is cut at 64 KB, saying so.
 - **Every read an agent makes goes in the journal** as `agent.read`: who, which thread, the URL, a hash of the answer and its size. Never the answer: bars aren't stored. The reflex's and the door's reads aren't logged, since they run at bar rates.
 - **The scout reads under its deadline,** and what it read goes under its [brief's hash](/concepts/agents).

@@ -3,9 +3,9 @@ title: "The paper venue"
 description: "How a paper sector trades on a real thread's real data, without an order ever reaching the venue."
 ---
 
-<Note>**Built (build plan 2.1b, 2.2):** the routing, walls one and two, starting money, balance checks and holds, fills, wake and replay, the statement and drills. The door sends only market and stop orders today, so limit orders run only when called directly. **Wall three holds because no binding exists:** no thread has `secrets` or `wallet` yet, and no thread can reach a network host, so no real venue can run. Step 3.2 must give paper orbs the empty impl. A paper orb's reports don't list [the gaps below](#what-it-cant-tell-you) until build plan 4.2.</Note>
+<Note>**Built (build plans 2.1b, 2.2, 3.1e):** the entry in front of a real thread, starting money, balance checks and holds, fills, wake and replay, the statement and drills. Limit orders come with build plan 4.5, since the door sends only market and stop orders. A paper orb's reports don't list [the gaps below](#what-it-cant-tell-you) until build plan 4.2.</Note>
 
-A paper orb uses the real thread, such as Binance, with its real prices and its real pair rules. Everything above the thread runs as it does live: the reflex, the scout, the managers, the door, the kill switch, the journal and the books. **Only the thread's execution is replaced,** by a venue that keeps a simulated account.
+A paper orb uses the real thread, such as Binance, with its real prices and its real pair rules. Everything above the thread runs as it does live: the reflex, the scout, the managers, the door, the kill switch, the journal and the books. **Only the spec's money routes are replaced,** by a venue that keeps a simulated account. The thread and its author have nothing to do for this.
 
 It is the same split as NautilusTrader's sandbox: real market data, simulated execution. A test and a paper orb differ in their clock and in what stands behind the door, not in the rules they obey.
 
@@ -18,19 +18,17 @@ It is the same split as NautilusTrader's sandbox: real market data, simulated ex
 | `statement://orb`, `status://action/{id}` | the paper venue |
 | `transfer`, signing | nobody: [refused](#what-it-refuses) |
 
-The paper venue, `paper-venue`, is a thread that ships with Agentix. You don't install it or attach it. Each paper orb gets its own sandbox of it, with its own `storage`, so its account is kept apart from Agentix's books. It reads prices with [`read:orb`](/threads/spec#what-the-host-gives-a-thread), and the door tells it which thread an action is for, since the pair and its prices belong to that thread.
+The paper venue isn't a thread you install or attach. On a paper orb each thread's sandbox starts with a small entry in front of it, which answers those routes and passes everything else to the thread. To the door, reconciliation and agents it is one thread, on paper and live. The orb has one account, kept apart from Agentix's books and from the threads themselves, however many threads it has. The network's entry speaks for it. What a thread would broadcast about its own statement or orders is dropped, so only the entry's reaches the record.
 
-**The door checks both declarations.** An order must be one the real thread declares, and one the paper venue can simulate. A strategy can't rehearse a stop on a venue that has none.
+**The door checks both declarations.** An order must be one the thread declares, and one that can be simulated. A strategy can't rehearse a stop on a venue that has none.
 
-## Three walls between paper and real money
+## Why a paper order can't reach the venue
 
-A real order would need all three of these to fail.
+**The thread's `trade` is never called.** Every `tools/call` on a paper orb stops at the entry, before the thread, so a bug in the door can't pass it. This covers a thread that speaks MCP itself, too. Anything that isn't one of the money routes is refused.
 
-1. **The door sends to the paper venue.** Which venue an action goes to comes from the sector's mode, which is fixed for life.
-2. **The real thread takes reads only.** On a paper orb the sandbox layer lets through `resources/read` and refuses every `tools/call` before it reaches the thread. This is below the door, so a bug in the door can't pass it.
-3. **The real thread has no login.** On a paper orb the `secrets` impl is always empty and the `wallet` impl refuses, so the thread couldn't sign or authenticate an order even if one reached it.
+**What this doesn't stop:** a thread that starts a real order by itself, from a read or on the clock. With no key the venue refuses it, and with one you are trusting what you installed, as you do live. So keep trading rights off any key you give a paper orb.
 
-The thread is not told it is on paper. A thread that behaves differently when watched would prove nothing.
+The thread isn't told it is on paper, since nothing here needs it to know. Paper doesn't exercise a thread's order code either way: that is what a testnet or [a small live trade](#rehearsing-in-order) is for.
 
 ## Making a paper orb
 
@@ -46,7 +44,7 @@ POST /orbs
 - **The reads are tried when the orb connects.** It asks for the instruments and for a quote or bar of one pair. If the thread can't answer without a login, the orb is refused with the thread's own reason. Nothing is declared for this: asking is the only proof.
 - **A reset is a new orb.** Entries are never deleted.
 
-Venues that need a login for their data can't use the paper venue. They use their own demo account, as a [simulated thread](#simulated-threads).
+A venue that needs a login for its data needs one here too, once [secrets](/threads/spec#secrets) are built, or its own demo account, as a [simulated thread](#simulated-threads).
 
 ## What it trades
 
@@ -82,7 +80,6 @@ Each order reads the price after your delay, then takes the first of these the t
 | `quotes` | at the far side of the quote, plus your slippage |
 | bars only | at the next bar's open, plus your slippage, capped to your share of the bar's volume |
 
-- **A limit order** fills only when the price trades through it, not when it touches, since its place in the queue is unknown. One that crosses when placed fills as a market order, up to its limit.
 - **A stop** fires when the price reaches it, then fills as a market order. When the price gaps past it, it fills at the gap, not at the trigger.
 - **It refuses to guess.** A quote that is old, one-sided or crossed rejects the order. So does a closed market or a pair the thread no longer lists. Resting orders wait.
 
@@ -96,7 +93,7 @@ Each order reads the price after your delay, then takes the first of these the t
 
 ## When it isn't watching
 
-A real venue fires your stop while your laptop sleeps. The paper venue can't, so it **wakes and replays**. It doesn't run between wakes. All its state is in `storage`, including `checked_to`, the time it has replayed up to.
+A real venue fires your stop while your laptop sleeps. The paper venue can't, so it **wakes and replays**. It doesn't run between wakes. All its state is in the orb's account, including `checked_to`, the time it has replayed up to.
 
 **What wakes it:**
 
@@ -143,7 +140,6 @@ On their own, the two records would nearly always agree, and the failure paths w
 | `transfer`, a bridge | refused: a real transfer is checked by limits and cooling-off that a simulation wouldn't prove |
 | A signature | refused: the wallet impl signs nothing on a paper orb |
 | A thread's own lending, staking or other extras | not available, since only the thread knows what they do |
-| Entering a login | refused: a panel can't store a credential on a paper orb |
 
 **A panel shows real data and the simulated account.** Its reads follow [the same table](#who-answers-what). A read that needs a login returns the thread's error, and the panel has to show it. The app marks every paper orb as paper, in a place the panel can't draw over.
 
@@ -151,8 +147,8 @@ On their own, the two records would nearly always agree, and the failure paths w
 
 `simulated: true` still means what it says: everything this thread says about money is made up. Such a thread runs only in a paper sector, keeps its bindings, and comes in two shapes.
 
-- **A venue of its own:** a network with a `statement`, whose thread or extension declares `trade`. The paper venue stays out, and the thread answers for itself. This is a **testnet, a demo account or a chain fork**, and it is the only kind that runs a thread's real order code. It is also what `fault-dex` is. Keys and logins here belong to that test account.
-- **Prices only:** a network with no `statement`, and no thread on the orb declaring `trade`. The paper venue answers, over made-up prices. This is `paper-net` and `paper-dex`, for working offline and for tests. Only a simulated thread can price them, so an orb on one is valued from the simulated thread that declares `quotes`.
+- **A venue of its own:** a network with a `statement`, whose thread or extension declares `trade`. No entry sits in front of it, and the thread answers for itself. This is a **testnet, a demo account or a chain fork**, and it is the only kind that runs a thread's real order code. It is also what `fault-dex` is. Keys and logins here belong to that test account.
+- **Prices only:** a network with no `statement`. The paper venue answers, over made-up prices. This is `paper-net` and `paper-dex`, for working offline and for tests. Only a simulated thread can price them, so an orb on one is valued from the simulated thread that declares `quotes`.
 
 ## What it can't tell you
 

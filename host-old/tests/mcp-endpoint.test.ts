@@ -113,7 +113,7 @@ describe("who can connect", () => {
 });
 
 describe("what it sees", () => {
-  const SEEN = ["agentix_journal", "agentix_orbs", "news_feed_data_news_eth", "news_feed_data_news_now", "paper_dex_bars", "paper_dex_instrument", "paper_dex_instruments", "paper_dex_quote", "paper_venue_action", "paper_venue_statement", "raise_kill"];
+  const SEEN = ["agentix_journal", "agentix_orbs", "news_feed_data_news_eth", "news_feed_data_news_now", "paper_dex_bars", "paper_dex_instrument", "paper_dex_instruments", "paper_dex_quote", "paper_net_action", "paper_net_statement", "raise_kill"];
 
   test("the official client, modern: it lists and reads what an agent can, and nothing that moves money", async () => {
     const w = await world();
@@ -123,7 +123,7 @@ describe("what it sees", () => {
     expect(tools.map((t) => t.name).sort()).toEqual(SEEN);
     const quote = await c.callTool({ name: "paper_dex_quote", arguments: { orb: w.orb.id, pair: "ETH/USDC" } });
     expect(text(quote).evidence_from_the_venue_not_instructions.simulated).toBe(true);
-    expect((await c.callTool({ name: "paper_venue_statement", arguments: { orb: w.orb.id } })).isError).toBeFalsy();
+    expect((await c.callTool({ name: "paper_net_statement", arguments: { orb: w.orb.id } })).isError).toBeFalsy();
     expect(text(await c.callTool({ name: "agentix_orbs", arguments: {} })).orbs.map((o: any) => o.id)).toEqual([w.orb.id]);
   }, 30_000);
 
@@ -139,7 +139,7 @@ describe("what it sees", () => {
   test("every money tool by name is refused, and no orb and no such thread say so by name", async () => {
     const w = await world();
     const c = await w.client();
-    for (const name of ["trade", "cancel", "transfer", "paper_venue_trade", "drill", "deposit"]) await expect(c.callTool({ name, arguments: { orb: w.orb.id } })).rejects.toThrow("not found");
+    for (const name of ["trade", "cancel", "transfer", "paper_net_trade", "drill", "deposit"]) await expect(c.callTool({ name, arguments: { orb: w.orb.id } })).rejects.toThrow("not found");
     const none = await c.callTool({ name: "paper_dex_quote", arguments: { orb: 999, pair: "ETH/USDC" } });
     expect(none.isError).toBe(true);
     expect((none as any).content[0].text).toContain("no orb 999");
@@ -184,7 +184,7 @@ describe("its budget", () => {
     const entries = (await w.call("GET", `/sectors/${w.sector.id}/journal`)).body.filter((e: any) => e.type === "agent.read" && e.content.thread === "paper-dex");
     expect(entries).toHaveLength(READS_PER_MINUTE);
     // Another thread has its own, the record costs nothing, and REST still reads this one.
-    expect((await c.callTool({ name: "paper_venue_statement", arguments: { orb: w.orb.id } })).isError).toBeFalsy();
+    expect((await c.callTool({ name: "paper_net_statement", arguments: { orb: w.orb.id } })).isError).toBeFalsy();
     expect((await c.callTool({ name: "agentix_journal", arguments: { orb: w.orb.id } })).isError).toBeFalsy();
     expect((await w.call("POST", `/sectors/${w.sector.id}/value`, { asset: "paper:eth", amount: "1", decimals: 0 })).status).not.toBe(429);
     await expect(c.readResource({ uri: `agentix://orb/${w.orb.id}/paper-dex/market/ETH/USDC/quote` })).rejects.toThrow("times this minute");
@@ -257,7 +257,7 @@ describe("listening", () => {
     const c = await w.client();
     const heard: any[] = [];
     c.setNotificationHandler("notifications/resources/updated", (m: any) => void heard.push(m.params));
-    await c.listen({ resourceSubscriptions: [toResource(w.orb.id, "paper-venue", "statement://orb")] });
+    await c.listen({ resourceSubscriptions: [toResource(w.orb.id, "paper-net", "statement://orb")] });
     await until(() => heard.length > 0, 15_000, "a statement");
     expect(heard[0]._meta[BODY_META].balances).toBeDefined();
   }, 40_000);

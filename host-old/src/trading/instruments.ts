@@ -1,7 +1,7 @@
 import { Money, type MoneyWire } from "@agentix/kernel";
 import { DECIMAL, type Instrument, type Quote } from "../threads/market";
 import { Refused } from "./engine";
-import { cantSimulate } from "../../../threads/paper-venue/logic/fill.js";
+import { cantSimulate } from "../threads/kit/fill.js";
 import type { Side } from "./positions";
 
 // A venue's rules for one pair, applied before a refusal could reach the venue

@@ -134,8 +134,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "rea
   if (!manifest.capabilities.instruments) throw new Error(`${setup.thread} declares no instruments, so there are no rules to test against`);
   const answered = Instrument.nullable().parse(await readThread(`instruments://${setup.pair.split("/").map(encodeURIComponent).join("/")}`));
   if (!answered) throw new Error(`${setup.thread} has no pair ${setup.pair}`);
-  // A thread that only serves prices declares no orders: it would rehearse on the paper venue's.
-  const trade = manifest.capabilities.trade ?? installedRelease(db, "paper-venue")?.manifest.capabilities.trade ?? null;
+  const trade = manifest.capabilities.trade ?? null;
   const allowed = { sides: trade?.sides ?? [], stop: !!trade?.order_types.includes("stop"), kinds: manifest.capabilities.instruments.kinds };
 
   // What your orb says, read and never touched.

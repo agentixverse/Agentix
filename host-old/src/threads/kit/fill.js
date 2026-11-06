@@ -78,15 +78,10 @@ export function volumeCap(units, decimals, volume, shareBps) {
 /** Did this bar fire a resting order, and at what price, before slippage? */
 export function firedInBar(order, bar) {
   const [, open, high, low] = bar.map((n, i) => (i === 0 ? n : e18(n)));
-  const trigger = e18(order.trigger_price ?? order.limit_price ?? "0");
+  const trigger = e18(order.trigger_price ?? "0");
   if (order.order_type === "stop") {
     if (order.side === "sell") return low <= trigger ? (open <= trigger ? open : trigger) : null;
     return high >= trigger ? (open >= trigger ? open : trigger) : null;
-  }
-  if (order.order_type === "limit") {
-    // Through it, not touching it: its place in the queue is unknown.
-    if (order.side === "buy") return low < trigger ? (open < trigger ? open : trigger) : null;
-    return high > trigger ? (open > trigger ? open : trigger) : null;
   }
   return open; // a market order waiting for a bar fills at its open
 }
@@ -95,14 +90,10 @@ export function firedInBar(order, bar) {
 export function firedAtQuote(order, quote) {
   const bid = e18(quote.bid);
   const ask = e18(quote.ask);
-  const trigger = e18(order.trigger_price ?? order.limit_price ?? "0");
+  const trigger = e18(order.trigger_price ?? "0");
   if (order.order_type === "stop") {
     if (order.side === "sell") return bid <= trigger ? bid : null;
     return ask >= trigger ? ask : null;
-  }
-  if (order.order_type === "limit") {
-    if (order.side === "buy") return ask < trigger ? ask : null;
-    return bid > trigger ? bid : null;
   }
   return null;
 }

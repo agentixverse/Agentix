@@ -27,6 +27,15 @@
       "kinds": [
         "spot"
       ]
+    },
+    "trade": {
+      "order_types": [
+        "market",
+        "stop"
+      ],
+      "sides": [
+        "long"
+      ]
     }
   },
   "publishes": [
@@ -36,5 +45,6 @@
     "bar.*",
     "schedule.recheck",
     "wanted.paper-dex"
-  ]
+  ],
+  "account": "Serves made-up prices. Orders on it are simulated, and no money is real."
 }

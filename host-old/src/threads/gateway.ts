@@ -86,3 +86,9 @@ export function expand(template: string, args: Record<string, unknown>): string 
   });
   return q.length ? `${path}?${q.map((k) => `${k}=${encodeURIComponent(String(args[k]))}`).join("&")}` : path;
 }
+
+/** What a paper entry answers on any thread, whatever its manifest says. */
+export const MONEY_READS: Read[] = [
+  { name: "statement", template: "statement://orb{?after}", description: "What this orb's simulated account holds, and what moved." },
+  { name: "action", template: "status://action/{id}", description: "Where one action stands." },
+];

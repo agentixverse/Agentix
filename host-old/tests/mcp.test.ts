@@ -33,7 +33,7 @@ const raw = (reply: string) => `export default { async fetch(request) {
 function world(extra: Record<string, string> = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), "agentix-mcp-"));
   const threads = mkdtempSync(join(tmpdir(), "agentix-mcp-th-"));
-  for (const name of ["paper-dex", "paper-net", "paper-venue"]) cpSync(join(SHIPPED, name), join(threads, name), { recursive: true });
+  for (const name of ["paper-dex", "paper-net"]) cpSync(join(SHIPPED, name), join(threads, name), { recursive: true });
   for (const [name, code] of Object.entries(extra)) {
     mkdirSync(join(threads, name, "logic"), { recursive: true });
     writeFileSync(join(threads, name, "logic/worker.js"), code);
@@ -85,9 +85,8 @@ describe("the official MCP client, on a shipped thread", () => {
     expect((((await (await w.client("empty-ext")).readResource({ uri: "x://y" })).contents[0]) as { text: string }).text).toBe("null");
   });
 
-  test("paper-venue lists its tools, and paper-net is a server that serves nothing", async () => {
+  test("paper-net is a server that serves nothing", async () => {
     const w = world();
-    expect((await (await w.client("paper-venue")).listTools()).tools.map((t) => t.name)).toEqual(["trade", "cancel", "drill", "open_account", "deposit"]);
     expect((await (await w.client("paper-net")).listResources()).resources).toEqual([]);
   });
 });

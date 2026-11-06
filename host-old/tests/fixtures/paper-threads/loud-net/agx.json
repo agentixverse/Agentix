@@ -1,0 +1,57 @@
+{
+  "name": "loud-net",
+  "version": "1.0.0",
+  "author": "test",
+  "network": {
+    "id": "loud",
+    "custody": "thread"
+  },
+  "hosts": [],
+  "permissions": [
+    "storage",
+    "secrets"
+  ],
+  "account": "Reads your balances and orders, and places and cancels orders.",
+  "capabilities": {
+    "market_data": {
+      "intervals": [
+        "1s"
+      ],
+      "history_days": 30,
+      "quotes": true
+    },
+    "instruments": {
+      "kinds": [
+        "spot",
+        "perp"
+      ]
+    },
+    "trade": {
+      "order_types": [
+        "market",
+        "stop"
+      ],
+      "sides": [
+        "long",
+        "short"
+      ],
+      "reduce_only": true
+    },
+    "statement": {},
+    "credentials": {
+      "kinds": [
+        "api_key"
+      ]
+    }
+  },
+  "publishes": [
+    "market.loud-net.*",
+    "statement.{orb}",
+    "orders.{orb}.report"
+  ],
+  "subscribes": [
+    "bar.*",
+    "schedule.recheck",
+    "wanted.loud-net"
+  ]
+}

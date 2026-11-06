@@ -1,5 +1,5 @@
 // The paper venue's fill functions are plain JavaScript, since they run in its sandbox. A test's engine uses them too.
-declare module "*/paper-venue/logic/fill.js" {
+declare module "*/threads/kit/fill.js" {
   export const cantSimulate: (kind: string, opensSide?: string) => string | null;
   export const decimal: (n: bigint) => string;
   export const e18: (value: string | number) => bigint;

@@ -214,7 +214,6 @@ describe("sector", () => {
 describe("network", () => {
   let h: Host;
   const threads = mkdtempSync(join(tmpdir(), "agentix-pn-"));
-  cpSync(join(THREADS, "paper-venue"), join(threads, "paper-venue"), { recursive: true });
   const write = (name: string, m: object) => {
     mkdirSync(join(threads, name, "logic"), { recursive: true });
     writeFileSync(join(threads, name, "logic/worker.js"), "export default { fetch() { return new Response('x'); } };");

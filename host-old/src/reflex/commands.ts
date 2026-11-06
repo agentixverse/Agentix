@@ -4,7 +4,6 @@ import { canonicalHash, MoneyWire, move, row, rows, sqlList, stateSchema } from 
 import { DEPLOYMENT_WINDABLE, deploymentMachine } from "../lifecycle/machines";
 import { Refusal } from "../tradespace/errors";
 import { threadFor } from "../trading/door";
-import { venueScope } from "../threads/paper";
 import { byHash, installedRelease } from "../threads/releases";
 import { type Cel, DEFAULT_ENTRY, type Block, type Entry, Read, StoredBlock, StoredEntry, type Values } from "./blocks";
 import { matchAtDeploy, Needs, type World } from "./needs";
@@ -144,9 +143,7 @@ function worldOf(db: Database, orbId: number): World {
     }
   })();
   const manifest = thread ? (byHash(db, thread.release_hash)?.manifest ?? null) : null;
-  const venue = venueScope(db, orbId);
-  const trade = manifest?.capabilities.trade ?? (venue ? (byHash(db, venue.release_hash)?.manifest.capabilities.trade ?? null) : null);
-  return { market: manifest, trade, dataThreads: installedThreads(db).map((r) => r.manifest) };
+  return { market: manifest, trade: manifest?.capabilities.trade ?? null, dataThreads: installedThreads(db).map((r) => r.manifest) };
 }
 
 /**

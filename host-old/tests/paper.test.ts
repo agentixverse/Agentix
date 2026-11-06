@@ -6,7 +6,7 @@ import { cpSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decideClose } from "../src/trading/engine";
-import { decimal, e18, feeOf, firedAtQuote, firedInBar, notional, quoteProblem, settle, slipped, volumeCap, walkBook } from "../../threads/paper-venue/logic/fill.js";
+import { decimal, e18, feeOf, firedAtQuote, firedInBar, notional, quoteProblem, settle, slipped, volumeCap, walkBook } from "../src/threads/kit/fill.js";
 
 const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
 const procs: ReturnType<typeof Bun.spawn>[] = [];
@@ -57,14 +57,14 @@ async function until(check: () => Promise<boolean>, what: string, ms = 8000) {
 let n = 0;
 const cmd = () => `cmd-${n++}-aaaaaa`;
 
-async function world(o: { network?: string; env?: Record<string, string>; costs?: object; starting?: object[]; connect?: boolean } = {}) {
+async function world(o: { network?: string; extensions?: string[]; env?: Record<string, string>; costs?: object; starting?: object[]; connect?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "agentix-pv-"));
   const threads = mkdtempSync(join(tmpdir(), "agentix-pvt-"));
   cpSync(join(import.meta.dir, "../../threads"), threads, { recursive: true });
   cpSync(join(import.meta.dir, "fixtures/paper-threads"), threads, { recursive: true });
   const h = await boot(dir, threads, o.env);
   const sector = (await h.call("POST", "/sectors", { command_id: cmd(), name: "S", mode: "paper" })).body;
-  const made = await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "O", network: o.network ?? "real-net", starting: o.starting ?? [USDC(10_000)], ...(o.costs ? { costs: o.costs } : {}) });
+  const made = await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "O", network: o.network ?? "real-net", extensions: o.extensions ?? [], starting: o.starting ?? [USDC(10_000)], ...(o.costs ? { costs: o.costs } : {}) });
   expect(made.status).toBe(201);
   const orb = made.body;
   if (o.connect !== false) await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", "connected");
@@ -102,13 +102,6 @@ describe("what an order fills at", () => {
     expect(firedInBar(order({}), [0, 90, 95, 85, 92, 1])).toBe(e18("90"));
     expect(firedInBar(order({}), [0, 110, 112, 101, 105, 1])).toBeNull();
   });
-  test("a limit fills when the price trades through it, not when it touches", () => {
-    const limit = { side: "buy", order_type: "limit", limit_price: "100" };
-    expect(firedInBar(limit, [0, 110, 112, 100, 105, 1])).toBeNull();
-    expect(firedInBar(limit, [0, 110, 112, 99, 105, 1])).toBe(e18("100"));
-    expect(firedAtQuote(limit, { bid: "99", ask: "100" })).toBeNull();
-    expect(firedAtQuote(limit, { bid: "98", ask: "99" })).toBe(e18("99"));
-  });
   test("a book fills what it shows, and no more", () => {
     const depth = { bids: [], asks: [["100", "1"], ["110", "1"]] };
     expect(walkBook(depth, "buy", 1_500_000n, 6)).toEqual({ units: 1_500_000n, price: (1_000_000n * e18("100") + 500_000n * e18("110") + 1_499_999n) / 1_500_000n });
@@ -135,7 +128,7 @@ describe("what an order fills at", () => {
 });
 
 describe("the walls", () => {
-  test("an order on a real thread stops at the paper venue, and is filled from the thread's prices", async () => {
+  test("an order on a real thread never reaches it, and is filled from the thread's prices", async () => {
     const w = await world();
     const m = (await w.start({})).body;
     await w.settled(m.id, "live");
@@ -236,7 +229,7 @@ describe("waking and replaying", () => {
     await armed(w);
     await Bun.sleep(400);
     expect((await w.journal()).filter((e) => e.type === "fill").length).toBe(1);
-    const stored = JSON.parse((w.db.query("SELECT data FROM thread_storage WHERE thread = 'paper-venue' AND orb_id = ?").get(w.orb.id) as { data: string }).data);
+    const stored = JSON.parse((w.db.query("SELECT data FROM thread_storage WHERE thread = 'paper' AND orb_id = ?").get(w.orb.id) as { data: string }).data);
     expect(Object.values(stored.holds)).toEqual([{ asset: "erc20:eth", amount: "999000" }]);
   }, 30_000);
 
@@ -265,7 +258,7 @@ describe("making a paper orb", () => {
     const orb = (await w.call("GET", `/orbs/${w.orb.id}`)).body;
     expect(orb.state).toBe("created");
     expect(orb.last_error).toContain("login");
-    expect(w.db.query("SELECT 1 FROM thread_storage WHERE thread = 'paper-venue' AND orb_id = ?").get(w.orb.id)).toBeNull();
+    expect(w.db.query("SELECT 1 FROM thread_storage WHERE thread = 'paper' AND orb_id = ?").get(w.orb.id)).toBeNull();
   }, 30_000);
 
   test("it needs starting money, can't be the venue itself, and the venue isn't listed", async () => {
@@ -284,6 +277,40 @@ describe("making a paper orb", () => {
     expect((await w.call("POST", "/orbs", { command_id: cmd(), sector_id: live.id, name: "X", network: "paper-net" })).status).toBe(400);
     expect((await w.call("POST", "/orbs", { command_id: cmd(), sector_id: live.id, name: "X", network: "real-net", starting: [USDC(1)] })).status).toBe(400);
     expect((await w.call("POST", "/orbs", { command_id: cmd(), sector_id: live.id, name: "X", network: "real-net" })).status).toBe(201);
+  }, 30_000);
+});
+
+describe("what a real thread says about money on paper", () => {
+  test("its own broadcast of a statement or a report doesn't reach the record, and its other subjects do", async () => {
+    const w = await world({ network: "loud-net" });
+    const bus = async () => (await w.call("GET", "/bus")).body.subjects as Record<string, { count: number }>;
+    await until(async () => ((await bus())["market.loud-net.THREADS-OWN.quote"]?.count ?? 0) > 0 && (await w.journal()).some((e) => e.type === "reconcile.baseline"), "it has spoken", 15_000);
+    await Bun.sleep(600);
+    const record = JSON.stringify(await w.journal());
+    expect(record).not.toContain("999999");
+    expect(record).not.toContain("act_real");
+    expect((await bus())[`orders.${w.orb.id}.report`]?.count ?? 0).toBe(0);
+    expect(JSON.stringify((await w.call("GET", `/sectors/${w.sector.id}/kills`)).body)).toBe("[]");
+  }, 30_000);
+});
+
+describe("an orb's one account", () => {
+  test("a network and an extension: one statement each time the clock rechecks, not two", async () => {
+    const w = await world({ network: "paper-net", extensions: ["paper-dex"], starting: [{ amount: "1000000", asset: "paper:usdc", decimals: 6 }] });
+    const bus = async () => (await w.call("GET", "/bus")).body.subjects as Record<string, { count: number }>;
+    await until(async () => ((await bus())[`statement.${w.orb.id}`]?.count ?? 0) >= 3, "a few statements", 20_000);
+    const said = await bus();
+    expect(said[`statement.${w.orb.id}`]!.count).toBeLessThanOrEqual(said["schedule.recheck"]!.count);
+  }, 30_000);
+
+  test("a venue saying wait to one paper orb doesn't hold up another on the same thread", async () => {
+    const w = await world();
+    const other = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: w.sector.id, name: "Other", network: "real-net", starting: [USDC(10)] })).body;
+    await until(async () => (await w.call("GET", `/orbs/${other.id}`)).body.state === "connected", "connected");
+    await w.call("POST", `/orbs/${w.orb.id}/drills`, { kind: "rate_limit", retry_after_ms: 20_000 });
+    await w.call("GET", `/orbs/${w.orb.id}/balances`);
+    expect((await w.call("GET", `/orbs/${w.orb.id}/balances`)).status).toBe(502);
+    expect((await w.call("GET", `/orbs/${other.id}/balances`)).status).toBe(200);
   }, 30_000);
 });
 

@@ -1,13 +1,15 @@
-import { serve, Says } from "agentix:mcp";
 /**
- * The paper venue (docs/threads/paper.mdx). A simulated account over the prices of the thread an
- * action is for. It keeps its account in its own storage, apart from Agentix's books, so the two
- * can disagree. It doesn't run between wakes: every call first replays what it missed.
+ * What a paper orb adds (docs/threads/paper.mdx): an entry in front of the real thread that answers
+ * the spec's money routes, and passes everything else to the thread, which is unchanged and isn't
+ * told. A simulated account over that thread's prices, one per orb, apart from Agentix's books, so
+ * the two can disagree. It doesn't run between wakes: every call first replays what it missed.
  *
- *   tools      open_account, deposit, trade, cancel
+ *   tools      trade, cancel, and from the host, open_account, deposit, drill
  *   resources  status://action/{id}, statement://orb
  */
 import { heard } from "agentix:broadcast";
+import { serve, Says } from "agentix:mcp";
+import thread from "./worker.js";
 import { atQuote, decimal, e18, firedAtQuote, firedInBar, quoteProblem, settle, slipped, volumeCap, walkBook } from "./fill.js";
 
 const MAX_QUOTE_AGE_MS = 60_000;
@@ -22,7 +24,7 @@ const pairPath = (pair) => pair.split("/").map(encodeURIComponent).join("/");
 class Conflict extends Error {}
 
 async function load(env) {
-  const { data, version } = await env.storage.read();
+  const { data, version } = await env.account.read();
   return {
     version,
     blob: {
@@ -173,7 +175,7 @@ async function wake(env, blob, now) {
           if (!blob.resting[order.action_id] || bar[0] < order.placed_at) continue;
           const fired = firedInBar(order, bar);
           if (fired === null) continue;
-          const price = order.order_type === "limit" ? fired : slipped(fired, blob.costs.slippage_bps, order.side);
+          const price = slipped(fired, blob.costs.slippage_bps, order.side);
           const units = order.order_type === "market" ? volumeCap(BigInt(order.qty.amount), order.qty.decimals, bar[5], blob.costs.volume_share_bps) : undefined;
           if (units === 0n) continue;
           const done = fill(blob, order, { price, units, at: bar[0] + ms, gap, basis: { source: "bar", as_of: bar[0], bar } });
@@ -194,7 +196,7 @@ async function wake(env, blob, now) {
       if (!blob.resting[order.action_id] || now < order.placed_at) continue;
       const fired = firedAtQuote(order, quote);
       if (fired === null) continue;
-      const price = order.order_type === "limit" ? fired : slipped(fired, blob.costs.slippage_bps, order.side);
+      const price = slipped(fired, blob.costs.slippage_bps, order.side);
       const done = fill(blob, order, { price, at: now, basis: { source: "quote", as_of: quote.as_of, bid: quote.bid, ask: quote.ask } });
       finish(blob, order.action_id, done.report ?? { action_id: order.action_id, state: "cancelled", filled: money(0, order.qty.asset, order.qty.decimals), at: now, reason: done.refused, simulated: true });
     }
@@ -243,8 +245,8 @@ async function tradeNew(env, blob, args, now) {
   if (lot > 0n && BigInt(args.qty.amount) % lot !== 0n) return rejected(args, `${args.qty.amount} isn't on the lot step of ${instrument.lot_step}`, now);
   const order = { ...args, instrument, order_type, placed_at: now };
 
-  if (order_type === "stop" || order_type === "limit") {
-    const reference = order_type === "limit" ? e18(args.limit_price) : e18(args.trigger_price);
+  if (order_type === "stop") {
+    const reference = e18(args.trigger_price);
     const refused = hold(blob, order, reference);
     if (refused) return rejected(args, refused, now);
     blob.resting[action_id] = order;
@@ -337,7 +339,7 @@ async function handle(env, method, params) {
   if (blob.drills?.rate_limit_ms && !(method === "tools/call" && params?.name === "drill")) {
     const retry_after_ms = blob.drills.rate_limit_ms;
     blob.drills.rate_limit_ms = 0;
-    if (!(await env.storage.write(blob, version))) throw new Conflict();
+    if (!(await env.account.write(blob, version))) throw new Conflict();
     throw new Says("a drill: the venue says wait", { kind: "rate_limited", retry_after_ms });
   }
   const uriAsked = String(params?.uri ?? "");
@@ -352,11 +354,11 @@ async function handle(env, method, params) {
       result = (blob.unreported ?? []).map((id) => blob.actions[id]).filter(Boolean);
       blob.unreported = [];
     }
-    else throw new Says(`the paper venue has no ${uri}`);
+    else throw new Says(`there is no ${uri} here`);
   } else if (method === "tools/call") {
     const args = params?.arguments ?? {};
     if (params?.name === "trade") {
-      result = await trade(env, blob, args, now);
+      result = await trade(env, blob, { ...args, thread: env.PAPER.thread }, now);
       if (blob.drills?.lose_reply) {
         blob.drills.lose_reply = false;
         lost = true;
@@ -375,7 +377,7 @@ async function handle(env, method, params) {
       result = { balances: balances(blob) };
     }
   }
-  if (!(await env.storage.write(blob, version))) throw new Conflict();
+  if (!(await env.account.write(blob, version))) throw new Conflict();
   if (lost) throw new Error("a drill: the reply was lost");
   return result;
 }
@@ -384,7 +386,7 @@ async function handle(env, method, params) {
 const sayFills = async (app, env) => {
   for (const report of await app.read("reports://new", env)) await env.bus.publish("orders.{orb}.report", "order.report", report);
 };
-const SAYS = { name: "paper-venue", statement: true, more: sayFills };
+const SAYS = { name: "paper", statement: true, more: sayFills };
 
 async function attempt(env, method, params) {
   for (let tries = 0; ; tries++) {
@@ -400,14 +402,37 @@ async function attempt(env, method, params) {
 }
 const tool = (name) => (args, env) => attempt(env, "tools/call", { name, arguments: args });
 
-export default serve({
-  name: "paper-venue",
-  resources: [
-    { uri: "statement://orb", name: "Statement", mimeType: "application/json" },
-    { uri: "reports://new", name: "Fills since it last spoke", mimeType: "application/json" },
-  ],
-  templates: [{ uriTemplate: "status://action/{id}", name: "One action", mimeType: "application/json" }],
+const paper = serve({
+  name: "paper",
   read: (uri, env) => attempt(env, "resources/read", { uri }),
   tools: { trade: tool("trade"), cancel: tool("cancel"), drill: tool("drill"), open_account: tool("open_account"), deposit: tool("deposit") },
-  bus: (request, env, ctx, app) => heard(request, env, ctx, app, SAYS),
 });
+
+const MONEY_READ = /^(statement|status):\/\//;
+const OURS = ["statement.{orb}", "orders.{orb}.report"];
+
+/** What the thread gets: what it asked for, and no account, with what it would say about money dropped. */
+function threadsEnv(env) {
+  const { PAPER, account, bus, orb, ...own } = env;
+  if (PAPER.asked.orb) own.orb = orb;
+  if (PAPER.asked.bus) {
+    own.bus = { publish: (subject, ...rest) => (OURS.includes(subject) || subject === `orders.${env.SCOPE.orb_id}.report` || subject === `statement.${env.SCOPE.orb_id}` ? undefined : bus.publish(subject, ...rest)) };
+  }
+  return own;
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const { pathname } = new URL(request.url);
+    if (pathname === "/bus") {
+      // Only the network's entry speaks for the account: an orb has one.
+      const m = env.PAPER.speaks ? await request.clone().json() : null;
+      if (m?.subject === "schedule.recheck") await heard(new Request(request.url, { method: "POST", body: JSON.stringify(m) }), env, ctx, paper, SAYS);
+      return env.PAPER.asked.bus ? thread.fetch(request, threadsEnv(env), ctx) : new Response(null, { status: 204 });
+    }
+    const m = await request.clone().json().catch(() => null);
+    // Every tool is ours, so the thread's order code is never reached, and what isn't a money route is refused.
+    if (m?.method === "tools/call" || (m?.method === "resources/read" && MONEY_READ.test(String(m.params?.uri)))) return paper.fetch(request, env, ctx);
+    return thread.fetch(request, threadsEnv(env), ctx);
+  },
+};

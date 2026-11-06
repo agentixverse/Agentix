@@ -11,7 +11,7 @@ import { refuseOverThreshold } from "../reflex/step";
 import { NoValue, type Valuation } from "./valuation";
 import type { UsdMeasure } from "./engine";
 import { byHash } from "../threads/releases";
-import { venueScope } from "../threads/paper";
+import { onPaper } from "../threads/paper";
 import { isSimulated } from "../threads/manifest";
 import { OrbPolicy, Refused, SectorPolicy, admitClose, admitEntry, admitStop, checkStart, committedByMission, journalRefusal, sectorFacts, threadFor } from "./door";
 import { accounts } from "./books";
@@ -89,9 +89,6 @@ export function createTrading(deps: {
   };
 
   function scopeFor(a: Pick<Action, "thread_id" | "orb_id" | "sector_id">): Scope {
-    // The first wall: on a paper orb, the door's actions go to the paper venue.
-    const venue = venueScope(db(), a.orb_id);
-    if (venue) return venue;
     const t = db().query("SELECT release_hash, name FROM threads WHERE id = ?").get(a.thread_id) as { release_hash: string; name: string };
     return { release_hash: t.release_hash, thread: t.name, orb_id: a.orb_id, sector_id: a.sector_id };
   }
@@ -245,7 +242,7 @@ export function createTrading(deps: {
     const answer = Instrument.nullable().safeParse(reply);
     if (!answer.success) throw new Refused("instrument", `${t.name} sent ${pair}'s rules in the wrong shape`);
     const kinds = byHash(d, t.release_hash)?.manifest.capabilities.instruments?.kinds ?? [];
-    return pairRules(answer.data, { thread: t.name, pair, kinds, ...(side ? { side } : {}), simulating: !!venueScope(d, orbId) });
+    return pairRules(answer.data, { thread: t.name, pair, kinds, ...(side ? { side } : {}), simulating: onPaper(d, orbId) });
   }
 
   /** A venue's own quote for a pair, when it declares them: only it knows if its market is open. */
@@ -325,10 +322,8 @@ export function createTrading(deps: {
         const thread = threadFor(d, c.orb_id, "trade");
         threadId = thread.id;
         // A venue that said wait gets no new entry. A close isn't asked: it must always be able to go.
-        for (const asked of [{ thread: thread.name, orb_id: c.orb_id }, ...(venueScope(d, c.orb_id) ? [venueScope(d, c.orb_id)!] : [])]) {
-          const gate = deps.sandboxes.gateOf(asked);
-          if (gate) throw new Refused("kind", `${asked.thread} is rate limited for another ${gate.left_ms} ms, so nothing new opens`);
-        }
+        const gate = deps.sandboxes.gateOf({ thread: thread.name, orb_id: c.orb_id });
+        if (gate) throw new Refused("kind", `${thread.name} is rate limited for another ${gate.left_ms} ms, so nothing new opens`);
       },
       rules: () => instrumentOf(c.orb_id, threadId, c.pair, c.side),
       venue: () => venueQuote(c.orb_id, threadId, c.pair),
@@ -352,8 +347,6 @@ export function createTrading(deps: {
       ? { action_id: a.id, target: a.target_id }
       : {
           action_id: a.id,
-          // Which thread an action is for. Only the paper venue needs to be told: its pair and prices belong to that thread.
-          ...(venueScope(db(), a.orb_id) ? { thread: row(z.object({ name: z.string() }), db().query("SELECT name FROM threads WHERE id = ?").get(a.thread_id))!.name } : {}),
           effect: a.effect,
           pair: a.pair,
           side: a.side,
@@ -389,7 +382,7 @@ export function createTrading(deps: {
     if (left <= 0n) return {};
     const statementSays = async () => {
       const network = row(z.object({ release_hash: z.string() }), d.query("SELECT release_hash FROM threads WHERE orb_id = ? AND role = 'network'").get(m.orb_id));
-      const declared = venueScope(d, m.orb_id) ? true : !!(network && byHash(d, network.release_hash)?.manifest.capabilities.statement?.positions);
+      const declared = onPaper(d, m.orb_id) ? true : !!(network && byHash(d, network.release_hash)?.manifest.capabilities.statement?.positions);
       if (!declared) return null;
       try {
         const s = await deps.sandboxes.statementOf(m.orb_id, null, { urgent: true });
@@ -476,8 +469,6 @@ export function createTrading(deps: {
     if (!d) return;
     const asks = rows(ActionRow, d.query(`SELECT * FROM actions WHERE state IN ${sqlList(ACTION_ASKED_ABOUT)}`).all());
     for (const a of asks) {
-      // A paper order that rests isn't quiet: the venue broadcasts its fill when it hears the clock.
-      if (a.state === "resting" && venueScope(d, a.orb_id)) continue;
       try {
         await ask(a);
       } catch (error) {

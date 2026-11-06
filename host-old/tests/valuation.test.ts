@@ -75,7 +75,7 @@ describe("your price source", () => {
     const add = (name: string, implementing: string[], simulated = false) =>
       db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES (?, ?, '1.0.0', ?, 'installed', 1)", [`h-${name}`, name, MANIFEST(name, implementing, simulated)]);
     add("oracle", ["quote"]);
-    add("paper-venue", ["quote"], true);
+    add("paper-dex", ["quote"], true);
     add("paper-network", ["trade"], true);
     add("venue", ["trade"]);
     const asked: { thread: string; uri: string }[] = [];
@@ -130,9 +130,9 @@ describe("your price source", () => {
   test("a paper sector uses the paper venue's prices, whatever you chose for live", async () => {
     const { db, v, asked, replies } = world();
     setPriceSource(db, "oracle");
-    replies["paper-venue"] = at("1", Date.now());
-    expect((await v.value(USDC(1n), { mode: "paper" })).source).toBe("paper-venue");
-    expect(asked.map((a) => a.thread)).toEqual(["paper-venue"]);
+    replies["paper-dex"] = at("1", Date.now());
+    expect((await v.value(USDC(1n), { mode: "paper" })).source).toBe("paper-dex");
+    expect(asked.map((a) => a.thread)).toEqual(["paper-dex"]);
   });
 
   test("two paper venues serving prices: refused, not guessed between", async () => {

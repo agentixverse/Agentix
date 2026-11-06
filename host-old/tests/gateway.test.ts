@@ -112,7 +112,7 @@ const READS = [{ name: "gossip", uri_template: "gossip://{topic}", description: 
 function world(extra: Record<string, object> = {}, mode: "paper" | "live" = "paper", network = "paper-net") {
   const dataDir = mkdtempSync(join(tmpdir(), "agentix-gw-"));
   const threads = mkdtempSync(join(tmpdir(), "agentix-gw-th-"));
-  for (const name of ["paper-dex", "paper-net", "paper-venue"]) cpSync(join(SHIPPED, name), join(threads, name), { recursive: true });
+  for (const name of ["paper-dex", "paper-net"]) cpSync(join(SHIPPED, name), join(threads, name), { recursive: true });
   cpSync(join(ROOT, "tests/fixtures/parity-threads/news-feed"), join(threads, "news-feed"), { recursive: true });
   if (network !== "paper-net") cpSync(join(ROOT, "tests/fixtures/paper-threads", network), join(threads, network), { recursive: true });
   for (const [name, m] of Object.entries(extra)) {
@@ -160,7 +160,7 @@ describe("the one read", () => {
 describe("an agent's tools", () => {
   test("a paper orb: what its threads declare, the paper venue for its account, data threads and the record", () => {
     const names = Object.keys(world().tools()).sort();
-    expect(names).toEqual(["agentix_journal", "news_feed_data_news_eth", "news_feed_data_news_now", "paper_dex_bars", "paper_dex_instrument", "paper_dex_instruments", "paper_dex_quote", "paper_venue_action", "paper_venue_statement"].sort());
+    expect(names).toEqual(["agentix_journal", "news_feed_data_news_eth", "news_feed_data_news_now", "paper_dex_bars", "paper_dex_instrument", "paper_dex_instruments", "paper_dex_quote", "paper_net_action", "paper_net_statement"].sort());
   });
 
   test("a new thread gives agents its tools with no code, and two of a kind each keep their own", () => {
@@ -173,13 +173,12 @@ describe("an agent's tools", () => {
   });
 
   test("a money tool is never one, whatever the thread offers", () => {
-    // On paper a trading thread needs a venue of its own, and the paper venue is the shipped one that trades.
     const names = Object.keys(world({ "greedy-dex": { capabilities: { simulated: true }, reads: READS } }).tools());
     for (const n of names) expect(n).not.toMatch(/trade|cancel|transfer|steal|sign|open_account|deposit|drill/);
-    // A venue's tools still aren't: its trade capability gives only where an action stands.
-    const venue = readsOf(installedManifest("paper-venue")).map((r) => r.name);
-    expect(venue).toContain("action");
-    expect(venue).not.toContain("trade");
+    // A thread that trades gives only where an action stands.
+    const trading = readsOf(installedManifest("paper-dex")).map((r) => r.name);
+    expect(trading).toContain("action");
+    expect(trading).not.toContain("trade");
   });
 
   test("a thread that lists more than it declares gets no more tools", () => {
@@ -237,14 +236,14 @@ describe("an agent's tools", () => {
     expect(brief.recent.some((e: { type: string }) => e.type === "agent.read")).toBe(false);
   });
 
-  test("a real-shaped thread on a paper orb: the paper venue answers for its account, so no agent reads its statement", () => {
-    const w = world({}, "paper", "real-net");
-    const names = Object.keys(w.tools());
-    expect(names).toContain("paper_venue_statement");
-    expect(names).toContain("paper_venue_action");
-    expect(names).toContain("real_net_quote");
-    expect(names).not.toContain("real_net_statement");
-    expect(names).not.toContain("real_net_action");
+  test("on a paper orb the network answers for the account, and nothing else has a money read", () => {
+    const real = Object.keys(world({}, "paper", "real-net").tools());
+    expect(real).toContain("real_net_statement");
+    expect(real).toContain("real_net_quote");
+    const pair = Object.keys(world().tools());
+    expect(pair).toContain("paper_net_statement"); // though paper-net declares none
+    expect(pair).toContain("paper_net_action");
+    expect(pair).not.toContain("paper_dex_action"); // though paper-dex declares trade
   });
 
   test("with no orb it still has the record and data threads, and nothing of any orb's", () => {

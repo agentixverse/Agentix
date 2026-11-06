@@ -3,10 +3,9 @@ import { z } from "zod";
 import { Amounts, AssetId, isOneOf, Money, MoneyWire, move, newActionId, row, rows } from "@agentix/kernel";
 import { MISSION_CLOSABLE, missionMachine } from "../lifecycle/machines";
 import { parseStored } from "../threads/manifest";
-import { venueScope } from "../threads/paper";
+import { onPaper, SIMULATES } from "../threads/paper";
 import { byHash } from "../threads/releases";
 import { append, type By } from "./journal";
-import { cantSimulate } from "../../../threads/paper-venue/logic/fill.js";
 import { decideClose, decideEntry, decideStart, decideStop, type Kills, type MissionView, type OrbView, Refused, type Refusal, type UsdMeasure } from "./engine";
 import { killsOver, levelOf, missionTarget, orbTarget, type Target } from "./kills";
 import { actionsOf, closableOf, filledOf, getMission, isInFlight, positionOf, type Action, type Mission, type Side } from "./positions";
@@ -62,7 +61,6 @@ export function threadFor(db: Database, orbId: number, kind: string): { id: numb
 
 /** The attached threads on an orb whose manifests declare this kind. */
 function declaring(db: Database, orbId: number, kind: string) {
-  const paperServed = venueScope(db, orbId) !== null;
   const attached = rows(
     z.object({ id: z.number(), release_hash: z.string(), name: z.string(), manifest: z.string() }),
     db.query(
@@ -73,8 +71,7 @@ function declaring(db: Database, orbId: number, kind: string) {
   return attached
     .filter((r) => {
       const c = parseStored(JSON.parse(r.manifest)).capabilities;
-      // Where the paper venue answers orders, a thread that lists pairs is what they are for.
-      return kind === "transfer" ? !!c.transfer : !!c.trade || (paperServed && c.simulated === true && !!c.instruments);
+      return kind === "transfer" ? !!c.transfer : !!c.trade;
     })
     .map(({ manifest: _, ...thread }) => thread);
 }
@@ -84,13 +81,9 @@ export function requireDeclared(db: Database, threadId: number, ask: { side?: Si
   const r = row(z.object({ name: z.string(), orb_id: z.number(), manifest: z.string() }), db.query("SELECT t.name, t.orb_id, r.manifest FROM threads t JOIN thread_registry r ON r.hash = t.release_hash WHERE t.id = ?").get(threadId));
   if (!r) throw new Refused("kind", `no thread ${threadId}`);
   const trade = parseStored(JSON.parse(r.manifest)).capabilities.trade;
-  // On paper an order must be one the paper venue can simulate, and one the real thread declares.
-  const venue = venueScope(db, r.orb_id);
-  if (venue) {
-    const simulates = byHash(db, venue.release_hash)!.manifest.capabilities.trade!;
-    if (ask.side === "sell" && !simulates.sides.includes("short")) throw new Refused("kind", cantSimulate("spot", "sell")!);
-    if (ask.order_type && !simulates.order_types.includes(ask.order_type)) throw new Refused("kind", `the paper venue doesn't simulate ${ask.order_type} orders`);
-    if (!trade) return; // a thread that only serves prices declares no orders of its own
+  // On paper an order must be one that can be simulated, and one the real thread declares.
+  if (onPaper(db, r.orb_id)) {
+    if (ask.order_type && !SIMULATES.order_types.includes(ask.order_type)) throw new Refused("kind", `paper doesn't simulate ${ask.order_type} orders`);
   }
   if (!trade) throw new Refused("kind", `${r.name} doesn't declare trade`);
   if (ask.side === "sell" && !trade.sides.includes("short")) throw new Refused("kind", `${r.name} doesn't declare short`);

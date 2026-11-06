@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { Amounts, Money, type MoneyWire } from "@agentix/kernel";
-import { decimal, e18, firedInBar, notional, settle, slipped, volumeCap } from "../../../threads/paper-venue/logic/fill.js";
+import { decimal, e18, firedInBar, notional, settle, slipped, volumeCap } from "../threads/kit/fill.js";
 import type { Instrument } from "../threads/market";
 import { apply, type Book, decideClose, decideStart, type Kills, missionOf, NO_KILLS, orbOf, Refused, type Rules } from "../trading/engine";
 import { doorQuestion, fitTrigger, floorToLot, pairRules, withBuffer, atRisk } from "../trading/instruments";

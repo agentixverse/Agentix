@@ -11,17 +11,16 @@ import { z } from "zod";
 import { canonicalHash, rows } from "@agentix/kernel";
 import { installedThreads } from "../reflex/commands";
 import type { Sandboxes, Scope } from "../sandbox/sandboxes";
-import { argumentsOf, expand, readsOf, type Read } from "../threads/gateway";
+import { argumentsOf, expand, MONEY_READS, readsOf, type Read } from "../threads/gateway";
 import type { Manifest } from "../threads/manifest";
 import { isSimulated } from "../threads/manifest";
-import { venueScope } from "../threads/paper";
+import { onPaper } from "../threads/paper";
 import { byHash } from "../threads/releases";
 import { append, type By } from "../trading/journal";
 
 /** The most of one reply a model is handed. My number, to check against a real venue at 3.4. */
 export const REPLY_CAP_BYTES = 64 * 1024;
 const NUMBERS = new Set(["from", "to", "at"]);
-const PAPER_VENUE_ANSWERS = new Set(["statement", "action"]);
 
 export type ReadDone = { thread: string; uri: string; hash?: string; bytes?: number; failed?: string };
 export type Reader = { by: By; sectorId: number; orbId: number | null; deadlineAt?: number; onRead?: (done: ReadDone) => void };
@@ -53,17 +52,17 @@ export const toolName = (thread: string, read: string) => `${thread.replaceAll("
 export function sources(d: Database, who: Reader): { scope: Scope; reads: Read[] }[] {
   const out: { scope: Scope; reads: Read[] }[] = [];
   const attached = new Set<string>();
-  const venue = who.orbId === null ? null : venueScope(d, who.orbId);
   if (who.orbId !== null) {
-    const threads = rows(z.object({ name: z.string(), release_hash: z.string() }), d.query("SELECT name, release_hash FROM threads WHERE orb_id = ? AND state = 'attached'").all(who.orbId));
+    const paper = onPaper(d, who.orbId);
+    const money = new Set(MONEY_READS.map((r) => r.name));
+    const threads = rows(z.object({ name: z.string(), release_hash: z.string(), role: z.string() }), d.query("SELECT name, release_hash, role FROM threads WHERE orb_id = ? AND state = 'attached'").all(who.orbId));
     for (const t of threads) {
       attached.add(t.name);
       const manifest = byHash(d, t.release_hash)?.manifest;
-      if (manifest) out.push({ scope: { release_hash: t.release_hash, thread: t.name, orb_id: who.orbId, sector_id: who.sectorId }, reads: readsOf(manifest).filter((r) => !venue || !PAPER_VENUE_ANSWERS.has(r.name)) });
-    }
-    if (venue) {
-      const manifest = byHash(d, venue.release_hash)?.manifest;
-      if (manifest) out.push({ scope: venue, reads: readsOf(manifest).filter((r) => PAPER_VENUE_ANSWERS.has(r.name)) });
+      if (!manifest) continue;
+      // On paper the network thread answers for the account, whatever it declares, and the others don't.
+      const reads = paper ? [...readsOf(manifest).filter((r) => !money.has(r.name)), ...(t.role === "network" ? MONEY_READS : [])] : readsOf(manifest);
+      out.push({ scope: { release_hash: t.release_hash, thread: t.name, orb_id: who.orbId, sector_id: who.sectorId }, reads });
     }
   }
   const live = rows(z.object({ mode: z.string() }), d.query("SELECT mode FROM sectors WHERE id = ?").all(who.sectorId))[0]?.mode === "live";

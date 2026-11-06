@@ -10,7 +10,7 @@ import type { BindingName } from "./bindings";
 // - The socket is a unix path in a private folder, never `*:port`.
 // - The only bindings out are the ones the manifest asked for. Each wraps a server bound to this
 //   one thread on this one orb, and the thread never holds that server itself.
-export function workerdConfig(c: { modules: string[]; socket: string; hostSocket: string | null; bindings: readonly BindingName[]; kit?: readonly string[]; outbound?: "public" | "dev" | null }): string {
+export function workerdConfig(c: { modules: string[]; socket: string; hostSocket: string | null; bindings: readonly BindingName[]; kit?: readonly string[]; paper?: boolean; outbound?: "public" | "dev" | null }): string {
   const extension = [
     ...c.bindings.map((b) => `(name = "agentix:${b}", esModule = embed "ext/${b}.js", internal = true)`),
     // What a thread may import for itself: not internal, and it holds nothing of anyone's.
@@ -18,8 +18,9 @@ export function workerdConfig(c: { modules: string[]; socket: string; hostSocket
   ];
   const wrapped = c.bindings.map((b) => `(name = "${b}", wrapped = (moduleName = "agentix:${b}", innerBindings = [(name = "host", service = "host")])),`);
   const modules = c.modules.map((m) => `(name = ${JSON.stringify(m)}, ${m.endsWith(".wasm") ? "wasm" : "esModule"} = embed ${JSON.stringify(`logic/${m}`)})`);
-  // worker.js first: workerd treats the first module as the entry point.
-  modules.sort((a, b) => Number(b.includes('"worker.js"')) - Number(a.includes('"worker.js"')));
+  // workerd treats the first module as the entry point: worker.js, or on a paper orb what sits in front of it.
+  const first = c.paper ? '"paper-entry.js"' : '"worker.js"';
+  modules.sort((a, b) => Number(b.includes(first)) - Number(a.includes(first)));
   return `using Workerd = import "/workerd/workerd.capnp";
 
 const config :Workerd.Config = (
@@ -39,6 +40,7 @@ const thread :Workerd.Worker = (
   globalOutbound = "${c.outbound ? "out" : "blocked"}",
   bindings = [
     (name = "SCOPE", json = embed "scope.json"),
+    ${c.paper ? '(name = "PAPER", json = embed "paper.json"),' : ""}
     ${wrapped.join("\n    ")}
   ],
 );

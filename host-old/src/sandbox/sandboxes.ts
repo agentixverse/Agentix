@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import { BrokenRule } from "@agentix/kernel";
-import { declared } from "../threads/gateway";
+import { declared, matches, MONEY_READS } from "../threads/gateway";
 import { threadKit } from "../threads/kit/build";
 import { decode, mcpHeaders, mcpRequest, MCP_VERSION, speaksOurs, type Decoded } from "../threads/mcp";
 import { type Bus, type Message, NoAnswer, subjectMatches } from "../infrastructure/bus";
@@ -15,7 +15,7 @@ import { canonicalHash, isOneOf, MoneyWire, row, rows, sha256 } from "@agentix/k
 import type { Part } from "../composition/readiness";
 import { SANDBOX_ENDING, SANDBOX_STOPPABLE, sandboxMachine, type SandboxState } from "../lifecycle/machines";
 import { byHash, loadRelease } from "../threads/releases";
-import { PAPER_VENUE, readsOnly, venueScope } from "../threads/paper";
+import { onPaper } from "../threads/paper";
 import { workerdConfig } from "./config";
 
 export class ThreadUnavailable extends Error {}
@@ -52,6 +52,7 @@ export const Statement = z.object({
 });
 export type Statement = z.infer<typeof Statement>;
 
+const PAPER_ACCOUNT = "paper";
 const MAX_STORAGE = 5_000_000;
 const CALL_TIMEOUT_MS = 10_000;
 const START_TIMEOUT_MS = 10_000;
@@ -127,10 +128,13 @@ export function createSandboxes(deps: {
   const root = join(dataDir, "sandboxes");
   const live = new Map<string, Live>();
   const gateMaxMs = deps.gateMaxMs ?? 300_000;
-  // One per thread, since a venue limits by account or machine. The paper venue's account is one orb's.
+  // One per thread, since a venue limits by account or machine. A paper account is one orb's.
   type Gate = { until: number; waitMs: number; since: number };
   const gates = new Map<string, Gate>();
-  const gateKey = (s: Pick<Scope, "thread" | "orb_id">) => (s.thread === PAPER_VENUE ? `${s.thread}:${s.orb_id}` : s.thread);
+  const gateKey = (s: Pick<Scope, "thread" | "orb_id">) => {
+    const d = deps.db();
+    return d && s.orb_id !== 0 && onPaper(d, s.orb_id) ? `${s.thread}:${s.orb_id}` : s.thread;
+  };
   const shut = (s: Pick<Scope, "thread" | "orb_id">) => {
     const gate = gates.get(gateKey(s));
     return gate && gate.until > Date.now() ? gate : null;
@@ -161,7 +165,7 @@ export function createSandboxes(deps: {
 
   // The only way out of a sandbox. It is bound to one thread on one orb when the sandbox starts,
   // and requests carry no ids, so there is nothing to forge (07 F01).
-  function hostSide(path: string, scope: Scope, can: { storage: boolean; fills: boolean; orb: boolean }, publishing: { source: string; subjects: readonly string[] }) {
+  function hostSide(path: string, scope: Scope, can: { storage: boolean; fills: boolean; orb: boolean; account: boolean }, publishing: { source: string; subjects: readonly string[] }) {
     const db = () => {
       const d = deps.db();
       if (!d) throw new Error("the database is closed");
@@ -193,10 +197,10 @@ export function createSandboxes(deps: {
         if (pathname.startsWith("/orb/") && can.orb && req.method === "POST") {
           // By name, among what is attached to this one orb. Reads only: there is no other route.
           const asked = OrbRead.safeParse(await req.json().catch(() => null));
-          const urgent = scope.thread === PAPER_VENUE && asked.data?.urgent === true;
+          const urgent = can.account && asked.data?.urgent === true;
           const wanted = asked.success ? asked.data.thread : "";
           const target = row(Attached, db().query("SELECT release_hash, name FROM threads WHERE orb_id = ? AND name = ? AND state = 'attached'").get(scope.orb_id, wanted));
-          if (!target || target.name === scope.thread) return Response.json({ error: `no thread ${wanted} to read on this orb` }, { status: 404 });
+          if (!target || (target.name === scope.thread && !can.account)) return Response.json({ error: `no thread ${wanted} to read on this orb` }, { status: 404 });
           if (pathname === "/orb/market") return Response.json({ result: byHash(db(), target.release_hash)?.manifest.capabilities.market_data ?? null });
           const uri = asked.data?.uri;
           if (pathname !== "/orb/read" || !uri) return new Response("not found", { status: 404 });
@@ -207,11 +211,14 @@ export function createSandboxes(deps: {
             return Response.json({ error: (error as Error).message, ...no }, { status: 502 });
           }
         }
-        if (pathname !== "/storage" || !can.storage) return new Response("not found", { status: 404 });
+        // The account a paper orb's threads share, under one name, or a thread's own.
+        const account = pathname === "/account" && can.account;
+        if (!account && (pathname !== "/storage" || !can.storage)) return new Response("not found", { status: 404 });
+        const owner = account ? PAPER_ACCOUNT : scope.thread;
         const stored = () =>
           db()
             .query("SELECT data, version FROM thread_storage WHERE thread = ? AND orb_id = ?")
-            .get(scope.thread, scope.orb_id) as { data: string; version: number } | null;
+            .get(owner, scope.orb_id) as { data: string; version: number } | null;
         if (req.method === "GET") {
           const row = stored();
           return new Response(row?.data ?? "{}", {
@@ -239,7 +246,7 @@ export function createSandboxes(deps: {
                 `INSERT INTO thread_storage (thread, orb_id, data, updated_at, version) VALUES (?, ?, ?, ?, ?)
                  ON CONFLICT (thread, orb_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, version = excluded.version`
               )
-              .run(scope.thread, scope.orb_id, text, Date.now(), version + 1);
+              .run(owner, scope.orb_id, text, Date.now(), version + 1);
             return version + 1;
           }).immediate();
           if (next === null) return new Response("someone else wrote first", { status: 412 });
@@ -288,17 +295,30 @@ export function createSandboxes(deps: {
     }
     if (!modules.includes("worker.js")) throw new ThreadUnavailable(`${scope.thread} has no logic/worker.js`);
 
-    const can = { storage: manifest.permissions.includes("storage"), fills: manifest.permissions.includes("journal:fills"), orb: manifest.permissions.includes("read:orb") };
+    const onPaperOrb = scope.orb_id !== 0 && !!deps.db() && onPaper(deps.db()!, scope.orb_id);
+    const asked = { orb: manifest.permissions.includes("read:orb"), bus: !!(manifest.publishes?.length || manifest.subscribes?.length) };
+    const can = { storage: manifest.permissions.includes("storage"), fills: manifest.permissions.includes("journal:fills"), orb: asked.orb || onPaperOrb, account: onPaperOrb };
     const forOrb = (subjects: readonly string[] = []) => subjects.map((x) => x.replaceAll("{orb}", String(scope.orb_id)));
-    const publishes = forOrb(manifest.publishes);
-    const bindings: BindingName[] = [...(can.storage ? (["storage"] as const) : []), ...(can.fills ? (["fills"] as const) : []), ...(can.orb ? (["orb"] as const) : []), ...(publishes.length ? (["bus"] as const) : [])];
+    const publishes = forOrb([...(manifest.publishes ?? []), ...(onPaperOrb ? ["statement.{orb}", "orders.{orb}.report"] : [])]);
+    const bindings: BindingName[] = [...(can.storage ? (["storage"] as const) : []), ...(can.fills ? (["fills"] as const) : []), ...(can.orb ? (["orb"] as const) : []), ...(can.account ? (["account"] as const) : []), ...(publishes.length ? (["bus"] as const) : [])];
     mkdirSync(join(dir, "ext"), { recursive: true });
     for (const b of bindings) writeFileSync(join(dir, "ext", `${b}.js`), BINDINGS[b]);
     const kit = await threadKit();
-    for (const [name, text] of Object.entries(kit)) writeFileSync(join(dir, "ext", `${name}.js`), text);
+    for (const [name, text] of Object.entries(kit.modules)) writeFileSync(join(dir, "ext", `${name}.js`), text);
+    // On a paper orb the sandbox starts here: the money routes are answered, and the rest reach the thread.
+    let paper: { speaks: boolean } | null = null;
+    if (onPaperOrb) {
+      for (const [name, text] of Object.entries(kit.paper)) {
+        writeFileSync(join(dir, "logic", name), text);
+        modules.push(name);
+      }
+      const role = row(z.object({ role: z.string() }), deps.db()!.query("SELECT role FROM threads WHERE orb_id = ? AND name = ?").get(scope.orb_id, scope.thread));
+      paper = { speaks: role?.role === "network" };
+      writeFileSync(join(dir, "paper.json"), JSON.stringify({ thread: scope.thread, speaks: paper.speaks, asked }));
+    }
     const wantsHost = bindings.length > 0;
     writeFileSync(join(dir, "scope.json"), JSON.stringify({ orb_id: scope.orb_id, sector_id: scope.sector_id }));
-    writeFileSync(join(dir, "config.capnp"), workerdConfig({ modules, socket, hostSocket: wantsHost ? hostSocket : null, bindings, kit: Object.keys(kit), outbound: manifest.hosts.length ? (deps.devMode ? "dev" : "public") : null }));
+    writeFileSync(join(dir, "config.capnp"), workerdConfig({ modules, socket, hostSocket: wantsHost ? hostSocket : null, bindings, kit: Object.keys(kit.modules), paper: !!paper, outbound: manifest.hosts.length ? (deps.devMode ? "dev" : "public") : null }));
 
     const hostServer = wantsHost ? hostSide(hostSocket, scope, can, { source: `${scope.thread}@${manifest.version}`, subjects: publishes }) : null;
     const proc = Bun.spawn([binary, "serve", join(dir, "config.capnp")], {
@@ -309,7 +329,7 @@ export function createSandboxes(deps: {
     });
     // A thread on no orb has nothing to say for one, unless what it says is its own data.
     const hears = scope.orb_id !== 0 || !!manifest.capabilities.data;
-    const s: Live = { id, scope, state: "starting", proc, socket, dir, hostServer, timeouts: [], stopping: null, calls: 0, usedAt: Date.now(), hearing: hears ? forOrb(manifest.subscribes) : [], unsubscribe: [] };
+    const s: Live = { id, scope, state: "starting", proc, socket, dir, hostServer, timeouts: [], stopping: null, calls: 0, usedAt: Date.now(), hearing: hears ? forOrb([...(manifest.subscribes ?? []), ...(paper?.speaks ? ["schedule.recheck"] : [])]) : [], unsubscribe: [] };
     log("sandbox", { id: id.slice(0, 12), thread: scope.thread, orb: scope.orb_id, state: "starting", pid: proc.pid });
 
     let stderr = "";
@@ -383,12 +403,12 @@ export function createSandboxes(deps: {
     rmSync(s.dir, { recursive: true, force: true });
   }
 
-  /** Who speaks for an orb's account: its paper venue, or its network thread. */
+  /** Who speaks for an orb's account: its network thread, whose entry answers on paper. */
   function statementScope(d: Database, orbId: number): Scope | null {
     const row_ = row(Attached, d.query("SELECT t.release_hash, t.name FROM threads t WHERE t.orb_id = ? AND t.role = 'network'").get(orbId));
     const sector = row(z.object({ sector_id: z.number() }), d.query("SELECT sector_id FROM orbs WHERE id = ?").get(orbId));
     if (!row_ || !sector) return null;
-    return venueScope(d, orbId) ?? { release_hash: row_.release_hash, thread: row_.name, orb_id: orbId, sector_id: sector.sector_id };
+    return { release_hash: row_.release_hash, thread: row_.name, orb_id: orbId, sector_id: sector.sector_id };
   }
 
   // Waits for the exit and escalates, instead of signalling and forgetting (16 F02).
@@ -435,14 +455,6 @@ export function createSandboxes(deps: {
     const left = (m.deadline ?? 0) - Date.now();
     if (left <= 0) return;
     const source = `${s.scope.thread}@${s.scope.release_hash}`;
-    // The second wall (docs/threads/paper.mdx): below the door, so a bug in the door can't pass it.
-    // Fixed for life once read, as a sector's mode and an orb's network are.
-    const db = deps.db();
-    const method = z.object({ method: z.string() }).safeParse(m.body).data?.method;
-    if (db && method !== "resources/read" && method !== "server/discover" && readsOnly(db, s.scope)) {
-      deps.bus.reply(m, { error: { message: `${s.scope.thread} takes reads only on a paper orb` } }, source);
-      return;
-    }
     try {
       const res = await post(s.socket, m.body, left);
       deps.bus.reply(m, await res.json(), source);
@@ -528,7 +540,8 @@ export function createSandboxes(deps: {
     const d = deps.db();
     if (!d) throw new ThreadUnavailable("the database is closed");
     const manifest = byHash(d, scope.release_hash)?.manifest;
-    if (!manifest || !declared(manifest, uri)) throw new ThreadUnavailable(`${scope.thread} doesn't declare the read ${uri}`);
+    const money = scope.orb_id !== 0 && onPaper(d, scope.orb_id) && MONEY_READS.some((r) => matches(r.template, uri));
+    if (!manifest || (!money && !declared(manifest, uri))) throw new ThreadUnavailable(`${scope.thread} doesn't declare the read ${uri}`);
     return call(scope, "resources/read", { uri }, o.timeoutMs ?? CALL_TIMEOUT_MS, o);
   }
 
@@ -569,9 +582,7 @@ export function createSandboxes(deps: {
       const sector = row(z.object({ sector_id: z.number() }), d.query("SELECT sector_id FROM orbs WHERE id = ?").get(orbId));
       if (!sector) return;
       const attached = rows(Attached, d.query("SELECT release_hash, name FROM threads WHERE orb_id = ? AND state = 'attached'").all(orbId));
-      const scopes: Scope[] = attached.filter((t) => byHash(d, t.release_hash)?.manifest.subscribes?.length).map((t) => ({ release_hash: t.release_hash, thread: t.name, orb_id: orbId, sector_id: sector.sector_id }));
-      const venue = venueScope(d, orbId);
-      if (venue) scopes.push(venue);
+      const scopes: Scope[] = attached.filter((t) => byHash(d, t.release_hash)?.manifest.subscribes?.length || onPaper(d, orbId)).map((t) => ({ release_hash: t.release_hash, thread: t.name, orb_id: orbId, sector_id: sector.sector_id }));
       await Promise.all(scopes.map((scope) => get(scope).catch((error) => log("listener-failed", { thread: scope.thread, orb: orbId, reason: (error as Error).message }))));
     },
 
@@ -619,8 +630,8 @@ export function createSandboxes(deps: {
     async paperDrill(orbId: number, drill: unknown) {
       const d = deps.db();
       if (!d) throw new Error("the database is closed");
-      const venue = venueScope(d, orbId);
-      if (!venue) throw new ThreadUnavailable("only a paper orb on the paper venue runs drills");
+      const venue = onPaper(d, orbId) ? statementScope(d, orbId) : null;
+      if (!venue) throw new ThreadUnavailable("only a paper orb runs drills");
       return call(venue, "tools/call", { name: "drill", arguments: drill });
     },
 
@@ -631,7 +642,7 @@ export function createSandboxes(deps: {
     async openPaperAccount(orbId: number) {
       const d = deps.db();
       if (!d) throw new Error("the database is closed");
-      const venue = venueScope(d, orbId);
+      const venue = onPaper(d, orbId) ? statementScope(d, orbId) : null;
       if (!venue) return;
       const scopeOf = (t: { release_hash: string; name: string }) => ({ release_hash: t.release_hash, thread: t.name, orb_id: orbId, sector_id: venue.sector_id });
       const attached = rows(Attached, d.query("SELECT release_hash, name FROM threads WHERE orb_id = ? AND state = 'attached'").all(orbId));
@@ -653,8 +664,8 @@ export function createSandboxes(deps: {
     async paperDeposit(orbId: number, id: string, money: unknown[]) {
       const d = deps.db();
       if (!d) throw new Error("the database is closed");
-      const venue = venueScope(d, orbId);
-      if (!venue) throw new ThreadUnavailable("only a paper orb on the paper venue takes a deposit here");
+      const venue = onPaper(d, orbId) ? statementScope(d, orbId) : null;
+      if (!venue) throw new ThreadUnavailable("only a paper orb takes a deposit here");
       return call(venue, "tools/call", { name: "deposit", arguments: { id, money } });
     },
 

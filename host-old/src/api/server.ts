@@ -17,7 +17,7 @@ import { NoValue, priceSource, setPriceSource, type Valuation } from "../trading
 import { approveDeployment, createDeployment, createTemplate, declineDeployment, fitDeployment, namedValues, readDeployment, readVersion } from "../reflex/commands";
 import { COSTS, createTest, type CostSettings, moveTest, sweepCombinations } from "../reflex/studio";
 import { kindOf } from "../threads/manifest";
-import { PAPER_VENUE, venueScope } from "../threads/paper";
+import { onPaper } from "../threads/paper";
 import { append } from "../trading/journal";
 import { getMission } from "../trading/positions";
 import { declineRelease, listReleases, trustRelease, type Release } from "../threads/releases";
@@ -261,7 +261,7 @@ export function serve(api: Api) {
     "POST /orbs/:id/drills": async ({ db, requireStudio, body, num, at }) => {
         const orb = orbs.requireNotArchived(orbs.getOrb(db, num(at)));
         const drill = await body(Drill);
-        if (!venueScope(db, orb.id)) throw new Refusal(409, "only a paper orb on the paper venue runs drills");
+        if (!onPaper(db, orb.id)) throw new Refusal(409, "only a paper orb runs drills");
         append(db, { sector_id: orb.sector_id, type: "drill", by: { kind: "user" }, content: { orb_id: orb.id, drill } });
         await requireStudio().drill(orb.id, drill);
         return json({ ok: true });
@@ -366,7 +366,7 @@ export function serve(api: Api) {
         return json(orbs.setPolicy(db, orb, await body(OrbPolicy)));
     },
     "GET /threads": async ({ db }) => {
-        return json(listReleases(db).filter((r) => r.name !== PAPER_VENUE).map(publicRelease));
+        return json(listReleases(db).map(publicRelease));
     },
     "GET /sandboxes": async (_) => {
         return json(api.sandboxes());

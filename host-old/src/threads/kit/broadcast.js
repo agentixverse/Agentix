@@ -10,11 +10,13 @@ const subjectPair = (pair) => pair.replace("/", "-").replaceAll(".", "_");
 const pairPath = (pair) => pair.split("/").map(encodeURIComponent).join("/");
 // A statement carries its recent lines, and a line can repeat: Agentix posts each once.
 const RECENT_LINES = 500;
-let wanted = [];
-let speaking = false;
+// Each speaker's own: on a paper orb, the entry and the thread share this module.
 // A venue that said wait gets none of our reads until then. With no time given, it starts small and doubles.
-let quietUntil = 0;
-let waitedMs = 0;
+const speakers = new WeakMap();
+const stateOf = (says) => {
+  if (!speakers.has(says)) speakers.set(says, { wanted: [], speaking: false, quietUntil: 0, waitedMs: 0 });
+  return speakers.get(says);
+};
 const LONGEST_GUESS_MS = 60_000;
 
 // What isn't an answer is silence. A `kind` is the thread saying why.
@@ -26,15 +28,15 @@ const read = async (app, env, uri) => {
   }
 };
 
-async function sayStatement(app, env) {
-  if (Date.now() < quietUntil) return;
+async function sayStatement(app, env, st) {
+  if (Date.now() < st.quietUntil) return;
   // A read takes time, and what it says is no newer than when it began.
   const began = Date.now();
   const { result, error } = await read(app, env, "statement://orb");
   if (error?.data?.kind === "rate_limited") {
-    waitedMs = error.data.retry_after_ms ?? Math.min(LONGEST_GUESS_MS, waitedMs ? waitedMs * 2 : 1000);
-    quietUntil = Date.now() + waitedMs;
-  } else if (!error) waitedMs = 0;
+    st.waitedMs = error.data.retry_after_ms ?? Math.min(LONGEST_GUESS_MS, st.waitedMs ? st.waitedMs * 2 : 1000);
+    st.quietUntil = Date.now() + st.waitedMs;
+  } else if (!error) st.waitedMs = 0;
   if (error?.data?.kind) return env.bus.publish("statement.{orb}", "statement", { error: { kind: error.data.kind, ...(error.data.retry_after_ms ? { retry_after_ms: error.data.retry_after_ms } : {}), message: error.message } });
   // A read that failed and says nothing is silence, and silence gets noticed.
   if (error || result === undefined) return;
@@ -60,24 +62,25 @@ async function sayQuote(app, env, name, want) {
 /** `says` names what this thread broadcasts: `name`, and any of `statement`, `bars`, `quotes`, and `more`, for its own. */
 export async function heard(request, env, ctx, app, says) {
   const m = await request.json();
+  const st = stateOf(says);
   const later = (work) => ctx.waitUntil(Promise.resolve(work).catch(() => {}));
-  if (m.subject === `wanted.${says.name}`) wanted = m.body?.pairs ?? [];
+  if (m.subject === `wanted.${says.name}`) st.wanted = m.body?.pairs ?? [];
   else if (m.subject === "schedule.recheck") {
     // One at a time. If the last is still going, this one has nothing new to add.
-    if (speaking) return new Response(null, { status: 204 });
-    speaking = true;
+    if (st.speaking) return new Response(null, { status: 204 });
+    st.speaking = true;
     later(
       (async () => {
-        if (says.statement) await sayStatement(app, env).catch(() => {});
-        if (says.quotes) for (const want of wanted) if (want.quotes) await sayQuote(app, env, says.name, want).catch(() => {});
+        if (says.statement) await sayStatement(app, env, st).catch(() => {});
+        if (says.quotes) for (const want of st.wanted) if (want.quotes) await sayQuote(app, env, says.name, want).catch(() => {});
         if (says.more) await says.more(app, env, m).catch(() => {});
       })().finally(() => {
-        speaking = false;
+        st.speaking = false;
       })
     );
   } else if (m.subject.startsWith("bar.")) {
     const interval = m.subject.slice("bar.".length);
-    if (says.bars) for (const want of wanted) if (want.interval === interval) later(sayBar(app, env, says.name, want, m.body?.close ?? Date.now()));
+    if (says.bars) for (const want of st.wanted) if (want.interval === interval) later(sayBar(app, env, says.name, want, m.body?.close ?? Date.now()));
     if (says.more) later(says.more(app, env, m));
   }
   return new Response(null, { status: 204 });
