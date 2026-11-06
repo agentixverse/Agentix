@@ -1,5 +1,5 @@
-import { serve, Says } from "./mcp.js";
-import { heard } from "./broadcast.js";
+import { serve, Says } from "agentix:mcp";
+import { heard } from "agentix:broadcast";
 const SAYS = {"name": "fault-net", "statement": true};
 // A venue of its own, for the threads that misbehave on purpose: a simulated network whose balances
 // are what its orb's fills moved. Its extensions answer their own orders, so the paper venue stays out.

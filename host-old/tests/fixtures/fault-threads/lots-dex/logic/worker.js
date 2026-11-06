@@ -1,4 +1,4 @@
-import { serve, Says } from "./mcp.js";
+import { serve, Says } from "agentix:mcp";
 // A venue with real-looking rules: a lot step, a minimum, and long market orders only. It fills
 // whatever reaches it and keeps what it saw, so a test can read what the door really sent.
 const seen = [];

@@ -1,5 +1,5 @@
-import { serve, Says } from "./mcp.js";
-import { heard } from "./broadcast.js";
+import { serve, Says } from "agentix:mcp";
+import { heard } from "agentix:broadcast";
 const SAYS = {"name": "login-net", "statement": true, "bars": true, "quotes": true};
 // A venue whose market data needs a login, so it can't be traded on paper without one.
 export default serve({

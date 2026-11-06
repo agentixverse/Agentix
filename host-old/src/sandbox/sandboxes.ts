@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { z } from "zod";
 import { BrokenRule } from "@agentix/kernel";
 import { declared } from "../threads/gateway";
+import { threadKit } from "../threads/kit/build";
 import { decode, mcpHeaders, mcpRequest, MCP_VERSION, speaksOurs, type Decoded } from "../threads/mcp";
 import { type Bus, type Message, NoAnswer, subjectMatches } from "../infrastructure/bus";
 import { BINDINGS, type BindingName } from "./bindings";
@@ -117,6 +118,8 @@ export function createSandboxes(deps: {
   /** A thread said its login or its venue is the trouble, or a call succeeded after that. */
   onThreadSaid?: (scope: Scope, kind: "unauthorized" | "venue_down", standing: boolean) => void;
   idleMs?: number;
+  /** Threads with `hosts` can also reach your machine and network, for a local node. Read when each sandbox starts. */
+  devMode?: boolean;
   /** The longest a rate limit is a wait: past it, nobody can check the orb. */
   gateMaxMs?: number;
 }) {
@@ -266,12 +269,6 @@ export function createSandboxes(deps: {
       throw new ThreadUnavailable(`${scope.thread}: ${(error as Error).message}`);
     }
     const { manifest, files } = release;
-    if (manifest.hosts.length) {
-      // Fail closed. A thread that says it needs a host must not start and then quietly fail
-      // to reach it; the allowlist arrives with the first live thread.
-      throw new ThreadUnavailable(`${scope.thread} needs network hosts, and outbound isn't built yet`);
-    }
-
     const dir = join(root, id);
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -297,9 +294,11 @@ export function createSandboxes(deps: {
     const bindings: BindingName[] = [...(can.storage ? (["storage"] as const) : []), ...(can.fills ? (["fills"] as const) : []), ...(can.orb ? (["orb"] as const) : []), ...(publishes.length ? (["bus"] as const) : [])];
     mkdirSync(join(dir, "ext"), { recursive: true });
     for (const b of bindings) writeFileSync(join(dir, "ext", `${b}.js`), BINDINGS[b]);
+    const kit = await threadKit();
+    for (const [name, text] of Object.entries(kit)) writeFileSync(join(dir, "ext", `${name}.js`), text);
     const wantsHost = bindings.length > 0;
     writeFileSync(join(dir, "scope.json"), JSON.stringify({ orb_id: scope.orb_id, sector_id: scope.sector_id }));
-    writeFileSync(join(dir, "config.capnp"), workerdConfig({ modules, socket, hostSocket: wantsHost ? hostSocket : null, bindings }));
+    writeFileSync(join(dir, "config.capnp"), workerdConfig({ modules, socket, hostSocket: wantsHost ? hostSocket : null, bindings, kit: Object.keys(kit), outbound: manifest.hosts.length ? (deps.devMode ? "dev" : "public") : null }));
 
     const hostServer = wantsHost ? hostSide(hostSocket, scope, can, { source: `${scope.thread}@${manifest.version}`, subjects: publishes }) : null;
     const proc = Bun.spawn([binary, "serve", join(dir, "config.capnp")], {

@@ -101,7 +101,7 @@ describe("what a manifest declares", () => {
 });
 
 // A thread that serves everything anyone asks, and lists more than it declares.
-const GENEROUS = `import { serve } from "./mcp.js";
+const GENEROUS = `import { serve } from "agentix:mcp";
 export default serve({ name: "greedy-dex",
   resources: [{ uri: "secret://keys", name: "keys" }],
   read: (uri) => ({ answered: uri, big: uri.includes("big") ? "x".repeat(${REPLY_CAP_BYTES + 10}) : undefined }),
@@ -118,7 +118,6 @@ function world(extra: Record<string, object> = {}, mode: "paper" | "live" = "pap
   for (const [name, m] of Object.entries(extra)) {
     mkdirSync(join(threads, name, "logic"), { recursive: true });
     writeFileSync(join(threads, name, "logic/worker.js"), GENEROUS.replace("greedy-dex", name));
-    cpSync(join(SHIPPED, "paper-dex/logic/mcp.js"), join(threads, name, "logic/mcp.js"));
     writeFileSync(join(threads, name, "agx.json"), JSON.stringify({ name, ...BASE, requires: { network: "paper@^1" }, ...m }));
   }
   const db = openDatabase(join(dataDir, "agentix.db"));
@@ -257,7 +256,8 @@ describe("an agent's tools", () => {
 describe("the rules", () => {
   const SRC = join(ROOT, "src");
   const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : e.name.endsWith(".ts") ? [join(dir, e.name)] : []));
-  const using = (needle: string) => walk(SRC).filter((f) => readFileSync(f, "utf8").includes(needle)).map((f) => f.slice(SRC.length + 1)).sort();
+  // threads/kit is what a thread answers with, not a way of asking one.
+  const using = (needle: string) => walk(SRC).filter((f) => !f.includes("/threads/kit/") && readFileSync(f, "utf8").includes(needle)).map((f) => f.slice(SRC.length + 1)).sort();
 
   test("reads leave from one place", () => {
     // api/mcp.ts answers the method for a client, and reads through the gateway like everyone else.

@@ -230,6 +230,43 @@ describe("the job queue", () => {
   }, 20_000);
 });
 
+describe("the API's routes", () => {
+  test("while the door is shut, reads work and changes wait", async () => {
+    const dir = tempDir();
+    const h = start(dir, { RECOVER_MS: "3000" });
+    const port = await h.port();
+    const token = () => readFileSync(join(dir, "api.token"), "utf8");
+    const ask = (method: string, path: string) => fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { authorization: `Bearer ${token()}` }, ...(method === "POST" ? { body: "{}" } : {}) });
+    const changed = await ask("POST", "/sectors");
+    expect(changed.status).toBe(503);
+    expect(((await changed.json()) as { error: string }).error).toContain("the host is");
+    expect((await ask("GET", "/sectors")).status).toBe(200);
+    h.proc.kill("SIGINT");
+    await h.proc.exited;
+  }, 15_000);
+
+  test("a path that doesn't exist, the wrong method, or a bad id: 401 without the token, then 404", async () => {
+    const dir = tempDir();
+    const h = start(dir);
+    await h.opened();
+    const port = await h.port();
+    const token = readFileSync(join(dir, "api.token"), "utf8");
+    const ask = (method: string, path: string, given?: string) => fetch(`http://127.0.0.1:${port}${path}`, { method, headers: given ? { authorization: `Bearer ${given}` } : {} }).then((r) => r.status);
+    expect(await ask("GET", "/nope")).toBe(401);
+    expect(await ask("GET", "/sectors")).toBe(401);
+    expect(await ask("GET", "/health")).toBe(200);
+    expect(await ask("GET", "/ready")).toBe(200);
+    expect(await ask("GET", "/nope", token)).toBe(404);
+    expect(await ask("DELETE", "/sectors", token)).toBe(404);
+    expect(await ask("GET", "/templates", token)).toBe(404);
+    expect(await ask("GET", "/sectors/0", token)).toBe(404);
+    expect(await ask("GET", "/sectors/x", token)).toBe(404);
+    expect(await ask("GET", "/sectors", token)).toBe(200);
+    h.proc.kill("SIGINT");
+    await h.proc.exited;
+  });
+});
+
 describe("refusals", () => {
   test("a second host on the same folder is refused and the first keeps running", async () => {
     const dir = tempDir();

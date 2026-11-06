@@ -7,8 +7,8 @@ Trust works like VS Code extensions: the store scans, you decide.
 
 <Steps>
   <Step title="Store">Threads are found in a local folder first, then a remote registry. If the remote fails, local threads still work.</Step>
-  <Step title="Scan">Every release is scanned before you see the trust prompt, and again on every update. The hosts the code calls must be ones the manifest declares. Eval, dynamic imports and obfuscated code are flagged. Dependencies are checked against known-bad lists, and the UI must load no remote scripts. The report says what it didn't check. **Built so far:** eval, `new Function`, dynamic imports and hosts. The sandbox is the real boundary, because a scan can always be fooled.</Step>
-  <Step title="Trust">You see the scan, the permissions, the custody and the contributions, then decide. The scan informs your judgement; it doesn't replace it.</Step>
+  <Step title="Scan">Every release is scanned before you see the trust prompt, and again on every update. Addresses in the code must be ones the manifest declares, and each declared one is [explained](/threads/spec#hosts). Eval, dynamic imports and obfuscated code are flagged. Dependencies are checked against known-bad lists, and the UI must load no remote scripts. The report says what it didn't check. **Built so far:** eval, `new Function`, dynamic imports and addresses. A scan can always be fooled, so it says what it can't see.</Step>
+  <Step title="Trust">You see the scan, the addresses it says it talks to, the permissions, the custody and the contributions, then decide. The scan informs your judgement; it doesn't replace it.</Step>
   <Step title="Install">The release is recorded under its content hash, for the whole tradespace. A new hash is a new release.</Step>
   <Step title="Use">A network thread creates an orb. An extension is attached to an orb its network made. A data thread runs where a deployment uses its block. Each gets its own sandbox, with its scope fixed when it starts.</Step>
 </Steps>

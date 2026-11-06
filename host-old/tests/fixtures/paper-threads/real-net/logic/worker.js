@@ -1,5 +1,5 @@
-import { serve, Says } from "./mcp.js";
-import { heard } from "./broadcast.js";
+import { serve, Says } from "agentix:mcp";
+import { heard } from "agentix:broadcast";
 const SAYS = {"name": "real-net", "statement": true, "bars": true, "quotes": true};
 // Shaped like a real exchange thread: it declares trade and a login, and doesn't know it is on
 // paper. Its prices are what a test writes in its storage. Anything that reaches its order tools

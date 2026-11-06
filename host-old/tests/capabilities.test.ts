@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { asksForNothingNew, Manifest, parseStored } from "../src/threads/manifest";
+import { asksForNothingNew, Manifest } from "../src/threads/manifest";
 import { fitQty, fitTrigger } from "../src/trading/instruments";
 import { Instrument } from "../src/threads/market";
 
@@ -50,6 +50,9 @@ const SAYS_STATEMENT = { publishes: ["statement.{orb}"], subscribes: ["schedule.
 describe("the page's refused threads", () => {
   // Each row on the page, as a manifest. A row with no manifest here, or the reverse, fails.
   const REFUSED: Record<string, object> = {
+    '`hosts: ["api.example.com"]`': { hosts: ["api.example.com"] },
+    '`hosts: ["https://api.example.com/v3"]`': { hosts: ["https://api.example.com/v3"] },
+    '`hosts: ["ftp://api.example.com"]`': { hosts: ["ftp://api.example.com"] },
     '`reads: [{ name: "x", uri_template: "statement://orb", … }]`': { reads: [{ name: "x", uri_template: "statement://orb", description: "d" }] },
     '`reads: [{ name: "x", uri_template: "no scheme", … }]`': { reads: [{ name: "x", uri_template: "no scheme", description: "d" }] },
     "two `reads` with the same name": { reads: [{ name: "x", uri_template: "a://b", description: "d" }, { name: "x", uri_template: "a://c", description: "d" }] },
@@ -161,15 +164,6 @@ describe("what counts as asking for more", () => {
 });
 
 describe("releases stored before this step", () => {
-  test("still read, because a stored release can't be changed", () => {
-    const net = parseStored({ name: "old-net", version: "1.0.0", author: "a", network: { id: "p", custody: "thread" }, implements: ["balances"], hosts: [], permissions: ["journal:fills"], tape: { simulated: true } });
-    expect(net.capabilities).toEqual({ simulated: true, statement: {} });
-    const dex = parseStored({ name: "old-dex", version: "1.0.0", author: "a", requires: { network: "p@^1" }, implements: ["trade", "ohlc", "quote"], hosts: [], permissions: ["storage", "actions:trade"], contributes: { actions: ["trade", "cancel"] }, tape: { simulated: true } });
-    expect(dex.capabilities.simulated).toBe(true);
-    expect(dex.capabilities.trade?.order_types).toEqual(["market", "stop"]);
-    expect(dex.capabilities.market_data?.quotes).toBe(true);
-    expect(dex.permissions).toEqual(["storage"]);
-  });
 });
 
 describe("sizes and prices", () => {

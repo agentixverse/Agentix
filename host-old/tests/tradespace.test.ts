@@ -125,7 +125,7 @@ describe("thread releases", () => {
     await a.kill();
     const path = join(threads, "paper-net/agx.json");
     const m = JSON.parse(readFileSync(path, "utf8"));
-    writeFileSync(path, JSON.stringify({ ...m, version: "1.1.0", hosts: ["api.example.com"] }));
+    writeFileSync(path, JSON.stringify({ ...m, version: "1.1.0", hosts: ["https://api.example.com"] }));
     const b = await start(dir, { AGENTIX_THREADS_DIR: threads });
     const rows = (await b.call("GET", "/threads")).body.filter((t: any) => t.name === "paper-net");
     expect(rows.map((r: any) => [r.version, r.state])).toEqual([["1.0.0", "installed"], ["1.1.0", "scanned"]]);
@@ -142,7 +142,7 @@ describe("thread releases", () => {
     const rows = (await h.call("GET", "/threads")).body;
     const dex = rows.find((t: any) => t.name === "paper-dex");
     expect(dex.state).toBe("scanned");
-    expect(dex.scan.flags).toEqual(["logic/worker.js: eval", "logic/worker.js: undeclared host evil.example.com"]);
+    expect(dex.scan.flags).toEqual(["logic/worker.js: eval", "logic/worker.js: undeclared address https://evil.example.com"]);
     expect(rows.some((t: any) => t.name === "broken")).toBe(false);
     expect(h.events.some((e) => e.event === "thread-refused" && e.folder === "broken")).toBe(true);
     const sector = (await paperSector(h)).body;

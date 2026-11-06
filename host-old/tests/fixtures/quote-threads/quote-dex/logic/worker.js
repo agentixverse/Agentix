@@ -1,5 +1,5 @@
-import { serve, Says } from "./mcp.js";
-import { heard } from "./broadcast.js";
+import { serve, Says } from "agentix:mcp";
+import { heard } from "agentix:broadcast";
 const SAYS = { name: "quote-dex", bars: true, quotes: true };
 // One-second bars and a quote, at one flat price, so a block that reads a quote can only have heard it.
 export default serve({

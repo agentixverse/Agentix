@@ -321,12 +321,6 @@ describe("permissions bound what a thread can reach (16 F03)", () => {
     expect(seen).not.toContain("s3cret-marker");
     expect(((await w.sandboxes.call(s, "probe/env", {})) as any).process).toBe("undefined");
   });
-
-  test("a thread declaring hosts doesn't start, rather than quietly failing later", async () => {
-    const w = world((t) => writeThread(t, "wants-net", { network: { id: "paper", custody: "thread" }, hosts: ["api.example.com"] }));
-    const a = w.orb("a");
-    await expect(w.sandboxes.get(w.scope("wants-net", a))).rejects.toThrow("outbound isn't built");
-  });
 });
 
 describe("the process lifecycle (16 F02)", () => {

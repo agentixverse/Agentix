@@ -1,5 +1,5 @@
-import { serve, Says } from "./mcp.js";
-import { heard } from "./broadcast.js";
+import { serve, Says } from "agentix:mcp";
+import { heard } from "agentix:broadcast";
 const SAYS = {"name": "drift-net", "statement": true};
 // A network that reports its orb's fills like paper-net, plus whatever `drift` its storage holds:
 // money that moved with no action behind it, the thing reconciliation exists to catch.

@@ -1,11 +1,9 @@
 /**
  * How a thread broadcasts (docs/threads/bus.mdx#a-thread-broadcasts-and-listeners-consume). The
  * router delivers what it hears here. It answers at once and does the reading afterwards, so a slow
- * venue never delays its next message. `app` is the thread's own handler: it reads what it would
- * tell anyone who asked, and says it to everyone.
+ * venue never delays its next message. `app` is what `serve` made: it reads what it would
+ * tell anyone who asked, and says it to everyone. Threads import this as `agentix:broadcast`.
  */
-import { readSelf } from "./mcp.js";
-
 const UNITS = { s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 };
 const msOf = (interval) => Number(interval.slice(0, -1)) * UNITS[interval.slice(-1)];
 const subjectPair = (pair) => pair.replace("/", "-").replaceAll(".", "_");
@@ -19,7 +17,14 @@ let quietUntil = 0;
 let waitedMs = 0;
 const LONGEST_GUESS_MS = 60_000;
 
-const read = (app, env, uri) => readSelf(app, env, uri).catch(() => ({ error: {} })); // what isn't an answer is silence
+// What isn't an answer is silence. A `kind` is the thread saying why.
+const read = async (app, env, uri) => {
+  try {
+    return { result: await app.read(uri, env) };
+  } catch (error) {
+    return { error: { message: error.message, data: error.why ?? undefined } };
+  }
+};
 
 async function sayStatement(app, env) {
   if (Date.now() < quietUntil) return;

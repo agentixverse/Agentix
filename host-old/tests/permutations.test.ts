@@ -260,7 +260,7 @@ describe("release", () => {
     if (state === "superseded") {
       writeFileSync(path, JSON.stringify({ ...manifest, version: "1.0.1" }));
     } else {
-      writeFileSync(path, JSON.stringify({ ...manifest, version: "1.1.0", hosts: ["api.example.com"] }));
+      writeFileSync(path, JSON.stringify({ ...manifest, version: "1.1.0", hosts: ["https://api.example.com"] }));
     }
     h = await boot(env, dir);
     await h.opened;

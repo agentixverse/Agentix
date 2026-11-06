@@ -1,5 +1,5 @@
-import { serve, Says } from "./mcp.js";
-import { heard } from "./broadcast.js";
+import { serve, Says } from "agentix:mcp";
+import { heard } from "agentix:broadcast";
 const SAYS = {"name": "agree-net", "statement": true, "bars": true};
 // Bars only, the same for any time asked, so the paper venue and a test's engine price from the same
 // thing: at a bar's open, plus slippage.

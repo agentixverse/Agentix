@@ -1,4 +1,4 @@
-import { serve, Says } from "./mcp.js";
+import { serve, Says } from "agentix:mcp";
 // A venue with one pair for each rule the door checks before an entry. It answers quotes for its
 // own pairs, and USD prices for paper assets, so it is also a paper sector's price source.
 const pair = (name, more = {}) => ({ pair: `${name}/USDC`, kind: "spot", base: "paper:eth", quote: "paper:usdc", settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:eth", contract_size: "1", contract_asset: "paper:eth", lot_step: "1", min_qty: "1", tick_size: "1", shortable: false, ...more });

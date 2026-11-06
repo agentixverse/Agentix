@@ -1,5 +1,5 @@
-import { serve, Says } from "./mcp.js";
-import { heard } from "./broadcast.js";
+import { serve, Says } from "agentix:mcp";
+import { heard } from "agentix:broadcast";
 const SAYS = {"name": "kinds-net", "statement": true};
 // A venue of its own, that says why it can't answer. A test writes in its storage which call
 // fails and how: { fail: { trade: { kind, retry_after_ms }, statement: {...}, instruments: {...} } }.

@@ -1,5 +1,5 @@
-import { serve, Says } from "./mcp.js";
-import { heard } from "./broadcast.js";
+import { serve, Says } from "agentix:mcp";
+import { heard } from "agentix:broadcast";
 const SAYS = {"name": "paper-dex", "bars": true, "quotes": true};
 /**
  * Paper DEX: made-up prices, for working offline and for tests. It serves market data only: the

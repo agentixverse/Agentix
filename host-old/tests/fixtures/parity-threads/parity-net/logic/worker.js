@@ -1,5 +1,5 @@
-import { serve, Says } from "./mcp.js";
-import { heard } from "./broadcast.js";
+import { serve, Says } from "agentix:mcp";
+import { heard } from "agentix:broadcast";
 const SAYS = {"name": "parity-net", "statement": true, "bars": true, "quotes": true};
 // One pair for each thing the door can say about a pair, at one flat price, so the door and a test
 // are asked about exactly the same world. It only ever reads: a paper orb's trades don't reach it.

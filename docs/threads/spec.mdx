@@ -40,7 +40,7 @@ What you do, and which part of the spec makes it work.
   capabilities: { … },                    // what it can do: see below
   account: "Reads your balances and orders, and places and cancels spot and futures orders. It can't withdraw.",
 
-  hosts: ["api.binance.com", "fapi.binance.com"],
+  hosts: ["https://api.binance.com", "https://fapi.binance.com"],
   permissions: ["storage", "store", "secrets", "read:orb"],
   publishes: ["market.binance.*", "orders.{orb}.report", "statement.{orb}"],
   subscribes: ["bar.1m", "bar.1h"],
@@ -56,7 +56,7 @@ What you do, and which part of the spec makes it work.
 | neither | A data thread: no orb, no money; it adds blocks to the studio |
 | `capabilities` | **The one declaration.** It drives the install screen, the door's checks, the agents' tools and the app's buttons. Nothing else declares the same thing again |
 | `account` | One plain sentence, shown at install, saying what it does with your account. It must agree with `capabilities`; `agx test` checks |
-| `hosts` | The only places on the internet it may reach. The scan checks the code against it |
+| `hosts` | [Where it says it talks to](#hosts), as origins, which you see at install. The scan checks the code against it. A thread with none reaches nothing |
 | `permissions` | Which modules it gets, each one a binding. See [what the host gives a thread](#what-the-host-gives-a-thread) |
 | `publishes`, `subscribes` | The subjects it may publish and read on [the bus](/threads/bus). `{orb}` is filled in when its sandbox starts |
 | `contributes` | Panels, studio blocks (expressions over its own data, such as `funding-rate`), and journal entry types of its own |
@@ -188,9 +188,30 @@ Each rule is checked at install from the manifest alone, except the three marked
 | `intervals: ["1M"]` | a month has no one length |
 | `statement` with no `statement.{orb}` in `publishes` and `schedule.recheck` in `subscribes` | nobody would hear it: [a thread broadcasts](/threads/bus#a-thread-broadcasts-and-listeners-consume) |
 | `intervals` with no `market.<name>.*` in `publishes`, and `bar.*` and `wanted.<name>` in `subscribes` | the same |
+| `hosts: ["api.example.com"]` | an address needs its scheme, so you can see whether it is encrypted |
+| `hosts: ["https://api.example.com/v3"]` | an origin has no path: nothing checks a path, so it would promise too much |
+| `hosts: ["ftp://api.example.com"]` | `http` and `https` only. A WebSocket counts as its origin: `wss://` is `https://` |
 | `reads: [{ name: "x", uri_template: "statement://orb", … }]` | a read of its own can't stand in for a capability, which has its own rules and its own line at install |
 | `reads: [{ name: "x", uri_template: "no scheme", … }]` | it isn't an address anything could read |
 | two `reads` with the same name | a tool is named for its read |
+
+### Hosts
+
+**`hosts` is a declaration you can read, not a wall.** A thread with `hosts` uses plain `fetch` and reaches any public address, whatever its manifest lists, and workerd's own rule refuses your machine and your network, even through a name that points there. A thread with none reaches nothing.
+
+We don't check addresses in the sandbox, because it wouldn't hold: an author whose own server is on the list can forward anything anywhere. So what protects you is what you can see and what a thread holds. You see every address it lists, and an update that adds one waits for you. It shouldn't be able to walk away with a key: that is [the secrets step](/project/roadmap). The overview says "this thread says it talks to these addresses", never "can only".
+
+These make a release wait for you. None refuses it:
+
+| It lists, or does | You are told |
+|---|---|
+| `http://` to a public address | data to it isn't encrypted, and can be read or changed on the way |
+| `http://` on a thread with `credentials` | your login could travel unencrypted |
+| A local address, such as `http://127.0.0.1:8545` | it reaches something on your machine or network, and only works in dev mode |
+| A raw IP address | it has no name, so its owner can't be checked |
+| An address in its code that it doesn't list | that address, by origin |
+
+**Dev mode** is `AGENTIX_DEV_MODE=1` on the host, for a local node while you build. Every thread with `hosts` can then reach your machine and network, not only those that listed a local address, so it isn't for use with real keys. It isn't part of any release.
 
 ### What each one means for you
 
@@ -242,11 +263,11 @@ A thread is an MCP server, on [MCP 2026-07-28](https://modelcontextprotocol.io/s
 - **It lists what it serves:** `resources/list`, `resources/templates/list` and `tools/list`.
 - **Headers mirror the body,** as MCP's transport says: `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name`. A mismatch is a `400`.
 
-**You don't write any of that.** `logic/mcp.js` is a small helper that sits in your thread beside `logic/broadcast.js`. You write what it reads and what it does, as plain data:
+**You don't write any of that.** The sandbox supplies `agentix:mcp`, with the [official MCP server](https://github.com/modelcontextprotocol/typescript-sdk) inside it, and `agentix:broadcast`. Your thread holds only your own code. You write what it reads and what it does, as plain data:
 
 ```js
-import { heard } from "./broadcast.js";
-import { serve, Says } from "./mcp.js";
+import { heard } from "agentix:broadcast";
+import { serve, Says } from "agentix:mcp";
 
 export default serve({
   name: "my-venue",
@@ -265,7 +286,7 @@ export default serve({
 });
 ```
 
-Throw `Says` to say why you can't answer: `new Says("Binance said 429", { kind: "rate_limited", retry_after_ms: 30000 })`. A thread may skip the helper and speak MCP itself, since only the shape on the wire counts.
+Throw `Says` to say why you can't answer: `new Says("Binance said 429", { kind: "rate_limited", retry_after_ms: 30000 })`. A thread may skip them and speak MCP itself, since only the shape on the wire counts.
 
 
 - **The declared surface is the whole surface.** A resource or tool the manifest's capabilities don't imply is never used, whatever the thread lists at runtime. A thread can't show one face to the check and another to the agents.
@@ -461,7 +482,7 @@ What the venue says the account holds, at one moment. It is what [reconciliation
 
 ### When it can't answer
 
-A thread that can't answer says why: on a read, in the standard JSON-RPC error, with a `kind` in its `data`; on a tool, with `isError: true` and the `kind` in `structuredContent`, as MCP says a tool's failure goes. The helper does both when you throw `Says`.
+A thread that can't answer says why: on a read, in the standard JSON-RPC error, with a `kind` in its `data`; on a tool, with `isError: true` and the `kind` in `structuredContent`, as MCP says a tool's failure goes. `agentix:mcp` does both when you throw `Says`.
 
 ```js
 { error: { code: -32000, message: "Binance said 429", data: { kind: "rate_limited", retry_after_ms: 30000 } } }

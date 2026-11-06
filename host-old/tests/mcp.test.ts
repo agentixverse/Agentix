@@ -23,7 +23,6 @@ afterEach(async () => {
   }
 });
 
-const KIT = ["mcp.js", "broadcast.js"];
 /** A thread that answers with whatever `reply` says, past the handshake. */
 const raw = (reply: string) => `export default { async fetch(request) {
   const { id, method, params } = await request.json();
@@ -38,7 +37,6 @@ function world(extra: Record<string, string> = {}) {
   for (const [name, code] of Object.entries(extra)) {
     mkdirSync(join(threads, name, "logic"), { recursive: true });
     writeFileSync(join(threads, name, "logic/worker.js"), code);
-    cpSync(join(SHIPPED, "paper-dex/logic/mcp.js"), join(threads, name, "logic/mcp.js"));
     writeFileSync(join(threads, name, "agx.json"), JSON.stringify({ name, version: "1.0.0", author: "test", hosts: [], permissions: [], account: "A test thread.", capabilities: { simulated: true }, requires: { network: "paper@^1" }, reads: [{ name: "y", uri_template: "x://y", description: "A test read." }] }));
   }
   const db = openDatabase(join(dataDir, "agentix.db"));
@@ -83,7 +81,7 @@ describe("the official MCP client, on a shipped thread", () => {
   });
 
   test("a read that returns nothing still answers: its text is null", async () => {
-    const w = world({ "empty-ext": `import { serve } from "./mcp.js";\nexport default serve({ name: "empty-ext", read() {} });` });
+    const w = world({ "empty-ext": `import { serve } from "agentix:mcp";\nexport default serve({ name: "empty-ext", read() {} });` });
     expect((((await (await w.client("empty-ext")).readResource({ uri: "x://y" })).contents[0]) as { text: string }).text).toBe("null");
   });
 
@@ -94,10 +92,10 @@ describe("the official MCP client, on a shipped thread", () => {
   });
 });
 
-describe("the helper keeps the transport's rules", () => {
-  const body = (method: string, params: object = {}, version: string = MCP_VERSION) => JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: { ...params, _meta: { "io.modelcontextprotocol/protocolVersion": version } } });
+describe("a thread keeps the transport's rules", () => {
+  const body = (method: string, params: object = {}, version: string = MCP_VERSION) => JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: { ...params, _meta: { "io.modelcontextprotocol/protocolVersion": version, "io.modelcontextprotocol/clientInfo": { name: "t", version: "1" }, "io.modelcontextprotocol/clientCapabilities": {} } } });
   const post = async (socket: string, data: string, headers: Record<string, string>) => {
-    const res = await fetch("http://thread/mcp", { method: "POST", body: data, headers, unix: socket } as RequestInit);
+    const res = await fetch("http://thread/mcp", { method: "POST", body: data, headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...headers }, unix: socket } as RequestInit);
     return { status: res.status, code: ((await res.json()) as { error?: { code: number } }).error?.code };
   };
   const good = (method: string, name?: string) => ({ "mcp-protocol-version": MCP_VERSION, "mcp-method": method, ...(name ? { "mcp-name": name } : {}) });
@@ -124,8 +122,24 @@ describe("the helper keeps the transport's rules", () => {
     expect(await w.sb.read(w.scope("paper-dex"), uri)).toBeNull();
   });
 
+  test("a tool's name can't reach the prototype, and the old handshake isn't answered: older clients go through the gateway", async () => {
+    const w = world({ "tool-ext": `import { serve } from "agentix:mcp";\nexport default serve({ name: "tool-ext", tools: { ok: () => ({}) } });` });
+    const reply: any = await w.sb.call(w.scope("tool-ext"), "tools/call", { name: "constructor", arguments: {} }).catch((e: any) => e);
+    expect(reply.message).toContain("has no tool");
+    const { socket } = await w.sb.get(w.scope("tool-ext"));
+    const old = await fetch("http://thread/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "t", version: "1" } } }), unix: socket } as RequestInit);
+    expect(((await old.json()) as { error?: { code: number } }).error?.code).toBe(-32022);
+  });
+
+  test("a read that can't answer says its kind, and the host hears it", async () => {
+    const w = world({ "wait-ext": `import { serve, Says } from "agentix:mcp";\nexport default serve({ name: "wait-ext", read() { throw new Says("wait", { kind: "rate_limited", retry_after_ms: 5 }); } });` });
+    const why: any = await w.sb.read(w.scope("wait-ext"), "x://y").catch((e: any) => e);
+    expect(why).toBeInstanceOf(ThreadSaysNo);
+    expect(why.kind).toBe("rate_limited");
+  });
+
   test("a tool that fails answers with isError, and says its kind", async () => {
-    const w = world({ "tool-ext": `import { serve, Says } from "./mcp.js";\nexport default serve({ name: "tool-ext", tools: { trade() { throw new Says("wait", { kind: "rate_limited", retry_after_ms: 5 }); }, bad() { throw new Error("broke"); }, ok: () => ({ fine: 1 }) } });` });
+    const w = world({ "tool-ext": `import { serve, Says } from "agentix:mcp";\nexport default serve({ name: "tool-ext", tools: { trade() { throw new Says("wait", { kind: "rate_limited", retry_after_ms: 5 }); }, bad() { throw new Error("broke"); }, ok: () => ({ fine: 1 }) } });` });
     const c = await w.client("tool-ext");
     const failed = (await c.callTool({ name: "trade", arguments: {} })) as { isError: boolean; structuredContent: unknown };
     expect(failed.isError).toBe(true);
@@ -186,16 +200,18 @@ describe("the host parses one shape", () => {
 });
 
 describe("the kit", () => {
-  test("every thread and fixture holds the same helper, and speaks the host's version", () => {
-    const paths = [...globSync("*/logic/*.js", { cwd: SHIPPED }).map((p) => join(SHIPPED, p)), ...globSync("*/*/logic/*.js", { cwd: FIXTURES }).map((p) => join(FIXTURES, p))];
-    for (const kit of KIT) {
-      const copies = paths.filter((p) => p.endsWith(`/${kit}`));
-      expect(copies.length).toBeGreaterThan(kit === "mcp.js" ? 15 : 10);
-      expect(new Set(copies.map((p) => readFileSync(p, "utf8"))).size).toBe(1);
-    }
-    const dirs = new Set(paths.map((p) => dirname(p)));
-    for (const d of dirs) expect(readFileSync(join(d, "worker.js"), "utf8").length).toBeGreaterThan(0);
-    for (const d of dirs) expect(paths).toContain(join(d, "mcp.js"));
-    expect(readFileSync(join(SHIPPED, "paper-dex/logic/mcp.js"), "utf8")).toContain(`PROTOCOL = "${MCP_VERSION}"`);
+  test("no thread or fixture holds a copy: the sandbox supplies it", () => {
+    const paths = [...globSync("*/logic/*.js", { cwd: SHIPPED }), ...globSync("*/*/logic/*.js", { cwd: FIXTURES })];
+    expect(paths.length).toBeGreaterThan(15);
+    for (const p of paths) expect(p).toMatch(/\/worker\.js$|fill\.js$/);
+  });
+
+  test("it speaks the host's version", () => {
+    expect(readFileSync(join(import.meta.dir, "../src/threads/kit/mcp.ts"), "utf8")).toContain(`PROTOCOL = "${MCP_VERSION}"`);
+  });
+
+  test("a thread can't reach anyone's binding through it", async () => {
+    const w = world({ "look-ext": `import * as kit from "agentix:mcp";\nimport { serve } from "agentix:mcp";\nexport default serve({ name: "look-ext", read: () => Object.keys(kit).sort() });` });
+    expect(await w.sb.read(w.scope("look-ext"), "x://y")).toEqual(["PROTOCOL", "Says", "serve"]);
   });
 });

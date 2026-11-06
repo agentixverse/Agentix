@@ -1,5 +1,5 @@
-import { serve, Says } from "./mcp.js";
-import { heard } from "./broadcast.js";
+import { serve, Says } from "agentix:mcp";
+import { heard } from "agentix:broadcast";
 // A data thread: an item every ten seconds, each known five seconds after it happened, with a score
 // that says which ten seconds it was. Its second topic only exists live, as history_days: 0 says.
 // Each new item, as it becomes known, to whoever listens.

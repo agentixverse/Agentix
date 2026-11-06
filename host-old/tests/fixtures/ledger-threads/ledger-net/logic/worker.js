@@ -1,5 +1,5 @@
-import { serve, Says } from "./mcp.js";
-import { heard } from "./broadcast.js";
+import { serve, Says } from "agentix:mcp";
+import { heard } from "agentix:broadcast";
 const SAYS = {"name": "ledger-net", "statement": true};
 // A venue whose statement says what its storage says: money that moved, its own lines, its positions.
 // The test writes the storage, so each case is exactly the disagreement it wants.

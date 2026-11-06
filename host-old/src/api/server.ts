@@ -176,59 +176,21 @@ function stream(api: Api, sectorId: number) {
 // Only ever on loopback. Reads work once the database is open; anything that changes the
 // tradespace waits for the door.
 export function serve(api: Api) {
-  async function route(req: Request): Promise<Response> {
-    const { pathname } = new URL(req.url);
-    const method = req.method;
+  type Asked = {
+    req: Request;
+    db: Database;
+    at: string;
+    sub: string;
+    trading: () => Trading;
+    requireStudio: () => NonNullable<ReturnType<Api["studio"]>>;
+    body: <T>(schema: z.ZodType<T>) => Promise<T>;
+    num: (s: string | undefined) => number;
+    issueState: () => { state?: "open" | "resolved" };
+  };
 
-    if (method === "GET") {
-      if (pathname === "/health") return json(api.status());
-      if (pathname === "/ready") {
-        const s = api.status();
-        return json({ ready: s.state === "open", state: s.state, parts: api.parts() }, s.state === "open" ? 200 : 503);
-      }
-    }
-
-    if (pathname === "/mcp") {
-      const mcp = api.mcp();
-      return mcp ? mcp.fetch(req) : json({ error: "the host isn't ready" }, 503);
-    }
-    if (!authorized(req, api.token)) return json({ error: "a valid token is required" }, 401);
-    const db = api.db();
-    if (!db) return json({ error: "the database isn't open" }, 503);
-    const trading = () => {
-      const t = api.trading();
-      if (!t) throw new Refusal(409, "the door needs the sandbox, which is off");
-      return t;
-    };
-    const requireStudio = () => {
-      const s = api.studio();
-      if (!s) throw new Refusal(409, "the reflex needs the sandbox, which is off");
-      return s;
-    };
-    const body = async <T>(schema: z.ZodType<T>) => {
-      const parsed = schema.safeParse(await req.json().catch(() => undefined));
-      if (!parsed.success) throw new Refusal(400, z.prettifyError(parsed.error));
-      return parsed.data;
-    };
-
-    const parts = pathname.split("/").filter(Boolean);
-    const num = (s: string | undefined) => {
-      const n = Number(s);
-      if (!Number.isInteger(n) || n <= 0) throw new Refusal(404, `no such id ${s}`);
-      return n;
-    };
-
-    if (method !== "GET") {
-      const state = api.status().state;
-      if (state !== "open") return json({ error: `the host is ${state}` }, 503);
-    }
-
-    const issueState = () => {
-      const state = stateSchema(issueMachine).safeParse(new URL(req.url).searchParams.get("state"));
-      return state.success ? { state: state.data } : {};
-    };
-    switch (`${method} /${parts[0] ?? ""}${parts[1] ? "/:id" : ""}${parts[2] ? `/${parts[2]}` : ""}${parts[3] ? "/:sub" : ""}`) {
-      case "POST /templates": {
+  // Every route, by method and path. Bun matches them; each is guarded the same way by `guarded`.
+  const ROUTES: Record<string, (c: Asked) => Promise<Response>> = {
+    "POST /templates": async ({ db, requireStudio, body }) => {
         const asked = await body(CreateTemplate);
         const { cel } = requireStudio();
         const values = namedValues(asked.values ?? {});
@@ -238,19 +200,22 @@ export function serve(api: Api) {
         requireDeclared(blocks, entry ?? {}, asked.needs ?? {});
         const r = createTemplate(db, { ...asked, blocks, ...(entry ? { entry } : {}) });
         return json(r.template, r.created ? 201 : 200);
-      }
-      case "POST /deployments": {
+    },
+    "POST /deployments": async ({ db, requireStudio, body }) => {
         const asked = await body(CreateDeployment);
         const r = createDeployment(db, asked, await fitDeployment(db, requireStudio().cel, asked));
         return json(r.deployment, r.created ? 201 : 200);
-      }
-      case "GET /deployments/:id":
-        return json(readDeployment(db, num(parts[1])));
-      case "POST /deployments/:id/approve":
-        return json(approveDeployment(db, num(parts[1]), (await body(Approve)).values_hash));
-      case "POST /deployments/:id/decline":
-        return json(declineDeployment(db, num(parts[1])));
-      case "POST /tests": {
+    },
+    "GET /deployments/:id": async ({ db, num, at }) => {
+        return json(readDeployment(db, num(at)));
+    },
+    "POST /deployments/:id/approve": async ({ db, body, num, at }) => {
+        return json(approveDeployment(db, num(at), (await body(Approve)).values_hash));
+    },
+    "POST /deployments/:id/decline": async ({ db, num, at }) => {
+        return json(declineDeployment(db, num(at)));
+    },
+    "POST /tests": async ({ db, requireStudio, body }) => {
         const asked = await body(CreateTest);
         // Every value it would run under is checked as any block is: one that can't run is refused here, to you.
         const { cel } = requireStudio();
@@ -267,86 +232,102 @@ export function serve(api: Api) {
         const r = createTest(db, { ...asked, ...(asked.costs ? { costs: asked.costs as CostSettings } : {}) });
         if (r.created) await requireStudio().enqueueTest(r.id);
         return json(testView(db, r.id), r.created ? 201 : 200);
-      }
-      case "GET /tests/:id":
-        return json(testView(db, num(parts[1])));
-      case "POST /tests/:id/cancel": {
-        const t = testView(db, num(parts[1]));
+    },
+    "GET /tests/:id": async ({ db, num, at }) => {
+        return json(testView(db, num(at)));
+    },
+    "POST /tests/:id/cancel": async ({ db, num, at }) => {
+        const t = testView(db, num(at));
         if (!isOneOf(TEST_CANCELLABLE, t.state)) throw new Refusal(409, `test ${t.id} is ${t.state}`);
         moveTest(db, t.id, t.state, "cancelled");
         return json(testView(db, t.id));
-      }
-      case "POST /orbs/:id/accept_balances": {
-        const orb = orbs.requireNotArchived(orbs.getOrb(db, num(parts[1])));
+    },
+    "POST /orbs/:id/accept_balances": async ({ db, requireStudio, num, at }) => {
+        const orb = orbs.requireNotArchived(orbs.getOrb(db, num(at)));
         await requireStudio().accept(orb);
         return json(standingKills(db, orb.sector_id));
-      }
-      case "POST /missions/:id/accept_position": {
-        const id = num(parts[1]);
+    },
+    "POST /missions/:id/accept_position": async ({ db, trading, requireStudio, num, at }) => {
+        const id = num(at);
         if (!getMission(db, id)) throw new Refusal(404, `no mission ${id}`);
         await requireStudio().acceptPosition(id);
         return json(trading().view(getMission(db, id)!));
-      }
-      case "POST /orbs/:id/outside_care": {
-        const orb = orbs.requireNotArchived(orbs.getOrb(db, num(parts[1])));
+    },
+    "POST /orbs/:id/outside_care": async ({ db, requireStudio, body, num, at }) => {
+        const orb = orbs.requireNotArchived(orbs.getOrb(db, num(at)));
         requireStudio().outsideCare(orb, (await body(OutsideCare)).pair);
         return json(standingKills(db, orb.sector_id));
-      }
-      case "POST /orbs/:id/drills": {
-        const orb = orbs.requireNotArchived(orbs.getOrb(db, num(parts[1])));
+    },
+    "POST /orbs/:id/drills": async ({ db, requireStudio, body, num, at }) => {
+        const orb = orbs.requireNotArchived(orbs.getOrb(db, num(at)));
         const drill = await body(Drill);
         if (!venueScope(db, orb.id)) throw new Refusal(409, "only a paper orb on the paper venue runs drills");
         append(db, { sector_id: orb.sector_id, type: "drill", by: { kind: "user" }, content: { orb_id: orb.id, drill } });
         await requireStudio().drill(orb.id, drill);
         return json({ ok: true });
-      }
-      case "POST /missions": {
+    },
+    "POST /missions": async ({ trading, body }) => {
         const { mission, created } = await trading().startMission(await body(StartMission));
         return json(trading().view(mission), created ? 201 : 200);
-      }
-      case "GET /missions/:id": {
-        const m = getMission(db, num(parts[1]));
-        if (!m) throw new Refusal(404, `no mission ${parts[1]}`);
+    },
+    "GET /missions/:id": async ({ db, trading, num, at }) => {
+        const m = getMission(db, num(at));
+        if (!m) throw new Refusal(404, `no mission ${at}`);
         return json(trading().view(m));
-      }
-      case "POST /missions/:id/close":
-        return json(trading().view(await trading().close(num(parts[1]), (await body(CloseMission)).qty)));
-      case "GET /sectors/:id/issues":
-        return json(issuesList(db, { sectorId: num(parts[1]), ...issueState() }));
-      case "GET /issues":
+    },
+    "POST /missions/:id/close": async ({ trading, body, num, at }) => {
+        return json(trading().view(await trading().close(num(at), (await body(CloseMission)).qty)));
+    },
+    "GET /sectors/:id/issues": async ({ db, num, at, issueState }) => {
+        return json(issuesList(db, { sectorId: num(at), ...issueState() }));
+    },
+    "GET /issues": async ({ db, issueState }) => {
         return json(issuesList(db, issueState()));
-      case "GET /issues/:id":
-        return json(api.officer().view(num(parts[1])));
-      case "POST /issues/:id/chat":
-        return json({ seq: api.officer().chat(num(parts[1]), (await body(Chat)).text) }, 202);
-      case "POST /issues/:id/dismiss":
-        closeReview(db, num(parts[1]), "you looked and waved it away", { kind: "user" });
-        return json(api.officer().view(num(parts[1])));
-      case "POST /adjustments/:id/approve":
-        return json(await approveAdjustment(db, api.sandboxesForIssues(), num(parts[1])));
-      case "POST /adjustments/:id/reject":
-        return json(rejectAdjustment(db, num(parts[1]), (await body(Reject)).note));
-      case "POST /missions/:id/chat":
-        return json({ seq: api.managers().chat(num(parts[1]), (await body(Chat)).text) }, 202);
-      case "GET /missions/:id/chat":
-        return json(api.managers().conversation(num(parts[1])));
-      case "POST /missions/:id/stop":
-        return json(trading().view(await trading().armStop(num(parts[1]), (await body(ArmStop)).trigger_price)));
-      case "POST /actions/:id/write_off":
-        return json(trading().writeOff(parts[1]!, (await body(WriteOff)).note));
-      case "GET /sectors/:id/journal":
-        return json(readJournal(db, sectors.getSector(db, num(parts[1])).id, Number(new URL(req.url).searchParams.get("after") ?? 0)));
-      case "GET /sectors/:id/stream":
-        return stream(api, sectors.getSector(db, num(parts[1])).id);
-      case "GET /price_source":
+    },
+    "GET /issues/:id": async ({ num, at }) => {
+        return json(api.officer().view(num(at)));
+    },
+    "POST /issues/:id/chat": async ({ body, num, at }) => {
+        return json({ seq: api.officer().chat(num(at), (await body(Chat)).text) }, 202);
+    },
+    "POST /issues/:id/dismiss": async ({ db, num, at }) => {
+        closeReview(db, num(at), "you looked and waved it away", { kind: "user" });
+        return json(api.officer().view(num(at)));
+    },
+    "POST /adjustments/:id/approve": async ({ db, num, at }) => {
+        return json(await approveAdjustment(db, api.sandboxesForIssues(), num(at)));
+    },
+    "POST /adjustments/:id/reject": async ({ db, body, num, at }) => {
+        return json(rejectAdjustment(db, num(at), (await body(Reject)).note));
+    },
+    "POST /missions/:id/chat": async ({ body, num, at }) => {
+        return json({ seq: api.managers().chat(num(at), (await body(Chat)).text) }, 202);
+    },
+    "GET /missions/:id/chat": async ({ num, at }) => {
+        return json(api.managers().conversation(num(at)));
+    },
+    "POST /missions/:id/stop": async ({ trading, body, num, at }) => {
+        return json(trading().view(await trading().armStop(num(at), (await body(ArmStop)).trigger_price)));
+    },
+    "POST /actions/:id/write_off": async ({ trading, body, at }) => {
+        return json(trading().writeOff(at, (await body(WriteOff)).note));
+    },
+    "GET /sectors/:id/journal": async ({ db, req, num, at }) => {
+        return json(readJournal(db, sectors.getSector(db, num(at)).id, Number(new URL(req.url).searchParams.get("after") ?? 0)));
+    },
+    "GET /sectors/:id/stream": async ({ db, num, at }) => {
+        return stream(api, sectors.getSector(db, num(at)).id);
+    },
+    "GET /price_source": async ({ db }) => {
         return json({ thread: priceSource(db) });
-      case "PUT /price_source": {
+    },
+    "PUT /price_source": async ({ db, body }) => {
         const { thread } = await body(PriceSource);
         setPriceSource(db, thread);
         return json({ thread });
-      }
-      case "POST /sectors/:id/value": {
-        const sector = sectors.getSector(db, num(parts[1]));
+    },
+    "POST /sectors/:id/value": async ({ db, body, num, at }) => {
+        const sector = sectors.getSector(db, num(at));
         const b = await body(ValueOf);
         const v = api.valuation();
         if (!v) throw new Refusal(503, "the host isn't running threads, so nothing can be priced");
@@ -357,113 +338,193 @@ export function serve(api: Api) {
           if (error instanceof NoValue) throw new Refusal(409, error.message);
           throw error;
         }
-      }
-      case "GET /bus":
+    },
+    "GET /bus": async (_) => {
         return json(api.bus()?.stats() ?? { subjects: {}, subscribers: [] });
-      case "GET /sectors/:id/kills":
-        return json(standingKills(db, sectors.getSector(db, num(parts[1])).id));
-      case "POST /sectors/:id/kill": {
-        const id = sectors.getSector(db, num(parts[1])).id;
+    },
+    "GET /sectors/:id/kills": async ({ db, num, at }) => {
+        return json(standingKills(db, sectors.getSector(db, num(at)).id));
+    },
+    "POST /sectors/:id/kill": async ({ db, trading, body, num, at }) => {
+        const id = sectors.getSector(db, num(at)).id;
         const b = await body(Kill);
         return json(await trading().kill(id, b.scope, b.level, b.why), 201);
-      }
-      case "POST /sectors/:id/lift":
-        return json(trading().lift(sectors.getSector(db, num(parts[1])).id, (await body(Lift)).id));
-      case "PUT /sectors/:id/policy": {
-        const id = sectors.getSector(db, num(parts[1])).id;
+    },
+    "POST /sectors/:id/lift": async ({ db, trading, body, num, at }) => {
+        return json(trading().lift(sectors.getSector(db, num(at)).id, (await body(Lift)).id));
+    },
+    "PUT /sectors/:id/policy": async ({ db, requireStudio, body, num, at }) => {
+        const id = sectors.getSector(db, num(at)).id;
         const policy = await body(SectorPolicy);
         // Checked when they change, so one that can't run is refused here, to you, instead of
         // failing on every check after.
         for (const t of policy.thresholds ?? []) await requireStudio().cel.check("threshold", t.id, t.code);
         return json(sectors.setPolicy(db, id, policy));
-      }
-      case "PUT /orbs/:id/policy": {
-        const orb = orbs.getOrb(db, num(parts[1]));
+    },
+    "PUT /orbs/:id/policy": async ({ db, body, num, at }) => {
+        const orb = orbs.getOrb(db, num(at));
         return json(orbs.setPolicy(db, orb, await body(OrbPolicy)));
-      }
-      case "GET /threads":
+    },
+    "GET /threads": async ({ db }) => {
         return json(listReleases(db).filter((r) => r.name !== PAPER_VENUE).map(publicRelease));
-      case "GET /sandboxes":
+    },
+    "GET /sandboxes": async (_) => {
         return json(api.sandboxes());
-      case "GET /orbs/:id/balances": {
+    },
+    "GET /orbs/:id/balances": async ({ db, num, at }) => {
         // It can start a worker, so like any other work it waits for the door.
         const state = api.status().state;
         if (state !== "open") return json({ error: `the host is ${state}` }, 503);
-        return json(await api.balances(orbs.requireNotArchived(orbs.getOrb(db, num(parts[1]))).id));
-      }
-      case "GET /sectors":
+        return json(await api.balances(orbs.requireNotArchived(orbs.getOrb(db, num(at))).id));
+    },
+    "GET /sectors": async ({ db }) => {
         return json(sectors.listSectors(db));
-      case "POST /sectors": {
+    },
+    "POST /sectors": async ({ db, body }) => {
         const { sector, created } = sectors.createSector(db, await body(CreateSector));
         return json(sector, created ? 201 : 200);
-      }
-      case "GET /sectors/:id":
-        return json(sectors.getSector(db, num(parts[1])));
-      case "PATCH /sectors/:id":
-        return json(sectors.updateSector(db, num(parts[1]), await body(UpdateSector)));
-      case "POST /sectors/:id/archive":
-        return json(sectors.archiveSector(db, num(parts[1])));
-      case "GET /sectors/:id/orbs":
-        return json(orbs.listOrbs(db, sectors.getSector(db, num(parts[1])).id));
-      case "POST /orbs": {
+    },
+    "GET /sectors/:id": async ({ db, num, at }) => {
+        return json(sectors.getSector(db, num(at)));
+    },
+    "PATCH /sectors/:id": async ({ db, body, num, at }) => {
+        return json(sectors.updateSector(db, num(at), await body(UpdateSector)));
+    },
+    "POST /sectors/:id/archive": async ({ db, num, at }) => {
+        return json(sectors.archiveSector(db, num(at)));
+    },
+    "GET /sectors/:id/orbs": async ({ db, num, at }) => {
+        return json(orbs.listOrbs(db, sectors.getSector(db, num(at)).id));
+    },
+    "POST /orbs": async ({ db, body }) => {
         const { orb, created } = orbs.createOrb(db, await body(CreateOrb));
         // The orb is committed. A failure here must not report that it wasn't: the next boot,
         // or asking to connect, picks it up (10 F04).
         if (orb.state === "created") await api.onOrbCreated(orb.id).catch((e) => console.error(`[orbs] ${e.message}`));
         return json(orb, created ? 201 : 200);
-      }
-      case "GET /orbs/:id":
-        return json(orbs.getOrb(db, num(parts[1])));
-      case "PATCH /orbs/:id":
-        return json(orbs.updateOrb(db, num(parts[1]), await body(UpdateOrb)));
-      case "POST /orbs/:id/connect": {
+    },
+    "GET /orbs/:id": async ({ db, num, at }) => {
+        return json(orbs.getOrb(db, num(at)));
+    },
+    "PATCH /orbs/:id": async ({ db, body, num, at }) => {
+        return json(orbs.updateOrb(db, num(at), await body(UpdateOrb)));
+    },
+    "POST /orbs/:id/connect": async ({ db, num, at }) => {
         // Automatic retries give up eventually. This asks again, and it is safe to repeat.
-        const orb = orbs.requireNotArchived(orbs.getOrb(db, num(parts[1])));
+        const orb = orbs.requireNotArchived(orbs.getOrb(db, num(at)));
         if (orb.state === "created") await api.onOrbCreated(orb.id);
         return json(orb);
-      }
-      case "POST /orbs/:id/archive": {
-        const orb = orbs.archiveOrb(db, num(parts[1]));
+    },
+    "POST /orbs/:id/archive": async ({ db, num, at }) => {
+        const orb = orbs.archiveOrb(db, num(at));
         await api.stopSandboxes(orb.id); // nothing may run for an archived orb
         return json(orb);
-      }
-      case "POST /orbs/:id/deposit": {
-        const orb = orbs.getOrb(db, num(parts[1]));
+    },
+    "POST /orbs/:id/deposit": async ({ db, body, num, at }) => {
+        const orb = orbs.getOrb(db, num(at));
         const { command_id, money } = await body(Deposit);
         return json(await api.deposit(orb.id, command_id, money));
-      }
-      case "POST /orbs/:id/threads":
-        return json(orbs.attachExtension(db, num(parts[1]), (await body(Attach)).thread));
-      case "DELETE /orbs/:id/threads/:sub": {
-        const orb = orbs.detachExtension(db, num(parts[1]), num(parts[3]));
-        await api.stopSandboxes(orb.id, orb.threads.find((t) => t.id === num(parts[3]))!.name);
+    },
+    "POST /orbs/:id/threads": async ({ db, body, num, at }) => {
+        return json(orbs.attachExtension(db, num(at), (await body(Attach)).thread));
+    },
+    "DELETE /orbs/:id/threads/:sub": async ({ db, num, at, sub }) => {
+        const orb = orbs.detachExtension(db, num(at), num(sub));
+        await api.stopSandboxes(orb.id, orb.threads.find((t) => t.id === num(sub))!.name);
         return json(orb);
-      }
-      case "POST /threads/:id/trust":
-        return json(publicRelease(trustRelease(db, parts[1]!)));
-      case "POST /threads/:id/decline":
-        return json(publicRelease(declineRelease(db, parts[1]!)));
-      default:
-        return json({ error: "not found" }, 404);
+    },
+    "POST /threads/:id/trust": async ({ db, at }) => {
+        return json(publicRelease(trustRelease(db, at)));
+    },
+    "POST /threads/:id/decline": async ({ db, at }) => {
+        return json(publicRelease(declineRelease(db, at)));
+    },
+  };
+
+  const num = (s: string | undefined) => {
+    const n = Number(s);
+    if (!Number.isInteger(n) || n <= 0) throw new Refusal(404, `no such id ${s}`);
+    return n;
+  };
+
+  /** What every route shares: your token, an open database, a door that's open for what changes things, and one way to say no. */
+  const safely = (work: () => Promise<Response> | Response) => async () => {
+    try {
+      return await work();
+    } catch (error) {
+      if (error instanceof Refusal) return json({ error: error.message }, error.status);
+      if (error instanceof Refused) return json({ error: error.message, step: error.step }, 409);
+      if (error instanceof KillRefused) return json({ error: error.message }, 409);
+      if (error instanceof ThreadUnavailable) return json({ error: error.message }, 502);
+      stopIfBroken(error);
+      console.error(error);
+      return json({ error: "internal error" }, 500);
     }
+  };
+
+  const guarded = (handler: (c: Asked) => Promise<Response>) => (req: Request & { params: Record<string, string> }) =>
+    safely(async () => {
+      if (!authorized(req, api.token)) return json({ error: "a valid token is required" }, 401);
+      const db = api.db();
+      if (!db) return json({ error: "the database isn't open" }, 503);
+      if (req.method !== "GET") {
+        const state = api.status().state;
+        if (state !== "open") return json({ error: `the host is ${state}` }, 503);
+      }
+      return handler({
+        req,
+        db,
+        at: req.params.at ?? "",
+        sub: req.params.sub ?? "",
+        num,
+        trading: () => {
+          const t = api.trading();
+          if (!t) throw new Refusal(409, "the door needs the sandbox, which is off");
+          return t;
+        },
+        requireStudio: () => {
+          const s = api.studio();
+          if (!s) throw new Refusal(409, "the reflex needs the sandbox, which is off");
+          return s;
+        },
+        body: async (schema) => {
+          const parsed = schema.safeParse(await req.json().catch(() => undefined));
+          if (!parsed.success) throw new Refusal(400, z.prettifyError(parsed.error));
+          return parsed.data;
+        },
+        issueState: () => {
+          const state = stateSchema(issueMachine).safeParse(new URL(req.url).searchParams.get("state"));
+          return state.success ? { state: state.data } : {};
+        },
+      });
+    })();
+
+  const routes: Record<string, Record<string, ReturnType<typeof guarded>>> = {};
+  for (const [key, handler] of Object.entries(ROUTES)) {
+    const gap = key.indexOf(" ");
+    (routes[key.slice(gap + 1).replace("/:id", "/:at")] ??= {})[key.slice(0, gap)] = guarded(handler);
   }
 
   return Bun.serve({
     hostname: "127.0.0.1",
     port: api.port,
     idleTimeout: 0, // a stream may be quiet for as long as nothing happens
-    async fetch(req) {
-      try {
-        return await route(req);
-      } catch (error) {
-        if (error instanceof Refusal) return json({ error: error.message }, error.status);
-        if (error instanceof Refused) return json({ error: error.message, step: error.step }, 409);
-        if (error instanceof KillRefused) return json({ error: error.message }, 409);
-        if (error instanceof ThreadUnavailable) return json({ error: error.message }, 502);
-        stopIfBroken(error);
-        console.error(error);
-        return json({ error: "internal error" }, 500);
-      }
+    routes: {
+      ...routes,
+      "/health": { GET: () => json(api.status()) },
+      "/ready": {
+        GET: () => {
+          const s = api.status();
+          return json({ ready: s.state === "open", state: s.state, parts: api.parts() }, s.state === "open" ? 200 : 503);
+        },
+      },
+      "/mcp": (req: Request) =>
+        safely(() => {
+          const mcp = api.mcp();
+          return mcp ? mcp.fetch(req) : json({ error: "the host isn't ready" }, 503);
+        })(),
     },
+    // What no route matched: the same answer whether or not it exists, unless you hold the token.
+    fetch: (req) => safely(() => (authorized(req, api.token) ? json({ error: "not found" }, 404) : json({ error: "a valid token is required" }, 401)))(),
   });
 }

@@ -60,6 +60,15 @@ const Shape = z.strictObject({
 });
 export type Manifest = z.infer<typeof Shape>;
 
+const isOrigin = (h: string) => {
+  try {
+    const u = new URL(h);
+    return (u.protocol === "https:" || u.protocol === "http:") && u.origin === h;
+  } catch {
+    return false;
+  }
+};
+
 const RESERVED_SCHEMES = ["market", "instruments", "data", "status", "statement", "journal"];
 
 /** What is wrong with a manifest, per the spec's tables. Each answer is one rule. */
@@ -97,6 +106,8 @@ function broken(m: Manifest): string[] {
     [!!c.sign && !can.includes("wallet"), "sign needs the wallet permission"],
     [m.network?.custody === "thread" && c.simulated !== true && !c.credentials, "a live thread-custody network needs credentials"],
     [!!c.data && !(m.publishes ?? []).includes(`data.${m.name}.*`), `data must publish under data.${m.name}.*`],
+    // An origin and nothing else: where a thread says it talks to, which you see at install.
+    [m.hosts.some((h) => !isOrigin(h)), "hosts lists origins, such as https://api.example.com: a scheme of http or https, a name, and a port if it isn't the default"],
     // A read of its own can't stand in for a capability, which has its own rules and its own line at install.
     [(m.reads ?? []).some((r) => !/^[a-z][a-z0-9+.-]*:\/\//.test(r.uri_template)), "a read's uri_template must start with a scheme"],
     [(m.reads ?? []).some((r) => RESERVED_SCHEMES.includes(r.uri_template.split("://")[0]!)), `a read can't use ${RESERVED_SCHEMES.join(", ")}: those come from capabilities`],
@@ -119,35 +130,8 @@ export const Manifest = Shape.superRefine((m, ctx) => {
   for (const message of broken(m)) ctx.addIssue({ code: "custom", message });
 });
 
-const Before15 = z.looseObject({
-  implements: z.array(z.string()).optional(),
-  tape: z.object({ simulated: z.boolean() }).optional(),
-  contributes: z.object({ actions: z.array(z.string()).optional() }).optional(),
-  permissions: z.array(z.string()),
-});
-
-/**
- * A release already stored. It can't change, because it is named by its bytes, so one from before
- * build plan 1.5 is read in today's words. It isn't held to today's rules: an orb may be pinned to it.
- */
-export function parseStored(raw: unknown): Manifest {
-  const raw_ = z.looseObject({}).parse(raw);
-  if ("capabilities" in raw_ || !("implements" in raw_)) return Shape.parse(raw_);
-  const { implements: declared = [], tape, contributes: _, permissions, ...rest } = Before15.parse(raw_);
-  const trades = declared.includes("trade");
-  const bars = declared.includes("ohlc");
-  const quotes = declared.includes("quote");
-  return Shape.parse({
-    ...rest,
-    permissions: permissions.filter((p) => p !== "actions:trade"),
-    capabilities: {
-      ...(tape?.simulated ? { simulated: true } : {}),
-      ...("network" in rest ? { statement: {} } : {}),
-      ...(bars || quotes ? { market_data: { ...(bars ? { intervals: ["1m", "1h"], history_days: 0 } : {}), ...(quotes ? { quotes: true } : {}) } } : {}),
-      ...(trades ? { instruments: { kinds: ["spot"] }, trade: { order_types: ["market", "stop"], sides: ["long", "short"], reduce_only: true } } : {}),
-    },
-  });
-}
+/** A release already stored. It isn't held to today's rules: an orb may be using it, and it can't change, because it is named by its bytes. */
+export const parseStored = (raw: unknown): Manifest => Shape.parse(raw);
 
 export const kindOf = (m: Manifest) => (m.network ? "network" : m.requires ? "extension" : "data");
 export const isSimulated = (m: Manifest) => m.capabilities.simulated === true;

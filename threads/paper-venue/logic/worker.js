@@ -1,4 +1,4 @@
-import { readSelf, serve, Says } from "./mcp.js";
+import { serve, Says } from "agentix:mcp";
 /**
  * The paper venue (docs/threads/paper.mdx). A simulated account over the prices of the thread an
  * action is for. It keeps its account in its own storage, apart from Agentix's books, so the two
@@ -7,7 +7,7 @@ import { readSelf, serve, Says } from "./mcp.js";
  *   tools      open_account, deposit, trade, cancel
  *   resources  status://action/{id}, statement://orb
  */
-import { heard } from "./broadcast.js";
+import { heard } from "agentix:broadcast";
 import { atQuote, decimal, e18, firedAtQuote, firedInBar, quoteProblem, settle, slipped, volumeCap, walkBook } from "./fill.js";
 
 const MAX_QUOTE_AGE_MS = 60_000;
@@ -382,8 +382,7 @@ async function handle(env, method, params) {
 
 // What it says on the clock: its statement, and every fill that happened since it last spoke.
 const sayFills = async (app, env) => {
-  const { result } = await readSelf(app, env, "reports://new");
-  for (const report of result ?? []) await env.bus.publish("orders.{orb}.report", "order.report", report);
+  for (const report of await app.read("reports://new", env)) await env.bus.publish("orders.{orb}.report", "order.report", report);
 };
 const SAYS = { name: "paper-venue", statement: true, more: sayFills };
 

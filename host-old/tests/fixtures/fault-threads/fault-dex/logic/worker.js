@@ -1,5 +1,5 @@
-import { serve, Says } from "./mcp.js";
-import { heard } from "./broadcast.js";
+import { serve, Says } from "agentix:mcp";
+import { heard } from "agentix:broadcast";
 // It pushes the last closed hour of one pair the moment it hears the clock, as a venue that pushes would.
 const pushHour = async (_app, env) => {
   const t = Math.floor(Date.now() / 3_600_000) * 3_600_000 - 3_600_000;
