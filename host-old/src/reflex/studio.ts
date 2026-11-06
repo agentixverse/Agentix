@@ -1,13 +1,32 @@
 import type { Database } from "bun:sqlite";
-import { Amounts, canonicalHash, Money, type MoneyWire, move } from "@agentix/kernel";
+import { z } from "zod";
+import { canonicalHash, type MoneyWire, move, row, rows } from "@agentix/kernel";
 import { testMachine, type TestState } from "../lifecycle/machines";
 import type { Sandboxes } from "../sandbox/sandboxes";
-import { installedRelease } from "../threads/releases";
+import { isSimulated } from "../threads/manifest";
+import { Instrument } from "../threads/market";
+import { byHash, installedRelease } from "../threads/releases";
 import { Refusal } from "../tradespace/errors";
-import type { Block, Evaluate } from "./blocks";
-import { conditionFails, exitFires, lookback, probeFires } from "./reflex";
-import { apply, type Book, decideClose, decideStart, missionOf, NO_KILLS, orbOf } from "../trading/engine";
-import { closedBy, intervalMs, isStale, readBars } from "./bars";
+import { OrbPolicy, SectorPolicy } from "../trading/door";
+import type { Rules } from "../trading/engine";
+import { atRisk } from "../trading/instruments";
+import { priceRelease } from "../trading/valuation";
+import { type Batch, COSTS, type CostName, type Costs } from "./backtest-impl";
+import { closedBy, intervalMs, readBars } from "./bars";
+import type { Block, Cel, Entry, Values } from "./blocks";
+import { installedThreads, namedValues } from "./commands";
+import { DATA_WINDOW_MS, matchInTest, Needs, readData, type World } from "./needs";
+import type { Defaults } from "./reflex";
+import { warmUpOf } from "./reflex";
+import type { Threshold } from "./step";
+
+export { COSTS };
+export type CostSettings = Partial<Record<CostName, number | number[]>>;
+const FIXED_DEFAULTS: Costs = { fee_bps: 10, slippage_bps: 5, delay_ms: 0, volume_share_bps: 10_000 };
+const MOST_RUNS = 256;
+// How many of your own fills make a measure, rather than an anecdote.
+export const FILLS_TO_MEASURE = 30;
+const HOST_TIMEOUT_MS = 3_600_000;
 
 export type TestSetup = {
   thread: string;
@@ -17,22 +36,33 @@ export type TestSetup = {
   from: number;
   to: number;
   qty: MoneyWire;
-  /** How the thread says its venue fills a backtest. */
-  backtest: { fee_bps: number; slippage_bps: number; fill: "next_bar_open" };
+  costs?: CostSettings;
+  fee_in?: "received" | "quote";
+  /** Numbers you give. An orb you name gives them too, read and never touched. */
+  starting?: MoneyWire[];
+  orb_id?: number;
+  /** Replays the scout's recorded answers over the bars where it ran. */
+  deployment_id?: number;
+  /** One value of each name, over the template's own. */
+  values?: Values;
+  /** Each name's range: the test runs once per combination, and ranks them. */
+  sweep?: Record<string, number[]>;
 };
 
-// Every way this test will differ from live. A test that hides these is how you lose money to them.
-const GAPS = [
-  "Fills happen at the next bar's open, plus slippage. A live fill may be later or partial.",
-  "The venue never rejects, loses a reply or goes down.",
-  "No scout or manager runs: this tests the reflex only.",
-  "Stops are not simulated at the venue; only exit blocks close positions.",
-  "Reads and evaluations take no time.",
-];
+const asList = (v: number | number[] | undefined) => (v === undefined ? [undefined] : Array.isArray(v) ? v : [v]);
+function costCombinations(set: CostSettings): Partial<Costs>[] {
+  return COSTS.reduce<Partial<Costs>[]>((all, name) => all.flatMap((c) => asList(set[name]).map((v) => (v === undefined ? c : { ...c, [name]: v }))), [{}]);
+}
+/** Every combination of a sweep's values, over the values it starts from. */
+export function sweepCombinations(base: Values, sweep: Record<string, number[]> = {}): Values[] {
+  const names = Object.keys(sweep);
+  if (!names.length) return [];
+  return names.reduce<Values[]>((all, name) => all.flatMap((v) => sweep[name]!.map((x) => ({ ...v, [name]: x }))), [base]);
+}
 
 export function createTest(
   db: Database,
-  c: { command_id: string; version_id: number; thread: string; pair: string; interval: string; from: number; to: number; qty: MoneyWire }
+  c: { command_id: string; version_id: number; thread: string; pair: string; interval: string; from: number; to: number; qty: MoneyWire; costs?: CostSettings; fee_in?: "received" | "quote"; starting?: MoneyWire[]; orb_id?: number; deployment_id?: number; values?: Values; sweep?: Record<string, number[]> }
 ) {
   const { command_id, version_id, ...rest } = c;
   const hash = canonicalHash(c);
@@ -44,124 +74,228 @@ export function createTest(
   if (!db.query("SELECT 1 FROM template_versions WHERE id = ?").get(version_id)) throw new Refusal(404, `no template version ${version_id}`);
   const release = installedRelease(db, c.thread);
   if (!release) throw new Refusal(400, `no installed thread called ${c.thread}`);
-  const backtest = release.manifest.backtest;
-  if (!backtest) throw new Refusal(400, `${c.thread} doesn't say how its venue fills orders (backtest in its agx.json), so a test would be guessing`);
   if (c.to <= c.from) throw new Refusal(400, "to must be after from");
   // A test replays bars that closed. Past now, there are none a real venue could have sent.
   if (c.to > Date.now()) throw new Refusal(400, "to is in the future, and a test only runs over bars that have closed");
-  const setup: TestSetup = { ...rest, release_hash: release.hash, backtest };
-  const row = db
+  const runs = costCombinations(c.costs ?? {}).length + sweepCombinations({}, c.sweep).length;
+  if (runs > MOST_RUNS) throw new Refusal(400, `these ranges make more than ${MOST_RUNS} runs`);
+  const setup: TestSetup = { ...rest, release_hash: release.hash };
+  const made = db
     .query("INSERT INTO tests (version_id, setup, state, command_id, command_hash, created_at) VALUES (?, ?, 'queued', ?, ?, ?) RETURNING id")
     .get(version_id, JSON.stringify(setup), command_id, hash, Date.now()) as { id: number };
-  return { created: true, id: row.id };
+  return { created: true, id: made.id };
+}
+
+const median = (xs: number[]) => {
+  const s = [...xs].sort((a, b) => a - b);
+  return s[Math.floor(s.length / 2)]!;
+};
+
+/**
+ * Slippage and delay from your own live entries on this thread and pair, each against the bar it was
+ * placed at. Simulated fills never count: they would measure the simulator
+ * (docs/threads/paper.mdx#what-it-cant-tell-you). Null until there are enough to mean something.
+ */
+export function measuredCosts(db: Database, thread: string, pair: string): { slippage_bps: number; delay_ms: number; fills: number } | null {
+  const found = rows(
+    z.object({ price: z.string(), side: z.string(), at: z.number(), signal: z.string(), interval: z.string() }),
+    db
+      .query(
+        `SELECT json_extract(f.content, '$.price') AS price, json_extract(f.content, '$.side') AS side, f.at, s.content AS signal, d.interval
+         FROM journal f
+         JOIN actions a ON a.id = f.cause AND a.effect = 'open'
+         JOIN missions m ON m.id = a.mission_id
+         JOIN threads t ON t.id = m.thread_id AND t.name = ?
+         JOIN sectors x ON x.id = m.sector_id AND x.mode = 'live'
+         JOIN deployments d ON d.id = m.deployment_id
+         JOIN journal s ON s.type = 'signal' AND s.cause = m.command_id
+         WHERE f.type = 'fill' AND a.pair = ? AND json_extract(f.content, '$.simulated') = 0`
+      )
+      .all(thread, pair)
+  );
+  const measured = found.flatMap((f) => {
+    const signal = z.object({ bar_t: z.number(), close: z.number().optional() }).parse(JSON.parse(f.signal));
+    if (!signal.close) return [];
+    const moved = ((Number(f.price) - signal.close) / signal.close) * 10_000;
+    return [{ slippage: f.side === "buy" ? moved : -moved, delay: f.at - (signal.bar_t + intervalMs(f.interval)) }];
+  });
+  if (measured.length < FILLS_TO_MEASURE) return null;
+  return { slippage_bps: Math.max(0, Math.round(median(measured.map((m) => m.slippage)))), delay_ms: Math.max(0, median(measured.map((m) => m.delay))), fills: measured.length };
+}
+
+/** Everything a test can read, read here, so its sandbox needs no way out. Touches nothing it reads from. */
+export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "read" | "statementOf">, cel: Pick<Cel, "checked" | "checkedEntry">, setup: TestSetup, version: { blocks: Block[]; entry: Entry; defaults: Defaults; needs: Needs }): Promise<Batch> {
+  const manifest = byHash(db, setup.release_hash)?.manifest;
+  if (!manifest) throw new Error(`no release ${setup.release_hash}`);
+  const scope = { release_hash: setup.release_hash, thread: setup.thread, orb_id: 0, sector_id: 0 };
+  const readThread = (uri: string) => sandboxes.read(scope, uri);
+
+  // The rules a venue would hold it to. A thread with none can't be tested as a venue.
+  if (!manifest.capabilities.instruments) throw new Error(`${setup.thread} declares no instruments, so there are no rules to test against`);
+  const answered = Instrument.nullable().parse(await readThread(`instruments://${setup.pair.split("/").map(encodeURIComponent).join("/")}`));
+  if (!answered) throw new Error(`${setup.thread} has no pair ${setup.pair}`);
+  // A thread that only serves prices declares no orders: it would rehearse on the paper venue's.
+  const trade = manifest.capabilities.trade ?? installedRelease(db, "paper-venue")?.manifest.capabilities.trade ?? null;
+  const allowed = { sides: trade?.sides ?? [], stop: !!trade?.order_types.includes("stop"), kinds: manifest.capabilities.instruments.kinds };
+
+  // What your orb says, read and never touched.
+  const rules: Rules = { orb: {}, sector: {} };
+  let thresholds: Threshold[] = [];
+  let starting = setup.starting ?? null;
+  let accountFee: { value: number; from: string } | null = null;
+  let feeIn = setup.fee_in ?? null;
+  const gaps: string[] = [];
+  if (setup.orb_id !== undefined) {
+    const orb = row(z.object({ policy: z.string(), sector_policy: z.string(), mode: z.string() }), db.query("SELECT o.policy, s.policy AS sector_policy, s.mode FROM orbs o JOIN sectors s ON s.id = o.sector_id WHERE o.id = ?").get(setup.orb_id));
+    if (!orb) throw new Refusal(404, `no orb ${setup.orb_id}`);
+    rules.orb = OrbPolicy.parse(JSON.parse(orb.policy));
+    const sector = SectorPolicy.parse(JSON.parse(orb.sector_policy));
+    rules.sector = { ...(sector.allow_short !== undefined ? { allow_short: sector.allow_short } : {}), ...(sector.max_open_missions !== undefined ? { max_open_missions: sector.max_open_missions } : {}) };
+    thresholds = sector.thresholds ?? [];
+    const statement = await sandboxes.statementOf(setup.orb_id, null);
+    starting ??= statement.balances;
+    if (statement.fees?.taker_bps !== undefined) accountFee = { value: statement.fees.taker_bps, from: orb.mode === "paper" ? "this paper orb's setting" : "your account" };
+    feeIn ??= statement.fees?.fee_in ?? null;
+  } else {
+    // With no orb, everything may be shorted and nothing limited: only the mandate that was named applies.
+    rules.sector = { allow_short: true };
+    gaps.push("No orb was named, so your policy and your sector's thresholds weren't applied.");
+  }
+  if (thresholds.length) gaps.push("Thresholds read this test's own trades, from nothing, and not the rest of your sector.");
+
+  const recorded = new Map<number, boolean>();
+  if (setup.deployment_id !== undefined) {
+    const said = rows(z.object({ cause: z.string(), go: z.number() }), db.query("SELECT cause, json_extract(content, '$.go') AS go FROM journal WHERE type = 'scout.decided' AND cause LIKE ?").all(`signal:${setup.deployment_id}:${setup.pair}:%`));
+    for (const r of said) recorded.set(Number(r.cause.split(":").at(-1)), r.go === 1);
+  }
+
+  // The values it runs under, and what they make of its blocks: a value can be how far back a block reads.
+  const values: Values = { ...namedValues(version.defaults), ...setup.values };
+  const combos = sweepCombinations(values, setup.sweep);
+  const checked = await Promise.all([values, ...combos].map(async (v) => ({ blocks: await cel.checked(version.blocks, v), entry: await cel.checkedEntry(version.entry, v) })));
+  const warmUp = Math.max(...checked.map((c) => warmUpOf(c.blocks, c.entry)));
+  const reach = new Map<string, number>();
+  for (const c of checked) {
+    for (const r of [...c.blocks.flatMap((b) => b.reads ?? []), ...(c.entry.reads ?? [])]) if (r.kind === "bars") reach.set(r.interval!, Math.max(reach.get(r.interval!) ?? 0, r.reach ?? 1));
+  }
+  const { blocks, entry } = checked[0]!;
+
+  // What it needs, against what a test can give.
+  const dataThreads = installedThreads(db);
+  const world: World = { market: manifest, trade, dataThreads: dataThreads.map((r) => r.manifest) };
+  const disarmed = matchInTest(blocks, entry, version.needs, world);
+  const off = new Set(disarmed.map((d) => d.block));
+
+  const ms = intervalMs(setup.interval);
+  // The warm-up comes first, so a block sees a window of the same length from its first step.
+  const read = await readBars(readThread, setup.thread, setup.pair, setup.interval, setup.from - (warmUp - 1) * ms, setup.to);
+  const bars = closedBy(read.bars, setup.interval, setup.to + ms);
+  const first = bars.findIndex((b) => b[0] >= setup.from);
+  if (first < 0) throw new Error("the thread has no bars in that range");
+
+  const others: Batch["others"] = {};
+  const fingerprints: Record<string, string> = {};
+  for (const [iv, n] of reach) {
+    const blockedOff = blocks.filter((b) => off.has(b.name)).some((b) => b.reads?.some((r) => r.interval === iv));
+    if (blockedOff) continue;
+    const ivMs = intervalMs(iv);
+    const other = await readBars(readThread, setup.thread, setup.pair, iv, setup.from - n * ivMs, setup.to);
+    others[iv] = { ms: ivMs, bars: other.bars };
+    fingerprints[iv] = other.fingerprint;
+  }
+  const data: Batch["data"] = {};
+  for (const r of blocks.flatMap((b) => (off.has(b.name) ? [] : (b.reads ?? []))).filter((x) => x.kind === "data")) {
+    if (data[r.role!]) continue;
+    const topic = version.needs[r.role!]!.data!;
+    const source = dataThreads.find((t) => t.manifest.capabilities.data?.topics.some((x) => x.name === topic))!;
+    const days = source.manifest.capabilities.data!.topics.find((x) => x.name === topic)!.history_days;
+    if (setup.from - DATA_WINDOW_MS < Date.now() - days * 86_400_000) gaps.push(`${source.manifest.name} keeps ${topic} for ${days} days, so the start of this test has none.`);
+    const items = await readData((uri) => sandboxes.read({ release_hash: source.hash, thread: source.manifest.name, orb_id: 0, sector_id: 0 }, uri), topic, setup.from - DATA_WINDOW_MS, setup.to);
+    data[r.role!] = items;
+    fingerprints[`data:${topic}`] = canonicalHash(items);
+  }
+
+  // A limit in USD, priced from your source's history at each bar, as the door would price it then.
+  const isUsd = (l?: { asset: string }) => l?.asset === "fiat:usd";
+  const hasUsdLimit = isUsd(rules.orb.max_per_trade) || isUsd(rules.orb.max_position);
+  let usd: Batch["usd"] = null;
+  if (hasUsdLimit) {
+    try {
+      const asset = atRisk(answered, "buy", setup.qty, null).asset;
+      const source = priceRelease(db, isSimulated(manifest));
+      // Its own interval when it has it, else the finest it has: the two needn't line up.
+      const served = source.manifest.capabilities.market_data?.intervals ?? [];
+      const interval = served.includes(setup.interval) ? setup.interval : [...served].sort((a, b) => intervalMs(a) - intervalMs(b))[0];
+      if (interval) {
+        const every = intervalMs(interval);
+        const history = await readBars((uri) => sandboxes.read({ release_hash: source.hash, thread: source.manifest.name, orb_id: 0, sector_id: 0 }, uri), source.manifest.name, `${asset}/fiat:usd`, interval, setup.from - 2 * every, setup.to);
+        if (history.bars.length) usd = { asset, ms: every, bars: history.bars };
+      }
+    } catch {
+      // No source, or none with a past: the door's own words say what that does to the limit.
+    }
+    if (!usd) gaps.push("No price source could say what your USD limit measured back then, so every entry was refused, as the door would.");
+  }
+
+  // What each cost is, and where it came from.
+  const measured = measuredCosts(db, setup.thread, setup.pair);
+  const defaults: Costs = { ...FIXED_DEFAULTS, ...(accountFee ? { fee_bps: accountFee.value } : {}), ...(measured ? { slippage_bps: measured.slippage_bps, delay_ms: measured.delay_ms } : {}) };
+  const cost_sources: Partial<Record<CostName, string>> = {};
+  for (const name of COSTS) {
+    cost_sources[name] =
+      setup.costs?.[name] !== undefined ? "you"
+      : name === "fee_bps" && accountFee ? accountFee.from
+      : (name === "slippage_bps" || name === "delay_ms") && measured ? `your fills (${measured.fills})`
+      : "a fixed default";
+  }
+
+  return {
+    pair: setup.pair,
+    thread: setup.thread,
+    qty: setup.qty,
+    bars,
+    ms,
+    first,
+    others,
+    data,
+    fingerprint: Object.keys(fingerprints).length ? canonicalHash({ bars: read.fingerprint, ...fingerprints }) : read.fingerprint,
+    blocks,
+    entry,
+    rules,
+    allowed,
+    instrument: answered,
+    starting,
+    thresholds,
+    usd,
+    hasUsdLimit,
+    recorded: [...recorded],
+    disarmed,
+    gaps,
+    costs: costCombinations(setup.costs ?? {}).map((asked) => ({ ...defaults, ...asked })),
+    feeIn: feeIn ?? "received",
+    values,
+    sweep: combos,
+    cost_sources,
+  };
 }
 
 /**
- * A test is a calculation, not a place. The reflex's own decisions run over closed bars on the
- * bar they closed on, the door's check that a pair holds one mission at a time is applied, and each order
- * fills at the next bar's open, plus slippage and fees. It writes nothing: its caller saves the
- * report, and there is no sector, orb, mission or journal entry to clean up.
+ * A test is a calculation, not a place, and it runs in a sandbox of its own, so it can't hold up the
+ * door. The host reads, and the sandbox calculates and names its report by a hash. It writes nothing:
+ * the caller saves the report, as text, and there is no sector, orb, mission or journal entry to clean up.
  */
-export async function runTest(deps: {
-  setup: TestSetup;
-  blocks: Block[];
-  sandboxes: Pick<Sandboxes, "call">;
-  evaluate: Evaluate;
-  cancelled: () => boolean;
-}) {
-  const { setup, blocks, evaluate } = deps;
-  const ms = intervalMs(setup.interval);
-  const scope = { release_hash: setup.release_hash, thread: setup.thread, orb_id: 0, sector_id: 0 };
-  const segment = await readBars((m, p) => deps.sandboxes.call(scope, m, p), setup.thread, setup.pair, setup.interval, setup.from, setup.to);
-  if (!segment.bars.length) throw new Error("the thread has no bars in that range");
-
-  const [, quote = "USDC"] = setup.pair.split("/");
-  const quoteAsset = `sim:${quote.toLowerCase()}`;
-  const e6 = (n: number) => BigInt(Math.round(n * 1e6));
-  const amount = BigInt(setup.qty.amount);
-  const unit = 10n ** BigInt(setup.qty.decimals);
-  const qty = { amount: setup.qty.amount, asset: setup.qty.asset, decimals: setup.qty.decimals };
-
-  const signals: number[] = [];
-  const refused: { at: number; step: string; reason: string }[] = [];
-  const fills: Record<string, unknown>[] = [];
-  const realized = new Amounts();
-  const fees = new Amounts();
-  // The engine's book, in memory: the same rules the door decides with, and no database. A test
-  // trades on no orb, so its orb is 0, with no policy and no kills (build plan 2.4 adds both).
-  const book: Book = {
-    orb: { id: 0, sectorId: 0, state: "connected", sectorActive: true, traders: 1, rules: { orb: {}, sector: {} }, kills: NO_KILLS },
-    missions: new Map(),
-    next: 0,
-  };
-  const openMission = () => [...book.missions.values()].find((m) => m.state !== "closed") ?? null;
-  // Placed when a bar closes, filled at the next one's open.
-  let order: { mission: number; opens: boolean; side: "buy" | "sell" } | null = null;
-  let cost = 0;
-
-  for (const bar of segment.bars) {
-    if (deps.cancelled()) return null;
-    const now = bar[0] + ms; // this bar has just closed
-
-    if (order) {
-      const buy = order.side === "buy";
-      const slip = (setup.backtest.slippage_bps / 10_000) * bar[1];
-      const price = bar[1] + (buy ? slip : -slip);
-      const notional = (amount * e6(price)) / unit;
-      const fee = { amount: String((notional * BigInt(setup.backtest.fee_bps)) / 10_000n), asset: quoteAsset, decimals: 6 };
-      const pnl = !order.opens ? { amount: String((amount * (e6(price) - e6(cost))) / unit - BigInt(fee.amount)), asset: quoteAsset, decimals: 6 } : undefined;
-      // Stamped with the open it filled at, which is the price it got.
-      fills.push({ mission: order.mission, at: bar[0], pair: setup.pair, side: order.side, qty, price: price.toFixed(6), fee, ...(pnl ? { pnl } : {}), simulated: true });
-      fees.add(Money.from(fee));
-      if (pnl) realized.add(Money.from(pnl));
-      if (order.opens) cost = price;
-      apply(book, { kind: "filled", mission: order.mission, opens: order.opens, qty: amount });
-      order = null;
-    }
-
-    const bars = closedBy(segment.bars.filter((b) => b[0] >= lookback(setup.interval, now).from), setup.interval, now);
-    const barT = bars[bars.length - 1]![0];
-    const live = openMission();
-    if (live?.state === "live") {
-      const exit = await exitFires(evaluate, blocks, { bars, position: String(live.position), side: "buy" });
-      if (exit.fired) {
-        const close = decideClose(book.orb, missionOf(live), "reflex");
-        if ("refusal" in close) refused.push({ at: barT, ...close.refusal });
-        else if (close.send && "close" in close.send) {
-          apply(book, { kind: "sent", mission: live.id, closing: close.closing });
-          order = { mission: live.id, opens: false, side: "sell" };
-        }
-      }
-    }
-    if (!(await probeFires(evaluate, blocks, bars)).fired) continue;
-    signals.push(barT);
-    if (isStale(barT, setup.interval, now) || (await conditionFails(evaluate, blocks, bars))) continue;
-    // The door's own question: here it refuses while the pair is busy, as live does.
-    const no = decideStart(orbOf(book), { pair: setup.pair, qty });
-    if (no) {
-      refused.push({ at: barT, ...no });
-      continue;
-    }
-    const m = apply(book, { kind: "started", pair: setup.pair });
-    apply(book, { kind: "sent", mission: m.id });
-    order = { mission: m.id, opens: true, side: "buy" };
+export async function runInSandbox(deps: { id: number; batch: Batch; sandboxes: Pick<Sandboxes, "call" | "stopFor">; cel: Pick<Cel, "studioRelease">; cancelled: () => boolean }) {
+  const thread = `studio-${deps.id}`;
+  const scope = { release_hash: await deps.cel.studioRelease(), thread, orb_id: 0, sector_id: 0 };
+  const watch = setInterval(() => {
+    if (deps.cancelled()) void deps.sandboxes.stopFor(0, thread);
+  }, 250);
+  try {
+    return z.object({ report: z.string() }).parse(await deps.sandboxes.call(scope, "test/run", deps.batch, HOST_TIMEOUT_MS)).report;
+  } finally {
+    clearInterval(watch);
+    await deps.sandboxes.stopFor(0, thread);
   }
-  const still = openMission();
-
-  const body = {
-    bars: segment.bars.length,
-    fingerprint: segment.fingerprint,
-    signals,
-    fills,
-    realized: realized.toRecord(),
-    fees: fees.toRecord(),
-    refused,
-    still_open: still ? 1 : 0,
-    held_at_end: String(still?.position ?? 0n),
-    backtest: { thread: setup.thread, ...setup.backtest },
-    fidelity_gaps: GAPS,
-  };
-  return { ...body, report_hash: canonicalHash(body) };
 }
 
 export const moveTest = (db: Database, id: number, from: TestState, to: TestState, also: Record<string, string | null> = {}) =>

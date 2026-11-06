@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { row, rows } from "@agentix/kernel";
+import { row, rows, stopIfBroken } from "@agentix/kernel";
 
 // The bus (docs/threads/bus.mdx): one primitive, a message on a subject. It runs inside the host,
 // in memory for speed, with a SQLite log for what must arrive. Each subscriber has its own bounded
@@ -41,8 +41,10 @@ export function subjectMatches(pattern: string, subject: string): boolean {
  * statements and data must arrive, so they are logged. Anything else passes through: the journal
  * has its own log, the clock can be read again, and a reply has someone waiting for it.
  */
+const KEEP_LOGGED = 1000;
+
 export const deliveryOf = (subject: string): "latest" | "logged" | "passing" =>
-  /^market\..*\.(quote|depth)$/.test(subject) ? "latest" : /^(market|orders|statement|data)\./.test(subject) ? "logged" : "passing";
+  /^(market\..*\.(quote|depth)|wanted\..*)$/.test(subject) ? "latest" : /^(market|orders|statement|data)\./.test(subject) ? "logged" : "passing";
 
 const LogRow = z.object({ id: z.string(), source: z.string(), type: z.string(), subject: z.string(), seq: z.number(), time: z.number(), visible_at: z.number(), schema: z.number(), body: z.string() });
 
@@ -103,6 +105,8 @@ export function createBus(deps: { db: () => Database | null; log: (event: string
         try {
           await s.handler(m);
         } catch (error) {
+          // One subscriber's trouble is that subscriber's, unless a rule of our own broke.
+          stopIfBroken(error);
           deps.log("bus-subscriber-failed", { subscriber: s.name, subject: m.subject, reason: (error as Error).message });
         }
       }
@@ -185,10 +189,19 @@ export function createBus(deps: { db: () => Database | null; log: (event: string
     return () => void subscribers.delete(s);
   }
 
+  /** The log keeps what a subscriber could still need to catch up, and no more. */
+  function trim(keep = KEEP_LOGGED) {
+    const d = deps.db();
+    if (!d) return;
+    const subjects = rows(z.object({ subject: z.string(), top: z.number() }), d.query("SELECT subject, MAX(seq) AS top FROM bus_log GROUP BY subject").all());
+    for (const { subject, top } of subjects) d.query("DELETE FROM bus_log WHERE subject = ? AND seq <= ?").run(subject, top - keep);
+  }
+
   return {
     publish,
     subscribe,
     since,
+    trim,
     latest: (subject: string) => newest.get(subject) ?? null,
 
     /** Answers a request on the subject it named. */

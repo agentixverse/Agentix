@@ -70,6 +70,14 @@ describe("publish and subscribe", () => {
 });
 
 describe("must arrive", () => {
+  test("trim keeps what a subscriber could still need, and no more", () => {
+    const { b, db } = bus();
+    for (let i = 0; i < 5; i++) b.publish(pub("statement.1", i));
+    b.trim(2);
+    expect((db.query("SELECT COUNT(*) AS n FROM bus_log").get() as { n: number }).n).toBe(2);
+    expect(b.since("statement.1", 0).map((m) => m.body)).toEqual([3, 4]);
+  });
+
   test("a bar is logged, and can be read again from any seq, across a restart", () => {
     const { b, db, events } = bus();
     b.publish(pub(BAR, [1]));

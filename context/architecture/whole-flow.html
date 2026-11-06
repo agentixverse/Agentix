@@ -1,0 +1,148 @@
+<!doctype html>
+<!-- Reads whole-flow.mmd, so there is one copy of the chart. Stands in until the React Flow canvas. -->
+<meta charset="utf-8">
+<title>Agentix: how it works</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #fff; color: #1d1d1b; font: 14px/1.4 system-ui, sans-serif; }
+  #stage { position: fixed; inset: 0 260px 0 0; cursor: grab; touch-action: none; }
+  #stage.drag { cursor: grabbing; }
+  #stage svg { width: 100% !important; height: 100% !important; max-width: none !important; display: block; }
+  #side { position: fixed; top: 0; right: 0; bottom: 0; width: 260px; box-sizing: border-box; overflow: auto; padding: 14px; border-left: 1px solid #ddd; background: #fafaf8; }
+  #side h1 { font-size: 14px; margin: 0 0 8px; }
+  #side p { margin: 0 0 10px; color: #555; font-size: 12px; }
+  #side button { display: block; width: 100%; text-align: left; font: inherit; font-size: 13px; padding: 6px 8px; margin: 0 0 2px; border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
+  #side button:hover { background: #eee; }
+  #side button.on { background: #dfe7f5; }
+  body.wide #stage { right: 0; }
+  body.wide #side { width: auto; bottom: auto; padding: 6px; border: 1px solid #ddd; border-radius: 0 0 0 8px; }
+  body.wide #side > :not(#hide) { display: none; }
+  #side #hide { width: auto; margin: 0 0 8px; color: #555; font-size: 12px; background: #eee; }
+  body.wide #side #hide { margin: 0; }
+  #zoom { font-variant-numeric: tabular-nums; }
+  #err { padding: 20px; color: #a00; white-space: pre-wrap; }
+</style>
+<div id="stage"></div>
+<aside id="side">
+  <button id="hide">Hide this list</button>
+  <h1>How Agentix works</h1>
+  <p><b>Wheel:</b> scroll; with Shift, sideways. <b>Press the wheel:</b> zoom in while held; with Shift, out. <b>Drag:</b> move. <b>Double-click:</b> zoom in. <b>Arrow keys:</b> next or previous chapter. <b>0:</b> whole chart. <span id="zoom"></span></p>
+  <button id="all">The whole chart</button>
+  <div id="chapters"></div>
+</aside>
+<script type="module">
+  import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs";
+  const stage = document.getElementById("stage");
+  mermaid.initialize({ startOnLoad: false, maxEdges: 1000, maxTextSize: 200000, flowchart: { curve: "basis", nodeSpacing: 30, rankSpacing: 40 } });
+  let svg, full, view;
+  const aspect = () => stage.clientHeight / stage.clientWidth;
+  const paint = () => {
+    svg.setAttribute("viewBox", `${view.x} ${view.y} ${view.w} ${view.w * aspect()}`);
+    document.getElementById("zoom").textContent = `Zoom ${Math.round((stage.clientWidth / view.w) * 100)}%.`;
+  };
+  const fit = (b, pad = 30) => {
+    const w = Math.max(b.w + pad * 2, (b.h + pad * 2) / aspect());
+    view = { x: b.x + b.w / 2 - w / 2, y: b.y + b.h / 2 - (w * aspect()) / 2, w };
+    paint();
+  };
+  const zoomAt = (px, py, factor) => {
+    const r = stage.getBoundingClientRect();
+    const fx = (px - r.left) / r.width, fy = (py - r.top) / r.height;
+    const w = Math.min(full.w * 3, Math.max(120, view.w / factor));
+    view = { x: view.x + (view.w - w) * fx, y: view.y + (view.w - w) * aspect() * fy, w };
+    paint();
+  };
+  try {
+    const text = await (await fetch("whole-flow.mmd", { cache: "no-store" })).text();
+    stage.innerHTML = (await mermaid.render("flow", text)).svg;
+  } catch (e) {
+    stage.innerHTML = `<div id="err">${e.message}</div>`;
+    throw e;
+  }
+  svg = stage.querySelector("svg");
+  svg.removeAttribute("style");
+  const g = svg.getBBox();
+  full = { x: g.x, y: g.y, w: g.width, h: g.height };
+
+  const list = document.getElementById("chapters");
+  const chapters = [...svg.querySelectorAll(".cluster")]
+    .map((c) => ({ title: c.querySelector(".cluster-label").textContent.trim(), box: c.getBBox() }))
+    .sort((a, b) => parseInt(a.title) - parseInt(b.title));
+  let at = -1;
+  const go = (i) => {
+    at = i;
+    [...list.children].forEach((b, n) => b.classList.toggle("on", n === i));
+    document.getElementById("all").classList.toggle("on", i < 0);
+    if (i < 0) return fit(full);
+    const b = chapters[i].box;
+    fit({ x: b.x, y: b.y, w: b.width, h: b.height });
+    // A chapter too wide to read when fitted opens at reading size, at its title.
+    const reading = stage.clientWidth / 0.6;
+    if (view.w > reading) {
+      view = { x: b.x + b.width / 2 - reading / 2, y: b.y - 20, w: reading };
+      paint();
+    }
+  };
+  chapters.forEach((c, i) => {
+    const b = document.createElement("button");
+    b.textContent = c.title;
+    b.onclick = () => go(i);
+    list.append(b);
+  });
+  document.getElementById("all").onclick = () => go(-1);
+  go(-1);
+
+  stage.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    // A pinch arrives as a wheel with Ctrl. Everything else scrolls, and pressing the wheel zooms.
+    if (e.ctrlKey) return zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.01));
+    const k = view.w / stage.clientWidth;
+    view.x += (e.shiftKey ? e.deltaY : e.deltaX) * k;
+    view.y += (e.shiftKey ? 0 : e.deltaY) * k;
+    paint();
+  }, { passive: false });
+
+  let drag = null, held = null;
+  // A timer, since animation frames stop when the pane isn't in front.
+  setInterval(() => { if (held) zoomAt(held.x, held.y, held.out ? 0.975 : 1.025); }, 16);
+  stage.addEventListener("mousedown", (e) => {
+    if (e.button === 1) {
+      e.preventDefault(); // otherwise the browser starts its autoscroll
+      held = { x: e.clientX, y: e.clientY, out: e.shiftKey };
+      zoomAt(held.x, held.y, held.out ? 0.75 : 1.33);
+    } else if (e.button === 0) {
+      drag = { x: e.clientX, y: e.clientY };
+      stage.classList.add("drag");
+    }
+  });
+  addEventListener("mousemove", (e) => {
+    if (held) { held.x = e.clientX; held.y = e.clientY; }
+    if (!drag) return;
+    const k = view.w / stage.clientWidth;
+    view.x -= (e.clientX - drag.x) * k;
+    view.y -= (e.clientY - drag.y) * k;
+    drag = { x: e.clientX, y: e.clientY };
+    paint();
+  });
+  addEventListener("mouseup", () => { drag = null; held = null; stage.classList.remove("drag"); });
+  addEventListener("blur", () => { drag = null; held = null; stage.classList.remove("drag"); });
+  stage.addEventListener("auxclick", (e) => e.preventDefault());
+  stage.addEventListener("dblclick", (e) => zoomAt(e.clientX, e.clientY, 1.8));
+  addEventListener("keydown", (e) => {
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") go(Math.min(chapters.length - 1, at + 1));
+    if (e.key === "ArrowLeft" || e.key === "ArrowUp") go(Math.max(-1, at - 1));
+    if (e.key === "0") go(-1);
+    if (e.key === "+" || e.key === "=") zoomAt(stage.clientWidth / 2, stage.clientHeight / 2, 1.33);
+    if (e.key === "-") zoomAt(stage.clientWidth / 2, stage.clientHeight / 2, 0.75);
+  });
+  document.getElementById("hide").onclick = (e) => {
+    const c = view.x + view.w / 2, m = view.y + (view.w * aspect()) / 2;
+    const k = stage.clientWidth;
+    e.target.textContent = document.body.classList.toggle("wide") ? "Show chapters" : "Hide this list";
+    view.w *= stage.clientWidth / k; // the same zoom, centred on the same spot
+    view.x = c - view.w / 2;
+    view.y = m - (view.w * aspect()) / 2;
+    paint();
+  };
+  addEventListener("resize", paint);
+  window.flowReady = { view: () => view, chapters: chapters.length };
+</script>

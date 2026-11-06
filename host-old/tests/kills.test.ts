@@ -201,3 +201,15 @@ describe("every level against every action", () => {
     expect(orbTarget(db, 1, 1).releases).toEqual(["rel-a"]);
   });
 });
+
+describe("an outside assistant", () => {
+  test("an assistant can stop things, and never lift one, even one it raised", () => {
+    const { db } = world();
+    const by = { kind: "assistant" as const };
+    const k = raiseKill(db, 1, { reason: "finding", scope: { kind: "orb", id: 1 }, level: "reduce", why: "x" }, by);
+    expect(k.by).toBe("assistant");
+    expect(() => liftKill(db, 1, k.id, "no", by, "asLifter")).toThrow("never start them again");
+    expect(() => raiseKill(db, 1, { reason: "pressed", scope: { kind: "orb", id: 1 }, level: "flatten", why: "x" }, by)).toThrow(KillRefused);
+  });
+});
+

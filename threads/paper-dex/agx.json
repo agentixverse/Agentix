@@ -7,15 +7,7 @@
     "network": "paper@^1"
   },
   "hosts": [],
-  "permissions": [
-    "storage"
-  ],
-  "backtest": {
-    "fee_bps": 10,
-    "slippage_bps": 5,
-    "fill": "next_bar_open"
-  },
-  "account": "Simulated: places and cancels paper orders. No real money.",
+  "permissions": [],
   "capabilities": {
     "simulated": true,
     "market_data": {
@@ -35,17 +27,14 @@
       "kinds": [
         "spot"
       ]
-    },
-    "trade": {
-      "order_types": [
-        "market",
-        "stop"
-      ],
-      "sides": [
-        "long",
-        "short"
-      ],
-      "reduce_only": true
     }
-  }
+  },
+  "publishes": [
+    "market.paper-dex.*"
+  ],
+  "subscribes": [
+    "bar.*",
+    "schedule.recheck",
+    "wanted.paper-dex"
+  ]
 }

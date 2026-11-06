@@ -1,0 +1,357 @@
+import type { Database } from "bun:sqlite";
+import { z } from "zod";
+import { type MoneyWire, Money, move, row, rows, sqlList, stateSchema } from "@agentix/kernel";
+import { ADJUSTMENT_CITING, adjustmentMachine, issueMachine } from "../lifecycle/machines";
+import type { Sandboxes, Statement } from "../sandbox/sandboxes";
+import { Refusal } from "../tradespace/errors";
+import { accounts, post } from "../trading/books";
+import { SectorPolicy } from "../trading/door";
+import { append, type By } from "../trading/journal";
+import { liftKill, raiseKill, standingKills, type Kill } from "../trading/kills";
+import { getMission, positionOf } from "../trading/positions";
+import { NoValue, type Valuation } from "../trading/valuation";
+import { correctPosition, liftIfClear, negate, stated, suspenseOf } from "./reconcile";
+
+// What needs you, and what clears money (docs/threads/reconciliation.mdx#the-compliance-officer).
+// An issue is a kill that stands, so anything that blocks trading reaches you the same way, with or
+// without an agent. An adjustment is a clerk's proposal: code checks it, and you or your size limit
+// post it. The agent writes nothing here except by asking these functions.
+
+const REFLEX: By = { kind: "reflex" };
+const USER: By = { kind: "user" };
+const OFFICER: By = { kind: "compliance" };
+/** What can take the other side of a clearing entry. Never a position, and never profit. */
+export const COUNTER_ACCOUNTS = { platform: accounts.platform, fees: accounts.fees, external: accounts.external } as const;
+export type CounterAccount = keyof typeof COUNTER_ACCOUNTS;
+
+export const IssueRow = z.object({ id: z.number(), sector_id: z.number(), orb_id: z.number().nullable(), mission_id: z.number().nullable(), key: z.string(), kind: z.string(), state: stateSchema(issueMachine), summary: z.string(), blocked: z.string().nullable(), seen_seq: z.number(), opened_at: z.number(), closed_at: z.number().nullable() });
+export type Issue = z.infer<typeof IssueRow>;
+export const AdjustmentRow = z.object({ id: z.number(), issue_id: z.number(), sector_id: z.number(), orb_id: z.number(), kind: z.enum(["balance", "position"]), asset: z.string().nullable(), decimals: z.number().nullable(), amount: z.string().nullable(), account: z.string().nullable(), explanation: z.string(), cites: z.string(), state: stateSchema(adjustmentMachine), approved_by: z.string().nullable(), created_at: z.number(), decided_at: z.number().nullable() });
+export type Adjustment = z.infer<typeof AdjustmentRow>;
+
+const issueOf = (d: Database, id: number) => row(IssueRow, d.query("SELECT * FROM issues WHERE id = ?").get(id));
+const adjustmentOf = (d: Database, id: number) => row(AdjustmentRow, d.query("SELECT * FROM adjustments WHERE id = ?").get(id));
+export const openIssues = (d: Database, sectorId?: number) => rows(IssueRow, sectorId === undefined ? d.query("SELECT * FROM issues WHERE state = 'open' ORDER BY id").all() : d.query("SELECT * FROM issues WHERE state = 'open' AND sector_id = ? ORDER BY id").all(sectorId));
+export const heldFor = (d: Database, orbId: number) => suspenseOf(d, orbId);
+const causeOf = (id: number) => `issue:${id}`;
+
+/** What a kill stops, in plain words, for whoever reads the entry above their trades. */
+function blockedBy(k: Kill): string {
+  const what = k.scope.kind === "mission" ? "this trade" : k.scope.kind === "orb" ? "this orb" : k.scope.kind === "sector" ? "this sector" : k.scope.kind === "strategy" ? "this strategy" : k.scope.kind === "release" ? "this thread" : "everything";
+  if (k.level === "freeze") return k.scope.kind === "mission" ? "This trade's exits, stops and manager are frozen." : `Nothing is sent on ${what}.`;
+  if (k.level === "flatten") return `${what[0]!.toUpperCase()}${what.slice(1)} is closing, and nothing new opens.`;
+  return `No new trades on ${what}.`;
+}
+
+function open(d: Database, c: { sector_id: number; orb_id: number | null; mission_id: number | null; key: string; kind: string; summary: string; blocked: string | null; byOfficer: boolean }) {
+  const made = row(z.object({ id: z.number() }), d.query("INSERT INTO issues (sector_id, orb_id, mission_id, key, kind, state, summary, blocked, seen_seq, opened_at) VALUES (?, ?, ?, ?, ?, 'open', ?, ?, 0, ?) RETURNING id").get(c.sector_id, c.orb_id, c.mission_id, c.key, c.kind, c.summary, c.blocked, Date.now()))!;
+  const seq = append(d, { sector_id: c.sector_id, type: "issue.opened", by: REFLEX, cause: causeOf(made.id), content: { issue_id: made.id, kind: c.kind, summary: c.summary } });
+  // The officer doesn't hear what it raised itself, so it can't wake itself.
+  if (c.byOfficer) d.query("UPDATE issues SET seen_seq = ? WHERE id = ?").run(seq, made.id);
+  return made.id;
+}
+
+function resolve(d: Database, i: Issue, why: string, by: By) {
+  move(d, issueMachine, "issues", i.id, "open", "resolved", { closed_at: String(Date.now()) });
+  for (const a of rows(AdjustmentRow, d.query("SELECT * FROM adjustments WHERE issue_id = ? AND state = 'proposed'").all(i.id))) move(d, adjustmentMachine, "adjustments", a.id, "proposed", "stale", { decided_at: String(Date.now()) });
+  append(d, { sector_id: i.sector_id, type: "issue.resolved", by, cause: causeOf(i.id), content: { issue_id: i.id, why } });
+}
+
+/** One issue per kill standing, whatever raised it. You pressed the ones you pressed: those need no telling. */
+export function syncIssues(d: Database, sectorId: number) {
+  d.transaction(() => {
+    const standing = standingKills(d, sectorId).filter((k) => k.reason !== "pressed");
+    const opened = openIssues(d, sectorId);
+    for (const k of standing) {
+      if (opened.some((i) => i.key === k.id)) continue;
+      const missionId = k.scope.kind === "mission" ? k.scope.id : null;
+      const orbId = k.scope.kind === "orb" ? k.scope.id : missionId !== null ? (getMission(d, missionId)?.orb_id ?? null) : null;
+      open(d, { sector_id: sectorId, orb_id: orbId, mission_id: missionId, key: k.id, kind: k.reason, summary: k.why, blocked: blockedBy(k), byOfficer: k.by === "compliance" });
+    }
+    for (const i of opened) {
+      if (i.kind !== "review" && !standing.some((k) => k.id === i.key)) resolve(d, i, "what it was blocking on has cleared", REFLEX);
+    }
+  }).immediate();
+}
+
+export type BalanceProposal = { asset: string; amount: string; account: CounterAccount; explanation: string; cites: string[] };
+
+const linesIn = (s: Statement) => s.lines ?? [];
+const citedElsewhere = (d: Database, orbId: number, line: string) =>
+  rows(z.object({ cites: z.string() }), d.query(`SELECT cites FROM adjustments WHERE orb_id = ? AND state IN ${sqlList(ADJUSTMENT_CITING)}`).all(orbId)).some((a) => z.array(z.string()).parse(JSON.parse(a.cites)).includes(line));
+
+/**
+ * Code's half of an adjusting entry: it clears the item exactly, against an account that adds no
+ * risk, citing lines that exist and explain nothing else. The agent can't make up money.
+ */
+export function refusalOf(d: Database, orbId: number, p: BalanceProposal, s: Statement): string | null {
+  const held = suspenseOf(d, orbId).find((m) => m.asset === p.asset);
+  if (!held) return `nothing of ${p.asset} is in suspense`;
+  if (held.amount !== p.amount) return `${p.amount} doesn't clear it: ${held.amount} of ${p.asset} is in suspense`;
+  if (!Object.hasOwn(COUNTER_ACCOUNTS, p.account)) return `${p.account} can't take the other side: only ${Object.keys(COUNTER_ACCOUNTS).join(", ")}`;
+  if (!p.explanation.trim()) return "it has no explanation";
+  if (!p.cites.length) return "it cites no statement line";
+  for (const id of p.cites) {
+    const line = linesIn(s).find((l) => l.id === id);
+    if (!line) return `the statement has no line ${id}`;
+    if (!line.moved.some((m) => m.asset === p.asset)) return `line ${id} moved no ${p.asset}`;
+    if (citedElsewhere(d, orbId, id)) return `line ${id} already explains another entry`;
+  }
+  return null;
+}
+
+const refused = (d: Database, i: Issue, reason: string) => {
+  append(d, { sector_id: i.sector_id, type: "adjustment.refused", by: REFLEX, cause: causeOf(i.id), content: { issue_id: i.id, reason } });
+  return { refused: reason };
+};
+
+function requireOpen(d: Database, id: number) {
+  const i = issueOf(d, id);
+  if (!i) throw new Refusal(404, `no issue ${id}`);
+  if (i.state !== "open") throw new Refusal(409, `issue ${id} is resolved`);
+  return i;
+}
+
+function insert(d: Database, i: Issue, c: Pick<Adjustment, "kind" | "asset" | "decimals" | "amount" | "account" | "explanation"> & { cites: string[] }) {
+  const a = row(z.object({ id: z.number() }), d.query("INSERT INTO adjustments (issue_id, sector_id, orb_id, kind, asset, decimals, amount, account, explanation, cites, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'proposed', ?) RETURNING id").get(i.id, i.sector_id, i.orb_id, c.kind, c.asset, c.decimals, c.amount, c.account, c.explanation, JSON.stringify(c.cites), Date.now()))!;
+  append(d, { sector_id: i.sector_id, type: "adjustment.proposed", by: OFFICER, cause: causeOf(i.id), content: { adjustment_id: a.id, issue_id: i.id, kind: c.kind, ...(c.asset ? { asset: c.asset, amount: c.amount, account: c.account } : {}), explanation: c.explanation, cites: c.cites } });
+  return a.id;
+}
+
+/** Posts what code has already checked: the suspense clears, and the kill ends if nothing is left. */
+function postBalance(d: Database, a: Adjustment, approvedBy: string) {
+  const held = suspenseOf(d, a.orb_id).find((m) => m.asset === a.asset);
+  // Money moved since it was proposed. What you approved isn't what is there any more.
+  if (!held || held.amount !== a.amount) {
+    move(d, adjustmentMachine, "adjustments", a.id, "proposed", "stale", { decided_at: String(Date.now()) });
+    return false;
+  }
+  const seq = append(d, { sector_id: a.sector_id, type: "adjustment.posted", by: REFLEX, cause: causeOf(a.issue_id), content: { adjustment_id: a.id, issue_id: a.issue_id, moved: held, approved_by: approvedBy } });
+  post(d, { sectorId: a.sector_id, orbId: a.orb_id, seq, entry: `adjustment:${a.id}`, legs: [{ account: accounts.suspense, money: negate(held) }, { account: COUNTER_ACCOUNTS[a.account as CounterAccount], money: held }] });
+  move(d, adjustmentMachine, "adjustments", a.id, "proposed", "posted", { approved_by: approvedBy, decided_at: String(Date.now()) });
+  liftIfClear(d, { id: a.orb_id, sector_id: a.sector_id }, REFLEX);
+  return true;
+}
+
+const policyOf = (d: Database, sectorId: number) => SectorPolicy.parse(JSON.parse(row(z.object({ policy: z.string() }), d.query("SELECT policy FROM sectors WHERE id = ?").get(sectorId))!.policy));
+const usdOf = async (valuation: Pick<Valuation, "value">, m: MoneyWire) => {
+  const amount = BigInt(m.amount);
+  return (await valuation.value(Money.of(amount < 0n ? -amount : amount, m.asset, m.decimals), { mode: "sector" })).usd.amount;
+};
+
+/** The agent proposes. Code verifies, and it posts at once only if it is small, and of a kind the platform names. */
+export async function proposeBalance(d: Database, deps: { sandboxes: Pick<Sandboxes, "statementOf">; valuation: Pick<Valuation, "value"> }, issueId: number, p: BalanceProposal) {
+  const i = requireOpen(d, issueId);
+  if (i.kind !== "unexplained_money" || i.orb_id === null) return refused(d, i, "only money in suspense can be cleared by an entry");
+  const s = await deps.sandboxes.statementOf(i.orb_id, null);
+  const asked = suspenseOf(d, i.orb_id).find((m) => m.asset === p.asset);
+  const usd = asked
+    ? await usdOf(deps.valuation, asked).catch((error) => {
+        if (error instanceof NoValue) return null;
+        throw error;
+      })
+    : null;
+  const answer = d.transaction(() => {
+    const no = refusalOf(d, i.orb_id!, p, s);
+    if (no) return refused(d, i, no);
+    if (rows(z.object({ id: z.number() }), d.query("SELECT id FROM adjustments WHERE issue_id = ? AND asset = ? AND state = 'proposed'").all(i.id, p.asset)).length) return { refused: `an entry for ${p.asset} is already waiting on the owner` };
+    const held = suspenseOf(d, i.orb_id!).find((m) => m.asset === p.asset)!;
+    const id = insert(d, i, { kind: "balance", asset: p.asset, decimals: held.decimals, amount: p.amount, account: p.account, explanation: p.explanation, cites: p.cites });
+    const limit = policyOf(d, i.sector_id).auto_approve_usd;
+    const small = limit !== undefined && usd !== null && usd <= BigInt(limit);
+    // What you moved yourself is never small enough to assume.
+    const platformSaid = p.account !== "external" && p.cites.some((c) => linesIn(s).find((l) => l.id === c)?.kind);
+    if (small && platformSaid) {
+      postBalance(d, adjustmentOf(d, id)!, "your size limit");
+      return { posted: true, adjustment_id: id };
+    }
+    return { posted: false, adjustment_id: id };
+  }).immediate();
+  syncIssues(d, i.sector_id);
+  return answer;
+}
+
+/** A disputed trade: the venue is right, and here is why. A vanished position is never small, so it always comes to you. */
+export async function proposePosition(d: Database, deps: { sandboxes: Pick<Sandboxes, "statementOf"> }, issueId: number, p: { explanation: string; cites: string[] }) {
+  const i = requireOpen(d, issueId);
+  if (i.kind !== "position_disputed" || i.mission_id === null || i.orb_id === null) return refused(d, i, "only a disputed trade can be corrected");
+  const s = await deps.sandboxes.statementOf(i.orb_id, null);
+  return d.transaction(() => {
+    if (!p.explanation.trim()) return refused(d, i, "it has no explanation");
+    if (!p.cites.length) return refused(d, i, "it cites no statement line");
+    for (const id of p.cites) {
+      if (!linesIn(s).some((l) => l.id === id)) return refused(d, i, `the statement has no line ${id}`);
+      if (citedElsewhere(d, i.orb_id!, id)) return refused(d, i, `line ${id} already explains another entry`);
+    }
+    const id = insert(d, i, { kind: "position", asset: null, decimals: null, amount: null, account: null, explanation: p.explanation, cites: p.cites });
+    return { posted: false, adjustment_id: id };
+  }).immediate();
+}
+
+/** You sign. Everything is checked again: what you saw may have moved. */
+export async function approveAdjustment(d: Database, sandboxes: Pick<Sandboxes, "statementOf">, id: number) {
+  const a = adjustmentOf(d, id);
+  if (!a) throw new Refusal(404, `no adjustment ${id}`);
+  if (a.state !== "proposed") throw new Refusal(409, `adjustment ${id} is ${a.state}`);
+  const s = a.kind === "position" ? await sandboxes.statementOf(a.orb_id, null) : null;
+  const done = d.transaction(() => {
+    const fresh = adjustmentOf(d, id)!;
+    if (fresh.state !== "proposed") throw new Refusal(409, `adjustment ${id} is ${fresh.state}`);
+    if (fresh.kind === "balance") return postBalance(d, fresh, "you");
+    const i = issueOf(d, fresh.issue_id)!;
+    const m = getMission(d, i.mission_id!)!;
+    if (!s!.positions) throw new Refusal(409, "the venue's statement says nothing about positions");
+    const gap = stated(s!, m.pair, m.side) - positionOf(d, m.id);
+    // It only ever moves down to what the venue holds: it adds no risk.
+    if (gap > 0n) {
+      move(d, adjustmentMachine, "adjustments", id, "proposed", "stale", { decided_at: String(Date.now()) });
+      return false;
+    }
+    append(d, { sector_id: a.sector_id, type: "adjustment.posted", by: USER, cause: causeOf(i.id), content: { adjustment_id: id, issue_id: i.id, approved_by: "you" } });
+    if (gap !== 0n) correctPosition(d, m, gap, accounts.platform, { why: fresh.explanation.slice(0, 200) }, USER);
+    move(d, adjustmentMachine, "adjustments", id, "proposed", "posted", { approved_by: "you", decided_at: String(Date.now()) });
+    liftKill(d, a.sector_id, i.key, "you approved the correction", USER, "conditionMet");
+    return true;
+  }).immediate();
+  syncIssues(d, a.sector_id);
+  if (!done) throw new Refusal(409, `adjustment ${id} is stale: the money moved after it was proposed, so look again`);
+  return adjustmentOf(d, id)!;
+}
+
+export function rejectAdjustment(d: Database, id: number, note?: string) {
+  const a = adjustmentOf(d, id);
+  if (!a) throw new Refusal(404, `no adjustment ${id}`);
+  if (a.state !== "proposed") throw new Refusal(409, `adjustment ${id} is ${a.state}`);
+  d.transaction(() => {
+    move(d, adjustmentMachine, "adjustments", id, "proposed", "rejected", { decided_at: String(Date.now()) });
+    append(d, { sector_id: a.sector_id, type: "adjustment.rejected", by: USER, cause: causeOf(a.issue_id), content: { adjustment_id: id, issue_id: a.issue_id, ...(note ? { note } : {}) } });
+  }).immediate();
+  return adjustmentOf(d, id)!;
+}
+
+/** Something the officer thinks is wrong. It can stop things, and never start them: you lift this. */
+export function raiseFinding(d: Database, issueId: number, f: { scope: "orb" | "sector"; level: "reduce" | "freeze"; why: string }) {
+  const i = requireOpen(d, issueId);
+  const scope = f.scope === "orb" && i.orb_id !== null ? { kind: "orb" as const, id: i.orb_id } : { kind: "sector" as const, id: i.sector_id };
+  const raised = d.transaction(() => raiseKill(d, i.sector_id, { reason: "finding", scope, level: f.level, detail: `issue-${i.id}`, why: f.why }, OFFICER)).immediate();
+  syncIssues(d, i.sector_id);
+  return raised;
+}
+
+/** An outside assistant you connected stops something. Every kill's issue opens from the journal, so it reaches you with or without a model. */
+export function raiseFromAssistant(d: Database, sectorId: number, f: { orbId: number; scope: "orb" | "sector"; level: "reduce" | "freeze"; why: string }) {
+  const scope = f.scope === "orb" ? { kind: "orb" as const, id: f.orbId } : { kind: "sector" as const, id: sectorId };
+  return d.transaction(() => raiseKill(d, sectorId, { reason: "finding", scope, level: f.level, detail: "assistant", why: f.why }, { kind: "assistant" })).immediate();
+}
+
+/** The officer thinks something looks wrong. It tells you and blocks nothing. */
+export function raiseReview(d: Database, sectorId: number, c: { orbId: number | null; missionId: number | null; why: string }) {
+  d.transaction(() => {
+    const key = `review:${c.why.slice(0, 80)}`;
+    if (!openIssues(d, sectorId).some((i) => i.key === key)) open(d, { sector_id: sectorId, orb_id: c.orbId, mission_id: c.missionId, key, kind: "review", summary: c.why, blocked: null, byOfficer: true });
+  }).immediate();
+}
+
+/** The fills since its last review, once the time has come. It reads what happened, in our own words, and nothing a thread wrote. */
+export function fillsToReview(d: Database, sectorId: number, everyMs: number, now = Date.now()) {
+  const last = row(z.object({ at: z.number(), content: z.string() }), d.query("SELECT at, content FROM journal WHERE sector_id = ? AND type = 'review.done' ORDER BY seq DESC LIMIT 1").get(sectorId));
+  if (last && now - last.at < everyMs) return null;
+  const after = last ? z.object({ through_seq: z.number() }).parse(JSON.parse(last.content)).through_seq : 0;
+  const found = rows(z.object({ seq: z.number(), at: z.number(), content: z.string() }), d.query("SELECT seq, at, content FROM journal WHERE sector_id = ? AND type = 'fill' AND seq > ? ORDER BY seq").all(sectorId, after));
+  if (!found.length) return null;
+  // The first batch waits its turn too, counted from the oldest fill in it.
+  if (!last && now - found[0]!.at < everyMs) return null;
+  return {
+    through: found.at(-1)!.seq,
+    fills: found.map((f) => {
+      const c = z.object({ mission_id: z.number(), pair: z.string(), side: z.string(), qty: z.unknown(), price: z.string(), fee: z.unknown().optional(), simulated: z.boolean() }).parse(JSON.parse(f.content));
+      return { seq: f.seq, at: f.at, ...c };
+    }),
+  };
+}
+
+export function reviewed(d: Database, sectorId: number, through: number, said: { text: string } | { reason: string }) {
+  if (!("text" in said)) return; // it hasn't looked, so these wait for its next try
+  d.transaction(() => append(d, { sector_id: sectorId, type: "review.done", by: OFFICER, content: { text: said.text, through_seq: through } })).immediate();
+}
+
+/** A review you looked at and waved away. Only a review ends this way: a kill ends on its own terms. */
+export function closeReview(d: Database, id: number, why: string, by: By) {
+  const i = requireOpen(d, id);
+  if (i.kind !== "review") throw new Refusal(409, `issue ${id} ends when what it is blocking on clears`);
+  d.transaction(() => resolve(d, i, why, by)).immediate();
+}
+
+export const saidChat = (d: Database, id: number, text: string) => {
+  const i = issueOf(d, id);
+  if (!i) throw new Refusal(404, `no issue ${id}`);
+  return d.transaction(() => append(d, { sector_id: i.sector_id, type: "issue.chat", by: USER, cause: causeOf(id), content: { issue_id: id, text } })).immediate();
+};
+
+export function issueSaid(d: Database, i: Issue, said: { text: string } | { reason: string }, through: number) {
+  d.transaction(() => {
+    if ("text" in said) {
+      append(d, { sector_id: i.sector_id, type: "issue.said", by: OFFICER, cause: causeOf(i.id), content: { issue_id: i.id, ...said, through_seq: through } });
+      d.query("UPDATE issues SET seen_seq = ? WHERE id = ?").run(through, i.id);
+      return;
+    }
+    // It keeps its place and looks again. An outage is said once, not on every try.
+    const last = row(z.object({ type: z.string() }), d.query("SELECT type FROM journal WHERE sector_id = ? AND cause = ? AND type IN ('issue.said', 'issue.failed') ORDER BY seq DESC LIMIT 1").get(i.sector_id, causeOf(i.id)));
+    if (last?.type !== "issue.failed") append(d, { sector_id: i.sector_id, type: "issue.failed", by: OFFICER, cause: causeOf(i.id), content: { issue_id: i.id, ...said, through_seq: through } });
+  }).immediate();
+}
+
+/** What an entry above your trades opens onto: what happened, what it blocks, the proposals, and the conversation. */
+export function issueView(d: Database, id: number) {
+  const i = issueOf(d, id);
+  if (!i) throw new Refusal(404, `no issue ${id}`);
+  const { seen_seq: _seen, key: _key, ...shown } = i;
+  const messages = rows(z.object({ seq: z.number(), type: z.string(), by_kind: z.string(), at: z.number(), content: z.string() }), d.query("SELECT seq, type, by_kind, at, content FROM journal WHERE sector_id = ? AND cause = ? ORDER BY seq").all(i.sector_id, causeOf(id)));
+  return {
+    ...shown,
+    held: i.orb_id !== null && i.state === "open" ? suspenseOf(d, i.orb_id) : [],
+    adjustments: rows(AdjustmentRow, d.query("SELECT * FROM adjustments WHERE issue_id = ? ORDER BY id").all(id)).map((a) => ({ ...a, cites: z.array(z.string()).parse(JSON.parse(a.cites)) })),
+    messages: messages.map((m) => ({ seq: m.seq, type: m.type, by: m.by_kind, at: m.at, ...z.record(z.string(), z.unknown()).parse(JSON.parse(m.content)) })),
+  };
+}
+
+export const issuesList = (d: Database, c: { sectorId?: number; state?: "open" | "resolved" }) => {
+  const list = rows(IssueRow, d.query("SELECT * FROM issues ORDER BY id DESC").all());
+  return list.filter((i) => (c.sectorId === undefined || i.sector_id === c.sectorId) && (c.state === undefined || i.state === c.state)).map(({ seen_seq: _s, key: _k, ...shown }) => shown);
+};
+
+/** A difference below your dust setting is posted, on the record, and blocks nothing. */
+export async function clearDust(d: Database, valuation: Pick<Valuation, "value">, orb: { id: number; sector_id: number }) {
+  const limit = policyOf(d, orb.sector_id).dust_usd;
+  if (limit === undefined) return;
+  for (const held of suspenseOf(d, orb.id)) {
+    const usd = await usdOf(valuation, held).catch((error) => {
+      if (error instanceof NoValue) return null;
+      throw error;
+    });
+    if (usd === null || usd > BigInt(limit)) continue;
+    d.transaction(() => {
+      const now = suspenseOf(d, orb.id).find((m) => m.asset === held.asset);
+      if (!now || now.amount !== held.amount) return;
+      const seq = append(d, { sector_id: orb.sector_id, type: "reconcile.dust", by: REFLEX, content: { orb_id: orb.id, moved: held, usd: String(usd) } });
+      post(d, { sectorId: orb.sector_id, orbId: orb.id, seq, entry: `dust:${orb.id}:${seq}`, legs: [{ account: accounts.suspense, money: negate(held) }, { account: accounts.platform, money: held }] });
+      liftIfClear(d, orb, REFLEX);
+    }).immediate();
+  }
+}
+
+const dayOf = (at: number) => new Date(at).toISOString().slice(0, 10);
+
+/** The day's close: the record agrees, these were the adjustments, this is still open. Code writes it, so it needs no model. */
+export function closeDay(d: Database, sectorId: number, now = Date.now()) {
+  const date = dayOf(now);
+  const cause = `day:${date}`;
+  if (d.query("SELECT 1 FROM journal WHERE sector_id = ? AND type = 'reconcile.day_closed' AND cause = ?").get(sectorId, cause)) return null;
+  const since = now - 86_400_000;
+  if (!d.query("SELECT 1 FROM journal WHERE sector_id = ? AND at >= ? AND type NOT IN ('reconcile.day_closed', 'agent.read') LIMIT 1").get(sectorId, since) && !openIssues(d, sectorId).length) return null;
+  const posted = row(z.object({ n: z.number() }), d.query("SELECT COUNT(*) AS n FROM adjustments WHERE sector_id = ? AND state = 'posted' AND decided_at >= ?").get(sectorId, since))!.n;
+  const open_ = openIssues(d, sectorId).map((i) => ({ issue_id: i.id, summary: i.summary, open_days: Math.floor((now - i.opened_at) / 86_400_000) }));
+  const content = { date, agrees: !openIssues(d, sectorId).some((i) => i.kind === "unexplained_money" || i.kind === "position_disputed"), adjustments: posted, open: open_ };
+  d.transaction(() => append(d, { sector_id: sectorId, type: "reconcile.day_closed", by: REFLEX, cause, content })).immediate();
+  return content;
+}

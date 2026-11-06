@@ -1,11 +1,12 @@
+import { serve, Says } from "./mcp.js";
+import { heard } from "./broadcast.js";
+const SAYS = {"name": "drift-net", "statement": true};
 // A network that reports its orb's fills like paper-net, plus whatever `drift` its storage holds:
 // money that moved with no action behind it, the thing reconciliation exists to catch.
-const rpc = (id, body) => Response.json({ jsonrpc: "2.0", id, ...body });
-export default {
-  async fetch(request, env) {
-    const { id, method, params } = await request.json();
-    if (method === "ping") return rpc(id, { result: {} });
-    if (method !== "resources/read" || params?.uri !== "balances://orb") return rpc(id, { error: { message: "no" } });
+export default serve({
+  name: "drift-net",
+  async read(uri, env) {
+    if (uri.split("?")[0] !== "statement://orb") throw new Says(`no ${uri}`);
     const held = new Map([["paper:usdc", { amount: 1000n, decimals: 6 }]]);
     for (const m of await env.fills.moved()) {
       const was = held.get(m.asset) ?? { amount: 0n, decimals: m.decimals };
@@ -15,8 +16,7 @@ export default {
     // A slow balance read: trades can start and finish while it is out.
     if (store.delay) await new Promise((r) => setTimeout(r, store.delay));
     if (store.drift) held.get("paper:usdc").amount += BigInt(store.drift);
-    return rpc(id, {
-      result: { address: null, as_of: Date.now(), balances: [...held].map(([asset, v]) => ({ amount: String(v.amount), asset, decimals: v.decimals })) },
-    });
+    return { address: null, as_of: Date.now(), balances: [...held].map(([asset, v]) => ({ amount: String(v.amount), asset, decimals: v.decimals })) };
   },
-};
+  bus: (request, env, ctx, app) => heard(request, env, ctx, app, SAYS),
+});

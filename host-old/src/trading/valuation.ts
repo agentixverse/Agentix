@@ -69,12 +69,15 @@ function paperVenue(db: Database) {
   return venues[0]!;
 }
 
-export function createValuation(deps: { db: () => Database | null; sandboxes: Pick<Sandboxes, "call">; maxAgeMs?: number; timeoutMs?: number }) {
+/** Where a USD price comes from: your source for real money; the simulated thread that prices made-up money. */
+export const priceRelease = (db: Database, madeUp: boolean) => (madeUp ? paperVenue(db) : chosenSource(db));
+
+export function createValuation(deps: { db: () => Database | null; sandboxes: Pick<Sandboxes, "read">; maxAgeMs?: number; timeoutMs?: number }) {
   const maxAgeMs = deps.maxAgeMs ?? 60_000;
 
   return {
-    /** A paper sector uses the paper venue's prices; a live one, the source you chose. */
-    async value(m: Money, o: { mode: "paper" | "live"; at?: number }): Promise<Value> {
+    /** Made-up money uses the simulated thread that prices it; real money, the source you chose. A paper sector's own value prefers your source. */
+    async value(m: Money, o: { mode: "paper" | "live" | "sector"; at?: number }): Promise<Value> {
       const { quote, source } = await this.quoteOf(m.asset, o);
       return valueInUsd(m, quote, { at: o.at ?? Date.now(), maxAgeMs, source });
     },
@@ -85,15 +88,15 @@ export function createValuation(deps: { db: () => Database | null; sandboxes: Pi
       return { closed: quote.closed === true, usd: (m: Money) => valueInUsd(m, quote, { at: Date.now(), maxAgeMs, source }).usd.amount };
     },
 
-    async quoteOf(asset: string, o: { mode: "paper" | "live"; at?: number }) {
+    async quoteOf(asset: string, o: { mode: "paper" | "live" | "sector"; at?: number }) {
       const d = deps.db();
       if (!d) throw new NoValue("the database is closed");
-      const release = o.mode === "paper" ? paperVenue(d) : chosenSource(d);
+      const release = o.mode === "paper" ? paperVenue(d) : o.mode === "sector" ? (priceSource(d) ? chosenSource(d) : paperVenue(d)) : chosenSource(d);
       const source = release.manifest.name;
       const uri = `market://${encodeURIComponent(asset)}/${encodeURIComponent(USD.asset)}/quote${o.at === undefined ? "" : `?at=${o.at}`}`;
       let reply: unknown;
       try {
-        reply = await deps.sandboxes.call({ release_hash: release.hash, thread: source, orb_id: 0, sector_id: 0 }, "resources/read", { uri }, deps.timeoutMs);
+        reply = await deps.sandboxes.read({ release_hash: release.hash, thread: source, orb_id: 0, sector_id: 0 }, uri, { ...(deps.timeoutMs === undefined ? {} : { timeoutMs: deps.timeoutMs }) });
       } catch (error) {
         throw new NoValue(`${source} can't be asked for a price: ${(error as Error).message}`);
       }

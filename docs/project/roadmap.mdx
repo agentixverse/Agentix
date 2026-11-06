@@ -14,7 +14,7 @@ Each flow ends with something you can run and see, and each stands on the one be
 | **03 Sandbox** | threads run in workerd with scope fixed at start; no outbound by default | Done; threads that declare `hosts` refuse to start until the allowlist is built |
 | **04 Door and actions** | open and close through the door, with action ids, `unknown`, and boot recovery | Done, for trades. Transfers and signatures aren't built, and a manual mission has no deployment until Flow 07 |
 | **05 Reflex** | one block runs over history, then live, unchanged | Done. A deployment is created already deployed; fitting, pause and wind-down come in Flow 07 |
-| **06 Scout and managers** | a signal wakes the scout, a mission starts, its manager watches | Done, on Mastra. The scout judges each signal alone; batching one bar's signals is build plan 2.3; asking the scout for a trade comes in Flow 07, and scheduled check-ins aren't built |
+| **06 Scout and managers** | a signal wakes the scout, a mission starts, its manager watches | Done, on Mastra. The scout judges each signal alone; batching one bar's signals is build plan 4.6, and today the earlier signal wins; asking the scout for a trade comes in Flow 07, and scheduled check-ins are build plan 4.6 |
 | **07 Deployments** | fit, approve, deploy, pause, wind down, undeploy; and a trade you ask the scout for, as a one-trade deployment | Started: templates state their values, a deployment waits for your approval of exactly what you saw, and the studio fills the way its thread says |
 | **08 Truthful views** | portfolio and P&L with units, `as_of` and coverage | Planned |
 
@@ -24,7 +24,7 @@ A candle sniffer enters, arms a stop, survives a restart, and closes with a reco
 
 ## After that
 
-Live network threads, thread-contributed UI ([the plan](/project/thread-ui-plan)), bridges and lending, notifications.
+Live network threads, thread-contributed UI on the web and in a GPUI app ([the plan](/project/thread-ui-plan)), bridges and lending, notifications.
 
 **The scout asks you.** A sector's checklist block can mark a line as needing a person. When a signal reaches that line, the scout asks you instead of deciding, with a deadline, and silence is a no-go. Not specified yet: where the question appears, and how long the deadline is.
 
@@ -33,7 +33,7 @@ Live network threads, thread-contributed UI ([the plan](/project/thread-ui-plan)
 1. Does the tradespace policy stand alone, or is it a default that sectors copy?
 2. Is the scout's deadline a fixed ten seconds, or a sector setting?
 3. Money in expressions: CEL has no number big enough for an amount in wei, so limits need a money type of their own.
-4. Whole numbers next to prices: CEL refuses `2 * atr(14)` and `close(0) > 3000`, because it never mixes whole numbers and decimals. Either the reflex rewrites such a `2` as `2.0` before checking, or authors write `2.0`. Adding overloads to `*` and `+` doesn't work: cel-go then refuses to build the program.
+4. **Closed (build plan 2.3):** whole numbers next to prices. The reflex reads a whole number written next to anything that isn't whole as a decimal, so `2 * atr(14)` and `close(0) > 3000` both work. A whole-number name mixed with a price, such as `bars_held * close(0)`, is still refused.
 5. Indicators you write yourself, or that a thread contributes: how they are written and checked.
 6. How a test fills orders that a fee and slippage can't describe, such as a pool's price curve or a loan's interest.
 7. A strategy with legs on two orbs, such as an arbitrage: two missions that open and close together.

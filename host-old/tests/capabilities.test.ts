@@ -45,16 +45,23 @@ describe("the page's valid threads", () => {
   });
 });
 
+const SAYS_STATEMENT = { publishes: ["statement.{orb}"], subscribes: ["schedule.recheck"] };
+
 describe("the page's refused threads", () => {
   // Each row on the page, as a manifest. A row with no manifest here, or the reverse, fails.
   const REFUSED: Record<string, object> = {
+    '`reads: [{ name: "x", uri_template: "statement://orb", … }]`': { reads: [{ name: "x", uri_template: "statement://orb", description: "d" }] },
+    '`reads: [{ name: "x", uri_template: "no scheme", … }]`': { reads: [{ name: "x", uri_template: "no scheme", description: "d" }] },
+    "two `reads` with the same name": { reads: [{ name: "x", uri_template: "a://b", description: "d" }, { name: "x", uri_template: "a://c", description: "d" }] },
+    "`statement` with no `statement.{orb}` in `publishes` and `schedule.recheck` in `subscribes`": { ...NET, ...ACCOUNT, capabilities: { simulated: true, statement: {} } },
+    "`intervals` with no `market.<name>.*` in `publishes`, and `bar.*` and `wanted.<name>` in `subscribes`": { capabilities: { market_data: { intervals: ["1m"], history_days: 1 } } },
     "`capabilities: { margin: { … } }`": { capabilities: { margin: {} } },
     '`trade: { order_types: ["market", "iceberg"], … }`': { ...EXT, capabilities: { ...INSTR, trade: { ...TRADE, order_types: ["market", "iceberg"] } } },
     '`trade: { order_types: ["limit"], … }`': { ...EXT, capabilities: { ...INSTR, trade: { ...TRADE, order_types: ["limit"] } } },
     "`trade` with no `instruments`": { ...EXT, capabilities: { trade: TRADE } },
     '`sides: ["long", "short"]` with no `reduce_only`': { ...EXT, capabilities: { ...INSTR, trade: { ...TRADE, sides: ["long", "short"] } } },
     "`trade` on a thread with neither `network` nor `requires`": { ...ACCOUNT, capabilities: { ...INSTR, trade: TRADE } },
-    "`network` with no `statement`": { ...NET, ...ACCOUNT, capabilities: { simulated: true } },
+    "`network` with no `statement`, and not `simulated`": { ...NET, ...ACCOUNT, capabilities: {} },
     '`custody: "thread"` with `sign`': { ...NET, ...ACCOUNT, permissions: ["wallet"], capabilities: { simulated: false, statement: {}, sign: { chains: ["eip155:1"], standards: ["eip712"] } } },
     '`custody: "wallet"` with no `sign`': { network: { id: "n", custody: "wallet" }, ...ACCOUNT, capabilities: { statement: {} } },
     "`simulated: true` with `transfer`": { ...EXT, capabilities: { simulated: true, transfer: { assets: ["erc20:0xa"] } } },
@@ -97,8 +104,10 @@ describe("what must go together", () => {
     no({ capabilities: { market_data: { depth: true } } });
     no({ capabilities: { market_data: { intervals: ["1m"] } } });
   });
-  test("simulated refuses signing; a live custodian needs a login; a statement belongs to a network", () => {
-    no({ network: { id: "n", custody: "wallet" }, ...ACCOUNT, permissions: ["wallet"], capabilities: { simulated: true, statement: {}, sign: { chains: ["eip155:1"], standards: ["eip712"] } } });
+  test("a testnet can sign; a simulated network may have no account; a live custodian needs a login; a statement belongs to a network", () => {
+    yes({ network: { id: "n", custody: "wallet" }, ...ACCOUNT, ...SAYS_STATEMENT, permissions: ["wallet"], capabilities: { simulated: true, statement: {}, sign: { chains: ["eip155:1"], standards: ["eip712"] } } });
+    yes({ ...NET, capabilities: { simulated: true } });
+    no({ ...NET, capabilities: {} });
     no({ ...NET, ...ACCOUNT, capabilities: { statement: {} } });
     no({ ...EXT, capabilities: { simulated: true, statement: {} } });
   });
@@ -137,8 +146,9 @@ describe("what counts as asking for more", () => {
       [data({ simulated: true }), data({}), false],
       [data({}), data({ simulated: true }), false],
     ],
-    "New market data, data topics, statement parts": [
+    "New market data, data topics, statement parts, `reads`": [
       [data({ market_data: { quotes: true } }), data({ market_data: { quotes: true, depth: true } }), true],
+      [data({ market_data: { quotes: true } }), { ...data({ market_data: { quotes: true } }), reads: [{ name: "oi", uri_template: "oi://{+pair}", description: "Open interest." }] }, true],
     ],
     "Anything taken away": [[dex({ order_types: ["market", "stop"] }), dex(), true]],
   };
@@ -209,7 +219,7 @@ describe("through the door, with real workerd", () => {
       writeFileSync(join(threads, name, "logic/worker.js"), "export default { fetch() { return new Response('x'); } };");
       writeFileSync(join(threads, name, "agx.json"), JSON.stringify({ name, version: "1.0.0", author: "t", hosts: [], account: "A test thread.", ...m }));
     };
-    write("live-net", { network: { id: "paper", custody: "thread" }, permissions: ["secrets"], capabilities: { statement: {}, credentials: { kinds: ["api_key"] } } });
+    write("live-net", { network: { id: "paper", custody: "thread" }, ...SAYS_STATEMENT, permissions: ["secrets"], capabilities: { statement: {}, credentials: { kinds: ["api_key"] } } });
     write("live-signer", { requires: { network: "paper@^1" }, permissions: ["wallet"], capabilities: { sign: { chains: ["eip155:1"], standards: ["eip712"] } } });
     const proc = Bun.spawn(["bun", "run", FIXTURE], { env: { ...process.env, AGENTIX_DATA_DIR: dir, AGENTIX_PORT: "0", AGENTIX_THREADS_DIR: threads, CONNECT: "real" }, stdout: "pipe", stderr: "ignore" });
     procs.push(proc);
@@ -226,7 +236,7 @@ describe("through the door, with real workerd", () => {
       return { status: res.status, body: (await res.json()) as any };
     };
     const sector = (await call("POST", "/sectors", { command_id: "s-1-aaaa", name: "S", mode: "paper" })).body;
-    const orb = (await call("POST", "/orbs", { command_id: "o-1-aaaa", sector_id: sector.id, name: "O", network: "paper-net", extensions: ["lots-dex"] })).body;
+    const orb = (await call("POST", "/orbs", { command_id: "o-1-aaaa", sector_id: sector.id, name: "O", network: "fault-net", extensions: ["lots-dex"] })).body;
     for (let i = 0; i < 200 && (await call("GET", `/orbs/${orb.id}`)).body.state !== "connected"; i++) await Bun.sleep(25);
     let n = 0;
     const start = (body: object) => call("POST", "/missions", { command_id: `m-${n++}-aaaaaa`, orb_id: orb.id, pair: "ETH/USDC", side: "buy", ...body });

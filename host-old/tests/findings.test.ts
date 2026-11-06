@@ -71,7 +71,7 @@ async function until(check: () => Promise<boolean>, ms = 10_000, what = "") {
   throw new Error(`timed out waiting for ${what}`);
 }
 
-async function setup(env: Record<string, string> = {}, network = "paper-net", extensions = ["fault-dex"]) {
+async function setup(env: Record<string, string> = {}, network = "fault-net", extensions = ["fault-dex"]) {
   const dir = mkdtempSync(join(tmpdir(), "agentix-f-"));
   dirs.push(dir);
   const threads = mkdtempSync(join(tmpdir(), "agentix-ft-"));
@@ -81,7 +81,7 @@ async function setup(env: Record<string, string> = {}, network = "paper-net", ex
   const { sector, orb } = await desk(h, network, extensions);
   return { dir, threads, h, sector, orb };
 }
-async function desk(h: Host, network = "paper-net", extensions = ["fault-dex"]) {
+async function desk(h: Host, network = "fault-net", extensions = ["fault-dex"]) {
   const sector = (await h.call("POST", "/sectors", { command_id: cmd(), name: "Desk", mode: "paper" })).body;
   // These test the reflex alone. The scout has its own tests.
   await h.call("PATCH", `/sectors/${sector.id}`, { scout_on: false });
@@ -98,9 +98,9 @@ function inject(dir: string, sectorId: number, type: string, content: unknown) {
   db.close();
 }
 
-const ALWAYS = "export function evaluate() { return true; }";
-const NEVER = "export function evaluate() { return false; }";
-const CRASH = "export function evaluate() { throw new Error('boom'); }";
+const ALWAYS = "true";
+const NEVER = "false";
+const CRASH = "1 / 0 > 0";
 const template = (h: Host, probe: string, exit = NEVER, extra: any[] = []) =>
   h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "probe", code: probe }, { kind: "auto_exit", name: "exit", code: exit }, ...extra] });
 // A deployment waits for you, so these approve exactly what they were shown.
@@ -136,9 +136,9 @@ describe("a promise the host made survives a crash", () => {
 });
 
 describe("one bad unit reaches only its own scope", () => {
-  test("a threshold the scan would flag is refused when you set it", async () => {
+  test("a threshold that fails its checks is refused when you set it", async () => {
     const { h, sector } = await setup();
-    const code = "// see https://example.com\nexport function evaluate(f) { return false; }";
+    const code = "close(0) > 1"; // a threshold sees the sector's facts, and no bars
     const r = await h.call("PUT", `/sectors/${sector.id}/policy`, { thresholds: [{ id: "linked", code, effect: "reduce" }] });
     expect(r.status).toBe(400);
   });
@@ -192,9 +192,8 @@ describe("one bad unit reaches only its own scope", () => {
 
 describe("draining admits nothing new", () => {
   test("a signal still being checked when you stop the host doesn't open a mission", async () => {
-    const { h, dir, sector, orb } = await setup();
-    const slowYes = "export async function evaluate() { await new Promise((r) => setTimeout(r, 1200)); return true; }";
-    const t = (await template(h, ALWAYS, NEVER, [{ kind: "condition", name: "slow", code: slowYes }])).body;
+    const { h, dir, sector, orb } = await setup({ AGENTIX_FAIL_POINTS: "reflex.entry.checking=delay(1200)" });
+    const t = (await template(h, ALWAYS, NEVER)).body;
     await deploy(h, t.version_id, orb);
     await until(async () => (await journal(h, sector)).some((e) => e.type === "signal"), 10_000, "a signal");
     h.proc.kill("SIGTERM");

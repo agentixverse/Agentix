@@ -1,66 +1,244 @@
 import type { Database } from "bun:sqlite";
-import type { Sandboxes } from "../sandbox/sandboxes";
-import { ThreadUnavailable } from "../sandbox/sandboxes";
-import { balancesOf } from "../trading/books";
-import { liftKill, raiseKill } from "../trading/kills";
+import { z } from "zod";
+import { Amounts, BrokenRule, failPoint, Money, type MoneyWire, row, rows, sqlList } from "@agentix/kernel";
+import { ACTION_FINAL, ACTION_IN_FLIGHT } from "../lifecycle/machines";
+import { type Sandboxes, Statement, ThreadUnavailable } from "../sandbox/sandboxes";
+import { accounts, balancesOf, post, type Leg } from "../trading/books";
 import { append, type By } from "../trading/journal";
-import { Amounts, Money, type MoneyWire, sqlList } from "@agentix/kernel";
-import { ACTION_IN_FLIGHT } from "../lifecycle/machines";
+import { liftKill, raiseKill, standingKills } from "../trading/kills";
+import { MissionRow, positionOf, settleMission } from "../trading/positions";
+import { setOutsideCare, statementRead } from "../tradespace/orbs";
+
+// Reconciliation's code half (docs/threads/reconciliation.mdx#the-process): the record against the
+// venue's statement, in double entry. What a line explains is posted, and what nothing explains
+// goes to suspense, with the orb taking no new risk until it clears. The verdict compares two
+// readings, so they must be of one moment: nothing unanswered before the read, and no action
+// started since. A stop still waiting at the venue is no such thing: open_orders says where it stands.
 
 const REFLEX: By = { kind: "reflex" };
+const USER: By = { kind: "user" };
+// One failed read is a slow thread. Three in a row is an orb nobody can check.
+const MISSES_BEFORE_UNVERIFIED = 3;
+const UNSETTLED = ACTION_IN_FLIGHT.filter((s) => s !== "resting");
+export const negate = (m: MoneyWire): MoneyWire => ({ ...m, amount: String(-BigInt(m.amount)) });
+/** What a platform did to you, unless you moved it yourself. */
+const counterAccount = (kind: string) => (/deposit|withdraw|transfer/i.test(kind) ? accounts.external : accounts.platform);
 
-type Baseline = { seq: number; balances: MoneyWire[] };
+const Orb = z.object({ statement_next: z.string().nullable(), outside_care: z.string().nullable() });
+const orbFacts = (d: Database, orbId: number) => row(Orb, d.query("SELECT statement_next, outside_care FROM orbs WHERE id = ?").get(orbId))!;
 
-function baselineOf(d: Database, sectorId: number, orbId: number): Baseline | null {
-  const row = d
-    .query("SELECT seq, content FROM journal WHERE sector_id = ? AND type = 'reconcile.baseline' AND json_extract(content, '$.orb_id') = ? ORDER BY seq DESC LIMIT 1")
-    .get(sectorId, orbId) as { seq: number; content: string } | null;
-  return row && { seq: row.seq, balances: (JSON.parse(row.content) as { balances: MoneyWire[] }).balances };
+/** What sits in suspense for an orb, coin by coin, with nothing at zero. */
+export function suspenseOf(d: Database, orbId: number): MoneyWire[] {
+  const legs = rows(z.object({ asset: z.string(), decimals: z.number(), amount: z.string() }), d.query("SELECT asset, decimals, amount FROM postings WHERE orb_id = ? AND account = ?").all(orbId, accounts.suspense));
+  return new Amounts().addAll(legs.map((p) => Money.of(p.amount, p.asset, p.decimals))).toWire().filter((m) => BigInt(m.amount) !== 0n);
 }
 
-// A balance change no action explains: on venues that hold their own keys, money can move without
-// Agentix. An action in flight may be the explanation, so this only rules once they have settled.
-// The verdict compares two readings, the record and the thread, so they must be of one moment:
-// nothing in flight before the read, and no action at all started since. Actions are only ever
-// added, so their count says whether anything happened in between.
-export async function reconcileOrb(d: Database, sandboxes: Pick<Sandboxes, "balancesOf">, orb: { id: number; sector_id: number }) {
-  const busy = () => d.query(`SELECT 1 FROM actions WHERE orb_id = ? AND state IN ${sqlList(ACTION_IN_FLIGHT)} LIMIT 1`).get(orb.id);
-  const count = () => (d.query("SELECT COUNT(*) AS n FROM actions WHERE orb_id = ?").get(orb.id) as { n: number }).n;
-  if (busy()) return;
-  const before = count();
-  let report;
-  try {
-    report = await sandboxes.balancesOf(orb.id);
-  } catch (error) {
-    if (error instanceof ThreadUnavailable) return;
-    throw error;
+export function liftIfClear(d: Database, orb: { id: number; sector_id: number }, by: By) {
+  if (!suspenseOf(d, orb.id).length) liftKill(d, orb.sector_id, `unexplained_money:orb-${orb.id}`, "nothing is left in suspense", by, "conditionMet");
+}
+
+const holding = (d: Database, orbId: number) => rows(MissionRow, d.query("SELECT * FROM missions WHERE orb_id = ? AND state != 'closed'").all(orbId)).filter((m) => positionOf(d, m.id) > 0n);
+
+function entryAsset(d: Database, missionId: number) {
+  return row(z.object({ qty_asset: z.string(), qty_decimals: z.number() }), d.query("SELECT qty_asset, qty_decimals FROM actions WHERE mission_id = ? AND effect = 'open' LIMIT 1").get(missionId));
+}
+
+/** Sets a mission's position to what the venue holds, and closes it if that is nothing. */
+export function correctPosition(d: Database, m: z.infer<typeof MissionRow>, by_: bigint, against: string, content: object, by: By) {
+  const asset = entryAsset(d, m.id)!;
+  const money = { amount: String(by_), asset: asset.qty_asset, decimals: asset.qty_decimals };
+  const seq = append(d, { sector_id: m.sector_id, type: "reconcile.position", by, cause: String(m.id), content: { mission_id: m.id, moved: money, ...content } });
+  post(d, { sectorId: m.sector_id, orbId: m.orb_id, seq, entry: `position:${m.id}:${seq}`, legs: [{ account: accounts.position(m.id), money }, { account: against, money: negate(money) }] });
+  settleMission(d, m.id, by);
+}
+
+export const stated = (s: Statement, pair: string, side: string) => {
+  const found = s.positions?.find((p) => p.pair === pair && p.side === (side === "buy" ? "long" : "short"));
+  return found ? BigInt(found.qty.amount) : 0n;
+};
+
+function checkPositions(d: Database, orb: { id: number; sector_id: number }, s: Statement, explaining: readonly MoneyWire[]) {
+  if (!s.positions) return;
+  const ours = new Map<string, bigint>();
+  for (const m of holding(d, orb.id)) {
+    const have = positionOf(d, m.id);
+    ours.set(`${m.pair} ${m.side === "buy" ? "long" : "short"}`, have);
+    const venue = stated(s, m.pair, m.side);
+    const id = `position_disputed:mission-${m.id}`;
+    if (venue >= have) {
+      liftKill(d, orb.sector_id, id, "the venue holds it again", REFLEX, "conditionMet");
+      continue;
+    }
+    const gone = have - venue;
+    const asset = entryAsset(d, m.id);
+    const line = asset && explaining.find((x) => x.asset === asset.qty_asset && x.amount === String(-gone));
+    if (line) {
+      // The venue said why: a liquidation, or a close on its website. The trade ends there.
+      correctPosition(d, m, -gone, accounts.platform, { why: "a line on the venue's statement explains it" }, REFLEX);
+      continue;
+    }
+    if (!standingKills(d, orb.sector_id).some((k) => k.id === id)) {
+      append(d, { sector_id: orb.sector_id, type: "reconcile.disputed", by: REFLEX, cause: String(m.id), content: { mission_id: m.id, ours: String(have), venue: String(venue), as_of: s.as_of } });
+      raiseKill(d, orb.sector_id, { reason: "position_disputed", scope: { kind: "mission", id: m.id }, why: `we hold ${have} of ${m.pair}, and the venue says ${venue}` }, REFLEX);
+    }
   }
+  // A position Agentix never opened is never adopted: no new risk, until you decide.
+  const outside: string[] = JSON.parse(orbFacts(d, orb.id).outside_care ?? "[]");
+  const foreign = new Set(s.positions.filter((p) => !outside.includes(p.pair) && BigInt(p.qty.amount) > (ours.get(`${p.pair} ${p.side}`) ?? 0n)).map((p) => p.pair));
+  for (const p of s.positions) {
+    if (foreign.has(p.pair)) raiseKill(d, orb.sector_id, { reason: "foreign_position", scope: { kind: "orb", id: orb.id }, detail: p.pair, why: `the venue holds ${p.qty.amount} of ${p.pair}, and no trade here opened it` }, REFLEX);
+  }
+  for (const k of standingKills(d, orb.sector_id)) {
+    const prefix = `foreign_position:orb-${orb.id}:`;
+    if (k.id.startsWith(prefix) && !foreign.has(k.id.slice(prefix.length))) liftKill(d, orb.sector_id, k.id, "it is gone, or outside Agentix's care", REFLEX, "conditionMet");
+  }
+}
+
+function applyStatement(d: Database, orb: { id: number; sector_id: number }, s: Statement): readonly string[] {
+  const asks: string[] = [];
+  const facts = orbFacts(d, orb.id);
+  const opening = facts.statement_next === null;
+  const actionState = (id: string) => row(z.object({ state: z.string() }), d.query("SELECT state FROM actions WHERE id = ? AND orb_id = ?").get(id, orb.id))?.state;
+
+  // Timing: a stop that has fired, or a line for an action not settled yet. Listed, not judged.
+  const waiting = rows(z.object({ id: z.string() }), d.query("SELECT id FROM actions WHERE orb_id = ? AND state = 'resting'").all(orb.id)).map((a) => a.id);
+  if (s.open_orders) asks.push(...waiting.filter((id) => !s.open_orders!.some((o) => o.client_id === id)));
+  for (const line of s.lines ?? []) {
+    const state = line.client_id ? actionState(line.client_id) : undefined;
+    if (line.client_id && state && !ACTION_FINAL.some((f) => f === state)) asks.push(line.client_id);
+  }
+  if (asks.length) return [...new Set(asks)];
+
+  const explaining: MoneyWire[] = [];
+  const baseline = row(z.object({ content: z.string() }), d.query("SELECT content FROM journal WHERE sector_id = ? AND type = 'reconcile.baseline' AND json_extract(content, '$.orb_id') = ? ORDER BY seq LIMIT 1").get(orb.sector_id, orb.id));
+  const opened = new Set<string>(baseline ? z.object({ lines: z.array(z.string()).optional() }).parse(JSON.parse(baseline.content)).lines ?? [] : []);
+  if (!opening) {
+    for (const line of s.lines ?? []) {
+      if (line.client_id && actionState(line.client_id)) continue; // that action's fill, through the door
+      if (opened.has(line.id)) continue; // the opening balance already holds it
+      if (d.query("SELECT 1 FROM postings WHERE entry = ? LIMIT 1").get(`line:${orb.id}:${line.id}`)) continue; // a statement repeats its recent lines
+      explaining.push(...line.moved);
+      const seq = append(d, { sector_id: orb.sector_id, type: "reconcile.posted", by: REFLEX, content: { orb_id: orb.id, line } });
+      const legs: Leg[] = line.moved.flatMap((m) => [{ account: accounts.asset(m.asset), money: m }, { account: counterAccount(line.kind), money: negate(m) }]);
+      post(d, { sectorId: orb.sector_id, orbId: orb.id, seq, entry: `line:${orb.id}:${line.id}`, legs });
+    }
+  }
+
+  const decimals = new Map<string, number>(s.balances.map((b) => [b.asset, b.decimals]));
+  const books = balancesOf(d, orb.id);
+  for (const b of books.toWire()) if (!decimals.has(b.asset)) decimals.set(b.asset, b.decimals);
+  const off = books.differences(new Amounts().addAll(s.balances.map(Money.from)));
+  if (opening) {
+    // Where the account stands when Agentix first looks. Nothing to compare it with.
+    const seq = append(d, { sector_id: orb.sector_id, type: "reconcile.baseline", by: REFLEX, content: { orb_id: orb.id, balances: s.balances, as_of: s.as_of, lines: (s.lines ?? []).map((l) => l.id) } });
+    const legs: Leg[] = off.flatMap(({ asset, want, got }) => {
+      const money = { amount: String(BigInt(got) - BigInt(want)), asset, decimals: decimals.get(asset)! };
+      return [{ account: accounts.asset(asset), money }, { account: accounts.external, money: negate(money) }];
+    });
+    post(d, { sectorId: orb.sector_id, orbId: orb.id, seq, entry: `opening:${orb.id}`, legs });
+  } else {
+    for (const { asset, want, got } of off) {
+      const money = { amount: String(BigInt(got) - BigInt(want)), asset, decimals: decimals.get(asset)! };
+      const seq = append(d, { sector_id: orb.sector_id, type: "reconcile.unexplained", by: REFLEX, cause: `reconcile:${orb.id}:${asset}`, content: { orb_id: orb.id, asset, expected: String(want), reported: String(got), as_of: s.as_of } });
+      post(d, { sectorId: orb.sector_id, orbId: orb.id, seq, entry: `suspense:${orb.id}:${seq}`, legs: [{ account: accounts.asset(asset), money }, { account: accounts.suspense, money: negate(money) }] });
+      raiseKill(d, orb.sector_id, { reason: "unexplained_money", scope: { kind: "orb", id: orb.id }, why: `${asset} is ${got}, and the record explains ${want}` }, REFLEX);
+    }
+    liftIfClear(d, orb, REFLEX);
+  }
+  checkPositions(d, orb, s, explaining);
+  statementRead(d, orb.id, s.next ?? "");
+  return [];
+}
+
+// When each orb last spoke. Nothing heard since a boot counts from that boot.
+const lastHeard = new WeakMap<Database, Map<number, number>>();
+const heardMap = (d: Database) => {
+  const m = lastHeard.get(d) ?? new Map<number, number>();
+  lastHeard.set(d, m);
+  return m;
+};
+const lastMoved = (d: Database, orbId: number) =>
+  row(z.object({ at: z.number().nullable() }), d.query(`SELECT MAX(at) AS at FROM (SELECT MAX(created_at) AS at FROM actions WHERE orb_id = ? UNION ALL SELECT MAX(j.visible_at) FROM journal j JOIN actions a ON a.id = j.cause WHERE j.type = 'fill' AND a.orb_id = ?)`).get(orbId, orbId))?.at ?? 0;
+const ErrorSaid = z.object({ error: z.object({ kind: z.string(), retry_after_ms: z.number().optional(), message: z.string().optional() }) });
+
+/**
+ * A thread broadcast its statement (docs/threads/reconciliation.mdx#the-process). Anything unanswered
+ * means the two readings aren't of one moment, so this one is skipped and the next one decides.
+ */
+export async function statementHeard(d: Database, sandboxes: Pick<Sandboxes, "statementSaid">, orb: { id: number; sector_id: number }, body: unknown, askAbout?: (actionId: string) => Promise<void>) {
+  const said = ErrorSaid.safeParse(body);
+  if (said.success) {
+    sandboxes.statementSaid(orb.id, said.data.error);
+    return;
+  }
+  const parsed = Statement.safeParse(body);
+  if (!parsed.success) return; // rubbish is no statement
+  const statement = parsed.data;
+  // Read before our newest fill, or with something still unanswered, it isn't of one moment with the
+  // record. The thread is alive, so this isn't silence, and the next one decides.
+  if (d.query(`SELECT 1 FROM actions WHERE orb_id = ? AND state IN ${sqlList(UNSETTLED)} LIMIT 1`).get(orb.id) || statement.as_of <= lastMoved(d, orb.id)) {
+    heardMap(d).set(orb.id, Date.now());
+    return;
+  }
+  failPoint("reconcile.statement");
+  let asks: readonly string[];
+  try {
+    asks = d.transaction(() => {
+      const answer = applyStatement(d, orb, statement);
+      liftKill(d, orb.sector_id, `no_statement:orb-${orb.id}`, "a statement arrived", REFLEX, "conditionMet");
+      return answer;
+    }).immediate();
+  } catch (error) {
+    // A statement the record can't hold, such as one coin in two different decimals, is no statement.
+    if (error instanceof BrokenRule) throw error;
+    return;
+  }
+  heardMap(d).set(orb.id, Date.now());
+  sandboxes.statementSaid(orb.id, null);
+  for (const id of asks) await askAbout?.(id).catch(() => {});
+}
+
+/** On the clock: an orb that has said nothing for too long is unverified. A wait isn't silence, until it has gone on so long that nobody can check it. */
+export function noticeSilence(d: Database, sandboxes: Pick<Sandboxes, "statementGateSince" | "gateMaxMs">, orb: { id: number; sector_id: number }, dueMs: number, now = Date.now()) {
+  const heard = heardMap(d);
+  if (!heard.has(orb.id)) heard.set(orb.id, now);
+  const since = sandboxes.statementGateSince(orb.id);
+  // A wait isn't silence, and the clock starts again when it ends.
+  if (since !== null && now - since <= sandboxes.gateMaxMs) heard.set(orb.id, now);
+  const quiet = since !== null ? now - since > sandboxes.gateMaxMs : now - heard.get(orb.id)! > dueMs;
+  if (!quiet) return;
+  d.transaction(() => raiseKill(d, orb.sector_id, { reason: "no_statement", scope: { kind: "orb", id: orb.id }, why: `no statement for ${Math.round((now - heard.get(orb.id)!) / 1000)} seconds` }, REFLEX)).immediate();
+}
+
+/** You looked. What sits in suspense is yours, on the record under your name, and the kill ends on that. */
+export function acceptBalances(d: Database, orb: { id: number; sector_id: number }) {
   d.transaction(() => {
-    if (busy() || count() !== before) return; // something happened while we were asking
-    const base = baselineOf(d, orb.sector_id, orb.id);
-    if (!base) {
-      append(d, { sector_id: orb.sector_id, type: "reconcile.baseline", by: REFLEX, content: { orb_id: orb.id, balances: report.balances, as_of: report.as_of } });
-      return;
+    const held = suspenseOf(d, orb.id);
+    if (held.length) {
+      const seq = append(d, { sector_id: orb.sector_id, type: "reconcile.accepted", by: USER, content: { orb_id: orb.id, moved: held } });
+      post(d, { sectorId: orb.sector_id, orbId: orb.id, seq, entry: `accepted:${orb.id}:${seq}`, legs: held.flatMap((m) => [{ account: accounts.suspense, money: negate(m) }, { account: accounts.external, money: m }]) });
     }
-    // The baseline, plus what the books say the orb's coins moved by since.
-    const expected = new Amounts().addAll(base.balances.map(Money.from)).addAll(balancesOf(d, orb.id, base.seq).toWire().map(Money.from));
-    const reported = new Amounts().addAll(report.balances.map(Money.from));
-    for (const { asset, want, got } of expected.differences(reported)) {
-      const halted = d.query("SELECT 1 FROM journal WHERE type = 'reconcile.unexplained' AND cause = ?").get(`reconcile:${orb.id}:${base.seq}:${asset}`);
-      if (!halted) {
-        append(d, { sector_id: orb.sector_id, type: "reconcile.unexplained", by: REFLEX, cause: `reconcile:${orb.id}:${base.seq}:${asset}`, content: { orb_id: orb.id, asset, expected: String(want), reported: String(got), as_of: report.as_of } });
-        raiseKill(d, orb.sector_id, { reason: "unexplained_money", scope: { kind: "orb", id: orb.id }, why: `${asset} is ${got}, and the record explains ${want}` }, REFLEX);
-      }
-    }
+    liftIfClear(d, orb, USER);
   }).immediate();
 }
 
-/** You looked. What the thread reports now is the new starting point. */
-export async function acceptBalances(d: Database, sandboxes: Pick<Sandboxes, "balancesOf">, orb: { id: number; sector_id: number }) {
-  const report = await sandboxes.balancesOf(orb.id);
+/** You decide a disputed trade: the venue is right. The position moves to what it holds, and the trade ends if that's nothing. */
+export async function acceptPosition(d: Database, sandboxes: Pick<Sandboxes, "statementOf">, missionId: number) {
+  const m = row(MissionRow, d.query("SELECT * FROM missions WHERE id = ?").get(missionId))!;
+  const s = await sandboxes.statementOf(m.orb_id, orbFacts(d, m.orb_id).statement_next);
+  if (!s.positions) throw new ThreadUnavailable("this venue's statement says nothing about positions");
   d.transaction(() => {
-    append(d, { sector_id: orb.sector_id, type: "reconcile.baseline", by: { kind: "user" }, content: { orb_id: orb.id, balances: report.balances, as_of: report.as_of } });
-    // Accepting the balance is the condition this kill ends on; lifting it by hand isn't allowed.
-    liftKill(d, orb.sector_id, `unexplained_money:orb-${orb.id}`, "you looked, and accepted the balance", { kind: "user" }, "conditionMet");
+    const gap = stated(s, m.pair, m.side) - positionOf(d, m.id);
+    if (gap !== 0n) correctPosition(d, m, gap, accounts.platform, { why: "you accepted the venue's size" }, USER);
+    liftKill(d, m.sector_id, `position_disputed:mission-${m.id}`, "you accepted the venue's size", USER, "conditionMet");
+  }).immediate();
+}
+
+/** You mark a position Agentix never opened as not its business, and the orb can take risk again. */
+export function markOutsideCare(d: Database, orb: { id: number; sector_id: number }, pair: string) {
+  d.transaction(() => {
+    const outside: string[] = JSON.parse(orbFacts(d, orb.id).outside_care ?? "[]");
+    setOutsideCare(d, orb.id, [...new Set([...outside, pair])]);
+    liftKill(d, orb.sector_id, `foreign_position:orb-${orb.id}:${pair}`, "you marked it as outside Agentix's care", USER, "conditionMet");
   }).immediate();
 }

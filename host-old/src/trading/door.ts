@@ -3,8 +3,11 @@ import { z } from "zod";
 import { Amounts, AssetId, isOneOf, Money, MoneyWire, move, newActionId, row, rows } from "@agentix/kernel";
 import { MISSION_CLOSABLE, missionMachine } from "../lifecycle/machines";
 import { parseStored } from "../threads/manifest";
+import { venueScope } from "../threads/paper";
+import { byHash } from "../threads/releases";
 import { append, type By } from "./journal";
-import { decideClose, decideEntry, decideStart, decideStop, type Kills, type MissionView, type OrbView, type Refusal, type UsdMeasure } from "./engine";
+import { cantSimulate } from "../../../threads/paper-venue/logic/fill.js";
+import { decideClose, decideEntry, decideStart, decideStop, type Kills, type MissionView, type OrbView, Refused, type Refusal, type UsdMeasure } from "./engine";
 import { killsOver, levelOf, missionTarget, orbTarget, type Target } from "./kills";
 import { actionsOf, closableOf, filledOf, getMission, isInFlight, positionOf, type Action, type Mission, type Side } from "./positions";
 
@@ -12,14 +15,7 @@ import { actionsOf, closableOf, filledOf, getMission, isInFlight, positionOf, ty
 // requests can't both spend the same room. Everything is rebuilt from the database; nothing a
 // caller says about scope is believed.
 
-export class Refused extends Error {
-  constructor(
-    readonly step: "scope" | "mission" | "kind" | "kill" | "policy" | "instrument",
-    message: string
-  ) {
-    super(message);
-  }
-}
+export { Refused };
 
 // A limit always names its asset.
 const Limit = z.strictObject({ asset: AssetId, amount: z.string().regex(/^\d+$/) });
@@ -35,6 +31,10 @@ export const SectorPolicy = z.strictObject({
   // Enforced by the reflex, on each close and fill. `code` runs in its own sandbox. The effect is the
   // level of the kill a breach raises.
   thresholds: z.array(z.strictObject({ id: z.string().min(1), code: z.string().min(1), effect: z.enum(["reduce", "flatten"]) })).optional(),
+  // What posts without you, in USD at 8 places. Unset, everything comes to you.
+  auto_approve_usd: z.string().regex(/^\d+$/).optional(),
+  // A difference this small is posted and blocks nothing. Unset, any difference goes to suspense.
+  dust_usd: z.string().regex(/^\d+$/).optional(),
 });
 
 type OrbRow = { id: number; sector_id: number; state: string; policy: string };
@@ -62,6 +62,7 @@ export function threadFor(db: Database, orbId: number, kind: string): { id: numb
 
 /** The attached threads on an orb whose manifests declare this kind. */
 function declaring(db: Database, orbId: number, kind: string) {
+  const paperServed = venueScope(db, orbId) !== null;
   const attached = rows(
     z.object({ id: z.number(), release_hash: z.string(), name: z.string(), manifest: z.string() }),
     db.query(
@@ -72,16 +73,25 @@ function declaring(db: Database, orbId: number, kind: string) {
   return attached
     .filter((r) => {
       const c = parseStored(JSON.parse(r.manifest)).capabilities;
-      return kind === "transfer" ? !!c.transfer : !!c.trade;
+      // Where the paper venue answers orders, a thread that lists pairs is what they are for.
+      return kind === "transfer" ? !!c.transfer : !!c.trade || (paperServed && c.simulated === true && !!c.instruments);
     })
     .map(({ manifest: _, ...thread }) => thread);
 }
 
 /** Only what the thread declared gets through. A close is never asked: it must always be able to go. */
 export function requireDeclared(db: Database, threadId: number, ask: { side?: Side; order_type?: "stop" }) {
-  const r = row(z.object({ name: z.string(), manifest: z.string() }), db.query("SELECT t.name, r.manifest FROM threads t JOIN thread_registry r ON r.hash = t.release_hash WHERE t.id = ?").get(threadId));
+  const r = row(z.object({ name: z.string(), orb_id: z.number(), manifest: z.string() }), db.query("SELECT t.name, t.orb_id, r.manifest FROM threads t JOIN thread_registry r ON r.hash = t.release_hash WHERE t.id = ?").get(threadId));
   if (!r) throw new Refused("kind", `no thread ${threadId}`);
   const trade = parseStored(JSON.parse(r.manifest)).capabilities.trade;
+  // On paper an order must be one the paper venue can simulate, and one the real thread declares.
+  const venue = venueScope(db, r.orb_id);
+  if (venue) {
+    const simulates = byHash(db, venue.release_hash)!.manifest.capabilities.trade!;
+    if (ask.side === "sell" && !simulates.sides.includes("short")) throw new Refused("kind", cantSimulate("spot", "sell")!);
+    if (ask.order_type && !simulates.order_types.includes(ask.order_type)) throw new Refused("kind", `the paper venue doesn't simulate ${ask.order_type} orders`);
+    if (!trade) return; // a thread that only serves prices declares no orders of its own
+  }
   if (!trade) throw new Refused("kind", `${r.name} doesn't declare trade`);
   if (ask.side === "sell" && !trade.sides.includes("short")) throw new Refused("kind", `${r.name} doesn't declare short`);
   if (ask.side === "buy" && !trade.sides.includes("long")) throw new Refused("kind", `${r.name} doesn't declare long`);
@@ -128,7 +138,7 @@ export type StartMission = { orb_id: number; pair: string; side: Side; qty: Mone
 
 const killsOn = (db: Database, t: Target): Kills => {
   const kills = killsOver(db, t);
-  return { level: levelOf(kills), why: kills.map((k) => k.why) };
+  return { level: levelOf(kills), why: kills.map((k) => k.why), closesByYouOnly: kills.some((k) => k.reason === "no_statement") };
 };
 
 /** The orb as the engine sees it, or null when there is no such orb. */
@@ -232,10 +242,12 @@ export function admitEntry(db: Database, missionId: number, qty: MoneyWire, by: 
  * in flight, so two closes can't flip it short. A resting stop is cancelled first, or both
  * would fire. Returns what to send; null means there's nothing to do until something settles.
  */
-export function admitClose(db: Database, missionId: number, by: By, partial?: bigint): Action | null {
+export function admitClose(db: Database, missionId: number, by: By, partial?: bigint, cap?: bigint): Action | null {
   const m = requireOpen(db, missionId);
   const orb = row(z.object({ id: z.number(), state: z.string() }), db.query("SELECT id, state FROM orbs WHERE id = ?").get(m.orb_id))!;
-  const d = decideClose(orb, missionView(db, m), by.kind, partial);
+  // Never more than the venue holds: a sell sized to a position that's gone could open a short.
+  const view = missionView(db, m);
+  const d = decideClose(orb, cap !== undefined && cap < view.closable ? { ...view, closable: cap } : view, by.kind, partial);
   if ("refusal" in d) throw new Refused(d.refusal.step, d.refusal.reason);
   if (d.closing && isOneOf(MISSION_CLOSABLE, m.state)) move(db, missionMachine, "missions", m.id, m.state, "closing");
   if (!d.send) return null;

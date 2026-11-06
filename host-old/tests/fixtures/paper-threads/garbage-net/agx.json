@@ -1,0 +1,51 @@
+{
+  "name": "garbage-net",
+  "version": "1.0.0",
+  "author": "test",
+  "network": {
+    "id": "garbage",
+    "custody": "thread"
+  },
+  "hosts": [],
+  "permissions": [
+    "storage"
+  ],
+  "account": "A simulated venue that answers with rubbish.",
+  "capabilities": {
+    "simulated": true,
+    "market_data": {
+      "quotes": true,
+      "intervals": [
+        "1m"
+      ],
+      "history_days": 1
+    },
+    "instruments": {
+      "kinds": [
+        "spot"
+      ]
+    },
+    "trade": {
+      "order_types": [
+        "market",
+        "stop"
+      ],
+      "sides": [
+        "long"
+      ]
+    },
+    "statement": {
+      "lines": true,
+      "positions": true
+    }
+  },
+  "publishes": [
+    "market.garbage-net.*",
+    "statement.{orb}"
+  ],
+  "subscribes": [
+    "bar.*",
+    "schedule.recheck",
+    "wanted.garbage-net"
+  ]
+}

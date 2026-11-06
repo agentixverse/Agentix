@@ -1,12 +1,13 @@
 /**
  * Matches Agentix's record against a venue's statement: exact matches post, timing differences wait, the rest goes to suspense.
  *
- * Owns:    —
+ * Owns:    issues, adjustments, the issue machine, the adjustment machine
  * Offers:  —
  * Asks:    —
- * Today:   host-old/src/reflex/reconcile.ts (balances only)
+ * Today:   host-old/src/reflex/reconcile.ts (the code half)
+ * Today:   host-old/src/reflex/adjustments.ts (issues, adjusting entries, dust, fill review, the day's close)
  * Was:     services/trading/reconciliation-service.ts
  * Spec:    docs/threads/reconciliation.mdx#the-process
- * Status:  part built (2.2)
+ * Status:  built, moving
  */
 export {};

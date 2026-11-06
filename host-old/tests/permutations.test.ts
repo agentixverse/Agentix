@@ -14,7 +14,7 @@ afterAll(async () => {
     h.kill("SIGTERM");
     await h.exited;
   }
-});
+}, 60_000);
 
 function table(name: string) {
   const start = PAGE.indexOf(`{/* table: ${name} */}`);
@@ -77,7 +77,7 @@ const stop = async (h: Host) => {
   await h.proc.exited;
 };
 const sectorOn = async (h: Host, mode = "paper") => (await h.call("POST", "/sectors", { command_id: fresh(), name: "S", mode })).body;
-const orbBody = (sector_id: number, command_id = fresh(), extensions = ["paper-dex"]) => ({ command_id, sector_id, name: "Main", network: "paper-net", extensions });
+const orbBody = (sector_id: number, command_id = fresh(), extensions = ["paper-dex"]) => ({ command_id, sector_id, name: "Main", network: "paper-net", starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }], extensions });
 
 // ── orb ─────────────────────────────────────────────────────────────────────
 describe("orb", () => {
@@ -214,13 +214,14 @@ describe("sector", () => {
 describe("network", () => {
   let h: Host;
   const threads = mkdtempSync(join(tmpdir(), "agentix-pn-"));
+  cpSync(join(THREADS, "paper-venue"), join(threads, "paper-venue"), { recursive: true });
   const write = (name: string, m: object) => {
     mkdirSync(join(threads, name, "logic"), { recursive: true });
     writeFileSync(join(threads, name, "logic/worker.js"), "export default { fetch() { return new Response('x'); } };");
     writeFileSync(join(threads, name, "agx.json"), JSON.stringify({ name, version: "1.0.0", author: "t", hosts: [], permissions: [], account: "A test thread.", ...m }));
   };
-  write("sim-net", { network: { id: "sim", custody: "thread" }, capabilities: { simulated: true, statement: {} } });
-  write("real-net", { network: { id: "real", custody: "thread" }, permissions: ["secrets"], capabilities: { statement: {}, credentials: { kinds: ["api_key"] } } });
+  write("sim-net", { network: { id: "sim", custody: "thread" }, publishes: ["statement.{orb}"], subscribes: ["schedule.recheck"], capabilities: { simulated: true, statement: {} } });
+  write("real-net", { network: { id: "real", custody: "thread" }, publishes: ["statement.{orb}"], subscribes: ["schedule.recheck"], permissions: ["secrets"], capabilities: { statement: {}, credentials: { kinds: ["api_key"] } } });
   write("an-ext", { requires: { network: "sim@^1" }, capabilities: { simulated: true } });
   write("a-data", {});
   const NAMES: Record<string, string> = { "simulated network": "sim-net", "real network": "real-net", "extension thread": "an-ext", "data thread": "a-data" };
@@ -232,7 +233,9 @@ describe("network", () => {
     for (const [mode, want] of Object.entries(row.cells)) {
       test(`${row.label} · ${mode}`, async () => {
         const s = await sectorOn(h, mode);
-        const r = await h.call("POST", "/orbs", { command_id: fresh(), sector_id: s.id, name: "O", network: NAMES[row.label] });
+        // A real thread on paper needs its account's starting money.
+        const starting = row.label === "real network" && mode === "paper" ? { starting: [{ amount: "1", asset: "paper:usdc", decimals: 6 }] } : {};
+        const r = await h.call("POST", "/orbs", { command_id: fresh(), sector_id: s.id, name: "O", network: NAMES[row.label], ...starting });
         expect(r.status).toBe(Number(want));
       });
     }
@@ -314,7 +317,7 @@ describe("release", () => {
       }
       const h = await onlyThisState(s);
       const sec = await sectorOn(h);
-      const r = await h.call("POST", "/orbs", { command_id: fresh(), sector_id: sec.id, name: "O", network: "paper-net", extensions: [] });
+      const r = await h.call("POST", "/orbs", { command_id: fresh(), sector_id: sec.id, name: "O", network: "paper-net", starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }], extensions: [] });
       await stop(h);
       return r.status;
     },
@@ -359,7 +362,7 @@ describe("mission", () => {
   const QTY = { amount: "10", asset: "paper:eth", decimals: 0 };
 
   async function freshOrb() {
-    const o = (await h.call("POST", "/orbs", { command_id: fresh(), sector_id: sector.id, name: "M", network: "paper-net", extensions: ["fault-dex"] })).body;
+    const o = (await h.call("POST", "/orbs", { command_id: fresh(), sector_id: sector.id, name: "M", network: "fault-net", extensions: ["fault-dex"] })).body;
     for (let i = 0; i < 200 && (await h.call("GET", `/orbs/${o.id}`)).body.state !== "connected"; i++) await Bun.sleep(15);
     return o;
   }
@@ -433,7 +436,7 @@ describe("kills", () => {
   // A fresh sector with a live mission, then the kill under test.
   async function under(state: string) {
     const sector = await sectorOn(h);
-    const o = (await h.call("POST", "/orbs", { command_id: fresh(), sector_id: sector.id, name: "M", network: "paper-net", extensions: ["fault-dex"] })).body;
+    const o = (await h.call("POST", "/orbs", { command_id: fresh(), sector_id: sector.id, name: "M", network: "fault-net", extensions: ["fault-dex"] })).body;
     for (let i = 0; i < 200 && (await h.call("GET", `/orbs/${o.id}`)).body.state !== "connected"; i++) await Bun.sleep(15);
     const m = (await h.call("POST", "/missions", { command_id: fresh(), orb_id: o.id, pair: "ok-ok/USDC", side: "buy", qty: QTY })).body;
     const press = (scope: unknown, level: string) => h.call("POST", `/sectors/${sector.id}/kill`, { scope, level, why: "r" });

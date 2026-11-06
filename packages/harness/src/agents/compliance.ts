@@ -4,7 +4,9 @@
  * Owns:    —
  * Offers:  —
  * Asks:    —
+ * Today:   host-old/src/agents/compliance.ts
+ * Today:   host-old/src/agents/runner.ts (one way to run an agent, its budget, and the one standard read)
  * Spec:    docs/threads/reconciliation.mdx#the-compliance-officer
- * Status:  to build (2.4)
+ * Status:  built, moving
  */
 export {};

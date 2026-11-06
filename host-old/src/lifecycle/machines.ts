@@ -104,6 +104,20 @@ export const managerMachine = machine("manager", {
 });
 export type ManagerState = (typeof managerMachine.states)[number];
 
+export const issueMachine = machine("issue", {
+  open: ["resolved"],
+  resolved: [],
+});
+
+export const adjustmentMachine = machine("adjustment", {
+  proposed: ["posted", "rejected", "stale"],
+  posted: [],
+  rejected: [],
+  stale: [],
+});
+/** An entry a statement line is spoken for by: one that is waiting, or went through. */
+export const ADJUSTMENT_CITING = adjustmentMachine.states.filter((s) => s === "proposed" || s === "posted");
+
 // In memory: a sandbox's state dies with the host, and nothing is healthy until it answers.
 export const sandboxMachine = machine("sandbox", {
   starting: ["ready", "stopped"],

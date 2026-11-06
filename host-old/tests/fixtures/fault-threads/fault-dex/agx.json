@@ -10,17 +10,14 @@
     "storage"
   ],
   "publishes": [
-    "orders.{orb}.report",
-    "market.fault-dex.*"
+    "market.fault-dex.*",
+    "orders.{orb}.report"
   ],
   "subscribes": [
-    "bar.1s"
+    "bar.*",
+    "bar.1s",
+    "wanted.fault-dex"
   ],
-  "backtest": {
-    "fee_bps": 10,
-    "slippage_bps": 5,
-    "fill": "next_bar_open"
-  },
   "account": "Simulated: places and cancels paper orders. No real money.",
   "capabilities": {
     "simulated": true,

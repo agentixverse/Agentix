@@ -8,6 +8,6 @@
  * Spec:    docs/threads/reconciliation.mdx#double-entry
  * Spec:    docs/concepts/sector.mdx#rules
  * Status:  built (1.2): fills post; positions and reconciliation read from here
- * Gap:     pnl, external, platform and suspense have no entries yet: realized P&L is the thread's own number, and suspense arrives with reconciliation (2.2)
+ * Gap:     pnl has no entries yet: realized P&L is the thread's own number
  */
 export {};

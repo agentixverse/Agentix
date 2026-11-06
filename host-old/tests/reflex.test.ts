@@ -71,7 +71,7 @@ async function until(check: () => Promise<boolean>, ms = 10_000, what = "") {
   throw new Error(`timed out waiting for ${what}`);
 }
 
-async function setup(env: Record<string, string> = {}, network = "paper-net", extensions = ["fault-dex"]) {
+async function setup(env: Record<string, string> = {}, network = "fault-net", extensions = ["fault-dex"]) {
   const dir = mkdtempSync(join(tmpdir(), "agentix-r-"));
   dirs.push(dir);
   const threads = mkdtempSync(join(tmpdir(), "agentix-rt-"));
@@ -81,18 +81,14 @@ async function setup(env: Record<string, string> = {}, network = "paper-net", ex
   const sector = (await h.call("POST", "/sectors", { command_id: cmd(), name: "Desk", mode: "paper" })).body;
   // These test the reflex alone. The scout has its own tests.
   await h.call("PATCH", `/sectors/${sector.id}`, { scout_on: false });
-  const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network, extensions })).body;
+  const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network, ...(network === "paper-net" ? { starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] } : {}), extensions })).body;
   await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", 10_000, "connected");
   return { dir, threads, h, sector, orb };
 }
 
-// Blocks are plain modules exporting evaluate(input). input.bars is [[t, o, h, l, c, v], ...].
-const RISING = `export function evaluate({ bars }) {
-  const [a, b] = bars.slice(-2);
-  return a !== undefined && b !== undefined && b[4] > a[4] && b[4] > 105;
-}`;
-const ALWAYS = "export function evaluate() { return true; }";
-const NEVER = "export function evaluate() { return false; }";
+const RISING = "close(0) > close(1) && close(0) > 105";
+const ALWAYS = "true";
+const NEVER = "false";
 const template = (h: Host, probe: string, exit = NEVER, extra: any[] = []) =>
   h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "probe", code: probe }, { kind: "auto_exit", name: "exit", code: exit }, ...extra] });
 // A deployment waits for you, so these approve exactly what they were shown.
@@ -111,9 +107,21 @@ describe("templates", () => {
     expect(noEntry.status).toBe(400);
   });
 
-  test("code the scan flags is refused; the same command twice is one template", async () => {
+  test("a block that fails its checks is refused at save, with the reason; the same command twice is one template", async () => {
     const { h } = await setup();
-    expect((await template(h, "export function evaluate() { return eval('true'); }")).status).toBe(400);
+    for (const [code, says] of [
+      ["close(-1) > close(0)", "the bars back"], // past the bar that just closed
+      ["close(bars_held) > 1", "bars_held"], // an offset that isn't fixed, and a name a probe can't see
+      ["close(0) - 1.0", "must return bool"],
+      ["export function evaluate() { return true; }", "Syntax"], // code isn't a block
+      ["position > 0", "position"], // a probe can't see the trade
+    ] as const) {
+      const r = await template(h, code);
+      expect(r.status).toBe(400);
+      expect(r.body.error).toContain(says);
+    }
+    expect((await template(h, "true", "close(0) > entry_price && bars_held > 2 && position > 0")).status).toBe(201); // an exit can
+    expect((await h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "false" }], entry: { side: "buy", stop: "close(0) > 1" } })).status).toBe(400); // a stop must be a price
     const id = cmd();
     const body = { command_id: id, name: "T", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: NEVER }] };
     const a = await h.call("POST", "/templates", body);
@@ -165,25 +173,116 @@ describe("deploying", () => {
   }, 30_000);
 });
 
-describe("blocks run sealed", () => {
-  test("a block can't reach the network, can't change its bars, and a crash is unknown, never quiet", async () => {
+describe("the order bars run in", () => {
+  const signalled = async (h: Host, sector: any) => (await journal(h, sector)).filter((e) => e.type === "signal").map((e) => e.content.bar_t as number);
+  const noGaps = (bars: number[]) => {
+    const sorted = [...bars].sort((a, b) => a - b);
+    expect(new Set(sorted).size).toBe(sorted.length);
+    for (let i = 1; i < sorted.length; i++) expect(sorted[i]! - sorted[i - 1]!).toBe(1000);
+  };
+
+  test("a late timer skips no bar: every closed bar runs, in order", async () => {
+    const { h, orb, sector } = await setup({ REFLEX_MS: "3000" }); // far slower than 1s bars
+    const t = (await template(h, ALWAYS, NEVER)).body;
+    await deploy(h, t.version_id, orb);
+    await until(async () => (await signalled(h, sector)).length >= 6, 25_000, "six signals");
+    noGaps(await signalled(h, sector));
+    const order = await signalled(h, sector);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  }, 40_000);
+
+  test("across a restart too: the marker is stored", async () => {
+    const { h, orb, sector, dir, threads } = await setup();
+    const t = (await template(h, ALWAYS, NEVER)).body;
+    await deploy(h, t.version_id, orb);
+    await until(async () => (await signalled(h, sector)).length >= 2, 10_000, "signals");
+    await h.kill();
+    await Bun.sleep(2500);
+    const back = await host(dir, threads);
+    await until(async () => (await signalled(back, sector)).length >= 6, 15_000, "more signals");
+    noGaps(await signalled(back, sector));
+  }, 40_000);
+
+  test("two strategies on one bar: the earlier deployment's signal wins, and the other is refused", async () => {
     const { h, orb, sector } = await setup();
-    const probes = [
-      ["fetch", `export async function evaluate() { try { await fetch("http://127.0.0.1:1/"); return true; } catch { return "blocked"; } }`],
-      ["mutate", `export function evaluate({ bars }) { bars[0][4] = 1; return true; }`],
-      ["crash", `export function evaluate() { throw new Error("boom"); }`],
-      ["sneaky", `export function evaluate() { return 1; }`],
-    ];
-    for (const [name, code] of probes) {
+    // The earlier one has far more to check, so with no order between them the later would overtake it.
+    const checks = Array.from({ length: 40 }, (_, i) => ({ kind: "condition", name: `c${i}`, code: `close(0) > ${i}.0 - 1000.0` }));
+    const a = (await template(h, ALWAYS, NEVER, checks)).body;
+    const b = (await template(h, ALWAYS, NEVER)).body;
+    const first = await deploy(h, a.version_id, orb);
+    const second = await deploy(h, b.version_id, orb);
+    await until(async () => (await journal(h, sector)).some((e) => e.type === "blocked"), 10_000, "a refusal");
+    const entries = await journal(h, sector);
+    const started = entries.filter((e) => e.type === "mission.started");
+    expect(started.length).toBe(1);
+    expect(started[0].cause).toContain(`signal:${first.body.id}:`);
+    const refused = entries.find((e) => e.type === "blocked");
+    expect(refused.cause).toContain(`signal:${second.body.id}:`);
+  }, 30_000);
+
+  test("a short signal opens a short where you allow it, and is refused where you don't", async () => {
+    const { h, orb, sector } = await setup();
+    const short = { command_id: cmd(), name: "S", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: NEVER }], entry: { side: "sell" } };
+    const t = (await h.call("POST", "/templates", short)).body;
+    await deploy(h, t.version_id, orb);
+    await until(async () => (await journal(h, sector)).some((e) => e.type === "blocked" && String(e.content.reason).includes("doesn't allow shorts")), 10_000, "refused");
+    await h.call("PUT", `/sectors/${sector.id}/policy`, { allow_short: true });
+    await until(async () => (await journal(h, sector)).some((e) => e.type === "mission.started" && e.content.side === "sell"), 10_000, "a short");
+  }, 30_000);
+
+  test("an entry's stop and target are read from the bars: the stop rests, and a close past the target ends the trade", async () => {
+    const { h, orb, sector, dir } = await setup();
+    const body = { command_id: cmd(), name: "L", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: NEVER }], entry: { side: "buy", stop: "close(0) - 2 * (high(0) - low(0)) - 1", target: "close(0) * 0.5" } };
+    const t = (await h.call("POST", "/templates", body)).body;
+    await deploy(h, t.version_id, orb);
+    await until(async () => (await journal(h, sector)).some((e) => e.type === "mission.closed"), 15_000, "the target closing it");
+    const levels = (await journal(h, sector)).find((e) => e.type === "entry.levels");
+    expect(Number(levels.content.target)).toBeGreaterThan(0);
+    const db = new Database(join(dir, "agentix.db"), { readonly: true });
+    const effects = db.query("SELECT effect FROM actions ORDER BY created_at").all() as { effect: string }[];
+    db.close();
+    expect(effects.map((e) => e.effect)).toContain("stop");
+  }, 30_000);
+
+  test("a mission keeps the rules it started under, whatever its deployment moves to", async () => {
+    const { h, orb, sector, dir } = await setup();
+    const holds = (await template(h, ALWAYS, NEVER)).body;
+    const closes = (await template(h, NEVER, ALWAYS)).body;
+    const d = await deploy(h, holds.version_id, orb);
+    await until(async () => (await journal(h, sector)).some((e) => e.type === "mission.started"), 10_000, "a mission");
+    const db = new Database(join(dir, "agentix.db"));
+    db.run("PRAGMA busy_timeout = 5000");
+    db.query("UPDATE deployments SET version_id = ? WHERE id = ?").run(closes.version_id, d.body.id);
+    await Bun.sleep(1500);
+    expect((await journal(h, sector)).some((e) => e.type === "mission.closed")).toBe(false);
+    expect((db.query("SELECT version_id FROM missions").get() as { version_id: number }).version_id).toBe(holds.version_id);
+    db.close();
+  }, 30_000);
+
+  test("an exit sees its trade: position, entry price and bars held", async () => {
+    const { h, orb, sector } = await setup();
+    const t = (await template(h, ALWAYS, "position > 0 && entry_price > 0 && bars_held >= 2")).body;
+    await deploy(h, t.version_id, orb);
+    await until(async () => (await journal(h, sector)).some((e) => e.type === "mission.closed"), 15_000, "held, then closed");
+    const entries = await journal(h, sector);
+    const opened = entries.find((e) => e.type === "fill")!;
+    const closed = entries.filter((e) => e.type === "fill")[1]!;
+    expect(closed.at - opened.at).toBeGreaterThanOrEqual(1000);
+  }, 30_000);
+});
+
+describe("a block that can't answer", () => {
+  test("one failing at run time is unknown, never quiet", async () => {
+    const { h, orb, sector } = await setup();
+    for (const [name, code] of [["crash", "1 / 0 > 0"]] as const) {
       const t = (await h.call("POST", "/templates", { command_id: cmd(), name, blocks: [{ kind: "probe", name, code }, { kind: "auto_exit", name: "x", code: NEVER }] })).body;
       await deploy(h, t.version_id, orb, `ok-${name}/USDC`);
     }
-    await until(async () => (await journal(h, sector)).filter((e) => e.type === "block.unknown").length >= 4, 10_000, "four unknowns");
+    await until(async () => (await journal(h, sector)).filter((e) => e.type === "block.unknown").length >= 1, 10_000, "an unknown");
     const entries = await journal(h, sector);
     expect(entries.filter((e) => e.type === "signal").length).toBe(0);
     const reasons = entries.filter((e) => e.type === "block.unknown").map((e) => e.content.reason).join(" | ");
-    expect(reasons).toContain("boom");
-    expect(reasons).toMatch(/read.only|frozen|Cannot assign/i);
+    expect(reasons).toContain("division by zero");
   });
 });
 
@@ -219,12 +318,11 @@ describe("live", () => {
 
   test("a venue that sends bars from the future can't make a block see them", async () => {
     const { h, orb, sector } = await setup();
-    const peek = "export function evaluate({ bars }) { return bars.some((b) => b[0] + 1000 > Date.now()); }";
-    const t = (await template(h, peek, NEVER)).body;
+    const t = (await template(h, ALWAYS, NEVER)).body;
     await deploy(h, t.version_id, orb, "future-ok/USDC");
     await Bun.sleep(3000);
     const entries = await journal(h, sector);
-    expect(entries.filter((e) => e.type === "signal")).toEqual([]);
+    for (const e of entries.filter((x) => x.type === "signal")) expect(e.content.bar_t + 1000).toBeLessThanOrEqual(e.at);
     expect(entries.filter((e) => e.type === "block.unknown")).toEqual([]);
   });
 
@@ -240,7 +338,7 @@ describe("live", () => {
 
   test("a condition that can't say yes blocks the firing", async () => {
     const { h, orb, sector } = await setup();
-    const t = (await template(h, ALWAYS, NEVER, [{ kind: "condition", name: "gate", code: "export function evaluate() { throw new Error('no'); }" }])).body;
+    const t = (await template(h, ALWAYS, NEVER, [{ kind: "condition", name: "gate", code: "1 / 0 > 0" }])).body;
     await deploy(h, t.version_id, orb);
     await until(async () => (await journal(h, sector)).some((e) => e.type === "blocked"), 10_000, "a blocked condition");
     expect((await journal(h, sector)).some((e) => e.type === "mission.started")).toBe(false);
@@ -248,7 +346,7 @@ describe("live", () => {
 });
 
 describe("the bus moves it", () => {
-  test("no timer re-reads bars: one read per close, and none before a close (build plan 1.3)", async () => {
+  test("no timer re-reads bars: history once to start, then it only listens (build plan 1.3)", async () => {
     const { h, orb } = await setup();
     const t = (await template(h, NEVER, NEVER)).body;
     const reads = () => h.events.filter((e) => e.event === "bars-read").length;
@@ -257,8 +355,8 @@ describe("the bus moves it", () => {
     expect(reads()).toBe(0); // ticks every 100 ms, and an hour hasn't closed
     await deploy(h, t.version_id, orb, "ok-b/USDC", "1s");
     await Bun.sleep(3200);
-    expect(reads()).toBeGreaterThanOrEqual(2);
-    expect(reads()).toBeLessThanOrEqual(4);
+    expect(reads()).toBe(1); // its first bar needed history, and the rest were broadcast
+    expect((await h.call("GET", "/bus")).body.subjects["market.fault-dex.ok-b-USDC.bar.1s"].count).toBeGreaterThanOrEqual(2);
   }, 20_000);
 
   test("a venue that pushes moves the reflex before the clock would (push first)", async () => {
@@ -286,6 +384,94 @@ describe("the bus moves it", () => {
     const stats = (await h.call("GET", "/bus")).body;
     expect(stats.subjects[`journal.${sector.id}.fill`].count).toBe(1);
     expect(stats.subscribers.map((s: any) => s.name)).toEqual(expect.arrayContaining(["reflex", "managers", "reconciliation", "thresholds"]));
+  }, 20_000);
+});
+
+describe("a stop after a late fill", () => {
+  test("an entry whose fill is reported after the door's call returned gets its stop on that fill, not at the next bar", async () => {
+    const { h, orb, dir } = await setup();
+    // The venue does it and the answer never comes, so the mission isn't live when the call returns.
+    const body = { command_id: cmd(), name: "L", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: NEVER }], entry: { side: "buy", stop: "close(0) * 0.5" } };
+    const t = (await h.call("POST", "/templates", body)).body;
+    // A minute's bars, so the next bar is too far off to be what armed it.
+    await deploy(h, t.version_id, orb, "lost_reply-ok/USDC", "1m");
+    const db = new Database(join(dir, "agentix.db"), { readonly: true });
+    const stopAt = () => (db.query("SELECT MIN(created_at) AS at FROM actions WHERE effect = 'stop'").get() as { at: number | null }).at;
+    await until(async () => stopAt() !== null, 80_000, "the stop");
+    const armed = stopAt()!;
+    const filled = (db.query("SELECT MIN(visible_at) AS at FROM journal WHERE type = 'fill'").get() as { at: number }).at;
+    db.close();
+    expect(Math.abs(armed - filled)).toBeLessThan(10_000);
+  }, 100_000);
+
+  test("a live trade missing its stop gets it at the next bar, whatever kept it from going on", async () => {
+    const { h, orb, dir, sector } = await setup();
+    const t = (await template(h, ALWAYS, NEVER)).body;
+    await deploy(h, t.version_id, orb);
+    await until(async () => (await journal(h, sector)).some((e) => e.type === "fill"), 10_000, "a fill");
+    // As if the host died after the fill and before the stop: the record asks for a stop that isn't there.
+    const db = new Database(join(dir, "agentix.db"));
+    const m = db.query("SELECT id FROM missions WHERE state = 'live' LIMIT 1").get() as { id: number };
+    const { append } = await import("../src/trading/journal");
+    db.transaction(() => append(db, { sector_id: sector.id, type: "entry.levels", by: { kind: "reflex" }, cause: String(m.id), content: { mission_id: m.id, stop: "1.00000000" } })).immediate();
+    const stops = () => (db.query("SELECT COUNT(*) AS n FROM actions WHERE effect = 'stop'").get() as { n: number }).n;
+    await until(async () => stops() > 0, 10_000, "the stop");
+    db.close();
+  }, 40_000);
+});
+
+describe("the order inside one bar", () => {
+  test("what is open closes first, so what fires on that bar can open", async () => {
+    const { h, orb, sector } = await setup();
+    const t = (await template(h, ALWAYS, ALWAYS)).body;
+    await deploy(h, t.version_id, orb);
+    await until(async () => (await journal(h, sector)).filter((e) => e.type === "mission.started").length >= 3, 15_000, "three trades");
+    // Exits come first, so a trade opened on one bar's close is first asked to close on the next bar's.
+    // Entries first would close it on the bar it opened.
+    const fills = (await journal(h, sector)).filter((e) => e.type === "fill");
+    const opens = fills.findIndex((f) => f.content.side === "buy");
+    expect(fills[opens + 1].content.side).toBe("sell");
+    expect(fills[opens + 1].at - fills[opens].at).toBeGreaterThan(500);
+  }, 40_000);
+});
+
+describe("listeners consume what threads broadcast", () => {
+  test("two strategies on one pair: one broadcast per close, and history read once", async () => {
+    const { h, orb } = await setup();
+    const t = (await template(h, NEVER, NEVER)).body;
+    await deploy(h, t.version_id, orb, "ok-b/USDC", "1s");
+    await deploy(h, t.version_id, orb, "ok-b/USDC", "1s");
+    await Bun.sleep(3000);
+    expect(h.events.filter((e) => e.event === "bars-read").length).toBe(1);
+    const count = (await h.call("GET", "/bus")).body.subjects["market.fault-dex.ok-b-USDC.bar.1s"].count;
+    expect(count).toBeGreaterThanOrEqual(2);
+    expect(count).toBeLessThanOrEqual(5);
+  }, 20_000);
+
+  test("a thread only broadcasts what someone wants", async () => {
+    const { h, orb } = await setup();
+    const t = (await template(h, NEVER, NEVER)).body;
+    await deploy(h, t.version_id, orb, "ok-b/USDC", "1s");
+    await Bun.sleep(1800);
+    const subjects = Object.keys((await h.call("GET", "/bus")).body.subjects);
+    expect(subjects).toContain("wanted.fault-dex");
+    expect(subjects.filter((s) => s.endsWith(".bar.1s"))).toEqual(["market.fault-dex.ok-b-USDC.bar.1s"]);
+  }, 20_000);
+
+  test("after a restart, threads speak without anyone asking first", async () => {
+    const { h, orb, sector, dir, threads } = await setup();
+    await until(async () => (await journal(h, sector)).some((e) => e.type === "reconcile.baseline"), 8000, "a baseline");
+    await h.kill();
+    const b = await host(dir, threads);
+    await until(async () => ((await b.call("GET", "/bus")).body.subjects[`statement.${orb.id}`]?.count ?? 0) > 0, 8000, "a statement after the boot");
+  }, 30_000);
+
+  test("a statement a thread broadcast is what gets compared: no read from the host", async () => {
+    const { h, orb, sector } = await setup();
+    await until(async () => (await journal(h, sector)).some((e) => e.type === "reconcile.baseline"), 8000, "a baseline");
+    const stats = (await h.call("GET", "/bus")).body;
+    expect(stats.subjects[`statement.${orb.id}`].count).toBeGreaterThan(0);
+    expect(stats.subscribers.map((s: any) => s.name)).toContain("reconciliation");
   }, 20_000);
 });
 
@@ -318,7 +504,7 @@ describe("thresholds", () => {
     // Opened first: with the threshold already there, the door would have refused this trade.
     const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, pair: "ok-ok/USDC", side: "buy", qty: QTY })).body;
     await h.call("PUT", `/sectors/${sector.id}/policy`, {
-      thresholds: [{ id: "one-at-a-time", code: "export function evaluate(f) { return f.open_missions > 0; }", effect: "reduce" }],
+      thresholds: [{ id: "one-at-a-time", code: "open_missions > 0", effect: "reduce" }],
     });
     await until(async () => (await h.call("GET", `/sectors/${sector.id}/kills`)).body.some((x: any) => x.id === `threshold_reduce:sector-${sector.id}:one-at-a-time`), 8000, "the kill");
     expect((await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, pair: "ok-b/USDC", side: "buy", qty: QTY })).status).toBe(409);
@@ -329,7 +515,7 @@ describe("thresholds", () => {
   test("a flatten threshold closes everything and stands until you lift it", async () => {
     const { h, orb, sector } = await setup();
     const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, pair: "ok-ok/USDC", side: "buy", qty: QTY })).body;
-    await h.call("PUT", `/sectors/${sector.id}/policy`, { thresholds: [{ id: "stop-all", code: "export function evaluate(f) { return f.fills > 0; }", effect: "flatten" }] });
+    await h.call("PUT", `/sectors/${sector.id}/policy`, { thresholds: [{ id: "stop-all", code: "fills > 0", effect: "flatten" }] });
     await until(async () => (await h.call("GET", `/missions/${m.id}`)).body.state === "closed", 8000, "the close");
     const kills = (await h.call("GET", `/sectors/${sector.id}/kills`)).body;
     expect(kills.map((x: any) => [x.reason, x.level])).toEqual([["threshold_flatten", "flatten"]]);
@@ -341,7 +527,7 @@ describe("thresholds", () => {
     const { h, orb, sector, dir, threads } = await setup({ AGENTIX_FAIL_POINTS: "reflex.threshold.before-close=crash" });
     const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, pair: "ok-ok/USDC", side: "buy", qty: QTY })).body;
     await until(async () => (await h.call("GET", `/missions/${m.id}`)).body.state === "live", 8000, "the entry to fill");
-    await h.call("PUT", `/sectors/${sector.id}/policy`, { thresholds: [{ id: "stop-all", code: "export function evaluate(f) { return f.fills > 0; }", effect: "flatten" }] });
+    await h.call("PUT", `/sectors/${sector.id}/policy`, { thresholds: [{ id: "stop-all", code: "fills > 0", effect: "flatten" }] });
     // The host dies after the kill is on the record and before a single close goes out.
     await Promise.race([h.proc.exited, Bun.sleep(8000)]);
     expect(h.proc.signalCode).toBe("SIGKILL");
@@ -358,8 +544,8 @@ describe("thresholds", () => {
 
   test("a threshold that crashes kills new risk, and names itself (decision M)", async () => {
     const { h, sector } = await setup();
-    await h.call("PUT", `/sectors/${sector.id}/policy`, { thresholds: [{ id: "broken", code: "export function evaluate() { throw new Error('bug'); }", effect: "reduce" }] });
-    await until(async () => (await h.call("GET", `/sectors/${sector.id}/kills`)).body.some((x: any) => x.why.includes("broken") && x.why.includes("bug")), 8000, "a named kill");
+    await h.call("PUT", `/sectors/${sector.id}/policy`, { thresholds: [{ id: "broken", code: "1 / 0 > 0", effect: "reduce" }] });
+    await until(async () => (await h.call("GET", `/sectors/${sector.id}/kills`)).body.some((x: any) => x.why.includes("broken") && x.why.includes("division by zero")), 8000, "a named kill");
   });
 });
 
@@ -370,7 +556,7 @@ describe("reconciliation", () => {
     const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, pair: "ETH/USDC", side: "buy", qty })).body;
     await until(async () => (await h.call("GET", `/missions/${m.id}`)).body.state === "live", 8000, "live");
     const bal = (await h.call("GET", `/orbs/${orb.id}/balances`)).body.balances;
-    expect(bal.find((b: any) => b.asset === "paper:eth").amount).toBe(qty.amount);
+    expect(bal.find((b: any) => b.asset === "paper:eth").amount).toBe("249750000000000000"); // less the fee, taken from the coin bought
     expect(BigInt(bal.find((b: any) => b.asset === "paper:usdc").amount)).toBeLessThan(100000000000n);
     await Bun.sleep(600);
     expect((await h.call("GET", `/sectors/${sector.id}/kills`)).body).toEqual([]);
@@ -404,7 +590,8 @@ describe("reconciliation", () => {
 
 describe("the studio", () => {
   const runStudio = async (h: Host, version_id: number, from: number, to: number, pair = "ok-ok/USDC", extra = {}) => {
-    const t = (await h.call("POST", "/tests", { command_id: cmd(), version_id, thread: "fault-dex", pair, interval: "1s", from, to, qty: QTY, ...extra })).body;
+    // Far under a bar's volume, and big enough that a fee is a fraction of it.
+    const t = (await h.call("POST", "/tests", { command_id: cmd(), version_id, thread: "fault-dex", pair, interval: "1s", from, to, qty: { amount: "100000000000000000", asset: "paper:eth", decimals: 18 }, ...extra })).body;
     await until(async () => ["done", "failed"].includes((await h.call("GET", `/tests/${t.id}`)).body.state), 20_000, "the test");
     return (await h.call("GET", `/tests/${t.id}`)).body;
   };
@@ -430,15 +617,199 @@ describe("the studio", () => {
     expect(await traces()).toBe(before);
   }, 60_000);
 
-  test("a test fills the way its thread says its venue fills, and the report says so; a thread that doesn't say can't be tested", async () => {
+  test("a cost you leave out takes a default the report names; one you set, you see", async () => {
     const { h } = await setup();
     const t = (await template(h, ALWAYS, ALWAYS)).body;
-    const r = await runStudio(h, t.version_id, T0, T0 + 10_000);
-    expect(r.report.backtest).toEqual({ thread: "fault-dex", fee_bps: 10, slippage_bps: 5, fill: "next_bar_open" });
-    const silent = await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "paper-net", pair: "ok-ok/USDC", interval: "1s", from: T0, to: T0 + 10_000, qty: QTY });
-    expect(silent.status).toBe(400);
-    expect(silent.body.error).toContain("backtest");
+    const r = (await runStudio(h, t.version_id, T0, T0 + 10_000, "ok-ok/USDC", { costs: { fee_bps: 25 } })).report;
+    expect(r.costs).toEqual({ fee_bps: 25, slippage_bps: 5, delay_ms: 0, volume_share_bps: 10000 });
+    expect(r.cost_sources).toEqual({ fee_bps: "you", slippage_bps: "a fixed default", delay_ms: "a fixed default", volume_share_bps: "a fixed default" });
+    expect(r.fidelity_gaps.join(" ")).toContain("slippage_bps");
+    expect(r.fidelity_gaps.join(" ")).not.toContain("fee_bps");
   }, 30_000);
+
+  test("a range gives one result per combination, with the same trades in each", async () => {
+    const { h } = await setup();
+    const t = (await template(h, ALWAYS, ALWAYS)).body;
+    const r = (await runStudio(h, t.version_id, T0, T0 + 20_000, "ok-ok/USDC", { costs: { fee_bps: [0, 50], slippage_bps: [0, 10] } })).report;
+    expect(r.results.length).toBe(4);
+    const when = (x: any) => x.fills.map((f: any) => [f.at, f.side, f.qty.amount]);
+    for (const x of r.results) {
+      expect(x.signals).toEqual(r.results[0].signals);
+      expect(when({ fills: x.fills.map((f: any) => ({ ...f, qty: { ...f.qty, amount: f.side === "sell" ? "x" : f.qty.amount } })) }).map((w: any) => [w[0], w[1]])).toEqual(when({ fills: r.results[0].fills }).map((w: any) => [w[0], w[1]]));
+    }
+    const made = r.results.map((x: any) => BigInt(Object.values(x.realized)[0] as string));
+    expect(made[0]).toBeGreaterThan(made[3]); // free beats dear
+    expect(new Set(r.results.map((x: any) => JSON.stringify(x.costs))).size).toBe(4);
+  }, 30_000);
+
+  test("an order waits its delay, and a bar fills only its share of volume", async () => {
+    const { h } = await setup();
+    const t = (await template(h, ALWAYS, NEVER)).body;
+    const r = (await runStudio(h, t.version_id, T0, T0 + 20_000, "ok-ok/USDC", { costs: { delay_ms: 3000 } })).report;
+    expect(r.fills[0].at).toBe(r.signals[0] + 1000 + 3000);
+    // A bar here trades 1 ETH, and this order is 0.1: at 2.5% of the volume it takes four bars.
+    const part = (await runStudio(h, t.version_id, T0, T0 + 20_000, "ok-ok/USDC", { costs: { volume_share_bps: 250 } })).report;
+    expect(part.fills.slice(0, 4).map((f: any) => f.qty.amount)).toEqual(["25000000000000000", "25000000000000000", "25000000000000000", "25000000000000000"]);
+    expect(part.fills.slice(0, 4).map((f: any) => f.at - r.signals[0])).toEqual([1000, 2000, 3000, 4000]);
+  }, 30_000);
+
+  test("a stop rests in the engine and fires inside the bar, ahead of an exit that waits for the close", async () => {
+    const { h } = await setup();
+    // A stop far above a long fires on the next bar, and the exit says yes on every close too.
+    const body = { command_id: cmd(), name: "S", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: ALWAYS }], entry: { side: "buy", stop: "close(0) * 100.0" } };
+    const t = (await h.call("POST", "/templates", body)).body;
+    const r = (await runStudio(h, t.version_id, T0, T0 + 10_000)).report;
+    expect(r.fills[1].basis).toBe("stop");
+  }, 30_000);
+
+  test("a target closes on the close past it", async () => {
+    const { h } = await setup();
+    const body = { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: NEVER }], entry: { side: "buy", target: "close(0) * 0.5" } };
+    const t = (await h.call("POST", "/templates", body)).body;
+    const r = (await runStudio(h, t.version_id, T0, T0 + 10_000)).report;
+    expect(r.fills[1].side).toBe("sell");
+    expect(r.fills[1].basis).toBe("open");
+  }, 30_000);
+
+  test("a test can't spend what it doesn't have, and a starting balance says what it has", async () => {
+    const { h } = await setup();
+    const t = (await template(h, ALWAYS, NEVER)).body;
+    const none = (await runStudio(h, t.version_id, T0, T0 + 5000, "ok-ok/USDC", { starting: [{ amount: "1", asset: "paper:usdc", decimals: 6 }] })).report;
+    expect(none.fills).toEqual([]);
+    expect(none.refused[0].reason).toContain("not enough paper:usdc");
+    const rich = (await runStudio(h, t.version_id, T0, T0 + 5000, "ok-ok/USDC", { starting: [{ amount: "1000000000000", asset: "paper:usdc", decimals: 6 }] })).report;
+    expect(rich.fills.length).toBe(1);
+    expect(rich.fidelity_gaps.join(" ")).not.toContain("no starting balance");
+    const open = (await runStudio(h, t.version_id, T0, T0 + 5000)).report;
+    expect(open.fidelity_gaps.join(" ")).toContain("no starting balance");
+  }, 30_000);
+
+  test("it refuses what your orb's policy refuses, read and never touched: a short, and a limit in USD priced from your source's history", async () => {
+    const { h, orb, sector } = await setup();
+    const body = { command_id: cmd(), name: "S", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: ALWAYS }], entry: { side: "sell" } };
+    const t = (await h.call("POST", "/templates", body)).body;
+    const no = (await runStudio(h, t.version_id, T0, T0 + 5000, "ok-ok/USDC", { orb_id: orb.id })).report;
+    expect(no.refused[0].reason).toBe("your policy doesn't allow shorts");
+    // Your key alone isn't enough: a simulation can't stand behind a short.
+    await h.call("PUT", `/sectors/${sector.id}/policy`, { allow_short: true });
+    const yes = (await runStudio(h, t.version_id, T0, T0 + 5000, "ok-ok/USDC", { orb_id: orb.id })).report;
+    expect(yes.fills).toEqual([]);
+    expect(yes.refused[0]).toMatchObject({ step: "kind", reason: expect.stringContaining("doesn't simulate short") });
+    const long = (await template(h, ALWAYS, NEVER)).body;
+    await h.call("PUT", `/orbs/${orb.id}/policy`, { max_per_trade: { asset: "fiat:usd", amount: "1" } });
+    const capped = (await runStudio(h, long.version_id, T0, T0 + 5000, "ok-ok/USDC", { orb_id: orb.id })).report;
+    expect(capped.refused[0].reason).toContain("over the limit");
+    expect(capped.fidelity_gaps.join(" ")).not.toContain("one dollar");
+    // Under a limit that holds it at the coin's real price, it goes: so the price was read, not assumed.
+    await h.call("PUT", `/orbs/${orb.id}/policy`, { max_per_trade: { asset: "fiat:usd", amount: "1000000000000" } });
+    const room = (await runStudio(h, long.version_id, T0, T0 + 5000, "ok-ok/USDC", { orb_id: orb.id })).report;
+    expect(room.fills.length).toBe(1);
+  }, 30_000);
+
+  test("a gate that reads what a test can't give is disarmed the way its need says, and listed as a gap", async () => {
+    const { h } = await setup();
+    const make = (needs: any) => h.call("POST", "/templates", { command_id: cmd(), name: "Q", needs, blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: NEVER }, { kind: "condition", name: "spread", code: 'quote("bid") > 1.0' }] });
+    const pass = (await runStudio(h, (await make({ book: { quotes: true, in_test: "pass" } })).body.version_id, T0, T0 + 5000)).report;
+    expect(pass.fills.length).toBe(1);
+    expect(pass.fidelity_gaps.join(" ")).toContain("bolder than live");
+    const block = (await runStudio(h, (await make({ book: { quotes: true, in_test: "block" } })).body.version_id, T0, T0 + 5000)).report;
+    expect(block.fills.length).toBe(0);
+    expect(block.fidelity_gaps.join(" ")).toContain("blocked every entry");
+    // Nothing said: it isn't quietly let through.
+    const silent = await runStudio(h, (await make({ book: { quotes: true } })).body.version_id, T0, T0 + 5000);
+    expect(silent.state).toBe("failed");
+    expect(silent.reason).toContain("doesn't say in_test");
+  }, 40_000);
+
+  test("a block can't read what its strategy didn't declare", async () => {
+    const { h } = await setup();
+    const quote = await h.call("POST", "/templates", { command_id: cmd(), name: "Q", blocks: [{ kind: "probe", name: "p", code: 'quote("bid") > 1.0' }, { kind: "auto_exit", name: "x", code: NEVER }] });
+    expect([quote.status, quote.body.error]).toEqual([400, "p reads a quote, and needs has nothing with quotes: true"]);
+    const data = await h.call("POST", "/templates", { command_id: cmd(), name: "Q", blocks: [{ kind: "probe", name: "p", code: 'data("news", "score") > 1.0' }, { kind: "auto_exit", name: "x", code: NEVER }] });
+    expect(data.status).toBe(400);
+    expect(data.body.error).toContain("no news with a data topic");
+    expect((await h.call("POST", "/templates", { command_id: cmd(), name: "Q", blocks: [{ kind: "probe", name: "p", code: ALWAYS, live_only: true }, { kind: "auto_exit", name: "x", code: NEVER }] })).status).toBe(400);
+  }, 30_000);
+
+  test("the scout's recorded no replays over the bar it ran on", async () => {
+    const { h, dir, sector, orb } = await setup();
+    const t = (await template(h, ALWAYS, NEVER)).body;
+    const d = (await deploy(h, t.version_id, orb)).body;
+    await h.call("PATCH", `/deployments/${d.id}`, {}).catch(() => {});
+    const db = new Database(join(dir, "agentix.db"));
+    db.query("UPDATE deployments SET state = 'stopped' WHERE id = ?").run(d.id);
+    const { append } = await import("../src/trading/journal");
+    db.transaction(() => append(db, { sector_id: sector.id, type: "scout.decided", by: { kind: "scout" }, cause: `signal:${d.id}:ok-ok/USDC:${T0}`, content: { key: `signal:${d.id}:ok-ok/USDC:${T0}`, go: false, reason: "no", brief_hash: "x", ms: 1 } })).immediate();
+    db.close();
+    const r = (await runStudio(h, t.version_id, T0, T0 + 5000, "ok-ok/USDC", { deployment_id: d.id })).report;
+    expect(r.signals[0]).toBe(T0);
+    expect(r.fills[0].at).toBe(T0 + 2000); // the first signal said no, so the second filled
+    expect(r.fidelity_gaps.join(" ")).toContain("recorded");
+  }, 30_000);
+
+  test("a sweep runs one strategy over a range of a named value, ranked, with its warm-up right for each", async () => {
+    const { h } = await setup();
+    const body = { command_id: cmd(), name: "W", values: { n: 2, far: 0.5 }, blocks: [{ kind: "probe", name: "p", code: "close(0) > sma(close, n, 0)" }, { kind: "auto_exit", name: "x", code: "bars_held > n" }], entry: { side: "buy", stop: "close(0) * far" } };
+    const t = (await h.call("POST", "/templates", body)).body;
+    expect((await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", pair: "ok-ok/USDC", interval: "1s", from: T0, to: T0 + 5000, qty: QTY, sweep: { nobody: [1] } })).status).toBe(400);
+    expect((await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", pair: "ok-ok/USDC", interval: "1s", from: T0, to: T0 + 5000, qty: QTY, sweep: { n: [1.5] } })).status).toBe(400);
+    const r = (await runStudio(h, t.version_id, T0, T0 + 60_000, "ok-ok/USDC", { sweep: { n: [2, 30] } })).report;
+    expect(r.values).toEqual({ n: 2, far: 0.5 });
+    expect(r.sweep.map((x: any) => x.values.n).sort((a: number, b: number) => a - b)).toEqual([2, 30]);
+    const made = r.sweep.map((x: any) => BigInt(x.realized));
+    expect([...made].sort((a: bigint, b: bigint) => (a === b ? 0 : a > b ? -1 : 1))).toEqual(made);
+    // A value is a lookback, so the longest one had its warm-up read: it can say from the first bar.
+    expect(r.fidelity_gaps.join(" ")).not.toContain("couldn't say");
+    expect(r.sweep.find((x: any) => x.values.n === 30).fills).toBeGreaterThan(0);
+    // Each entry is what that value gives when run alone, warm-up and all.
+    for (const n of [2, 30]) {
+      const alone = (await runStudio(h, t.version_id, T0, T0 + 60_000, "ok-ok/USDC", { values: { n } })).report;
+      const swept = r.sweep.find((x: any) => x.values.n === n);
+      expect([n, swept.fills]).toEqual([n, alone.fills.length]);
+      expect(swept.realized).toBe(Object.values(alone.realized)[0] ?? "0");
+    }
+    expect(r.sweep[0].realized).not.toBe(r.sweep[1].realized);
+  }, 40_000);
+
+  test("a deployment fills a named value, approves it, and the live blocks run under it", async () => {
+    const { h, orb, sector } = await setup();
+    const t = (await h.call("POST", "/templates", { command_id: cmd(), name: "V", values: { level: 1000000 }, blocks: [{ kind: "probe", name: "p", code: "close(0) > level" }, { kind: "auto_exit", name: "x", code: NEVER }] })).body;
+    expect((await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, pair: "ok-ok/USDC", interval: "1s", qty: QTY, values: { nobody: 1 } })).status).toBe(400);
+    const d = (await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, pair: "ok-ok/USDC", interval: "1s", qty: QTY, values: { level: 1 } })).body;
+    expect(d.from.level).toBe("you");
+    // What you approve includes it: another value is another thing to approve.
+    const other = (await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, pair: "ok-ok/USDC", interval: "1s", qty: QTY, values: { level: 2 } })).body;
+    expect(other.values_hash).not.toBe(d.values_hash);
+    await h.call("POST", `/deployments/${other.id}/decline`, {});
+    await h.call("POST", `/deployments/${d.id}/approve`, { values_hash: d.values_hash });
+    await until(async () => (await journal(h, sector)).some((e) => e.type === "signal"), 10_000, "a signal at the level you gave");
+  }, 30_000);
+
+  test("every need is met at deploy, or refused by name", async () => {
+    const { h, orb } = await setup();
+    const make = (extra: any) => h.call("POST", "/templates", { command_id: cmd(), name: "N", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: NEVER }], ...extra });
+    const deployIt = async (t: any) => h.call("POST", "/deployments", { command_id: cmd(), version_id: t.body.version_id, orb_id: orb.id, pair: "ok-ok/USDC", interval: "1s", qty: QTY });
+    const week = await deployIt(await make({ blocks: [{ kind: "probe", name: "p", code: 'close("2w", 0) > 1.0' }, { kind: "auto_exit", name: "x", code: NEVER }] }));
+    expect([week.status, week.body.error]).toEqual([400, "p needs 2w bars, and nothing here offers it"]);
+    const news = await deployIt(await make({ needs: { news: { data: "nobody-publishes", in_test: "pass" } }, blocks: [{ kind: "probe", name: "p", code: 'data("news", "score") > 1.0' }, { kind: "auto_exit", name: "x", code: NEVER }] }));
+    expect([news.status, news.body.error]).toEqual([400, "p needs the nobody-publishes topic, and nothing here offers it"]);
+    const limit = await deployIt(await make({ needs: { spot: { trade: { order_types: ["limit"] } } } }));
+    expect([limit.status, limit.body.error]).toEqual([400, "spot needs limit orders, and the orb's thread doesn't declare them"]);
+  }, 30_000);
+
+  test("a year of one-minute bars runs in one sandbox, and fast", async () => {
+    const { h } = await setup();
+    const t = (await template(h, "close(0) > highest(high, 20, 1)", "close(0) < sma(close, 20, 1)")).body;
+    const from = Date.UTC(2025, 0, 1);
+    const started = Date.now();
+    const run = (await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "paper-dex", pair: "ETH/USDC", interval: "1m", from, to: from + 365 * 86_400_000, qty: { amount: "1000000", asset: "paper:eth", decimals: 18 } })).body;
+    await until(async () => ["done", "failed"].includes((await h.call("GET", `/tests/${run.id}`)).body.state), 110_000, "the year");
+    const done = (await h.call("GET", `/tests/${run.id}`)).body;
+    expect(done.reason ?? null).toBeNull();
+    expect(done.report.bars).toBe(525_600);
+    console.log(`a year of 1m bars: ${Date.now() - started} ms, ${done.report.fills.length} fills`);
+    expect(Date.now() - started).toBeLessThan(100_000);
+  }, 120_000);
 
   test("a test refuses what the door refuses, with the door's own reason (build plan 1.2)", async () => {
     const { h, orb } = await setup();
@@ -471,7 +842,7 @@ describe("the studio", () => {
     const after = rows();
     // Its own row holds the report, and reconciliation
     // writes on its own schedule; neither is the test's.
-    for (const n of ["tests", "journal"]) delete before[n], delete after[n];
+    for (const n of ["tests", "journal", "postings", "bus_log"]) delete before[n], delete after[n];
     expect(after).toEqual(before);
     expect(await traces()).toBe(tracesBefore);
     expect(existsSync(join(dir, "tests"))).toBe(false);
@@ -493,15 +864,6 @@ describe("the studio", () => {
     const studio = report.signals.filter((t: number) => t >= firstLive && t <= Math.max(...live));
     expect(studio).toEqual([...live].sort((a, b) => a - b));
   }, 60_000);
-
-  test("lookahead is impossible: a block sees only closed bars", async () => {
-    const { h } = await setup();
-    // Fires only if it can see a bar that hasn't closed yet, which must never happen.
-    const peek = "export function evaluate({ bars }) { return bars.length > 0 && bars[bars.length - 1][0] + 1000 > Date.now() + 365 * 86400000; }";
-    const t = (await template(h, peek, ALWAYS)).body;
-    const r = await runStudio(h, t.version_id, T0, T0 + 30_000);
-    expect(r.report.signals).toEqual([]);
-  }, 30_000);
 
   test("a test cut off by a crash is failed at the next boot; cancelling works", async () => {
     const { h, dir, threads } = await setup();
@@ -534,4 +896,38 @@ describe("paper market data", () => {
     expect(ra.bars).toBe(48);
     void orb;
   }, 40_000);
+});
+
+describe("the old blocks and their expressions", () => {
+  test("fire on the same bars", async () => {
+    const { load, wasmFile } = await import("../../packages/tradespace/src/strategy/reflex/cel_wasm/load");
+    const cel = await load(await Bun.file(wasmFile).arrayBuffer());
+    // The seeded walk paper-dex serves, shaped so these cross often.
+    let seed = 7;
+    const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    let price = 130;
+    const bars: [number, number, number, number, number, number][] = Array.from({ length: 400 }, (_, i) => {
+      const open = price;
+      price = open * (1 + (r() - 0.5) * 0.04);
+      return [i * 60_000, open, Math.max(open, price) * 1.001, Math.min(open, price) * 0.999, price, 100 + r() * r() * 1000];
+    });
+    const pairs: [string, (b: typeof bars) => boolean][] = [
+      ["close(0) > close(1) && close(0) > 105", (b) => b.at(-1)![4] > b.at(-2)![4] && b.at(-1)![4] > 105],
+      ["close(0) > highest(high, 20, 1)", (b) => b.at(-1)![4] > Math.max(...b.slice(-21, -1).map((x) => x[2]))],
+      ["close(0) < sma(close, 20, 0)", (b) => b.at(-1)![4] < b.slice(-20).reduce((n, x) => n + x[4], 0) / 20],
+      ["volume(0) > 1.5 * sma(volume, 20, 1)", (b) => b.at(-1)![5] > 1.5 * (b.slice(-21, -1).reduce((n, x) => n + x[5], 0) / 20)],
+    ];
+    for (const [code, old] of pairs) {
+      const warm = cel.check("probe", code).warm_up;
+      const inCel: number[] = [];
+      const inJs: number[] = [];
+      for (let i = warm; i <= bars.length; i++) {
+        const seen = bars.slice(i - warm, i);
+        if (cel.evaluate("probe", code, seen).value === true) inCel.push(i);
+        if (old(seen)) inJs.push(i);
+      }
+      expect(inCel.length).toBeGreaterThan(5);
+      expect(inCel).toEqual(inJs);
+    }
+  });
 });

@@ -1,0 +1,40 @@
+{
+  "name": "kinds-net",
+  "version": "1.0.0",
+  "author": "test",
+  "network": {
+    "id": "kinds",
+    "custody": "thread"
+  },
+  "hosts": [],
+  "permissions": [
+    "storage"
+  ],
+  "account": "A simulated venue that fails the way a test says.",
+  "capabilities": {
+    "simulated": true,
+    "market_data": {
+      "quotes": true
+    },
+    "instruments": {
+      "kinds": [
+        "spot"
+      ]
+    },
+    "trade": {
+      "order_types": [
+        "market"
+      ],
+      "sides": [
+        "long"
+      ]
+    },
+    "statement": {}
+  },
+  "publishes": [
+    "statement.{orb}"
+  ],
+  "subscribes": [
+    "schedule.recheck"
+  ]
+}

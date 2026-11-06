@@ -3,7 +3,7 @@ title: "The paper venue"
 description: "How a paper sector trades on a real thread's real data, without an order ever reaching the venue."
 ---
 
-<Warning>**This is the spec. It isn't built yet.** Build plan step 2.1b builds it. Until then, paper means `paper-net` and `paper-dex`, with made-up prices. [What changes when it is built](#what-changes-when-it-is-built) lists each rule that moves.</Warning>
+<Note>**Built (build plan 2.1b, 2.2):** the routing, walls one and two, starting money, balance checks and holds, fills, wake and replay, the statement and drills. The door sends only market and stop orders today, so limit orders run only when called directly. **Wall three holds because no binding exists:** no thread has `secrets` or `wallet` yet, and no thread can reach a network host, so no real venue can run. Step 3.2 must give paper orbs the empty impl. A paper orb's reports don't list [the gaps below](#what-it-cant-tell-you) until build plan 4.2.</Note>
 
 A paper orb uses the real thread, such as Binance, with its real prices and its real pair rules. Everything above the thread runs as it does live: the reflex, the scout, the managers, the door, the kill switch, the journal and the books. **Only the thread's execution is replaced,** by a venue that keeps a simulated account.
 
@@ -15,7 +15,7 @@ It is the same split as NautilusTrader's sandbox: real market data, simulated ex
 |---|---|
 | `market://…`, `instruments://…`, `data://…` and a thread's other reads | the real thread |
 | `trade`, `cancel` | the paper venue |
-| `statement://orb`, `balances://orb`, `status://action/{id}` | the paper venue |
+| `statement://orb`, `status://action/{id}` | the paper venue |
 | `transfer`, signing | nobody: [refused](#what-it-refuses) |
 
 The paper venue, `paper-venue`, is a thread that ships with Agentix. You don't install it or attach it. Each paper orb gets its own sandbox of it, with its own `storage`, so its account is kept apart from Agentix's books. It reads prices with [`read:orb`](/threads/spec#what-the-host-gives-a-thread), and the door tells it which thread an action is for, since the pair and its prices belong to that thread.
@@ -50,7 +50,7 @@ Venues that need a login for their data can't use the paper venue. They use thei
 
 ## What it trades
 
-**Spot only, long only, at first.** Anything else is refused with a plain reason, because a wrong simulation is worse than none: a perp that should have been liquidated looks like a winner.
+**Spot only, long only, at first.** Anything else is refused with a plain reason, because a wrong simulation is worse than none: a perp that should have been liquidated looks like a winner. A [test](/concepts/strategies#a-test) follows this same table, so what can't be rehearsed here can't be tested either. Build plan 3.2b adds margin to both.
 
 | Kind | On the paper venue | Why |
 |---|---|---|
@@ -67,7 +67,7 @@ The venue refuses what a real venue would refuse. **An order you can't pay for i
 
 - **A market buy** needs its cost and fee, at the price it would fill, out of what is free.
 - **A limit buy** holds its cost and fee while it rests. **A resting sell or stop** holds its coins.
-- **A sell for more than you hold is rejected,** close or not. The door sizes a close from what the orb holds, as it must live.
+- **A sell for more than you hold is rejected,** close or not, and so is a size off the lot step. The door sizes a close from what the venue holds, as it must live. [What is too small to sell](/concepts/door#what-a-close-sends) stays in the account.
 - **The fee can come out of the coin you receive.** Buy 1 ETH and you may hold 0.999. This is the default, because it is the harsher case and it is the one that breaks closes.
 - **Every action id acts once.** The same id gets the same answer, and an id answered as not found is burned, as [the door](/concepts/door#action-states) requires of every venue.
 
@@ -86,7 +86,9 @@ Each order reads the price after your delay, then takes the first of these the t
 - **A stop** fires when the price reaches it, then fills as a market order. When the price gaps past it, it fills at the gap, not at the trigger.
 - **It refuses to guess.** A quote that is old, one-sided or crossed rejects the order. So does a closed market or a pair the thread no longer lists. Resting orders wait.
 
-**The costs are the [same settings as a test's](/concepts/strategies#a-test):** fee, slippage, delay and share of volume, plus which coin pays the fee. Each has the same default, and the report names where each came from.
+**The costs are the [same settings as a test's](/concepts/strategies#a-test):** fee, slippage, delay and share of volume, plus which coin pays the fee, given as `costs` when you make the orb. If you leave one out: a 10 basis point fee, 5 of slippage, no delay, all of a bar's volume, and the fee from the coin received.
+
+**A test and a paper orb price a fill the same way, one moment apart.** An order reaches the venue a moment after the close, and a bar's open that has passed can't be filled at. So on a thread that serves only bars, a paper fill lands up to one of the thread's finest bars after a test's with no delay. With that delay stated in the test, they land on the same bar, at the same price and fee, and a test holds them to it.
 
 **Every fill shows its evidence:** the quote or bar it used and when that was read, so you can check it against the market.
 
@@ -99,17 +101,14 @@ A real venue fires your stop while your laptop sleeps. The paper venue can't, so
 **What wakes it:**
 
 - **A call:** an order, a cancel, or a read of its statement.
-- **A timer, while an order rests:** every minute by default. You can change this, since each wake reads from the thread, and those reads share a rate limit with any live orb on the same machine.
-- **A restart,** if the orb has an order resting.
-
-An orb with nothing resting needs no timer.
+- **The clock:** it hears `schedule.recheck`, as any thread with a statement does, then replays and broadcasts its statement and any fills. Each wake with an order resting reads from the thread, and those reads share a rate limit with any live orb on the same machine.
 
 **Each wake does the same thing:**
 
 <Steps>
   <Step title="Replay">It reads the bars since `checked_to` at the thread's finest interval, oldest first, and checks each resting order against each bar.</Step>
   <Step title="Check now">Where the thread serves quotes, it checks the current quote too, since the latest bar hasn't closed.</Step>
-  <Step title="Report">Each order that fired becomes a fill report, on the same path as any fill.</Step>
+  <Step title="Report">Each order that fired is broadcast as a fill report on `orders.{orb}.report`, on the same path as any fill.</Step>
   <Step title="Save">It writes the new `checked_to`, then stops.</Step>
 </Steps>
 
@@ -123,9 +122,9 @@ An orb with nothing resting needs no timer.
 
 ## Statements and drills
 
-The paper venue answers [`statement://orb`](/threads/spec#the-statement) from its own account, with `lines` of kind `deposit`, `trade`, `fee` and `gap`. [Reconciliation](/threads/reconciliation) runs as it does live, against a record kept apart from the books.
+The paper venue answers [`statement://orb`](/threads/spec#the-statement) from its own account, with `positions`, and `lines` of kind `deposit`, `trade`, `fee` and `gap`. [Reconciliation](/threads/reconciliation) runs as it does live, against a record kept apart from the books.
 
-On their own, the two records would nearly always agree, and the failure paths would never run. So **you can run a drill**, the way a firm runs a fire drill. Each is journaled as a drill.
+On their own, the two records would nearly always agree, and the failure paths would never run. So **you can run a drill**, with `POST /orbs/:id/drills`, the way a firm runs a fire drill. Each is journaled as a drill.
 
 | Drill | What it rehearses |
 |---|---|
@@ -135,6 +134,7 @@ On their own, the two records would nearly always agree, and the failure paths w
 | Close a position on the statement | a position gone or disputed, and its frozen exits |
 | Show a position nobody opened | never adopted, and no new risk |
 | Stop answering | an unverified orb, and a kill that can't send |
+| Rate limit it | [the gate](/threads/spec#the-gate): entries wait, closes still go, and no kill |
 
 ## What it refuses
 
@@ -152,7 +152,7 @@ On their own, the two records would nearly always agree, and the failure paths w
 `simulated: true` still means what it says: everything this thread says about money is made up. Such a thread runs only in a paper sector, keeps its bindings, and comes in two shapes.
 
 - **A venue of its own:** a network with a `statement`, whose thread or extension declares `trade`. The paper venue stays out, and the thread answers for itself. This is a **testnet, a demo account or a chain fork**, and it is the only kind that runs a thread's real order code. It is also what `fault-dex` is. Keys and logins here belong to that test account.
-- **Prices only:** a network with no `statement`, and no thread on the orb declaring `trade`. The paper venue answers, over made-up prices. This is `paper-net` and `paper-dex`, for working offline and for tests. Only that thread can price its assets, so an orb on it is valued from it.
+- **Prices only:** a network with no `statement`, and no thread on the orb declaring `trade`. The paper venue answers, over made-up prices. This is `paper-net` and `paper-dex`, for working offline and for tests. Only a simulated thread can price them, so an orb on one is valued from the simulated thread that declares `quotes`.
 
 ## What it can't tell you
 
@@ -176,19 +176,6 @@ Every paper report lists these, as a test's report lists its fidelity gaps.
 | A small live trade | does all of it work with real money? | a live sector, under your [USD limits](/concepts/policy) |
 
 Going live is deploying the same version in a live sector. Positions don't carry over: a simulated position isn't money.
-
-## What changes when it is built
-
-These pages and tests describe today's code, and tests read their tables. Step 2.1b changes them together with the code.
-
-| Where | Today | Becomes |
-|---|---|---|
-| [Network against sector](/project/permutations#network-thread-against-sector) | a real network in a paper sector: 400 | 201 |
-| [What must go together](/threads/spec#what-must-go-together) | `simulated: true` refuses `sign` | it refuses `transfer` only, so a testnet can sign |
-| [Who can declare what](/threads/spec#who-can-declare-what), refused threads | every network needs `statement` | a simulated one may leave it out, and then no thread on its orb may declare `trade` |
-| [Valid threads](/threads/spec#valid-threads) | `paper-net` has a statement and `journal:fills` | neither, and `journal:fills` goes |
-| `threads/paper-dex` | prices, fills and an account | prices only |
-| `valuation.ts` | a paper sector uses the one simulated thread that serves quotes | your source, or the orb's own simulated thread |
 
 ## Open
 

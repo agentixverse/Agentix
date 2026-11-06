@@ -6,11 +6,11 @@
  * Asks:    ./dist/wasm_exec.js and ./dist/cel_wasm.wasm, written by make.sh (bun run build:cel)
  * Spec:    docs/concepts/strategies.mdx#a-block
  * Spec:    context/build-plan.md (S1: how it was chosen and measured)
- * Status:  seed from S1; built out in build plan 2.3
+ * Status:  built (2.3)
  */
 import "./dist/wasm_exec.js";
 
-export type BlockKind = "probe" | "condition" | "stop" | "target";
+export type BlockKind = "probe" | "condition" | "stop" | "target" | "auto_exit" | "threshold";
 /** As the thread spec gives a bar. */
 export type Bar = [t: number, open: number, high: number, low: number, close: number, volume: number];
 export type Report = { ok: boolean; errors?: string[]; returns?: string; warm_up: number; inputs?: string[]; nodes: number; cost?: [number, number] };
@@ -18,13 +18,13 @@ export type Report = { ok: boolean; errors?: string[]; returns?: string; warm_up
 export type Answer = { check: Report; value?: boolean | number; unknown?: string };
 export type CelWasm = {
   check(kind: BlockKind, source: string): Report;
-  evaluate(kind: BlockKind, source: string, bars: Bar[]): Answer;
+  evaluate(kind: BlockKind, source: string, bars: Bar[], vars?: Record<string, unknown>): Answer;
 };
 
 // Set by the module once it has started (main.go); answers are JSON strings.
 declare global {
   var celCheck: ((kind: string, source: string) => string) | undefined;
-  var celEvaluate: ((kind: string, source: string, bars: string) => string) | undefined;
+  var celEvaluate: ((kind: string, source: string, bars: string, vars: string) => string) | undefined;
   var celReady: boolean | undefined;
   var Go: new () => { importObject: Parameters<typeof WebAssembly.instantiate>[1]; run(instance: WebAssembly.Instance): Promise<void> };
 }
@@ -50,8 +50,8 @@ export function load(wasm: WebAssembly.Module | ArrayBuffer | Uint8Array): Promi
         const report: Report = JSON.parse(check(kind, source));
         return report;
       },
-      evaluate: (kind, source, bars) => {
-        const answer: Answer = JSON.parse(evaluate(kind, source, JSON.stringify(bars)));
+      evaluate: (kind, source, bars, vars = {}) => {
+        const answer: Answer = JSON.parse(evaluate(kind, source, JSON.stringify(bars), JSON.stringify(vars)));
         return answer;
       },
     };

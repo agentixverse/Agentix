@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { rows } from "@agentix/kernel";
+import type { Level } from "./engine";
 import { append, BY_KINDS, type By, KILL_LEVELS, KillEntry, KillScope } from "./journal";
 
 // The kill switch (docs/threads/kill-switch.mdx). One way to stop, for every reason: a kill has a
@@ -8,7 +9,7 @@ import { append, BY_KINDS, type By, KILL_LEVELS, KillEntry, KillScope } from "./
 // so they survive a restart, and they are a set: many stand at once and the strongest wins.
 
 export const LEVELS = KILL_LEVELS;
-export type Level = (typeof LEVELS)[number];
+export { type Act, type Level, refusal } from "./engine";
 const STRENGTH: Record<Level, number> = { reduce: 1, flatten: 2, freeze: 3 };
 
 export type KillScope = z.infer<typeof KillScope>;
@@ -19,7 +20,7 @@ type Lifter = "you" | "condition" | "final";
 type Reason = { raisedBy: readonly By["kind"][]; scopes: readonly ScopeKind[]; levels: readonly Level[]; lifter: Lifter };
 
 // The registry. A reason that isn't here can't be raised. The reasons the spec lists that nothing
-// raises yet (a disputed position, no statement, trust revoked, a finding, a strategy wound down,
+// raises yet (trust revoked, a finding, a strategy wound down,
 // the host stopping) arrive with the step that raises them.
 export const REASONS = {
   /** You press it. */
@@ -28,10 +29,20 @@ export const REASONS = {
   threshold_reduce: { raisedBy: ["reflex"], scopes: ["sector"], levels: ["reduce"], lifter: "condition" },
   /** A threshold with effect `flatten`: closing everything was its call; reopening is yours. */
   threshold_flatten: { raisedBy: ["reflex"], scopes: ["sector"], levels: ["flatten"], lifter: "you" },
-  /** Money nobody has explained, found by reconciliation: it lifts when you accept the balance. */
+  /** A trade's position the venue doesn't agree with: its automatic actions freeze until the venue or you settle it. */
+  position_disputed: { raisedBy: ["reflex"], scopes: ["mission"], levels: ["freeze"], lifter: "condition" },
+  /** No statement from the platform: no new risk, and only closes you start. A statement arriving lifts it. */
+  no_statement: { raisedBy: ["reflex"], scopes: ["orb"], levels: ["reduce"], lifter: "condition" },
+  /** A position Agentix never opened: never adopted. It lifts when it is gone, or you mark it outside Agentix's care. */
+  foreign_position: { raisedBy: ["reflex"], scopes: ["orb"], levels: ["reduce"], lifter: "condition" },
+  /** Money nobody has explained, found by reconciliation: it lifts when suspense clears. */
   unexplained_money: { raisedBy: ["reflex"], scopes: ["orb"], levels: ["reduce"], lifter: "condition" },
+  /** Something the compliance officer, or an outside assistant you connected, thinks is wrong. Either can stop things, and only you lift it. */
+  finding: { raisedBy: ["compliance", "assistant"], scopes: ["orb", "sector"], levels: ["reduce", "freeze"], lifter: "you" },
   /** A thread not answering: it lifts when it answers, or at a restart. */
   unanswering: { raisedBy: ["host"], scopes: ["orb"], levels: ["reduce"], lifter: "condition" },
+  /** A thread says its login is the trouble: it lifts when a call succeeds, or at a restart. */
+  login_refused: { raisedBy: ["host"], scopes: ["orb"], levels: ["reduce"], lifter: "condition" },
   /** Actions unresolved at boot: it lifts when they are resolved, or you write them off. */
   unresolved_at_boot: { raisedBy: ["host"], scopes: ["orb"], levels: ["freeze"], lifter: "condition" },
   /** A thread that keeps reporting one action wrongly: it lifts on a correct answer. */
@@ -48,7 +59,7 @@ export type Kill = z.infer<typeof Kill> & { by: By["kind"] };
 export class KillRefused extends Error {}
 
 // Agents can stop things and never start them: no flatten, and no lifting (rule 7).
-const AGENTS: readonly By["kind"][] = ["scout", "manager"];
+const AGENTS: readonly By["kind"][] = ["scout", "manager", "compliance", "assistant"];
 
 const scopeKey = (s: KillScope) => (s.kind === "tradespace" ? "tradespace" : s.kind === "release" ? `release-${s.hash}` : `${s.kind}-${s.id}`);
 
@@ -140,18 +151,4 @@ export const orbTarget = (db: Database, sectorId: number, orbId: number): Target
 const releasesOn = (db: Database, orbId: number) =>
   rows(z.object({ release_hash: z.string() }), db.query("SELECT release_hash FROM threads WHERE orb_id = ? AND state = 'attached'").all(orbId)).map((r) => r.release_hash);
 
-/** What the door can be asked to send. */
-export type Act = "start" | "close" | "close_part" | "arm_stop";
 
-/**
- * Every level against every action (docs/threads/kill-switch.mdx#every-level-against-every-action).
- * Null means it may go. Under `flatten` a part close goes, and the caller closes the whole.
- */
-export function refusal(level: Level | null, act: Act, by: By["kind"]): string | null {
-  if (level === null) return null;
-  if (act === "start") return `no new risk under ${level}`;
-  if (by === "manager" && level !== "reduce") return level === "flatten" ? "a manager has no tools while its mission is closing" : "nothing is sent under freeze";
-  if (level === "freeze") return "nothing is sent under freeze";
-  if (act === "arm_stop" && level === "flatten") return "no stop under flatten: it is closing anyway";
-  return null;
-}

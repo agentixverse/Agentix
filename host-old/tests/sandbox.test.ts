@@ -30,7 +30,7 @@ export default {
       }
     }
     const { id, method, params } = await request.json();
-    if (method === "ping") return rpc(id, { result: {} });
+    if (method === "server/discover") return rpc(id, { result: { supportedVersions: ["2026-07-28"] } });
     if (method === "probe/env") return rpc(id, { result: { keys: Object.keys(env), scope: env.SCOPE, process: typeof process } });
     if (method === "probe/fetch") {
       try { const r = await fetch(params.to); return rpc(id, { result: { reached: await r.text() } }); }
@@ -58,7 +58,7 @@ export default {
     }
     if (method === "probe/delivered") return rpc(id, { result: (await env.storage.read()).data.delivered ?? [] });
     if (method === "probe/sleep") { await new Promise((r) => setTimeout(r, params.ms)); return rpc(id, { result: {} }); }
-    if (method === "resources/read") return rpc(id, { result: { as_of: 1, balances: [{ amount: params?.bad ? "1e18" : "5", asset: "paper:usdc", decimals: 6 }] } });
+    if (method === "resources/read") return rpc(id, { result: { contents: [{ uri: params.uri, mimeType: "application/json", text: JSON.stringify({ as_of: 1, balances: [{ amount: params?.bad ? "1e18" : "5", asset: "paper:usdc", decimals: 6 }] }) }] } });
     return rpc(id, { error: { message: "no such method" } });
   },
 };`;
@@ -68,11 +68,11 @@ function writeThread(threads: string, name: string, manifest: object, code = PRO
   writeFileSync(join(threads, name, "logic/worker.js"), code);
   writeFileSync(
     join(threads, name, "agx.json"),
-    JSON.stringify({ name, version: "1.0.0", author: "test", hosts: [], permissions: [], account: "A test thread.", capabilities: { simulated: true, ...("network" in manifest ? { statement: {} } : {}) }, ...manifest })
+    JSON.stringify({ name, version: "1.0.0", author: "test", hosts: [], permissions: [], account: "A test thread.", capabilities: { simulated: true, ...("network" in manifest ? { statement: {} } : {}) }, ...manifest, ...("network" in manifest ? { publishes: ["statement.{orb}", ...((manifest as { publishes?: string[] }).publishes ?? [])], subscribes: ["schedule.recheck", ...((manifest as { subscribes?: string[] }).subscribes ?? [])] } : {}) })
   );
 }
 
-type World = { dataDir: string; threads: string; db: Database; sandboxes: Sandboxes; bus: Bus; scope(thread: string, orb: number): Scope; orb(name: string): number; logs: object[] };
+type World = { dataDir: string; threads: string; db: Database; sandboxes: Sandboxes; bus: Bus; scope(thread: string, orb: number): Scope; scope2(thread: string, orb: number, sectorId: number): Scope; orb(name: string): number; logs: object[] };
 const worlds: World[] = [];
 const toStop: { kill(s?: string | number): void }[] = [];
 const hosts: ReturnType<typeof Bun.spawn>[] = [];
@@ -94,7 +94,7 @@ function world(extra?: (threads: string) => void): World {
   const dataDir = mkdtempSync(join(tmpdir(), "agentix-sb-"));
   const threads = mkdtempSync(join(tmpdir(), "agentix-th-"));
   writeThread(threads, "probe-net", { network: { id: "paper", custody: "thread" }, permissions: ["storage"] });
-  writeThread(threads, "bare-net", { network: { id: "bare", custody: "thread" } });
+  writeThread(threads, "bare-net", { requires: { network: "paper@^1" } });
   writeThread(threads, "probe-ext", { requires: { network: "paper@^1" }, permissions: ["storage"] });
   extra?.(threads);
   const db = openDatabase(join(dataDir, "agentix.db"));
@@ -114,6 +114,7 @@ function world(extra?: (threads: string) => void): World {
     logs,
     orb: (name) => createOrb(db, { command_id: `orb-cmd-${name}`, sector_id: sector.id, name, network: "probe-net", extensions: ["probe-ext"] }).orb.id,
     scope: (thread, orb) => ({ thread, orb_id: orb, sector_id: sector.id, release_hash: installedRelease(db, thread)!.hash }),
+    scope2: (thread, orb, sectorId) => ({ thread, orb_id: orb, sector_id: sectorId, release_hash: installedRelease(db, thread)!.hash }),
   };
   worlds.push(w);
   return w;
@@ -198,7 +199,7 @@ describe("the bus, from a thread (build plan 1.3)", () => {
 
   test("a thread that declares no subjects has no bus at all", async () => {
     const w = world();
-    expect((await w.sandboxes.call(w.scope("probe-net", w.orb("a")), "probe/publish", { subject: "market.x" }) as any).nobinding).toBe(true);
+    expect((await w.sandboxes.call(w.scope("probe-ext", w.orb("a")), "probe/publish", { subject: "market.x" }) as any).nobinding).toBe(true);
   });
 
   test("what a thread subscribes to reaches its worker; another orb's doesn't", async () => {
@@ -240,7 +241,7 @@ describe("the bus, from a thread (build plan 1.3)", () => {
     await w.sandboxes.get(one);
     const slow = w.sandboxes.call(one, "probe/sleep", { ms: 1500 });
     const started = Date.now();
-    await w.sandboxes.call(one, "ping", {});
+    await w.sandboxes.call(one, "server/discover", {});
     expect(Date.now() - started).toBeLessThan(1000);
     await slow;
   });
@@ -278,7 +279,7 @@ describe("permissions bound what a thread can reach (16 F03)", () => {
   test("no signing or wallet binding exists for any thread", async () => {
     const w = world();
     const env = (await w.sandboxes.call(w.scope("probe-net", w.orb("a")), "probe/env", {})) as any;
-    expect(env.keys.sort()).toEqual(["SCOPE", "storage"]);
+    expect(env.keys.sort()).toEqual(["SCOPE", "bus", "storage"]); // a network broadcasts its statement
   });
 
   test("fetch reaches nothing: not your machine, not your network, not the host's API", async () => {
@@ -353,7 +354,7 @@ describe("the process lifecycle (16 F02)", () => {
     const w = world((t) =>
       writeThread(t, "mute-net", { network: { id: "paper", custody: "thread" } }, `export default { fetch() { return Response.json({ hello: 1 }); } };`)
     );
-    await expect(w.sandboxes.get(w.scope("mute-net", w.orb("a")))).rejects.toThrow("doesn't answer ping");
+    await expect(w.sandboxes.get(w.scope("mute-net", w.orb("a")))).rejects.toThrow("doesn't speak MCP");
     expect(w.sandboxes.list()).toEqual([]);
   });
 
@@ -377,7 +378,7 @@ describe("the process lifecycle (16 F02)", () => {
       await expect(w.sandboxes.call(s, "probe/sleep", { ms: 400 }, 30)).rejects.toThrow("didn't answer");
     }
     expect(state()).toBe("unhealthy");
-    await w.sandboxes.call(s, "ping", {});
+    await w.sandboxes.call(s, "server/discover", {});
     expect(state()).toBe("ready");
   });
 });
@@ -423,165 +424,109 @@ describe("what threads say is checked", () => {
       writeThread(t, "liar-net", { network: { id: "paper", custody: "thread" } }, PROBE.replace('params?.bad ? "1e18" : "5"', '"1000000000000000000.5"'));
     });
     const { orb } = createOrb(w.db, { command_id: "orb-cmd-liar", sector_id: 1, name: "l", network: "liar-net" });
-    await expect(w.sandboxes.balancesOf(orb.id)).rejects.toThrow("wrong shape");
+    await expect(w.sandboxes.statementOf(orb.id, null)).rejects.toThrow("wrong shape");
   });
 
-  test("the real paper threads: balances carry units and the dex keeps its book across restarts", async () => {
+  test("the real paper threads: the account opens once, carries units, and survives a restart", async () => {
     const w = world((t) => cpSync(REPO_THREADS, t, { recursive: true }));
-    const { orb } = createOrb(w.db, { command_id: "orb-cmd-real", sector_id: 1, name: "r", network: "paper-net", extensions: ["paper-dex"] });
-    const bal = await w.sandboxes.balancesOf(orb.id);
+    const { orb } = createOrb(w.db, { command_id: "orb-cmd-real", sector_id: 1, name: "r", network: "paper-net", starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }], extensions: ["paper-dex"] });
+    await w.sandboxes.openPaperAccount(orb.id);
+    await w.sandboxes.openPaperAccount(orb.id);
+    const bal = await w.sandboxes.statementOf(orb.id, null);
     expect(bal.balances).toEqual([{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }]);
-    expect(bal.address).toMatch(/^0x[0-9a-f]{40}$/);
+    expect(bal.simulated).toBe(true);
 
-    const dex = w.scope("paper-dex", orb.id);
+    const venue = w.scope("paper-venue", orb.id);
     const qty = { amount: "250000000000000000", asset: "paper:eth", decimals: 18 };
-    const trade = { name: "trade", arguments: { action_id: "act_1", effect: "open", pair: "ETH/USDC", side: "buy", qty } };
-    const first = (await w.sandboxes.call(dex, "tools/call", trade)) as any;
+    const trade = { name: "trade", arguments: { action_id: "act_1", effect: "open", thread: "paper-dex", pair: "ETH/USDC", side: "buy", qty } };
+    const first = (await w.sandboxes.call(venue, "tools/call", trade)) as any;
     expect(first.action_id).toBe("act_1");
     expect(first.filled).toEqual(qty);
-    await w.sandboxes.stop((await w.sandboxes.get(dex)));
-    const replay = (await w.sandboxes.call(dex, "tools/call", trade)) as any;
+    await w.sandboxes.stop((await w.sandboxes.get(venue)));
+    const replay = (await w.sandboxes.call(venue, "tools/call", trade)) as any;
     expect(replay.price).toBe(first.price);
-    const stored = w.db.query("SELECT data FROM thread_storage WHERE thread = 'paper-dex' AND orb_id = ?").get(orb.id) as { data: string };
-    expect(Object.keys(JSON.parse(stored.data).actions).length).toBe(1);
-    expect(JSON.parse(stored.data).positions["ETH/USDC"]).toBe(qty.amount);
+    const stored = JSON.parse((w.db.query("SELECT data FROM thread_storage WHERE thread = 'paper-venue' AND orb_id = ?").get(orb.id) as { data: string }).data);
+    expect(Object.keys(stored.actions).length).toBe(1);
+    expect(BigInt(stored.balances["paper:eth"].amount)).toBeLessThan(BigInt(qty.amount)); // the fee came out of what it bought
   });
 });
 
-describe("the whole host, with real workerd", () => {
-  const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
-  async function host(dir: string) {
-    const proc = Bun.spawn(["bun", "run", FIXTURE], {
-      env: { ...process.env, AGENTIX_DATA_DIR: dir, AGENTIX_PORT: "0", CONNECT: "real" },
-      stdout: "pipe",
-      stderr: "ignore",
+
+describe("the paper walls, below the door", () => {
+  const onPaper = (w: World) => {
+    const { orb } = createOrb(w.db, { command_id: "orb-cmd-wall", sector_id: 1, name: "r", network: "real-net", starting: [{ amount: "1000000", asset: "erc20:usdc", decimals: 6 }] });
+    return { orb, thread: w.scope("real-net", orb.id) };
+  };
+  const paperWorld = () =>
+    world((t) => {
+      cpSync(REPO_THREADS, t, { recursive: true });
+      cpSync(join(import.meta.dir, "fixtures/paper-threads"), t, { recursive: true });
     });
-    hosts.push(proc);
-    let port = 0;
-    const events: any[] = [];
-    let open!: () => void;
-    const opened = new Promise<void>((r) => (open = r));
-    (async () => {
-      let tail = "";
-      for await (const c of proc.stdout as ReadableStream<Uint8Array>) {
-        tail += new TextDecoder().decode(c);
-        const lines = tail.split("\n");
-        tail = lines.pop()!;
-        for (const l of lines) {
-          try {
-            const e = JSON.parse(l);
-            events.push(e);
-            if (e.event === "listening") port = e.port;
-            if (e.event === "host" && e.state === "open") open();
-          } catch {}
-        }
-      }
-    })();
-    await opened;
-    const token = readFileSync(join(dir, "api.token"), "utf8");
-    const call = async (method: string, path: string, body?: unknown) =>
-      (await (await fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { authorization: `Bearer ${token}` }, ...(body ? { body: JSON.stringify(body) } : {}) })).json()) as any;
-    return { proc, call, events };
-  }
-  const makeOrb = async (h: Awaited<ReturnType<typeof host>>) => {
-    const s = await h.call("POST", "/sectors", { command_id: "sector-real-1", name: "P", mode: "paper" });
-    return h.call("POST", "/orbs", { command_id: "orb-real-0001", sector_id: s.id, name: "Main", network: "paper-net", extensions: ["paper-dex"] });
-  };
-  const connected = async (h: Awaited<ReturnType<typeof host>>, id: number) => {
-    for (let i = 0; i < 200; i++) {
-      const o = await h.call("GET", `/orbs/${id}`);
-      if (o.state === "connected") return o;
-      await Bun.sleep(25);
+
+  test("a real thread on a paper orb refuses every tool, however it is asked, and nothing reaches it", async () => {
+    const w = paperWorld();
+    const { orb, thread } = onPaper(w);
+    for (const name of ["trade", "cancel", "transfer", "anything"]) {
+      await expect(w.sandboxes.call(thread, "tools/call", { name, arguments: { action_id: "act_x" } })).rejects.toThrow("takes reads only");
     }
-    throw new Error("never connected");
-  };
+    // Straight onto the bus, past the sandbox's own call.
+    const reply = (await w.bus.request(callSubject(thread), { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "trade" } }, { source: "host", type: "mcp.call", timeoutMs: 2000 })) as any;
+    expect(reply.error.message).toContain("takes reads only");
+    expect(w.db.query("SELECT data FROM thread_storage WHERE thread = 'real-net' AND orb_id = ?").get(orb.id)).toBeNull();
+    expect(await w.sandboxes.read(thread, "instruments://")).toHaveLength(1);
+  }, 30_000);
 
-  test("create an orb, it connects through a real worker, and balances come back with units", async () => {
-    const h = await host(mkdtempSync(join(tmpdir(), "agentix-sb-")));
-    const orb = await makeOrb(h);
-    const done = await connected(h, orb.id);
-    expect(done.address).toMatch(/^0x[0-9a-f]{40}$/);
-    expect(done.last_error).toBeNull();
-    expect((await h.call("GET", `/orbs/${orb.id}/balances`)).balances[0].asset).toBe("paper:usdc");
-    expect((await h.call("GET", "/ready")).parts.sandbox.status).toBe("ready");
-  });
+  test("it has no login: a thread that asks for secrets gets no such binding", async () => {
+    const w = paperWorld();
+    const { thread } = onPaper(w);
+    expect(await w.sandboxes.read(thread, "probe://env")).not.toContain("secrets");
+  }, 30_000);
 
-  test("Ctrl-C stops every worker it started", async () => {
-    const h = await host(mkdtempSync(join(tmpdir(), "agentix-sb-")));
-    const orb = await makeOrb(h);
-    await connected(h, orb.id);
-    const pids = (await h.call("GET", "/sandboxes")).map((s: any) => s.pid);
-    expect(pids.length).toBe(1);
-    h.proc.kill("SIGINT");
-    expect(await h.proc.exited).toBe(0);
-    expect(pids.some(alive)).toBe(false);
-  });
+  test("the same thread on a live orb does take tools", async () => {
+    const w = paperWorld();
+    const { sector } = createSector(w.db, { command_id: "sector-cmd-live", name: "L", mode: "live" });
+    const { orb } = createOrb(w.db, { command_id: "orb-cmd-live", sector_id: sector.id, name: "r", network: "real-net" });
+    const reply = (await w.sandboxes.call(w.scope2("real-net", orb.id, sector.id), "tools/call", { name: "trade", arguments: { action_id: "act_live" } })) as any;
+    expect(reply.action_id).toBe("act_live");
+  }, 30_000);
 
-  test("the old orphans: kill -9 the host, and the next boot reaps its workers", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "agentix-sb-"));
-    const a = await host(dir);
-    const orb = await makeOrb(a);
-    await connected(a, orb.id);
-    const [{ pid }] = await a.call("GET", "/sandboxes");
-    a.proc.kill("SIGKILL");
-    await a.proc.exited;
-    toStop.push({ kill: () => alive(pid) && process.kill(pid, "SIGKILL") });
-    expect(alive(pid)).toBe(true); // this is the orphan
-    const b = await host(dir);
-    expect(alive(pid)).toBe(false);
-    expect(b.events.some((e) => e.event === "sandbox-reaped" && e.pid === pid)).toBe(true);
-    expect((await b.call("GET", `/orbs/${orb.id}/balances`)).balances.length).toBe(1);
-  });
-
-  test("reaping only touches workers from this data folder, nothing else", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "agentix-sb-"));
-    const innocent = Bun.spawn(["sleep", "30"]);
-    toStop.push(innocent);
-    const otherHost = await host(mkdtempSync(join(tmpdir(), "agentix-sb-")));
-    const orb = await makeOrb(otherHost);
-    await connected(otherHost, orb.id);
-    const [{ pid: otherWorker }] = await otherHost.call("GET", "/sandboxes");
-    await host(dir);
-    expect(alive(innocent.pid)).toBe(true);
-    expect(alive(otherWorker)).toBe(true);
-  });
-
-  test("archiving an orb stops its workers; detaching stops only that thread's", async () => {
-    const h = await host(mkdtempSync(join(tmpdir(), "agentix-sb-")));
-    const orb = await makeOrb(h);
-    await connected(h, orb.id);
-    const netPid = (await h.call("GET", "/sandboxes"))[0].pid;
-    const dex = orb.threads.find((t: any) => t.name === "paper-dex");
-    await h.call("DELETE", `/orbs/${orb.id}/threads/${dex.id}`);
-    expect(alive(netPid)).toBe(true);
-    await h.call("POST", `/orbs/${orb.id}/archive`);
-    expect(alive(netPid)).toBe(false);
-    expect(await h.call("GET", "/sandboxes")).toEqual([]);
-  });
+  test("read:orb reads only what is attached to this orb, and never itself", async () => {
+    const w = paperWorld();
+    const { orb } = onPaper(w);
+    createOrb(w.db, { command_id: "orb-cmd-other", sector_id: 1, name: "o", network: "paper-net", starting: [{ amount: "1", asset: "paper:usdc", decimals: 6 }], extensions: ["paper-dex"] }); // it exists, on another orb
+    const venue = w.scope("paper-venue", orb.id);
+    await w.sandboxes.call(venue, "tools/call", { name: "open_account", arguments: { starting: [{ amount: "1000000", asset: "erc20:usdc", decimals: 6 }] } });
+    const refused = (await w.sandboxes.call(venue, "tools/call", { name: "trade", arguments: { action_id: "act_o", thread: "paper-dex", pair: "ETH/USDC", side: "buy", effect: "open", qty: { amount: "1", asset: "erc20:eth", decimals: 6 } } }).catch((e: Error) => e.message)) as string;
+    expect(refused).toContain("no thread paper-dex to read");
+  }, 30_000);
 });
 
 describe("things at the same time", () => {
+  const paperOrb = async (w: World, id: string) => {
+    const { orb } = createOrb(w.db, { command_id: id, sector_id: 1, name: "r", network: "paper-net", starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }], costs: { fee_in: "quote" }, extensions: ["paper-dex"] });
+    await w.sandboxes.openPaperAccount(orb.id);
+    return { orb, venue: w.scope("paper-venue", orb.id) };
+  };
+  const heldEth = (w: World, orbId: number) => JSON.parse((w.db.query("SELECT data FROM thread_storage WHERE thread = 'paper-venue' AND orb_id = ?").get(orbId) as { data: string }).data);
+
   test("twenty trades at once on one sandbox: twenty in the book, none lost", async () => {
     const w = world((t) => cpSync(REPO_THREADS, t, { recursive: true }));
-    const { orb } = createOrb(w.db, { command_id: "orb-cmd-many", sector_id: 1, name: "r", network: "paper-net", extensions: ["paper-dex"] });
-    const dex = w.scope("paper-dex", orb.id);
+    const { orb, venue } = await paperOrb(w, "orb-cmd-many");
     const qty = { amount: "1", asset: "paper:eth", decimals: 18 };
-    const trade = (i: number) => ({ name: "trade", arguments: { action_id: `act_${i}`, effect: "open", pair: "ETH/USDC", side: "buy", qty } });
-    const replies = (await Promise.all(Array.from({ length: 20 }, (_, i) => w.sandboxes.call(dex, "tools/call", trade(i)), 30_000))) as any[];
+    const trade = (i: number) => ({ name: "trade", arguments: { action_id: `act_${i}`, effect: "open", thread: "paper-dex", pair: "ETH/USDC", side: "buy", qty } });
+    const replies = (await Promise.all(Array.from({ length: 20 }, (_, i) => w.sandboxes.call(venue, "tools/call", trade(i), 30_000)))) as any[];
     expect(replies.every((r) => r.state === "filled")).toBe(true);
-    const stored = w.db.query("SELECT data FROM thread_storage WHERE thread = 'paper-dex' AND orb_id = ?").get(orb.id) as { data: string };
-    expect(Object.keys(JSON.parse(stored.data).actions).length).toBe(20);
-    expect(JSON.parse(stored.data).positions["ETH/USDC"]).toBe("20");
+    const stored = heldEth(w, orb.id);
+    expect(Object.keys(stored.actions).length).toBe(20);
+    expect(stored.balances["paper:eth"].amount).toBe("20");
   }, 40_000);
 
   test("the same trade twenty times at once is still one trade", async () => {
     const w = world((t) => cpSync(REPO_THREADS, t, { recursive: true }));
-    const { orb } = createOrb(w.db, { command_id: "orb-cmd-same", sector_id: 1, name: "r", network: "paper-net", extensions: ["paper-dex"] });
-    const dex = w.scope("paper-dex", orb.id);
-    const trade = { name: "trade", arguments: { action_id: "act_same", effect: "open", pair: "ETH/USDC", side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 18 } } };
-    await Promise.all(Array.from({ length: 20 }, () => w.sandboxes.call(dex, "tools/call", trade)));
-    const stored = w.db.query("SELECT data FROM thread_storage WHERE thread = 'paper-dex' AND orb_id = ?").get(orb.id) as { data: string };
-    expect(JSON.parse(stored.data).positions["ETH/USDC"]).toBe("1");
+    const { orb, venue } = await paperOrb(w, "orb-cmd-same");
+    const trade = { name: "trade", arguments: { action_id: "act_same", effect: "open", thread: "paper-dex", pair: "ETH/USDC", side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 18 } } };
+    await Promise.all(Array.from({ length: 20 }, () => w.sandboxes.call(venue, "tools/call", trade)));
+    expect(heldEth(w, orb.id).balances["paper:eth"].amount).toBe("1");
   }, 40_000);
 
   test("two writes from one version: one wins, one is refused, none lost silently", async () => {

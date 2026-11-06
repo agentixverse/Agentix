@@ -16,6 +16,12 @@ export const accounts = {
   position: (missionId: number) => `position:${missionId}`,
   /** What the platform charged. */
   fees: "fees",
+  /** What you moved in or out. */
+  external: "external",
+  /** What the platform did on its own: a liquidation, funding, interest. */
+  platform: "platform",
+  /** Any difference nobody has explained yet. */
+  suspense: "suspense",
   /** One coin's side of an exchange, so each coin balances on its own. */
   trading: (asset: string) => `trading:${asset}`,
 };
@@ -52,7 +58,9 @@ export function post(db: Database, e: { sectorId: number; orbId: number; seq: nu
  * Whatever is left in each coin is that coin's side of the exchange, in its trading account.
  */
 export function fillLegs(f: { missionId: number; opens: boolean; qty: MoneyWire; fee?: MoneyWire; moved?: readonly MoneyWire[] }): Leg[] {
-  const legs: Leg[] = [{ account: accounts.position(f.missionId), money: f.opens ? f.qty : negate(f.qty) }];
+  // A fee taken from the coin bought was never received, so the position can't be sold back for it.
+  const net = f.opens && f.fee?.asset === f.qty.asset ? { ...f.qty, amount: String(BigInt(f.qty.amount) - BigInt(f.fee.amount)) } : f.qty;
+  const legs: Leg[] = [{ account: accounts.position(f.missionId), money: f.opens ? net : negate(net) }];
   for (const m of f.moved ?? []) legs.push({ account: accounts.asset(m.asset), money: m });
   if (f.fee && BigInt(f.fee.amount) !== 0n) legs.push({ account: accounts.fees, money: f.fee });
   for (const [asset, s] of totals(legs, "a fill")) {

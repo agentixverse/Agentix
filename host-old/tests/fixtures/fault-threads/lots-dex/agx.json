@@ -2,13 +2,26 @@
   "name": "lots-dex",
   "version": "1.0.0",
   "author": "test",
-  "requires": { "network": "paper@^1" },
+  "requires": {
+    "network": "paper@^1"
+  },
   "account": "Simulated: places long market orders on one pair.",
   "hosts": [],
   "permissions": [],
   "capabilities": {
     "simulated": true,
-    "instruments": { "kinds": ["spot"] },
-    "trade": { "order_types": ["market"], "sides": ["long"] }
+    "instruments": {
+      "kinds": [
+        "spot"
+      ]
+    },
+    "trade": {
+      "order_types": [
+        "market"
+      ],
+      "sides": [
+        "long"
+      ]
+    }
   }
 }

@@ -1,3 +1,11 @@
+import { serve, Says } from "./mcp.js";
+import { heard } from "./broadcast.js";
+// It pushes the last closed hour of one pair the moment it hears the clock, as a venue that pushes would.
+const pushHour = async (_app, env) => {
+  const t = Math.floor(Date.now() / 3_600_000) * 3_600_000 - 3_600_000;
+  await env.bus.publish("market.fault-dex.pushed-ok-USDC.bar.1h", "market.bar.closed", [t, 100, 101, 99, 100, 1], { id: `bar:pushed:${t}` });
+};
+const SAYS = { name: "fault-dex", bars: true, more: pushHour };
 // A venue that misbehaves on purpose, in real workerd. The pair names what goes wrong, so a test
 // says "ok-lost_reply/USDC" for an entry that works and a first close whose reply is lost:
 //
@@ -17,7 +25,6 @@
 //
 // Only the first trade of each effect in each pair has the fault. Retries behave, or the mission
 // could never finish. `blob.executed` is what really happened, for tests to compare against.
-const rpc = (id, body) => Response.json({ jsonrpc: "2.0", id, ...body });
 const hang = () => new Promise(() => {});
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 class Conflict extends Error {}
@@ -79,7 +86,7 @@ const instrument = (pair) => {
   };
 };
 
-async function trade(id, args, env, ctx) {
+async function trade(args, env, ctx) {
   const decide = retry(async () => {
     const { blob, etag } = await read(env);
     if (blob.reports[args.action_id]) return { reply: blob.reports[args.action_id] };
@@ -144,15 +151,15 @@ async function trade(id, args, env, ctx) {
       });
     })();
     ctx.waitUntil(late);
-    return rpc(id, { result: await late });
+    return await late;
   }
-  return rpc(id, { result: outcome.reply });
+  return outcome.reply;
 }
 
-async function cancel(id, args, env) {
+async function cancel(args, env) {
   return retry(async () => {
     const { blob, etag } = await read(env);
-    if (blob.reports[args.action_id]) return rpc(id, { result: blob.reports[args.action_id] });
+    if (blob.reports[args.action_id]) return blob.reports[args.action_id];
     if (blob.resting[args.target]) {
       blob.reports[args.target] = { ...blob.reports[args.target], state: "cancelled", at: Date.now() };
       delete blob.resting[args.target];
@@ -162,11 +169,11 @@ async function cancel(id, args, env) {
     const report = { action_id: args.action_id, state: "filled", at: Date.now() };
     blob.reports[args.action_id] = report;
     await write(env, etag, blob);
-    return rpc(id, { result: report });
+    return report;
   });
 }
 
-async function status(id, actionId, env) {
+async function status(actionId, env) {
   return retry(async () => {
     const { blob, etag } = await read(env);
     const stop = blob.resting[actionId];
@@ -175,15 +182,15 @@ async function status(id, actionId, env) {
       delete blob.resting[actionId];
       const report = act(blob, stop, stop.qty.amount);
       await write(env, etag, blob);
-      return rpc(id, { result: report });
+      return report;
     }
     const known = blob.reports[actionId];
-    if (known) return rpc(id, { result: known });
+    if (known) return known;
     if (!blob.burned[actionId]) {
       blob.burned[actionId] = true;
       await write(env, etag, blob);
     }
-    return rpc(id, { result: { action_id: actionId, state: "not_found" } });
+    return { action_id: actionId, state: "not_found" };
   });
 }
 
@@ -199,16 +206,18 @@ function price(t) {
   h ^= h >>> 16;
   return 100 + ((h >>> 0) % 2000) / 100;
 }
-function tape(id, uri) {
+function tape(uri) {
   const m = /^market:\/\/([^/]+)\/([^/]+)\/ohlc\?(.*)$/.exec(uri);
-  if (!m) return rpc(id, { error: { message: "bad uri" } });
+  if (!m) throw new Says("bad uri");
   const q = new URLSearchParams(m[3]);
   const step = STEP[q.get("interval")];
   const from = Number(q.get("from"));
   let to = Number(q.get("to"));
-  if (!step || !q.get("from") || !q.get("to")) return rpc(id, { error: { message: "interval, from and to are required" } });
+  if (!step || !q.get("from") || !q.get("to")) throw new Says("interval, from and to are required");
   // A timer, so workerd sees work pending and doesn't cancel it as a promise that can't settle.
-  if (decodeURIComponent(m[1]).startsWith("hang")) return sleep(60_000).then(() => rpc(id, { error: { message: "too late" } }));
+  if (decodeURIComponent(m[1]).startsWith("hang")) return sleep(60_000).then(() => {
+    throw new Says("too late");
+  });
   if (decodeURIComponent(m[1]).startsWith("stale")) to = Math.min(to, Date.now() - 10_000);
   if (decodeURIComponent(m[1]).startsWith("future")) to = Date.now() + 30_000;
   const bars = [];
@@ -216,26 +225,17 @@ function tape(id, uri) {
     const o = price(t - step), c = price(t);
     bars.push([t, o, Math.max(o, c), Math.min(o, c), c, 1]);
   }
-  return rpc(id, { result: { simulated: true, provenance: "test tape", bars } });
+  return { simulated: true, provenance: "test tape", bars };
 }
 
-export default {
-  async fetch(request, env, ctx) {
-    // Hearing the host's clock, it pushes the last closed hour of one pair, as a venue that pushes would.
-    if (new URL(request.url).pathname === "/bus") {
-      const t = Math.floor(Date.now() / 3_600_000) * 3_600_000 - 3_600_000;
-      await env.bus.publish("market.fault-dex.pushed-ok-USDC.bar.1h", "market.bar.closed", [t, 100, 101, 99, 100, 1]);
-      return new Response(null, { status: 204 });
-    }
-    const { id, method, params } = await request.json();
-    if (method === "ping") return rpc(id, { result: {} });
-    if (method === "resources/read" && String(params?.uri).startsWith("instruments://")) return rpc(id, { result: instrument(decodeURIComponent(params.uri.slice("instruments://".length))) });
-    if (method === "resources/read" && String(params?.uri).startsWith("market://")) return tape(id, params.uri);
-    if (method === "resources/read" && String(params?.uri).startsWith("status://action/")) {
-      return status(id, params.uri.slice("status://action/".length), env);
-    }
-    if (method === "tools/call" && params?.name === "trade") return trade(id, params.arguments, env, ctx);
-    if (method === "tools/call" && params?.name === "cancel") return cancel(id, params.arguments, env);
-    return rpc(id, { error: { message: `no ${method}` } });
+export default serve({
+  name: "fault-dex",
+  read(uri, env) {
+    if (uri.startsWith("instruments://")) return instrument(decodeURIComponent(uri.slice("instruments://".length)));
+    if (uri.startsWith("market://")) return tape(uri);
+    if (uri.startsWith("status://action/")) return status(uri.slice("status://action/".length), env);
+    throw new Says(`no ${uri}`);
   },
-};
+  tools: { trade, cancel },
+  bus: (request, env, ctx, app) => heard(request, env, ctx, app, SAYS),
+});

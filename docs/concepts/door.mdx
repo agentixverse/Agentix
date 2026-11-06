@@ -19,6 +19,12 @@ description: "The only place an action is created, and how it moves to done."
 
 These checks are one function, **decide**. The door runs it live, and a test runs the same one, so a test refuses what live would refuse. See [one engine](/concepts/strategies#one-engine).
 
+## What a close sends
+
+**Never more than the venue holds, on its lot step.** A sell sized to a position that's gone could open a short. So a close reads the venue's position first, when the venue states one, and takes the smaller of that and what the trade holds. If the venue holds nothing, nothing is sent, and [reconciliation](/threads/reconciliation#what-each-case-becomes) settles the trade.
+
+**What is smaller than a lot can't be sold.** It stays in the account, journaled as `position.dust`, and the trade ends without it.
+
 ## Action states
 
 ```mermaid

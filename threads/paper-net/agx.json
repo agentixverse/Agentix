@@ -8,12 +8,8 @@
     "custody": "thread"
   },
   "hosts": [],
-  "permissions": [
-    "journal:fills"
-  ],
-  "account": "Keeps a simulated account. No real money.",
+  "permissions": [],
   "capabilities": {
-    "simulated": true,
-    "statement": {}
+    "simulated": true
   }
 }

@@ -57,7 +57,7 @@ flowchart LR
   position -. raises .-> kill
 ```
 
-## All 21 machines
+## All 23 machines
 
 | Machine | One per | Kind | Where it lives | Who moves it | Source |
 |---|---|---|---|---|---|
@@ -67,6 +67,8 @@ flowchart LR
 | [Action](#action) | thing done to the outside | stored | `actions` | only the door | stated; built in Flow 04 |
 | [Position](#position) | mission | derived | the sum of its fills | nobody | stated |
 | [Manager](#manager) | mission | stored | `managers`, with its conversation in Mastra's memory | events | wake rules stated; states filled in; built in Flow 06 |
+| [Issue](#issue) | kill standing, or fill to review | stored | `issues` | code, from the kills | stated; built in step 2.5 |
+| [Adjustment](#adjustment) | proposed entry | stored | `adjustments` | code, after you or your limit | stated; built in step 2.5 |
 | [Block](#block) | armed block | in memory | rebuilt from the deployment | the reflex | filled in, from the previous app's `intent-book.ts`; built in Flow 05 |
 | [Threshold](#threshold) | threshold block and scope | derived | latest `policy` entry | the reflex | effects stated; writing on change filled in; built in Flow 05 |
 | [Kill](#kill) | scope | derived | `kill` entries not yet lifted | whoever its reason lists | built in build plan 1.1 |
@@ -250,6 +252,34 @@ stateDiagram-v2
 
 Entry blocks fire on an edge: one signal per bar. Exit blocks fire on a level: they stay true until the mission is flat, and the door's cap makes firing again harmless.
 
+### Issue
+
+One per kill standing, whichever raised it, except a kill you pressed. It is what reaches you. A review has no kill, and ends when the officer or you close it.
+
+```mermaid
+stateDiagram-v2
+  %% machine: issue
+  [*] --> open: a kill stands, or a fill looks wrong
+  open --> resolved: the kill lifted, or the review closed
+  resolved --> [*]
+```
+
+### Adjustment
+
+One entry the compliance officer proposed. It writes nothing itself: code checks it, and you or your size limit post it.
+
+```mermaid
+stateDiagram-v2
+  %% machine: adjustment
+  [*] --> proposed: code checked it
+  proposed --> posted: you approve, or it is under your limit
+  proposed --> rejected: you reject it
+  proposed --> stale: the money moved, or the issue ended
+  posted --> [*]
+  rejected --> [*]
+  stale --> [*]
+```
+
 ## The guards
 
 ### Host
@@ -321,10 +351,10 @@ stateDiagram-v2
   %% no end
   [*] --> matched
   matched --> unexplained: a change no action or fill explains
-  unexplained --> matched: you look, and the new balance is the baseline
+  unexplained --> matched: suspense clears: you accept it, or the money comes back
 ```
 
-While an action is in flight it may be the explanation, so reconciliation only rules on a change once that orb's actions have settled. The verdict compares two readings, so they must be of one moment: if any action started while the balance was being read, it waits for the next one.
+While an action is in flight it may be the explanation, so reconciliation only rules on a change once that orb's actions have answered. A stop waiting at the venue doesn't hold it up: `open_orders` says where it stands. The verdict compares two readings, so they must be of one moment: if any action started while the balance was being read, it waits for the next one.
 
 ### Sandbox
 
@@ -544,6 +574,9 @@ Every row of [When things break](/concepts/failures):
 |---|---|
 | A reply is lost | action `sent → unknown`, then `unknown → done` or `failed` |
 | The host crashes mid-send | host `down → recovering`; action `sent → unknown` |
+| A venue rate limits you | no state moves, and no kill. A send it refuses is action `sent → failed` |
+| A login stops working | a `login_refused` kill on the orb |
+| A thread answers with garbage | no state moves on a read. On a send, action `sent → unknown` |
 | A thread hangs | sandbox `ready → unhealthy`; its orb gets an `unanswering` kill; at boot, a `freeze` |
 | Market data is stale | freshness `fresh → stale`; signal `fired → blocked` or `judging → no_go` |
 | The scout is late | signal `judging → no_go` |

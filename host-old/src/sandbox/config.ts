@@ -10,7 +10,7 @@ import type { BindingName } from "./bindings";
 export function workerdConfig(c: { modules: string[]; socket: string; hostSocket: string | null; bindings: readonly BindingName[] }): string {
   const extension = c.bindings.map((b) => `(name = "agentix:${b}", esModule = embed "ext/${b}.js", internal = true)`);
   const wrapped = c.bindings.map((b) => `(name = "${b}", wrapped = (moduleName = "agentix:${b}", innerBindings = [(name = "host", service = "host")])),`);
-  const modules = c.modules.map((m) => `(name = ${JSON.stringify(m)}, esModule = embed ${JSON.stringify(`logic/${m}`)})`);
+  const modules = c.modules.map((m) => `(name = ${JSON.stringify(m)}, ${m.endsWith(".wasm") ? "wasm" : "esModule"} = embed ${JSON.stringify(`logic/${m}`)})`);
   // worker.js first: workerd treats the first module as the entry point.
   modules.sort((a, b) => Number(b.includes('"worker.js"')) - Number(a.includes('"worker.js"')));
   return `using Workerd = import "/workerd/workerd.capnp";

@@ -1,0 +1,24 @@
+{
+  "name": "fault-net",
+  "version": "1.0.0",
+  "author": "test",
+  "network": {
+    "id": "paper",
+    "custody": "thread"
+  },
+  "hosts": [],
+  "permissions": [
+    "journal:fills"
+  ],
+  "account": "Keeps a simulated account. No real money.",
+  "capabilities": {
+    "simulated": true,
+    "statement": {}
+  },
+  "publishes": [
+    "statement.{orb}"
+  ],
+  "subscribes": [
+    "schedule.recheck"
+  ]
+}

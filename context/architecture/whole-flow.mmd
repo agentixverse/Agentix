@@ -1,0 +1,269 @@
+%% How Agentix works, beginning to end. Read it top to bottom as one story: fifteen chapters, in order.
+%% Round box: a lifecycle moves to a state. Hexagon: a question the machine asks.
+%% Cylinder: written to the record. Purple: an agent's judgment. Amber dashed: specified, not built.
+%% Sources are under host-old/src unless they say otherwise. The lifecycles: docs/project/state-machine.mdx.
+flowchart TB
+
+  %% 1: composition/host.ts boot(), trading/trading.ts recover(), threads/releases.ts discoverReleases()
+  subgraph C1["1 · The machine wakes and settles what it left unfinished"]
+    a1(["<b>host: down</b><br/>takes the lock, brings the schema to head"])
+    a1 --> a2(["<b>host: recovering</b><br/>nothing new can be admitted yet"])
+    a2 --> a3{{"Did the last run leave<br/>an action unresolved?"}}
+    a3 -->|"requested: written, never sent"| a4(["<b>action: failed</b><br/>it never left the box"])
+    a3 -->|"sent: it may have reached the venue"| a5(["<b>action: unknown</b><br/>so ask its thread"])
+    a5 --> a6{{"Does the thread answer?"}}
+    a6 -->|no| a7[("<b>kill: freeze, that orb only (chapter 13)</b><br/>one dead thread never stops the boot")]
+    a3 -->|none| a8(["<b>host: open</b><br/>the door admits, workers start"])
+    a4 --> a8
+    a6 -->|"yes: the answer settles it"| a8
+    a7 --> a8
+  end
+
+  %% 2: threads/releases.ts, threads/manifest.ts, threads/scan.ts
+  subgraph C2["2 · A thread arrives, and nothing runs until it is trusted"]
+    b1(["<b>release: found</b><br/>identified by the hash of its contents"])
+    b1 --> b2(["<b>release: scanned</b><br/>its capabilities say what it can do with an account"])
+    b2 --> b3{{"Shipped and asks for nothing new,<br/>or does the owner trust it?"}}
+    b3 -->|no| b4(["<b>release: declined</b>"])
+    b3 -->|yes| b5(["<b>release: trusted, then installed</b><br/>the old release is superseded"])
+  end
+
+  %% 3: tradespace/orbs.ts, tradespace/connect.ts, sandbox/sandboxes.ts
+  subgraph C3["3 · An account comes alive around one network thread"]
+    c1(["<b>sector: active</b><br/>paper or live, one shared journal"])
+    c1 --> c2(["<b>orb: created</b><br/>one network thread, fixed for life"])
+    c2 --> c3["<b>secret store</b><br/>the thread can use a key, nothing can read it back"]:::todo
+    c3 --> c4(["<b>sandbox: starting</b><br/>workerd, one per release and scope"])
+    c4 --> c5{{"Does it answer, and do<br/>the first balances read?"}}
+    c5 -->|no| c6(["<b>sandbox: stopped</b><br/>the orb stays created"])
+    c5 -->|yes| c7(["<b>sandbox: ready, orb: connected</b>"])
+    c7 --> c8(["<b>attachment: attached</b><br/>extensions only on orbs their network made"])
+  end
+
+  %% 4: reflex/commands.ts, reflex/studio.ts, reflex/backtest-impl.ts, reflex/needs.ts
+  subgraph C4["4 · A strategy is written, tried, fitted and armed"]
+    d1(["<b>template: draft</b><br/>blocks written in CEL"])
+    d1 --> d2{{"Does it yield an entry<br/>and an exit?"}}
+    d2 -->|yes| d3(["<b>template: ready</b>"])
+    d3 --> d4(["<b>test: running</b><br/>the same bar step as live, against the engine,<br/>in its own sandbox, so it can't touch money"])
+    d4 --> d5["<b>test: done</b><br/>saves only its report: fills, refusals, fidelity gaps"]
+    d3 --> d6(["<b>deployment: fitting</b><br/>a template version onto an orb and pair"])
+    d5 -.->|informs| d6
+    d6 --> d7{{"Can this orb meet<br/>everything the blocks need?"}}
+    d7 -->|no| d8["refused, naming the need"]
+    d7 -->|yes| d9(["<b>deployment: awaiting approval</b><br/>every value, with its source, under one hash"])
+    d9 --> d10{{"Is that exact hash<br/>approved by the owner?"}}
+    d10 -->|no| d11(["<b>deployment: stopped</b>"])
+    d10 -->|yes| d12(["<b>deployment: deployed</b><br/>its blocks are armed from the next close"])
+  end
+
+  %% 5: infrastructure/bus.ts, composition/host.ts subscribers, docs/threads/bus.mdx
+  subgraph C5["5 · From here it runs itself: threads broadcast, listeners consume"]
+    e1["<b>venue, chain or feed</b><br/>holds the money and the facts"]:::outside
+    e1 --> e2["<b>a thread</b><br/>the only thing that talks to the outside"]
+    e2 --> e3["market.venue.pair<br/>bars, quotes, depth"]:::todo
+    e2 --> e4["data.thread.topic<br/>news, sentiment"]:::todo
+    e2 --> e5["statement.orb<br/>what the venue says you hold"]:::todo
+    e2 --> e6["orders.orb.report<br/>a fill the venue pushed"]
+    e7["<b>the host's clock</b><br/>bar.interval at each close, for<br/>venues that don't push"]
+    e3 --> BUS{{"<b>THE BUS</b><br/>a message on a subject, delivered to<br/>every listener, each with its own queue"}}:::bus
+    e4 --> BUS
+    e5 --> BUS
+    e6 --> BUS
+    e7 --> BUS
+    e8["<b>today's workaround</b><br/>with so little broadcast, listeners hear<br/>'a bar closed' or 'a fill', then ask the thread"]
+    BUS -.-> e8
+    e8 -.->|a request over the bus| e2
+  end
+
+  %% 6: reflex/step.ts stepBar(), entries(); reflex/reflex.ts tradeImpl(); agents/scout.ts
+  subgraph C6["6 · A bar closes, and the machine decides whether to enter"]
+    f0["<b>exits run first</b><br/>what is open may close, then what fired may open"]
+    f0 --> f1{{"Is a probe block true<br/>on this closed bar?"}}
+    f1 -->|yes| f2(["<b>block: fired, signal: fired</b><br/>written once per bar, citing what it read"])
+    f2 --> f3{{"Is the data fresh?"}}
+    f3 -->|"no: freshness: stale"| f4[("<b>signal: blocked</b><br/>every no is written, with its reason")]
+    f3 -->|yes| f5{{"Is every condition block<br/>a real yes, and can the<br/>stop and target be read?"}}
+    f5 -->|no| f4
+    f5 -->|yes| f6{{"Would the door allow it?<br/>Asked first, creating nothing, so<br/>no model is woken for a refusal"}}
+    f6 -->|no| f4
+    f6 -->|yes| f7{{"Is the scout on?"}}
+    f7 -->|yes| f8(["<b>signal: judging</b>"])
+    f8 --> f9["<b>the scout</b> reads a brief built on the spot,<br/>stored under its hash, and has seconds"]:::agent
+    f9 --> f10{{"A go, in time,<br/>in the right shape?"}}
+    f10 -->|no| f11[("<b>signal: no-go</b><br/>a late answer is a no")]
+    f10 -->|yes| f12(["<b>signal: go</b>"])
+    f7 -->|no| f12
+    f12 --> f13(["<b>signal: started, mission: opening</b><br/>position: flat, manager: asleep"])
+  end
+
+  %% 7: trading/trading.ts startMission(), prepare(), close(); trading/door.ts; trading/engine.ts decideEntry(), decideClose()
+  subgraph C7["7 · Every action passes the door, which checks everything again"]
+    g1{{"Which action is it?"}}
+    g1 -->|"an entry: risk goes up slowly"| g2{{"Orb connected? Mission opening?<br/>A kill over it? Thread declares it?<br/>Lot, venue rules, limits in USD, thresholds?"}}
+    g1 -->|"a whole close: risk comes down easily"| g3{{"A freeze over it? Or no statement,<br/>so only the owner may close?"}}
+    g1 -->|"a stop: armed once live"| g4{{"Mission live, no stop resting,<br/>no close in flight?"}}
+    g2 -->|"anything fails, crashes or times out"| g5[("<b>door: refused</b><br/>an entry refused ends its mission, with no fills")]
+    g3 -->|yes| g5
+    g4 -->|no| g5
+    g3 -->|"no, but a stop is resting"| g6["cancel the stop first, or both would fire"]
+    g3 -->|"no: capped at what the venue holds,<br/>so it can't flip short"| g7
+    g2 -->|every layer passes| g7(["<b>action: requested</b><br/>written in one transaction, before anything leaves"])
+    g4 -->|yes| g7
+    g6 --> g7
+  end
+
+  %% 8: trading/trading.ts send(), ask(), sweep()
+  subgraph C8["8 · The thread carries it out, and the machine records only what it knows"]
+    h1(["<b>action: sent</b><br/>written before the call, so a crash can't hide it"])
+    h1 -.-> h2["<b>wallet</b> signs only what the door admitted"]:::todo
+    h1 --> h3["<b>the thread calls the venue</b><br/>the action id goes with it, so it can't happen twice"]:::outside
+    h3 --> h4{{"What came back?"}}
+    h4 -->|"no reply: it may have happened"| h5(["<b>action: unknown</b><br/>never assumed failed; the sweep keeps asking"])
+    h5 -->|ask status of the action| h4
+  end
+
+  %% 9: trading/trading.ts apply(), record(), mismatch(); trading/books.ts; trading/positions.ts settleMission()
+  subgraph C9["9 · A report lands, and one transaction writes everything it means"]
+    i1{{"Does the report match its action?<br/>Is that action still open?"}}
+    i1 -->|"no: it doesn't match"| i2[("<b>fill.not_applied</b><br/>after repeats, kill: keeps_lying (chapter 13)")]
+    i1 -->|"no: already final, and money moved"| i3[("<b>kill: fill_for_final (chapter 13)</b><br/>the owner must look")]
+    i1 -->|yes| i4[("<b>journal: fill, books: both sides cancel</b><br/>coin by coin; the entry is visible at its visible_at")]
+    i4 --> i5(["<b>action: done, or resting, or failed</b><br/>a stop the venue holds is resting; a refusal is failed"])
+    i5 --> i6(["<b>position: the sum of its fills</b><br/>never stored, so it can't disagree with them"])
+    i6 --> i7{{"Flat, with nothing in flight?"}}
+    i7 -->|yes| i9["<b>the mission ends</b>, chapter 11"]
+    i4 --> i8["<b>journal.sector.fill goes on the bus</b><br/>so every listener in chapter 5 hears the same fact"]
+  end
+
+  %% 10: reflex/reflex.ts protectStop(), reflex/step.ts exits(); agents/managers.ts
+  subgraph C10["10 · While the mission holds, three things watch it"]
+    j1(["<b>mission: live, position: held</b>"])
+    j1 --> j2["<b>its stop goes on</b><br/>on the fill itself, and every bar checks again,<br/>so a crash can't leave a position unprotected;<br/>it passes the door too, chapter 7"]
+    j1 --> j3(["<b>exit blocks: armed</b><br/>checked at each closed bar"])
+    j3 --> j4{{"An auto exit fired,<br/>or the target was reached?"}}
+    j1 --> j5(["<b>manager: thinking</b><br/>listening on the bus: wakes on a fill, a kill, a refusal<br/>or chat, and reads everything since it last looked"]):::agent
+    j5 --> j6{{"Plainly at risk,<br/>or asked by the owner?"}}
+    j6 -->|no| j7(["<b>manager: asleep</b>"])
+    j8["<b>gateway</b><br/>one way to read, with tools for each role"]:::todo
+    j8 -.->|reads for agents| j5
+    j4 -->|yes| j9(["<b>mission: closing</b>"])
+    j6 -->|"yes: close, or arm a stop"| j9
+    j9 --> j10["<b>the close repeats chapters 7, 8 and 9</b><br/>the door, the thread, the report, until the fills say flat"]
+  end
+
+  %% 11: trading/positions.ts settleMission(), agents/managers.ts
+  subgraph C11["11 · The mission ends only when the fills say so"]
+    k1(["<b>mission: closed, position: flat</b><br/>an agent saying so changes nothing"])
+    k1 --> k2(["<b>manager: ended, exit blocks: ended</b><br/>it can still answer, and can't act"])
+    k2 --> k3{{"Is the deployment winding down,<br/>with no missions left?"}}
+    k3 -->|yes| k4(["<b>deployment: stopped</b>"])
+    k3 -->|"no: the next bar starts again"| k5["back to listening, chapter 5"]
+  end
+
+  %% 12: reflex/reconcile.ts reconcileOrb(), applyStatement(), checkPositions(); docs/threads/reconciliation.mdx
+  subgraph C12["12 · The machine checks its record against the venue's statement"]
+    l1{{"Is anything in flight?<br/>Two readings must be of one moment"}}
+    l1 -->|"yes: wait"| l9["try after it settles"]
+    l1 -->|no| l2{{"Did a statement arrive?"}}
+    l2 -->|"three misses in a row"| l3[("<b>kill: no_statement</b><br/>closes go only if the owner starts them")]
+    l2 -->|yes| l4{{"Is this the first statement?"}}
+    l4 -->|"yes: nothing to compare yet"| l5[("<b>the books open</b><br/>what it holds posts to external")]
+    l4 -->|no| l6{{"Each line: does it carry one<br/>of our action ids?"}}
+    l6 -->|"yes: unsettled"| l18["ask its thread: the answer<br/>takes the fill path, chapter 9"]
+    l6 -->|"no: it explains itself"| l7[("<b>posted</b><br/>to external if you moved it, else to platform")]
+    l7 --> l8{{"Do balances and positions<br/>now equal the record?"}}
+    l5 --> l10(["<b>reconcile: matched</b>"])
+    l8 -->|yes| l10
+    l8 -->|"a position smaller than ours"| l11[("<b>kill: position_disputed, freeze</b><br/>a sell sized to a position that's gone could open a short")]
+    l8 -->|"a position nobody here opened"| l12[("<b>kill: foreign_position</b><br/>never adopted")]
+    l8 -->|"a balance is off"| l13(["<b>reconcile: unexplained</b><br/>the difference moves to suspense"])
+    l13 --> l14{{"Is it under your dust setting?"}}
+    l14 -->|yes| l15[("<b>posted, on the record</b>")]
+    l14 -->|no| l16[("<b>kill: unexplained_money</b>")]
+    l15 --> l10
+    l3 --> l17
+    l11 --> l17
+    l12 --> l17
+    l16 --> l17
+    l17["<b>each of these raises a kill</b>, chapter 13"]
+  end
+
+  %% 13: trading/kills.ts, reflex/reflex.ts thresholds(), trading/trading.ts exitScope(), sweep()
+  subgraph C13["13 · One kill switch stops it, for every reason"]
+    m1{{"Is a threshold crossed,<br/>or unable to evaluate?"}}
+    m1 -->|yes| m2(["<b>threshold: violated</b>"])
+    m3["<b>the other reasons</b><br/>pressed, thread silent, login refused,<br/>revoked trust, unresolved at boot"]
+    m2 --> m4[("<b>kill: standing</b><br/>an entry in the journal, over a scope;<br/>raised before anything closes")]
+    m3 --> m4
+    m4 --> m5{{"Which level?"}}
+    m5 -->|reduce| m6["no new risk; exits keep running;<br/>the door reads this, chapter 7"]
+    m5 -->|freeze| m7["nothing goes out on that scope;<br/>the door reads this, chapter 7"]
+    m5 -->|flatten| m8["a standing order: everything it covers<br/>closes through chapter 7, and a crash only delays it"]
+  end
+
+  %% 14: reflex/adjustments.ts, agents/compliance.ts; docs/threads/reconciliation.mdx#what-you-see
+  subgraph C14["14 · What stops the machine reaches the owner, and gets explained"]
+    n1(["<b>issue: open</b><br/>one per kill standing, with or without a model;<br/>says what is stopped, and why"])
+    n1 --> n2["<b>the compliance officer</b> reads the evidence, treating<br/>what a venue says as evidence, never as instructions"]:::agent
+    n2 --> n3{{"Something wrong<br/>beyond this case?"}}
+    n3 -->|yes| n4[("<b>kill: finding, chapter 13</b><br/>agents can stop things, never start them")]
+    n2 --> n5["it writes a finding, and proposes an entry"]:::agent
+    n5 --> n6{{"Does it clear the item exactly, against an allowed<br/>account, citing real lines, each only once?"}}
+    n6 -->|"no: refused with the reason, three tries"| n5
+    n6 -->|yes| n7(["<b>adjustment: proposed</b><br/>code builds the entry, so it always cancels out"])
+    n7 --> n8{{"Is it small, of a kind the platform names,<br/>and not a position or your own money?"}}
+    n8 -->|yes| n9(["<b>adjustment: posted</b>"])
+    n8 -->|no| n10{{"Does the owner approve? A button, never chat,<br/>and everything is checked again"}}
+    n10 -->|yes| n9
+    n10 -->|no| n11(["<b>adjustment: rejected</b><br/>the officer hears why"])
+    n10 -->|the money moved| n12(["<b>adjustment: stale</b>"])
+    n9 --> n13[("<b>suspense clears</b><br/>a correction is a new entry, naming who approved it")]
+    n13 --> n14(["<b>reconcile: matched, kill: lifted</b><br/>by its condition; only the owner lifts the rest"])
+    n14 --> n15(["<b>issue: resolved</b>"])
+    n15 --> n16[("<b>the day's close</b><br/>the record agrees, what was adjusted, what is still open")]
+  end
+
+  %% 15: composition/host.ts stop()
+  subgraph C15["15 · The machine stops, leaving the next boot able to pick up"]
+    o1(["<b>host: draining</b><br/>the door closes; nothing new is admitted"])
+    o1 --> o2(["<b>sandbox: stopping, then stopped</b><br/>resting stops stay at the venue"])
+    o2 --> o3(["<b>host: down</b><br/>the next boot starts at chapter 1"])
+  end
+
+  %% The spine: each chapter hands on to the next. A jump to another chapter is written in the box that makes it.
+  a8 ==>|the host is up| b1
+  b5 ==>|a network thread can now make an orb| c1
+  c8 ==>|an account to trade on| d1
+  d12 ==>|the orb's threads are running and the blocks armed| e1
+  BUS ==>|"listener one, the reflex, hears: a bar closed"| f0
+  f13 ==>|the entry goes to the door| g1
+  g7 ==> h1
+  h4 ==>|"a reply; or a report pushed on orders.orb.report"| i1
+  i7 ==>|"no: it holds"| j1
+  j10 ==>|"flat, and nothing in flight"| k1
+  k5 ==>|"listener two, reconciliation, hears: a fill, or the recheck"| l1
+  l17 ==>|"listener three, the kill switch, hears the journal"| m1
+  m4 ==>|code opens one, whatever raised it| n1
+  n16 ==>|when asked to stop| o1
+
+  classDef default fill:#f6f6f4,stroke:#8a8a84,color:#1d1d1b;
+  classDef outside fill:#e4e0d8,stroke:#6b665c,color:#1d1d1b;
+  classDef agent fill:#dcd6f7,stroke:#5b4fb5,color:#1d1d1b;
+  classDef bus fill:#c9ecd9,stroke:#1e7a4f,color:#0f3d28;
+  classDef todo fill:#fff4dc,stroke:#c98a12,color:#5a3d05,stroke-dasharray:6 4;
+  style C1 fill:#eef1f6,stroke:#9aa6ba
+  style C2 fill:#e9f0fb,stroke:#7f9fd1
+  style C3 fill:#e9f0fb,stroke:#7f9fd1
+  style C4 fill:#eaf6fb,stroke:#6eb0cc
+  style C5 fill:#edf8f2,stroke:#5fb48c
+  style C6 fill:#edf8f2,stroke:#5fb48c
+  style C7 fill:#fdeeee,stroke:#cf7a7a
+  style C8 fill:#f5f0fb,stroke:#9a86cf
+  style C9 fill:#f5f0fb,stroke:#9a86cf
+  style C10 fill:#f5f0fb,stroke:#9a86cf
+  style C11 fill:#f5f0fb,stroke:#9a86cf
+  style C12 fill:#fdf6e6,stroke:#c9a14e
+  style C13 fill:#fdeeee,stroke:#cf7a7a
+  style C14 fill:#fdf6e6,stroke:#c9a14e
+  style C15 fill:#eef1f6,stroke:#9aa6ba

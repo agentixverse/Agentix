@@ -1,16 +1,39 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { canonicalHash, type MoneyWire, move, rows, sqlList, stateSchema } from "@agentix/kernel";
+import { canonicalHash, MoneyWire, move, row, rows, sqlList, stateSchema } from "@agentix/kernel";
 import { DEPLOYMENT_WINDABLE, deploymentMachine } from "../lifecycle/machines";
 import { Refusal } from "../tradespace/errors";
-import { storeBlock, type Block } from "./blocks";
-import { versionHash, type Defaults, type Deployment } from "./reflex";
+import { threadFor } from "../trading/door";
+import { venueScope } from "../threads/paper";
+import { byHash, installedRelease } from "../threads/releases";
+import { type Cel, DEFAULT_ENTRY, type Block, type Entry, Read, StoredBlock, StoredEntry, type Values } from "./blocks";
+import { matchAtDeploy, Needs, type World } from "./needs";
+import { versionHash, warmUpOf, type Defaults, type Deployment } from "./reflex";
 import { intervalMs } from "./bars";
 
+const StoredDefaults = z.looseObject({ pairs: z.array(z.string()).optional(), interval: z.string().optional(), qty: MoneyWire.optional() });
+const VersionRow = z.object({ blocks: z.string(), entry: z.string().nullable(), defaults: z.string(), needs: z.string().nullable() });
+/** A template version, as what it is. Everyone who reads one reads it here. */
+export function readVersion(db: Database, id: number) {
+  const v = row(VersionRow, db.query("SELECT blocks, entry, defaults, needs FROM template_versions WHERE id = ?").get(id));
+  if (!v) return null;
+  return {
+    blocks: z.array(StoredBlock).parse(JSON.parse(v.blocks)),
+    entry: v.entry ? StoredEntry.parse(JSON.parse(v.entry)) : DEFAULT_ENTRY,
+    defaults: StoredDefaults.parse(JSON.parse(v.defaults)),
+    needs: v.needs ? Needs.parse(JSON.parse(v.needs)) : {},
+  };
+}
+
+/** Every installed thread's release, which is what a sector can offer a strategy. */
+export const installedThreads = (db: Database) => rows(z.object({ name: z.string() }), db.query("SELECT name FROM thread_registry WHERE state = 'installed'").all()).flatMap((n) => installedRelease(db, n.name) ?? []);
+
 /** A template must yield an entry and an exit, or there is nothing safe to run. */
-export function createTemplate(db: Database, dataDir: string, c: { command_id: string; name: string; blocks: { kind: Block["kind"]; name: string; code: string }[]; values?: Defaults }) {
+export function createTemplate(db: Database, c: { command_id: string; name: string; blocks: Block[]; entry?: Entry; values?: Defaults; needs?: Needs }) {
   const defaults = c.values ?? {};
-  const hash = canonicalHash({ name: c.name, blocks: c.blocks, defaults });
+  const entry = c.entry ?? DEFAULT_ENTRY;
+  const needs = c.needs ?? {};
+  const hash = canonicalHash({ name: c.name, blocks: c.blocks, entry, defaults, needs });
   const seen = db.query("SELECT id, command_hash FROM templates WHERE command_id = ?").get(c.command_id) as { id: number; command_hash: string } | null;
   if (seen) {
     if (seen.command_hash !== hash) throw new Refusal(409, `command ${c.command_id} already made a different template`);
@@ -20,13 +43,13 @@ export function createTemplate(db: Database, dataDir: string, c: { command_id: s
   if (!c.blocks.some((b) => b.kind === "probe")) throw new Refusal(400, "a template needs an entry: a probe block");
   if (!c.blocks.some((b) => b.kind === "auto_exit")) throw new Refusal(400, "a template needs an exit: an auto_exit block");
   if (defaults.interval) checkInterval(defaults.interval);
-  const blocks: Block[] = c.blocks.map((b) => ({ ...b, hash: storeBlock(dataDir, b.name, b.code) }));
+  const blocks = c.blocks;
   return db.transaction(() => {
     const t = db.query("INSERT INTO templates (command_id, command_hash, name, created_at) VALUES (?, ?, ?, ?) RETURNING id").get(c.command_id, hash, c.name, Date.now()) as { id: number };
-    const vh = versionHash(blocks, defaults);
+    const vh = versionHash(blocks, entry, defaults, needs);
     const v = db
-      .query("INSERT INTO template_versions (template_id, hash, blocks, defaults, created_at) VALUES (?, ?, ?, ?, ?) RETURNING id")
-      .get(t.id, vh, JSON.stringify(blocks), JSON.stringify(defaults), Date.now()) as { id: number };
+      .query("INSERT INTO template_versions (template_id, hash, blocks, defaults, entry, needs, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id")
+      .get(t.id, vh, JSON.stringify(blocks), JSON.stringify(defaults), JSON.stringify(entry), JSON.stringify(needs), Date.now()) as { id: number };
     return { created: true, template: { id: t.id, version_id: v.id, hash: vh } };
   }).immediate();
 }
@@ -46,6 +69,9 @@ export function stopDeployments(db: Database, orbId: number) {
   }
 }
 
+/** The last bar a deployment ran. Every closed bar after it runs, in order. */
+export const barRan = (db: Database, deploymentId: number, barT: number) => void db.query("UPDATE deployments SET last_bar = ? WHERE id = ?").run(barT, deploymentId);
+
 function checkInterval(interval: string) {
   try {
     intervalMs(interval);
@@ -55,8 +81,14 @@ function checkInterval(interval: string) {
 }
 
 type Source = "you" | "template";
+/** What a deployment's values make of its blocks: how far back they reach, and what they read. */
+export type Fitted = { values: Values; warm_up: number; reads: Read[] };
+const FittedShape = z.object({ values: z.record(z.string(), z.number()), warm_up: z.number(), reads: z.array(Read) });
+export const fittedOf = (d: Pick<Deployment, "fitted">): Fitted => (d.fitted ? FittedShape.parse(JSON.parse(d.fitted)) : { values: {}, warm_up: 0, reads: [] });
+/** The named numbers among a template's values: everything that isn't a pair, an interval or a size. */
+export const namedValues = (d: Defaults): Values => Object.fromEntries(Object.entries(d).filter((e): e is [string, number] => typeof e[1] === "number"));
 /** What you approve: the values, nothing else. If they change, so does this, and the approval is refused. */
-const valuesHash = (d: Deployment) => canonicalHash({ version_id: d.version_id, orb_id: d.orb_id, pair: d.pair, interval: d.interval, qty: JSON.parse(d.qty) });
+const valuesHash = (d: Deployment) => canonicalHash({ version_id: d.version_id, orb_id: d.orb_id, pair: d.pair, interval: d.interval, qty: JSON.parse(d.qty), values: fittedOf(d).values });
 export const deploymentView = (d: Deployment) => ({ ...d, from: JSON.parse(d.sources) as Record<string, Source>, values_hash: valuesHash(d) });
 
 function getDeployment(db: Database, id: number): Deployment {
@@ -89,22 +121,51 @@ export function declineDeployment(db: Database, id: number) {
   }).immediate();
 }
 
+/** What a deployment's values make of its blocks, and whether the orb can give what they need. */
+export async function fitDeployment(db: Database, cel: Pick<Cel, "checked" | "checkedEntry">, c: { version_id: number; orb_id: number; values?: Values }): Promise<Fitted | null> {
+  const version = readVersion(db, c.version_id);
+  if (!version) return null; // createDeployment says so, by name
+  const stated = namedValues(version.defaults);
+  for (const name of Object.keys(c.values ?? {})) if (!(name in stated)) throw new Refusal(400, `this template states no value called ${name}`);
+  const values = { ...stated, ...c.values };
+  const blocks = await cel.checked(version.blocks, values);
+  const entry = await cel.checkedEntry(version.entry, values);
+  if (db.query("SELECT 1 FROM orbs WHERE id = ?").get(c.orb_id)) matchAtDeploy(blocks, entry, version.needs, worldOf(db, c.orb_id));
+  return { values, warm_up: warmUpOf(blocks, entry), reads: [...blocks.flatMap((b) => b.reads ?? []), ...(entry.reads ?? [])] };
+}
+
+/** What a sector offers an orb's strategies: its trading thread's market and orders, and every installed data thread. */
+function worldOf(db: Database, orbId: number): World {
+  const thread = (() => {
+    try {
+      return threadFor(db, orbId, "trade");
+    } catch {
+      return null;
+    }
+  })();
+  const manifest = thread ? (byHash(db, thread.release_hash)?.manifest ?? null) : null;
+  const venue = venueScope(db, orbId);
+  const trade = manifest?.capabilities.trade ?? (venue ? (byHash(db, venue.release_hash)?.manifest.capabilities.trade ?? null) : null);
+  return { market: manifest, trade, dataThreads: installedThreads(db).map((r) => r.manifest) };
+}
+
 /**
  * Each value comes from the first place that has it: what you said, then what the template
  * states. One nobody gave is refused, by name. The deployment then waits for you to approve it.
  */
-export function createDeployment(db: Database, c: { command_id: string; version_id: number; orb_id: number; pair?: string; interval?: string; qty?: MoneyWire }) {
+export function createDeployment(db: Database, c: { command_id: string; version_id: number; orb_id: number; pair?: string; interval?: string; qty?: MoneyWire; values?: Values }, fitted: Fitted | null = null) {
   const hash = canonicalHash(c);
   const seen = db.query("SELECT * FROM deployments WHERE command_id = ?").get(c.command_id) as (Deployment & { command_hash: string }) | null;
   if (seen) {
     if (seen.command_hash !== hash) throw new Refusal(409, `command ${c.command_id} already made a different deployment`);
     return { created: false, deployment: deploymentView(seen) };
   }
-  const version = db.query("SELECT defaults FROM template_versions WHERE id = ?").get(c.version_id) as { defaults: string } | null;
+  const version = readVersion(db, c.version_id);
   if (!version) throw new Refusal(404, `no template version ${c.version_id}`);
-  const defaults = JSON.parse(version.defaults) as Defaults;
+  const defaults = version.defaults;
   if (c.pair && defaults.pairs && !defaults.pairs.includes(c.pair)) throw new Refusal(400, `the template trades only ${defaults.pairs.join(", ")}`);
   const sources: Record<string, Source> = {};
+  for (const name of Object.keys(fitted?.values ?? {})) sources[name] = c.values?.[name] !== undefined ? "you" : "template";
   const pick = <T>(name: string, yours: T | undefined, template: T | undefined): T | undefined => {
     if (yours !== undefined) sources[name] = "you";
     else if (template !== undefined) sources[name] = "template";
@@ -127,9 +188,9 @@ export function createDeployment(db: Database, c: { command_id: string; version_
   checkInterval(interval);
   const deployment = db
     .query(
-      `INSERT INTO deployments (sector_id, orb_id, version_id, pair, interval, qty, state, sources, command_id, command_hash, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'awaiting_approval', ?, ?, ?, ?) RETURNING *`
+      `INSERT INTO deployments (sector_id, orb_id, version_id, pair, interval, qty, state, sources, fitted, command_id, command_hash, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'awaiting_approval', ?, ?, ?, ?, ?) RETURNING *`
     )
-    .get(orb.sector_id, c.orb_id, c.version_id, pair, interval, JSON.stringify(qty), JSON.stringify(sources), c.command_id, hash, Date.now()) as Deployment;
+    .get(orb.sector_id, c.orb_id, c.version_id, pair, interval, JSON.stringify(qty), JSON.stringify(sources), fitted ? JSON.stringify(fitted) : null, c.command_id, hash, Date.now()) as Deployment;
   return { created: true, deployment: deploymentView(deployment) };
 }

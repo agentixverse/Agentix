@@ -9,13 +9,14 @@
  * Note:    each owner defines its own machines beside it; host collects them for the boot check
  */
 import type { Database } from "bun:sqlite";
+import { BrokenRule } from "./broken";
 import { z } from "zod";
 
 // One table of allowed moves per machine, and one way to apply a stored move. Generic
 // updates can't touch state, so every new endpoint can't quietly bypass the rules (RC5).
 // See docs/project/state-machine.mdx.
 
-export class IllegalMove extends Error {}
+export class IllegalMove extends BrokenRule {}
 export class StaleMove extends Error {}
 
 export type Machine<S extends string> = {

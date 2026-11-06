@@ -5,17 +5,25 @@ import type { Bus } from "../infrastructure/bus";
 import type { Part } from "../composition/readiness";
 import { type HostState, TEST_CANCELLABLE } from "../lifecycle/machines";
 import { ThreadUnavailable } from "../sandbox/sandboxes";
-import { BlockInput, storeBlock } from "../reflex/blocks";
-import { AssetId, isOneOf, Money, MoneyWire } from "@agentix/kernel";
+import { BlockInput, type Cel, EntryInput } from "../reflex/blocks";
+import { Needs, requireDeclared } from "../reflex/needs";
+import { issueMachine } from "../lifecycle/machines";
+import { stateSchema } from "@agentix/kernel";
+import { approveAdjustment, closeReview, issuesList, rejectAdjustment } from "../reflex/adjustments";
+import type { Officer } from "../agents/compliance";
+import type { Sandboxes } from "../sandbox/sandboxes";
+import { AssetId, isOneOf, Money, MoneyWire, stopIfBroken } from "@agentix/kernel";
 import { NoValue, priceSource, setPriceSource, type Valuation } from "../trading/valuation";
-import { approveDeployment, createDeployment, createTemplate, declineDeployment, readDeployment } from "../reflex/commands";
-import { createTest, moveTest } from "../reflex/studio";
+import { approveDeployment, createDeployment, createTemplate, declineDeployment, fitDeployment, namedValues, readDeployment, readVersion } from "../reflex/commands";
+import { COSTS, createTest, type CostSettings, moveTest, sweepCombinations } from "../reflex/studio";
 import { kindOf } from "../threads/manifest";
+import { PAPER_VENUE, venueScope } from "../threads/paper";
+import { append } from "../trading/journal";
+import { getMission } from "../trading/positions";
 import { declineRelease, listReleases, trustRelease, type Release } from "../threads/releases";
 import { OrbPolicy, Refused, SectorPolicy } from "../trading/door";
 import { KillRefused, LEVELS, standingKills } from "../trading/kills";
 import { KillScope, readJournal } from "../trading/journal";
-import { getMission } from "../trading/positions";
 import type { Trading } from "../trading/trading";
 import type { Managers } from "../agents/managers";
 import { Refusal } from "../tradespace/errors";
@@ -39,21 +47,40 @@ const CreateOrb = z.strictObject({
   context: z.string().max(20_000).optional(),
   network: text,
   extensions: z.array(text).max(20).optional(),
+  starting: z.array(MoneyWire).min(1).max(50).optional(),
+  costs: z.strictObject({ fee_bps: z.number().int().min(0).max(10_000).optional(), slippage_bps: z.number().int().min(0).max(10_000).optional(), delay_ms: z.number().int().min(0).max(5_000).optional(), volume_share_bps: z.number().int().min(1).max(10_000).optional(), fee_in: z.enum(["received", "quote"]).optional() }).optional(),
 });
+const Deposit = z.strictObject({ command_id: commandId, money: z.array(MoneyWire).min(1).max(50) });
+const OutsideCare = z.strictObject({ pair: text });
+const Drill = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("lose_reply") }),
+  z.strictObject({ kind: z.literal("reject_next") }),
+  z.strictObject({ kind: z.literal("change_balance"), money: MoneyWire }),
+  z.strictObject({ kind: z.literal("close_position"), pair: text, explained: z.boolean() }),
+  z.strictObject({ kind: z.literal("foreign_position"), pair: text, qty: MoneyWire }),
+  z.strictObject({ kind: z.literal("silence"), on: z.boolean() }),
+  z.strictObject({ kind: z.literal("rate_limit"), retry_after_ms: z.number().int().positive().max(300_000) }),
+]);
 const UpdateOrb = z.strictObject({ name: text.optional(), context: z.string().max(20_000).optional() });
 const Attach = z.strictObject({ thread: text });
 const Qty = z.strictObject({ amount: z.string().regex(/^[1-9]\d*$/), asset: AssetId, decimals: z.number().int().min(0).max(36) });
 const StartMission = z.strictObject({ command_id: commandId, orb_id: z.number().int().positive(), pair: text, side: z.enum(["buy", "sell"]), qty: Qty });
 const CloseMission = z.strictObject({ qty: z.string().regex(/^[1-9]\d*$/).optional() });
 const ArmStop = z.strictObject({ trigger_price: z.string().regex(/^\d+(\.\d+)?$/) });
+const Reject = z.strictObject({ note: z.string().trim().min(1).max(1000).optional() });
 const Chat = z.strictObject({ text: z.string().trim().min(1).max(4000) });
 const WriteOff = z.strictObject({ note: z.string().trim().min(1).max(2000) });
 const Blocks = z.array(BlockInput).min(1).max(50);
+const RESERVED = new Set(["open", "high", "low", "close", "volume", "position", "entry_price", "bars_held", "open_missions", "fills", "realized", "pairs", "interval", "qty", "true", "false", "null", "data", "quote"]);
 // What a template states for itself; a deployment takes these unless you give your own.
-const Defaults = z.strictObject({ pairs: z.array(text).min(1).optional(), interval: text.optional(), qty: Qty.optional() });
-const CreateTemplate = z.strictObject({ command_id: commandId, name: text, blocks: Blocks, values: Defaults.optional() });
-const CreateDeployment = z.strictObject({ command_id: commandId, version_id: z.number().int().positive(), orb_id: z.number().int().positive(), pair: text.optional(), interval: text.optional(), qty: Qty.optional() });
+// The rest are named numbers, which go into its blocks.
+const ValueName = z.string().regex(/^[a-z_][a-z0-9_]*$/).refine((n) => !RESERVED.has(n), "that name means something already");
+const NamedValues = z.record(ValueName, z.number().finite());
+const Defaults = z.object({ pairs: z.array(text).min(1).optional(), interval: text.optional(), qty: Qty.optional() }).catchall(z.number().finite());
+const CreateTemplate = z.strictObject({ command_id: commandId, name: text, blocks: Blocks, entry: EntryInput.optional(), values: Defaults.optional(), needs: Needs.optional() });
+const CreateDeployment = z.strictObject({ command_id: commandId, version_id: z.number().int().positive(), orb_id: z.number().int().positive(), pair: text.optional(), interval: text.optional(), qty: Qty.optional(), values: NamedValues.optional() });
 const Approve = z.strictObject({ values_hash: z.string().min(1) });
+const CostValue = z.number().int().min(0).max(100_000);
 const CreateTest = z.strictObject({
   command_id: commandId,
   version_id: z.number().int().positive(),
@@ -63,6 +90,15 @@ const CreateTest = z.strictObject({
   from: z.number().int().positive(),
   to: z.number().int().positive(),
   qty: Qty,
+  // Each one value, or a range the test runs once per. Left out, each takes a default the report names.
+  costs: z.strictObject(Object.fromEntries(COSTS.map((c) => [c, z.union([CostValue, z.array(CostValue).min(1).max(32)]).optional()]))).optional(),
+  starting: z.array(MoneyWire).min(1).max(50).optional(),
+  orb_id: z.number().int().positive().optional(),
+  deployment_id: z.number().int().positive().optional(),
+  fee_in: z.enum(["received", "quote"]).optional(),
+  values: NamedValues.optional(),
+  // Each name's range: the test runs once per combination, and ranks them.
+  sweep: z.record(ValueName, z.array(z.number().finite()).min(1).max(32)).optional(),
 });
 // You press the kill switch: a scope in that sector, a level, and why.
 const Kill = z.strictObject({ scope: KillScope, level: z.enum(LEVELS), why: z.string().trim().min(1).max(2000) });
@@ -79,12 +115,17 @@ export type Api = {
   db: () => Database | null;
   trading: () => Trading | null;
   bus: () => Bus | null;
+  /** The endpoint for outside assistants, with its own token. Null until it exists. */
+  mcp: () => { fetch(req: Request): Promise<Response> } | null;
   valuation: () => Valuation | null;
   managers: () => Pick<Managers, "chat" | "conversation">;
-  studio: () => { dataDir: string; enqueueTest: (id: number) => Promise<void>; accept: (orb: { id: number; sector_id: number }) => Promise<void> } | null;
+  officer: () => Pick<Officer, "chat" | "view">;
+  sandboxesForIssues: () => Pick<Sandboxes, "statementOf">;
+  studio: () => { dataDir: string; cel: Cel; enqueueTest: (id: number) => Promise<void>; accept: (orb: { id: number; sector_id: number }) => Promise<void>; acceptPosition: (missionId: number) => Promise<void>; outsideCare: (orb: { id: number; sector_id: number }, pair: string) => void; drill: (orbId: number, drill: unknown) => Promise<unknown> } | null;
   sandboxes: () => unknown;
   stopSandboxes: (orbId: number, thread?: string) => Promise<void>;
   balances: (orbId: number) => Promise<unknown>;
+  deposit: (orbId: number, id: string, money: unknown[]) => Promise<unknown>;
   /** Called after a new orb commits. A crash in between is covered by boot recovery. */
   onOrbCreated: (orbId: number) => Promise<void>;
 };
@@ -147,6 +188,10 @@ export function serve(api: Api) {
       }
     }
 
+    if (pathname === "/mcp") {
+      const mcp = api.mcp();
+      return mcp ? mcp.fetch(req) : json({ error: "the host isn't ready" }, 503);
+    }
     if (!authorized(req, api.token)) return json({ error: "a valid token is required" }, 401);
     const db = api.db();
     if (!db) return json({ error: "the database isn't open" }, 503);
@@ -178,13 +223,25 @@ export function serve(api: Api) {
       if (state !== "open") return json({ error: `the host is ${state}` }, 503);
     }
 
+    const issueState = () => {
+      const state = stateSchema(issueMachine).safeParse(new URL(req.url).searchParams.get("state"));
+      return state.success ? { state: state.data } : {};
+    };
     switch (`${method} /${parts[0] ?? ""}${parts[1] ? "/:id" : ""}${parts[2] ? `/${parts[2]}` : ""}${parts[3] ? "/:sub" : ""}`) {
       case "POST /templates": {
-        const r = createTemplate(db, requireStudio().dataDir, await body(CreateTemplate));
+        const asked = await body(CreateTemplate);
+        const { cel } = requireStudio();
+        const values = namedValues(asked.values ?? {});
+        for (const name of Object.keys(values)) ValueName.parse(name);
+        const blocks = await cel.checked(asked.blocks, values);
+        const entry = asked.entry ? await cel.checkedEntry(asked.entry, values) : undefined;
+        requireDeclared(blocks, entry ?? {}, asked.needs ?? {});
+        const r = createTemplate(db, { ...asked, blocks, ...(entry ? { entry } : {}) });
         return json(r.template, r.created ? 201 : 200);
       }
       case "POST /deployments": {
-        const r = createDeployment(db, await body(CreateDeployment));
+        const asked = await body(CreateDeployment);
+        const r = createDeployment(db, asked, await fitDeployment(db, requireStudio().cel, asked));
         return json(r.deployment, r.created ? 201 : 200);
       }
       case "GET /deployments/:id":
@@ -194,7 +251,20 @@ export function serve(api: Api) {
       case "POST /deployments/:id/decline":
         return json(declineDeployment(db, num(parts[1])));
       case "POST /tests": {
-        const r = createTest(db, await body(CreateTest));
+        const asked = await body(CreateTest);
+        // Every value it would run under is checked as any block is: one that can't run is refused here, to you.
+        const { cel } = requireStudio();
+        const version = readVersion(db, asked.version_id);
+        if (version) {
+          const stated = namedValues(version.defaults);
+          for (const name of [...Object.keys(asked.values ?? {}), ...Object.keys(asked.sweep ?? {})]) if (!(name in stated)) throw new Refusal(400, `this template states no value called ${name}`);
+          const base = { ...stated, ...asked.values };
+          for (const v of [base, ...sweepCombinations(base, asked.sweep)]) {
+            await cel.checked(version.blocks, v);
+            await cel.checkedEntry(version.entry, v);
+          }
+        }
+        const r = createTest(db, { ...asked, ...(asked.costs ? { costs: asked.costs as CostSettings } : {}) });
         if (r.created) await requireStudio().enqueueTest(r.id);
         return json(testView(db, r.id), r.created ? 201 : 200);
       }
@@ -211,6 +281,25 @@ export function serve(api: Api) {
         await requireStudio().accept(orb);
         return json(standingKills(db, orb.sector_id));
       }
+      case "POST /missions/:id/accept_position": {
+        const id = num(parts[1]);
+        if (!getMission(db, id)) throw new Refusal(404, `no mission ${id}`);
+        await requireStudio().acceptPosition(id);
+        return json(trading().view(getMission(db, id)!));
+      }
+      case "POST /orbs/:id/outside_care": {
+        const orb = orbs.requireNotArchived(orbs.getOrb(db, num(parts[1])));
+        requireStudio().outsideCare(orb, (await body(OutsideCare)).pair);
+        return json(standingKills(db, orb.sector_id));
+      }
+      case "POST /orbs/:id/drills": {
+        const orb = orbs.requireNotArchived(orbs.getOrb(db, num(parts[1])));
+        const drill = await body(Drill);
+        if (!venueScope(db, orb.id)) throw new Refusal(409, "only a paper orb on the paper venue runs drills");
+        append(db, { sector_id: orb.sector_id, type: "drill", by: { kind: "user" }, content: { orb_id: orb.id, drill } });
+        await requireStudio().drill(orb.id, drill);
+        return json({ ok: true });
+      }
       case "POST /missions": {
         const { mission, created } = await trading().startMission(await body(StartMission));
         return json(trading().view(mission), created ? 201 : 200);
@@ -222,6 +311,21 @@ export function serve(api: Api) {
       }
       case "POST /missions/:id/close":
         return json(trading().view(await trading().close(num(parts[1]), (await body(CloseMission)).qty)));
+      case "GET /sectors/:id/issues":
+        return json(issuesList(db, { sectorId: num(parts[1]), ...issueState() }));
+      case "GET /issues":
+        return json(issuesList(db, issueState()));
+      case "GET /issues/:id":
+        return json(api.officer().view(num(parts[1])));
+      case "POST /issues/:id/chat":
+        return json({ seq: api.officer().chat(num(parts[1]), (await body(Chat)).text) }, 202);
+      case "POST /issues/:id/dismiss":
+        closeReview(db, num(parts[1]), "you looked and waved it away", { kind: "user" });
+        return json(api.officer().view(num(parts[1])));
+      case "POST /adjustments/:id/approve":
+        return json(await approveAdjustment(db, api.sandboxesForIssues(), num(parts[1])));
+      case "POST /adjustments/:id/reject":
+        return json(rejectAdjustment(db, num(parts[1]), (await body(Reject)).note));
       case "POST /missions/:id/chat":
         return json({ seq: api.managers().chat(num(parts[1]), (await body(Chat)).text) }, 202);
       case "GET /missions/:id/chat":
@@ -247,7 +351,7 @@ export function serve(api: Api) {
         const v = api.valuation();
         if (!v) throw new Refusal(503, "the host isn't running threads, so nothing can be priced");
         try {
-          const r = await v.value(Money.from(b.money), { mode: sector.mode, at: b.at });
+          const r = await v.value(Money.from(b.money), { mode: sector.mode === "paper" ? "sector" : "live", at: b.at });
           return json({ usd: r.usd.toWire(), as_of: r.as_of, source: r.source, closed: r.closed });
         } catch (error) {
           if (error instanceof NoValue) throw new Refusal(409, error.message);
@@ -268,9 +372,9 @@ export function serve(api: Api) {
       case "PUT /sectors/:id/policy": {
         const id = sectors.getSector(db, num(parts[1])).id;
         const policy = await body(SectorPolicy);
-        // Thresholds are stored when they change, so code the scan flags is refused here, to
-        // you, instead of failing on every check after.
-        for (const t of policy.thresholds ?? []) storeBlock(requireStudio().dataDir, t.id, t.code);
+        // Checked when they change, so one that can't run is refused here, to you, instead of
+        // failing on every check after.
+        for (const t of policy.thresholds ?? []) await requireStudio().cel.check("threshold", t.id, t.code);
         return json(sectors.setPolicy(db, id, policy));
       }
       case "PUT /orbs/:id/policy": {
@@ -278,7 +382,7 @@ export function serve(api: Api) {
         return json(orbs.setPolicy(db, orb, await body(OrbPolicy)));
       }
       case "GET /threads":
-        return json(listReleases(db).map(publicRelease));
+        return json(listReleases(db).filter((r) => r.name !== PAPER_VENUE).map(publicRelease));
       case "GET /sandboxes":
         return json(api.sandboxes());
       case "GET /orbs/:id/balances": {
@@ -323,6 +427,11 @@ export function serve(api: Api) {
         await api.stopSandboxes(orb.id); // nothing may run for an archived orb
         return json(orb);
       }
+      case "POST /orbs/:id/deposit": {
+        const orb = orbs.getOrb(db, num(parts[1]));
+        const { command_id, money } = await body(Deposit);
+        return json(await api.deposit(orb.id, command_id, money));
+      }
       case "POST /orbs/:id/threads":
         return json(orbs.attachExtension(db, num(parts[1]), (await body(Attach)).thread));
       case "DELETE /orbs/:id/threads/:sub": {
@@ -351,6 +460,7 @@ export function serve(api: Api) {
         if (error instanceof Refused) return json({ error: error.message, step: error.step }, 409);
         if (error instanceof KillRefused) return json({ error: error.message }, 409);
         if (error instanceof ThreadUnavailable) return json({ error: error.message }, 502);
+        stopIfBroken(error);
         console.error(error);
         return json({ error: "internal error" }, 500);
       }

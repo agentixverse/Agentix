@@ -99,7 +99,7 @@ describe("through the door", () => {
       return { status: res.status, body: (await res.json()) as any };
     };
     const sector = (await call("POST", "/sectors", { command_id: "s-1-aaaa", name: "S", mode: "paper" })).body;
-    const orb = (await call("POST", "/orbs", { command_id: "o-1-aaaa", sector_id: sector.id, name: "O", network: "paper-net", extensions: o.extensions ?? ["paper-dex"] })).body;
+    const orbReply = await call("POST", "/orbs", { command_id: "o-1-aaaa", sector_id: sector.id, name: "O", ...(o.extensions ? { network: "fault-net" } : { network: "paper-net", starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] }), extensions: o.extensions ?? ["paper-dex"] }); const orb = orbReply.body;
     for (let i = 0; i < 200 && (await call("GET", `/orbs/${orb.id}`)).body.state !== "connected"; i++) await Bun.sleep(25);
     let n = 0;
     const start = (body: object) => call("POST", "/missions", { command_id: `m-${n++}-aaaaaa`, orb_id: orb.id, pair: "ETH/USDC", side: "buy", ...body });
@@ -169,7 +169,7 @@ describe("through the door", () => {
   }, 40_000);
 
   test("a short needs both keys: the venue's and your mandate", async () => {
-    const { call, start, sector } = await world();
+    const { call, start, sector } = await world({ extensions: ["fault-dex"] });
     const noMandate = await start({ side: "sell", qty: ETH(0.01) });
     expect(noMandate.status).toBe(409);
     expect(noMandate.body.error).toContain("doesn't allow shorts");
@@ -185,7 +185,7 @@ describe("through the door", () => {
 
   test("a threshold on counts is checked before the trade: nothing opens, and no kill stands", async () => {
     const { call, start, sector } = await world();
-    const code = "export function evaluate(f) { return f.open_missions > 1; }";
+    const code = "open_missions > 1";
     expect((await call("PUT", `/sectors/${sector.id}/policy`, { thresholds: [{ id: "one-at-a-time", code, effect: "reduce" }] })).status).toBe(200);
     expect((await start({ qty: ETH(0.01) })).status).toBe(201);
     const second = await start({ pair: "SOL/USDC", qty: SOL(0.1) });
@@ -196,7 +196,7 @@ describe("through the door", () => {
 
   test("a threshold that can't be evaluated refuses the trade", async () => {
     const { call, start, sector } = await world();
-    const code = "export function evaluate() { throw new Error('boom'); }";
+    const code = "1 / 0 > 0";
     await call("PUT", `/sectors/${sector.id}/policy`, { thresholds: [{ id: "broken", code, effect: "reduce" }] });
     const r = await start({ qty: ETH(0.01) });
     expect(r.status).toBe(409);

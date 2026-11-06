@@ -1,0 +1,27 @@
+{
+  "name": "news-feed",
+  "version": "1.0.0",
+  "author": "test",
+  "hosts": [],
+  "permissions": [],
+  "publishes": [
+    "data.news-feed.*"
+  ],
+  "capabilities": {
+    "data": {
+      "topics": [
+        {
+          "name": "news-eth",
+          "history_days": 3650
+        },
+        {
+          "name": "news-now",
+          "history_days": 0
+        }
+      ]
+    }
+  },
+  "subscribes": [
+    "schedule.recheck"
+  ]
+}

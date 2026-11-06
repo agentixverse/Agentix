@@ -1,0 +1,53 @@
+{
+  "name": "agree-net",
+  "version": "1.0.0",
+  "author": "test",
+  "network": {
+    "id": "agree",
+    "custody": "thread"
+  },
+  "hosts": [],
+  "permissions": [
+    "secrets"
+  ],
+  "account": "Reads your balances and orders, and places and cancels orders.",
+  "capabilities": {
+    "market_data": {
+      "intervals": [
+        "1s",
+        "1m"
+      ],
+      "history_days": 3650
+    },
+    "instruments": {
+      "kinds": [
+        "spot"
+      ]
+    },
+    "trade": {
+      "order_types": [
+        "market",
+        "stop"
+      ],
+      "sides": [
+        "long"
+      ],
+      "reduce_only": true
+    },
+    "statement": {},
+    "credentials": {
+      "kinds": [
+        "api_key"
+      ]
+    }
+  },
+  "publishes": [
+    "market.agree-net.*",
+    "statement.{orb}"
+  ],
+  "subscribes": [
+    "bar.*",
+    "schedule.recheck",
+    "wanted.agree-net"
+  ]
+}

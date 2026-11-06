@@ -1,0 +1,436 @@
+import { z } from "zod";
+import { Amounts, Money, type MoneyWire } from "@agentix/kernel";
+import { decimal, e18, firedInBar, notional, settle, slipped, volumeCap } from "../../../threads/paper-venue/logic/fill.js";
+import type { Instrument } from "../threads/market";
+import { apply, type Book, decideClose, decideStart, type Kills, missionOf, NO_KILLS, orbOf, Refused, type Rules } from "../trading/engine";
+import { doorQuestion, fitTrigger, floorToLot, pairRules, withBuffer, atRisk } from "../trading/instruments";
+import type { Block, Entry, Outcome } from "./blocks";
+import type { Bar } from "./bars";
+import { factVars, type Facts, type OpenTrade, refuseOverThreshold, type Says, stepBar, type Threshold, type TradeImpl } from "./step";
+
+// The engine as a venue (docs/concepts/strategies.mdx#one-engine). It runs in a test's own sandbox,
+// with no bindings: the host hands it the history in one batch and gets back a report. It can't
+// reach money, the database or a thread.
+
+export const COSTS = ["fee_bps", "slippage_bps", "delay_ms", "volume_share_bps"] as const;
+export type CostName = (typeof COSTS)[number];
+export type Costs = Record<CostName, number>;
+
+export type Item = { visible_at: number; fields: Record<string, number> };
+export type Batch = {
+  pair: string;
+  thread: string;
+  qty: MoneyWire;
+  bars: readonly Bar[];
+  ms: number;
+  first: number;
+  others: Record<string, { ms: number; bars: readonly Bar[] }>;
+  data: Record<string, readonly Item[]>;
+  fingerprint: string;
+  blocks: Block[];
+  entry: Entry;
+  rules: Rules;
+  /** What the venue's thread declares, or the paper venue's rules for a thread that only serves prices. */
+  allowed: { sides: readonly string[]; stop: boolean; kinds: readonly string[] };
+  instrument: Instrument;
+  starting: MoneyWire[] | null;
+  thresholds: Threshold[];
+  /** Your price source's history of what a USD limit measures. Absent means nothing can price it. */
+  usd: { asset: string; ms: number; bars: readonly Bar[] } | null;
+  hasUsdLimit: boolean;
+  recorded: [number, boolean][];
+  /** Blocks that read what a test can't give, and how their need says they behave. */
+  disarmed: { block: string; in_test: "pass" | "block"; why: string }[];
+  gaps: string[];
+  costs: Costs[];
+  feeIn: "received" | "quote";
+  values: Record<string, number>;
+  sweep: Record<string, number>[];
+  cost_sources: Partial<Record<CostName, string>>;
+};
+
+/** The reflex, in this sandbox: the JSON strings cel_wasm speaks. */
+export type Reflex = {
+  celLoad(run: string, json: string): string;
+  celUnload(run: string): string;
+  celFires(run: string, kind: string, code: string, values: string): string;
+  celAt(run: string, kind: string, code: string, bar: number, vars: string, values: string): string;
+  celCheck(kind: string, code: string, values: string): string;
+};
+
+const GAPS = [
+  "Fills happen at a bar's open, plus slippage. A live fill may be later or partial.",
+  "The venue never rejects, loses a reply or goes down.",
+  "No manager runs, and the scout only as far as its recorded answers go.",
+  "Reads and evaluations take no time.",
+  "The pair's rules are today's, and whether its market was closed back then isn't known.",
+];
+
+const Checked = z.object({ trade: z.boolean().optional() });
+const FiresReply = z.object({ fires: z.array(z.number()), unknowns: z.number(), reasons: z.array(z.string()).optional() });
+const AnswerReply = z.object({ value: z.union([z.boolean(), z.number()]).optional(), unknown: z.string().optional() });
+
+type Said = { fires: Map<string, Set<number>>; trade: Block[]; passing: Set<string>; unknowns: string[] };
+
+function listen(cel: Reflex, run: string, b: Batch, values: string): Said {
+  const said: Said = { fires: new Map(), trade: [], passing: new Set(), unknowns: [] };
+  const disarmed = new Map(b.disarmed.map((d) => [d.block, d]));
+  for (const block of b.blocks) {
+    const off = disarmed.get(block.name);
+    if (off) {
+      // A gate behaves as its need says. A probe or an exit that can't read simply never fires.
+      if (block.kind === "condition" && off.in_test === "pass") said.passing.add(block.name);
+      said.fires.set(block.name, new Set());
+      continue;
+    }
+    if (block.kind === "auto_exit" && Checked.parse(JSON.parse(cel.celCheck(block.kind, block.code, values))).trade) {
+      said.trade.push(block);
+      continue;
+    }
+    const f = FiresReply.parse(JSON.parse(cel.celFires(run, block.kind, block.code, values)));
+    said.fires.set(block.name, new Set(f.fires));
+    if (f.unknowns && f.reasons?.some((r) => Number(/bar (\d+)/.exec(r)?.[1] ?? b.first) >= b.first)) said.unknowns.push(`${block.name} couldn't say on ${f.unknowns} bars: ${f.reasons[0]}`);
+  }
+  return said;
+}
+
+// Assigned inside the step's calls too, which a plain null would hide from the type checker.
+const nothing = <T>(): T | null => null;
+
+const answerOf = (json: string): Outcome => {
+  const { value, unknown } = AnswerReply.parse(JSON.parse(json));
+  if (value === true) return { outcome: "fired" };
+  if (value === false) return { outcome: "quiet" };
+  if (typeof value === "number") return { outcome: "fired", value };
+  return { outcome: "unknown", reason: unknown ?? "it gave no answer" };
+};
+
+/** One run of the engine, at one set of costs. It only ever moves forward through the bars. */
+async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Costs, valuesJson: string, memo: Map<string, Outcome>) {
+  const { bars, ms, first, instrument, qty: asked, entry } = b;
+  const quote = { asset: instrument.quote, decimals: b.starting?.find((m) => m.asset === instrument.quote)?.decimals ?? 6 };
+  const held: Map<string, bigint> | null = b.starting ? new Map(b.starting.map((m) => [m.asset, BigInt(m.amount)])) : null;
+  const recorded = new Map(b.recorded);
+  const signals: number[] = [];
+  const refused: { at: number; step: string; reason: string }[] = [];
+  const fills: Record<string, unknown>[] = [];
+  const kills: { at: number; id: string; level: string; change: "raised" | "lifted" }[] = [];
+  const realized = new Amounts();
+  const fees = new Amounts();
+  let fillCount = 0;
+  let dust = 0;
+  // The engine's book, in memory: the same rules the door decides with, and no database. A test
+  // trades on no orb, so its orb is 0.
+  const book: Book = { orb: { id: 0, sectorId: 0, state: "connected", sectorActive: true, traders: 1, rules: b.rules, kills: NO_KILLS }, missions: new Map(), next: 0 };
+  // One at a time on one pair, so nothing closed needs keeping, and a year's trades stay cheap to walk.
+  const openMission = () => {
+    for (const [id, m] of book.missions) {
+      if (m.state !== "closed") return m;
+      book.missions.delete(id);
+    }
+    return null;
+  };
+
+  // Placed when a bar closes, filled at the first open after its delay.
+  type Order = { mission: number; opens: boolean; side: "buy" | "sell"; left: bigint; notBefore: number; firstFill: boolean };
+  let order = nothing<Order>();
+  let spent = 0n;
+  let enteredAt = 0;
+  let entryPrice = 0;
+  let stop = nothing<string>();
+  let target = nothing<string>();
+  let qty = asked;
+
+  const fill = (mission: number, opens: boolean, side: "buy" | "sell", units: bigint, price: bigint, at: number, basis: string): { refused?: string } => {
+    const s = settle({ units, decimals: qty.decimals, price, quoteDecimals: quote.decimals, side, feeBps: costs.fee_bps, feeIn: opens ? b.feeIn : "quote" });
+    if (held) {
+      const payer = s.needsAsset === "quote" ? quote.asset : qty.asset;
+      if ((held.get(payer) ?? 0n) < s.needs) return { refused: `not enough ${payer}: this needs ${s.needs}, and ${held.get(payer) ?? 0n} is free` };
+      held.set(qty.asset, (held.get(qty.asset) ?? 0n) + s.base);
+      held.set(quote.asset, (held.get(quote.asset) ?? 0n) + s.quote);
+    }
+    const feeAsset = s.feeAsset === "quote" ? quote : { asset: qty.asset, decimals: qty.decimals };
+    const fee = { amount: String(s.fee), asset: feeAsset.asset, decimals: feeAsset.decimals };
+    let pnl: MoneyWire | undefined;
+    if (opens) {
+      spent += s.quote;
+      entryPrice = Number(decimal(price));
+    } else {
+      // What came in less what went out, in the quote, all fees in. A partial close takes its share.
+      const position = openMission()?.position ?? units;
+      const share = (spent * units) / (position > 0n ? position : units);
+      pnl = { amount: String(s.quote + share), asset: quote.asset, decimals: quote.decimals };
+      spent -= share;
+      realized.add(Money.from(pnl));
+    }
+    if (s.fee !== 0n) fees.add(Money.from(fee));
+    fillCount++;
+    fills.push({ mission, at, pair: b.pair, side, qty: { ...qty, amount: String(units) }, price: decimal(price), fee, ...(pnl ? { pnl } : {}), basis, simulated: true });
+    apply(book, { kind: "filled", mission, opens, qty: opens ? s.base : units });
+    return {};
+  };
+
+  /** What is smaller than a lot can't be sold. It stays in the account, and the trade ends without it, as the door does. */
+  const leaveDust = (mission: number) => {
+    const m = book.missions.get(mission);
+    if (!m || m.position === 0n) return;
+    dust++;
+    apply(book, { kind: "sent", mission, closing: true });
+    apply(book, { kind: "filled", mission, opens: false, qty: m.position });
+  };
+  const sellable = (position: bigint) => BigInt(floorToLot(instrument, { ...qty, amount: String(position) }).amount);
+
+  // Thresholds, on what this run has done. It starts from nothing, since it is a question about this strategy.
+  const facts = (): Facts => ({ open_missions: book.missions.size && openMission() ? 1 : 0, fills: fillCount, realized: realized.toRecord() });
+  const standing = new Map<string, { level: "reduce" | "flatten"; why: string }>();
+  let factsRead = "";
+  const setKills = () => {
+    const held = [...standing.values()];
+    const k: Kills = held.length ? { level: held.some((x) => x.level === "flatten") ? "flatten" : "reduce", why: held.map((x) => x.why) } : NO_KILLS;
+    book.orb.kills = k;
+  };
+  const askThreshold = (t: Threshold, vars: Record<string, unknown>, i: number) => {
+    const key = JSON.stringify(["threshold", t.code, vars]);
+    let hit = memo.get(key);
+    if (!hit) {
+      hit = answerOf(cel.celAt(run, "threshold", t.code, i, JSON.stringify(vars), valuesJson));
+      memo.set(key, hit);
+    }
+    return hit;
+  };
+
+  const says = (i: number): Says => {
+    // Asked once however many costs a run prices, when more than one could ask the same thing.
+    const memoized = (block: { kind: string; code: string }, vars: Record<string, unknown>) => {
+      if (b.costs.length === 1) return answerOf(cel.celAt(run, block.kind, block.code, i, JSON.stringify(vars), valuesJson));
+      const key = JSON.stringify([block.kind, block.code, i, vars]);
+      let hit = memo.get(key);
+      if (!hit) {
+        hit = answerOf(cel.celAt(run, block.kind, block.code, i, JSON.stringify(vars), valuesJson));
+        memo.set(key, hit);
+      }
+      return hit;
+    };
+    return async (block, vars = {}) => {
+      if (block.kind === "stop" || block.kind === "target") return memoized(block, {});
+      const name = block.name!;
+      if (said.passing.has(name)) return { outcome: "fired" };
+      const fires = said.fires.get(name);
+      if (fires) return { outcome: fires.has(i) ? "fired" : "quiet" };
+      return memoized(block, vars);
+    };
+  };
+
+  let usdAt = 0;
+  for (let i = first; i < bars.length; i++) {
+    const bar = bars[i]!;
+    const t = bar[0];
+    const closesAt = t + ms;
+
+    // The venue moves first. A fill lands at the open.
+    if (order && t >= order.notBefore) {
+      const units = volumeCap(order.left, qty.decimals, bar[5], costs.volume_share_bps);
+      if (units > 0n) {
+        const m = order.mission;
+        const done = fill(m, order.opens, order.side, units, slipped(e18(bar[1]), costs.slippage_bps, order.side), t, "open");
+        if (done.refused) {
+          refused.push({ at: t, step: "venue", reason: done.refused });
+          apply(book, { kind: "filled", mission: m, opens: order.opens, qty: 0n });
+          order = null;
+        } else {
+          if (order.opens && order.firstFill) enteredAt = t;
+          order.firstFill = false;
+          order.left -= units;
+          if (order.left === 0n) {
+            if (!order.opens) leaveDust(m);
+            order = null;
+          }
+        }
+      }
+    }
+
+    // A stop rests at the venue, so it fires inside the bar, before anything that waits for the close.
+    const live = openMission();
+    if (live?.state === "live" && !order && stop) {
+      const fired = firedInBar({ order_type: "stop", side: "sell", trigger_price: stop }, bar);
+      if (fired !== null) {
+        const units = sellable(live.position);
+        if (units > 0n) {
+          apply(book, { kind: "sent", mission: live.id, closing: true });
+          if (fill(live.id, false, "sell", units, slipped(fired, costs.slippage_bps, "sell"), closesAt, "stop").refused) apply(book, { kind: "filled", mission: live.id, opens: false, qty: 0n });
+        }
+        leaveDust(live.id);
+        stop = target = null;
+      }
+    }
+
+    // Thresholds run on each fill and each close, when what they read has changed.
+    const seen = JSON.stringify(facts());
+    if (b.thresholds.length && seen !== factsRead) {
+      factsRead = seen;
+      const vars = factVars(facts());
+      for (const th of b.thresholds) {
+        const r = askThreshold(th, vars, i);
+        const violated = r.outcome !== "quiet";
+        const was = standing.has(th.id);
+        if (violated && !was) {
+          // The words the live reflex raises it with. One that can't answer counts as violated, and names itself.
+          standing.set(th.id, { level: th.effect, why: r.outcome === "unknown" ? `threshold ${th.id} can't be evaluated: ${r.reason}` : `threshold ${th.id} is violated` });
+          kills.push({ at: closesAt, id: th.id, level: th.effect, change: "raised" });
+        } else if (!violated && was && th.effect === "reduce") {
+          standing.delete(th.id);
+          kills.push({ at: closesAt, id: th.id, level: th.effect, change: "lifted" });
+        }
+      }
+      setKills();
+    }
+
+    const impl: TradeImpl = {
+      open(): OpenTrade[] {
+        const m = openMission();
+        if (m?.state !== "live" || order) return [];
+        return [{ id: m.id, side: entry.side, position: m.position, decimals: qty.decimals, entryPrice, enteredAt, target, blocks: b.blocks }];
+      },
+      protect() {},
+      close(id) {
+        const m = book.missions.get(id);
+        if (!m) return;
+        const close = decideClose(book.orb, missionOf(m), "reflex");
+        if ("refusal" in close) {
+          refused.push({ at: t, ...close.refusal });
+          return;
+        }
+        if (!close.send || !("close" in close.send)) return;
+        const units = sellable(close.send.close);
+        stop = target = null;
+        if (units === 0n) return leaveDust(id);
+        apply(book, { kind: "sent", mission: id, closing: close.closing });
+        order = { mission: id, opens: false, side: "sell", left: units, notBefore: closesAt + costs.delay_ms, firstFill: false };
+      },
+      cantSay() {},
+      signalled: () => false,
+      signal: () => void signals.push(t),
+      stale: () => null,
+      blocked(reason, step) {
+        if (step) refused.push({ at: t, step, reason });
+      },
+      async ask(side) {
+        const view = () => ({ ...orbOf(book), openMissions: openMission() ? 1 : 0 });
+        const refuse = (r: ReturnType<typeof decideStart>) => {
+          if (r) throw new Refused(r.step, r.reason);
+        };
+        try {
+          const answer = await doorQuestion({
+            qty: asked,
+            side,
+            now: closesAt,
+            before() {
+              openMission(); // drops what's closed, so the door's view holds only what is open
+              refuse(decideStart({ ...view(), usd: { trade: 0n, committed: () => 0n } }, { pair: b.pair, qty: asked, side }));
+              const wanted = side === "sell" ? "short" : "long";
+              if (!b.allowed.sides.includes(wanted)) throw new Refused("kind", `${b.thread} doesn't declare ${wanted}`);
+              if (entry.stop && !b.allowed.stop) throw new Refused("kind", `${b.thread} doesn't declare stop orders`);
+            },
+            rules: () => pairRules(instrument, { thread: b.thread, pair: b.pair, kinds: b.allowed.kinds, side, simulating: true }),
+            // The bar's close is all history says of the price. It has no bid and ask, and no closed market.
+            venue: () => ({ bid: bar[4].toFixed(12), ask: bar[4].toFixed(12), as_of: closesAt }),
+            measure(i_, fitted, venue) {
+              if (!b.hasUsdLimit) return undefined;
+              if (!b.usd) return undefined;
+              const usdBars = b.usd.bars;
+              while (usdAt + 1 < usdBars.length && usdBars[usdAt + 1]![0] + b.usd.ms <= closesAt) usdAt++;
+              const price = usdBars[usdAt];
+              if (!price || price[0] + b.usd.ms > closesAt) return undefined;
+              const worth = (m: { amount: bigint; decimals: number }) => notional(m.amount, m.decimals, e18(price[4]), 8, true);
+              const risk = atRisk(i_, side, fitted, venue);
+              return { trade: withBuffer(worth({ amount: risk.amount, decimals: risk.decimals })), committed: () => [...book.missions.values()].reduce((n, m) => n + worth({ amount: m.position, decimals: qty.decimals }), 0n) };
+            },
+            async thresholds() {
+              await refuseOverThreshold(b.thresholds, facts(), async (th, vars) => askThreshold(th, vars, i));
+              return "";
+            },
+            after(fitted, usd) {
+              refuse(decideStart({ ...view(), ...(usd ? { usd } : {}) }, { pair: b.pair, qty: fitted, side }));
+            },
+          });
+          qty = answer.qty;
+          return true;
+        } catch (error) {
+          if (!(error instanceof Refused)) throw error;
+          refused.push({ at: t, step: error.step, reason: error.message });
+          return false;
+        }
+      },
+      judge: async () => recorded.get(t) !== false,
+      start(levels) {
+        const m = apply(book, { kind: "started", pair: b.pair });
+        apply(book, { kind: "sent", mission: m.id });
+        order = { mission: m.id, opens: true, side: entry.side, left: BigInt(qty.amount), notBefore: closesAt + costs.delay_ms, firstFill: true };
+        spent = 0n;
+        stop = levels.stop ? fitTrigger(instrument, levels.stop, "sell") : null;
+        target = levels.target ?? null;
+      },
+    };
+
+    await stepBar({ t, close: bar[4], ms }, { blocks: b.blocks, entry, entriesOpen: true }, says(i), impl);
+
+    // A flatten closes what is open and stands. Reopening is yours, and nobody is here to do it.
+    const open = openMission();
+    if (book.orb.kills.level === "flatten" && open?.state === "live" && !order) await impl.close(open.id);
+  }
+  const end = openMission();
+  return {
+    costs,
+    signals,
+    fills,
+    refused,
+    kills,
+    dust_left: dust,
+    realized: realized.toRecord(),
+    fees: fees.toRecord(),
+    still_open: end ? 1 : 0,
+    held_at_end: String(end?.position ?? 0n),
+  };
+}
+
+/** A test is a calculation, not a place. Everything it reads came in the batch; everything it says goes back in the report. */
+export async function runBatch(b: Batch, cel: Reflex) {
+  const run = "run";
+  cel.celLoad(run, JSON.stringify({ bars: b.bars, ms: b.ms, others: b.others, data: b.data }));
+  const once = async (values: Record<string, number>) => {
+    const json = JSON.stringify(values);
+    const said = listen(cel, run, b, json);
+    const memo = new Map<string, Outcome>();
+    const results = [];
+    for (const costs of b.costs) results.push(await priced(cel, run, b, said, costs, json, memo));
+    return { said, results };
+  };
+  const base = await once(b.values);
+  const quoteOf = (r: { realized: Record<string, string> }) => BigInt(r.realized[b.instrument.quote] ?? "0");
+  let sweep: { values: Record<string, number>; realized: string; fills: number }[] | undefined;
+  if (b.sweep.length) {
+    const ranked: { values: Record<string, number>; made: bigint; fills: number }[] = [];
+    for (const values of b.sweep) {
+      const r = (await once(values)).results[0]!;
+      ranked.push({ values, made: quoteOf(r), fills: r.fills.length });
+    }
+    ranked.sort((x, y) => (x.made === y.made ? 0 : x.made > y.made ? -1 : 1));
+    sweep = ranked.map((r) => ({ values: r.values, realized: String(r.made), fills: r.fills }));
+  }
+  cel.celUnload(run);
+
+  const fixed = COSTS.filter((c) => b.cost_sources[c] === "a fixed default");
+  const fidelity_gaps = [
+    ...GAPS,
+    ...b.gaps,
+    ...b.disarmed.map((d) => `${d.block} needs what a test can't give (${d.why}), so it was disarmed, and it ${d.in_test === "block" ? "blocked every entry" : "passed every time, which makes this test bolder than live"}.`),
+    ...base.said.unknowns,
+    ...(fixed.length ? [`These costs took a fixed default, not your own: ${fixed.join(", ")}.`] : []),
+    ...(b.starting ? [] : ["It had no starting balance, so nothing limited what it could buy."]),
+    ...(b.recorded.length ? ["The scout's answers are replayed only for bars where it ran live."] : []),
+  ];
+  // One set of costs is the report itself. A range keeps each in `results`, and only the first's sums up top: every fill is written once.
+  const head = base.results[0]!;
+  const top = base.results.length === 1 ? head : { costs: head.costs, realized: head.realized, fees: head.fees, still_open: head.still_open, held_at_end: head.held_at_end, dust_left: head.dust_left, results: base.results };
+  return { bars: b.bars.length - b.first, fingerprint: b.fingerprint, values: b.values, ...top, cost_sources: b.cost_sources, fidelity_gaps, ...(sweep ? { sweep } : {}) };
+}

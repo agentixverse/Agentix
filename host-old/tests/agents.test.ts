@@ -11,7 +11,7 @@ const THREADS = join(import.meta.dir, "../../threads");
 const FAULT = join(import.meta.dir, "fixtures/fault-threads");
 
 // ── the model ────────────────────────────────────────────────────────────────
-type ScoutMode = "go" | "no" | "slow" | "junk" | "error";
+type ScoutMode = "go" | "no" | "slow" | "junk" | "error" | "reads" | "reads-bad";
 type ManagerMode = "talk" | "error" | "hang";
 const script: { scout: ScoutMode; manager: ManagerMode } = { scout: "go", manager: "talk" };
 const asked: { who: "scout" | "manager"; body: any }[] = [];
@@ -28,6 +28,11 @@ const model = Bun.serve({
       if (script.scout === "error") return new Response("down", { status: 500 });
       if (script.scout === "slow") await Bun.sleep(1500);
       if (script.scout === "junk") return completion({ content: "sure, why not" });
+      if ((script.scout === "reads" || script.scout === "reads-bad") && body.messages.at(-1).role !== "tool") {
+        const args = script.scout === "reads" ? { id: "act_nothing" } : { pair: "ok-ok/USDC" };
+        const name = script.scout === "reads" ? "fault_dex_action" : "fault_dex_instrument";
+        return completion({ content: null, tool_calls: [{ id: "call_s", type: "function", function: { name, arguments: JSON.stringify(args) } }] }, "tool_calls");
+      }
       return completion({ content: JSON.stringify({ go: script.scout !== "no", reason: script.scout === "no" ? "the bars look thin" : "fine" }) });
     }
     if (script.manager === "error") return new Response("down", { status: 500 });
@@ -120,13 +125,13 @@ async function setup(env: Record<string, string> = WITH_MODEL) {
   cpSync(FAULT, threads, { recursive: true });
   const h = await host(dir, threads, env);
   const sector = (await h.call("POST", "/sectors", { command_id: cmd(), name: "Desk", mode: "paper" })).body;
-  const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network: "paper-net", extensions: ["fault-dex"] })).body;
+  const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network: "fault-net", extensions: ["fault-dex"] })).body;
   await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", 10_000, "connected");
   return { dir, threads, h, sector, orb };
 }
 
-const ALWAYS = "export function evaluate() { return true; }";
-const NEVER = "export function evaluate() { return false; }";
+const ALWAYS = "true";
+const NEVER = "false";
 async function deploy(h: Host, orb: any, probe = ALWAYS, pair = "ok-ok/USDC") {
   const t = (await h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "probe", code: probe }, { kind: "auto_exit", name: "exit", code: NEVER }] })).body;
   const d = (await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, pair, interval: "1s", qty: QTY })).body;
@@ -162,6 +167,25 @@ describe("the scout", () => {
     expect(brief.bars.length).toBeGreaterThan(0);
     expect(asked.find((a) => a.who === "scout")!.body.response_format.type).toBe("json_schema");
   });
+
+  test("it can read within its deadline, and its reads go under its brief's hash", async () => {
+    script.scout = "reads";
+    const { h, dir, sector, orb } = await setup();
+    await deploy(h, orb);
+    await until(async () => of(await journal(h, sector), "mission.started").length > 0, 8000, "a mission");
+    const e = await journal(h, sector);
+    const decided = of(e, "scout.decided")[0];
+    expect(decided.content.go).toBe(true);
+    const asks = asked.filter((a) => a.who === "scout");
+    expect(asks[0]!.body.tools.map((t: any) => t.function.name)).toContain("fault_dex_action");
+    expect(asks[0]!.body.tools.map((t: any) => t.function.name).some((n: string) => /trade|cancel/.test(n))).toBe(false);
+    const db = new Database(join(dir, "agentix.db"), { readonly: true });
+    const brief = JSON.parse((db.query("SELECT content FROM briefs WHERE hash = ?").get(decided.content.brief_hash) as { content: string }).content);
+    db.close();
+    expect(brief.reads[0].uri).toBe("status://action/act_nothing");
+    expect(brief.reads[0].hash).toBeTruthy();
+    expect(of(e, "agent.read")[0].by.kind).toBe("scout");
+  }, 20_000);
 
   for (const [mode, says] of [["no", "the bars look thin"], ["slow", "deadline"], ["junk", "scout"], ["error", "scout"]] as const) {
     test(`a scout that is ${mode} is a no_go, and nothing starts`, async () => {
@@ -223,6 +247,20 @@ describe("managers", () => {
     expect(prompt).toContain("Fill: buy 5 paper:eth");
   });
 
+  test("a kill over its mission wakes it, and one elsewhere doesn't", async () => {
+    const { h, orb, sector } = await setup();
+    const m = (await start(h, orb)).body;
+    const answers = async () => (await said(h, m.id)).messages.filter((x: any) => x.type === "manager.said").length;
+    await until(async () => (await answers()) === 1, 8000, "the fill's answer");
+    const other = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Other", network: "fault-net", extensions: ["fault-dex"] })).body;
+    expect((await h.call("POST", `/sectors/${sector.id}/kill`, { scope: { kind: "orb", id: other.id }, level: "reduce", why: "another orb" })).status).toBe(201);
+    await Bun.sleep(600);
+    expect(await answers()).toBe(1);
+    await h.call("POST", `/sectors/${sector.id}/kill`, { scope: { kind: "orb", id: orb.id }, level: "reduce", why: "this orb" });
+    await until(async () => (await answers()) === 2, 8000, "the kill's answer");
+    expect(text(asked.filter((a) => a.who === "manager").at(-1)!.body.messages.at(-1))).toContain("A reduce kill now covers this mission: this orb");
+  });
+
   test("you ask it to close, it closes through the door as the manager, and then it has ended", async () => {
     const { h, dir, orb } = await setup();
     const m = (await start(h, orb)).body;
@@ -243,7 +281,9 @@ describe("managers", () => {
     asked.length = 0;
     await h.call("POST", `/missions/${m.id}/chat`, { text: "how did it go?" });
     await until(async () => (await said(h, m.id)).messages.some((x: any) => x.type === "manager.said" && x.text.includes("how did it go")), 8000, "an answer");
-    expect(asked.filter((a) => a.who === "manager").every((a) => !a.body.tools?.length)).toBe(true);
+    const offered = asked.filter((a) => a.who === "manager").flatMap((a) => (a.body.tools ?? []).map((t: any) => t.function.name));
+    expect(offered.some((n: string) => /close|arm_stop/.test(n))).toBe(false);
+    expect(offered).toContain("agentix_journal"); // it can still read what happened
   });
 
   test("its memory is its own conversation: the second wake carries the first", async () => {

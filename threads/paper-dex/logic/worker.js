@@ -1,20 +1,11 @@
+import { serve, Says } from "./mcp.js";
+import { heard } from "./broadcast.js";
+const SAYS = {"name": "paper-dex", "bars": true, "quotes": true};
 /**
- * Paper DEX: a simulated venue, behind the same interfaces as a real one.
+ * Paper DEX: made-up prices, for working offline and for tests. It serves market data only: the
+ * paper venue fills orders over these prices (docs/threads/paper.mdx#simulated-threads).
  *
- *   POST /mcp   tools `trade` and `cancel`, and resources `status://action/{id}`,
- *               `market://{base}/{quote}/ohlc` and `market://{base}/{quote}/quote`
- *
- * It never acts twice for one action id, and answering "not found" burns the id. Prices are
- * deterministic, and nothing touches real money. Its book lives in the thread's private storage,
- * which is this venue's own truth and never Agentix's.
  */
-
-const CACHED_ASSETS = [
-  { symbol: "ETH", name: "Paper Ether", address: "0x0000000000000000000000000000000000000001", chain: "paper" },
-  { symbol: "USDC", name: "Paper USD Coin", address: "0x0000000000000000000000000000000000000002", chain: "paper" },
-  { symbol: "WBTC", name: "Paper Wrapped BTC", address: "0x0000000000000000000000000000000000000003", chain: "paper" },
-  { symbol: "SOL", name: "Paper Solana", address: "0x0000000000000000000000000000000000000004", chain: "paper" },
-];
 
 const BASE_PRICES = { ETH: 4200, USDC: 1, WBTC: 98000, SOL: 210 };
 
@@ -23,57 +14,6 @@ function paperPrice(symbol, at = Date.now()) {
   const base = BASE_PRICES[symbol.toUpperCase()] ?? 100;
   const wave = Math.sin(at / 573_000) * 0.03;
   return +(base * (1 + wave)).toFixed(6);
-}
-
-// Private storage, through the binding the host gave this sandbox. It carries no ids: the host
-// already knows which thread and orb this is.
-const VERSION = Symbol("version");
-
-async function readStorage(env) {
-  const { data, version } = await env.storage.read();
-  data[VERSION] = version;
-  return data;
-}
-
-async function writeStorage(env, blob) {
-  if (!(await env.storage.write(blob, blob[VERSION]))) throw new StorageConflict();
-}
-
-class StorageConflict extends Error {}
-
-// Each trade reads, changes and writes the book. If another trade wrote first, its version is
-// stale: start over from a fresh read, which also re-runs the check for a repeated fill_ref.
-async function retryOnConflict(work) {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await work();
-    } catch (error) {
-      if (!(error instanceof StorageConflict) || attempt >= 50) throw error;
-      await new Promise((r) => setTimeout(r, Math.random() * 10 * (attempt + 1)));
-    }
-  }
-}
-
-function json(body, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  });
-}
-
-function rpcResult(id, result) {
-  return json({ jsonrpc: "2.0", id, result });
-}
-
-function rpcError(id, code, message) {
-  return json({ jsonrpc: "2.0", id, error: { code, message } });
-}
-
-function toolText(id, payload, isError = false) {
-  return rpcResult(id, {
-    content: [{ type: "text", text: JSON.stringify(payload) }],
-    isError,
-  });
 }
 
 // ── OHLC tape ────────────────────────────────────────────────────────────────
@@ -168,15 +108,17 @@ function buildOhlc(base, quote, interval, bars) {
   return out;
 }
 
-const RESOURCES = [
-  {
-    uri: "market://{base}/{quote}/ohlc",
-    name: "OHLC Data",
-    description:
-      "Deterministic simulated OHLC bars for a paper trading pair. Synthetic data: seeded regime-switching walk, never market history.",
-    mimeType: "application/json",
-  },
-];
+// Its finest bars follow the same wave as its quote, so a stop judged on bars and one judged on the
+// quote agree. The coarser bars stay the seeded walk that tests and probes read.
+function waveBars(base, quote, from, to) {
+  const out = [];
+  const price = (at) => paperPrice(base, at) / paperPrice(quote, at);
+  for (let t = Math.ceil(from / 60_000) * 60_000; t < to; t += 60_000) {
+    const [open, close] = [price(t), price(t + 60_000)];
+    out.push([t, +open.toFixed(6), +Math.max(open, close).toFixed(6), +Math.min(open, close).toFixed(6), +close.toFixed(6), 1000000]);
+  }
+  return out;
+}
 
 // Every pair against the paper dollar. A paper venue takes any size, so its steps are the finest there are.
 const INSTRUMENTS = Object.keys(BASE_PRICES)
@@ -209,206 +151,58 @@ function paperSymbol(raw) {
 const dollarsPer = (symbol, at) => (symbol === "USD" || symbol === "USDC" ? 1 : paperPrice(symbol, at));
 
 // market://paper%3Aeth/fiat%3Ausd/quote?at=<ms>. A paper venue has no book: one number, so bid = ask.
-function readQuoteResource(id, uri) {
+function readQuoteResource(uri) {
   const match = /^market:\/\/([^/]+)\/([^/]+)\/quote(?:\?at=(\d+))?$/.exec(uri);
   const [base, quote] = match ? [paperSymbol(match[1]), paperSymbol(match[2])] : [];
-  if (!base || !quote) return rpcError(id, -32602, `No quote for: ${uri}`);
+  if (!base || !quote) throw new Says(`No quote for: ${uri}`);
   const at = match[3] ? Number(match[3]) : Date.now();
   const price = (dollarsPer(base, at) / dollarsPer(quote, at)).toFixed(12);
-  return rpcResult(id, { bid: price, bid_size: null, ask: price, ask_size: null, as_of: at, simulated: true });
+  return { bid: price, bid_size: null, ask: price, ask_size: null, as_of: at, simulated: true };
 }
 
-function readOhlcResource(id, uri) {
+function readOhlcResource(uri) {
   // market://ETH/USDC/ohlc?interval=1h&from=<ms>&to=<ms>. A "last N bars" read gives a different
   // answer every hour, and nothing built on it can be repeated, so from and to are required.
   const match = /^market:\/\/([^/]+)\/([^/]+)\/ohlc(?:\?(.*))?$/.exec(uri);
-  if (!match) return rpcError(id, -32602, `Unsupported resource URI: ${uri}`);
+  if (!match) throw new Says(`Unsupported resource URI: ${uri}`);
   const [, rawBase, rawQuote, query] = match;
   const params = new URLSearchParams(query || "");
   const interval = params.get("interval") || "1h";
-  if (!(interval in INTERVAL_MINUTES)) return rpcError(id, -32602, `Unsupported interval: ${interval}`);
+  if (!(interval in INTERVAL_MINUTES)) throw new Says(`Unsupported interval: ${interval}`);
   const from = Number(params.get("from"));
   const to = Number(params.get("to"));
   if (!params.get("from") || !params.get("to") || !Number.isFinite(from) || !Number.isFinite(to) || to <= from) {
-    return rpcError(id, -32602, "from and to are required, in epoch ms");
+    throw new Says("from and to are required, in epoch ms");
   }
   const stepMs = INTERVAL_MINUTES[interval] * 60_000;
   const count = Math.ceil((to - TAPE_EPOCH) / stepMs);
-  if (count > 500_000) return rpcError(id, -32602, "that range is too far from the start of this tape");
-  const base = decodeURIComponent(rawBase).toUpperCase();
-  const quote = decodeURIComponent(rawQuote).toUpperCase();
-  return rpcResult(id, {
+  if (count > 500_000) throw new Says("that range is too far from the start of this tape");
+  // An asset's own name reads as its symbol, so a price source's history in USD is the same tape.
+  const base = paperSymbol(rawBase) ?? decodeURIComponent(rawBase).toUpperCase();
+  const quote = paperSymbol(rawQuote) ?? decodeURIComponent(rawQuote).toUpperCase();
+  return {
     base,
     quote,
     interval,
     simulated: true,
     provenance: "A seeded regime-switching random walk from the Paper DEX. Synthetic, and the same every time.",
-    bars: count <= 0 ? [] : buildOhlc(base, quote, interval, count).filter((b) => b[0] >= from && b[0] < to),
-  });
-}
-
-const FEE_BPS = 10n;
-
-// Quantities are whole base units in strings, and money is worked out in BigInt, so nothing
-// rounds and a large trade can't turn into "1.05e+21". Quote amounts have 6 decimals.
-const priceE6 = (price) => BigInt(Math.round(price * 1e6));
-const inQuote = (amount, decimals, e6) => (amount * e6) / 10n ** BigInt(decimals);
-
-function emptyReport(actionId, qty) {
-  return { action_id: actionId, state: "rejected", filled: { ...qty, amount: "0" } };
-}
-
-function execute(blob, args, now) {
-  const { action_id, effect, pair, side, qty } = args;
-  const [base, quote = "USDC"] = pair.split("/");
-  const price = paperPrice(base) / paperPrice(quote);
-  blob.positions ??= {};
-  blob.cost ??= {};
-
-  const amount = BigInt(qty.amount);
-  const signed = side === "buy" ? amount : -amount;
-  const before = BigInt(blob.positions[pair] ?? "0");
-  const report = {
-    action_id,
-    state: "filled",
-    filled: qty,
-    price: price.toFixed(6),
-    at: now,
-    simulated: true,
-    fee: { amount: String((inQuote(amount, qty.decimals, priceE6(price)) * FEE_BPS) / 10_000n), asset: `paper:${quote.toLowerCase()}`, decimals: 6 },
+    bars: interval === "1m" ? waveBars(base, quote, from, to) : count <= 0 ? [] : buildOhlc(base, quote, interval, count).filter((b) => b[0] >= from && b[0] < to),
   };
-
-  if (effect !== "open" && before !== 0n) {
-    // A close: this venue grades its own trade, against its average entry.
-    const entry = BigInt(blob.cost[pair] ?? priceE6(price));
-    const direction = before > 0n ? 1n : -1n;
-    report.pnl = { amount: String((inQuote(amount, qty.decimals, priceE6(price) - entry)) * direction), asset: `paper:${quote.toLowerCase()}`, decimals: 6 };
-  } else if (effect === "open") {
-    blob.cost[pair] = String(priceE6(price));
-  }
-
-  // What this did to the orb's balances, so its network thread and reconciliation can follow.
-  const notional = inQuote(amount, qty.decimals, priceE6(price));
-  const fee = BigInt(report.fee.amount);
-  const quoteMove = side === "buy" ? -notional - fee : notional - fee;
-  report.moved = [
-    { amount: String(signed), asset: qty.asset, decimals: qty.decimals },
-    { amount: String(quoteMove), asset: report.fee.asset, decimals: 6 },
-  ];
-
-  blob.positions[pair] = String(before + signed);
-  return report;
 }
 
-async function tradeTool(id, args, env) {
-  const blob = await readStorage(env);
-  blob.actions ??= {};
-  blob.burned ??= {};
-  const { action_id } = args;
-  if (typeof action_id !== "string" || !action_id) return rpcError(id, -32602, "action_id is required");
-
-  // The same id never acts twice: it gets back what it got the first time.
-  if (blob.actions[action_id]) return rpcResult(id, blob.actions[action_id]);
-  if (blob.burned[action_id]) return rpcResult(id, { ...emptyReport(action_id, args.qty), reason: "this id was already answered as not found" });
-
-  let report;
-  if (args.effect === "stop") {
-    report = { action_id, state: "resting", filled: { ...args.qty, amount: "0" }, at: Date.now(), simulated: true };
-    blob.resting ??= {};
-    blob.resting[action_id] = args;
-  } else {
-    report = execute(blob, args, Date.now());
-  }
-  blob.actions[action_id] = report;
-  await writeStorage(env, blob);
-  return rpcResult(id, report);
-}
-
-async function cancelTool(id, args, env) {
-  const blob = await readStorage(env);
-  blob.actions ??= {};
-  blob.burned ??= {};
-  blob.resting ??= {};
-  const { action_id, target } = args;
-  if (blob.actions[action_id]) return rpcResult(id, blob.actions[action_id]);
-  // A cancel fills nothing, so it reports no fill at all.
-  const report = { action_id, state: "filled", at: Date.now(), simulated: true };
-  if (blob.resting[target]) {
-    blob.actions[target] = { ...blob.actions[target], state: "cancelled", at: Date.now() };
-    delete blob.resting[target];
-  } else if (!blob.actions[target]) {
-    // Not here yet. Burn it, so it can't arrive and rest after this.
-    blob.burned[target] = true;
-  }
-  blob.actions[action_id] = report;
-  await writeStorage(env, blob);
-  return rpcResult(id, report);
-}
-
-// "What happened to action X?". Resting stops are checked against the price here.
-async function readStatus(id, actionId, env) {
-  const blob = await readStorage(env);
-  blob.actions ??= {};
-  blob.burned ??= {};
-  blob.resting ??= {};
-  const known = blob.actions[actionId];
-  if (!known) {
-    if (!blob.burned[actionId]) {
-      blob.burned[actionId] = true; // "not found" is final: the id can never act now
-      await writeStorage(env, blob);
-    }
-    return rpcResult(id, { action_id: actionId, state: "not_found" });
-  }
-  const stop = blob.resting[actionId];
-  if (stop) {
-    const [base, quote = "USDC"] = stop.pair.split("/");
-    const price = paperPrice(base) / paperPrice(quote);
-    const hit = stop.side === "sell" ? price <= Number(stop.trigger_price) : price >= Number(stop.trigger_price);
-    if (hit) {
-      const report = execute(blob, stop, Date.now());
-      blob.actions[actionId] = report;
-      delete blob.resting[actionId];
-      await writeStorage(env, blob);
-      return rpcResult(id, report);
-    }
-  }
-  return rpcResult(id, known);
-}
-
-const RESOURCE_LIST = [...RESOURCES, { uri: "market://{base}/{quote}/quote", name: "Quote" }, { uri: "instruments://", name: "Instruments" }, { uri: "status://action/{id}", name: "Action status" }];
-
-async function handleMcp(request, env) {
-  if (request.method !== "POST") return new Response("Method Not Allowed", { status: 405 });
-  const { method, id, params } = await request.json();
-  if (id === undefined || id === null) return new Response(null, { status: 202 });
-
-  return retryOnConflict(async () => {
-    switch (method) {
-      case "ping":
-        return rpcResult(id, {});
-      case "resources/list":
-        return rpcResult(id, { resources: RESOURCE_LIST });
-      case "resources/read": {
-        const uri = String(params?.uri || "");
-        if (uri.startsWith("status://action/")) return readStatus(id, uri.slice("status://action/".length), env);
-        if (uri === "instruments://") return rpcResult(id, INSTRUMENTS);
-        if (uri.startsWith("instruments://")) return rpcResult(id, INSTRUMENTS.find((i) => i.pair === decodeURIComponent(uri.slice("instruments://".length))) ?? null);
-        if (uri.endsWith("/quote") || uri.includes("/quote?")) return readQuoteResource(id, uri);
-        return readOhlcResource(id, uri);
-      }
-      case "tools/call":
-        if (params?.name === "trade") return tradeTool(id, params.arguments ?? {}, env);
-        if (params?.name === "cancel") return cancelTool(id, params.arguments ?? {}, env);
-        return rpcError(id, -32602, `paper-dex has no tool ${params?.name}`);
-      default:
-        return rpcError(id, -32601, `Method not found: ${method}`);
-    }
-  });
-}
-
-export default {
-  async fetch(request, env) {
-    if (new URL(request.url).pathname === "/mcp") return handleMcp(request, env);
-    return new Response("Not Found", { status: 404 });
+export default serve({
+  name: "paper-dex",
+  resources: [{ uri: "instruments://", name: "Instruments", mimeType: "application/json" }],
+  templates: [
+    { uriTemplate: "instruments://{pair}", name: "One instrument", mimeType: "application/json" },
+    { uriTemplate: "market://{base}/{quote}/ohlc{?interval,from,to}", name: "Bars", description: "Simulated bars: a seeded walk, never market history.", mimeType: "application/json" },
+    { uriTemplate: "market://{base}/{quote}/quote{?at}", name: "Quote", mimeType: "application/json" },
+  ],
+  read(uri) {
+    if (uri === "instruments://") return INSTRUMENTS;
+    if (uri.startsWith("instruments://")) return INSTRUMENTS.find((i) => i.pair === decodeURIComponent(uri.slice("instruments://".length))) ?? null;
+    if (uri.endsWith("/quote") || uri.includes("/quote?")) return readQuoteResource(uri);
+    return readOhlcResource(uri);
   },
-};
+  bus: (request, env, ctx, app) => heard(request, env, ctx, app, SAYS),
+});

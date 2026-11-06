@@ -7,7 +7,7 @@ A thread is a **conduit for one venue**. It carries the venue's data out and the
 
 One page, so you, or the model writing your thread, can follow it end to end. `agx test` will check a thread against it before it can be installed.
 
-<Warning>**This is the target.** Built today: the manifest, with `capabilities` and `account` checked at install and at attach; `instruments://{pair}`, with sizes on the lot step, the minimum quantity, stops on the tick, and undeclared kinds, sides and order types refused; `trade`, `cancel`, `status://action/{id}`, `…/ohlc` and `…/quote`, for spot pairs; `balances://orb`, which the statement replaces; private storage and `journal:fills`; `publishes` and `subscribes`; asset names in `type:address` form; action ids of 32 characters. Everything else on this page is spec; [the bus and its modules](/threads/bus) says what of it runs.</Warning>
+<Warning>**This is the target.** Built today: the manifest, with `capabilities` and `account` checked at install and at attach; `instruments://{pair}`, with sizes on the lot step, the minimum quantity, stops on the tick, and undeclared kinds, sides and order types refused; `trade`, `cancel`, `status://action/{id}`, `…/ohlc` and `…/quote`, for spot pairs; private storage and `journal:fills`; `publishes` and `subscribes`; asset names in `type:address` form; action ids of 32 characters; a thread as a real MCP server, which the official client reads in a test (build plan 3.1a). Everything else on this page is spec; [the bus and its modules](/threads/bus) says what of it runs.</Warning>
 
 ## From your side
 
@@ -45,7 +45,7 @@ What you do, and which part of the spec makes it work.
   publishes: ["market.binance.*", "orders.{orb}.report", "statement.{orb}"],
   subscribes: ["bar.1m", "bar.1h"],
   contributes: { panels, blocks, journal_types },
-  ui: { entry: "ui/dist", panels: [{ id, slot, size }] },
+  ui: { panels: [{ id, slot, size, file, logic, reads }] },   // planned: see the thread UI plan
 }
 ```
 
@@ -83,7 +83,7 @@ capabilities: {
 
 | Capability | Field | Allowed values | If left out |
 |---|---|---|---|
-| `simulated` | itself | `true` or `false`. Everything this thread says about money is made up. It trades only in a paper sector, and live threads only in a live one | `false` |
+| `simulated` | itself | `true` or `false`. Everything this thread says about money is made up. It runs only in a paper sector. A real thread runs in either, and in a paper sector its orders stop at [the paper venue](/threads/paper) | `false` |
 | `market_data` | `intervals` | a whole number and `s`, `m`, `h`, `d` or `w`, such as `15m`. No months: a bar has one length | no bars |
 | | `history_days` | a whole number, 0 or more. Required with `intervals` or nothing to test on | — |
 | | `quotes`, `sized_quotes`, `depth`, `marks`, `funding` | `true` or `false` | `false` |
@@ -100,8 +100,6 @@ capabilities: {
 
 `simulated` sits alone because it describes the whole thread, and a paper network with no market data still needs it.
 
-<Note>[The paper venue](/threads/paper) changes some rules on this page when it is built. [That page lists them](/threads/paper#what-changes-when-it-is-built). The tables here describe today's code, and tests read them.</Note>
-
 ### Who can declare what
 
 A thread's shape comes from [the manifest](#the-manifest).
@@ -111,14 +109,14 @@ A thread's shape comes from [the manifest](#the-manifest).
 | `market_data`, `data`, `credentials`, `simulated` | yes | yes | yes |
 | `instruments` | yes | yes | yes, with `market_data` |
 | `trade`, `transfer` | yes | yes | no: it has no orb |
-| `statement` | **required** | no | no |
+| `statement` | **required**, unless `simulated` | no | no |
 | `sign` | **required** with `custody: "wallet"`, refused otherwise | only on a network with `custody: "wallet"` | no |
 
-The statement is the network thread's because an orb has one account, however many extensions trade on it. That is why an extension such as `paper-dex` can trade without a statement of its own.
+The statement is the network thread's because an orb has one account, however many extensions trade on it. That is why an extension such as `uniswap` can trade without a statement of its own.
 
 ### What must go together
 
-Each rule is checked at install from the manifest alone, except the two marked **at attach**, which need the network thread as well.
+Each rule is checked at install from the manifest alone, except the three marked **at attach**, which need the network thread as well.
 
 | Rule | Why |
 |---|---|
@@ -131,12 +129,13 @@ Each rule is checked at install from the manifest alone, except the two marked *
 | `kinds` with `pool` needs `sized_quotes`, and refuses `depth` when `pool` is the only kind | a pool's price depends on the size, and it has no book |
 | `marks` needs `kinds` with `perp`, `future` or `option`; `funding` needs `perp` | nothing else has them |
 | `market_data` declares at least one of `intervals` or `quotes` | otherwise it serves nothing |
-| `simulated: true` refuses `transfer` and `sign` | no real money moves, so nothing should ask to move it |
+| `simulated: true` refuses `transfer` | a transfer is checked by limits and cooling-off that made-up money wouldn't prove |
 | `credentials` needs the `secrets` permission, and `sign` the `wallet` permission | a capability can't work without its binding |
 | `custody: "thread"` on a network that isn't simulated needs `credentials` | it holds your venue account, so it needs a login |
 | `data` publishes under `data.<its name>.*` | its items have to reach subscribers |
 | `statement`, `trade`, `transfer` or `sign` needs `account` | you are told in plain words what it does with your account |
 | **At attach:** an extension's `simulated` matches its network's | a paper extension on a live orb would report fills that never happened |
+| **At attach:** a simulated network with no `statement` refuses an extension declaring `trade` | nothing would keep its account: [the paper venue](/threads/paper#simulated-threads) answers orders there |
 | **At attach:** an extension declaring `sign` needs a network with `custody: "wallet"` | otherwise there is no wallet for this orb |
 
 ### Valid threads
@@ -144,6 +143,7 @@ Each rule is checked at install from the manifest alone, except the two marked *
 ```js
 // A live exchange: holds your API key, trades spot and perps.
 { name: "binance", network: { id: "binance", custody: "thread" }, permissions: ["secrets", "store"],
+  publishes: ["market.binance.*", "statement.{orb}", "orders.{orb}.report"], subscribes: ["bar.*", "wanted.binance", "schedule.recheck"],
   account: "Reads your balances and orders, and places and cancels spot and perpetual orders. It can't withdraw.",
   capabilities: { market_data: { intervals: ["1m", "1h"], history_days: 365, quotes: true, depth: true, marks: true, funding: true },
     instruments: { kinds: ["spot", "perp"] },
@@ -152,6 +152,7 @@ Each rule is checked at install from the manifest alone, except the two marked *
 
 // A chain, and a DEX on it: the network holds the account, the extension trades and signs.
 { name: "ethereum", network: { id: "ethereum", custody: "wallet" }, permissions: ["wallet"],
+  publishes: ["statement.{orb}"], subscribes: ["schedule.recheck"],
   account: "Reads your balances on Ethereum.",
   capabilities: { statement: { lines: true }, sign: { chains: ["eip155:1"], standards: ["eip1559", "eip712"] } } }
 { name: "uniswap", requires: { network: "ethereum@^1" }, permissions: ["wallet", "store"],
@@ -159,13 +160,12 @@ Each rule is checked at install from the manifest alone, except the two marked *
   capabilities: { market_data: { quotes: true, sized_quotes: true }, instruments: { kinds: ["pool"] },
     trade: { order_types: ["market"], sides: ["long"] }, sign: { chains: ["eip155:1"], standards: ["eip1559"] } } }
 
-// A paper network: no login, no market data, but still an account.
-{ name: "paper-net", network: { id: "paper", custody: "thread" }, permissions: ["journal:fills"],
-  account: "Keeps a simulated account. No real money.", capabilities: { simulated: true, statement: {} } }
+// A simulated network with no account: on its orbs, the paper venue keeps it.
+{ name: "paper-net", network: { id: "paper", custody: "thread" }, capabilities: { simulated: true } }
 
 // Data threads: a price source, and a news feed. No orb, no money.
 { name: "oracle", capabilities: { market_data: { quotes: true } } }
-{ name: "cryptonews", publishes: ["data.cryptonews.*"], capabilities: { data: { topics: [{ name: "news-eth", history_days: 90 }] } } }
+{ name: "cryptonews", publishes: ["data.cryptonews.*"], subscribes: ["schedule.recheck"], capabilities: { data: { topics: [{ name: "news-eth", history_days: 90 }] } } }
 ```
 
 ### Refused threads
@@ -178,14 +178,19 @@ Each rule is checked at install from the manifest alone, except the two marked *
 | `trade` with no `instruments` | sizes can't be checked |
 | `sides: ["long", "short"]` with no `reduce_only` | a close could flip the position |
 | `trade` on a thread with neither `network` nor `requires` | it has no orb to trade for |
-| `network` with no `statement` | nothing to reconcile against |
+| `network` with no `statement`, and not `simulated` | nothing to reconcile against |
 | `custody: "thread"` with `sign` | it holds its own keys, so it never asks the wallet |
 | `custody: "wallet"` with no `sign` | it could never act |
-| `simulated: true` with `transfer` | no real money to move |
+| `simulated: true` with `transfer` | made-up money proves nothing about a transfer |
 | `transfer: { assets: ["*"] }` | every asset must be named |
 | `credentials` with no `secrets` permission | nowhere to keep the login |
 | `trade` with no `account` | you wouldn't be told what it does with your account |
 | `intervals: ["1M"]` | a month has no one length |
+| `statement` with no `statement.{orb}` in `publishes` and `schedule.recheck` in `subscribes` | nobody would hear it: [a thread broadcasts](/threads/bus#a-thread-broadcasts-and-listeners-consume) |
+| `intervals` with no `market.<name>.*` in `publishes`, and `bar.*` and `wanted.<name>` in `subscribes` | the same |
+| `reads: [{ name: "x", uri_template: "statement://orb", … }]` | a read of its own can't stand in for a capability, which has its own rules and its own line at install |
+| `reads: [{ name: "x", uri_template: "no scheme", … }]` | it isn't an address anything could read |
+| two `reads` with the same name | a tool is named for its read |
 
 ### What each one means for you
 
@@ -199,7 +204,7 @@ Each rule is checked at install from the manifest alone, except the two marked *
 | `transfer` | "Can move money out: *its assets*" | only to destinations you've allowed; USD limits | `transfer`, `status://action/{id}` |
 | `sign` | "Signs with your wallet on *its chains*" | only what the door admitted, shown to you in plain words | through [the wallet](/threads/wallet) |
 | `credentials` | "Stores *its kinds*" | — | uses the `secrets` binding |
-| `simulated` | "Simulated: no real money" | only in a paper sector | every answer marked `simulated` |
+| `simulated` | "Simulated: no real money" | only in a paper sector; any other thread can be in either | every answer marked `simulated` |
 
 **Shorting is two keys, held by two people.** The thread declares whether the venue *can* short (`sides: ["long", "short"]`). Your policy says whether you *allow* it, long-only by default, like a fund's mandate. The door needs both.
 
@@ -213,7 +218,7 @@ An update that asks for more [waits for you](/threads/trust); one that doesn't t
 | A new order type, side, kind, transfer asset, chain, signing standard or credential kind | yes |
 | `reduce_only` or `brackets` turning on | yes |
 | `simulated` changing either way | yes, and an orb already using it stays on the old release |
-| New market data, data topics, statement parts | no: more to read, nothing more it can do |
+| New market data, data topics, statement parts, `reads` | no: more to read, nothing more it can do |
 | Anything taken away | no. A mission that relied on it is told, since its needs may no longer match |
 
 ### When it is checked
@@ -229,11 +234,43 @@ A [strategy's `needs`](/concepts/strategies) are matched against these same fiel
 
 ## The MCP surface
 
-A thread is an MCP server: **resources** are reads, **tools** are actions. Agentix already speaks to threads this way, over JSON-RPC (`resources/read`, `tools/call`).
+A thread is an MCP server, on [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28): **resources** are reads, **tools** are actions. The official client can connect to one directly, and the host speaks to it the same way.
+
+- **It says what it speaks.** `server/discover` lists `2026-07-28` among its versions, or the thread doesn't start. It takes the place of `ping`, which this version of MCP removed.
+- **A read answers one JSON item.** `resources/read` returns `contents`, with one item whose `mimeType` is `application/json` and whose `text` is the data this page describes. Anything else is no answer, and the host treats it as a thread that didn't reply. "You have no such pair" is the text `null`, not an empty list.
+- **A tool answers `content`,** with the same data in `structuredContent`. A tool that fails answers `isError: true`, and [its `kind`](#when-it-cant-answer) goes in `structuredContent`.
+- **It lists what it serves:** `resources/list`, `resources/templates/list` and `tools/list`.
+- **Headers mirror the body,** as MCP's transport says: `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name`. A mismatch is a `400`.
+
+**You don't write any of that.** `logic/mcp.js` is a small helper that sits in your thread beside `logic/broadcast.js`. You write what it reads and what it does, as plain data:
+
+```js
+import { heard } from "./broadcast.js";
+import { serve, Says } from "./mcp.js";
+
+export default serve({
+  name: "my-venue",
+  resources: [{ uri: "instruments://", name: "Instruments" }],
+  templates: [{ uriTemplate: "market://{base}/{quote}/quote{?at}", name: "Quote" }],
+  read(uri, env) {
+    if (uri === "instruments://") return INSTRUMENTS;
+    throw new Says(`no ${uri}`);
+  },
+  tools: {
+    async trade(args, env) {
+      return report;
+    },
+  },
+  bus: (request, env, ctx, app) => heard(request, env, ctx, app, { name: "my-venue", bars: true }),
+});
+```
+
+Throw `Says` to say why you can't answer: `new Says("Binance said 429", { kind: "rate_limited", retry_after_ms: 30000 })`. A thread may skip the helper and speak MCP itself, since only the shape on the wire counts.
+
 
 - **The declared surface is the whole surface.** A resource or tool the manifest's capabilities don't imply is never used, whatever the thread lists at runtime. A thread can't show one face to the check and another to the agents.
 - **Tools that move money are never handed to an agent.** An agent reads through the gateway; it acts by asking the door. The door is the only caller of `trade`, `cancel` and `transfer`.
-- **MCP rides [the bus](/threads/bus).** Each call is a request on `mcp.<thread>.<orb>.<release>`, answered on the reply subject it names. Live data is published on the bus, never asked for call by call. An MCP client subscribes the usual way (`resources/subscribe`), and the gateway turns it into a subscription on the bus.
+- **MCP rides [the bus](/threads/bus).** Each call is a request on `mcp.<thread>.<orb>.<release>`, answered on the reply subject it names. Live data is published on the bus, never asked for call by call. An MCP client subscribes the usual way ([`subscriptions/listen`](#outside-assistants)), and the gateway turns it into a subscription on the bus.
 
 ### Every URL
 
@@ -343,7 +380,7 @@ You choose one thread that declares `quotes` as your price source. Agentix value
 
 - It answers for every asset it can price in USD, and an error for the rest. A stablecoin is an asset like any other: never answer 1 unless it is 1.
 - No price, an old price, a source that is down, a one-sided or crossed quote: the value is refused, never guessed.
-- A paper sector uses your source too. The exception is an orb on a [simulated thread](/threads/paper#simulated-threads), since only it can price its made-up assets. **Built today:** a paper sector uses the simulated thread that declares `quotes`.
+- An orb on a real thread uses your source, even on paper. An orb on a [simulated thread](/threads/paper#simulated-threads) uses the simulated thread that declares `quotes`, since only it can price its made-up assets.
 
 ### Instruments
 
@@ -420,7 +457,43 @@ statement://orb?after=<next>
 { as_of, next, balances, positions, open_orders, fees, lines }
 ```
 
-What the venue says the account holds, at one moment. It is what [reconciliation](/threads/reconciliation) checks Agentix's record against. `lines` are the venue's own record since the last statement's `next`: trades, fees, funding, liquidations, transfers. They are optional: without them, every difference simply comes to you. `fees` is your account's maker and taker rate, when the venue says it; a [test](/concepts/strategies#a-test) takes it as its default fee. Also optional.
+What the venue says the account holds, at one moment. It is what [reconciliation](/threads/reconciliation) checks Agentix's record against. `lines` are the venue's own record since the last statement's `next`: trades, fees, funding, liquidations, transfers. They are optional: without them, every difference simply comes to you. `fees` is your account's rate, as `{ maker_bps, taker_bps }`, when the venue says it; a [test](/concepts/strategies#a-test) takes it as its default fee. Also optional.
+
+### When it can't answer
+
+A thread that can't answer says why: on a read, in the standard JSON-RPC error, with a `kind` in its `data`; on a tool, with `isError: true` and the `kind` in `structuredContent`, as MCP says a tool's failure goes. The helper does both when you throw `Says`.
+
+```js
+{ error: { code: -32000, message: "Binance said 429", data: { kind: "rate_limited", retry_after_ms: 30000 } } }
+```
+
+`kind` is a closed list. The thread translates its venue's own answer into one of these, as it does for everything else.
+
+| `kind` | It means | What Agentix does |
+|---|---|---|
+| `rate_limited` | The venue says wait. `retry_after_ms` says how long, if the venue said | Routine calls to this thread wait, behind [the gate](#the-gate). **No kill, and it doesn't count as a missed statement** |
+| `unauthorized` | The login is missing, wrong or expired | That orb gets `reduce`, with this as the reason, until a call succeeds. You are told. Closes are still tried |
+| `venue_down` | The venue itself isn't answering | That orb gets `reduce`, as a thread not answering does, until it answers |
+| `refused` | This request can't be answered, such as a pair it doesn't list | That request fails with the reason. No kill, and it isn't retried |
+
+Anything else, or no `kind` at all, counts as a thread failing, as it does today. So a thread that says nothing is treated as the least trustworthy.
+
+**On `trade` or `cancel`, an error with a `kind` is a promise that nothing reached the venue.** The action ends `failed` with the reason, not `unknown`, and the thread must refuse that id from then on, as it does after "not found". A thread that breaks the promise is caught by [reconciliation](/threads/reconciliation): the money moves with no fill, and goes to suspense. Any other failure stays `unknown`, since it may have left. An order the venue itself turned down isn't an error: it is a report with `state: "rejected"`.
+
+#### The gate
+
+One gate per thread, across every orb using it, since a venue limits by account or by machine. While it is shut:
+
+| Call | Waiting? |
+|---|---|
+| A close, a cancel, a stop | **Never.** They go first and are always tried, because a kill has to be able to get out. If the venue refuses, the action fails and the mission retries, with the waits it already uses |
+| A new entry | Refused by the door with the time left. Nothing is sent |
+| A statement or a question about an action | Skipped until it opens. Not counted as missed |
+| Any other read | Answered at once with `rate_limited`, without calling the thread |
+
+- **The wait is the venue's,** at most 5 minutes, and a close going through doesn't shorten it. If the venue gave none, it starts at 1 second and doubles to at most 60.
+- **A gate shut for more than 5 minutes stops being a wait.** The orb goes [unverified](/threads/reconciliation#what-each-case-becomes), because nobody can check it.
+- **The paper venue's reads share the gate** of the thread they read, so a paper orb can't use up a live orb's allowance unseen.
 
 ### Assets
 
@@ -436,12 +509,14 @@ Each permission is one binding: a [module](/threads/bus#modules-the-roads-each-w
 | `store` | durable files of its own, such as a market thread's history | the format is the thread's choice; space has a quota; never the truth about money |
 | `secrets` | put and get the orb's credentials | stored encrypted by Agentix; a panel can write one but nothing can read it back out; never logged |
 | `read:orb` | read another thread's resources on the same orb, through the gateway | reads only. This is how an extension gets prices from its network thread. Threads still never call each other directly |
-| `journal:fills` | what this orb's fills moved | for a network that can't see its venue's balances itself, like a paper network |
+| `journal:fills` | what this orb's fills moved | for a simulated network whose extension answers its orders, such as a test fixture |
 | `wallet` | ask [the wallet](/threads/wallet) to sign | only with the `sign` capability; the wallet decides, not the thread |
 
 What a thread can never do: reach a host it didn't declare, act for any orb but its own, see the host's environment, open a port, or sign with the wallet unless its custody says so.
 
 ## The gateway
+
+<Note>**Built (build plan 3.1b):** one read function for the whole host, the declared surface checked on every read, and a tool per declared read for every agent. **Built in 3.1c:** the endpoint for an outside assistant. **Not built yet:** a panel's reads (U2).</Note>
 
 Agentix runs **one MCP endpoint for the tradespace**. Every read goes through it, scoped to an orb:
 
@@ -449,9 +524,47 @@ Agentix runs **one MCP endpoint for the tradespace**. Every read goes through it
 - the scout, managers and compliance officer reading anything
 - a panel reading its own thread
 - an extension reading its network thread
-- **an MCP client you connect yourself**, with your API token, such as a desktop assistant
+- **an MCP client you connect yourself**, with its own token, such as a desktop assistant
 
-It serves reads, and the door's own commands: start a mission, close it, arm a stop, raise a kill. It never serves a thread's money tools directly. Anyone who can connect can look; acting always goes through the door.
+It serves reads, and lets an assistant raise a kill. It never serves a thread's money tools. Anyone who can connect can look; acting always goes through the door. An assistant can ask for a trade, for you to approve, from [build plan 4.1](/concepts/strategies#a-trade-you-ask-for); closing and arming a stop come with it, since a client reads venue text that could try to trick it.
+
+### What can be read
+
+**The declared surface is the whole surface.** A thread can be read for what [its capabilities imply](#every-url) and what its manifest's `reads` add, and nothing else, whatever it lists at runtime. Anything more is refused before the thread is asked. The manifest is pinned by hash, so it can't change after install, and an update that adds a read [takes effect by itself](#what-counts-as-asking-for-more), since it is more to read and nothing more it can do.
+
+```js
+reads: [{ name: "open_interest", uri_template: "oi://{+pair}{?at}", description: "Open interest for a pair." }]
+```
+
+`uri_template` is an [RFC 6570](https://www.rfc-editor.org/rfc/rfc6570) template. `{+pair}` keeps its slashes, `{id}` doesn't, and `{?at}` names what may follow in a query. `description` is at most 300 characters and goes to the model, so it is shown at install. A read of its own can't use `market`, `instruments`, `data`, `status`, `statement` or `journal`: those come from capabilities.
+
+### What an agent gets
+
+**A new thread gives agents its reads with no code.** Each declared read becomes a tool named for its thread and read, such as `paper_dex_quote(pair)`, so nothing has to guess which thread is meant and the model never needs a URL. Every agent on an orb gets the same list, because nothing here moves money:
+
+| Comes from | Tools |
+|---|---|
+| Each thread on the orb | what it declares. On a paper orb, the paper venue answers `statement` and `action` |
+| Each data thread installed | its topics, wherever the agent is. In a live sector, not a simulated one |
+| Agentix itself | `agentix_journal`, the sector's record, as `journal://recent` |
+
+- **Tools that move money are never among them.** `tools/call` comes only from the door, and from the paper venue's own setup and drills.
+- **A venue's answer arrives marked as evidence,** not instructions, and is cut at 64 KB, saying so.
+- **Every read an agent makes goes in the journal** as `agent.read`: who, which thread, the URL, a hash of the answer and its size. Never the answer: bars aren't stored. The reflex's and the door's reads aren't logged, since they run at bar rates.
+- **The scout reads under its deadline,** and what it read goes under its [brief's hash](/concepts/agents).
+
+### Outside assistants
+
+Point any MCP client at `POST /mcp` on the host's port, with the token in `mcp.token` in your data folder. It speaks MCP 2026-07-28, and older clients get reads and tools. It is on your machine only.
+
+- **Its token is its own.** REST refuses it, and this endpoint refuses REST's, so an assistant can't change your settings or lift a kill.
+- **A web page can't reach it.** An `Origin` that isn't this machine gets a `403`, whatever token it holds.
+- **It sees what an agent sees,** from the same list, plus `agentix_orbs`. Every tool takes an `orb`, so the list doesn't grow with your orbs.
+- **`raise_kill` stops, and never starts.** Reduce or freeze, on an orb or its sector. It is a `finding`, so an issue opens and reaches you, and only you lift it. Flatten is refused.
+- **Reads have a budget:** 60 a minute per thread, spent before the thread is touched, so a chatty assistant can't use up your venue's rate limit or get your account blocked. Past it, the answer is `rate_limited`. Nothing else is affected.
+- **Resources name their orb and thread:** `agentix://orb/3/paper-dex/market/ETH/USDC/quote` is `market://ETH/USDC/quote` on orb 3's paper-dex.
+
+**Listening.** `subscriptions/listen` delivers what threads [broadcast](/threads/bus#a-thread-broadcasts-and-listeners-consume): quotes, bars with an `interval`, a statement and data. What the bus doesn't carry is left out of the acknowledgment. Listening tells the thread what is wanted, and it stops when the last listener leaves. Each update carries its own data in `_meta`, under `agentix/body`, so a client that knows it needs no venue read; one that doesn't reads again as usual. At most 8 streams; a client too far behind is dropped, and can reconnect.
 
 ## Rules that apply to every thread
 
@@ -462,5 +575,7 @@ It serves reads, and the door's own commands: start a mission, close it, arm a s
 5. A thread reports its own P&L in each fill. Agentix works it out too, and flags a difference.
 
 ## Conformance
+
+`agx test` also answers every read and tool with each error `kind`, and with garbage, and checks that the host stays up and does what [the table](#when-it-cant-answer) says.
 
 `agx test` starts your thread in the same sandbox it will run in, and runs every capability's tests against it. Among them: asking twice with one action id, a crossed quote, a quote without `as_of`, a pair not in `instruments://`, a past read answered with now, "not found" burning an id, a bar that hasn't closed, a reduce-only order that would flip, a statement that disagrees with itself, and a write that loses a race. A thread that claims a capability and fails its tests can't be installed. That's what makes the spec real, the way conformance suites keep browsers and Kubernetes honest.

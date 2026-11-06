@@ -1,0 +1,28 @@
+{
+  "name": "ledger-net",
+  "version": "1.0.0",
+  "author": "test",
+  "network": {
+    "id": "paper",
+    "custody": "thread"
+  },
+  "hosts": [],
+  "permissions": [
+    "storage",
+    "journal:fills"
+  ],
+  "account": "Keeps a simulated account. No real money.",
+  "capabilities": {
+    "simulated": true,
+    "statement": {
+      "lines": true,
+      "positions": true
+    }
+  },
+  "publishes": [
+    "statement.{orb}"
+  ],
+  "subscribes": [
+    "schedule.recheck"
+  ]
+}

@@ -414,4 +414,92 @@ export const MIGRATIONS: Migration[] = [
       hasColumns(db, "users", ["price_source"]);
     },
   },
+  {
+    // Build plan 2.1b. What a paper orb's account starts with, and what its fills cost.
+    id: "0014-paper-account",
+    sql: `ALTER TABLE orbs ADD COLUMN paper TEXT;`,
+    verify(db) {
+      hasColumns(db, "orbs", ["paper"]);
+    },
+  },
+  {
+    // Build plan 2.2. Where the next statement starts, and the positions you marked as not Agentix's business.
+    id: "0015-statement",
+    sql: `
+      ALTER TABLE orbs ADD COLUMN statement_next TEXT;
+      ALTER TABLE orbs ADD COLUMN outside_care TEXT;
+    `,
+    verify(db) {
+      hasColumns(db, "orbs", ["statement_next", "outside_care"]);
+    },
+  },
+  {
+    // Build plan 2.3. A version's entry; a mission keeps the version it started under; a deployment
+    // remembers the last bar it ran, so every closed bar runs in order, across a restart too.
+    id: "0016-reflex",
+    sql: `
+      ALTER TABLE template_versions ADD COLUMN entry TEXT;
+      ALTER TABLE missions ADD COLUMN version_id INTEGER;
+      ALTER TABLE deployments ADD COLUMN last_bar INTEGER;
+    `,
+    verify(db) {
+      hasColumns(db, "template_versions", ["entry"]);
+      hasColumns(db, "missions", ["version_id"]);
+      hasColumns(db, "deployments", ["last_bar"]);
+    },
+  },
+  {
+    // Build plan 2.4b. What a strategy needs, and what a deployment's values make of its blocks.
+    id: "0017-needs",
+    sql: `
+      ALTER TABLE template_versions ADD COLUMN needs TEXT;
+      ALTER TABLE deployments ADD COLUMN fitted TEXT;
+    `,
+    verify(db) {
+      hasColumns(db, "template_versions", ["needs"]);
+      hasColumns(db, "deployments", ["fitted"]);
+    },
+  },
+  {
+    // Build plan 2.5. What needs you, and what a clerk proposed to clear it.
+    id: "0018-issues",
+    sql: `
+      CREATE TABLE issues (
+        id         INTEGER PRIMARY KEY,
+        sector_id  INTEGER NOT NULL REFERENCES sectors (id),
+        orb_id     INTEGER REFERENCES orbs (id),
+        mission_id INTEGER REFERENCES missions (id),
+        key        TEXT NOT NULL,
+        kind       TEXT NOT NULL,
+        state      TEXT NOT NULL CHECK (state IN ('open', 'resolved')),
+        summary    TEXT NOT NULL,
+        blocked    TEXT,
+        seen_seq   INTEGER NOT NULL DEFAULT 0,
+        opened_at  INTEGER NOT NULL,
+        closed_at  INTEGER
+      );
+      CREATE UNIQUE INDEX issues_one_open ON issues (sector_id, key) WHERE state = 'open';
+      CREATE TABLE adjustments (
+        id          INTEGER PRIMARY KEY,
+        issue_id    INTEGER NOT NULL REFERENCES issues (id),
+        sector_id   INTEGER NOT NULL REFERENCES sectors (id),
+        orb_id      INTEGER NOT NULL REFERENCES orbs (id),
+        kind        TEXT NOT NULL CHECK (kind IN ('balance', 'position')),
+        asset       TEXT,
+        decimals    INTEGER,
+        amount      TEXT,
+        account     TEXT,
+        explanation TEXT NOT NULL,
+        cites       TEXT NOT NULL,
+        state       TEXT NOT NULL CHECK (state IN ('proposed', 'posted', 'rejected', 'stale')),
+        approved_by TEXT,
+        created_at  INTEGER NOT NULL,
+        decided_at  INTEGER
+      );
+    `,
+    verify(db) {
+      hasColumns(db, "issues", ["key", "state", "seen_seq"]);
+      hasColumns(db, "adjustments", ["issue_id", "state", "cites"]);
+    },
+  },
 ];

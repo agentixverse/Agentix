@@ -76,7 +76,7 @@ const orbBody = (sector_id: number, command_id = "orb-cmd-0001") => ({
   sector_id,
   name: "Main",
   context: "My own notes about this account",
-  network: "paper-net",
+  network: "paper-net", starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }],
   extensions: ["paper-dex"],
 });
 

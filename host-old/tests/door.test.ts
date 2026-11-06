@@ -98,7 +98,7 @@ async function setup(env: Record<string, string> = {}, extensions = ["fault-dex"
   const threads = threadsDir();
   const h = await host(dir, threads, env);
   const sector = (await h.call("POST", "/sectors", { command_id: cmd(), name: "Desk", mode: "paper" })).body;
-  const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network: "paper-net", extensions })).body;
+  const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", ...(extensions.includes("paper-dex") ? { network: "paper-net", starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] } : { network: "fault-net" }), extensions })).body;
   await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", 8000, "connected");
   return { dir, threads, h, sector, orb };
 }
@@ -213,7 +213,9 @@ describe("a round trip", () => {
   }, 20_000);
 
   test("a huge trade on paper-dex can't turn into a number the door refuses", async () => {
-    const { h, orb } = await setup({ CALL_MS: "3000" }, ["paper-dex"]);
+    const { h, sector } = await setup({ CALL_MS: "3000" }, ["paper-dex"]);
+    const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Rich", network: "paper-net", starting: [{ amount: `1${"0".repeat(40)}`, asset: "paper:usdc", decimals: 6 }], extensions: ["paper-dex"] })).body;
+    await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", 8000, "connected");
     const qty = { amount: "250000000000000000000000", asset: "paper:eth", decimals: 0 };
     const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, pair: "ETH/USDC", side: "buy", qty })).body;
     await settled(h, m.id, "live");
@@ -464,7 +466,7 @@ describe("policy and kills", () => {
 
   test("an orb that isn't connected can't act, and a thread with no trade kind can't", async () => {
     const { h, sector } = await setup();
-    const none = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Bare", network: "paper-net" })).body;
+    const none = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Bare", network: "paper-net", starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] })).body;
     await until(async () => (await h.call("GET", `/orbs/${none.id}`)).body.state === "connected");
     const r = await start(h, none, "ok-ok/USDC");
     expect(r.status).toBe(409);
@@ -568,16 +570,16 @@ describe("crashes", () => {
 });
 
 describe("a thread that can't answer at boot", () => {
-  // A release whose worker hangs on everything but ping.
+  // A release whose worker hangs on everything but saying what it speaks.
   const HUNG = `export default { async fetch(request) {
     const { id, method } = await request.json();
-    if (method === "ping") return Response.json({ jsonrpc: "2.0", id, result: {} });
+    if (method === "server/discover") return Response.json({ jsonrpc: "2.0", id, result: { supportedVersions: ["2026-07-28"] } });
     return new Promise(() => {});
   } };`;
 
   test("its orb is fenced, the door opens anyway, other orbs trade, and it recovers", async () => {
     const { dir, threads, h, orb, sector } = await setup({ SWEEP_MS: "100000", CALL_MS: "100" });
-    const other = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Other", network: "paper-net", extensions: ["fault-dex"] })).body;
+    const other = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Other", network: "fault-net", extensions: ["fault-dex"] })).body;
     await until(async () => (await h.call("GET", `/orbs/${other.id}`)).body.state === "connected");
     const stuck = (await start(h, orb, "lost_reply-ok/USDC")).body;
     expect(stuck.actions[0].state).toBe("unknown");

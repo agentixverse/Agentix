@@ -3,7 +3,7 @@ title: "Kill switch"
 description: "One feature for every reason to stop. Everything that sends anything asks it first."
 ---
 
-<Note>**Built (build plan 1.1):** kills as journal entries, the three levels, all six scopes, the registry, the rules on raising and lifting, and the door asking one function for every action in the table below. **Not built yet:** the reasons whose raiser isn't built: a position in dispute and no statement (reconciliation, build plan 2.2), trust revoked, a finding (the compliance officer, 2.5), a strategy wound down (Flow 07) and the host stopping as a kill (today the host refuses new work while it drains); a manager's tools asking it by name; and a transfer out, which isn't built at all.</Note>
+<Note>**Built (build plan 1.1):** kills as journal entries, the three levels, all six scopes, the registry, the rules on raising and lifting, and the door asking one function for every action in the table below. **Not built yet:** the reasons whose raiser isn't built: trust revoked (build plan 3.2), a strategy wound down (4.1) and the host stopping as a kill (R1; today the host refuses new work while it drains); and a transfer out, which isn't built at all (C1).</Note>
 
 Trading firms and exchanges have had this for years. CME Globex has a kill switch, and industry guidance for automated trading requires one. Their shape is the same: **one action that stops new orders at once, scoped to an account or a firm. Turning trading back on is a deliberate human act, never a timer.** Agentix copies that shape and adds what an exchange can't know: why it stopped.
 
@@ -53,14 +53,16 @@ Every reason is declared once, in one table in the code. A reason that isn't in 
 | A threshold with effect `reduce` | the reflex | sector | `reduce` | the threshold clearing |
 | A threshold with effect `flatten` | the reflex | sector | `flatten` | you |
 | Money nobody has explained | [reconciliation](/threads/reconciliation) | orb | `reduce` | the suspense clearing |
-| A position in dispute | reconciliation | mission | `freeze` | the suspense clearing |
+| A position nobody here opened | reconciliation | orb | `reduce` | it going away, or you marking it outside Agentix's care |
+| A position in dispute | reconciliation | mission | `freeze` | the venue agreeing, or you accepting its size |
 | No statement from the platform | reconciliation | orb | `reduce`; closes go only if you start them | a statement arriving |
-| A thread not answering | the door's timeouts | orb | `reduce` | it answering, or a restart |
+| A thread not answering | the door's timeouts, or the thread saying its venue is down | orb | `reduce` | it answering, or a restart |
+| A login refused | the thread saying so | orb | `reduce` | a call succeeding, or a restart |
 | Actions unresolved at boot | recovery | orb | `freeze` | its actions resolved, or written off by you |
 | A thread that keeps reporting wrongly | the door | orb | `reduce` | a correct answer |
 | A fill for an action already final | the door | orb | `reduce` | you: money may have moved |
 | Trust revoked | you | thread release | `reduce`, or `flatten` if you choose | the last position on it closing |
-| A finding | the compliance officer | orb or sector | `reduce` or `freeze` | you |
+| A finding | the compliance officer, or [an outside assistant](/threads/spec#outside-assistants) you connected | orb or sector | `reduce` or `freeze` | you |
 | A strategy wound down | you | strategy | `reduce`: no new entries, exits keep running | final |
 | The host stopping | the host | tradespace | `reduce` | the next boot |
 

@@ -3,12 +3,24 @@ title: "Agents and missions"
 description: "A scout per sector decides in seconds. A manager per mission watches and talks with you."
 ---
 
-Two agents with narrow jobs.
+Three agents with narrow jobs: the scout judges a signal, a manager minds its mission, and [the compliance officer](/threads/reconciliation#the-compliance-officer) looks into what doesn't add up.
 
 | | Scope | Memory | Job |
 |---|---|---|---|
 | **Scout** | one per sector | none: stateless | go or no-go on a signal, and which deployment; fitting deployments, including a trade you ask for |
 | **Manager** | one per mission | its own, keyed by ids | watch the mission, flag problems, talk with you |
+
+## What an agent is
+
+One runner and a definition: **what it listens to, the tools it has, and its scope.** Nothing else starts it, and it doesn't hear what it wrote itself.
+
+| Role | Listens to | Reads | Asks for |
+|---|---|---|---|
+| **Scout** | nothing: it is asked, with a deadline | its brief. Reads arrive with step 3.1 | go or no-go |
+| **Manager** | its mission's fills, refusals, kills and your chat | its orb | close, arm a stop |
+| **Compliance officer** | issues opening, your chat and rejections, and a batch of fills | the issue's orb | an entry, a correction, a review, a finding |
+
+**One model budget per role** caps how much each can run. A failed run keeps its place, so it looks again once the model is back, and past the budget everything waits safely.
 
 ## When a reflex fires
 
@@ -50,6 +62,6 @@ Signals in flight and missions that never tried their entry are dropped at a res
 - Memory lives in the Mastra DB, with resource `sector:<id>` and the mission id as the conversation. Never names.
 - **It wakes only on events,** which it subscribes to on [the bus](/threads/bus): its mission's fills, a refusal, a kill over it, your chat, and its mission closing. Never on every tick; exits are reflex blocks. Check-ins you schedule aren't built yet.
 - **You talk to it** with `POST /missions/:id/chat`, and read the conversation with `GET /missions/:id/chat`. With no model, chat is refused rather than left unanswered.
-- What a thread said word for word never reaches it: only the host's own account of what happened.
+- **What wakes it is the host's own account of what happened.** What a thread said word for word reaches it only when it [reads for itself](/threads/spec#what-an-agent-gets), marked as evidence.
 - It can close all or part of its mission, or arm a stop, and nothing else. Each goes through the door as `manager`, so policy holds. Once its mission is closed it still answers you, and is offered nothing to act with.
 - **The journal is truth; memory is the manager's notes.** After a crash, a manager rebuilds from the journal.

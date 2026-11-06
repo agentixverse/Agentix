@@ -1,0 +1,17 @@
+{
+  "name": "quote-dex",
+  "version": "1.0.0",
+  "author": "test",
+  "requires": { "network": "paper@^1" },
+  "hosts": [],
+  "permissions": [],
+  "publishes": ["market.quote-dex.*"],
+  "subscribes": ["bar.*", "schedule.recheck", "wanted.quote-dex"],
+  "account": "Simulated: places and cancels paper orders. No real money.",
+  "capabilities": {
+    "simulated": true,
+    "market_data": { "intervals": ["1s"], "history_days": 3650, "quotes": true },
+    "instruments": { "kinds": ["spot"] },
+    "trade": { "order_types": ["market"], "sides": ["long"] }
+  }
+}

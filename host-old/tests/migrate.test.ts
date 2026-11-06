@@ -13,7 +13,7 @@ const tables = (db: Database) =>
 describe("migrate", () => {
   test("the real migrations run on an empty database and match the machines", () => {
     const db = fresh();
-    expect(migrate(db)).toEqual(["0001-boots", "0002-tradespace", "0003-thread-storage", "0004-permutation-fixes", "0005-door", "0006-reflex", "0007-agents", "0008-recipes", "0009-kill-switch", "0010-books", "0011-no-stored-bars", "0012-bus-log", "0013-price-source"]);
+    expect(migrate(db)).toEqual(["0001-boots", "0002-tradespace", "0003-thread-storage", "0004-permutation-fixes", "0005-door", "0006-reflex", "0007-agents", "0008-recipes", "0009-kill-switch", "0010-books", "0011-no-stored-bars", "0012-bus-log", "0013-price-source", "0014-paper-account", "0015-statement", "0016-reflex", "0017-needs", "0018-issues"]);
     expect(tables(db)).toContain("boots");
     expect(() => assertChecksMatch(db)).not.toThrow();
   });

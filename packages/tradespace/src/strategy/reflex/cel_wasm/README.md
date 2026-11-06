@@ -6,8 +6,8 @@ handed in as data. It is the one folder in Go, because only cel-go has CEL's typ
 
 - **Spec:** `docs/concepts/strategies.mdx` (the reflex, a block, indicators)
 - **Why cel-go, and how fast:** build plan step S1 in `context/build-plan.md`
-- **Status:** the seed from S1. It checks a block against its kind and evaluates it on the bar that
-  has just closed. Build plan 2.3 builds it out: every kind, the run loop, `agentix:trade`.
+- **Status:** built (2.3). It checks a block against its kind and evaluates it on the bar that has
+  just closed, for every kind. It runs in its own workerd sandbox: `host-old/src/reflex/blocks.ts`.
 
 | File | Holds |
 |---|---|

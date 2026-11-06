@@ -13,7 +13,7 @@ A template is a folder, the way a [thread release](/threads/overview#a-release) 
 
 ```text
 breakout/
-  strategy.json    name, needs, inputs, entry, values
+  strategy.json    name, needs, entry, values
   strategy.md      how you trade, in your own words: what the agents read
   probe/           entry scanners
   condition/       gates on an entry
@@ -36,24 +36,22 @@ breakout/
   needs: {
     // What it needs, never which thread. Deploying chooses the thread.
     spot: { trade: { order_types: ["market", "stop"] } },
-    news: { data: "news.*.ETH", in_test: "pass" },
+    news: { data: "news-eth", in_test: "pass" },
   },
-  inputs: {
-    // What it reads. It steps on each close of the first; the rest are read up to then.
-    bars: [{ from: "spot", interval: "1h" }, { from: "spot", interval: "1d" }],
-    data: [{ from: "news" }],
-  },
-  entry: { side: "buy", stop: "close(0) - 2 * atr(14)", target: "close(0) + 4 * atr(14)" },
+  entry: { side: "buy", stop: "close(0) - stop_atr * atr(14)", target: "close(0) + 4 * atr(14)" },
   values: {
     // Its defaults, as a recipe states its quantities. A deployment takes them unless you give your own.
     pairs: ["ETH/USDC"],
-    size: { amount: "1000000000000000000", asset: "erc20:0xC02a…", decimals: 18 },
+    interval: "1h",
+    qty: { amount: "1000000000000000000", asset: "erc20:0xC02a…", decimals: 18 },
+    stop_atr: 2,
   },
 }
 ```
 
-- **`needs` names a capability, never a thread.** `spot` needs anything that can trade with market and stop orders; `news` needs a data thread that publishes news about ETH. The same folder trades Binance in one sector and Uniswap in another.
-- **Inputs are subjects on [the bus](/threads/bus):** bars for each pair and interval, and data subjects. A 1h trend gating a 5m entry, and news gating a breakout, are the same thing.
+- **`needs` names a capability, never a thread.** `spot` needs anything that can trade with market and stop orders; `news` needs a data thread that publishes the `news-eth` topic. The same folder trades Binance in one sector and Uniswap in another.
+- **What a block reads is read from the block.** A strategy only states what can't be read from it: which topic a role means, and how a gate behaves in a test that can't give it. A 1h trend gating a 5m entry, and news gating a breakout, are the same thing: `close("1h", 0) > sma("1h", close, 50, 1)`, and `data("news", "score") > 0`.
+- **A named value is a number the blocks use,** such as `stop_atr`. It goes into a block before the block is checked, so it can also be how far back the block reads. Changing it edits the deployment, not the logic.
 - **The warm-up is read from the blocks:** the longest lookback any of them uses. Every run reads those bars first, so a block always sees a window of the same length, live or in a test.
 - **The orb is never in a template,** since a template belongs to every sector and an orb to one.
 
@@ -73,6 +71,8 @@ On each event, the reflex runs each kind of block in one fixed order, the old ru
 | context, checklist | never | — | prose the agents read |
 
 A probe that fires and passes its conditions asks for its entry; an auto exit asks to close or to move the stop. Each firing writes a `signal` entry. The same reflex, with the same blocks, runs in a test and live.
+
+**An entry's stop goes on when the trade is live, however late the fill is reported.** The fill arms it, and each bar checks again, so a host that died between the two can't leave a position without its stop.
 
 ## A block
 
@@ -95,7 +95,7 @@ The language is [CEL](https://cel.dev), Google's expression language for rules, 
 1. **It parses.**
 2. **It type-checks against its kind:** it uses only names its kind can see, and returns what its kind must return. A stop must be a price, and a probe must be `true` or `false`.
 3. **It can't see the future.** The window holds nothing past the bar that just closed, and every offset is a fixed number of bars back, zero or more.
-4. **Its needs are read from it.** The longest lookback becomes the warm-up: `sma(close, 200)` needs 200 bars before its first step, so nobody types a warm-up. The inputs it uses become its needs.
+4. **Its needs are read from it.** The longest lookback becomes the warm-up: `sma(close, 200)` needs 200 bars before its first step, so nobody types a warm-up. What it reads beyond its own bars becomes its needs, and a read its strategy didn't declare is refused.
 5. **Its cost is bounded,** by its size and how far back it reaches.
 
 A block that fails any of these is refused, with the reason. At run time, a block that still can't give an answer is **unknown**. Unknown is never quiet: it holds, and it is journaled.
@@ -104,13 +104,26 @@ A block that fails any of these is refused, with the reason. At run time, a bloc
 
 An indicator is a pure function over a series, such as `atr(14)` or `sma(volume, 20, 1)`, named and versioned. They come from the core library, inside the reflex, so every run gets the same numbers to the last digit, in Bun and in workerd alike. **Indicators are not part of the engine:** the engine only judges. Indicators you write yourself, or that a thread contributes, aren't specified yet.
 
-<Note>Built today, blocks are JS modules that export `evaluate(input)` and return `true` or `false`, each run in its own workerd sandbox with no network. The reflex in WebAssembly, expressions, the checks and indicators are spec.</Note>
+<Note>**Built (build plan 2.3):** the reflex in WebAssembly, every check at save, the indicators (`highest`, `lowest`, `sma`, `ema`, `atr`, `rsi`), and blocks as expressions. A whole number next to a price is read as a decimal, so `2 * atr(14)` and `close(0) > 3000` both work. **It differs from this page in two ways:** one reflex sandbox serves every strategy, since a block is data and holds nothing private, and an auto exit says close or not: it can't move a stop yet. **Built in 2.4b:** `needs`, named values, other intervals, `data()` and `quote()`.</Note>
 
 ## What a block needs, and what a test can give
 
-Every block and input declares what it needs: bars, a data subject with history, data that only exists live (quotes, the order book), an AI model, an order type. A test knows what it has: the history in the threads' stores and what the venue can do.
+**What a block reads is read from it.** One table says who offers each kind of input and whether it has a past, so a new kind of input is one new row.
 
-**What a test can't give is disarmed,** and the author says how it behaves then: `in_test: "pass"` or `"block"`. It matters: a gate that passes while disarmed makes the test bolder than live would be. The report lists every disarmed block as a fidelity gap.
+| It reads | As | Offered by | A past to test on |
+|---|---|---|---|
+| Bars of another interval | `close("1d", 0)`, `sma("1d", close, 20, 1)` | the trading thread's `market_data.intervals` | when `history_days` is over 0 |
+| A data topic | `data("news", "score")`, the newest item visible by that close | a data thread's `topics` | when that topic's `history_days` is over 0 |
+| A live quote | `quote("bid")`, `quote("ask")` | the trading thread's `market_data.quotes` | never: a quote is now |
+
+**One match, in two places.** At deploy, a need nothing offers is refused, by name. In a test, the same reads are matched against what a test can give:
+
+| In a test | What happens |
+|---|---|
+| It has a past | replayed as it became known: nothing is seen before it closed, or before its `visible_at` |
+| No past, and the need says `in_test` | the block is disarmed that way, and the report lists it: `pass` lets every entry through, which makes the test bolder than live, and `block` stops them all |
+| No past, and nothing said | the test is refused, by name. Quietly passing is how a test flatters you |
+| An entry's stop or target reads it | the test is refused: there is no such trade |
 
 **A model runs live only, and its answers become data.** In a test, a model knows what happened after the bar, because it was trained on it, and it won't answer the same way twice. So:
 
@@ -133,9 +146,9 @@ A test over a range where live ran replays those recorded answers. Everywhere el
 
 **The engine is a venue.** It answers a strategy's orders the way the real venue would, and it judges: fills, costs, the door's checks, P&L, the report. It knows nothing about how a decision was made.
 
-Behind [`agentix:trade`](/threads/bus#modules-the-roads-each-with-a-spec) the host puts one of two impls:
+**One bar step runs live and in a test:** on each closed bar, exits, then entries. What answers its orders is one of two impls, the roles [`agentix:trade`](/threads/bus#modules-the-roads-each-with-a-spec) names:
 
-| The strategy asks | `backtest-impl`, in a test | `trade-impl`, live |
+| The step asks | `backtest-impl`, in a test | `trade-impl`, paper and live |
 |---|---|---|
 | buy or sell | the door's checks, then a fill from the engine | a mission starts, the scout judges if it is on, the door checks, and the thread's `trade` tool sends it |
 | set or move a stop | a resting stop in the engine | the door arms a stop, resting at the venue |
@@ -151,32 +164,37 @@ Every run is the same three steps on each event, in the order events became visi
 
 **In a test the engine owns time.** It hands the strategy the event at t, takes its orders, and only then moves on. Live, the wall clock moves on instead. That is what makes a test repeatable and keeps the strategy from seeing past t. It is borrowed from co-simulation, where a part asks for time to advance and is granted it (HLA, IEEE 1516), and from trading firms, which test against an exchange simulator that speaks the same protocol as the exchange.
 
-**Where each part runs.** The reflex is WebAssembly, in the strategy's sandbox, in both modes. Decide and apply are plain functions with money in whole numbers, so they give the same answer in Bun and in workerd: the door runs them live, and the test runs them in its sandbox. The door also checks threshold blocks before an action, with the same reflex binary. That is safe outside a sandbox because WebAssembly can touch only what it is handed, and a block is data, not code: it can't loop, reach the network or write anything.
+**Where each part runs.** The reflex is WebAssembly, in the strategy's sandbox, in both modes. Decide and apply are plain functions with money in whole numbers, so they give the same answer in Bun and in workerd: the door runs them live, and the test runs them in its sandbox. So does the door's whole question before an entry: one function in one order, and the door and a test only differ in where its answers come from. A table of refusals runs against both, and each must give the same words.
+
+**A test and the paper venue are two simulators, sharing their rules.** One replays the past in seconds; the other keeps an account apart from the books today, so reconciliation has something to check. They share how an order fills, and [one table of what can be simulated](/threads/paper#what-it-trades). The door also checks threshold blocks before an action, with the same reflex binary. That is safe outside a sandbox because WebAssembly can touch only what it is handed, and a block is data, not code: it can't loop, reach the network or write anything.
 
 ### A test
 
-A test is **a calculation, not a place**. There is one tradespace. A test makes no sector, orb, mission, action or journal entry, so it can't reach money and leaves nothing to clean up. It runs in one sandbox; the host only hands it the stored history.
+A test is **a calculation, not a place**. There is one tradespace. A test makes no sector, orb, mission, action or journal entry, so it can't reach money and leaves nothing to clean up. **It runs in a sandbox of its own with no bindings:** the host reads the history and hands it over in one batch, the reflex and the engine walk it, and the report comes back named by its hash. So it can't hold up the door, and cancelling it stops the sandbox.
 
 **It trades the way live would:**
 
-- **The whole deployment:** every pair, one starting balance, and the same decide, so it refuses what live would refuse: kills, policy, one mission per orb and pair. The starting balances come from an orb you name, read and never touched, or from numbers you give.
-- **The venue's limits:** only the order types and sides the venue's thread declares, and its lot steps.
+- **The whole deployment:** its one pair, one starting balance, and the door's own question, so it refuses what live would refuse: policy, limits, thresholds, one mission per orb and pair. The starting balances come from an orb you name, read and never touched, or from numbers you give. With no orb named, the report says your rules weren't applied.
+- **The venue's limits:** only the order types, sides and kinds the venue's thread declares, the pair's minimums, its lot steps and its tick. A thread that serves only prices is held to the paper venue's. A close sells what fits the lot, and what is smaller stays as dust.
+- **Only what can be simulated:** long spot, by [the same table as the paper venue](/threads/paper#what-it-trades). A short, a perp or a pool is refused, until build plan 3.2b models margin. A wrong simulation is worse than none.
+- **Thresholds run on this test's own trades,** on each fill and close. `reduce` stops entries while violated, and `flatten` closes and stands.
+- **A limit in USD is priced from your source's history** at each bar, as the door would have priced it. A source with no past refuses every entry, as the door does when it can't price a trade.
 - **Fills come late and cost something:** an order goes out after the close, waits the delay, and fills at the next bar's open plus slippage and the fee. A fill is capped to a share of the bar's volume, so it can come in part.
-- **When a stop and a target both fall inside one bar,** the engine takes the stop first, or reads the smaller bars if the store has them, and counts the bars where it had to guess.
+- **A stop rests, so it fires inside the bar,** ahead of an exit or a target, which wait for the close. Nothing here is a guess: the order they happen in is known.
 
 **You set what a fill costs.** The fee, the slippage, the delay and the share of a bar's volume one order can take are the test's own settings, as a backtester's commission and spread always are. The thread brings data, not guesses: a venue's fee depends on your account, and slippage on your order and the market at the time.
 
 - **Each cost is one value or a range.** A range runs the test once for each combination and shows how the result changes, so you see how much cost the strategy can bear before it stops paying. It costs little: the blocks decide the same way whatever the costs, so the reflex runs once and only the fills are priced again.
 - **A cost you don't set takes its default,** and the report names where each one came from: you, your account, your fills, or a fixed default.
-- **The defaults get better as you trade.** The fee is your account's real rate, when the venue's thread serves it in [the statement](/threads/spec#the-statement). Slippage and delay are measured from your own live fills on that venue, each against the bar it was placed at. Funding and borrow costs come from the venue's own history, when it serves it. Until there are fills to measure, a fixed default is used, and the report lists it as a fidelity gap.
+- **The defaults get better as you trade.** The fee is your account's real rate, when the venue's thread serves it in [the statement](/threads/spec#the-statement), and a paper orb's own setting is named as that. Slippage and delay are the median of your own live entries on that thread and pair, each against the bar it was placed at, once there are 30. Simulated fills never count. Until then a fixed default is used, and the report lists it as a fidelity gap.
 
 **And it is honest about itself:**
 
-- **It takes about a second for a year of one-minute bars.** The test runs in one sandbox, with the year read in one batch. The reflex runs ahead to the next bar a block fires on, since nothing in between can change what the engine holds, and the engine takes over there.
+- **It takes seconds for a year of one-minute bars.** The test runs in its sandbox, with the year read in one batch. The reflex answers once for every bar, since a block's answer doesn't depend on what the engine holds, and the engine walks those answers. Only an exit that reads its trade is asked bar by bar.
 - **Its range ends before now,** since only closed bars exist. It reads the warm-up before its first bar.
 - **Data comes as it was known.** A data thread serves its own history, each item stamped with when it became known. One that can't has its blocks disarmed.
 - **Its report is named by a hash:** the same test gives the same hash. It names the settings it used, the version of every thread and indicator, and lists its fidelity gaps: every way live will differ.
-- **A sweep** runs the same test over a range of values, such as stop distances, and ranks them.
+- **A sweep** runs the same strategy over a range of a named value, such as `sweep: { stop_atr: [1, 2, 3] }`, and ranks them by what each realized in the quote coin. Each combination gets the warm-up its own value needs.
 
 ### The shadow
 
@@ -195,7 +213,7 @@ That shows what the agents add over the mechanics, and where live leaks. It borr
 
 **Live becomes history.** The market thread keeps every bar it publishes in its store, so tomorrow's test reads exactly what live saw today. Each decision keeps a fingerprint of the window it read. A replay that reads different bars says the history changed since live decided.
 
-<Note>**Built today:** the reflex's decisions are the same functions in a test and live, and over the same bars a test fires on exactly the bars live fired on; the door and a test decide with the same engine, so a test refuses what the door refuses, with the same words; a test fills at the next bar's open plus a fee and slippage, and keeps only its report. Today it reads those two from a `backtest` section in the thread's manifest; build plan 2.4 moves them into the test's own settings. **Not built yet:** costs as the test's settings, ranges of them, defaults from your account and your fills, the folder on disk (a template is sent through the API as blocks and values), `needs`, several inputs, warm-up, expressions and indicators, whole-deployment tests, starting balances, volume caps and delays, measured fills, sweeps and the shadow. A test has no policy or kills yet, since it names no sector; whole-deployment tests (build plan 2.4) add both.</Note>
+<Note>**Built (build plans 2.4, 2.4b):** everything above but the shadow (4.3). A year of one-minute bars with 44,300 fills takes 7 to 9 seconds on this machine. Reading the year and storing its report still hold the host for a moment: under half a second for that size, and about 3 seconds for an extreme year with 350,000 fills. **Not built:** strategy-level `threshold/` blocks and blocks a thread contributes (4.1); margin, so shorts and perps can be rehearsed (3.2b); reading smaller bars, needed once a target can rest at a venue, since two resting orders can tie inside one bar. Slippage and delay measured from fills are built, and have nothing to read until a real venue connects.</Note>
 
 ## Deploying
 
@@ -210,7 +228,7 @@ Changing values edits the deployment. Changing logic edits the template and make
 
 **With the scout off, no agent is asked anything,** neither about signals nor about fitting. The template's own values are used, and you type any it leaves out. A template that states every value deploys with no model at all. With no model set, it works the same way.
 
-Built: values from you and the template, the refusal that names what's missing, and approval pinned to what you saw. Not built yet: matching needs, the scout filling what's missing, picking the orb for you, pause and wind-down, and a trade you ask for.
+Built: values from you and the template, matching needs, the refusal that names what's missing, and approval pinned to what you saw. Not built yet: the scout filling what's missing, picking the orb for you, pause and wind-down, and a trade you ask for.
 
 ## A trade you ask for
 

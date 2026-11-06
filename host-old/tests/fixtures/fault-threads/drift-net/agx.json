@@ -15,5 +15,11 @@
   "capabilities": {
     "simulated": true,
     "statement": {}
-  }
+  },
+  "publishes": [
+    "statement.{orb}"
+  ],
+  "subscribes": [
+    "schedule.recheck"
+  ]
 }

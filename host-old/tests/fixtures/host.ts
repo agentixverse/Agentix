@@ -39,7 +39,10 @@ const host = createHost(config, {
   connectBackoffMs: 50,
   callTimeoutMs: env.CALL_MS ? Number(env.CALL_MS) : undefined,
   sweepMs: env.SWEEP_MS ? Number(env.SWEEP_MS) : undefined,
+  gateMaxMs: env.GATE_MAX_MS ? Number(env.GATE_MAX_MS) : undefined,
   reflexMs: env.REFLEX_MS ? Number(env.REFLEX_MS) : undefined,
+  reviewEveryMs: env.REVIEW_MS ? Number(env.REVIEW_MS) : undefined,
+  agentBudgetPerHour: env.AGENT_BUDGET ? Number(env.AGENT_BUDGET) : undefined,
   blockIdleMs: env.BLOCK_IDLE_MS ? Number(env.BLOCK_IDLE_MS) : undefined,
   recoverers: [
     {

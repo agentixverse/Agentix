@@ -55,10 +55,12 @@ const Shape = z.strictObject({
   subscribes: z.array(z.string()).optional(),
   contributes: z.strictObject({ panels: z.unknown().optional(), blocks: z.unknown().optional(), journal_types: z.unknown().optional() }).optional(),
   ui: z.record(z.string(), z.unknown()).optional(),
-  // How a backtest fills orders so it behaves like this venue. A test's own setting from step 2.4.
-  backtest: z.strictObject({ fee_bps: z.number().int().min(0).max(1000), slippage_bps: z.number().int().min(0).max(1000), fill: z.literal("next_bar_open") }).optional(),
+  // Reads beyond what its capabilities imply: each becomes a tool. Pinned with the manifest, shown at install.
+  reads: z.array(z.strictObject({ name: z.string().regex(/^[a-z][a-z0-9_]*$/).max(40), uri_template: z.string(), description: z.string().min(1).max(300) })).optional(),
 });
 export type Manifest = z.infer<typeof Shape>;
+
+const RESERVED_SCHEMES = ["market", "instruments", "data", "status", "statement", "journal"];
 
 /** What is wrong with a manifest, per the spec's tables. Each answer is one rule. */
 function broken(m: Manifest): string[] {
@@ -73,7 +75,7 @@ function broken(m: Manifest): string[] {
     [shape === "data" && !!(c.trade || c.transfer), "a data thread has no orb, so it can't trade or transfer"],
     [shape === "data" && !!c.sign, "a data thread can't sign"],
     [shape === "data" && !!c.instruments && !md, "a data thread declares instruments only with market_data"],
-    [shape === "network" && !c.statement, "a network thread must declare statement"],
+    [shape === "network" && !c.statement && c.simulated !== true, "a network thread must declare statement"],
     [shape !== "network" && !!c.statement, "only a network thread declares statement: an orb has one account"],
     [m.network?.custody === "wallet" && !c.sign, 'custody: "wallet" must declare sign'],
     [m.network?.custody === "thread" && !!c.sign, 'custody: "thread" holds its own keys, so it can\'t declare sign'],
@@ -90,11 +92,18 @@ function broken(m: Manifest): string[] {
     [!!md?.funding && !has("perp"), "funding needs perp"],
     [!!md && !md.intervals?.length && !md.quotes, "market_data must declare intervals or quotes"],
     [!!md?.intervals?.length && md.history_days === undefined, "intervals need history_days"],
-    [c.simulated === true && !!(c.transfer || c.sign), "a simulated thread moves no real money, so it can't declare transfer or sign"],
+    [c.simulated === true && !!c.transfer, "a simulated thread moves no real money, so it can't declare transfer"],
     [!!c.credentials && !can.includes("secrets"), "credentials need the secrets permission"],
     [!!c.sign && !can.includes("wallet"), "sign needs the wallet permission"],
     [m.network?.custody === "thread" && c.simulated !== true && !c.credentials, "a live thread-custody network needs credentials"],
     [!!c.data && !(m.publishes ?? []).includes(`data.${m.name}.*`), `data must publish under data.${m.name}.*`],
+    // A read of its own can't stand in for a capability, which has its own rules and its own line at install.
+    [(m.reads ?? []).some((r) => !/^[a-z][a-z0-9+.-]*:\/\//.test(r.uri_template)), "a read's uri_template must start with a scheme"],
+    [(m.reads ?? []).some((r) => RESERVED_SCHEMES.includes(r.uri_template.split("://")[0]!)), `a read can't use ${RESERVED_SCHEMES.join(", ")}: those come from capabilities`],
+    [new Set((m.reads ?? []).map((r) => r.name)).size !== (m.reads ?? []).length, "two reads have the same name"],
+    // What it declares, it broadcasts (docs/threads/bus.mdx#a-thread-broadcasts-and-listeners-consume).
+    [!!c.statement && !((m.publishes ?? []).includes("statement.{orb}") && (m.subscribes ?? []).includes("schedule.recheck")), "statement must publish statement.{orb} and hear schedule.recheck"],
+    [!!md?.intervals?.length && !((m.publishes ?? []).includes(`market.${m.name}.*`) && (m.subscribes ?? []).includes("bar.*") && (m.subscribes ?? []).includes(`wanted.${m.name}`)), `intervals must publish market.${m.name}.* and hear bar.* and wanted.${m.name}`],
     [!!(c.statement || c.trade || c.transfer || c.sign) && !m.account, "it touches your account, so it must say how in account"],
     // the bus
     [[...(m.publishes ?? []), ...(m.subscribes ?? [])].some((s) => ["mcp", "_inbox", "*"].includes(s.split(".")[0]!)), "a thread can't name mcp or _inbox subjects, or begin one with a wildcard"],
@@ -142,6 +151,8 @@ export function parseStored(raw: unknown): Manifest {
 
 export const kindOf = (m: Manifest) => (m.network ? "network" : m.requires ? "extension" : "data");
 export const isSimulated = (m: Manifest) => m.capabilities.simulated === true;
+/** A simulated network with a statement is a venue of its own, such as a testnet. Every other paper orb uses the paper venue. */
+export const isOwnVenue = (network: Manifest) => isSimulated(network) && !!network.capabilities.statement;
 export const servesQuotes = (m: Manifest) => m.capabilities.market_data?.quotes === true;
 
 /** Does this extension go on an orb made by that network thread? */

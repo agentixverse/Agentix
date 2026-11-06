@@ -1,7 +1,6 @@
 import { isOneOf, type MoneyWire } from "@agentix/kernel";
 import { MISSION_CLOSABLE, type MissionState } from "../lifecycle/machines";
-import type { By } from "./journal";
-import { type Act, type Level, refusal } from "./kills";
+import type { By, KILL_LEVELS } from "./journal";
 
 type Who = By["kind"];
 
@@ -9,6 +8,32 @@ type Who = By["kind"];
 // with money in whole numbers and no database, clock or I/O, so they run in Bun and in workerd
 // alike. The door decides with them over views it reads from the database; a studio test decides
 // with them over a book it keeps in memory. A trade one refuses, the other refuses.
+
+export type Level = (typeof KILL_LEVELS)[number];
+export type Act = "start" | "close" | "close_part" | "arm_stop";
+
+/**
+ * What the door's kill check says to one act, by one kind of actor. Null means it may go. Under
+ * `flatten` a part close goes, and the caller closes the whole.
+ */
+export function refusal(level: Level | null, act: Act, by: By["kind"]): string | null {
+  if (level === null) return null;
+  if (act === "start") return `no new risk under ${level}`;
+  if (by === "manager" && level !== "reduce") return level === "flatten" ? "a manager has no tools while its mission is closing" : "nothing is sent under freeze";
+  if (level === "freeze") return "nothing is sent under freeze";
+  if (act === "arm_stop" && level === "flatten") return "no stop under flatten: it is closing anyway";
+  return null;
+}
+
+/** The door's no, wherever it is asked: live, on paper, or in a test. */
+export class Refused extends Error {
+  constructor(
+    readonly step: "scope" | "mission" | "kind" | "kill" | "policy" | "instrument",
+    message: string
+  ) {
+    super(message);
+  }
+}
 
 export type Step = "scope" | "mission" | "kind" | "kill" | "policy";
 export type Refusal = { step: Step; reason: string };
@@ -21,7 +46,7 @@ export type Rules = { orb: { pairs?: string[]; max_per_trade?: Limit; max_positi
  */
 export type UsdMeasure = { trade: bigint; committed: () => bigint };
 /** The strongest kill over a thing, and why each kill over it was raised. */
-export type Kills = { level: Level | null; why: readonly string[] };
+export type Kills = { level: Level | null; why: readonly string[]; closesByYouOnly?: boolean };
 export const NO_KILLS: Kills = { level: null, why: [] };
 
 /** What the door sees of an orb when it decides. */
@@ -135,6 +160,7 @@ export function decideClose(orb: { id: number; state: string }, m: MissionView, 
   if (orb.state === "archived") return no(refused("scope", `orb ${orb.id} is archived`));
   const k = killed(m.kills, partial === undefined ? "close" : "close_part", by);
   if (k) return no(k);
+  if (m.kills.closesByYouOnly && by !== "user") return no(refused("kill", `only you can start a close here: ${m.kills.why.join("; ")}`));
   if (m.kills.level === "flatten") partial = undefined;
   if (partial !== undefined) {
     if (m.state !== "live") return no(refused("mission", `mission ${m.id} is ${m.state}, so it can't reduce`));

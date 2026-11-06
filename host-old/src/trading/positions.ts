@@ -15,6 +15,7 @@ export const MissionRow = z.object({
   orb_id: z.number(),
   thread_id: z.number(),
   deployment_id: z.number().nullable(),
+  version_id: z.number().nullable().optional(),
   pair: z.string(),
   side: SideSchema,
   started_by: z.enum(BY_KINDS),

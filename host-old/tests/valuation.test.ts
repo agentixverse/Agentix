@@ -83,8 +83,7 @@ describe("your price source", () => {
     const v = createValuation({
       db: () => db,
       sandboxes: {
-        async call(scope, _method, params) {
-          const uri = (params as { uri: string }).uri;
+        async read(scope, uri) {
           asked.push({ thread: scope.thread, uri });
           const r = replies[scope.thread];
           if (r instanceof Error) throw r;

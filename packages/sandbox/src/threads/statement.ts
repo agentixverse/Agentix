@@ -4,9 +4,9 @@
  * Owns:    —
  * Offers:  Statement
  * Asks:    —
- * Today:   balancesOf in host-old/src/sandbox/sandboxes.ts (balances only)
+ * Today:   Statement and statementOf in host-old/src/sandbox/sandboxes.ts
  * Spec:    docs/threads/spec.mdx#the-statement
  * Spec:    docs/threads/reconciliation.mdx#what-a-thread-provides
- * Status:  to build (2.2)
+ * Status:  built, moving
  */
 export {};

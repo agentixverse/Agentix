@@ -33,10 +33,22 @@ export function isStale(lastBarT: number | undefined, interval: string, now: num
   return lastBarT === undefined || now - (lastBarT + ms) > 2 * ms;
 }
 
+/** A bar arrived on the bus: where it goes in a window, or null if there is a hole and history has to fill it. */
+export function appendBar(window: readonly Bar[], bar: Bar, ms: number): Bar[] | null {
+  const last = window.at(-1);
+  if (!last) return [bar];
+  if (bar[0] <= last[0]) return [...window];
+  if (bar[0] !== last[0] + ms) return null;
+  return [...window, bar];
+}
+
+/** A window of bars, whichever way it arrived, under the same fingerprint. */
+export const segmentOf = (thread: string, pair: string, interval: string, bars: Bar[], from: number, to: number) => ({ bars, thread, uri: barsUri(pair, interval, from, to), fingerprint: canonicalHash({ thread, pair, interval, bars }) });
+
 // Reads a range from the thread that trades it. Nothing is stored: the bars are the thread's, and
 // a decision keeps only this fingerprint of what it read, so a later read can say they changed.
 export async function readBars(
-  call: (method: string, params: unknown) => Promise<unknown>,
+  read: (uri: string) => Promise<unknown>,
   thread: string,
   pair: string,
   interval: string,
@@ -44,7 +56,7 @@ export async function readBars(
   to: number
 ): Promise<{ bars: Bar[]; fingerprint: string; uri: string }> {
   const uri = barsUri(pair, interval, from, to);
-  const parsed = BarsReply.safeParse(await call("resources/read", { uri }));
+  const parsed = BarsReply.safeParse(await read(uri));
   if (!parsed.success) throw new Error(`${thread} sent its bars in the wrong shape`);
   const bars = parsed.data.bars as Bar[];
   return { bars, fingerprint: canonicalHash({ thread, pair, interval, bars }), uri };

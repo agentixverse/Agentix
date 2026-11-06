@@ -1,10 +1,11 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { canonicalHash, move, row, sqlList } from "@agentix/kernel";
+import { canonicalHash, type MoneyWire, move, row, sqlList } from "@agentix/kernel";
 import { ACTION_IN_FLIGHT, attachmentMachine, orbMachine, type OrbState } from "../lifecycle/machines";
 import { stopDeployments } from "../reflex/commands";
 import { append } from "../trading/journal";
-import { fitsNetwork, isSimulated, kindOf } from "../threads/manifest";
+import { fitsNetwork, isOwnVenue, isSimulated, kindOf } from "../threads/manifest";
+import { PAPER_VENUE, servedByPaperVenue } from "../threads/paper";
 import { byHash, installedRelease, type Release } from "../threads/releases";
 import { Refusal } from "./errors";
 import { getSector } from "./sectors";
@@ -64,6 +65,7 @@ function requireFits(extension: Release, network: Release) {
   }
   // A paper extension on a live orb would report fills that never happened.
   if (isSimulated(extension.manifest) !== isSimulated(network.manifest)) throw new Refusal(400, `${extension.name} and ${network.name} aren't both simulated, or both real`);
+  if (extension.manifest.capabilities.trade && isSimulated(network.manifest) && !isOwnVenue(network.manifest)) throw new Refusal(400, `${extension.name} trades, and ${network.name} has no account for it: the paper venue answers orders here`);
   if (extension.manifest.capabilities.sign && network.manifest.network?.custody !== "wallet") throw new Refusal(400, `${extension.name} signs, and ${network.name} has no wallet`);
 }
 
@@ -74,7 +76,11 @@ export type CreateOrb = {
   context?: string;
   network: string;
   extensions?: string[];
+  /** A paper orb's account: required when the paper venue serves it. */
+  starting?: MoneyWire[];
+  costs?: PaperCosts;
 };
+export type PaperCosts = { fee_bps?: number; slippage_bps?: number; delay_ms?: number; volume_share_bps?: number; fee_in?: "received" | "quote" };
 
 /**
  * Everything local goes in one transaction, so there is no half-built orb to find later, and
@@ -82,7 +88,7 @@ export type CreateOrb = {
  */
 export function createOrb(db: Database, c: CreateOrb): { orb: Orb; created: boolean } {
   const extensions = [...new Set(c.extensions ?? [])].sort();
-  const hash = canonicalHash({ sector_id: c.sector_id, name: c.name, context: c.context ?? "", network: c.network, extensions });
+  const hash = canonicalHash({ sector_id: c.sector_id, name: c.name, context: c.context ?? "", network: c.network, extensions, ...(c.starting ? { starting: c.starting } : {}), ...(c.costs ? { costs: c.costs } : {}) });
   return db.transaction(() => {
     const seen = db.query(`SELECT ${COLUMNS}, command_hash FROM orbs WHERE command_id = ?`).get(c.command_id) as
       | (Row & { command_hash: string })
@@ -96,12 +102,15 @@ export function createOrb(db: Database, c: CreateOrb): { orb: Orb; created: bool
     const sector = getSector(db, c.sector_id);
     if (sector.state !== "active") throw new Refusal(409, `sector ${sector.id} is archived`);
 
+    if (c.network === PAPER_VENUE) throw new Refusal(400, `${PAPER_VENUE} isn't something you make an orb from: a paper sector uses it for you`);
     const network = requireInstalled(db, c.network);
     if (kindOf(network.manifest) !== "network") throw new Refusal(400, `${c.network} is not a network thread`);
-    // A paper sector can't reach real money, and paper mustn't pose as live.
-    if (isSimulated(network.manifest) !== (sector.mode === "paper")) {
-      throw new Refusal(400, `a ${sector.mode} sector can't hold an orb made by ${c.network}`);
-    }
+    // Made-up money can't pose as live. A paper sector can hold a real thread: its orders stop at the paper venue.
+    if (isSimulated(network.manifest) && sector.mode === "live") throw new Refusal(400, `a live sector can't hold an orb made by ${c.network}`);
+    const paper = servedByPaperVenue(sector.mode, network.manifest);
+    if (paper && !c.starting?.length) throw new Refusal(400, "a paper orb needs `starting`: what its account holds at first");
+    if (paper && !installedRelease(db, PAPER_VENUE)) throw new Refusal(409, `${PAPER_VENUE} isn't installed`);
+    if (!paper && (c.starting || c.costs)) throw new Refusal(400, `${c.network} keeps its own account, so it takes no \`starting\` or \`costs\``);
     const added = extensions.map((name) => {
       const release = requireInstalled(db, name);
       requireFits(release, network);
@@ -110,15 +119,20 @@ export function createOrb(db: Database, c: CreateOrb): { orb: Orb; created: bool
 
     const { id } = db
       .query(
-        `INSERT INTO orbs (sector_id, command_id, command_hash, network, name, context, state, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'created', ?) RETURNING id`
+        `INSERT INTO orbs (sector_id, command_id, command_hash, network, name, context, state, created_at, paper)
+         VALUES (?, ?, ?, ?, ?, ?, 'created', ?, ?) RETURNING id`
       )
-      .get(c.sector_id, c.command_id, hash, network.manifest.network!.id, c.name, c.context ?? "", Date.now()) as { id: number };
+      .get(c.sector_id, c.command_id, hash, network.manifest.network!.id, c.name, c.context ?? "", Date.now(), paper ? JSON.stringify({ starting: c.starting, ...(c.costs ? { costs: c.costs } : {}) }) : null) as { id: number };
     attach(db, id, network, "network");
     for (const release of added) attach(db, id, release, "extension");
     return { orb: getOrb(db, id), created: true };
   }).immediate();
 }
+
+/** Where the next statement starts. Reconciliation has read up to here. */
+export const statementRead = (db: Database, orbId: number, next: string) => void db.query("UPDATE orbs SET statement_next = ? WHERE id = ?").run(next, orbId);
+/** The pairs you marked as not Agentix's business. */
+export const setOutsideCare = (db: Database, orbId: number, pairs: readonly string[]) => void db.query("UPDATE orbs SET outside_care = ? WHERE id = ?").run(JSON.stringify(pairs), orbId);
 
 // Money still depends on these, so they can't be removed from under it.
 function requireNothingOpen(db: Database, orbId: number, threadId?: number) {

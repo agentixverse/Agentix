@@ -1,0 +1,3 @@
+[test]
+# Each run's temp folders go in one folder, removed when the run ends.
+preload = ["./tests/fixtures/tmp.ts"]

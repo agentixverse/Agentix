@@ -35,6 +35,10 @@ const SCHEMAS = {
     pnl: MoneyWire.optional(),
     moved: z.array(MoneyWire).optional(),
     simulated: z.boolean(),
+    /** What a simulated fill was priced from, so you can check it. */
+    basis: z.record(z.string(), z.unknown()).optional(),
+    /** A resting order decided across a gap in the bars. */
+    gap: z.boolean().optional(),
   }),
   "fill.not_applied": z.strictObject({ action_id: z.string(), reason: z.string(), said: z.unknown() }),
   "action.written_off": z.strictObject({ action_id: z.string(), note: z.string() }),
@@ -42,6 +46,8 @@ const SCHEMAS = {
   "kill.lifted": z.strictObject({ id: z.string(), why: z.string() }),
   "policy.changed": z.strictObject({ scope: Scope, policy: z.unknown() }),
   signal: z.strictObject({
+    // The bar's close, which a fill is measured against.
+    close: z.number().optional(),
     key: z.string(),
     deployment_id: z.number(),
     orb_id: z.number(),
@@ -55,13 +61,33 @@ const SCHEMAS = {
   "manager.said": z.strictObject({ mission_id: z.number(), text: z.string(), through_seq: z.number().int() }),
   "manager.failed": z.strictObject({ mission_id: z.number(), reason: z.string(), through_seq: z.number().int() }),
   "block.unknown": z.strictObject({ block: z.string(), reason: z.string() }),
-  "reconcile.baseline": z.strictObject({ orb_id: z.number(), balances: z.array(MoneyWire), as_of: z.number() }),
+  "issue.opened": z.strictObject({ issue_id: z.number(), kind: z.string(), summary: z.string() }),
+  "issue.resolved": z.strictObject({ issue_id: z.number(), why: z.string() }),
+  "issue.chat": z.strictObject({ issue_id: z.number(), text: z.string() }),
+  "issue.said": z.strictObject({ issue_id: z.number(), text: z.string(), through_seq: z.number().int() }),
+  "issue.failed": z.strictObject({ issue_id: z.number(), reason: z.string(), through_seq: z.number().int() }),
+  "adjustment.proposed": z.strictObject({ adjustment_id: z.number(), issue_id: z.number(), kind: z.string(), asset: z.string().optional(), amount: z.string().optional(), account: z.string().optional(), explanation: z.string(), cites: z.array(z.string()) }),
+  "adjustment.refused": z.strictObject({ issue_id: z.number(), reason: z.string() }),
+  "adjustment.posted": z.strictObject({ adjustment_id: z.number(), issue_id: z.number(), moved: MoneyWire.optional(), approved_by: z.string() }),
+  "adjustment.rejected": z.strictObject({ adjustment_id: z.number(), issue_id: z.number(), note: z.string().optional() }),
+  "review.done": z.strictObject({ text: z.string(), through_seq: z.number().int() }),
+  "reconcile.dust": z.strictObject({ orb_id: z.number(), moved: MoneyWire, usd: z.string() }),
+  "reconcile.day_closed": z.strictObject({ date: z.string(), agrees: z.boolean(), adjustments: z.number(), open: z.array(z.strictObject({ issue_id: z.number(), summary: z.string(), open_days: z.number() })) }),
+  "reconcile.posted": z.strictObject({ orb_id: z.number(), line: z.unknown() }),
+  "reconcile.position": z.strictObject({ mission_id: z.number(), moved: MoneyWire, why: z.string() }),
+  "reconcile.disputed": z.strictObject({ mission_id: z.number(), ours: z.string(), venue: z.string(), as_of: z.number() }),
+  "reconcile.accepted": z.strictObject({ orb_id: z.number(), moved: z.array(MoneyWire) }),
+  "entry.levels": z.strictObject({ mission_id: z.number(), stop: z.string().optional(), target: z.string().optional() }),
+  "agent.read": z.strictObject({ thread: z.string(), uri: z.string(), hash: z.string().optional(), bytes: z.number().int().optional(), failed: z.string().optional() }),
+  "position.dust": z.strictObject({ mission_id: z.number(), moved: MoneyWire, why: z.string() }),
+  drill: z.strictObject({ orb_id: z.number(), drill: z.unknown() }),
+  "reconcile.baseline": z.strictObject({ orb_id: z.number(), balances: z.array(MoneyWire), lines: z.array(z.string()).optional(), as_of: z.number() }),
   "reconcile.unexplained": z.strictObject({ orb_id: z.number(), asset: z.string(), expected: z.string(), reported: z.string(), as_of: z.number() }),
 } as const;
 
 export type EntryType = keyof typeof SCHEMAS;
 /** Who wrote an entry, started a mission or asked for an action. */
-export const BY_KINDS = ["reflex", "scout", "manager", "user", "host", "thread", "policy"] as const;
+export const BY_KINDS = ["reflex", "scout", "manager", "compliance", "user", "host", "thread", "policy", "assistant"] as const;
 export type By = { kind: (typeof BY_KINDS)[number]; id?: string };
 
 export type Entry = {
