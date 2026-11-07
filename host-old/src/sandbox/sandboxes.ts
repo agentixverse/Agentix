@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { z } from "zod";
+import { AssetList, assetsPath } from "../modes/assets";
 import { BrokenRule } from "@agentix/kernel";
 import { declared, matches, MONEY_READS } from "../threads/gateway";
 import { createSecrets, keychainKey, SecretRefused, type Secrets } from "./secrets";
@@ -46,7 +47,7 @@ export const Statement = z.object({
   as_of: z.number().int().positive(),
   next: z.string().optional(),
   balances: z.array(MoneyWire),
-  positions: z.array(z.object({ pair: z.string(), side: z.enum(["long", "short"]), qty: MoneyWire })).optional(),
+  positions: z.array(z.object({ assets: AssetList, side: z.enum(["long", "short"]), qty: MoneyWire })).optional(),
   open_orders: z.array(z.object({ client_id: z.string() }).loose()).optional(),
   fees: z.object({ maker_bps: z.number().optional(), taker_bps: z.number().optional(), fee_in: z.enum(["received", "quote"]).optional() }).optional(),
   lines: z.array(z.object({ id: z.string(), at: z.number().optional(), client_id: z.string().optional(), kind: z.string(), moved: z.array(MoneyWire), note: z.string().optional() })).optional(),
@@ -679,10 +680,10 @@ export function createSandboxes(deps: {
       for (const t of attached) {
         const c = byHash(d, t.release_hash)?.manifest.capabilities;
         if (!c?.instruments || !c.market_data) continue;
-        const listed = z.array(z.object({ pair: z.string() })).safeParse(await read(scopeOf(t), "instruments://"));
-        const pair = listed.success ? listed.data[0]?.pair : undefined;
-        if (!pair) throw new ThreadUnavailable(`${t.name} lists no pairs without a login`);
-        const path = pair.split("/").map(encodeURIComponent).join("/");
+        const listed = z.array(z.object({ assets: AssetList })).safeParse(await read(scopeOf(t), "instruments://"));
+        const first = listed.success ? listed.data[0]?.assets : undefined;
+        if (!first) throw new ThreadUnavailable(`${t.name} lists nothing without a login`);
+        const path = assetsPath(first);
         const now = Date.now();
         await read(scopeOf(t), c.market_data.quotes ? `market://${path}/quote` : `market://${path}/ohlc?interval=${c.market_data.intervals![0]}&from=${now - 86_400_000}&to=${now}`);
       }

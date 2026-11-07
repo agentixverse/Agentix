@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
+import { type AssetList, assetsKey, assetsSubject, assetsText, fromKey, sameAssets } from "../modes/assets";
 import type { Judge } from "../agents/scout";
 import { Refused, SectorPolicy, sectorFacts } from "../trading/door";
 import { liftKill, raiseKill, type ReasonName, standingKills } from "../trading/kills";
@@ -25,7 +26,8 @@ export const DeploymentRow = z.object({
   sector_id: z.number(),
   orb_id: z.number(),
   version_id: z.number(),
-  pair: z.string(),
+  // Stored as one string; read back as the list it is.
+  assets: z.string().transform(fromKey),
   interval: z.string(),
   qty: z.string(),
   state: z.string(),
@@ -38,7 +40,7 @@ export const DeploymentRow = z.object({
 });
 export type Deployment = z.infer<typeof DeploymentRow>;
 /** What a template states for itself, as a recipe states its quantities. Every value is optional. */
-export type Defaults = { pairs?: string[]; interval?: string; qty?: MoneyWire } & Record<string, unknown>;
+export type Defaults = { assets?: AssetList[]; interval?: string; qty?: MoneyWire } & Record<string, unknown>;
 class NotYet extends Error {}
 export type ReadBars = (d: Deployment, from: number, to: number) => Promise<{ bars: Bar[]; thread: string }>;
 
@@ -79,13 +81,13 @@ export function createReflex(deps: {
   const barsHeard = new Map<string, Bar[]>();
   const quotesHeard = new Map<string, { bid?: number; ask?: number }>();
   const itemsHeard = new Map<string, Item[]>();
-  const barKey = (venue: string, pair: string, interval: string) => `${venue} ${pair.replace("/", "-").replaceAll(".", "_")} ${interval}`;
+  const barKey = (venue: string, subject: string, interval: string) => `${venue} ${subject} ${interval}`;
   const KEEP_BARS = 1000;
   const keep = (bars: Bar[]) => (bars.length > KEEP_BARS ? bars.slice(-KEEP_BARS) : bars);
 
   /** Bars for this range from what was heard, or from history once when they aren't there: at the start, or across a hole. */
-  async function barsFor(venue: string, pair: string, interval: string, from: number, to: number, read: () => Promise<Bar[]>) {
-    const key = barKey(venue, pair, interval);
+  async function barsFor(venue: string, assets: AssetList, interval: string, from: number, to: number, read: () => Promise<Bar[]>) {
+    const key = barKey(venue, assetsSubject(assets), interval);
     const heard = barsHeard.get(key);
     if (heard?.length && heard[0]![0] <= from) return heard.filter((b) => b[0] >= from && b[0] < to);
     const bars = await read();
@@ -104,7 +106,7 @@ export function createReflex(deps: {
             const ms = intervalMs(r.interval!);
             const to = now - (now % ms);
             const from = to - (r.reach ?? 1) * ms * 2;
-            (out.others ??= {})[r.interval!] = closedBy(await barsFor(venue, dep.pair, r.interval!, from, to, () => deps.history!.bars(dep, r.interval!, from, to)), r.interval!, now);
+            (out.others ??= {})[r.interval!] = closedBy(await barsFor(venue, dep.assets, r.interval!, from, to, () => deps.history!.bars(dep, r.interval!, from, to)), r.interval!, now);
           } else if (r.kind === "data" && deps.history) {
             const topic = needs[r.role!]!.data!;
             let items = itemsHeard.get(topic);
@@ -114,7 +116,7 @@ export function createReflex(deps: {
             }
             (out.data ??= {})[r.role!] = items;
           } else if (r.kind === "quote") {
-            const quote = quotesHeard.get(`${venue} ${dep.pair.replace("/", "-").replaceAll(".", "_")}`);
+            const quote = quotesHeard.get(`${venue} ${assetsSubject(dep.assets)}`);
             if (quote) out.quote = quote;
           }
         } catch {
@@ -125,7 +127,7 @@ export function createReflex(deps: {
     return out;
   }
   const flights = singleFlight(deps.log);
-  // One orb and pair runs one deployment at a time, lowest id first, so two strategies firing on
+  // One orb and list runs one deployment at a time, lowest id first, so two strategies firing on
   // the same bar resolve to the earlier signal, and the other is refused by the door.
   const lines = new Map<string, Promise<void>>();
   const waiting = new Set<number>();
@@ -173,8 +175,8 @@ export function createReflex(deps: {
   function tradeImpl(dep: Deployment, plan: { entry: Entry }, segment: ReturnType<typeof segmentOf>, bar: Bar, now: number, from: number): TradeImpl {
     const d = db();
     const barT = bar[0];
-    const key = `signal:${dep.id}:${dep.pair}:${barT}`;
-    const blocked = (reason: string) => void d.transaction(() => append(d, { sector_id: dep.sector_id, type: "blocked", by: REFLEX, cause: key, content: { orb_id: dep.orb_id, pair: dep.pair, reason } })).immediate();
+    const key = `signal:${dep.id}:${assetsSubject(dep.assets)}:${barT}`;
+    const blocked = (reason: string) => void d.transaction(() => append(d, { sector_id: dep.sector_id, type: "blocked", by: REFLEX, cause: key, content: { orb_id: dep.orb_id, assets: dep.assets, reason } })).immediate();
     const qty = MoneyWire.parse(JSON.parse(dep.qty));
     let by: By["kind"] = "reflex";
     return {
@@ -207,7 +209,7 @@ export function createReflex(deps: {
             by: REFLEX,
             cause: key,
             content: {
-              key, deployment_id: dep.id, orb_id: dep.orb_id, pair: dep.pair, bar_t: barT, close: bar[4],
+              key, deployment_id: dep.id, orb_id: dep.orb_id, assets: dep.assets, bar_t: barT, close: bar[4],
               input: { thread: segment.thread, uri: segment.uri, from, to: now, fingerprint: segment.fingerprint },
             },
           })
@@ -224,7 +226,7 @@ export function createReflex(deps: {
       // about a signal the door would refuse.
       async ask(side) {
         try {
-          await deps.trading.prepare({ orb_id: dep.orb_id, pair: dep.pair, qty, side });
+          await deps.trading.prepare({ orb_id: dep.orb_id, assets: dep.assets, qty, side });
           return true;
         } catch (error) {
           if (!(error instanceof Refused)) throw error;
@@ -234,7 +236,7 @@ export function createReflex(deps: {
       },
       async judge() {
         if (!(deps.judge && getSector(d, dep.sector_id).scout_on)) return true;
-        const j = await deps.judge(d, { key, sector_id: dep.sector_id, orb_id: dep.orb_id, deployment_id: dep.id, pair: dep.pair, interval: dep.interval, qty, bar_t: barT, fingerprint: segment.fingerprint, bars: [...latestBars] });
+        const j = await deps.judge(d, { key, sector_id: dep.sector_id, orb_id: dep.orb_id, deployment_id: dep.id, assets: dep.assets, interval: dep.interval, qty, bar_t: barT, fingerprint: segment.fingerprint, bars: [...latestBars] });
         d.transaction(() => {
           append(d, { sector_id: dep.sector_id, type: "scout.decided", by: SCOUT, cause: key, content: { key, go: j.go, reason: j.reason, brief_hash: j.brief_hash, ms: j.ms } });
           if (!j.go) append(d, { sector_id: dep.sector_id, type: "no_go", by: SCOUT, cause: key, content: { key, reason: j.reason } });
@@ -249,7 +251,7 @@ export function createReflex(deps: {
           return;
         }
         try {
-          const { mission } = await deps.trading.startMission({ command_id: key, orb_id: dep.orb_id, pair: dep.pair, side: plan.entry.side, qty, started_by: by, deployment_id: dep.id, version_id: dep.version_id });
+          const { mission } = await deps.trading.startMission({ command_id: key, orb_id: dep.orb_id, assets: dep.assets, side: plan.entry.side, qty, started_by: by, deployment_id: dep.id, version_id: dep.version_id });
           if (levels.stop || levels.target) d.transaction(() => append(d, { sector_id: dep.sector_id, type: "entry.levels", by: REFLEX, cause: String(mission.id), content: { mission_id: mission.id, ...levels } })).immediate();
           await protectStop(mission.id);
         } catch (error) {
@@ -279,13 +281,13 @@ export function createReflex(deps: {
     const venue = deps.venueOf?.(dep) ?? "";
     let thread = venue;
     let uriFrom = from;
-    const heardBars = await barsFor(venue, dep.pair, dep.interval, from, window.to, async () => {
+    const heardBars = await barsFor(venue, dep.assets, dep.interval, from, window.to, async () => {
       const read = await deps.readBars(dep, from, window.to);
       thread = read.thread;
       return read.bars;
     });
     uriFrom = from;
-    const segment = segmentOf(thread, dep.pair, dep.interval, heardBars, uriFrom, window.to);
+    const segment = segmentOf(thread, dep.assets, dep.interval, heardBars, uriFrom, window.to);
     const bars = closedBy(heardBars, dep.interval, now);
     const last = bars[bars.length - 1];
     if (!last) return;
@@ -307,18 +309,18 @@ export function createReflex(deps: {
       d.transaction(() => barRan(d, dep.id, bar[0])).immediate();
     }
     // The clock said this bar closed, and the venue hasn't served it yet: read again shortly.
-    if (close !== undefined && last[0] + ms < close) throw new NotYet(`${dep.pair} ${dep.interval} hasn't served the bar closing at ${close}`);
+    if (close !== undefined && last[0] + ms < close) throw new NotYet(`${assetsText(dep.assets)} ${dep.interval} hasn't served the bar closing at ${close}`);
   }
 
   /**
    * A read that failed, or a bar not served yet, is tried again until it works or the next close
-   * takes over. A hung thread holds up its own orb and pair only.
+   * takes over. A hung thread holds up its own orb and list only.
    */
   function stepUnit(dep: Deployment, close?: number) {
     latest.set(dep.id, close ?? 0);
     if (waiting.has(dep.id)) return; // it hasn't started, and when it does it reads to the newest bar
     waiting.add(dep.id);
-    const line = `${dep.orb_id}:${dep.pair}`;
+    const line = `${dep.orb_id}:${assetsKey(dep.assets)}`;
     const run = async () => {
       waiting.delete(dep.id);
       const at = latest.get(dep.id);
@@ -409,9 +411,9 @@ export function createReflex(deps: {
     },
 
     /** A thread broadcast a closed bar: what listens to it steps, each as its own unit. */
-    barHeard(venue: string, pair: string, interval: string, bar: Bar) {
+    barHeard(venue: string, subject: string, interval: string, bar: Bar) {
       if (!deps.db()) return;
-      const key = barKey(venue, pair, interval);
+      const key = barKey(venue, subject, interval);
       const window = barsHeard.get(key);
       if (window) {
         const next = appendBar(window, bar, intervalMs(interval));
@@ -420,12 +422,12 @@ export function createReflex(deps: {
         else barsHeard.delete(key);
       }
       for (const dep of watched()) {
-        if (dep.interval === interval && dep.pair.replace("/", "-").replaceAll(".", "_") === pair && deps.venueOf?.(dep) === venue) stepUnit(dep, bar[0] + intervalMs(interval));
+        if (dep.interval === interval && assetsSubject(dep.assets) === subject && deps.venueOf?.(dep) === venue) stepUnit(dep, bar[0] + intervalMs(interval));
       }
     },
 
-    quoteHeard(venue: string, pair: string, quote: { bid?: number; ask?: number }) {
-      quotesHeard.set(`${venue} ${pair}`, quote);
+    quoteHeard(venue: string, subject: string, quote: { bid?: number; ask?: number }) {
+      quotesHeard.set(`${venue} ${subject}`, quote);
     },
 
     /** One new item on a topic. Until history is read there is nothing to add it to, and that read will include it. */
@@ -434,9 +436,9 @@ export function createReflex(deps: {
       if (items && !items.some((x) => x.visible_at === item.visible_at)) itemsHeard.set(topic, [...items.filter((x) => x.visible_at > Date.now() - DATA_WINDOW_MS), item]);
     },
 
-    /** What listeners want of each thread, so a venue with thousands of pairs broadcasts only these. */
-    wanted(): Map<string, { pair: string; interval: string; quotes?: boolean }[]> {
-      const out = new Map<string, { pair: string; interval: string; quotes?: boolean }[]>();
+    /** What listeners want of each thread, so a venue with thousands of lists broadcasts only these. */
+    wanted(): Map<string, { assets: AssetList; interval: string; quotes?: boolean }[]> {
+      const out = new Map<string, { assets: AssetList; interval: string; quotes?: boolean }[]>();
       if (!deps.db()) return out;
       const d = db();
       for (const dep of watched()) {
@@ -446,9 +448,9 @@ export function createReflex(deps: {
         const reads = [...blocks.flatMap((b) => b.reads ?? []), ...(entry.reads ?? [])];
         const list = out.get(venue) ?? [];
         const add = (interval: string, quotes = false) => {
-          const had = list.find((w) => w.pair === dep.pair && w.interval === interval);
+          const had = list.find((w) => sameAssets(w.assets, dep.assets) && w.interval === interval);
           if (had) had.quotes ||= quotes;
-          else list.push({ pair: dep.pair, interval, ...(quotes ? { quotes } : {}) });
+          else list.push({ assets: dep.assets, interval, ...(quotes ? { quotes } : {}) });
         };
         add(dep.interval, reads.some((r) => r.kind === "quote"));
         for (const r of reads) if (r.kind === "bars") add(r.interval!);

@@ -5,7 +5,7 @@
   "requires": {
     "network": "paper@^1"
   },
-  "account": "Simulated: places long market orders on one pair.",
+  "account": "Simulated: places long market orders on one list of assets.",
   "hosts": [],
   "permissions": [],
   "capabilities": {

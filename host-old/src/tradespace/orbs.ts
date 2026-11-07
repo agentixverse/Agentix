@@ -128,8 +128,8 @@ export function createOrb(db: Database, c: CreateOrb): { orb: Orb; created: bool
 
 /** Where the next statement starts. Reconciliation has read up to here. */
 export const statementRead = (db: Database, orbId: number, next: string) => void db.query("UPDATE orbs SET statement_next = ? WHERE id = ?").run(next, orbId);
-/** The pairs you marked as not Agentix's business. */
-export const setOutsideCare = (db: Database, orbId: number, pairs: readonly string[]) => void db.query("UPDATE orbs SET outside_care = ? WHERE id = ?").run(JSON.stringify(pairs), orbId);
+/** The positions you marked as not Agentix's business, by their lists' keys. */
+export const setOutsideCare = (db: Database, orbId: number, keys: readonly string[]) => void db.query("UPDATE orbs SET outside_care = ? WHERE id = ?").run(JSON.stringify(keys), orbId);
 
 // Money still depends on these, so they can't be removed from under it.
 function requireNothingOpen(db: Database, orbId: number, threadId?: number) {

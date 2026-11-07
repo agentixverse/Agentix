@@ -22,18 +22,18 @@ const STANDARD: { when: (c: Manifest["capabilities"]) => boolean; read: (c: Mani
     when: (c) => !!c.market_data?.intervals?.length,
     read: (c) => ({
       name: "bars",
-      template: "market://{+pair}/ohlc{?interval,from,to}",
-      description: "Closed bars for a pair, oldest first: [time, open, high, low, close, volume]. from and to are epoch ms.",
+      template: "market://{+assets}/ohlc{?interval,from,to}",
+      description: "Closed bars, oldest first, for a list of assets given as its parts, such as binance:ETH/binance:USDT: [time, open, high, low, close, volume]. from and to are epoch ms.",
       required: ["interval", "from", "to"],
       oneOf: { interval: c.market_data!.intervals! },
     }),
   },
-  { when: (c) => !!c.market_data?.quotes, read: () => ({ name: "quote", template: "market://{+pair}/quote{?at,size}", description: "The best bid and ask for a pair." }) },
-  { when: (c) => !!c.market_data?.depth, read: () => ({ name: "depth", template: "market://{+pair}/depth", description: "The order book for a pair." }) },
-  { when: (c) => !!c.market_data?.marks, read: () => ({ name: "mark", template: "market://{+pair}/mark{?at}", description: "The venue's mark and index price for a pair." }) },
-  { when: (c) => !!c.market_data?.funding, read: () => ({ name: "funding", template: "market://{+pair}/funding{?from,to}", description: "Funding for a pair: past and next." }) },
-  { when: (c) => !!c.instruments, read: () => ({ name: "instruments", template: "instruments://", description: "Every pair this thread trades, with its rules." }) },
-  { when: (c) => !!c.instruments, read: () => ({ name: "instrument", template: "instruments://{+pair}", description: "One pair and its rules, or null if there is no such pair." }) },
+  { when: (c) => !!c.market_data?.quotes, read: () => ({ name: "quote", template: "market://{+assets}/quote{?at,size}", description: "The best bid and ask." }) },
+  { when: (c) => !!c.market_data?.depth, read: () => ({ name: "depth", template: "market://{+assets}/depth", description: "The order book." }) },
+  { when: (c) => !!c.market_data?.marks, read: () => ({ name: "mark", template: "market://{+assets}/mark{?at}", description: "The venue's mark and index price." }) },
+  { when: (c) => !!c.market_data?.funding, read: () => ({ name: "funding", template: "market://{+assets}/funding{?from,to}", description: "Funding: past and next." }) },
+  { when: (c) => !!c.instruments, read: () => ({ name: "instruments", template: "instruments://", description: "Everything this thread trades, each with its list of assets and its rules." }) },
+  { when: (c) => !!c.instruments, read: () => ({ name: "instrument", template: "instruments://{+assets}", description: "One list of assets and its rules, or null if there is none." }) },
   { when: (c) => !!(c.trade || c.transfer), read: () => ({ name: "action", template: "status://action/{id}", description: "Where one action stands at the venue." }) },
   { when: (c) => !!c.statement, read: () => ({ name: "statement", template: "statement://orb{?after}", description: "What the venue says this orb's account holds, and what moved." }) },
 ];
@@ -77,7 +77,7 @@ export function matches(template: string, uri: string): boolean {
 
 export const declared = (m: Manifest, uri: string): Read | null => readsOf(m).find((r) => matches(r.template, uri)) ?? null;
 
-/** The uri for these arguments. A `+` part keeps its slashes, as a pair's name does. */
+/** The uri for these arguments. A `+` part keeps its slashes, as a list of assets' parts do. */
 export function expand(template: string, args: Record<string, unknown>): string {
   const q = argumentsOf(template).query.filter((k) => args[k] !== undefined);
   const path = template.replace(QUERY, "").replace(PART, (_all, plus: string, name: string) => {

@@ -8,7 +8,7 @@
  *   resources  status://action/{id}, statement://orb
  */
 import { heard } from "agentix:broadcast";
-import { serve, Says } from "agentix:mcp";
+import { assetsKey, assetsPath, sameAssets, serve, Says } from "agentix:mcp";
 import thread from "./worker.js";
 import { atQuote, decimal, e18, firedAtQuote, firedInBar, moneyOf, quoteProblem, slipped, volumeCap, walkBook } from "./fill.js";
 
@@ -19,7 +19,6 @@ const UNITS = { s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000
 
 const intervalMs = (interval) => Number(interval.slice(0, -1)) * UNITS[interval.slice(-1)];
 const money = (amount, asset, decimals) => ({ amount: String(amount), asset, decimals });
-const pairPath = (pair) => pair.split("/").map(encodeURIComponent).join("/");
 
 class Conflict extends Error {}
 
@@ -60,7 +59,8 @@ const freeOf = (blob, asset, except) => BigInt(blob.balances[asset]?.amount ?? "
 
 /** The fill's effect on the account, and its report. A refusal changes nothing. */
 function fill(blob, order, f) {
-  const { action_id, pair, side, qty, instrument } = order;
+  const { action_id, assets, side, qty, instrument } = order;
+  const held = assetsKey(assets);
   const quoteDecimals = blob.balances[instrument.quote]?.decimals;
   if (quoteDecimals === undefined) return { refused: `this account has never held ${instrument.quote}` };
   const units = f.units ?? BigInt(qty.amount);
@@ -91,13 +91,13 @@ function fill(blob, order, f) {
 
   // This venue grades its own trade, against the average it paid.
   // What it holds is what it received: a fee in the coin bought never arrived.
-  const cost = blob.cost[pair] ?? { units: "0", spent: "0", asset: qty.asset, decimals: qty.decimals };
+  const cost = blob.cost[held] ?? { units: "0", spent: "0", asset: qty.asset, decimals: qty.decimals };
   if (side === "buy") {
-    blob.cost[pair] = { ...cost, units: String(BigInt(cost.units) + s.base), spent: String(BigInt(cost.spent) - s.quote) };
+    blob.cost[held] = { ...cost, units: String(BigInt(cost.units) + s.base), spent: String(BigInt(cost.spent) - s.quote) };
   } else if (BigInt(cost.units) > 0n) {
     const basis = (BigInt(cost.spent) * units) / BigInt(cost.units);
     report.pnl = money(s.quote - basis, instrument.quote, quoteDecimals);
-    blob.cost[pair] = { ...cost, units: String(BigInt(cost.units) - units), spent: String(BigInt(cost.spent) - basis) };
+    blob.cost[held] = { ...cost, units: String(BigInt(cost.units) - units), spent: String(BigInt(cost.spent) - basis) };
   }
 
   line(blob, f.at, "trade", action_id, moved);
@@ -108,25 +108,25 @@ function fill(blob, order, f) {
 
 const urgency = (order) => (order.effect === "open" ? {} : { urgent: true }); // a close isn't held by a thread's gate
 
-async function readQuote(env, thread, pair, query = "", more = {}) {
-  return env.orb.read(thread, `market://${pairPath(pair)}/quote${query}`, more);
+async function readQuote(env, thread, assets, query = "", more = {}) {
+  return env.orb.read(thread, `market://${assetsPath(assets)}/quote${query}`, more);
 }
 
 /** A market order's price now, by the best data its thread serves. Null means it waits for a bar. */
 async function priceNow(env, blob, order, now) {
   const market = await env.orb.market(order.thread);
-  const { side, qty, pair } = order;
+  const { side, qty, assets } = order;
   const units = BigInt(qty.amount);
   const size = decimal((units * 10n ** 18n) / 10n ** BigInt(qty.decimals));
   if (market?.depth) {
-    const depth = await env.orb.read(order.thread, `market://${pairPath(pair)}/depth`, urgency(order));
+    const depth = await env.orb.read(order.thread, `market://${assetsPath(assets)}/depth`, urgency(order));
     if (now - depth.as_of > MAX_QUOTE_AGE_MS) return { refused: `the book is ${now - depth.as_of} ms old` };
     const walked = walkBook(depth, side, units, qty.decimals);
     if (!walked) return { refused: "the book shows nothing on that side" };
     return { price: walked.price, units: walked.units, at: now, basis: { source: "depth", as_of: depth.as_of } };
   }
   if (market?.sized_quotes || market?.quotes) {
-    const quote = await readQuote(env, order.thread, pair, market.sized_quotes ? `?size=${size}` : "", urgency(order));
+    const quote = await readQuote(env, order.thread, assets, market.sized_quotes ? `?size=${size}` : "", urgency(order));
     const problem = quoteProblem(quote, now, MAX_QUOTE_AGE_MS);
     if (problem) return { refused: problem };
     return { price: market.sized_quotes ? e18(side === "buy" ? quote.ask : quote.bid) : atQuote(quote, side, blob.costs.slippage_bps), at: now, basis: { source: market.sized_quotes ? "sized_quote" : "quote", as_of: quote.as_of, bid: quote.bid, ask: quote.ask } };
@@ -142,14 +142,14 @@ function finish(blob, id, report) {
   delete blob.holds[id];
 }
 
-/** Replays what happened since this pair was last checked, then checks the quote. A read that fails changes nothing. */
+/** Replays what happened since this list was last checked, then checks the quote. A read that fails changes nothing. */
 async function wake(env, blob, now) {
   const waiting = Object.values(blob.resting);
   const groups = new Map();
-  for (const order of waiting) groups.set(`${order.thread} ${order.pair}`, [...(groups.get(`${order.thread} ${order.pair}`) ?? []), order]);
+  for (const order of waiting) groups.set(`${order.thread} ${assetsKey(order.assets)}`, [...(groups.get(`${order.thread} ${assetsKey(order.assets)}`) ?? []), order]);
 
   for (const [key, orders] of groups) {
-    const { thread, pair } = orders[0];
+    const { thread, assets } = orders[0];
     let market;
     try {
       market = await env.orb.market(thread);
@@ -163,7 +163,7 @@ async function wake(env, blob, now) {
       const start = Math.floor(from / ms) * ms;
       let bars;
       try {
-        bars = (await env.orb.read(thread, `market://${pairPath(pair)}/ohlc?interval=${finest}&from=${start}&to=${now}`)).bars.filter((b) => b[0] + ms <= now && b[0] + ms > from);
+        bars = (await env.orb.read(thread, `market://${assetsPath(assets)}/ohlc?interval=${finest}&from=${start}&to=${now}`)).bars.filter((b) => b[0] + ms <= now && b[0] + ms > from);
       } catch {
         continue;
       }
@@ -187,7 +187,7 @@ async function wake(env, blob, now) {
     if (!market?.quotes) continue;
     let quote;
     try {
-      quote = await readQuote(env, thread, pair);
+      quote = await readQuote(env, thread, assets);
     } catch {
       continue;
     }
@@ -222,7 +222,7 @@ function hold(blob, order, price) {
 }
 
 async function trade(env, blob, args, now) {
-  const { action_id, thread, pair, side, effect, qty } = args;
+  const { action_id, thread, assets, side, effect, qty } = args;
   if (blob.actions[action_id]) return blob.actions[action_id];
   if (blob.burned[action_id]) return { ...rejected(args, "this id was already answered as not found", now) };
 
@@ -232,10 +232,10 @@ async function trade(env, blob, args, now) {
 }
 
 async function tradeNew(env, blob, args, now) {
-  const { action_id, thread, pair } = args;
+  const { action_id, thread, assets } = args;
   const order_type = args.order_type ?? (args.effect === "stop" ? "stop" : "market");
-  const instrument = await env.orb.read(thread, `instruments://${pairPath(pair)}`, urgency(args));
-  if (!instrument) return rejected(args, `${thread} has no pair ${pair}`, now);
+  const instrument = await env.orb.read(thread, `instruments://${assetsPath(assets)}`, urgency(args));
+  if (!instrument) return rejected(args, `${thread} has no ${assets.join(" / ")}`, now);
   if (!moneyOf(instrument.kind)) return rejected(args, `the paper venue doesn't simulate ${instrument.kind}`, now);
   if (blob.drills?.reject_next) {
     blob.drills.reject_next = false;
@@ -293,14 +293,14 @@ function drill(blob, d, now) {
   else if (d.kind === "silence") blob.drills.silent = d.on;
   else if (d.kind === "rate_limit") blob.drills.rate_limit_ms = d.retry_after_ms;
   else if (d.kind === "change_balance") move(blob, d.money.asset, d.money.decimals, BigInt(d.money.amount));
-  else if (d.kind === "foreign_position") blob.drills.foreign = { ...blob.drills.foreign, [d.pair]: d.qty };
+  else if (d.kind === "foreign_position") blob.drills.foreign = { ...blob.drills.foreign, [assetsKey(d.assets)]: d.qty };
   else if (d.kind === "close_position") {
-    const c = blob.cost[d.pair];
+    const c = blob.cost[assetsKey(d.assets)];
     if (!c || BigInt(c.units) === 0n) return;
-    for (const order of Object.values(blob.resting)) if (order.pair === d.pair) finish(blob, order.action_id, { action_id: order.action_id, state: "cancelled", filled: money(0, order.qty.asset, order.qty.decimals), at: now, reason: "a drill: the position is gone", simulated: true });
+    for (const order of Object.values(blob.resting)) if (sameAssets(order.assets, d.assets)) finish(blob, order.action_id, { action_id: order.action_id, state: "cancelled", filled: money(0, order.qty.asset, order.qty.decimals), at: now, reason: "a drill: the position is gone", simulated: true });
     move(blob, c.asset, c.decimals, -BigInt(c.units));
     if (d.explained) line(blob, now, "liquidation", null, [money(-BigInt(c.units), c.asset, c.decimals)], "a drill");
-    blob.cost[d.pair] = { ...c, units: "0", spent: "0" };
+    blob.cost[assetsKey(d.assets)] = { ...c, units: "0", spent: "0" };
   }
 }
 
@@ -323,10 +323,10 @@ function statement(blob, uri, now) {
     balances: balances(blob),
     fees: { taker_bps: blob.costs.fee_bps, fee_in: blob.costs.fee_in },
     positions: [
-      ...Object.entries(blob.cost).filter(([, c]) => BigInt(c.units) > 0n).map(([pair, c]) => ({ pair, side: "long", qty: money(c.units, c.asset, c.decimals) })),
-      ...Object.entries(blob.drills?.foreign ?? {}).map(([pair, qty]) => ({ pair, side: "long", qty })),
+      ...Object.entries(blob.cost).filter(([, c]) => BigInt(c.units) > 0n).map(([key, c]) => ({ assets: JSON.parse(key), side: "long", qty: money(c.units, c.asset, c.decimals) })),
+      ...Object.entries(blob.drills?.foreign ?? {}).map(([key, qty]) => ({ assets: JSON.parse(key), side: "long", qty })),
     ],
-    open_orders: Object.values(blob.resting).map((o) => ({ client_id: o.action_id, pair: o.pair, side: o.side, qty: o.qty, ...(o.trigger_price ? { trigger_price: o.trigger_price } : {}) })),
+    open_orders: Object.values(blob.resting).map((o) => ({ client_id: o.action_id, assets: o.assets, side: o.side, qty: o.qty, ...(o.trigger_price ? { trigger_price: o.trigger_price } : {}) })),
     lines,
     simulated: true,
   };

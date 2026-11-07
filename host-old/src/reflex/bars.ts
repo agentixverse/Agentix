@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { canonicalHash } from "@agentix/kernel";
+import { type AssetList, assetsPath } from "../modes/assets";
 
 export type Bar = [t: number, o: number, h: number, l: number, c: number, v: number];
 
@@ -16,10 +17,7 @@ export function intervalMs(interval: string): number {
   return Number(m[1]) * UNITS[m[2]!]!;
 }
 
-export const barsUri = (pair: string, interval: string, from: number, to: number) => {
-  const [base, quote = "USDC"] = pair.split("/");
-  return `market://${encodeURIComponent(base!)}/${encodeURIComponent(quote)}/ohlc?interval=${interval}&from=${from}&to=${to}`;
-};
+export const barsUri = (assets: AssetList, interval: string, from: number, to: number) => `market://${assetsPath(assets)}/ohlc?interval=${interval}&from=${from}&to=${to}`;
 
 /** A bar is visible only once it has closed. This is the one place look-ahead is stopped. */
 export const closedBy = (bars: Bar[], interval: string, now: number): Bar[] => {
@@ -43,21 +41,21 @@ export function appendBar(window: readonly Bar[], bar: Bar, ms: number): Bar[] |
 }
 
 /** A window of bars, whichever way it arrived, under the same fingerprint. */
-export const segmentOf = (thread: string, pair: string, interval: string, bars: Bar[], from: number, to: number) => ({ bars, thread, uri: barsUri(pair, interval, from, to), fingerprint: canonicalHash({ thread, pair, interval, bars }) });
+export const segmentOf = (thread: string, assets: AssetList, interval: string, bars: Bar[], from: number, to: number) => ({ bars, thread, uri: barsUri(assets, interval, from, to), fingerprint: canonicalHash({ thread, assets, interval, bars }) });
 
 // Reads a range from the thread that trades it. Nothing is stored: the bars are the thread's, and
 // a decision keeps only this fingerprint of what it read, so a later read can say they changed.
 export async function readBars(
   read: (uri: string) => Promise<unknown>,
   thread: string,
-  pair: string,
+  assets: AssetList,
   interval: string,
   from: number,
   to: number
 ): Promise<{ bars: Bar[]; fingerprint: string; uri: string }> {
-  const uri = barsUri(pair, interval, from, to);
+  const uri = barsUri(assets, interval, from, to);
   const parsed = BarsReply.safeParse(await read(uri));
   if (!parsed.success) throw new Error(`${thread} sent its bars in the wrong shape`);
   const bars = parsed.data.bars as Bar[];
-  return { bars, fingerprint: canonicalHash({ thread, pair, interval, bars }), uri };
+  return { bars, fingerprint: canonicalHash({ thread, assets, interval, bars }), uri };
 }

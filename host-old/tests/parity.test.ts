@@ -72,16 +72,16 @@ const template = async (w: Awaited<ReturnType<typeof world>>, side: "buy" | "sel
 
 describe("the door and a test give the same answers", () => {
   // Every way a thread, a policy or a threshold can refuse an entry. Each row is asked of both.
-  const ROWS: { name: string; pair?: string; side?: "buy" | "sell"; qty?: object; orb?: object; sector?: object; settles?: boolean; says: string }[] = [
-    { name: "a pair the orb doesn't allow", orb: { pairs: ["OTHER/USDC"] }, says: "OPEN/USDC isn't allowed on this orb" },
+  const ROWS: { name: string; assets?: readonly string[]; side?: "buy" | "sell"; qty?: object; orb?: object; sector?: object; settles?: boolean; says: string }[] = [
+    { name: "a pair the orb doesn't allow", orb: { assets: [["x:OTHER", "x:USDC"]] }, says: "x:OPEN / x:USDC isn't allowed on this orb" },
     { name: "a short, without your key", side: "sell", says: "your policy doesn't allow shorts" },
     { name: "a short, with your key", side: "sell", sector: { allow_short: true }, says: "spot can't open with a sell: shorting is a mode of its own, and it isn't built" },
-    { name: "a perp", pair: "PERP/USDC", says: "PERP/USDC is perp, and Agentix has no mode that trades it yet" },
-    { name: "a kind the thread doesn't declare", pair: "OPTN/USDC", says: "parity-net doesn't declare option, and OPTN/USDC is one" },
-    { name: "past its expiry", pair: "GONE/USDC", says: "GONE/USDC has expired" },
-    { name: "under the minimum value", pair: "DEAR/USDC", says: "DEAR/USDC has a minimum value of 1000000" },
-    { name: "under the minimum size", pair: "HUGE/USDC", says: "1000000000000000000 is below the minimum of 1000 on HUGE/USDC, once on its lot step of 0.001" },
-    { name: "counted in another coin", pair: "COIN/USDC", says: "COIN/USDC counts in paper:other, not paper:eth" },
+    { name: "a perp", assets: ["x:PERP", "x:USDC"], says: "PERP/USDC is perp, and Agentix has no mode that trades it yet" },
+    { name: "a kind the thread doesn't declare", assets: ["x:OPTN", "x:USDC"], says: "parity-net doesn't declare option, and OPTN/USDC is one" },
+    { name: "past its expiry", assets: ["x:GONE", "x:USDC"], says: "GONE/USDC has expired" },
+    { name: "under the minimum value", assets: ["x:DEAR", "x:USDC"], says: "DEAR/USDC has a minimum value of 1000000" },
+    { name: "under the minimum size", assets: ["x:HUGE", "x:USDC"], says: "1000000000000000000 is below the minimum of 1000 on HUGE/USDC, once on its lot step of 0.001" },
+    { name: "counted in another coin", assets: ["x:COIN", "x:USDC"], says: "COIN/USDC counts in paper:other, not paper:eth" },
     { name: "over a limit in its own coin", orb: { max_per_trade: { asset: "paper:eth", amount: "1" } }, says: "1000000000000000000 paper:eth is over the limit of 1 per trade" },
     { name: "a limit in a coin it can't measure", orb: { max_per_trade: { asset: "paper:other", amount: "1" } }, says: "the per-trade limit is in paper:other and this trade is in paper:eth, so the door can't measure it" },
     { name: "the sector at its open missions", sector: { max_open_missions: 0 }, says: "the sector is at its limit of 0 open missions" },
@@ -98,10 +98,10 @@ describe("the door and a test give the same answers", () => {
       await w.call("PUT", `/orbs/${w.orb.id}/policy`, row.orb ?? {});
       await w.call("PUT", `/sectors/${w.sector.id}/policy`, row.sector ?? {});
       if (row.settles) await Bun.sleep(800);
-      const pair = row.pair ?? "OPEN/USDC";
+      const assets = row.assets ?? ["x:OPEN", "x:USDC"];
       const side = row.side ?? "buy";
-      const door = await w.call("POST", "/missions", { command_id: cmd(), orb_id: w.orb.id, pair, side, qty: row.qty ?? QTY });
-      const inTest = await w.runTest((side === "buy" ? buy : sell).version_id, { pair, orb_id: w.orb.id, ...(row.qty ? { qty: row.qty } : {}) });
+      const door = await w.call("POST", "/missions", { command_id: cmd(), orb_id: w.orb.id, assets, side, qty: row.qty ?? QTY });
+      const inTest = await w.runTest((side === "buy" ? buy : sell).version_id, { assets, orb_id: w.orb.id, ...(row.qty ? { qty: row.qty } : {}) });
       expect([row.name, door.status]).toEqual([row.name, 409]);
       expect([row.name, door.body.error]).toEqual([row.name, expect.stringContaining(row.says)]);
       expect([row.name, inTest.report?.refused?.[0]?.reason]).toEqual([row.name, door.body.error]);
@@ -112,10 +112,10 @@ describe("the door and a test give the same answers", () => {
   test("a pair the thread doesn't have: the door refuses, and the test won't run", async () => {
     const w = await world();
     const buy = await template(w, "buy");
-    const door = await w.call("POST", "/missions", { command_id: cmd(), orb_id: w.orb.id, pair: "NOPE/USDC", side: "buy", qty: QTY });
-    const t = await w.runTest(buy.version_id, { pair: "NOPE/USDC", orb_id: w.orb.id });
-    expect(door.body.error).toBe("parity-net has no pair NOPE/USDC");
-    expect([t.state, t.reason]).toEqual(["failed", "parity-net has no pair NOPE/USDC"]);
+    const door = await w.call("POST", "/missions", { command_id: cmd(), orb_id: w.orb.id, assets: ["x:NOPE", "x:USDC"], side: "buy", qty: QTY });
+    const t = await w.runTest(buy.version_id, { assets: ["x:NOPE", "x:USDC"], orb_id: w.orb.id });
+    expect(door.body.error).toBe("parity-net has no x:NOPE / x:USDC");
+    expect([t.state, t.reason]).toEqual(["failed", "parity-net has no x:NOPE / x:USDC"]);
   }, 40_000);
 });
 
@@ -124,7 +124,7 @@ describe("thresholds in a test", () => {
     const w = await world();
     const t = await template(w, "buy", { blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "true" }] });
     await w.call("PUT", `/sectors/${w.sector.id}/policy`, { thresholds: [{ id: "two", code: "fills >= 2", effect: "reduce" }] });
-    const r = (await w.runTest(t.version_id, { pair: "OPEN/USDC", orb_id: w.orb.id })).report;
+    const r = (await w.runTest(t.version_id, { assets: ["x:OPEN", "x:USDC"], orb_id: w.orb.id })).report;
     expect(r.fills.length).toBe(2);
     expect(r.kills[0]).toMatchObject({ id: "two", level: "reduce", change: "raised" });
     // Once it stands, the kill says no, as it does live.
@@ -136,7 +136,7 @@ describe("thresholds in a test", () => {
     const w = await world();
     const t = await template(w, "buy", { blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "true" }] });
     await w.call("PUT", `/sectors/${w.sector.id}/policy`, { thresholds: [{ id: "busy", code: "fills == 1", effect: "reduce" }] });
-    const r = (await w.runTest(t.version_id, { pair: "OPEN/USDC", orb_id: w.orb.id })).report;
+    const r = (await w.runTest(t.version_id, { assets: ["x:OPEN", "x:USDC"], orb_id: w.orb.id })).report;
     expect(r.kills.map((k: any) => k.change)).toEqual(["raised", "lifted"]);
     expect(r.fills.filter((f: any) => f.side === "buy").length).toBeGreaterThan(1); // it traded again once clear
   }, 40_000);
@@ -145,7 +145,7 @@ describe("thresholds in a test", () => {
     const w = await world();
     const t = await template(w, "buy");
     await w.call("PUT", `/sectors/${w.sector.id}/policy`, { thresholds: [{ id: "out", code: "fills > 0", effect: "flatten" }] });
-    const r = (await w.runTest(t.version_id, { pair: "OPEN/USDC", orb_id: w.orb.id })).report;
+    const r = (await w.runTest(t.version_id, { assets: ["x:OPEN", "x:USDC"], orb_id: w.orb.id })).report;
     expect(r.kills).toEqual([expect.objectContaining({ id: "out", level: "flatten", change: "raised" })]);
     expect(r.fills.map((f: any) => f.side)).toEqual(["buy", "sell"]);
     expect(r.still_open).toBe(0);
@@ -154,7 +154,7 @@ describe("thresholds in a test", () => {
   test("with no orb named, the report says your rules weren't applied", async () => {
     const w = await world();
     const t = await template(w, "buy");
-    const r = (await w.runTest(t.version_id, { pair: "OPEN/USDC" })).report;
+    const r = (await w.runTest(t.version_id, { assets: ["x:OPEN", "x:USDC"] })).report;
     expect(r.fidelity_gaps.join(" ")).toContain("No orb was named");
   }, 40_000);
 });
@@ -164,13 +164,13 @@ describe("what a close can sell, in a test", () => {
     const w = await world();
     const t = await template(w, "buy", { blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "true" }] });
     // The fee comes out of the coin bought, so 1 ETH leaves 0.999 and a bit: off the 0.001 lot.
-    const r = (await w.runTest(t.version_id, { pair: "OPEN/USDC", costs: { fee_bps: 7 } })).report;
+    const r = (await w.runTest(t.version_id, { assets: ["x:OPEN", "x:USDC"], costs: { fee_bps: 7 } })).report;
     const close = r.fills.find((f: any) => f.side === "sell");
     expect(BigInt(close.qty.amount) % 1_000_000_000_000_000n).toBe(0n);
     expect(r.dust_left).toBeGreaterThan(0);
     expect(r.fills.filter((f: any) => f.side === "buy").length).toBeGreaterThan(1); // the trade ended, so the next could start
     // Paid from the quote coin instead, 1 ETH is 1 ETH: on the lot, with nothing left over.
-    const quoted = (await w.runTest(t.version_id, { pair: "OPEN/USDC", costs: { fee_bps: 7 }, fee_in: "quote" })).report;
+    const quoted = (await w.runTest(t.version_id, { assets: ["x:OPEN", "x:USDC"], costs: { fee_bps: 7 }, fee_in: "quote" })).report;
     expect(quoted.dust_left).toBe(0);
   }, 40_000);
 });
@@ -181,17 +181,17 @@ describe("a limit in USD", () => {
     const t = await template(w, "buy");
     await w.call("PUT", `/orbs/${w.orb.id}/policy`, { max_per_trade: { asset: "fiat:usd", amount: "1000000000000" } }); // $10,000
     // No source chosen: it can't be priced, and the door's words say so.
-    const none = (await w.runTest(t.version_id, { pair: "OPEN/USDC", orb_id: w.orb.id })).report;
+    const none = (await w.runTest(t.version_id, { assets: ["x:OPEN", "x:USDC"], orb_id: w.orb.id })).report;
     expect(none.refused[0].reason).toContain("nothing could price this trade");
     expect(none.fidelity_gaps.join(" ")).toContain("No price source");
     expect((await w.call("PUT", "/price_source", { thread: "parity-net" })).status).toBeLessThan(300);
     // The fixture's 1 coin is $250 in USD, against 100 in USDC: treating the quote as a dollar would say 100.
-    const room = (await w.runTest(t.version_id, { pair: "OPEN/USDC", orb_id: w.orb.id })).report;
+    const room = (await w.runTest(t.version_id, { assets: ["x:OPEN", "x:USDC"], orb_id: w.orb.id })).report;
     expect(room.fills.length).toBe(1);
     await w.call("PUT", `/orbs/${w.orb.id}/policy`, { max_per_trade: { asset: "fiat:usd", amount: "20000000000" } }); // $200
-    const over = (await w.runTest(t.version_id, { pair: "OPEN/USDC", orb_id: w.orb.id })).report;
+    const over = (await w.runTest(t.version_id, { assets: ["x:OPEN", "x:USDC"], orb_id: w.orb.id })).report;
     expect(over.refused[0].reason).toContain("over the limit");
-    const door = await w.call("POST", "/missions", { command_id: cmd(), orb_id: w.orb.id, pair: "OPEN/USDC", side: "buy", qty: QTY });
+    const door = await w.call("POST", "/missions", { command_id: cmd(), orb_id: w.orb.id, assets: ["x:OPEN", "x:USDC"], side: "buy", qty: QTY });
     expect(door.body.error).toContain("over the limit");
   }, 60_000);
 });
@@ -200,7 +200,7 @@ describe("costs", () => {
   test("a paper orb's fee is named as its setting, not as your account's", async () => {
     const w = await world();
     const t = await template(w, "buy");
-    const r = (await w.runTest(t.version_id, { pair: "OPEN/USDC", orb_id: w.orb.id })).report;
+    const r = (await w.runTest(t.version_id, { assets: ["x:OPEN", "x:USDC"], orb_id: w.orb.id })).report;
     expect(r.cost_sources.fee_bps).toBe("this paper orb's setting");
   }, 40_000);
 
@@ -212,23 +212,23 @@ describe("costs", () => {
     sector("live", 1);
     sector("paper", 2);
     db.query("INSERT INTO threads (id, orb_id, name, release_hash, role, state, created_at) VALUES (1, 1, 'real', 'h', 'network', 'attached', 1)").run();
-    db.query("INSERT INTO deployments (id, sector_id, orb_id, version_id, pair, interval, qty, state, sources, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 'A/B', '1m', '{}', 'deployed', '{}', 'd', 'h', 1)").run();
+    db.query("INSERT INTO deployments (id, sector_id, orb_id, version_id, assets, interval, qty, state, sources, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, '[\"x:A\",\"x:B\"]', '1m', '{}', 'deployed', '{}', 'd', 'h', 1)").run();
     let seq = 0;
     const entry = (i: number, sectorId: number, simulated: boolean, price: string) => {
-      const key = `signal:1:A/B:${i}`;
-      db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, pair, side, started_by, state, entry_tried, command_id, command_hash, created_at) VALUES (?, ?, 1, 1, 1, 'A/B', 'buy', 'reflex', 'closed', 1, ?, 'h', 1)").run(i + 1, sectorId, key);
-      db.query("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, pair, side, qty_amount, qty_asset, qty_decimals, state, started_by, created_at) VALUES (?, ?, 1, ?, 1, 'trade', 'open', 'A/B', 'buy', '1', 'a', 0, 'done', 'reflex', 1)").run(`a${i}`, sectorId, i + 1);
+      const key = `signal:1:x:A-x:B:${i}`;
+      db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, assets, display, side, started_by, state, entry_tried, command_id, command_hash, created_at) VALUES (?, ?, 1, 1, 1, '[\"x:A\",\"x:B\"]', 'A/B', 'buy', 'reflex', 'closed', 1, ?, 'h', 1)").run(i + 1, sectorId, key);
+      db.query("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, assets, display, side, qty_amount, qty_asset, qty_decimals, state, started_by, created_at) VALUES (?, ?, 1, ?, 1, 'trade', 'open', '[\"x:A\",\"x:B\"]', 'A/B', 'buy', '1', 'a', 0, 'done', 'reflex', 1)").run(`a${i}`, sectorId, i + 1);
       db.query("INSERT INTO journal (sector_id, seq, type, by_kind, cause, at, visible_at, content) VALUES (?, ?, 'signal', 'reflex', ?, 1, 1, ?)").run(sectorId, ++seq, key, JSON.stringify({ bar_t: 60_000, close: 100 }));
       db.query("INSERT INTO journal (sector_id, seq, type, by_kind, cause, at, visible_at, content) VALUES (?, ?, 'fill', 'thread', ?, ?, 1, ?)").run(sectorId, ++seq, `a${i}`, 120_500, JSON.stringify({ price, side: "buy", simulated }));
     };
     for (let i = 0; i < FILLS_TO_MEASURE - 1; i++) entry(i, 1, false, "100.20");
-    expect(measuredCosts(db, "real", "A/B")).toBeNull();
+    expect(measuredCosts(db, "real", ["x:A", "x:B"])).toBeNull();
     // Simulated fills and paper sectors teach nothing.
     entry(100, 1, true, "150");
     entry(101, 2, false, "150");
-    expect(measuredCosts(db, "real", "A/B")).toBeNull();
+    expect(measuredCosts(db, "real", ["x:A", "x:B"])).toBeNull();
     entry(102, 1, false, "100.20");
-    expect(measuredCosts(db, "real", "A/B")).toEqual({ slippage_bps: 20, delay_ms: 500, fills: FILLS_TO_MEASURE });
+    expect(measuredCosts(db, "real", ["x:A", "x:B"])).toEqual({ slippage_bps: 20, delay_ms: 500, fills: FILLS_TO_MEASURE });
   });
 });
 
@@ -239,23 +239,23 @@ describe("what a strategy needs", () => {
     const w = await world();
     const t = (await w.call("POST", "/templates", { command_id: cmd(), name: "I", blocks: blocks('close("1m", 0) > 0.0') })).body;
     expect(t.version_id).toBeDefined();
-    const r = await w.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: w.orb.id, pair: "OPEN/USDC", interval: "1m", qty: QTY });
+    const r = await w.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: w.orb.id, assets: ["x:OPEN", "x:USDC"], interval: "1m", qty: QTY });
     expect(r.status).toBeLessThan(300);
   }, 30_000);
 
   test("data with a past is replayed as it became known, and data that only exists live is disarmed by name", async () => {
     const w = await world();
     const has = (await w.call("POST", "/templates", { command_id: cmd(), name: "D", needs: { news: { data: "news-eth" } }, blocks: blocks('data("news", "score") >= 0.0') })).body;
-    const replayed = (await w.runTest(has.version_id, { pair: "OPEN/USDC", to: T0 + 300_000 })).report;
+    const replayed = (await w.runTest(has.version_id, { assets: ["x:OPEN", "x:USDC"], to: T0 + 300_000 })).report;
     expect(replayed.fills.length).toBeGreaterThan(0);
     expect(replayed.fidelity_gaps.join(" ")).not.toContain("disarmed");
     const live = (await w.call("POST", "/templates", { command_id: cmd(), name: "L", needs: { now: { data: "news-now", in_test: "block" } }, blocks: blocks('data("now", "score") >= 0.0') })).body;
-    const off = (await w.runTest(live.version_id, { pair: "OPEN/USDC" })).report;
+    const off = (await w.runTest(live.version_id, { assets: ["x:OPEN", "x:USDC"] })).report;
     expect(off.fills).toEqual([]);
     expect(off.fidelity_gaps.join(" ")).toContain("the news-now topic has no past to replay");
     // Its stop can't be disarmed: there is no such trade.
     const level = (await w.call("POST", "/templates", { command_id: cmd(), name: "S", needs: { now: { data: "news-now", in_test: "pass" } }, blocks: blocks("true"), entry: { side: "buy", stop: 'data("now", "score") * 1.0' } })).body;
-    const refused = await w.runTest(level.version_id, { pair: "OPEN/USDC" });
+    const refused = await w.runTest(level.version_id, { assets: ["x:OPEN", "x:USDC"] });
     expect([refused.state, refused.reason]).toEqual(["failed", "the entry reads the news-now topic, and a test can't give it"]);
   }, 60_000);
 });
@@ -264,7 +264,7 @@ describe("a test in its own sandbox", () => {
   test("the host keeps answering while a long test runs, and cancelling stops it", async () => {
     const w = await world();
     const t = (await w.call("POST", "/templates", { command_id: cmd(), name: "Long", blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "bars_held > 20" }] })).body;
-    const run = (await w.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "parity-net", pair: "OPEN/USDC", interval: "1m", from: Date.UTC(2025, 0, 1), to: Date.UTC(2026, 0, 1), qty: QTY })).body;
+    const run = (await w.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], interval: "1m", from: Date.UTC(2025, 0, 1), to: Date.UTC(2026, 0, 1), qty: QTY })).body;
     // Reading a year and handing it over is the host's part. The walk and the report's hash aren't.
     let slowest = 0;
     let sawIt = false;
@@ -280,7 +280,7 @@ describe("a test in its own sandbox", () => {
     console.log(`the host's longest pause during a year's test, about 50,000 fills: ${slowest} ms`);
     // What's left is reading a year and storing the report, both far shorter than the walk.
     expect(slowest).toBeLessThan(1500);
-    const again = (await w.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "parity-net", pair: "OPEN/USDC", interval: "1m", from: Date.UTC(2025, 0, 1), to: Date.UTC(2026, 0, 1), qty: QTY })).body;
+    const again = (await w.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "parity-net", assets: ["x:OPEN", "x:USDC"], interval: "1m", from: Date.UTC(2025, 0, 1), to: Date.UTC(2026, 0, 1), qty: QTY })).body;
     for (let i = 0; i < 2000 && (await w.call("GET", `/tests/${again.id}`)).body.state !== "running"; i++) await Bun.sleep(5);
     await Bun.sleep(2500); // well inside the sandbox's walk by now
     const run2 = again;
@@ -295,12 +295,12 @@ describe("a test in its own sandbox", () => {
 });
 
 describe("blocks reading what threads broadcast, live", () => {
-  const QUOTE_PAIR = "QUOTE/USDC";
+  const QUOTE_PAIR = ["x:QUOTE", "x:USDC"];
   const ONE = { amount: "1", asset: "paper:eth", decimals: 0 };
   const listening = () => world("fault-net", {}, ["quote-dex"]);
-  const deploy = async (w: Awaited<ReturnType<typeof world>>, needs: object, code: string, pair = QUOTE_PAIR) => {
+  const deploy = async (w: Awaited<ReturnType<typeof world>>, needs: object, code: string, assets = QUOTE_PAIR) => {
     const t = (await w.call("POST", "/templates", { command_id: cmd(), name: "L", needs, blocks: [{ kind: "probe", name: "p", code }, { kind: "auto_exit", name: "x", code: "false" }] })).body;
-    const d = (await w.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: w.orb.id, pair, interval: "1s", qty: ONE })).body;
+    const d = (await w.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: w.orb.id, assets, interval: "1s", qty: ONE })).body;
     await w.call("POST", `/deployments/${d.id}/approve`, { values_hash: d.values_hash });
     return d;
   };
@@ -318,12 +318,12 @@ describe("blocks reading what threads broadcast, live", () => {
     const w = await listening();
     await deploy(w, { book: { quotes: true, in_test: "pass" } }, 'quote("bid") > 1.0');
     await until(async () => (await entries(w, "signal")).length > 0, "a signal from the quote");
-    expect((await w.call("GET", "/bus")).body.subjects["market.quote-dex.QUOTE-USDC.quote"].count).toBeGreaterThan(0);
+    expect((await w.call("GET", "/bus")).body.subjects["market.quote-dex.x:QUOTE-x:USDC.quote"].count).toBeGreaterThan(0);
   }, 40_000);
 
   test("with no quote heard the block can't say, on the record, and fires nothing", async () => {
     const w = await listening();
-    await deploy(w, { book: { quotes: true, in_test: "pass" } }, 'quote("bid") > 1.0', "SILENT/USDC");
+    await deploy(w, { book: { quotes: true, in_test: "pass" } }, 'quote("bid") > 1.0', ["x:SILENT", "x:USDC"]);
     await until(async () => (await entries(w, "block.unknown")).length > 0, "it saying it can't answer");
     expect(await entries(w, "signal")).toEqual([]);
   }, 40_000);
@@ -332,7 +332,7 @@ describe("blocks reading what threads broadcast, live", () => {
     const w = await listening();
     await deploy(w, { book: { quotes: true, in_test: "pass" } }, 'quote("bid") > 1000000.0');
     await deploy(w, { book: { quotes: true, in_test: "pass" } }, 'quote("ask") > 1000000.0');
-    const count = async () => (await w.call("GET", "/bus")).body.subjects["market.quote-dex.QUOTE-USDC.quote"]?.count ?? 0;
+    const count = async () => (await w.call("GET", "/bus")).body.subjects["market.quote-dex.x:QUOTE-x:USDC.quote"]?.count ?? 0;
     await until(async () => (await count()) > 0, "a quote");
     const before = await count();
     await Bun.sleep(2000);
@@ -383,7 +383,7 @@ describe("a stop in a test", () => {
   test("rests on the tick, on the side that triggers sooner, as the door sets it", async () => {
     const w = await world("agree-net");
     const t = await template(w, "buy", { entry: { side: "buy", stop: "close(0) - 1.234567" } });
-    const r = (await w.runTest(t.version_id, { pair: "ETH/USDC", interval: "1s", from: T0, to: T0 + 30_000, costs: { slippage_bps: 0 } })).report;
+    const r = (await w.runTest(t.version_id, { assets: ["x:ETH", "x:USDC"], interval: "1s", from: T0, to: T0 + 30_000, costs: { slippage_bps: 0 } })).report;
     const stop = r.fills.find((f: any) => f.basis === "stop");
     expect(stop).toBeDefined();
     expect(Number(stop.price) * 100).toBeCloseTo(Math.round(Number(stop.price) * 100), 6);
@@ -395,7 +395,7 @@ describe("a test and a paper orb", () => {
     const w = await world("agree-net", {});
     const t = (await w.call("POST", "/templates", { command_id: cmd(), name: "A", blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "bars_held > 0" }] })).body;
     const qty = { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 };
-    const d = (await w.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: w.orb.id, pair: "ETH/USDC", interval: "1s", qty })).body;
+    const d = (await w.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: w.orb.id, assets: ["x:ETH", "x:USDC"], interval: "1s", qty })).body;
     await w.call("POST", `/deployments/${d.id}/approve`, { values_hash: d.values_hash });
     const fillsOnPaper = async () => ((await w.call("GET", `/sectors/${w.sector.id}/journal`)).body as any[]).filter((e) => e.type === "fill");
     for (let i = 0; i < 800 && (await fillsOnPaper()).length < 2; i++) await Bun.sleep(25);
@@ -403,7 +403,7 @@ describe("a test and a paper orb", () => {
     expect(paper.length).toBeGreaterThanOrEqual(2);
     const signal = ((await w.call("GET", `/sectors/${w.sector.id}/journal`)).body as any[]).find((e) => e.type === "signal").content.bar_t as number;
     await w.call("POST", `/deployments/${d.id}/undeploy`, {});
-    const asked = (await w.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "agree-net", pair: "ETH/USDC", interval: "1s", from: signal, to: Date.now() - 1, qty, orb_id: w.orb.id, starting: [USDC], costs: { fee_bps: 10, slippage_bps: 5, delay_ms: 1, volume_share_bps: 10_000 } })).body;
+    const asked = (await w.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "agree-net", assets: ["x:ETH", "x:USDC"], interval: "1s", from: signal, to: Date.now() - 1, qty, orb_id: w.orb.id, starting: [USDC], costs: { fee_bps: 10, slippage_bps: 5, delay_ms: 1, volume_share_bps: 10_000 } })).body;
     let test_: any;
     for (let i = 0; i < 400; i++) {
       test_ = (await w.call("GET", `/tests/${asked.id}`)).body;

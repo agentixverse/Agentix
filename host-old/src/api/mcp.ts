@@ -15,6 +15,7 @@ import { raiseFromAssistant } from "../reflex/adjustments";
 import { ThreadSaysNo, type Sandboxes } from "../sandbox/sandboxes";
 import { argumentsOf, expand, matches, type Read } from "../threads/gateway";
 import { KillRefused } from "../trading/kills";
+import { type AssetList, assetsSubject } from "../modes/assets";
 
 /** My numbers, to check against a real venue at 3.4. */
 export const READS_PER_MINUTE = 60;
@@ -26,7 +27,7 @@ const MINUTE_MS = 60_000;
 export const BODY_META = "agentix/body";
 const BY = { kind: "assistant" as const };
 
-export type Wanted = { pair: string; interval: string; quotes?: boolean };
+export type Wanted = { assets: AssetList; interval: string; quotes?: boolean };
 type Orb = { id: number; sector_id: number };
 type Deps = { token: string; db: () => Database | null; sandboxes: Pick<Sandboxes, "read" | "get">; bus: () => Bus | null; onWantedChanged: () => void; readsPerMinute?: number };
 
@@ -37,20 +38,20 @@ export function fromResource(resource: string): { orb: number; thread: string; u
   return m ? { orb: Number(m[1]), thread: m[2]!, uri: `${m[3]}://${m[4]}` } : null;
 }
 
-const subjectPair = (pair: string) => decodeURIComponent(pair).replace("/", "-").replaceAll(".", "_");
 
 /** The bus subject that carries what this read would answer, if any does. */
-export function subjectOf(thread: string, orb: number, uri: string): { subject: string; wanted?: Wanted | { pair: string; quotes: true } } | null {
+export function subjectOf(thread: string, orb: number, uri: string): { subject: string; wanted?: Wanted | { assets: AssetList; quotes: true } } | null {
   const [path, query] = uri.split("?") as [string, string | undefined];
   if (path === "statement://orb") return { subject: `statement.${orb}` };
   const topic = /^data:\/\/([a-z0-9-]+)$/.exec(path);
   if (topic) return { subject: `data.${thread}.${topic[1]}` };
   const market = /^market:\/\/(.+)\/(ohlc|quote)$/.exec(path);
   if (!market) return null;
-  const pair = market[1]!.split("/").map(decodeURIComponent).join("/");
-  if (market[2] === "quote") return { subject: `market.${thread}.${subjectPair(pair)}.quote`, wanted: { pair, quotes: true } };
+  // A list travels as path parts: reading the parts is reading the address, not a name.
+  const assets = market[1]!.split("/").map(decodeURIComponent);
+  if (market[2] === "quote") return { subject: `market.${thread}.${assetsSubject(assets)}.quote`, wanted: { assets, quotes: true } };
   const interval = new URLSearchParams(query ?? "").get("interval");
-  return interval ? { subject: `market.${thread}.${subjectPair(pair)}.bar.${interval}`, wanted: { pair, interval } } : null;
+  return interval ? { subject: `market.${thread}.${assetsSubject(assets)}.bar.${interval}`, wanted: { assets, interval } } : null;
 }
 
 /** Drops a client that stopped reading, rather than holding what it hasn't read for ever. */
@@ -109,7 +110,7 @@ export function createMcpEndpoint(deps: Deps) {
 
   // ── what is listened to ──────────────────────────────
   const events = new InMemoryServerEventBus();
-  const listening = new Map<string, { count: number; off: () => void; thread: string; wanted?: Wanted | { pair: string; quotes: true } }>();
+  const listening = new Map<string, { count: number; off: () => void; thread: string; wanted?: Wanted | { assets: AssetList; quotes: true } }>();
 
   /** A resource this orb really offers, with the bus subject that carries it. What has none can't be listened to. */
   function listenable(resource: string) {

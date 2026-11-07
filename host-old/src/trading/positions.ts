@@ -1,11 +1,12 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { isOneOf, move, stateSchema } from "@agentix/kernel";
+import { isOneOf, move, row, rows, stateSchema } from "@agentix/kernel";
 import { ACTION_IN_FLIGHT, actionMachine, missionMachine, type MissionState } from "../lifecycle/machines";
 import { accounts, balanceOf } from "./books";
 import { settle } from "./engine";
 import { append, BY_KINDS, fillsOf, type By } from "./journal";
 import { finishWindDown } from "../reflex/winding";
+import { fromKey } from "../modes/assets";
 
 const SideSchema = z.enum(["buy", "sell"]);
 export type Side = z.infer<typeof SideSchema>;
@@ -17,7 +18,9 @@ export const MissionRow = z.object({
   thread_id: z.number(),
   deployment_id: z.number().nullable(),
   version_id: z.number().nullable().optional(),
-  pair: z.string(),
+  // Stored as one string; read back as the list it is.
+  assets: z.string().transform(fromKey),
+  display: z.string(),
   side: SideSchema,
   started_by: z.enum(BY_KINDS),
   state: stateSchema(missionMachine),
@@ -33,7 +36,8 @@ export const ActionRow = z.object({
   kind: z.string(),
   effect: z.enum(["open", "close", "stop", "cancel"]),
   target_id: z.string().nullable(),
-  pair: z.string().nullable(),
+  assets: z.string().nullable().transform((k) => (k === null ? null : fromKey(k))),
+  display: z.string().nullable(),
   side: SideSchema.nullable(),
   qty_amount: z.string(),
   qty_asset: z.string(),
@@ -50,13 +54,13 @@ export type Action = z.infer<typeof ActionRow>;
 export const isInFlight = (a: Action) => isOneOf(ACTION_IN_FLIGHT, a.state);
 
 export function getMission(db: Database, id: number): Mission | null {
-  return db.query("SELECT * FROM missions WHERE id = ?").get(id) as Mission | null;
+  return row(MissionRow, db.query("SELECT * FROM missions WHERE id = ?").get(id));
 }
 
 export const actionsOf = (db: Database, missionId: number): Action[] =>
-  db.query("SELECT * FROM actions WHERE mission_id = ? ORDER BY created_at, id").all(missionId) as Action[];
+  rows(ActionRow, db.query("SELECT * FROM actions WHERE mission_id = ? ORDER BY created_at, id").all(missionId));
 
-export const getAction = (db: Database, id: string): Action | null => db.query("SELECT * FROM actions WHERE id = ?").get(id) as Action | null;
+export const getAction = (db: Database, id: string): Action | null => row(ActionRow, db.query("SELECT * FROM actions WHERE id = ?").get(id));
 
 /** How much of an action has filled: the sum of its fills, in whole units. */
 export const filledOf = (db: Database, actionId: string): bigint =>

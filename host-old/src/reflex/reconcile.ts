@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
+import { type AssetList, assetsKey, assetsPath, assetsText, fromKey, sameAssets } from "../modes/assets";
 import { Amounts, BrokenRule, failPoint, Money, type MoneyWire, row, rows, sqlList } from "@agentix/kernel";
 import { ACTION_FINAL, ACTION_IN_FLIGHT } from "../lifecycle/machines";
 import { type Sandboxes, Statement, ThreadUnavailable } from "../sandbox/sandboxes";
@@ -53,8 +54,8 @@ export function correctPosition(d: Database, m: z.infer<typeof MissionRow>, by_:
   settleMission(d, m.id, by);
 }
 
-export const stated = (s: Statement, pair: string, side: string) => {
-  const found = s.positions?.find((p) => p.pair === pair && p.side === (side === "buy" ? "long" : "short"));
+export const stated = (s: Statement, assets: AssetList, side: string) => {
+  const found = s.positions?.find((p) => sameAssets(p.assets, assets) && p.side === (side === "buy" ? "long" : "short"));
   return found ? BigInt(found.qty.amount) : 0n;
 };
 
@@ -63,8 +64,8 @@ function checkPositions(d: Database, orb: { id: number; sector_id: number }, s: 
   const ours = new Map<string, bigint>();
   for (const m of holding(d, orb.id)) {
     const have = positionOf(d, m.id);
-    ours.set(`${m.pair} ${m.side === "buy" ? "long" : "short"}`, have);
-    const venue = stated(s, m.pair, m.side);
+    ours.set(`${assetsKey(m.assets)} ${m.side === "buy" ? "long" : "short"}`, have);
+    const venue = stated(s, m.assets, m.side);
     const id = `position_disputed:mission-${m.id}`;
     if (venue >= have) {
       liftKill(d, orb.sector_id, id, "the venue holds it again", REFLEX, "conditionMet");
@@ -80,14 +81,14 @@ function checkPositions(d: Database, orb: { id: number; sector_id: number }, s: 
     }
     if (!standingKills(d, orb.sector_id).some((k) => k.id === id)) {
       append(d, { sector_id: orb.sector_id, type: "reconcile.disputed", by: REFLEX, cause: String(m.id), content: { mission_id: m.id, ours: String(have), venue: String(venue), as_of: s.as_of } });
-      raiseKill(d, orb.sector_id, { reason: "position_disputed", scope: { kind: "mission", id: m.id }, why: `we hold ${have} of ${m.pair}, and the venue says ${venue}` }, REFLEX);
+      raiseKill(d, orb.sector_id, { reason: "position_disputed", scope: { kind: "mission", id: m.id }, why: `we hold ${have} of ${m.display}, and the venue says ${venue}` }, REFLEX);
     }
   }
   // A position Agentix never opened is never adopted: no new risk, until you decide.
   const outside: string[] = JSON.parse(orbFacts(d, orb.id).outside_care ?? "[]");
-  const foreign = new Set(s.positions.filter((p) => !outside.includes(p.pair) && BigInt(p.qty.amount) > (ours.get(`${p.pair} ${p.side}`) ?? 0n)).map((p) => p.pair));
+  const foreign = new Set(s.positions.filter((p) => !outside.includes(assetsKey(p.assets)) && BigInt(p.qty.amount) > (ours.get(`${assetsKey(p.assets)} ${p.side}`) ?? 0n)).map((p) => assetsKey(p.assets)));
   for (const p of s.positions) {
-    if (foreign.has(p.pair)) raiseKill(d, orb.sector_id, { reason: "foreign_position", scope: { kind: "orb", id: orb.id }, detail: p.pair, why: `the venue holds ${p.qty.amount} of ${p.pair}, and no trade here opened it` }, REFLEX);
+    if (foreign.has(assetsKey(p.assets))) raiseKill(d, orb.sector_id, { reason: "foreign_position", scope: { kind: "orb", id: orb.id }, detail: assetsKey(p.assets), why: `the venue holds ${p.qty.amount} of ${assetsText(p.assets)}, and no trade here opened it` }, REFLEX);
   }
   for (const k of standingKills(d, orb.sector_id)) {
     const prefix = `foreign_position:orb-${orb.id}:`;
@@ -178,20 +179,20 @@ export async function statementHeard(d: Database, sandboxes: Pick<Sandboxes, "st
   const statement = parsed.data;
   // Read before our newest fill, or with something on its way, it isn't of one moment with the
   // record. The thread is alive, so this isn't silence, and the next one decides.
-  const unsettled = rows(z.object({ state: z.string(), qty_asset: z.string().nullable(), pair: z.string().nullable(), thread_id: z.number() }), d.query(`SELECT state, qty_asset, pair, thread_id FROM actions WHERE orb_id = ? AND state IN ${sqlList(UNSETTLED)}`).all(orb.id));
+  const unsettled = rows(z.object({ state: z.string(), qty_asset: z.string().nullable(), assets: z.string().nullable(), thread_id: z.number() }), d.query(`SELECT state, qty_asset, assets, thread_id FROM actions WHERE orb_id = ? AND state IN ${sqlList(UNSETTLED)}`).all(orb.id));
   if (unsettled.some((a) => a.state !== "unknown") || statement.as_of <= lastMoved(d, orb.id)) {
     heardMap(d).set(orb.id, Date.now());
     return;
   }
   // A reply that was lost can stay unknown for as long as a venue takes to answer. It says nothing of
-  // any coin but the two of its pair, so the rest are still compared.
+  // any coin but those of its own list, so the rest are still compared.
   const untouched = new Set<string>();
   try {
     for (const a of unsettled) {
       if (a.qty_asset) untouched.add(a.qty_asset);
       const t = row(z.object({ name: z.string(), release_hash: z.string() }), d.query("SELECT name, release_hash FROM threads WHERE id = ?").get(a.thread_id));
-      if (a.pair && t) {
-        const i = Instrument.nullable().parse(await sandboxes.read({ thread: t.name, release_hash: t.release_hash, orb_id: orb.id, sector_id: orb.sector_id }, `instruments://${a.pair.split("/").map(encodeURIComponent).join("/")}`));
+      if (a.assets && t) {
+        const i = Instrument.nullable().parse(await sandboxes.read({ thread: t.name, release_hash: t.release_hash, orb_id: orb.id, sector_id: orb.sector_id }, `instruments://${assetsPath(fromKey(a.assets))}`));
         if (i) for (const asset of [i.base, i.quote, i.settle]) untouched.add(asset);
       }
     }
@@ -248,17 +249,17 @@ export async function acceptPosition(d: Database, sandboxes: Pick<Sandboxes, "st
   const s = await sandboxes.statementOf(m.orb_id, orbFacts(d, m.orb_id).statement_next);
   if (!s.positions) throw new ThreadUnavailable("this venue's statement says nothing about positions");
   d.transaction(() => {
-    const gap = stated(s, m.pair, m.side) - positionOf(d, m.id);
+    const gap = stated(s, m.assets, m.side) - positionOf(d, m.id);
     if (gap !== 0n) correctPosition(d, m, gap, accounts.platform, { why: "you accepted the venue's size" }, USER);
     liftKill(d, m.sector_id, `position_disputed:mission-${m.id}`, "you accepted the venue's size", USER, "conditionMet");
   }).immediate();
 }
 
 /** You mark a position Agentix never opened as not its business, and the orb can take risk again. */
-export function markOutsideCare(d: Database, orb: { id: number; sector_id: number }, pair: string) {
+export function markOutsideCare(d: Database, orb: { id: number; sector_id: number }, assets: AssetList) {
   d.transaction(() => {
     const outside: string[] = JSON.parse(orbFacts(d, orb.id).outside_care ?? "[]");
-    setOutsideCare(d, orb.id, [...new Set([...outside, pair])]);
-    liftKill(d, orb.sector_id, `foreign_position:orb-${orb.id}:${pair}`, "you marked it as outside Agentix's care", USER, "conditionMet");
+    setOutsideCare(d, orb.id, [...new Set([...outside, assetsKey(assets)])]);
+    liftKill(d, orb.sector_id, `foreign_position:orb-${orb.id}:${assetsKey(assets)}`, "you marked it as outside Agentix's care", USER, "conditionMet");
   }).immediate();
 }

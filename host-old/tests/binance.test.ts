@@ -14,12 +14,14 @@ const ETHUSDT = {
     { filterType: "NOTIONAL", minNotional: "5.00000000", applyMinToMarket: true, maxNotional: "9000000.00000000", applyMaxToMarket: false, avgPriceMins: 5 },
   ],
 };
+// Binance's symbol back to its list, as the thread reads it from the exchange.
+const LIST = (symbol: string) => (symbol === "ETHUSDT" ? ["binance:ETH", "binance:USDT"] : [`binance:${symbol}`]);
 const QTY = { amount: "5000000", asset: "binance:ETH", decimals: 8 };
 
 describe("instruments", () => {
   test("a recorded pair is in the spec's shape, with its rules", () => {
     const i = Instrument.parse(instrumentOf(ETHUSDT));
-    expect(i).toMatchObject({ pair: "ETH/USDT", kind: "spot", base: "binance:ETH", quote: "binance:USDT", lot_step: "0.0001", min_qty: "0.0001", tick_size: "0.01", min_notional: "5"});
+    expect(i).toMatchObject({ assets: ["binance:ETH", "binance:USDT"], display: "ETH/USDT", kind: "spot", base: "binance:ETH", quote: "binance:USDT", lot_step: "0.0001", min_qty: "0.0001", tick_size: "0.01", min_notional: "5"});
   });
   test.each([
     ["a halted pair", { ...ETHUSDT, status: "BREAK" }],
@@ -104,14 +106,14 @@ describe("a report", () => {
 describe("a statement", () => {
   const ACCOUNT = { balances: [{ asset: "ETH", free: "1.00000000", locked: "0.50000000" }, { asset: "USDT", free: "10000.00000000", locked: "0.00000000" }, { asset: "DUST", free: "0.00000000", locked: "0.00000000" }], commissionRates: { taker: "0.00100000" } };
   test("what it holds, locked included, with no empty coins, and declares no positions", () => {
-    const s = Statement.parse(statementFrom(ACCOUNT, [], 1000));
+    const s = Statement.parse(statementFrom(ACCOUNT, [], 1000, LIST));
     expect(s.balances).toEqual([{ amount: "150000000", asset: "binance:ETH", decimals: 8 }, { amount: "1000000000000", asset: "binance:USDT", decimals: 8 }]);
     expect(s.positions).toBeUndefined();
     expect(s.as_of).toBe(1000);
     expect(s.fees?.taker_bps).toBeCloseTo(10);
   });
   test("what is still waiting", () => {
-    const s = Statement.parse(statementFrom(ACCOUNT, [{ clientOrderId: "act_stop", symbol: "ETHUSDT", side: "SELL" }], 1000));
+    const s = Statement.parse(statementFrom(ACCOUNT, [{ clientOrderId: "act_stop", symbol: "ETHUSDT", side: "SELL" }], 1000, LIST));
     expect(s.open_orders?.[0]?.client_id).toBe("act_stop");
   });
 });

@@ -2,7 +2,7 @@
 
 The order of work, and only what's ahead. What's done is in [the build history](build-history.md), and how the code moves is in [the porting expectations](porting-expectations.md). This file is deleted once every line is done.
 
-**Where we are:** steps through 3.2b, M1 and 4.1a are done, and `spot` is the one built mode. On 2026-11-07 the model of what a strategy trades changed. It's in the docs as the target, and not yet in the code, so docs say so where they differ.
+**Where we are:** steps through 3.2b, M1, 4.1a and M2a are done, and `spot` is the one built mode. On 2026-11-07 the model of what a strategy trades changed. It's in the docs as the target, and not yet in the code, so docs say so where they differ.
 
 ## The new model
 
@@ -18,11 +18,11 @@ The order of work, and only what's ahead. What's done is in [the build history](
 | # | Issue | Answer | Step |
 |---|---|---|---|
 | 1 | `trade.sides` sat above every kind of trade, so a thread couldn't say "spot long, perp both" | **done:** one key per mode, each with its own settings | 3.2b |
-| 2 | A deployment and a mission are shaped like spot: one `pair`, one `side`, one `qty`, in 279, 138 and 172 lines, and `one_open_mission_per_pair` in the database | **specced:** assets in a list, and the mode owns the rest | M2 |
-| 3 | A `pair` is parsed above the thread, against the spec. `reflex/bars.ts` guesses `USDC` for a missing quote, and the split or replace is copied into several files | a list needs no parsing. `pair` stays only as a display name | M2 |
+| 2 | A deployment and a mission are shaped like spot: one `pair`, one `side`, one `qty`, in 279, 138 and 172 lines, and `one_open_mission_per_pair` in the database | **done for assets (M2a):** lists everywhere. The mode owning the rest is M2b | M2b |
+| 3 | A `pair` is parsed above the thread, against the spec. `reflex/bars.ts` guesses `USDC` for a missing quote, and the split or replace is copied into several files | **done (M2a):** nothing above a thread parses a name; one set of helpers writes addresses and subjects | M2a |
 | 4 | My modes spec mixed what you hold with how the account is funded. `portfolio::margin` isn't a trade, and `*::cross` is partly the same | **done in the docs:** funding is a setting on the orb, `portfolio` is one of its values, and `*::cross` draws on the pool | M1 |
 | 5 | The same list can mean different things | **specced:** a mode owns the inner list, a strategy the outer one | M1 |
-| 6 | Nothing stops a wrong list, such as `[x, y, z]` as spot | validators, as tiny helpers behind `readAssets`, which also names the roles. It's the only way to read a list, at install, deploy, the door and `agx test` | M2 |
+| 6 | Nothing stops a wrong list, such as `[x, y, z]` as spot | **done (M2a):** `readAssets`, at the door and in `agx test`. At install it waits for `trade` to carry `mode` | M2a |
 | 7 | I proposed a composite spec such as `basis` | **dropped:** a composite is a strategy over lanes | C2 |
 | 8 | The code puts a deployment under one orb (`deployments.orb_id`), though the state machine says it's fitted to a sector | it belongs to its sector, and hooks into lanes | M3 |
 | 9 | One pair per deployment can't do a list, a ranking or linked positions, and 50 coins would be 50 approvals | one deployment holds many lists, with one approval. `each` first, then `rank` and `together` | M3, C2 |
@@ -39,7 +39,7 @@ The order of work, and only what's ahead. What's done is in [the build history](
 | 20 | A block can't read an asset other than its own, such as BTC gating SOL | blocks name what they read | 4.1d |
 | 21 | Several lists fire on one bar with a shared limit: today the earlier signal wins | safe, and arbitrary. The scout's batch is the better answer | 4.6 |
 | 22 | `stake` can't close at once, and `flatten` assumes it can | an answer before `stake` is built | 3.6 |
-| 23 | Retiring `pair` touches your words page, thread URLs and bus subjects. `market://ETH/USDC/ohlc` already reads as a list | **your direction.** It stays as a thread's `display` | M2 |
+| 23 | Retiring `pair` touches your words page, thread URLs and bus subjects. `market://ETH/USDC/ohlc` already reads as a list | **done (M2a):** a thread's `display`, and missions keep it to show | M2a |
 
 **Your decisions, still open:**
 - **How tests start a trade once `POST /missions` goes.** 35 calls in 12 test files use it. I recommend a route only `tests/fixtures/host.ts` adds, for tests about the door and missions.
@@ -49,7 +49,6 @@ The order of work, and only what's ahead. What's done is in [the build history](
 
 ## The changes still to make
 
-1. **Code:** `readAssets` and its validators, then spot on `[base, quote]`, then `pair` gone from everything but display.
 2. **Code:** side and quantity under the mode, and each mode owning what it reads.
 3. **Code:** a deployment with no orb of its own, and clusters on lanes. `each` first.
 4. **Code:** the engine in a worker, with one runner, a mode's test part and a cluster as the unit.
@@ -83,7 +82,7 @@ Step numbers are kept, since docs and code cite them.
 
 | # | Step | Reaches | Tests that must fail first | Done when |
 |---|---|---|---|---|
-| M2 | **Spot on lists**: `readAssets`, the one way to read a list, and the validators it's built from; `[base, quote]` replaces `pair` in deployments, missions, reads and subjects; side and quantity move under the mode; nothing parses a name, so the `USDC` guess in `reflex/bars.ts` and the copies go | everything naming a `pair`: 279 lines in 28 files | `[x, y, z]` is refused as spot, by name; a test-only second shape passes through the same grammar | no code reads a list by index, and `pair` is only a display name |
+| M2b | **What a mode opens with**: `side` and `qty` move under the mode, as `open`, in missions, actions, the trade tool and a template's entry; each mode owns what it reads | missions, actions, `trading/`, `reflex/`, threads | a mode with no `side` can be described; spot keeps its sides through `open` | plan first |
 | M3 | **A strategy over lanes**: a deployment belongs to its sector, with no orb of its own. Orbs are lanes it hooks into. A strategy is clusters, each with a lane, a mode, assets and blocks. The first group is `each`: one rule on each list, with one approval and one shared limit | `deployments`, `reflex/`, `needs`, `commands.ts`, migration | a strategy on two lanes; archiving one lane stops only that lane's clusters; a kill on an orb covers only its lane | [the strategies page](../docs/concepts/strategies.mdx) reads as built |
 | M4 | **The engine moves, and a test becomes a unit**: out of the sandbox, into a Bun Worker or a child process, never the main thread. One runner: one clock, one report, one cluster at a time. A mode brings its reads, fills and what accrues, or says `test: null`, and goes only to simulation. Simulation is the full run, on the paper sector. `tests/parity.test.ts` keeps only the same sums and the same door refusals | `reflex/backtest-impl.ts`, `reflex/studio.ts`, `modes/` | a slow test can't delay a kill on the same host; today's reports come out the same; a dependency between clusters is declared, and the report says what it assumed | [A test](../docs/concepts/strategies.mdx#a-test) reads as built |
 
@@ -158,7 +157,7 @@ What's built, how you reach it today, and which step finishes it. A row leaves w
 | Sectors | `GET /sectors`, `POST /sectors`, `GET /sectors/:id`, `PATCH /sectors/:id`, `POST /sectors/:id/archive`, `GET /sectors/:id/orbs` | a screen | U1 |
 | Orbs | `POST /orbs`, `GET /orbs/:id`, `PATCH /orbs/:id`, `POST /orbs/:id/connect`, `POST /orbs/:id/archive`, `POST /orbs/:id/deposit` | a screen | U1 |
 | Attaching extensions | `POST /orbs/:id/threads`, `DELETE /orbs/:id/threads/:sub` | a screen | 4.4b |
-| Trades, which name a `pair`, `side` and `qty` | `POST /missions`, `GET /missions/:id`, `POST /missions/:id/close`, `POST /missions/:id/stop`, `POST /missions/:id/chat`, `GET /missions/:id/chat` | a screen, with a frozen mark. `pair` becomes a list of assets. `POST /missions` goes | 4.4, M2, 4.1b |
+| Trades, which name their assets, a `side` and a `qty` | `POST /missions`, `GET /missions/:id`, `POST /missions/:id/close`, `POST /missions/:id/stop`, `POST /missions/:id/chat`, `GET /missions/:id/chat` | a screen, with a frozen mark. `side` under the mode. `POST /missions` goes | 4.4, M2b, 4.1b |
 | Issues and corrections | `GET /issues`, `GET /sectors/:id/issues`, `GET /issues/:id`, `POST /issues/:id/chat`, `POST /issues/:id/dismiss`, `POST /adjustments/:id/approve`, `POST /adjustments/:id/reject` | a screen, with reminders | 4.4 |
 | Settling money by hand | `POST /orbs/:id/accept_balances`, `POST /missions/:id/accept_position`, `POST /orbs/:id/outside_care`, `POST /actions/:id/write_off` | buttons on the issue's screen | 4.4 |
 | Kill switch | `GET /sectors/:id/kills`, `POST /sectors/:id/kill`, `POST /sectors/:id/lift` | a screen: press, see what stands and why, lift | 4.4b |
@@ -178,7 +177,7 @@ What's built, how you reach it today, and which step finishes it. A row leaves w
 | Outbound network | `hosts` in the manifest | showing them at install | 4.4 |
 | Funding on an orb | a spec only: every orb is `cash` today | built with the first mode that needs it | 3.6 |
 | Paper orbs | `mode: paper` | report what they can't tell you. Limit orders | 4.2, 4.5 |
-| Portfolio modes | `modes/`, and `trade` in a manifest. `spot` is built, and 16 others are specs | `readAssets`. Each mode owning what it reads and opens with. A mode's test part. Each mode as trading needs it. Reads per kind (`marks`, `funding`, `sized_quotes`) moving to their mode. `trade` gaining `mode` when a kind has two. Order types checked per mode. Showing a thread's modes at install. A kill's `flatten` for a mode that can't close at once, such as `stake` | M2, M4, 3.6, R1, 4.4 |
+| Portfolio modes | `modes/`, and `trade` in a manifest. `spot` is built, and 16 others are specs | Each mode owning what it reads and opens with. A mode's test part. Each mode as trading needs it. Reads per kind (`marks`, `funding`, `sized_quotes`) moving to their mode. `trade` gaining `mode` when a kind has two. Order types checked per mode. Showing a thread's modes at install. A kill's `flatten` for a mode that can't close at once, such as `stake` | M2b, M4, 3.6, R1, 4.4 |
 | `binance-testnet` | shipped with Agentix, attached only when you make an orb on it | the rows in 4.7. Whether a testnet thread ships to everyone, or moves to the store | 4.7, U4 |
 | Reconciliation | runs by itself | adopting a foreign position | 4.5 |
 

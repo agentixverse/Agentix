@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { MoneyWire } from "@agentix/kernel";
+import { AssetList } from "../modes/assets";
 
 // The sector's append-only record. One schema per type, checked on write, so a row can't say
 // POSITION_EXITED and carry anything else (17 F02). The database refuses updates and deletes.
@@ -19,15 +20,16 @@ export const KillScope = z.discriminatedUnion("kind", [
 ]);
 export const KillEntry = z.strictObject({ id: z.string(), reason: z.string(), scope: KillScope, level: z.enum(KILL_LEVELS), why: z.string() });
 
+// Entries written before build plan M2a say `pair`, and they never change: whoever reads them takes either.
 const SCHEMAS = {
-  "mission.started": z.strictObject({ mission_id: z.number(), orb_id: z.number(), pair: z.string(), side: z.enum(["buy", "sell"]) }),
+  "mission.started": z.strictObject({ mission_id: z.number(), orb_id: z.number(), assets: AssetList, side: z.enum(["buy", "sell"]) }),
   "mission.closed": z.strictObject({ mission_id: z.number() }),
-  blocked: z.strictObject({ orb_id: z.number(), pair: z.string().optional(), reason: z.string() }),
+  blocked: z.strictObject({ orb_id: z.number(), assets: AssetList.optional(), reason: z.string() }),
   refused: z.strictObject({ mission_id: z.number().nullable(), effect: z.string(), step: z.string(), reason: z.string() }),
   fill: z.strictObject({
     action_id: z.string(),
     mission_id: z.number(),
-    pair: z.string(),
+    assets: AssetList,
     side: z.enum(["buy", "sell"]),
     qty: MoneyWire,
     price: z.string(),
@@ -51,7 +53,7 @@ const SCHEMAS = {
     key: z.string(),
     deployment_id: z.number(),
     orb_id: z.number(),
-    pair: z.string(),
+    assets: AssetList,
     bar_t: z.number(),
     input: z.strictObject({ thread: z.string(), uri: z.string(), from: z.number(), to: z.number(), fingerprint: z.string() }),
   }),

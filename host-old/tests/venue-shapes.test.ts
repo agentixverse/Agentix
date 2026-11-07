@@ -43,7 +43,7 @@ describe("contracts", () => {
   test("an option: dollars for the strike, ETH for the price", () => {
     const i = Instrument.parse(venue.deribitOptionInstrument());
     expect([i.kind, i.right, i.strike, i.quote, i.price_asset]).toEqual(["option", "call", "2200", "fiat:usd", "native:eth"]);
-    expect(i.pair).toBe("ETH/USD:ETH-261106-2200-C");
+    expect(i.display).toBe("ETH/USD:ETH-261106-2200-C");
     const q = Quote.parse(venue.deribitOptionQuote());
     expect(Number(q.ask)).toBeLessThan(1);
   });

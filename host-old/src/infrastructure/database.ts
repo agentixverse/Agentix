@@ -40,6 +40,7 @@ export function migrate(db: Database, migrations: Migration[] = MIGRATIONS): str
   const ran: string[] = [];
   for (const m of migrations.slice(applied.length)) {
     db.transaction(() => {
+      m.requires?.(db);
       db.run(m.sql);
       m.verify(db);
       db.query("INSERT INTO schema_migrations (id, hash, applied_at) VALUES (?, ?, ?)").run(

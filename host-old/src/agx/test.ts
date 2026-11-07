@@ -9,7 +9,8 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { z } from "zod";
-import { declaresOrder } from "../modes";
+import { declaresOrder, modeOf } from "../modes";
+import { AssetList, AssetsRefused, assetsPath, assetsSubject, assetsText, readAssets, sameAssets } from "../modes/assets";
 import { createBus, type Bus } from "../infrastructure/bus";
 import { migrate, openDatabase } from "../infrastructure/database";
 import { BarsReply, intervalMs } from "../reflex/bars";
@@ -26,19 +27,17 @@ import { Report } from "../trading/trading";
 
 export type Check = { name: string; status: "pass" | "fail" | "warn" | "not_checked"; detail?: string };
 export type TestReport = { thread: string; passed: boolean; checks: Check[] };
-export type TestOptions = { paper?: boolean; orders?: boolean; testnet?: string; pair?: string; secrets?: Record<string, string>; checkMs?: number; hearMs?: number };
+export type TestOptions = { paper?: boolean; orders?: boolean; testnet?: string; assets?: AssetList; secrets?: Record<string, string>; checkMs?: number; hearMs?: number };
 
 const FRESH_MS = 60_000;
-const NO_PAIR = "AGX-NO-SUCH-PAIR/AGX";
-const pairPath = (pair: string) => pair.split("/").map(encodeURIComponent).join("/");
-const subjectPair = (pair: string) => pair.replace("/", "-").replaceAll(".", "_");
+const NOTHING: AssetList = ["agx:no-such-asset", "agx:none"];
 
 /** Unreachable isn't wrong: it says the venue couldn't be asked, not that the thread failed. */
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 300);
 /** It needs what it wasn't given, or its venue is out of reach: neither says the thread is wrong. */
 const unreachable = (e: unknown) => (e instanceof ThreadSaysNo && (e.kind === "venue_down" || e.kind === "rate_limited" || e.kind === "unauthorized")) || /fetch failed|unable to connect|network|internal error/i.test(said(e));
 
-/** What a template looks like with its names gone, so `{+pair}` and `{base}/{quote}` compare equal. */
+/** What a template looks like with its names gone, so `{+assets}` and `{base}/{quote}` compare equal. */
 const skeleton = (template: string) => template.replace(/\{\?[^}]*\}/, "").replace(/\{[^}]*\}/g, "*").replace(/(\*\/)+\*/g, "*").replace(/\/$/, "");
 
 // A network to stand on, for an extension. It holds no account, or says it holds nothing.
@@ -163,7 +162,7 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
     }
 
     // ── what it declares ────────────────────────────────
-    let pair: string | null = null;
+    let assets: AssetList | null = null;
     let sample: Instrument | null = null;
     if (c.instruments) {
       await check("instruments", async () => {
@@ -171,25 +170,34 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
         if (!Array.isArray(all)) return "instruments:// isn't a list";
         for (const raw of all) {
           const i = Instrument.safeParse(raw);
-          if (!i.success) return `a pair isn't in the spec's shape: ${i.error.issues[0]?.path.join(".")}: ${i.error.issues[0]?.message}`;
-          if (!c.instruments!.kinds.includes(i.data.kind)) return `${i.data.pair} is ${i.data.kind}, which it doesn't declare`;
+          if (!i.success) return `an instrument isn't in the spec's shape: ${i.error.issues[0]?.path.join(".")}: ${i.error.issues[0]?.message}`;
+          if (!c.instruments!.kinds.includes(i.data.kind)) return `${i.data.display} is ${i.data.kind}, which it doesn't declare`;
+          const mode = modeOf(i.data.kind);
+          if (mode) {
+            try {
+              readAssets(mode.name, mode.assets, i.data.assets);
+            } catch (error) {
+              if (error instanceof AssetsRefused) return `${i.data.display}'s assets don't fit ${mode.name}: ${error.message}`;
+              throw error;
+            }
+          }
         }
-        const chosen = o.pair ? all.find((p) => z.object({ pair: z.string() }).safeParse(p).data?.pair === o.pair) : all[0];
+        const chosen = o.assets ? all.find((p) => { const a = z.object({ assets: AssetList }).safeParse(p).data?.assets; return !!a && sameAssets(a, o.assets!); }) : all[0];
         const first = Instrument.safeParse(chosen);
-        if (first.success) [pair, sample] = [first.data.pair, first.data];
-        if (!pair) return o.pair ? `it lists no ${o.pair}` : "it lists no pairs";
+        if (first.success) [assets, sample] = [first.data.assets, first.data];
+        if (!assets) return o.assets ? `it lists no ${assetsText(o.assets)}` : "it lists nothing";
       });
-      await check("a pair it doesn't list answers null", async () => {
-        const none = await read(`instruments://${pairPath(NO_PAIR)}`);
-        if (none !== null) return `instruments://${NO_PAIR} answered ${JSON.stringify(none).slice(0, 100)}`;
+      await check("a list it doesn't have answers null", async () => {
+        const none = await read(`instruments://${assetsPath(NOTHING)}`);
+        if (none !== null) return `instruments://${assetsPath(NOTHING)} answered ${JSON.stringify(none).slice(0, 100)}`;
       });
     }
     const quotes = c.market_data?.quotes || c.market_data?.sized_quotes;
     if (quotes) {
-      if (!pair) add("quotes", "not_checked", "it has no pair to ask about");
+      if (!assets) add("quotes", "not_checked", "it lists nothing to ask about");
       else
         await check("quotes", async () => {
-          const q = Quote.safeParse(await read(`market://${pairPath(pair!)}/quote`));
+          const q = Quote.safeParse(await read(`market://${assetsPath(assets!)}/quote`));
           if (!q.success) return `a quote isn't in the spec's shape: ${q.error.issues[0]?.path.join(".")}: ${q.error.issues[0]?.message}`;
           const { bid, ask, as_of, closed } = q.data;
           if (bid !== null && ask !== null && Number(bid) > Number(ask)) return `crossed: bid ${bid} is over ask ${ask}`;
@@ -199,12 +207,12 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
     }
     const interval = c.market_data?.intervals?.slice().sort((a, b) => intervalMs(a) - intervalMs(b))[0];
     if (interval) {
-      if (!pair) add("bars", "not_checked", "it has no pair to ask about");
+      if (!assets) add("bars", "not_checked", "it lists nothing to ask about");
       else
         await check("bars", async () => {
           const step = intervalMs(interval);
           const now = Date.now();
-          const uri = (from: number, to: number) => `market://${pairPath(pair!)}/ohlc?interval=${interval}&from=${from}&to=${to}`;
+          const uri = (from: number, to: number) => `market://${assetsPath(assets!)}/ohlc?interval=${interval}&from=${from}&to=${to}`;
           const reply = BarsReply.safeParse(await read(uri(now - 20 * step, now + step)));
           if (!reply.success) return `bars aren't in the spec's shape: ${reply.error.issues[0]?.path.join(".")}: ${reply.error.issues[0]?.message}`;
           const seen = Date.now();
@@ -247,22 +255,22 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
     }
 
     // ── what it broadcasts ──────────────────────────────
-    await broadcasts(bus, sb, scope, m, entry, pair, interval, add, o.hearMs ?? 12_000);
+    await broadcasts(bus, sb, scope, m, entry, assets, interval, add, o.hearMs ?? 12_000);
 
     // ── orders ──────────────────────────────────────────
     if (c.trade) {
       const allowed = entry || simulated || (o.testnet && m.hosts.includes(o.testnet));
       if (!o.orders) add("orders", "not_checked", "no orders were sent: pass --orders to test them");
       else if (!allowed) add("orders", "not_checked", `refused: ${m.name} is a real thread. Name the test venue it reaches with --testnet, one of its hosts: ${m.hosts.join(", ") || "none"}`);
-      else if (!pair || !sample) add("orders", "not_checked", "it has no pair to order");
-      else await orders(sb, scope, pair, sample, declaresOrder(c.trade, "stop"), check);
+      else if (!assets || !sample) add("orders", "not_checked", "it lists nothing to order");
+      else await orders(sb, scope, assets, sample, declaresOrder(c.trade, "stop"), check);
     }
 
     // ── with its venue down ─────────────────────────────
     if (m.hosts.length) {
       const off = await startWorld("offline", true);
       const ask = (uri: string) => off.sb.read(off.scope, uri, { timeoutMs: ms });
-      const uris = [...(quotes && pair ? [`market://${pairPath(pair)}/quote`] : []), ...(c.statement && !off.entry ? ["statement://orb"] : [])];
+      const uris = [...(quotes && assets ? [`market://${assetsPath(assets)}/quote`] : []), ...(c.statement && !off.entry ? ["statement://orb"] : [])];
       if (!uris.length) add("with its venue down", "not_checked", "it declares no quote or statement to ask for");
       for (const uri of uris) {
         await ask(uri).then(
@@ -285,17 +293,17 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
   return finish(m.name);
 }
 
-async function broadcasts(bus: Bus, sb: Sandboxes, scope: Scope, m: Manifest, entry: boolean, pair: string | null, interval: string | undefined, add: (n: string, s: Check["status"], d?: string) => void, hearMs: number) {
+async function broadcasts(bus: Bus, sb: Sandboxes, scope: Scope, m: Manifest, entry: boolean, assets: AssetList | null, interval: string | undefined, add: (n: string, s: Check["status"], d?: string) => void, hearMs: number) {
   const c = m.capabilities;
   const expect = new Map<string, string>();
   if (c.statement && !entry) expect.set("broadcasts its statement", `statement.${scope.orb_id}`);
-  if (pair && interval) expect.set("broadcasts bars", `market.${m.name}.${subjectPair(pair)}.bar.${interval}`);
-  if (pair && c.market_data?.quotes) expect.set("broadcasts quotes", `market.${m.name}.${subjectPair(pair)}.quote`);
+  if (assets && interval) expect.set("broadcasts bars", `market.${m.name}.${assetsSubject(assets)}.bar.${interval}`);
+  if (assets && c.market_data?.quotes) expect.set("broadcasts quotes", `market.${m.name}.${assetsSubject(assets)}.quote`);
   if (!expect.size && !c.data) return;
   const heard = new Map<string, { body: unknown; at: number }>();
   const offs = [...expect.values(), ...(c.data ? [`data.${m.name}.*`] : [])].map((subject) => bus.subscribe(subject, (x) => void heard.set(subject, { body: x.body, at: Date.now() }), `agx:${subject}`));
   await sb.get(scope);
-  bus.publish({ source: "host", type: "wanted", subject: `wanted.${m.name}`, body: { pairs: pair ? [{ pair, interval: interval ?? "", quotes: !!c.market_data?.quotes }] : [] } });
+  bus.publish({ source: "host", type: "wanted", subject: `wanted.${m.name}`, body: { wanted: assets ? [{ assets, interval: interval ?? "", quotes: !!c.market_data?.quotes }] : [] } });
   const end = Date.now() + hearMs;
   while (Date.now() < end && [...expect.values()].some((s) => !heard.has(s))) {
     bus.publish({ source: "host", type: "clock", subject: "schedule.recheck", body: {} });
@@ -318,17 +326,17 @@ async function broadcasts(bus: Bus, sb: Sandboxes, scope: Scope, m: Manifest, en
   for (const off of offs) off();
 }
 
-async function orders(sb: Sandboxes, scope: Scope, pair: string, i: Instrument, stops: boolean, check: (n: string, w: () => Promise<string | void>) => Promise<void>) {
+async function orders(sb: Sandboxes, scope: Scope, assets: AssetList, i: Instrument, stops: boolean, check: (n: string, w: () => Promise<string | void>) => Promise<void>) {
   const tool = (name: string, args: object) => sb.call(scope, "tools/call", { name, arguments: args });
   const id = () => `act_${randomBytes(14).toString("hex")}`;
   const decimals = 18;
   // Enough to clear the venue's own minimum, on its lot, by what it quotes.
-  const ask = i.min_notional ? Quote.safeParse(await sb.read(scope, `market://${pairPath(pair)}/quote`).catch(() => null)).data?.ask : null;
+  const ask = i.min_notional ? Quote.safeParse(await sb.read(scope, `market://${assetsPath(assets)}/quote`).catch(() => null)).data?.ask : null;
   const wanted = Math.max(Number(i.min_qty), ask && i.min_notional ? (Number(i.min_notional) * 1.2) / Number(ask) : 0);
   const lots = Math.ceil(wanted / Number(i.lot_step));
   const smallest = String(BigInt(Math.round(lots * Number(i.lot_step) * 10 ** 8)) * 10n ** 10n);
   const qty = { amount: smallest, asset: i.qty_asset, decimals };
-  const order = (action_id: string, more: object = {}) => ({ action_id, effect: "open", pair, side: "buy", qty, order_type: "market", ...more });
+  const order = (action_id: string, more: object = {}) => ({ action_id, effect: "open", assets, side: "buy", qty, order_type: "market", ...more });
   await check("one id twice is one order", async () => {
     const a = id();
     const first = Report.safeParse(await tool("trade", order(a)));

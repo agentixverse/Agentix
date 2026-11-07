@@ -9,10 +9,11 @@ import { threadFor } from "../trading/door";
 import { byHash, installedRelease } from "../threads/releases";
 import { type Cel, DEFAULT_ENTRY, type Block, type Entry, Read, StoredBlock, StoredEntry, type Values } from "./blocks";
 import { matchAtDeploy, Needs, type World } from "./needs";
-import { versionHash, warmUpOf, type Defaults, type Deployment } from "./reflex";
+import { DeploymentRow, versionHash, warmUpOf, type Defaults, type Deployment } from "./reflex";
 import { intervalMs } from "./bars";
+import { AssetList, assetsKey, assetsText, sameAssets } from "../modes/assets";
 
-const StoredDefaults = z.looseObject({ pairs: z.array(z.string()).optional(), interval: z.string().optional(), qty: MoneyWire.optional() });
+const StoredDefaults = z.looseObject({ assets: z.array(AssetList).optional(), interval: z.string().optional(), qty: MoneyWire.optional() });
 const VersionRow = z.object({ blocks: z.string(), entry: z.string().nullable(), defaults: z.string(), needs: z.string().nullable() });
 /** A template version, as what it is. Everyone who reads one reads it here. */
 export function readVersion(db: Database, id: number) {
@@ -84,16 +85,16 @@ type Source = "you" | "template";
 export type Fitted = { values: Values; warm_up: number; reads: Read[] };
 const FittedShape = z.object({ values: z.record(z.string(), z.number()), warm_up: z.number(), reads: z.array(Read) });
 export const fittedOf = (d: Pick<Deployment, "fitted">): Fitted => (d.fitted ? FittedShape.parse(JSON.parse(d.fitted)) : { values: {}, warm_up: 0, reads: [] });
-/** The named numbers among a template's values: everything that isn't a pair, an interval or a size. */
+/** The named numbers among a template's values: everything that isn't its assets, an interval or a size. */
 export const namedValues = (d: Defaults): Values => Object.fromEntries(Object.entries(d).filter((e): e is [string, number] => typeof e[1] === "number"));
 /** What you approve: the values, nothing else. If they change, so does this, and the approval is refused. */
-const valuesHash = (d: Deployment) => canonicalHash({ version_id: d.version_id, orb_id: d.orb_id, pair: d.pair, interval: d.interval, qty: JSON.parse(d.qty), values: fittedOf(d).values });
+const valuesHash = (d: Deployment) => canonicalHash({ version_id: d.version_id, orb_id: d.orb_id, assets: d.assets, interval: d.interval, qty: JSON.parse(d.qty), values: fittedOf(d).values });
 export const deploymentView = (d: Deployment) => ({ ...d, from: JSON.parse(d.sources) as Record<string, Source>, values_hash: valuesHash(d) });
 
 function getDeployment(db: Database, id: number): Deployment {
-  const d = db.query("SELECT * FROM deployments WHERE id = ?").get(id) as Deployment | null;
+  const d = db.query("SELECT * FROM deployments WHERE id = ?").get(id);
   if (!d) throw new Refusal(404, `no deployment ${id}`);
-  return d;
+  return DeploymentRow.parse(d);
 }
 export const readDeployment = (db: Database, id: number) => deploymentView(getDeployment(db, id));
 
@@ -201,9 +202,10 @@ function worldOf(db: Database, orbId: number): World {
  * Each value comes from the first place that has it: what you said, then what the template
  * states. One nobody gave is refused, by name. The deployment then waits for you to approve it.
  */
-export function createDeployment(db: Database, c: { command_id: string; version_id: number; orb_id: number; pair?: string; interval?: string; qty?: MoneyWire; values?: Values }, fitted: Fitted | null = null) {
+export function createDeployment(db: Database, c: { command_id: string; version_id: number; orb_id: number; assets?: AssetList; interval?: string; qty?: MoneyWire; values?: Values }, fitted: Fitted | null = null) {
   const hash = canonicalHash(c);
-  const seen = db.query("SELECT * FROM deployments WHERE command_id = ?").get(c.command_id) as (Deployment & { command_hash: string }) | null;
+  const seenRow = db.query("SELECT * FROM deployments WHERE command_id = ?").get(c.command_id);
+  const seen = seenRow ? DeploymentRow.extend({ command_hash: z.string() }).parse(seenRow) : null;
   if (seen) {
     if (seen.command_hash !== hash) throw new Refusal(409, `command ${c.command_id} already made a different deployment`);
     return { created: false, deployment: deploymentView(seen) };
@@ -211,7 +213,7 @@ export function createDeployment(db: Database, c: { command_id: string; version_
   const version = readVersion(db, c.version_id);
   if (!version) throw new Refusal(404, `no template version ${c.version_id}`);
   const defaults = version.defaults;
-  if (c.pair && defaults.pairs && !defaults.pairs.includes(c.pair)) throw new Refusal(400, `the template trades only ${defaults.pairs.join(", ")}`);
+  if (c.assets && defaults.assets && !defaults.assets.some((a) => sameAssets(a, c.assets!))) throw new Refusal(400, `the template trades only ${defaults.assets.map(assetsText).join(", ")}`);
   const sources: Record<string, Source> = {};
   for (const name of Object.keys(fitted?.values ?? {})) sources[name] = c.values?.[name] !== undefined ? "you" : "template";
   const pick = <T>(name: string, yours: T | undefined, template: T | undefined): T | undefined => {
@@ -219,12 +221,12 @@ export function createDeployment(db: Database, c: { command_id: string; version_
     else if (template !== undefined) sources[name] = "template";
     return yours ?? template;
   };
-  const pair = pick("pair", c.pair, defaults.pairs?.length === 1 ? defaults.pairs[0] : undefined);
+  const assets = pick("assets", c.assets, defaults.assets?.length === 1 ? defaults.assets[0] : undefined);
   const interval = pick("interval", c.interval, defaults.interval);
   const qty = pick("qty", c.qty, defaults.qty);
-  if (pair === undefined || interval === undefined || qty === undefined) {
+  if (assets === undefined || interval === undefined || qty === undefined) {
     const missing = [
-      pair === undefined && (defaults.pairs ? `pair (one of ${defaults.pairs.join(", ")})` : "pair"),
+      assets === undefined && (defaults.assets ? `assets (one of ${defaults.assets.map(assetsText).join(", ")})` : "assets"),
       interval === undefined && "interval",
       qty === undefined && "qty",
     ].filter(Boolean);
@@ -236,9 +238,9 @@ export function createDeployment(db: Database, c: { command_id: string; version_
   checkInterval(interval);
   const deployment = db
     .query(
-      `INSERT INTO deployments (sector_id, orb_id, version_id, pair, interval, qty, state, sources, fitted, command_id, command_hash, created_at)
+      `INSERT INTO deployments (sector_id, orb_id, version_id, assets, interval, qty, state, sources, fitted, command_id, command_hash, created_at)
        VALUES (?, ?, ?, ?, ?, ?, 'awaiting_approval', ?, ?, ?, ?, ?) RETURNING *`
     )
-    .get(orb.sector_id, c.orb_id, c.version_id, pair, interval, JSON.stringify(qty), JSON.stringify(sources), fitted ? JSON.stringify(fitted) : null, c.command_id, hash, Date.now()) as Deployment;
-  return { created: true, deployment: deploymentView(deployment) };
+    .get(orb.sector_id, c.orb_id, c.version_id, assetsKey(assets), interval, JSON.stringify(qty), JSON.stringify(sources), fitted ? JSON.stringify(fitted) : null, c.command_id, hash, Date.now());
+  return { created: true, deployment: deploymentView(DeploymentRow.parse(deployment)) };
 }

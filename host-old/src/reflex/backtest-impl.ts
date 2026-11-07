@@ -1,9 +1,10 @@
 import { z } from "zod";
+import type { AssetList } from "../modes/assets";
 import { Amounts, Money, type MoneyWire } from "@agentix/kernel";
 import { decimal, e18, firedInBar, notional, moneyOf, slipped, volumeCap } from "../threads/kit/fill.js";
 import type { Instrument } from "../threads/market";
 import { apply, type Book, decideClose, decideStart, type Kills, missionOf, NO_KILLS, orbOf, Refused, type Rules } from "../trading/engine";
-import { doorQuestion, fitTrigger, floorToLot, pairRules, withBuffer, atRisk } from "../trading/instruments";
+import { doorQuestion, fitTrigger, floorToLot, assetRules, withBuffer, atRisk } from "../trading/instruments";
 import type { Block, Entry, Outcome } from "./blocks";
 import type { Bar } from "./bars";
 import { factVars, type Facts, type OpenTrade, refuseOverThreshold, type Says, stepBar, type Threshold, type TradeImpl } from "./step";
@@ -18,7 +19,7 @@ export type Costs = Record<CostName, number>;
 
 export type Item = { visible_at: number; fields: Record<string, number> };
 export type Batch = {
-  pair: string;
+  assets: AssetList;
   thread: string;
   qty: MoneyWire;
   bars: readonly Bar[];
@@ -63,7 +64,7 @@ const GAPS = [
   "The venue never rejects, loses a reply or goes down.",
   "No manager runs, and the scout only as far as its recorded answers go.",
   "Reads and evaluations take no time.",
-  "The pair's rules are today's, and whether its market was closed back then isn't known.",
+  "Its rules are today's, and whether its market was closed back then isn't known.",
 ];
 
 const Checked = z.object({ trade: z.boolean().optional() });
@@ -122,7 +123,7 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
   // The engine's book, in memory: the same rules the door decides with, and no database. A test
   // trades on no orb, so its orb is 0.
   const book: Book = { orb: { id: 0, sectorId: 0, state: "connected", sectorActive: true, traders: 1, rules: b.rules, kills: NO_KILLS }, missions: new Map(), next: 0 };
-  // One at a time on one pair, so nothing closed needs keeping, and a year's trades stay cheap to walk.
+  // One at a time on one list, so nothing closed needs keeping, and a year's trades stay cheap to walk.
   const openMission = () => {
     for (const [id, m] of book.missions) {
       if (m.state !== "closed") return m;
@@ -165,7 +166,7 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
     }
     if (s.fee !== 0n) fees.add(Money.from(fee));
     fillCount++;
-    fills.push({ mission, at, pair: b.pair, side, qty: { ...qty, amount: String(units) }, price: decimal(price), fee, ...(pnl ? { pnl } : {}), basis, simulated: true });
+    fills.push({ mission, at, assets: b.assets, side, qty: { ...qty, amount: String(units) }, price: decimal(price), fee, ...(pnl ? { pnl } : {}), basis, simulated: true });
     apply(book, { kind: "filled", mission, opens, qty: opens ? s.base : units });
     return {};
   };
@@ -326,10 +327,10 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
             now: closesAt,
             before() {
               openMission(); // drops what's closed, so the door's view holds only what is open
-              refuse(decideStart({ ...view(), usd: { trade: 0n, committed: () => 0n } }, { pair: b.pair, qty: asked, side }));
+              refuse(decideStart({ ...view(), usd: { trade: 0n, committed: () => 0n } }, { assets: b.assets, qty: asked, side }));
               if (entry.stop && !b.allowed.stop) throw new Refused("kind", `${b.thread} doesn't declare stop orders`);
             },
-            rules: () => pairRules(instrument, { thread: b.thread, pair: b.pair, kinds: b.allowed.kinds, modes: b.allowed.modes, side, simulating: true }),
+            rules: () => assetRules(instrument, { thread: b.thread, assets: b.assets, kinds: b.allowed.kinds, modes: b.allowed.modes, side, simulating: true }),
             // The bar's close is all history says of the price. It has no bid and ask, and no closed market.
             venue: () => ({ bid: bar[4].toFixed(12), ask: bar[4].toFixed(12), as_of: closesAt }),
             measure(i_, fitted, venue) {
@@ -348,7 +349,7 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
               return "";
             },
             after(fitted, usd) {
-              refuse(decideStart({ ...view(), ...(usd ? { usd } : {}) }, { pair: b.pair, qty: fitted, side }));
+              refuse(decideStart({ ...view(), ...(usd ? { usd } : {}) }, { assets: b.assets, qty: fitted, side }));
             },
           });
           qty = answer.qty;
@@ -361,7 +362,7 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
       },
       judge: async () => recorded.get(t) !== false,
       start(levels) {
-        const m = apply(book, { kind: "started", pair: b.pair });
+        const m = apply(book, { kind: "started", assets: b.assets });
         apply(book, { kind: "sent", mission: m.id });
         order = { mission: m.id, opens: true, side: entry.side, left: BigInt(qty.amount), notBefore: closesAt + costs.delay_ms, firstFill: true };
         spent = 0n;

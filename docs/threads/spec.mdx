@@ -7,7 +7,7 @@ A thread is a **conduit for one venue**. It carries the venue's data out and the
 
 One page, so you, or the model writing your thread, can follow it end to end. [`agx test`](#conformance) checks a thread against it.
 
-<Warning>**This is the target.** Not built: [assets in a list](/modes/assets). Until build plan M2, addresses, subjects and records name a `pair`, such as `ETH/USDC`, in the place this page says `assets`, and a manifest's `{+assets}` is `{+pair}`. Built today: the `spot` [portfolio mode](/modes/overview); the manifest, with `capabilities` and `account` checked at install and at attach; `instruments://{assets}`, with sizes on the lot step, the minimum quantity, stops on the tick, and undeclared kinds, sides and order types refused; `trade`, `cancel`, `status://action/{id}`, `…/ohlc` and `…/quote`, for `spot`; private storage and `journal:fills`; `publishes` and `subscribes`; asset names in `type:address` form; action ids of 32 characters; a thread as a real MCP server, which the official client reads in a test (build plan 3.1a). A statement and orders have met one real venue, the Binance Spot testnet, through `threads/binance-testnet` (build plan 3.4). Everything else on this page is spec; [the bus and its modules](/threads/bus) says what of it runs.</Warning>
+<Warning>**This is the target.** Built (M2a): [assets in a list](/modes/assets), for `spot`. Not built: a `mode` on `trade`, which waits for a kind with two modes, and `side` under what a mode opens with (M2b). Built today: the `spot` [portfolio mode](/modes/overview); the manifest, with `capabilities` and `account` checked at install and at attach; `instruments://{assets}`, with sizes on the lot step, the minimum quantity, stops on the tick, and undeclared kinds, sides and order types refused; `trade`, `cancel`, `status://action/{id}`, `…/ohlc` and `…/quote`, for `spot`; private storage and `journal:fills`; `publishes` and `subscribes`; asset names in `type:address` form; action ids of 32 characters; a thread as a real MCP server, which the official client reads in a test (build plan 3.1a). A statement and orders have met one real venue, the Binance Spot testnet, through `threads/binance-testnet` (build plan 3.4). Everything else on this page is spec; [the bus and its modules](/threads/bus) says what of it runs.</Warning>
 
 ## From your side
 
@@ -322,7 +322,7 @@ What you trade is [a list of assets, and each mode's spec says what its list mea
 
 **The name you see is the thread's `display`,** in [CCXT's unified form](https://github.com/ccxt/ccxt/wiki/Manual#contract-naming-conventions) where it can be, extended for pools and outcomes. Nothing reads it.
 
-In a URL, each asset is one part of the path, percent-encoded: `market://ETH/USDC/ohlc`. On the bus, the parts join with `-`, and `.` becomes `_`, so one list is one word in a subject: `market.binance.ETH-USDC.quote`.
+In a URL, each asset is one part of the path, percent-encoded: `market://binance%3AETH/binance%3AUSDT/ohlc`, and a thread reads the parts back as its list. On the bus, the parts join with `-`, and a `-`, `.`, `%` or `*` inside a name is percent-encoded, so no two lists share a subject and one list is one word: `market.binance.binance:ETH-binance:USDT.quote`.
 
 ### Market data
 
@@ -623,6 +623,7 @@ bun run agx test ./my-thread
 | One id twice is one order, "not found" burns an id, and a cancel | `trade`, with `--orders` |
 
 - **It sends no orders unless you say,** with `--orders`, and to a real thread only with its test venue named: `--testnet <origin>`, one of its `hosts`.
+- **It uses the first thing a thread lists,** or the list you name with `--assets`, as ids separated by commas: `--assets binance:ETH,binance:USDT`.
 - **`--paper`** runs it with [the paper entry](/threads/paper) in front, as on a paper orb. A thread with no order code of its own, such as `paper-dex`, needs this.
 - **`--secrets <file>`** gives it logins, as a JSON object of names and values. They stay out of the report.
 - **`--json`** is the report for a machine. It exits 0 only with no failures.

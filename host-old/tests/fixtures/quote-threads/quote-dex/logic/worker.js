@@ -1,13 +1,16 @@
-import { serve, Says } from "agentix:mcp";
+import { Says, assetsFrom, serve } from "agentix:mcp";
 import { heard } from "agentix:broadcast";
+// A test names its own assets `x:<name>`, and shows them without it.
+const shown = (assets) => assets.map((a) => a.replace(/^x:/, "")).join("/");
 const SAYS = { name: "quote-dex", bars: true, quotes: true };
 // One-second bars and a quote, at one flat price, so a block that reads a quote can only have heard it.
 export default serve({
   name: "quote-dex",
   read(uri) {
     if (uri.startsWith("instruments://")) {
-      const name = decodeURIComponent(uri.slice("instruments://".length)) || "QUOTE/USDC";
-      const one = { pair: name, kind: "spot", base: "paper:eth", quote: "paper:usdc", settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:eth", contract_size: "1", contract_asset: "paper:eth", min_qty: "1", lot_step: "1", tick_size: "0.01"};
+      const asked = assetsFrom(uri.slice("instruments://".length));
+      const assets = asked.length ? asked : ["x:QUOTE", "x:USDC"];
+      const one = { assets, display: shown(assets), kind: "spot", base: "paper:eth", quote: "paper:usdc", settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:eth", contract_size: "1", contract_asset: "paper:eth", min_qty: "1", lot_step: "1", tick_size: "0.01"};
       return uri === "instruments://" ? [one] : one;
     }
     // SILENT has no market maker, so nothing is ever broadcast for it.

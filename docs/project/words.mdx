@@ -28,7 +28,7 @@ description: "Agentix uses its original words. A new word has to prove no existi
 | **fill** | What a thread reports back for an action, kept in the journal | `fills` |
 | **door** | The only place an action is created | "one door" |
 | **bus** | Where data travels: messages, each a header and a body, on named subjects | pub/sub; [the bus](/threads/bus) |
-| **subject** | A named stream on the bus, such as `market.binance.ETH-USDC.bar.1h` | NATS and MQTT |
+| **subject** | A named stream on the bus, such as `market.binance.binance:ETH-binance:USDC.bar.1h` | NATS and MQTT |
 | **module** | A road with a written spec that a thread or strategy imports, such as `agentix:trade` | workerd |
 | **impl** | The file behind a module, chosen by the host: `trade-impl` live, `backtest-impl` in a test | workerd extensions; the previous app's `storage-impl` |
 | **paper venue** | What answers orders and statements on a paper orb, in front of the real thread, over its prices, with a simulated account | [the paper venue](/threads/paper) |

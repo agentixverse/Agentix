@@ -3,7 +3,7 @@ title: "Schema"
 description: "The tables, and what each replaces in the previous app."
 ---
 
-<Note>**Target.** Until build plan M2 and M3, a deployment has one orb, and a mission names a `pair` and a `side`.</Note>
+<Note>**Target.** Until build plan M3, a deployment has one orb. Until M2b, a mission keeps `side` rather than what its mode opens with. Missions and actions keep `display`, the name they were shown with, and missions from before M2a keep their old name there.</Note>
 
 These tables replace the previous app's 18. Each one arrives with the flow that needs it, so the database only holds what runs. What is fixed for life is enforced in the database too, and a retried command finds what it already made, by its `command_id`, compared with what it first asked for rather than what the row says now.
 

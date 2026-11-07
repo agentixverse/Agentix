@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AssetList } from "../modes/assets";
 
 // What a thread answers for market data and instruments, per docs/threads/spec.mdx#market-data.
 // Prices and sizes are decimal strings, so nothing is lost to rounding.
@@ -45,7 +46,9 @@ export const Funding = z.object({
 
 export const Instrument = z
   .object({
-    pair: z.string().min(3),
+    // What this is, as a list its mode reads, and a name for showing you. Nothing reads `display`.
+    assets: AssetList,
+    display: z.string().min(1),
     kind: z.enum(["spot", "perp", "future", "option", "pool", "outcome"]),
     base: z.string(),
     quote: z.string(),

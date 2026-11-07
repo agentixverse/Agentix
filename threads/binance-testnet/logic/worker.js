@@ -3,8 +3,8 @@
  * gave it in `env.secrets`, and answers as the spec says (docs/threads/spec.mdx).
  */
 import { heard } from "agentix:broadcast";
-import { serve, Says } from "agentix:mcp";
-import { barsFrom, decimalOf, instrumentOf, reportFrom, statementFrom, symbolOf, units, whyFrom } from "./binance.js";
+import { Says, assetsFrom, serve } from "agentix:mcp";
+import { assetOf, barsFrom, coinOf, decimalOf, instrumentOf, reportFrom, statementFrom, symbolOf, units, whyFrom } from "./binance.js";
 
 const HOST = "https://testnet.binance.vision";
 const UNITS = { m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 };
@@ -67,7 +67,7 @@ const symbolInfo = async (symbol) => (await exchangeInfo()).find((s) => s.symbol
 async function instruments(uri) {
   const asked = uri.slice("instruments://".length);
   if (!asked) return (await exchangeInfo()).map(instrumentOf).filter(Boolean);
-  const s = await symbolInfo(symbolOf(asked.split("/").map(decodeURIComponent).join("/")));
+  const s = await symbolInfo(symbolOf(assetsFrom(asked)));
   return s ? instrumentOf(s) : null;
 }
 
@@ -77,27 +77,28 @@ async function quoteOf(symbol, now) {
 }
 
 async function quote(uri, now) {
-  const [base, quoted] = /^market:\/\/(.+)\/quote/.exec(uri)[1].split("/").map(decodeURIComponent);
+  const [base, quoted] = assetsFrom(/^market:\/\/(.+)\/quote/.exec(uri)[1]);
   // A price in USD, for a limit: fake dollars are worth a dollar here, and everything else goes through them.
   if (quoted === "fiat:usd") {
-    const coin = base.replace("binance:", "");
+    const coin = coinOf(base);
     if (coin === "USDT") return { bid: "1", ask: "1", bid_size: null, ask_size: null, as_of: now, simulated: true };
     if (!(await symbolInfo(`${coin}USDT`))) throw new Says(`${coin} has no USDT price here`);
     return quoteOf(`${coin}USDT`, now);
   }
-  if (!(await symbolInfo(`${base}${quoted}`))) throw new Says(`no pair ${base}/${quoted}`);
-  return quoteOf(`${base}${quoted}`, now);
+  const symbol = symbolOf([base, quoted]);
+  if (!(await symbolInfo(symbol))) throw new Says(`no ${base} / ${quoted}`);
+  return quoteOf(symbol, now);
 }
 
 async function depth(uri, now) {
-  const pair = /^market:\/\/(.+)\/depth/.exec(uri)[1].split("/").map(decodeURIComponent).join("/");
-  const d = await pub("/api/v3/depth", { symbol: symbolOf(pair), limit: "100" });
+  const assets = assetsFrom(/^market:\/\/(.+)\/depth/.exec(uri)[1]);
+  const d = await pub("/api/v3/depth", { symbol: symbolOf(assets), limit: "100" });
   return { bids: d.bids, asks: d.asks, as_of: now, simulated: true };
 }
 
 async function bars(uri, now) {
   const [path, query] = uri.split("?");
-  const pair = /^market:\/\/(.+)\/ohlc/.exec(path)[1].split("/").map(decodeURIComponent).join("/");
+  const assets = assetsFrom(/^market:\/\/(.+)\/ohlc/.exec(path)[1]);
   const q = new URLSearchParams(query);
   const interval = q.get("interval");
   const [from, to] = [Number(q.get("from")), Number(q.get("to"))];
@@ -106,7 +107,7 @@ async function bars(uri, now) {
   const out = [];
   let at = from;
   for (let page = 0; page < MOST_PAGES && at < to; page++) {
-    const k = await pub("/api/v3/klines", { symbol: symbolOf(pair), interval, startTime: String(at), endTime: String(to - 1), limit: String(MOST_KLINES) });
+    const k = await pub("/api/v3/klines", { symbol: symbolOf(assets), interval, startTime: String(at), endTime: String(to - 1), limit: String(MOST_KLINES) });
     out.push(...k);
     if (k.length < MOST_KLINES) break;
     at = k.at(-1)[0] + step;
@@ -156,7 +157,8 @@ async function statement(env, now) {
   const r = await recorded(env);
   const waiting = [...new Set(Object.values(r.orders).filter((o) => o.stop && !o.done).map((o) => o.symbol))];
   const open = (await Promise.all(waiting.map((symbol) => signed(env, "GET", "/api/v3/openOrders", { symbol })))).flat();
-  return statementFrom(await signed(env, "GET", "/api/v3/account"), open, now);
+  const lists = new Map((await exchangeInfo()).map((x) => [x.symbol, [assetOf(x.baseAsset), assetOf(x.quoteAsset)]]));
+  return statementFrom(await signed(env, "GET", "/api/v3/account"), open, now, (symbol) => lists.get(symbol) ?? [assetOf(symbol)]);
 }
 
 // ── tools ────────────────────────────────────────────
@@ -166,9 +168,9 @@ async function trade(a, env) {
   const r = await recorded(env);
   if (r.burned[a.action_id]) return refused(a, "this id was already answered as not found");
   if (a.side === "sell" && a.effect === "open") return refused(a, "this thread doesn't short");
-  const symbol = symbolOf(a.pair);
+  const symbol = symbolOf(a.assets);
   const s = await symbolInfo(symbol);
-  if (!s) return refused(a, `no pair ${a.pair}`);
+  if (!s) return refused(a, `no ${a.assets.join(" / ")}`);
   const stop = a.order_type === "stop" || a.effect === "stop";
   const placed = { symbol, qty: a.qty, stop };
   // Written first: if the reply is lost, it is still asked about by this id, never sent twice.
@@ -224,10 +226,10 @@ export default serve({
     { uri: "statement://orb", name: "Statement", mimeType: "application/json" },
   ],
   templates: [
-    { uriTemplate: "instruments://{pair}", name: "One instrument", mimeType: "application/json" },
-    { uriTemplate: "market://{pair}/ohlc{?interval,from,to}", name: "Bars", mimeType: "application/json" },
-    { uriTemplate: "market://{pair}/quote", name: "Quote", mimeType: "application/json" },
-    { uriTemplate: "market://{pair}/depth", name: "Depth", mimeType: "application/json" },
+    { uriTemplate: "instruments://{+assets}", name: "One instrument", mimeType: "application/json" },
+    { uriTemplate: "market://{+assets}/ohlc{?interval,from,to}", name: "Bars", mimeType: "application/json" },
+    { uriTemplate: "market://{+assets}/quote", name: "Quote", mimeType: "application/json" },
+    { uriTemplate: "market://{+assets}/depth", name: "Depth", mimeType: "application/json" },
     { uriTemplate: "status://action/{id}", name: "One action", mimeType: "application/json" },
   ],
   read(uri, env) {

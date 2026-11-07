@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
+import { AssetList, assetsKey, fromKey } from "../modes/assets";
 import { Amounts, AssetId, isOneOf, Money, MoneyWire, move, newActionId, row, rows } from "@agentix/kernel";
 import { MISSION_CLOSABLE, missionMachine } from "../lifecycle/machines";
 import { parseStored } from "../threads/manifest";
@@ -9,7 +10,7 @@ import { byHash } from "../threads/releases";
 import { append, type By } from "./journal";
 import { decideClose, decideEntry, decideStart, decideStop, type Kills, type MissionView, type OrbView, Refused, type Refusal, type UsdMeasure } from "./engine";
 import { killsOver, levelOf, missionTarget, orbTarget, type Target } from "./kills";
-import { actionsOf, closableOf, filledOf, getMission, isInFlight, positionOf, type Action, type Mission, type Side } from "./positions";
+import { type Action, ActionRow, actionsOf, closableOf, filledOf, getMission, isInFlight, type Mission, positionOf, type Side } from "./positions";
 
 // The only place an action is created. It checks and creates in one transaction, so two
 // requests can't both spend the same room. Everything is rebuilt from the database; nothing a
@@ -20,7 +21,8 @@ export { Refused };
 // A limit always names its asset.
 const Limit = z.strictObject({ asset: AssetId, amount: z.string().regex(/^\d+$/) });
 export const OrbPolicy = z.strictObject({
-  pairs: z.array(z.string().min(1)).optional(),
+  // The lists this orb may open, if you limit it.
+  assets: z.array(AssetList).optional(),
   max_per_trade: Limit.optional(),
   max_position: Limit.optional(),
 });
@@ -101,7 +103,7 @@ export function committedOn(db: Database, orbId: number, asset: string): bigint 
 
 /** What each open mission on an orb has committed: its position, and what its entry could still add. */
 export function committedByMission(db: Database, orbId: number) {
-  const missions = rows(z.object({ id: z.number(), pair: z.string(), side: z.enum(["buy", "sell"]), thread_id: z.number() }), db.query("SELECT id, pair, side, thread_id FROM missions WHERE orb_id = ? AND state != 'closed'").all(orbId));
+  const missions = rows(z.object({ id: z.number(), assets: z.string().transform(fromKey), side: z.enum(["buy", "sell"]), thread_id: z.number() }), db.query("SELECT id, assets, side, thread_id FROM missions WHERE orb_id = ? AND state != 'closed'").all(orbId));
   return missions.flatMap((m) => {
     const entry = actionsOf(db, m.id).find((a) => a.effect === "open");
     if (!entry) return [];
@@ -122,7 +124,7 @@ export function sectorFacts(d: Database, sectorId: number) {
   return { open_missions: open, realized: realized.toRecord(), fills: fills.length };
 }
 
-export type StartMission = { orb_id: number; pair: string; side: Side; qty: MoneyWire; started_by: By["kind"]; command_id: string; command_hash: string };
+export type StartMission = { orb_id: number; assets: AssetList; side: Side; qty: MoneyWire; started_by: By["kind"]; command_id: string; command_hash: string };
 
 // The door reads what the engine needs from the database, asks the engine, and writes what it
 // decides. Every check lives in the engine once; a studio test asks the same functions.
@@ -148,7 +150,7 @@ export function orbView(db: Database, orbId: number): OrbView | null {
   } catch (error) {
     rules = { unreadable: (error as Error).message };
   }
-  const open = rows(z.object({ pair: z.string() }), db.query("SELECT pair FROM missions WHERE orb_id = ? AND state != 'closed'").all(orbId));
+  const open = rows(z.object({ assets: z.string() }), db.query("SELECT assets FROM missions WHERE orb_id = ? AND state != 'closed'").all(orbId));
   const openMissions = row(z.object({ n: z.number() }), db.query("SELECT COUNT(*) AS n FROM missions WHERE sector_id = ? AND state != 'closed'").get(orb.sector_id))?.n ?? 0;
   return {
     id: orb.id,
@@ -156,7 +158,7 @@ export function orbView(db: Database, orbId: number): OrbView | null {
     state: orb.state,
     sectorActive: orb.sector_state === "active",
     traders: declaring(db, orbId, "trade").length,
-    busy: new Set(open.map((m) => m.pair)),
+    busy: new Set(open.map((m) => m.assets)),
     committed: (asset) => committedOn(db, orbId, asset),
     openMissions,
     rules,
@@ -169,7 +171,7 @@ export function missionView(db: Database, m: Mission): MissionView {
   const stop = activeStop(db, m);
   return {
     id: m.id,
-    pair: m.pair,
+    assets: m.assets,
     state: m.state,
     position: positionOf(db, m.id),
     closable: closableOf(db, m.id),
@@ -183,7 +185,7 @@ const refuse = (r: Refusal | null) => {
 };
 
 /** The pre-check and start_mission's guard: the same question, creating nothing. */
-export function checkStart(db: Database, c: Pick<StartMission, "orb_id" | "pair" | "qty"> & { side?: Side }, usd?: UsdMeasure) {
+export function checkStart(db: Database, c: Pick<StartMission, "orb_id" | "assets" | "qty"> & { side?: Side }, usd?: UsdMeasure) {
   const o = orbView(db, c.orb_id);
   if (!o) throw new Refused("scope", `no orb ${c.orb_id}`);
   refuse(decideStart({ ...o, usd }, c));
@@ -194,14 +196,14 @@ export function checkStart(db: Database, c: Pick<StartMission, "orb_id" | "pair"
 function mint(db: Database, a: Omit<Action, "id" | "state" | "mismatches" | "reason" | "created_at">): Action {
   const id = newActionId();
   db.query(
-    `INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, target_id, pair, side,
+    `INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, target_id, assets, display, side,
        qty_amount, qty_asset, qty_decimals, trigger_price, state, started_by, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'requested', ?, ?)`
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'requested', ?, ?)`
   ).run(
-    id, a.sector_id, a.orb_id, a.mission_id, a.thread_id, a.kind, a.effect, a.target_id, a.pair, a.side,
+    id, a.sector_id, a.orb_id, a.mission_id, a.thread_id, a.kind, a.effect, a.target_id, a.assets === null ? null : assetsKey(a.assets), a.display, a.side,
     a.qty_amount, a.qty_asset, a.qty_decimals, a.trigger_price, a.started_by, Date.now()
   );
-  return db.query("SELECT * FROM actions WHERE id = ?").get(id) as Action;
+  return row(ActionRow, db.query("SELECT * FROM actions WHERE id = ?").get(id))!;
 }
 
 function requireOpen(db: Database, missionId: number): Mission {
@@ -223,7 +225,7 @@ export function admitEntry(db: Database, missionId: number, qty: MoneyWire, by: 
   requireDeclared(db, m.thread_id);
   return mint(db, {
     sector_id: m.sector_id, orb_id: m.orb_id, mission_id: m.id, thread_id: m.thread_id, kind: "trade", effect: "open",
-    target_id: null, pair: m.pair, side: m.side, qty_amount: qty.amount, qty_asset: qty.asset, qty_decimals: qty.decimals,
+    target_id: null, assets: m.assets, display: m.display, side: m.side, qty_amount: qty.amount, qty_asset: qty.asset, qty_decimals: qty.decimals,
     trigger_price: null, started_by: by.kind,
   });
 }
@@ -245,7 +247,7 @@ export function admitClose(db: Database, missionId: number, by: By, partial?: bi
   if ("cancel" in d.send) {
     return mint(db, {
       sector_id: m.sector_id, orb_id: m.orb_id, mission_id: m.id, thread_id: m.thread_id, kind: "cancel", effect: "cancel",
-      target_id: d.send.cancel, pair: null, side: null, qty_amount: "0", qty_asset: "none", qty_decimals: 0, trigger_price: null, started_by: by.kind,
+      target_id: d.send.cancel, assets: null, display: null, side: null, qty_amount: "0", qty_asset: "none", qty_decimals: 0, trigger_price: null, started_by: by.kind,
     });
   }
   return mintClose(db, m, d.send.close, by);
@@ -255,7 +257,7 @@ function mintClose(db: Database, m: Mission, qty: bigint, by: By): Action {
   const entry = entryOf(db, m)!;
   return mint(db, {
     sector_id: m.sector_id, orb_id: m.orb_id, mission_id: m.id, thread_id: m.thread_id, kind: "trade", effect: "close",
-    target_id: null, pair: m.pair, side: opposite(m.side), qty_amount: String(qty), qty_asset: entry.qty_asset,
+    target_id: null, assets: m.assets, display: m.display, side: opposite(m.side), qty_amount: String(qty), qty_asset: entry.qty_asset,
     qty_decimals: entry.qty_decimals, trigger_price: null, started_by: by.kind,
   });
 }
@@ -270,7 +272,7 @@ export function admitStop(db: Database, missionId: number, triggerPrice: string,
   const entry = entryOf(db, m)!;
   return mint(db, {
     sector_id: m.sector_id, orb_id: m.orb_id, mission_id: m.id, thread_id: m.thread_id, kind: "trade", effect: "stop",
-    target_id: null, pair: m.pair, side: opposite(m.side), qty_amount: String(pos), qty_asset: entry.qty_asset,
+    target_id: null, assets: m.assets, display: m.display, side: opposite(m.side), qty_amount: String(pos), qty_asset: entry.qty_asset,
     qty_decimals: entry.qty_decimals, trigger_price: triggerPrice, started_by: by.kind,
   });
 }

@@ -1,3 +1,4 @@
+import { type AssetList, assetsKey, assetsText, sameAssets } from "../modes/assets";
 import { isOneOf, type MoneyWire } from "@agentix/kernel";
 import { MISSION_CLOSABLE, type MissionState } from "../lifecycle/machines";
 import type { By, KILL_LEVELS } from "./journal";
@@ -39,7 +40,7 @@ export type Step = "scope" | "mission" | "kind" | "kill" | "policy";
 export type Refusal = { step: Step; reason: string };
 
 type Limit = { asset: string; amount: string };
-export type Rules = { orb: { pairs?: string[]; max_per_trade?: Limit; max_position?: Limit }; sector: { max_open_missions?: number; allow_short?: boolean } };
+export type Rules = { orb: { assets?: AssetList[]; max_per_trade?: Limit; max_position?: Limit }; sector: { max_open_missions?: number; allow_short?: boolean } };
 /**
  * A trade in USD, as the door read it before its transaction: this entry, and everything committed
  * on the orb, whole numbers at 8 places. The prices are read first; the quantities are read inside.
@@ -72,7 +73,7 @@ export type OrbView = {
 /** What the door sees of a mission when it decides. */
 export type MissionView = {
   id: number;
-  pair: string;
+  assets: AssetList;
   state: MissionState;
   position: bigint;
   /** The position less closes already out. */
@@ -106,10 +107,10 @@ function killed(k: Kills, act: Act, by: Who): Refusal | null {
  * Every layer of policy. A limit the door can't measure a trade against refuses it, the way a
  * crash does: it is never skipped, since that let a 100 USDC limit wave through a 5 ETH trade.
  */
-function policy(o: OrbView, pair: string, qty: MoneyWire, newMission: boolean, side?: "buy" | "sell"): Refusal | null {
+function policy(o: OrbView, assets: AssetList, qty: MoneyWire, newMission: boolean, side?: "buy" | "sell"): Refusal | null {
   if ("unreadable" in o.rules) return refused("policy", `the policy can't be read: ${o.rules.unreadable}`);
   const { orb, sector } = o.rules;
-  if (orb.pairs && !orb.pairs.includes(pair)) return refused("policy", `${pair} isn't allowed on this orb`);
+  if (orb.assets && !orb.assets.some((a) => sameAssets(a, assets))) return refused("policy", `${assetsText(assets)} isn't allowed on this orb`);
   // The second key: long-only until you say otherwise. The venue's is its declaration.
   if (side === "sell" && !sector.allow_short) return refused("policy", "your policy doesn't allow shorts");
   const amount = BigInt(qty.amount);
@@ -136,14 +137,14 @@ function policy(o: OrbView, pair: string, qty: MoneyWire, newMission: boolean, s
 }
 
 /** Starting a mission: the pre-check and start_mission's guard, the same question. */
-export const decideStart = (o: OrbView, c: { pair: string; qty: MoneyWire; side?: "buy" | "sell" }): Refusal | null =>
-  scope(o) ?? kind(o) ?? (o.busy.has(c.pair) ? refused("mission", `${c.pair} is busy on orb ${o.id}`) : null) ?? killed(o.kills, "start", "user") ?? policy(o, c.pair, c.qty, true, c.side);
+export const decideStart = (o: OrbView, c: { assets: AssetList; qty: MoneyWire; side?: "buy" | "sell" }): Refusal | null =>
+  scope(o) ?? kind(o) ?? (o.busy.has(assetsKey(c.assets)) ? refused("mission", `${assetsText(c.assets)} is busy on orb ${o.id}`) : null) ?? killed(o.kills, "start", "user") ?? policy(o, c.assets, c.qty, true, c.side);
 
 /** The entry. Checks everything again: the answer the pre-check gave may be stale. */
 export function decideEntry(o: OrbView, m: MissionView, qty: MoneyWire, by: Who, side?: "buy" | "sell"): Refusal | null {
   if (m.state === "closed") return refused("mission", `mission ${m.id} is closed`);
   if (m.state !== "opening") return refused("mission", `mission ${m.id} is ${m.state}, so it can't enter`);
-  return scope(o) ?? killed(m.kills, "start", by) ?? policy(o, m.pair, qty, false, side);
+  return scope(o) ?? killed(m.kills, "start", by) ?? policy(o, m.assets, qty, false, side);
 }
 
 export type Close = { refusal: Refusal } | { closing: boolean; send: { cancel: string } | { close: bigint } | null };
@@ -200,11 +201,11 @@ export function settle(m: { state: MissionState; entryTried: boolean }, position
 
 // ── a book in memory, for a run with no database ─────────────────────────────
 
-export type BookMission = { id: number; pair: string; state: MissionState; entryTried: boolean; position: bigint; inFlight: number };
+export type BookMission = { id: number; assets: AssetList; state: MissionState; entryTried: boolean; position: bigint; inFlight: number };
 export type Book = { orb: Omit<OrbView, "busy" | "committed" | "openMissions">; missions: Map<number, BookMission>; next: number };
 
 export type Event =
-  | { kind: "started"; pair: string }
+  | { kind: "started"; assets: AssetList }
   /** An order went out; `closing` when it is the mission's whole close. */
   | { kind: "sent"; mission: number; closing?: boolean }
   | { kind: "filled"; mission: number; opens: boolean; qty: bigint };
@@ -214,8 +215,8 @@ export function orbOf(book: Book): OrbView {
   const open = [...book.missions.values()].filter((m) => m.state !== "closed");
   return {
     ...book.orb,
-    busy: new Set(open.map((m) => m.pair)),
-    // A run in memory trades one pair in one asset, so every position is in the asset asked about.
+    busy: new Set(open.map((m) => assetsKey(m.assets))),
+    // A run in memory trades one list in one asset, so every position is in the asset asked about.
     committed: () => open.reduce((n, m) => n + m.position, 0n),
     openMissions: open.length,
   };
@@ -224,7 +225,7 @@ export function orbOf(book: Book): OrbView {
 /** A mission as the door would see it, from the book. A run in memory has no stops or kills. */
 export const missionOf = (m: BookMission): MissionView => ({
   id: m.id,
-  pair: m.pair,
+  assets: m.assets,
   state: m.state,
   position: m.position,
   closable: m.inFlight ? 0n : m.position,
@@ -235,7 +236,7 @@ export const missionOf = (m: BookMission): MissionView => ({
 /** Applies one event to the book: entries in, the new state out. Returns the mission it touched. */
 export function apply(book: Book, e: Event): BookMission {
   if (e.kind === "started") {
-    const m: BookMission = { id: ++book.next, pair: e.pair, state: "opening", entryTried: false, position: 0n, inFlight: 0 };
+    const m: BookMission = { id: ++book.next, assets: e.assets, state: "opening", entryTried: false, position: 0n, inFlight: 0 };
     book.missions.set(m.id, m);
     return m;
   }

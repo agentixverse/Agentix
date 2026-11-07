@@ -4,7 +4,8 @@ import { BrokenRule, canonicalHash, isOneOf, move, row, rows, sqlList, stopIfBro
 import { ACTION_ASKED_ABOUT, ACTION_FINAL, ACTION_UNANSWERED, actionMachine, MISSION_CLOSABLE } from "../lifecycle/machines";
 import { ThreadSaysNo, ThreadUnavailable, type ErrorKind, type Sandboxes, type Scope } from "../sandbox/sandboxes";
 import { Refusal } from "../tradespace/errors";
-import { atRisk, doorQuestion, fitTrigger, floorToLot, pairRules, withBuffer } from "./instruments";
+import { atRisk, assetRules, doorQuestion, fitTrigger, floorToLot, withBuffer } from "./instruments";
+import { AssetList, assetsKey, assetsPath, assetsText, sameAssets } from "../modes/assets";
 import { Instrument, Quote } from "../threads/market";
 import type { Evaluate } from "../reflex/blocks";
 import { refuseOverThreshold } from "../reflex/step";
@@ -22,7 +23,7 @@ import { fillLegs, post } from "./books";
 import { MoneyWire, append, type By } from "./journal";
 import { ActionRow, actionsOf, closableOf, filledOf, getAction, getMission, isInFlight, MissionRow, positionOf, settleMission, type Action, type Mission, type Side } from "./positions";
 
-type Prepared = { qty: MoneyWire; usd: UsdMeasure | undefined; facts: string };
+type Prepared = { qty: MoneyWire; usd: UsdMeasure | undefined; facts: string; instrument: Instrument };
 
 // A venue's rules are small and cached by no one, so a slow answer isn't a stuck one.
 const INSTRUMENTS_TIMEOUT_MS = 5_000;
@@ -42,7 +43,7 @@ export const Report = z.object({
   gap: z.boolean().optional(),
   at: z.number().int().positive().optional(),
   reason: z.string().optional(),
-  pair: z.string().optional(),
+  assets: AssetList.optional(),
   side: z.string().optional(),
 });
 type Report = z.infer<typeof Report>;
@@ -125,7 +126,7 @@ export function createTrading(deps: {
     if (!parsed.success) return mismatch(a, "the report is in the wrong shape", raw);
     const r = parsed.data;
     if (r.action_id !== a.id) return mismatch(a, `the report names ${r.action_id}`, raw);
-    if (r.pair && r.pair !== a.pair) return mismatch(a, `the report names ${r.pair}`, raw);
+    if (r.assets && (!a.assets || !sameAssets(r.assets, a.assets))) return mismatch(a, `the report names ${assetsText(r.assets)}`, raw);
     if (r.side && r.side !== a.side) return mismatch(a, `the report says ${r.side}`, raw);
     if (r.filled && r.filled.amount !== "0" && (r.filled.asset !== a.qty_asset || r.filled.decimals !== a.qty_decimals)) {
       return mismatch(a, `the fill is in ${r.filled.asset}, not ${a.qty_asset}`, raw);
@@ -169,7 +170,7 @@ export function createTrading(deps: {
           content: {
             action_id: a.id,
             mission_id: a.mission_id,
-            pair: a.pair!,
+            assets: a.assets!,
             side: a.side!,
             qty,
             price: r.price!,
@@ -230,36 +231,36 @@ export function createTrading(deps: {
     }
   }
 
-  /** What a pair is and its rules, from the thread that trades it. Never kept: it can change. */
-  async function instrumentOf(orbId: number, threadId: number, pair: string, side?: Side, o: { urgent?: boolean } = {}): Promise<Instrument> {
+  /** What a list is and its rules, from the thread that trades it. Never kept: it can change. */
+  async function instrumentOf(orbId: number, threadId: number, assets: AssetList, side?: Side, o: { urgent?: boolean } = {}): Promise<Instrument> {
     const d = db();
     const t = d.query("SELECT t.release_hash, t.name, o.sector_id FROM threads t JOIN orbs o ON o.id = t.orb_id WHERE t.id = ?").get(threadId) as { release_hash: string; name: string; sector_id: number };
     let reply: unknown;
     try {
-      reply = await deps.sandboxes.read({ release_hash: t.release_hash, thread: t.name, orb_id: orbId, sector_id: t.sector_id }, `instruments://${pair.split("/").map(encodeURIComponent).join("/")}`, { timeoutMs: Math.max(callTimeout, INSTRUMENTS_TIMEOUT_MS), ...o });
+      reply = await deps.sandboxes.read({ release_hash: t.release_hash, thread: t.name, orb_id: orbId, sector_id: t.sector_id }, `instruments://${assetsPath(assets)}`, { timeoutMs: Math.max(callTimeout, INSTRUMENTS_TIMEOUT_MS), ...o });
     } catch (error) {
       if (!(error instanceof ThreadUnavailable)) throw error;
-      throw new Refused("instrument", `${t.name} can't say what ${pair} is: ${error.message}`);
+      throw new Refused("instrument", `${t.name} can't say what ${assetsText(assets)} is: ${error.message}`);
     }
     const answer = Instrument.nullable().safeParse(reply);
-    if (!answer.success) throw new Refused("instrument", `${t.name} sent ${pair}'s rules in the wrong shape`);
+    if (!answer.success) throw new Refused("instrument", `${t.name} sent the rules for ${assetsText(assets)} in the wrong shape`);
     const c = byHash(d, t.release_hash)?.manifest.capabilities;
-    return pairRules(answer.data, { thread: t.name, pair, kinds: c?.instruments?.kinds ?? [], modes: Object.keys(c?.trade ?? {}), ...(side ? { side } : {}), simulating: onPaper(d, orbId) });
+    return assetRules(answer.data, { thread: t.name, assets, kinds: c?.instruments?.kinds ?? [], modes: Object.keys(c?.trade ?? {}), ...(side ? { side } : {}), simulating: onPaper(d, orbId) });
   }
 
-  /** A venue's own quote for a pair, when it declares them: only it knows if its market is open. */
-  async function venueQuote(orbId: number, threadId: number, pair: string): Promise<Quote | null> {
+  /** A venue's own quote, when it declares them: only it knows if its market is open. */
+  async function venueQuote(orbId: number, threadId: number, assets: AssetList): Promise<Quote | null> {
     const d = db();
     const t = d.query("SELECT t.release_hash, t.name, o.sector_id FROM threads t JOIN orbs o ON o.id = t.orb_id WHERE t.id = ?").get(threadId) as { release_hash: string; name: string; sector_id: number };
     if (!byHash(d, t.release_hash)?.manifest.capabilities.market_data?.quotes) return null;
     try {
-      const reply = await deps.sandboxes.read({ release_hash: t.release_hash, thread: t.name, orb_id: orbId, sector_id: t.sector_id }, `market://${pair.split("/").map(encodeURIComponent).join("/")}/quote`, { timeoutMs: Math.max(callTimeout, INSTRUMENTS_TIMEOUT_MS) });
+      const reply = await deps.sandboxes.read({ release_hash: t.release_hash, thread: t.name, orb_id: orbId, sector_id: t.sector_id }, `market://${assetsPath(assets)}/quote`, { timeoutMs: Math.max(callTimeout, INSTRUMENTS_TIMEOUT_MS) });
       const quote = Quote.safeParse(reply);
-      if (!quote.success) throw new Refused("instrument", `${t.name} sent ${pair}'s quote in the wrong shape`);
+      if (!quote.success) throw new Refused("instrument", `${t.name} sent the quote for ${assetsText(assets)} in the wrong shape`);
       return quote.data;
     } catch (error) {
       if (!(error instanceof ThreadUnavailable)) throw error;
-      throw new Refused("instrument", `${t.name} can't quote ${pair}: ${error.message}`);
+      throw new Refused("instrument", `${t.name} can't quote ${assetsText(assets)}: ${error.message}`);
     }
   }
 
@@ -274,22 +275,22 @@ export function createTrading(deps: {
     if (!limits.success || ![limits.data.max_per_trade, limits.data.max_position].some((l) => l?.asset === "fiat:usd")) return undefined;
     try {
       const open = committedByMission(d, orbId);
-      const rules = new Map<string, { i: Instrument; venue: Quote | null }>([[i.pair, { i, venue }]]);
+      const rules = new Map<string, { i: Instrument; venue: Quote | null }>([[assetsKey(i.assets), { i, venue }]]);
       for (const m of open) {
-        if (!rules.has(m.pair)) rules.set(m.pair, { i: await instrumentOf(orbId, m.thread_id, m.pair), venue: await venueQuote(orbId, m.thread_id, m.pair) });
+        if (!rules.has(assetsKey(m.assets))) rules.set(assetsKey(m.assets), { i: await instrumentOf(orbId, m.thread_id, m.assets), venue: await venueQuote(orbId, m.thread_id, m.assets) });
       }
-      const riskOf = (pair: string, q: MoneyWire) => atRisk(rules.get(pair)!.i, q, rules.get(pair)!.venue);
-      const assets = new Set([riskOf(i.pair, qty).asset, ...open.map((m) => riskOf(m.pair, m.qty).asset)]);
+      const riskOf = (list: AssetList, q: MoneyWire) => atRisk(rules.get(assetsKey(list))!.i, q, rules.get(assetsKey(list))!.venue);
+      const assets = new Set([riskOf(i.assets, qty).asset, ...open.map((m) => riskOf(m.assets, m.qty).asset)]);
       const prices = new Map(await Promise.all([...assets].map(async (asset) => [asset, await deps.valuation.priced(asset, { mode: madeUpMoney(d, orbId) ? "paper" : "live", orbId })] as const)));
-      const risk = riskOf(i.pair, qty);
+      const risk = riskOf(i.assets, qty);
       if (prices.get(risk.asset)!.closed) throw new Refused("instrument", `the market for ${risk.asset} is closed, so nothing new opens`);
       return {
         trade: withBuffer(prices.get(risk.asset)!.usd(risk)),
         // Read inside the transaction. A mission opened since on a pair not read above can't be priced, so it refuses.
         committed: () =>
           committedByMission(d, orbId).reduce((total, m) => {
-            if (!rules.has(m.pair)) throw new Refused("policy", `${m.pair} opened while this was being checked, so the door can't price it`);
-            const r = riskOf(m.pair, m.qty);
+            if (!rules.has(assetsKey(m.assets))) throw new Refused("policy", `${assetsText(m.assets)} opened while this was being checked, so the door can't price it`);
+            const r = riskOf(m.assets, m.qty);
             const price = prices.get(r.asset);
             if (!price) throw new Refused("policy", `${r.asset} has no price yet`);
             return total + price.usd(r);
@@ -312,7 +313,7 @@ export function createTrading(deps: {
   }
 
   /** Everything the door needs that can't be read inside its transaction, and the door's own question. It creates nothing. */
-  async function prepare(c: { orb_id: number; pair: string; side: Side; qty: MoneyWire }): Promise<Prepared> {
+  async function prepare(c: { orb_id: number; assets: AssetList; side: Side; qty: MoneyWire }): Promise<Prepared> {
     const d = db();
     let threadId = 0;
     return doorQuestion<UsdMeasure | undefined>({
@@ -327,8 +328,8 @@ export function createTrading(deps: {
         const gate = deps.sandboxes.gateOf({ thread: thread.name, orb_id: c.orb_id });
         if (gate) throw new Refused("kind", `${thread.name} is rate limited for another ${gate.left_ms} ms, so nothing new opens`);
       },
-      rules: () => instrumentOf(c.orb_id, threadId, c.pair, c.side),
-      venue: () => venueQuote(c.orb_id, threadId, c.pair),
+      rules: () => instrumentOf(c.orb_id, threadId, c.assets, c.side),
+      venue: () => venueQuote(c.orb_id, threadId, c.assets),
       measure: (i, qty, venue) => measureUsd(c.orb_id, threadId, i, c.side, qty, venue),
       thresholds: () => checkThresholds((d.query("SELECT sector_id FROM orbs WHERE id = ?").get(c.orb_id) as { sector_id: number }).sector_id),
       after(qty, usd) {
@@ -350,7 +351,7 @@ export function createTrading(deps: {
       : {
           action_id: a.id,
           effect: a.effect,
-          pair: a.pair,
+          assets: a.assets,
           side: a.side,
           qty: { amount: a.qty_amount, asset: a.qty_asset, decimals: a.qty_decimals },
           order_type: a.effect === "stop" ? "stop" : "market",
@@ -388,7 +389,7 @@ export function createTrading(deps: {
       if (!declared) return null;
       try {
         const s = await deps.sandboxes.statementOf(m.orb_id, null, { urgent: true });
-        const held = s.positions?.find((p) => p.pair === m.pair && p.side === (m.side === "buy" ? "long" : "short"));
+        const held = s.positions?.find((p) => sameAssets(p.assets, m.assets) && p.side === (m.side === "buy" ? "long" : "short"));
         return held ? BigInt(held.qty.amount) : 0n;
       } catch (error) {
         if (error instanceof ThreadUnavailable) return null; // an orb nobody can check has its own kill
@@ -398,7 +399,7 @@ export function createTrading(deps: {
     const stated = await statementSays();
     const most = stated !== null && stated < left ? stated : left;
     try {
-      const i = await instrumentOf(m.orb_id, m.thread_id, m.pair, undefined, { urgent: true });
+      const i = await instrumentOf(m.orb_id, m.thread_id, m.assets, undefined, { urgent: true });
       const onLot = floorToLot(i, { ...qtyOf(d, m), amount: String(most) });
       const fit = BigInt(onLot.amount);
       return { cap: fit, ...(fit === 0n && most > 0n && most === left ? { dust: most } : {}) };
@@ -587,11 +588,11 @@ export function createTrading(deps: {
     /** The pre-check: the door's whole question, creating nothing, so a doomed signal costs no model. */
     prepare,
 
-    async startMission(c: { command_id: string; orb_id: number; pair: string; side: Side; qty: MoneyWire; started_by?: By["kind"]; deployment_id?: number; version_id?: number }) {
+    async startMission(c: { command_id: string; orb_id: number; assets: AssetList; side: Side; qty: MoneyWire; started_by?: By["kind"]; deployment_id?: number; version_id?: number }) {
       if (closed) throw new Refusal(503, "the host is stopping, so nothing new opens");
       const d = db();
       const by: By = { kind: c.started_by ?? "user" };
-      const hash = canonicalHash({ orb_id: c.orb_id, pair: c.pair, side: c.side, qty: c.qty });
+      const hash = canonicalHash({ orb_id: c.orb_id, assets: c.assets, side: c.side, qty: c.qty });
       const seen = d.query("SELECT id, command_hash FROM missions WHERE command_id = ?").get(c.command_id) as { id: number; command_hash: string } | null;
       if (seen) {
         if (seen.command_hash !== hash) throw new Refusal(409, `command ${c.command_id} already started a different mission`);
@@ -617,16 +618,16 @@ export function createTrading(deps: {
           const thread = threadFor(d, c.orb_id, "trade");
           const row = d
             .query(
-              `INSERT INTO missions (sector_id, orb_id, thread_id, deployment_id, version_id, pair, side, started_by, state, entry_tried, command_id, command_hash, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'opening', 0, ?, ?, ?) RETURNING id`
+              `INSERT INTO missions (sector_id, orb_id, thread_id, deployment_id, version_id, assets, display, side, started_by, state, entry_tried, command_id, command_hash, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'opening', 0, ?, ?, ?) RETURNING id`
             )
-            .get(orb.sector_id, c.orb_id, thread.id, c.deployment_id ?? null, c.version_id ?? null, c.pair, c.side, by.kind, c.command_id, hash, Date.now()) as { id: number };
+            .get(orb.sector_id, c.orb_id, thread.id, c.deployment_id ?? null, c.version_id ?? null, assetsKey(c.assets), ready.instrument.display, c.side, by.kind, c.command_id, hash, Date.now()) as { id: number };
           missionId = row.id;
-          append(d, { sector_id: orb.sector_id, type: "mission.started", by, cause: c.command_id, content: { mission_id: row.id, orb_id: c.orb_id, pair: c.pair, side: c.side } });
+          append(d, { sector_id: orb.sector_id, type: "mission.started", by, cause: c.command_id, content: { mission_id: row.id, orb_id: c.orb_id, assets: c.assets, side: c.side } });
         }).immediate();
       } catch (error) {
         if (!(error instanceof Refused)) throw error;
-        d.transaction(() => append(d, { sector_id: sectorRow.sector_id, type: "blocked", by, cause: c.command_id, content: { orb_id: c.orb_id, pair: c.pair, reason: error.message } })).immediate();
+        d.transaction(() => append(d, { sector_id: sectorRow.sector_id, type: "blocked", by, cause: c.command_id, content: { orb_id: c.orb_id, assets: c.assets, reason: error.message } })).immediate();
         throw new Refusal(409, error.message);
       }
 
@@ -665,7 +666,7 @@ export function createTrading(deps: {
       const m = getMission(d, missionId);
       if (!m) throw new Refusal(404, `no mission ${missionId}`);
       // A stop protects a position, so a venue that can't say its tick doesn't keep it from going.
-      const instrument = await instrumentOf(m.orb_id, m.thread_id, m.pair).catch((error) => {
+      const instrument = await instrumentOf(m.orb_id, m.thread_id, m.assets).catch((error) => {
         if (error instanceof Refused) return null;
         throw error;
       });
@@ -753,7 +754,7 @@ export function createTrading(deps: {
     view(m: Mission) {
       const d = db();
       return {
-        id: m.id, sector_id: m.sector_id, orb_id: m.orb_id, pair: m.pair, side: m.side, state: m.state, started_by: m.started_by,
+        id: m.id, sector_id: m.sector_id, orb_id: m.orb_id, assets: m.assets, display: m.display, side: m.side, state: m.state, started_by: m.started_by,
         position: String(positionOf(d, m.id)),
         closable: String(closableOf(d, m.id)),
         pending: actionsOf(d, m.id).some(isInFlight),

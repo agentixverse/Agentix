@@ -73,11 +73,11 @@ describe("what a manifest declares", () => {
   });
 
   test.each([
-    ["market://{+pair}/quote{?at}", "market://ETH/USDC/quote", true],
-    ["market://{+pair}/quote{?at}", "market://ETH/USDC/quote?at=1", true],
-    ["market://{+pair}/quote{?at}", "market://ETH/USDC/quote?other=1", false],
-    ["market://{+pair}/quote{?at}", "market://quote", false],
-    ["market://{+pair}/quote{?at}", "evil://ETH/USDC/quote", false],
+    ["market://{+assets}/quote{?at}", "market://ETH/USDC/quote", true],
+    ["market://{+assets}/quote{?at}", "market://ETH/USDC/quote?at=1", true],
+    ["market://{+assets}/quote{?at}", "market://ETH/USDC/quote?other=1", false],
+    ["market://{+assets}/quote{?at}", "market://quote", false],
+    ["market://{+assets}/quote{?at}", "evil://ETH/USDC/quote", false],
     ["status://action/{id}", "status://action/a", true],
     ["status://action/{id}", "status://action/a/b", false],
     ["status://action/{id}", "status://action/a?x=1", false],
@@ -87,13 +87,13 @@ describe("what a manifest declares", () => {
   ] as const)("%s and %s: %s", (template, uri, answer) => expect(matches(template, uri)).toBe(answer));
 
   test("arguments become the uri: a pair keeps its slash, and nothing else can add one", () => {
-    expect(expand("market://{+pair}/quote{?at,size}", { pair: "paper:eth/fiat:usd", at: 5 })).toBe("market://paper%3Aeth/fiat%3Ausd/quote?at=5");
+    expect(expand("market://{+assets}/quote{?at,size}", { assets: "paper:eth/fiat:usd", at: 5 })).toBe("market://paper%3Aeth/fiat%3Ausd/quote?at=5");
     expect(expand("status://action/{id}", { id: "a/../b?x=1" })).toBe("status://action/a%2F..%2Fb%3Fx%3D1");
     expect(matches("status://action/{id}", expand("status://action/{id}", { id: "a/b" }))).toBe(true);
   });
 
   test("a thread's own read becomes part of its surface, and pins with it", () => {
-    const m = manifest({}, { reads: [{ name: "open_interest", uri_template: "oi://{+pair}", description: "Open interest." }] });
+    const m = manifest({}, { reads: [{ name: "open_interest", uri_template: "oi://{+assets}", description: "Open interest." }] });
     expect(readsOf(m).map((r) => r.name)).toEqual(["open_interest"]);
     expect(declared(m, "oi://ETH/USDC")).not.toBeNull();
     expect(declared(m, "other://ETH/USDC")).toBeNull();
@@ -208,14 +208,14 @@ describe("an agent's tools", () => {
 
   test("a failed read tells the agent and the record, and takes nothing down", async () => {
     const w = world();
-    const said: any = await w.tools().paper_dex_quote.execute({ pair: "NOPE/USDC" }, {});
+    const said: any = await w.tools().paper_dex_quote.execute({ assets: "x:NOPE/x:USDC" }, {});
     expect(said.failed).toContain("No quote");
     expect(w.done[0]!.failed).toContain("No quote");
   });
 
   test("past a deadline it isn't asked at all", async () => {
     const w = world();
-    const said: any = await w.tools({ deadlineAt: Date.now() - 1 }).paper_dex_quote.execute({ pair: "ETH/USDC" }, {});
+    const said: any = await w.tools({ deadlineAt: Date.now() - 1 }).paper_dex_quote.execute({ assets: "paper:eth/paper:usdc" }, {});
     expect(said.failed).toContain("deadline");
     expect(w.sb.list()).toEqual([]);
   });
@@ -223,7 +223,7 @@ describe("an agent's tools", () => {
   test("the record: it reads the sector's journal, without its own reads in it", async () => {
     const w = world();
     const t = w.tools();
-    await t.paper_dex_quote.execute({ pair: "ETH/USDC" }, {});
+    await t.paper_dex_quote.execute({ assets: "paper:eth/paper:usdc" }, {});
     const said: any = await t.agentix_journal.execute({}, {});
     expect(said.entries.every((e: any) => e.type !== "agent.read")).toBe(true);
     expect(w.done.at(-1)).toMatchObject({ thread: "agentix", uri: "journal://recent" });
@@ -232,7 +232,7 @@ describe("an agent's tools", () => {
   test("a brief's recent record leaves out what agents read", () => {
     const w = world();
     append(w.db, { sector_id: w.sector.id, type: "agent.read", by: { kind: "scout" }, content: { thread: "t", uri: "x://y" } });
-    const brief = buildBrief(w.db, { deployment_id: 1, orb_id: w.orb.id, sector_id: w.sector.id, pair: "ETH/USDC", interval: "1m", bar_t: 1, qty: { amount: "1", asset: "paper:eth", decimals: 18 }, fingerprint: "f", bars: [] } as unknown as Parameters<typeof buildBrief>[1]);
+    const brief = buildBrief(w.db, { deployment_id: 1, orb_id: w.orb.id, sector_id: w.sector.id, assets: ["paper:eth", "paper:usdc"], interval: "1m", bar_t: 1, qty: { amount: "1", asset: "paper:eth", decimals: 18 }, fingerprint: "f", bars: [] } as unknown as Parameters<typeof buildBrief>[1]);
     expect(brief.recent.some((e: { type: string }) => e.type === "agent.read")).toBe(false);
   });
 

@@ -29,7 +29,7 @@ const model = Bun.serve({
       if (script.scout === "slow") await Bun.sleep(1500);
       if (script.scout === "junk") return completion({ content: "sure, why not" });
       if ((script.scout === "reads" || script.scout === "reads-bad") && body.messages.at(-1).role !== "tool") {
-        const args = script.scout === "reads" ? { id: "act_nothing" } : { pair: "ok-ok/USDC" };
+        const args = script.scout === "reads" ? { id: "act_nothing" } : { assets: ["x:ok-ok", "x:USDC"] };
         const name = script.scout === "reads" ? "fault_dex_action" : "fault_dex_instrument";
         return completion({ content: null, tool_calls: [{ id: "call_s", type: "function", function: { name, arguments: JSON.stringify(args) } }] }, "tool_calls");
       }
@@ -132,9 +132,9 @@ async function setup(env: Record<string, string> = WITH_MODEL) {
 
 const ALWAYS = "true";
 const NEVER = "false";
-async function deploy(h: Host, orb: any, probe = ALWAYS, pair = "ok-ok/USDC") {
+async function deploy(h: Host, orb: any, probe = ALWAYS, assets = ["x:ok-ok", "x:USDC"]) {
   const t = (await h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "probe", code: probe }, { kind: "auto_exit", name: "exit", code: NEVER }] })).body;
-  const d = (await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, pair, interval: "1s", qty: QTY })).body;
+  const d = (await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, assets, interval: "1s", qty: QTY })).body;
   return (await h.call("POST", `/deployments/${d.id}/approve`, { values_hash: d.values_hash })).body;
 }
 const journal = async (h: Host, sector: any) => (await h.call("GET", `/sectors/${sector.id}/journal`)).body as any[];
@@ -232,7 +232,7 @@ describe("the scout", () => {
 });
 
 describe("managers", () => {
-  const start = (h: Host, orb: any, pair = "ok-ok/USDC") => h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, pair, side: "buy", qty: QTY });
+  const start = (h: Host, orb: any, assets = ["x:ok-ok", "x:USDC"]) => h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, assets, side: "buy", qty: QTY });
   const said = async (h: Host, id: number) => (await h.call("GET", `/missions/${id}/chat`)).body;
 
   test("a mission's fill wakes its manager, which says so, once", async () => {

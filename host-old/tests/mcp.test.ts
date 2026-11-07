@@ -212,6 +212,6 @@ describe("the kit", () => {
 
   test("a thread can't reach anyone's binding through it", async () => {
     const w = world({ "look-ext": `import * as kit from "agentix:mcp";\nimport { serve } from "agentix:mcp";\nexport default serve({ name: "look-ext", read: () => Object.keys(kit).sort() });` });
-    expect(await w.sb.read(w.scope("look-ext"), "x://y")).toEqual(["PROTOCOL", "Says", "serve"]);
+    expect(await w.sb.read(w.scope("look-ext"), "x://y")).toEqual(["PROTOCOL", "Says", "assetsFrom", "assetsKey", "assetsPath", "assetsSubject", "sameAssets", "serve"]);
   });
 });

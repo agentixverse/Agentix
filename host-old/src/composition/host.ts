@@ -40,6 +40,7 @@ import { readBars } from "../reflex/bars";
 import { createTrading, type Trading } from "../trading/trading";
 import { threadFor } from "../trading/door";
 import { CONNECT_JOB, connectHandler, requeueUnconnected, type ThreadCaller } from "../tradespace/connect";
+import { sameAssets } from "../modes/assets";
 
 /** One recovery step. Each flow that has something to resolve adds its own. */
 export type Recoverer = { name: string; run(db: Database): Promise<void> | void };
@@ -189,13 +190,13 @@ export function createHost(config: Config, deps: Deps = {}) {
         const thread = threadForOrb(d, dep.orb_id);
         const scope = { release_hash: thread.release_hash, thread: thread.name, orb_id: dep.orb_id, sector_id: dep.sector_id };
         log("bars-read", { deployment: dep.id });
-        const seg = await readBars((uri) => sb.read(scope, uri, reading), thread.name, dep.pair, dep.interval, from, to);
+        const seg = await readBars((uri) => sb.read(scope, uri, reading), thread.name, dep.assets, dep.interval, from, to);
         return { ...seg, thread: thread.name };
       },
       history: {
         bars: async (dep, interval, from, to) => {
           const thread = threadForOrb(db!, dep.orb_id);
-          return (await readBars((uri) => sb.read({ release_hash: thread.release_hash, thread: thread.name, orb_id: dep.orb_id, sector_id: dep.sector_id }, uri, reading), thread.name, dep.pair, interval, from, to)).bars;
+          return (await readBars((uri) => sb.read({ release_hash: thread.release_hash, thread: thread.name, orb_id: dep.orb_id, sector_id: dep.sector_id }, uri, reading), thread.name, dep.assets, interval, from, to)).bars;
         },
         topic: (topic, from, to) => {
           const source = installedThreads(db!).find((x) => x.manifest.capabilities.data?.topics.some((t) => t.name === topic));
@@ -265,7 +266,7 @@ export function createHost(config: Config, deps: Deps = {}) {
               cel,
               accept: async (orb) => acceptBalances(db!, orb),
               acceptPosition: (missionId) => acceptPosition(db!, sb, missionId),
-              outsideCare: (orb, pair) => markOutsideCare(db!, orb, pair),
+              outsideCare: (orb, assets) => markOutsideCare(db!, orb, assets),
               drill: (orbId, drill) => sb.paperDrill(orbId, drill),
             },
       sandboxes: () => sb.list(),
@@ -333,17 +334,17 @@ export function createHost(config: Config, deps: Deps = {}) {
   function sayWanted(r: Reflex) {
     const wanted = new Map<string, Wanted[]>(r.wanted());
     for (const [thread, listed] of mcp?.wanted() ?? []) {
-      const pairs = wanted.get(thread) ?? [];
+      const lists = wanted.get(thread) ?? [];
       for (const w of listed) {
-        const same = pairs.find((p) => p.pair === w.pair && p.interval === w.interval);
+        const same = lists.find((p) => sameAssets(p.assets, w.assets) && p.interval === w.interval);
         if (same) same.quotes ||= w.quotes;
-        else pairs.push(w);
+        else lists.push(w);
       }
-      wanted.set(thread, pairs);
+      wanted.set(thread, lists);
     }
     // A thread nobody listens to any more hears that too, or it would go on broadcasting.
     for (const thread of [...wantedOf, ...wanted.keys()]) {
-      const body = { pairs: wanted.get(thread) ?? [] };
+      const body = { wanted: wanted.get(thread) ?? [] };
       if (JSON.stringify(bus?.latest(`wanted.${thread}`)?.body) !== JSON.stringify(body)) bus?.publish({ source: "host", type: "wanted", subject: `wanted.${thread}`, body });
     }
     wantedOf = new Set(wanted.keys());
@@ -377,14 +378,14 @@ export function createHost(config: Config, deps: Deps = {}) {
     b.subscribe("market.*", (m) => {
       const heard = /^market\.([^.]+)\.([^.]+)\.(bar\.([^.]+)|quote)$/.exec(m.subject);
       if (!heard) return;
-      const [, venue, pair, what, interval] = heard;
+      const [, venue, subject, what, interval] = heard;
       if (what === "quote") {
         const q = Quote.safeParse(m.body);
-        if (q.success) r.quoteHeard(venue!, pair!, { ...(q.data.bid ? { bid: Number(q.data.bid) } : {}), ...(q.data.ask ? { ask: Number(q.data.ask) } : {}) });
+        if (q.success) r.quoteHeard(venue!, subject!, { ...(q.data.bid ? { bid: Number(q.data.bid) } : {}), ...(q.data.ask ? { ask: Number(q.data.ask) } : {}) });
         return;
       }
       const bar = BarShape.safeParse(m.body);
-      if (bar.success) r.barHeard(venue!, pair!, interval!, bar.data);
+      if (bar.success) r.barHeard(venue!, subject!, interval!, bar.data);
     }, "reflex");
     b.subscribe("data.*", (m) => {
       const item = itemOf(m.body);

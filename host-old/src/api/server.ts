@@ -32,6 +32,7 @@ import type { Managers } from "../agents/managers";
 import { Refusal } from "../tradespace/errors";
 import * as orbs from "../tradespace/orbs";
 import * as sectors from "../tradespace/sectors";
+import { AssetList } from "../modes/assets";
 
 export type Status = { state: HostState; port: number | null; bootId: number | null; previous: string };
 
@@ -55,34 +56,34 @@ const CreateOrb = z.strictObject({
   costs: z.strictObject({ fee_bps: z.number().int().min(0).max(10_000).optional(), slippage_bps: z.number().int().min(0).max(10_000).optional(), delay_ms: z.number().int().min(0).max(5_000).optional(), volume_share_bps: z.number().int().min(1).max(10_000).optional(), fee_in: z.enum(["received", "quote"]).optional() }).optional(),
 });
 const Deposit = z.strictObject({ command_id: commandId, money: z.array(MoneyWire).min(1).max(50) });
-const OutsideCare = z.strictObject({ pair: text });
+const OutsideCare = z.strictObject({ assets: AssetList });
 const Drill = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("lose_reply") }),
   z.strictObject({ kind: z.literal("reject_next") }),
   z.strictObject({ kind: z.literal("change_balance"), money: MoneyWire }),
-  z.strictObject({ kind: z.literal("close_position"), pair: text, explained: z.boolean() }),
-  z.strictObject({ kind: z.literal("foreign_position"), pair: text, qty: MoneyWire }),
+  z.strictObject({ kind: z.literal("close_position"), assets: AssetList, explained: z.boolean() }),
+  z.strictObject({ kind: z.literal("foreign_position"), assets: AssetList, qty: MoneyWire }),
   z.strictObject({ kind: z.literal("silence"), on: z.boolean() }),
   z.strictObject({ kind: z.literal("rate_limit"), retry_after_ms: z.number().int().positive().max(300_000) }),
 ]);
 const UpdateOrb = z.strictObject({ name: text.optional(), context: z.string().max(20_000).optional() });
 const Attach = z.strictObject({ thread: text });
 const Qty = z.strictObject({ amount: z.string().regex(/^[1-9]\d*$/), asset: AssetId, decimals: z.number().int().min(0).max(36) });
-const StartMission = z.strictObject({ command_id: commandId, orb_id: z.number().int().positive(), pair: text, side: z.enum(["buy", "sell"]), qty: Qty });
+const StartMission = z.strictObject({ command_id: commandId, orb_id: z.number().int().positive(), assets: AssetList, side: z.enum(["buy", "sell"]), qty: Qty });
 const CloseMission = z.strictObject({ qty: z.string().regex(/^[1-9]\d*$/).optional() });
 const ArmStop = z.strictObject({ trigger_price: z.string().regex(/^\d+(\.\d+)?$/) });
 const Reject = z.strictObject({ note: z.string().trim().min(1).max(1000).optional() });
 const Chat = z.strictObject({ text: z.string().trim().min(1).max(4000) });
 const WriteOff = z.strictObject({ note: z.string().trim().min(1).max(2000) });
 const Blocks = z.array(BlockInput).min(1).max(50);
-const RESERVED = new Set(["open", "high", "low", "close", "volume", "position", "entry_price", "bars_held", "open_missions", "fills", "realized", "pairs", "interval", "qty", "true", "false", "null", "data", "quote"]);
+const RESERVED = new Set(["open", "high", "low", "close", "volume", "position", "entry_price", "bars_held", "open_missions", "fills", "realized", "assets", "interval", "qty", "true", "false", "null", "data", "quote"]);
 // What a template states for itself; a deployment takes these unless you give your own.
 // The rest are named numbers, which go into its blocks.
 const ValueName = z.string().regex(/^[a-z_][a-z0-9_]*$/).refine((n) => !RESERVED.has(n), "that name means something already");
 const NamedValues = z.record(ValueName, z.number().finite());
-const Defaults = z.object({ pairs: z.array(text).min(1).optional(), interval: text.optional(), qty: Qty.optional() }).catchall(z.number().finite());
+const Defaults = z.object({ assets: z.array(AssetList).min(1).optional(), interval: text.optional(), qty: Qty.optional() }).catchall(z.number().finite());
 const CreateTemplate = z.strictObject({ command_id: commandId, name: text, blocks: Blocks, entry: EntryInput.optional(), values: Defaults.optional(), needs: Needs.optional() });
-const CreateDeployment = z.strictObject({ command_id: commandId, version_id: z.number().int().positive(), orb_id: z.number().int().positive(), pair: text.optional(), interval: text.optional(), qty: Qty.optional(), values: NamedValues.optional() });
+const CreateDeployment = z.strictObject({ command_id: commandId, version_id: z.number().int().positive(), orb_id: z.number().int().positive(), assets: AssetList.optional(), interval: text.optional(), qty: Qty.optional(), values: NamedValues.optional() });
 const Approve = z.strictObject({ values_hash: z.string().min(1) });
 const Undeploy = z.strictObject({ close: z.boolean().optional() }).default({});
 const CostValue = z.number().int().min(0).max(100_000);
@@ -90,7 +91,7 @@ const CreateTest = z.strictObject({
   command_id: commandId,
   version_id: z.number().int().positive(),
   thread: text,
-  pair: text,
+  assets: AssetList,
   interval: text,
   from: z.number().int().positive(),
   to: z.number().int().positive(),
@@ -128,7 +129,7 @@ export type Api = {
   managers: () => Pick<Managers, "chat" | "conversation">;
   officer: () => Pick<Officer, "chat" | "view">;
   sandboxesForIssues: () => Pick<Sandboxes, "statementOf">;
-  studio: () => { dataDir: string; cel: Cel; enqueueTest: (id: number) => Promise<void>; accept: (orb: { id: number; sector_id: number }) => Promise<void>; acceptPosition: (missionId: number) => Promise<void>; outsideCare: (orb: { id: number; sector_id: number }, pair: string) => void; drill: (orbId: number, drill: unknown) => Promise<unknown> } | null;
+  studio: () => { dataDir: string; cel: Cel; enqueueTest: (id: number) => Promise<void>; accept: (orb: { id: number; sector_id: number }) => Promise<void>; acceptPosition: (missionId: number) => Promise<void>; outsideCare: (orb: { id: number; sector_id: number }, assets: AssetList) => void; drill: (orbId: number, drill: unknown) => Promise<unknown> } | null;
   sandboxes: () => unknown;
   stopSandboxes: (orbId: number, thread?: string) => Promise<void>;
   leaveRevoked: () => Promise<void>;
@@ -275,7 +276,7 @@ export function serve(api: Api) {
     },
     "POST /orbs/:id/outside_care": async ({ db, requireStudio, body, num, at }) => {
         const orb = orbs.requireNotArchived(orbs.getOrb(db, num(at)));
-        requireStudio().outsideCare(orb, (await body(OutsideCare)).pair);
+        requireStudio().outsideCare(orb, (await body(OutsideCare)).assets);
         return json(standingKills(db, orb.sector_id));
     },
     "POST /orbs/:id/drills": async ({ db, requireStudio, body, num, at }) => {

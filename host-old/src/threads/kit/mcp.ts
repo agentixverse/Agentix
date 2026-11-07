@@ -13,6 +13,12 @@ import { createMcpHandler, ProtocolError, Server } from "@modelcontextprotocol/s
 
 export const PROTOCOL = "2026-07-28";
 
+// Lists of assets, for a thread (docs/modes/assets.mdx): the same helpers the host uses, so a list's
+// address and subject are written one way. A thread reads its list back from the address's parts.
+export { assetsKey, assetsPath, assetsSubject, sameAssets } from "../../modes/assets";
+/** The list in an address's path, such as `binance%3AETH/binance%3AUSDT`. */
+export const assetsFrom = (path: string) => path.split("/").filter(Boolean).map(decodeURIComponent);
+
 type Why = { kind?: string; retry_after_ms?: number };
 /** A thread saying no. `kind` is one of the spec's error kinds, when it knows why. */
 export class Says extends Error {

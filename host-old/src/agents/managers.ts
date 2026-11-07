@@ -23,7 +23,7 @@ const MANAGER: By = { kind: "manager" };
 // What a manager listens to (docs/concepts/agents.mdx#what-an-agent-is).
 const LISTENS = ["fill", "fill.not_applied", "refused", "kill", "kill.lifted", "chat", "mission.closed"] as const;
 
-const INSTRUCTIONS = `You manage one trading mission: one position on one orb and pair. You wake when
+const INSTRUCTIONS = `You manage one trading mission: one position on one orb. You wake when
 something happens to it, or when its owner writes to you.
 
 Say briefly what happened and whether anything needs attention. Answer questions plainly, using

@@ -20,6 +20,7 @@ import { DATA_WINDOW_MS, matchInTest, Needs, readData, type World } from "./need
 import type { Defaults } from "./reflex";
 import { warmUpOf } from "./reflex";
 import type { Threshold } from "./step";
+import { type AssetList, assetsKey, assetsPath, assetsSubject, assetsText } from "../modes/assets";
 
 export { COSTS };
 export type CostSettings = Partial<Record<CostName, number | number[]>>;
@@ -32,7 +33,7 @@ const HOST_TIMEOUT_MS = 3_600_000;
 export type TestSetup = {
   thread: string;
   release_hash: string;
-  pair: string;
+  assets: AssetList;
   interval: string;
   from: number;
   to: number;
@@ -63,7 +64,7 @@ export function sweepCombinations(base: Values, sweep: Record<string, number[]> 
 
 export function createTest(
   db: Database,
-  c: { command_id: string; version_id: number; thread: string; pair: string; interval: string; from: number; to: number; qty: MoneyWire; costs?: CostSettings; fee_in?: "received" | "quote"; starting?: MoneyWire[]; orb_id?: number; deployment_id?: number; values?: Values; sweep?: Record<string, number[]> }
+  c: { command_id: string; version_id: number; thread: string; assets: AssetList; interval: string; from: number; to: number; qty: MoneyWire; costs?: CostSettings; fee_in?: "received" | "quote"; starting?: MoneyWire[]; orb_id?: number; deployment_id?: number; values?: Values; sweep?: Record<string, number[]> }
 ) {
   const { command_id, version_id, ...rest } = c;
   const hash = canonicalHash(c);
@@ -93,11 +94,11 @@ const median = (xs: number[]) => {
 };
 
 /**
- * Slippage and delay from your own live entries on this thread and pair, each against the bar it was
+ * Slippage and delay from your own live entries on this thread and list, each against the bar it was
  * placed at. Simulated fills never count: they would measure the simulator
  * (docs/threads/paper.mdx#what-it-cant-tell-you). Null until there are enough to mean something.
  */
-export function measuredCosts(db: Database, thread: string, pair: string): { slippage_bps: number; delay_ms: number; fills: number } | null {
+export function measuredCosts(db: Database, thread: string, assets: AssetList): { slippage_bps: number; delay_ms: number; fills: number } | null {
   const found = rows(
     z.object({ price: z.string(), side: z.string(), at: z.number(), signal: z.string(), interval: z.string() }),
     db
@@ -110,9 +111,9 @@ export function measuredCosts(db: Database, thread: string, pair: string): { sli
          JOIN sectors x ON x.id = m.sector_id AND x.mode = 'live'
          JOIN deployments d ON d.id = m.deployment_id
          JOIN journal s ON s.type = 'signal' AND s.cause = m.command_id
-         WHERE f.type = 'fill' AND a.pair = ? AND json_extract(f.content, '$.simulated') = 0`
+         WHERE f.type = 'fill' AND a.assets = ? AND json_extract(f.content, '$.simulated') = 0`
       )
-      .all(thread, pair)
+      .all(thread, assetsKey(assets))
   );
   const measured = found.flatMap((f) => {
     const signal = z.object({ bar_t: z.number(), close: z.number().optional() }).parse(JSON.parse(f.signal));
@@ -133,8 +134,8 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "rea
 
   // The rules a venue would hold it to. A thread with none can't be tested as a venue.
   if (!manifest.capabilities.instruments) throw new Error(`${setup.thread} declares no instruments, so there are no rules to test against`);
-  const answered = Instrument.nullable().parse(await readThread(`instruments://${setup.pair.split("/").map(encodeURIComponent).join("/")}`));
-  if (!answered) throw new Error(`${setup.thread} has no pair ${setup.pair}`);
+  const answered = Instrument.nullable().parse(await readThread(`instruments://${assetsPath(setup.assets)}`));
+  if (!answered) throw new Error(`${setup.thread} has no ${assetsText(setup.assets)}`);
   const trade = manifest.capabilities.trade ?? null;
   const allowed = { modes: Object.keys(trade ?? {}), stop: !!trade && declaresOrder(trade, "stop"), kinds: manifest.capabilities.instruments.kinds };
 
@@ -165,7 +166,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "rea
 
   const recorded = new Map<number, boolean>();
   if (setup.deployment_id !== undefined) {
-    const said = rows(z.object({ cause: z.string(), go: z.number() }), db.query("SELECT cause, json_extract(content, '$.go') AS go FROM journal WHERE type = 'scout.decided' AND cause LIKE ?").all(`signal:${setup.deployment_id}:${setup.pair}:%`));
+    const said = rows(z.object({ cause: z.string(), go: z.number() }), db.query("SELECT cause, json_extract(content, '$.go') AS go FROM journal WHERE type = 'scout.decided' AND cause LIKE ?").all(`signal:${setup.deployment_id}:${assetsSubject(setup.assets)}:%`));
     for (const r of said) recorded.set(Number(r.cause.split(":").at(-1)), r.go === 1);
   }
 
@@ -188,7 +189,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "rea
 
   const ms = intervalMs(setup.interval);
   // The warm-up comes first, so a block sees a window of the same length from its first step.
-  const read = await readBars(readThread, setup.thread, setup.pair, setup.interval, setup.from - (warmUp - 1) * ms, setup.to);
+  const read = await readBars(readThread, setup.thread, setup.assets, setup.interval, setup.from - (warmUp - 1) * ms, setup.to);
   const bars = closedBy(read.bars, setup.interval, setup.to + ms);
   const first = bars.findIndex((b) => b[0] >= setup.from);
   if (first < 0) throw new Error("the thread has no bars in that range");
@@ -199,7 +200,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "rea
     const blockedOff = blocks.filter((b) => off.has(b.name)).some((b) => b.reads?.some((r) => r.interval === iv));
     if (blockedOff) continue;
     const ivMs = intervalMs(iv);
-    const other = await readBars(readThread, setup.thread, setup.pair, iv, setup.from - n * ivMs, setup.to);
+    const other = await readBars(readThread, setup.thread, setup.assets, iv, setup.from - n * ivMs, setup.to);
     others[iv] = { ms: ivMs, bars: other.bars };
     fingerprints[iv] = other.fingerprint;
   }
@@ -228,7 +229,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "rea
       const interval = served.includes(setup.interval) ? setup.interval : [...served].sort((a, b) => intervalMs(a) - intervalMs(b))[0];
       if (interval) {
         const every = intervalMs(interval);
-        const history = await readBars((uri) => sandboxes.read({ release_hash: source.hash, thread: source.manifest.name, orb_id: 0, sector_id: 0 }, uri), source.manifest.name, `${asset}/fiat:usd`, interval, setup.from - 2 * every, setup.to);
+        const history = await readBars((uri) => sandboxes.read({ release_hash: source.hash, thread: source.manifest.name, orb_id: 0, sector_id: 0 }, uri), source.manifest.name, [asset, "fiat:usd"], interval, setup.from - 2 * every, setup.to);
         if (history.bars.length) usd = { asset, ms: every, bars: history.bars };
       }
     } catch {
@@ -238,7 +239,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "rea
   }
 
   // What each cost is, and where it came from.
-  const measured = measuredCosts(db, setup.thread, setup.pair);
+  const measured = measuredCosts(db, setup.thread, setup.assets);
   const defaults: Costs = { ...FIXED_DEFAULTS, ...(accountFee ? { fee_bps: accountFee.value } : {}), ...(measured ? { slippage_bps: measured.slippage_bps, delay_ms: measured.delay_ms } : {}) };
   const cost_sources: Partial<Record<CostName, string>> = {};
   for (const name of COSTS) {
@@ -250,7 +251,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "rea
   }
 
   return {
-    pair: setup.pair,
+    assets: setup.assets,
     thread: setup.thread,
     qty: setup.qty,
     bars,

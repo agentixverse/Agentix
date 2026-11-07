@@ -32,23 +32,23 @@ function world() {
     db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES (?, ?, '1.0.0', ?, 'installed', ?)", [rel, `fault-dex-${orb}`, MANIFEST, now]);
     db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (?, ?, ?, 'fault-dex', 'extension', 'attached', ?)", [orb, orb, rel, now]);
   }
-  const mission = (id: number, orb: number, pair: string, held: string, deployment: number | null) => {
+  const mission = (id: number, orb: number, assets: readonly string[], held: string, deployment: number | null) => {
     db.run(
-      "INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, pair, side, started_by, state, entry_tried, command_id, command_hash, created_at) VALUES (?, 1, ?, ?, ?, ?, 'buy', 'user', 'live', 1, ?, 'x', ?)",
-      [id, orb, orb, deployment, pair, `c-m${id}`, now]
+      "INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, assets, display, side, started_by, state, entry_tried, command_id, command_hash, created_at) VALUES (?, 1, ?, ?, ?, ?, ?, 'buy', 'user', 'live', 1, ?, 'x', ?)",
+      [id, orb, orb, deployment, JSON.stringify(assets), assets.join("/"), `c-m${id}`, now]
     );
     db.run(
-      "INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, pair, side, qty_amount, qty_asset, qty_decimals, state, started_by, created_at) VALUES (?, 1, ?, ?, ?, 'trade', 'open', ?, 'buy', ?, 'paper:eth', 0, 'done', 'user', ?)",
-      [`act_e${id}`, orb, id, orb, pair, held, now]
+      "INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, assets, display, side, qty_amount, qty_asset, qty_decimals, state, started_by, created_at) VALUES (?, 1, ?, ?, ?, 'trade', 'open', ?, ?, 'buy', ?, 'paper:eth', 0, 'done', 'user', ?)",
+      [`act_e${id}`, orb, id, orb, JSON.stringify(assets), assets.join("/"), held, now]
     );
     // A fill goes into the journal and the books together, as the door's record of it does.
     const qty = { ...QTY, amount: held };
-    const seq = append(db, { sector_id: 1, type: "fill", by: { kind: "thread" }, cause: `act_e${id}`, content: { action_id: `act_e${id}`, mission_id: id, pair, side: "buy", qty, price: "100", simulated: true } });
+    const seq = append(db, { sector_id: 1, type: "fill", by: { kind: "thread" }, cause: `act_e${id}`, content: { action_id: `act_e${id}`, mission_id: id, assets, side: "buy", qty, price: "100", simulated: true } });
     post(db, { sectorId: 1, orbId: orb, seq, entry: `fill:act_e${id}:${seq}`, legs: fillLegs({ missionId: id, opens: true, qty }) });
   };
-  mission(1, 1, "a/USDC", "10", 7);
-  mission(2, 1, "b/USDC", "5", null);
-  mission(3, 2, "c/USDC", "4", null);
+  mission(1, 1, ["x:a", "x:USDC"], "10", 7);
+  mission(2, 1, ["x:b", "x:USDC"], "5", null);
+  mission(3, 2, ["x:c", "x:USDC"], "4", null);
   const m = (id: number) => getMission(db, id)!;
   const over = (id: number) => levelOf(killsOver(db, missionTarget(db, m(id))));
   const press = (scope: Parameters<typeof raiseKill>[2]["scope"], level: Level) => raiseKill(db, 1, { reason: "pressed", scope, level, detail: crypto.randomUUID(), why: `pressed ${level}` }, USER);
@@ -169,7 +169,7 @@ describe("every level against every action", () => {
         return x;
       };
       let x = w();
-      expect([level, go(() => checkStart(x.db, { orb_id: 1, pair: "new/USDC", qty: QTY }))]).toEqual([level, TABLE[level].start[0]]);
+      expect([level, go(() => checkStart(x.db, { orb_id: 1, assets: ["x:new", "x:USDC"], qty: QTY }))]).toEqual([level, TABLE[level].start[0]]);
       x = w();
       expect([level, go(() => admitClose(x.db, 1, USER))]).toEqual([level, TABLE[level].close[0]]);
       x = w();

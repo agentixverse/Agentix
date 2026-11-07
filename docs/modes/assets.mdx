@@ -3,7 +3,7 @@ title: "Assets in a list"
 description: "What you trade is a bounded list of assets, and a spec says what each place in it means."
 ---
 
-<Warning>**This is the target, and nothing here is built yet.** Today everything names a `pair`, such as `ETH/USDC`. Build plan M2 moves `spot` onto lists and adds `readAssets`, and M3 adds strategies over several lists.</Warning>
+<Note>**Built (build plan M2a):** lists, `readAssets` and its helpers, for `spot`, everywhere a `pair` used to be: reads, orders, statements, subjects, missions and the API. **Not built:** groups beyond one list per deployment (M3), and a nested list, since no built mode has one. A mode's own `open`, with `side` and `qty` under it, is M2b.</Note>
 
 **A list on its own means nothing. Its spec gives it meaning.** `[ETH, USDC]` is a spot position under `spot`, and two coins you supply under `pool::liquidity`. Everything that can trade fits this one rule, so a new mode never needs a new way of naming what it trades.
 

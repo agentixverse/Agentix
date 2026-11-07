@@ -1,12 +1,14 @@
-import { serve, Says } from "agentix:mcp";
+import { Says, assetsFrom, assetsKey, assetsSubject, serve } from "agentix:mcp";
 import { heard } from "agentix:broadcast";
-// It pushes the last closed hour of one pair the moment it hears the clock, as a venue that pushes would.
+// A test names its own assets `x:<name>`, and shows them without it.
+const shown = (assets) => assets.map((a) => a.replace(/^x:/, "")).join("/");
+// It pushes the last closed hour of one list the moment it hears the clock, as a venue that pushes would.
 const pushHour = async (_app, env) => {
   const t = Math.floor(Date.now() / 3_600_000) * 3_600_000 - 3_600_000;
-  await env.bus.publish("market.fault-dex.pushed-ok-USDC.bar.1h", "market.bar.closed", [t, 100, 101, 99, 100, 1], { id: `bar:pushed:${t}` });
+  await env.bus.publish(`market.fault-dex.${assetsSubject(["x:pushed-ok", "x:USDC"])}.bar.1h`, "market.bar.closed", [t, 100, 101, 99, 100, 1], { id: `bar:pushed:${t}` });
 };
 const SAYS = { name: "fault-dex", bars: true, more: pushHour };
-// A venue that misbehaves on purpose, in real workerd. The pair names what goes wrong, so a test
+// A venue that misbehaves on purpose, in real workerd. The first asset names what goes wrong, so a test
 // says "ok-lost_reply/USDC" for an entry that works and a first close whose reply is lost:
 //
 //   ok            does it and answers
@@ -18,12 +20,13 @@ const SAYS = { name: "fault-dex", bars: true, more: pushHour };
 //   slow          answers only after a long pause, and does it only then
 //   liar          does it, and first reports the wrong side
 //   wrong_fill    does it, and first reports more than was asked
+//   wrong_assets  does it, and first reports it about other assets
 //   always_liar   does it, and reports the wrong side every time, even when asked
 //   bad_fee       does it, and reports a fee with no asset, every time
 //   bad_price     does it, and reports a price that isn't a number, every time
 //   shrink        does all of it but rests, then says less filled when asked
 //
-// Only the first trade of each effect in each pair has the fault. Retries behave, or the mission
+// Only the first trade of each effect in each list has the fault. Retries behave, or the mission
 // could never finish. `blob.executed` is what really happened, for tests to compare against.
 const hang = () => new Promise(() => {});
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -56,8 +59,8 @@ async function retry(work) {
 }
 
 function faultFor(blob, args) {
-  const [entry = "ok", close = "ok"] = args.pair.split("/")[0].split("-");
-  const key = `${args.pair}:${args.effect}`;
+  const [entry = "ok", close = "ok"] = args.assets[0].replace(/^x:/, "").split("-");
+  const key = `${assetsKey(args.assets)}:${args.effect}`;
   if (blob.used[key]) return "ok";
   blob.used[key] = true;
   return args.effect === "open" ? entry : args.effect === "close" ? close : "ok";
@@ -67,7 +70,7 @@ function act(blob, args, amount) {
   const n = BigInt(amount);
   blob.executed[args.action_id] = String(BigInt(blob.executed[args.action_id] ?? "0") + n);
   const signed = args.side === "buy" ? n : -n;
-  blob.positions[args.pair] = String(BigInt(blob.positions[args.pair] ?? "0") + signed);
+  blob.positions[assetsKey(args.assets)] = String(BigInt(blob.positions[assetsKey(args.assets)] ?? "0") + signed);
   const report = {
     action_id: args.action_id, state: "filled", filled: { ...args.qty, amount: String(n) }, price: "100.000000", at: Date.now(), simulated: true,
     moved: [{ amount: String(signed), asset: args.qty.asset, decimals: args.qty.decimals }],
@@ -76,11 +79,11 @@ function act(blob, args, amount) {
   return report;
 }
 
-// A pair's name says what this venue should do to it, so it has rules for any pair: the finest there are.
-const instrument = (pair) => {
-  const asset = pair.includes("btc") ? "paper:btc" : "paper:eth";
+// A list's first name says what this venue should do to it, so it has rules for any list: the finest there are.
+const instrument = (assets) => {
+  const asset = assets.join("").includes("btc") ? "paper:btc" : "paper:eth";
   return {
-    pair, kind: "spot", base: asset, quote: "paper:usdc", settle: "paper:usdc", price_asset: "paper:usdc",
+    assets, display: shown(assets), kind: "spot", base: asset, quote: "paper:usdc", settle: "paper:usdc", price_asset: "paper:usdc",
     qty_asset: asset, contract_size: "1", contract_asset: asset,
     lot_step: "0.000000000000000001", min_qty: "0.000000000000000001", tick_size: "0.000001",  };
 };
@@ -131,6 +134,7 @@ async function trade(args, env, ctx) {
       return { hang: true };
     }
     if (fault === "liar") return { reply: { ...report, side: args.side === "buy" ? "sell" : "buy" } };
+    if (fault === "wrong_assets") return { reply: { ...report, assets: ["x:other", "x:USDC"] } };
     if (fault === "wrong_fill") return { reply: { ...report, filled: { ...report.filled, amount: String(BigInt(args.qty.amount) * 10n) } } };
     return { reply: report };
   });
@@ -194,7 +198,7 @@ async function status(actionId, env) {
 }
 
 // A tape at any interval, the same every time: each bar's price comes from a hash of its time.
-// A pair whose name starts "stale" stops ten seconds short of now, like a feed that died, and
+// A list whose first name starts "stale" stops ten seconds short of now, like a feed that died, and
 // one starting "future" sends bars that haven't happened yet, which no reader may ever see.
 // One starting "hang" never answers at all.
 const STEP = { "1s": 1000, "1m": 60000, "1h": 3_600_000 };
@@ -214,11 +218,11 @@ function tape(uri) {
   let to = Number(q.get("to"));
   if (!step || !q.get("from") || !q.get("to")) throw new Says("interval, from and to are required");
   // A timer, so workerd sees work pending and doesn't cancel it as a promise that can't settle.
-  if (decodeURIComponent(m[1]).startsWith("hang")) return sleep(60_000).then(() => {
+  if (decodeURIComponent(m[1]).replace(/^x:/, "").startsWith("hang")) return sleep(60_000).then(() => {
     throw new Says("too late");
   });
-  if (decodeURIComponent(m[1]).startsWith("stale")) to = Math.min(to, Date.now() - 10_000);
-  if (decodeURIComponent(m[1]).startsWith("future")) to = Date.now() + 30_000;
+  if (decodeURIComponent(m[1]).replace(/^x:/, "").startsWith("stale")) to = Math.min(to, Date.now() - 10_000);
+  if (decodeURIComponent(m[1]).replace(/^x:/, "").startsWith("future")) to = Date.now() + 30_000;
   const bars = [];
   for (let t = Math.ceil(from / step) * step; t < to; t += step) {
     const o = price(t - step), c = price(t);
@@ -230,7 +234,7 @@ function tape(uri) {
 export default serve({
   name: "fault-dex",
   read(uri, env) {
-    if (uri.startsWith("instruments://")) return instrument(decodeURIComponent(uri.slice("instruments://".length)));
+    if (uri.startsWith("instruments://")) return instrument(assetsFrom(uri.slice("instruments://".length)));
     if (uri.startsWith("market://")) return tape(uri);
     if (uri.startsWith("status://action/")) return status(uri.slice("status://action/".length), env);
     throw new Says(`no ${uri}`);

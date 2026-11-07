@@ -104,18 +104,18 @@ const CRASH = "1 / 0 > 0";
 const template = (h: Host, probe: string, exit = NEVER, extra: any[] = []) =>
   h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "probe", code: probe }, { kind: "auto_exit", name: "exit", code: exit }, ...extra] });
 // A deployment waits for you, so these approve exactly what they were shown.
-const deploy = async (h: Host, version_id: number, orb: any, pair = "ok-ok/USDC") => {
-  const d = await h.call("POST", "/deployments", { command_id: cmd(), version_id, orb_id: orb.id, pair, interval: "1s", qty: QTY });
+const deploy = async (h: Host, version_id: number, orb: any, assets = ["x:ok-ok", "x:USDC"]) => {
+  const d = await h.call("POST", "/deployments", { command_id: cmd(), version_id, orb_id: orb.id, assets, interval: "1s", qty: QTY });
   return d.status >= 300 ? d : h.call("POST", `/deployments/${d.body.id}/approve`, { values_hash: d.body.values_hash });
 };
 const journal = async (h: Host, sector: any) => (await h.call("GET", `/sectors/${sector.id}/journal`)).body as any[];
-const start = (h: Host, orb: any, pair: string, qty = QTY) => h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, pair, side: "buy", qty });
+const start = (h: Host, orb: any, assets: readonly string[], qty = QTY) => h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, assets, side: "buy", qty });
 const kills = async (h: Host, sector: any) => (await h.call("GET", `/sectors/${sector.id}/kills`)).body as any[];
 
 describe("a promise the host made survives a crash", () => {
   test("a flatten whose closes never went out still closes everything at the next boot", async () => {
     const { h, dir, threads, sector, orb } = await setup();
-    const m = (await start(h, orb, "ok-ok/USDC")).body;
+    const m = (await start(h, orb, ["x:ok-ok", "x:USDC"])).body;
     expect(m.state).toBe("live");
     await h.kill();
     // The kill committed, and the host died before sending a single close.
@@ -126,7 +126,7 @@ describe("a promise the host made survives a crash", () => {
 
   test("a flatten over a frozen orb waits, and goes ahead once the freeze lifts", async () => {
     const { h, dir, threads, sector, orb } = await setup();
-    const m = (await start(h, orb, "ok-ok/USDC")).body;
+    const m = (await start(h, orb, ["x:ok-ok", "x:USDC"])).body;
     await h.kill();
     inject(dir, sector.id, "kill", { id: `unresolved_at_boot:orb-${orb.id}`, reason: "unresolved_at_boot", scope: { kind: "orb", id: orb.id }, level: "freeze", why: "its thread couldn't answer" });
     inject(dir, sector.id, "kill", { id: `pressed:orb-${orb.id}:x`, reason: "pressed", scope: { kind: "orb", id: orb.id }, level: "flatten", why: "you pressed it" });
@@ -162,7 +162,7 @@ describe("one bad unit reaches only its own scope", () => {
 
   test("a report the journal can't hold leaves the action unknown, not stuck, and the host still boots", async () => {
     const { h, dir, threads, orb } = await setup();
-    const r = await start(h, orb, "bad_fee-ok/USDC");
+    const r = await start(h, orb, ["x:bad_fee-ok", "x:USDC"]);
     expect(r.status).toBe(201);
     expect(r.body.actions[0].state).toBe("unknown");
     await h.kill();
@@ -172,7 +172,7 @@ describe("one bad unit reaches only its own scope", () => {
 
   test("a price that isn't a number is not a fill", async () => {
     const { h, sector, orb } = await setup();
-    const r = await start(h, orb, "bad_price-ok/USDC");
+    const r = await start(h, orb, ["x:bad_price-ok", "x:USDC"]);
     expect(r.body.actions[0].state).toBe("unknown");
     expect((await journal(h, sector)).some((e) => e.type === "fill")).toBe(false);
   });
@@ -181,8 +181,8 @@ describe("one bad unit reaches only its own scope", () => {
     const { h, orb } = await setup();
     const other = await desk(h);
     const t = (await template(h, ALWAYS)).body;
-    await deploy(h, t.version_id, orb, "hang-ok/USDC");
-    await deploy(h, t.version_id, other.orb, "ok-ok/USDC");
+    await deploy(h, t.version_id, orb, ["x:hang-ok", "x:USDC"]);
+    await deploy(h, t.version_id, other.orb, ["x:ok-ok", "x:USDC"]);
     await until(async () => (await journal(h, other.sector)).filter((e) => e.type === "signal").length >= 7, 15_000, "seven signals");
     const bars = (await journal(h, other.sector)).filter((e) => e.type === "signal").map((e) => e.content.bar_t as number);
     const gaps = bars.slice(1).map((t, i) => t - bars[i]!);
@@ -232,7 +232,7 @@ describe("nothing is removed from under what depends on it", () => {
 
   test("a report of less filled than the record holds is a mismatch, not ignored", async () => {
     const { h, sector, orb } = await setup();
-    const m = (await start(h, orb, "shrink-ok/USDC")).body;
+    const m = (await start(h, orb, ["x:shrink-ok", "x:USDC"])).body;
     await until(async () => (await journal(h, sector)).some((e) => e.type === "fill.not_applied"), 8000, "the mismatch");
     const said = (await journal(h, sector)).find((e) => e.type === "fill.not_applied").content.reason;
     expect(said).toContain("the record holds");
@@ -247,7 +247,7 @@ describe("every kill can end", () => {
     inject(dir, sector.id, "kill", { id: `unanswering:orb-${orb.id}:fault-dex`, reason: "unanswering", scope: { kind: "orb", id: orb.id }, level: "reduce", why: "fault-dex isn't answering" });
     const b = await host(dir, threads);
     expect(await kills(b, sector)).toEqual([]);
-    expect((await start(b, orb, "ok-ok/USDC")).status).toBe(201);
+    expect((await start(b, orb, ["x:ok-ok", "x:USDC"])).status).toBe(201);
   }, 30_000);
 
   test("an unexplained balance can't be lifted by hand, only accepted", async () => {
@@ -272,7 +272,7 @@ describe("a verdict reads one moment", () => {
     db.query("INSERT INTO thread_storage (thread, orb_id, data, updated_at, version) VALUES ('drift-net', ?, '{\"delay\":1000}', 1, 1)").run(orb.id);
     db.close();
     for (let i = 0; i < 3; i++) {
-      expect((await start(h, orb, `ok-ok${i}/USDC`)).status).toBe(201);
+      expect((await start(h, orb, [`x:ok-ok${i}`, "x:USDC"])).status).toBe(201);
       await Bun.sleep(500);
     }
     await Bun.sleep(2500);
@@ -284,16 +284,16 @@ describe("amounts compare only within one asset", () => {
   test("a position in another asset doesn't count toward a limit in this one", async () => {
     const { h, orb } = await setup();
     // Opened before there was a limit.
-    expect((await start(h, orb, "ok-btc/USDC", { amount: "8", asset: "paper:btc", decimals: 0 })).status).toBe(201);
+    expect((await start(h, orb, ["x:ok-btc", "x:USDC"], { amount: "8", asset: "paper:btc", decimals: 0 })).status).toBe(201);
     await h.call("PUT", `/orbs/${orb.id}/policy`, { max_position: { asset: "paper:eth", amount: "10" } });
-    expect((await start(h, orb, "ok-b/USDC", { amount: "5", asset: "paper:eth", decimals: 0 })).status).toBe(201);
-    expect((await start(h, orb, "ok-c/USDC", { amount: "6", asset: "paper:eth", decimals: 0 })).status).toBe(409);
+    expect((await start(h, orb, ["x:ok-b", "x:USDC"], { amount: "5", asset: "paper:eth", decimals: 0 })).status).toBe(201);
+    expect((await start(h, orb, ["x:ok-c", "x:USDC"], { amount: "6", asset: "paper:eth", decimals: 0 })).status).toBe(409);
   });
 
   test("a limit the door can't measure a trade against refuses it, never waves it through", async () => {
     const { h, orb } = await setup();
     await h.call("PUT", `/orbs/${orb.id}/policy`, { max_per_trade: { asset: "paper:usdc", amount: "100000000" } });
-    const r = await start(h, orb, "ok-ok/USDC", { amount: "5", asset: "paper:eth", decimals: 0 });
+    const r = await start(h, orb, ["x:ok-ok", "x:USDC"], { amount: "5", asset: "paper:eth", decimals: 0 });
     expect(r.status).toBe(409);
     expect(r.body.error).toContain("can't measure");
   });
@@ -320,7 +320,7 @@ describe("the studio", () => {
   test("its workers end when it does", async () => {
     const { h } = await setup({ BLOCK_IDLE_MS: "300" });
     const t = (await template(h, ALWAYS, ALWAYS)).body;
-    const run = (await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", pair: "ok-ok/USDC", interval: "1s", from: T0, to: T0 + 20_000, qty: QTY })).body;
+    const run = (await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", assets: ["x:ok-ok", "x:USDC"], interval: "1s", from: T0, to: T0 + 20_000, qty: QTY })).body;
     await until(async () => (await h.call("GET", `/tests/${run.id}`)).body.state === "done", 20_000, "done");
     await until(async () => !(await h.call("GET", "/sandboxes")).body.some((s: any) => s.orb_id === 0), 5000, "no workers for no orb");
   }, 30_000);
@@ -328,7 +328,7 @@ describe("the studio", () => {
   test("a fill is stamped at the open it filled at", async () => {
     const { h } = await setup();
     const t = (await template(h, ALWAYS, ALWAYS)).body;
-    const run = (await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", pair: "ok-ok/USDC", interval: "1s", from: T0, to: T0 + 10_000, qty: QTY })).body;
+    const run = (await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", assets: ["x:ok-ok", "x:USDC"], interval: "1s", from: T0, to: T0 + 10_000, qty: QTY })).body;
     await until(async () => (await h.call("GET", `/tests/${run.id}`)).body.state === "done", 20_000, "done");
     const r = (await h.call("GET", `/tests/${run.id}`)).body.report;
     // A signal on bar t is placed when t closes, and fills at the next bar's open: t + 1s.
@@ -338,7 +338,7 @@ describe("the studio", () => {
   test("a test can't run over bars that haven't closed", async () => {
     const { h } = await setup();
     const t = (await template(h, ALWAYS, ALWAYS)).body;
-    const r = await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", pair: "ok-ok/USDC", interval: "1s", from: Date.now() - 10_000, to: Date.now() + 60_000, qty: QTY });
+    const r = await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", assets: ["x:ok-ok", "x:USDC"], interval: "1s", from: Date.now() - 10_000, to: Date.now() + 60_000, qty: QTY });
     expect(r.status).toBe(400);
   });
 });

@@ -375,12 +375,12 @@ describe("mission", () => {
   // A venue that loses the message holds each state still, because the sweep is off here.
   async function missionIn(state: string) {
     const orb = await freshOrb();
-    const pair = state === "opening" ? "lost_request-ok/USDC" : state === "closing" ? "ok-lost_request/USDC" : "ok-ok/USDC";
-    const body = { command_id: fresh(), orb_id: orb.id, pair, side: "buy", qty: QTY };
+    const assets = state === "opening" ? ["x:lost_request-ok", "x:USDC"] : state === "closing" ? ["x:ok-lost_request", "x:USDC"] : ["x:ok-ok", "x:USDC"];
+    const body = { command_id: fresh(), orb_id: orb.id, assets, side: "buy", qty: QTY };
     const m = (await h.call("POST", "/missions", body)).body;
     if (state === "closing" || state === "closed") await h.call("POST", `/missions/${m.id}/close`, {});
     expect((await h.call("GET", `/missions/${m.id}`)).body.state).toBe(state);
-    return { id: m.id as number, body, orb, pair };
+    return { id: m.id as number, body, orb, assets };
   }
   const ACTIONS: Record<string, (state: string) => Promise<number>> = {
     "read it": async (s) => (await h.call("GET", `/missions/${(await missionIn(s)).id}`)).status,
@@ -444,7 +444,7 @@ describe("kills", () => {
     const sector = await sectorOn(h);
     const o = (await h.call("POST", "/orbs", { command_id: fresh(), sector_id: sector.id, name: "M", network: "fault-net", extensions: ["fault-dex"] })).body;
     for (let i = 0; i < 200 && (await h.call("GET", `/orbs/${o.id}`)).body.state !== "connected"; i++) await Bun.sleep(15);
-    const m = (await h.call("POST", "/missions", { command_id: fresh(), orb_id: o.id, pair: "ok-ok/USDC", side: "buy", qty: QTY })).body;
+    const m = (await h.call("POST", "/missions", { command_id: fresh(), orb_id: o.id, assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY })).body;
     const press = (scope: unknown, level: string) => h.call("POST", `/sectors/${sector.id}/kill`, { scope, level, why: "r" });
     if (state === "orb reduce") await press({ kind: "orb", id: o.id }, "reduce");
     if (state === "sector reduce") await press({ kind: "sector", id: sector.id }, "reduce");
@@ -455,7 +455,7 @@ describe("kills", () => {
   const ACTIONS: Record<string, (state: string) => Promise<number>> = {
     "start a mission": async (s) => {
       const { o } = await under(s);
-      return (await h.call("POST", "/missions", { command_id: fresh(), orb_id: o.id, pair: "ok-b/USDC", side: "buy", qty: QTY })).status;
+      return (await h.call("POST", "/missions", { command_id: fresh(), orb_id: o.id, assets: ["x:ok-b", "x:USDC"], side: "buy", qty: QTY })).status;
     },
     "close a mission": async (s) => {
       const { m } = await under(s);

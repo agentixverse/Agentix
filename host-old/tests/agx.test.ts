@@ -10,14 +10,14 @@ const SHIPPED = join(import.meta.dir, "../../threads");
 const FAULT = join(import.meta.dir, "fixtures/fault-threads");
 const FAST = { checkMs: 3000, hearMs: 3000 };
 
-const INSTRUMENT = `{ pair: "ETH/USDC", kind: "spot", base: "agx:eth", quote: "agx:usdc", settle: "agx:usdc", price_asset: "agx:usdc", qty_asset: "agx:eth", contract_size: "1", contract_asset: "agx:eth", lot_step: "0.001", min_qty: "0.001", tick_size: "0.01", shortable: false }`;
+const INSTRUMENT = `{ assets: ["agx:eth", "agx:usdc"], display: "ETH/USDC", kind: "spot", base: "agx:eth", quote: "agx:usdc", settle: "agx:usdc", price_asset: "agx:usdc", qty_asset: "agx:eth", contract_size: "1", contract_asset: "agx:eth", lot_step: "0.001", min_qty: "0.001", tick_size: "0.01" }`;
 const GOOD = {
   instrument: INSTRUMENT,
-  instruments: `(uri) => uri === "instruments://" ? [I] : uri === "instruments://ETH/USDC" ? I : null`,
+  instruments: `(uri) => uri === "instruments://" ? [I] : uri === "instruments://agx%3Aeth/agx%3Ausdc" ? I : null`,
   quote: `() => ({ bid: "100", ask: "101", as_of: Date.now(), simulated: true })`,
   bars: `(uri) => { const q = new URLSearchParams(uri.split("?")[1]); const out = []; const to = Math.min(Number(q.get("to")), Date.now()); for (let t = Math.ceil(Number(q.get("from")) / 60000) * 60000; t + 60000 <= to && t < Number(q.get("to")); t += 60000) out.push([t, 100, 101, 99, 100, 5]); return { bars: out, simulated: true }; }`,
   statement: `(uri) => ({ as_of: Date.now(), next: "1", balances: [{ amount: "1000", asset: "agx:usdc", decimals: 6 }], lines: uri.includes("after") ? [] : [{ id: "l1", kind: "deposit", moved: [] }], simulated: true })`,
-  listed: `resources: [{ uri: "instruments://", name: "i" }, { uri: "statement://orb", name: "s" }], templates: [{ uriTemplate: "instruments://{pair}", name: "p" }, { uriTemplate: "market://{pair}/quote", name: "q" }, { uriTemplate: "market://{pair}/ohlc{?interval,from,to}", name: "b" }, { uriTemplate: "status://action/{id}", name: "a" }],`,
+  listed: `resources: [{ uri: "instruments://", name: "i" }, { uri: "statement://orb", name: "s" }], templates: [{ uriTemplate: "instruments://{+assets}", name: "p" }, { uriTemplate: "market://{+assets}/quote", name: "q" }, { uriTemplate: "market://{+assets}/ohlc{?interval,from,to}", name: "b" }, { uriTemplate: "status://action/{id}", name: "a" }],`,
   trade: `async (a, env) => { const { data, version } = await env.storage.read(); if (data.burned?.[a.action_id]) return { action_id: a.action_id, state: "rejected" }; if (data.done?.[a.action_id]) return data.done[a.action_id]; const report = a.effect === "stop" ? { action_id: a.action_id, state: "resting", simulated: true } : { action_id: a.action_id, state: "filled", filled: a.qty, price: "100", simulated: true }; await env.storage.write({ ...data, done: { ...data.done, [a.action_id]: report } }, version); return report; }`,
   cancel: `async (a, env) => { const { data, version } = await env.storage.read(); const done = { ...data.done, [a.target]: { ...data.done?.[a.target], state: "cancelled" }, [a.action_id]: { action_id: a.action_id, state: "filled", simulated: true } }; await env.storage.write({ ...data, done }, version); return done[a.action_id]; }`,
   status: `async (id, env) => { const { data, version } = await env.storage.read(); if (data.done?.[id]) return data.done[id]; await env.storage.write({ ...data, burned: { ...data.burned, [id]: true } }, version); return { action_id: id, state: "not_found" }; }`,
@@ -89,10 +89,10 @@ describe("what passes", () => {
 describe("a thread built to break each check fails that check", () => {
   const CASES: [string, Partial<typeof GOOD>, object, string][] = [
     ["a pair outside its kinds", { instrument: INSTRUMENT.replace('kind: "spot"', 'kind: "perp"') }, {}, "instruments"],
-    ["a pair in the wrong shape", { instrument: `{ pair: "ETH/USDC" }` }, {}, "instruments"],
+    ["a pair in the wrong shape", { instrument: `{ assets: ["paper:eth", "paper:usdc"] }` }, {}, "instruments"],
     ["no pairs", { instruments: `(uri) => uri === "instruments://" ? [] : null` }, {}, "instruments"],
     ["instruments that isn't a list", { instruments: `() => ({ pairs: [] })` }, {}, "instruments"],
-    ["a pair it doesn't have answered anyway", { instruments: `(uri) => uri === "instruments://" ? [I] : I` }, {}, "a pair it doesn't list answers null"],
+    ["a pair it doesn't have answered anyway", { instruments: `(uri) => uri === "instruments://" ? [I] : I` }, {}, "a list it doesn't have answers null"],
     ["a crossed quote", { quote: `() => ({ bid: "102", ask: "101", as_of: Date.now() })` }, {}, "quotes"],
     ["a quote with no as_of", { quote: `() => ({ bid: "100", ask: "101" })` }, {}, "quotes"],
     ["a stale quote", { quote: `() => ({ bid: "100", ask: "101", as_of: Date.now() - 3600000 })` }, {}, "quotes"],

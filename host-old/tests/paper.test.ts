@@ -76,7 +76,7 @@ async function world(o: { network?: string; extensions?: string[]; env?: Record<
       `INSERT INTO thread_storage (thread, orb_id, data, updated_at, version) VALUES ('real-net', ?, ?, 1, 1)
        ON CONFLICT (thread, orb_id) DO UPDATE SET data = excluded.data, version = version + 1`
     ).run(orb.id, JSON.stringify(data));
-  const start = (body: object) => h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, pair: "ETH/USDC", side: "buy", qty: ETH(1), ...body });
+  const start = (body: object) => h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, assets: ["paper:eth", "paper:usdc"], side: "buy", qty: ETH(1), ...body });
   const mission = async (id: number) => (await h.call("GET", `/missions/${id}`)).body;
   const settled = (id: number, state: string) => until(async () => (await mission(id)).state === state, `mission ${state}`);
   const journal = async () => (await h.call("GET", `/sectors/${sector.id}/journal`)).body as any[];
@@ -172,7 +172,7 @@ describe("its account", () => {
     const short = await w.start({ side: "sell" });
     expect(short.status).toBe(409);
     expect(short.body.error).toContain("spot can't open with a sell");
-    const perp = await w.start({ pair: "ETH/USDC:USDC" });
+    const perp = await w.start({ assets: ["x:ETH", "x:USDC-USDC-perp"] });
     expect(perp.status).toBe(409);
     expect(perp.body.error).toContain("no mode that trades it");
   }, 30_000);
@@ -330,7 +330,7 @@ describe("the statement and drills", () => {
     await live(w);
     expect((await drill(w, { kind: "change_balance", money: { amount: "-5000000", asset: "erc20:usdc", decimals: 6 } })).status).toBe(200);
     await until(async () => (await kills(w)).includes("unexplained_money"), "the kill");
-    expect((await w.start({ pair: "ETH/USDC" })).status).toBe(409);
+    expect((await w.start({ assets: ["paper:eth", "paper:usdc"] })).status).toBe(409);
     const entry = (await w.journal()).find((e) => e.type === "reconcile.unexplained");
     expect(entry.content.asset).toBe("erc20:usdc");
     const posted = w.db.query("SELECT amount FROM postings WHERE account = 'suspense' AND orb_id = ?").all(w.orb.id) as { amount: string }[];
@@ -367,7 +367,7 @@ describe("the statement and drills", () => {
   test("a position gone with a line explaining it: posted to platform, the trade closes, and nothing is sent", async () => {
     const w = await world(fast);
     const m = await live(w);
-    await drill(w, { kind: "close_position", pair: "ETH/USDC", explained: true });
+    await drill(w, { kind: "close_position", assets: ["paper:eth", "paper:usdc"], explained: true });
     await w.settled(m.id, "closed");
     expect(await kills(w)).toEqual([]);
     expect((await w.journal()).filter((e) => e.type === "fill").length).toBe(1);
@@ -376,7 +376,7 @@ describe("the statement and drills", () => {
   test("a position gone with no explanation: the trade is disputed, its exits freeze, and you decide", async () => {
     const w = await world(fast);
     const m = await live(w);
-    await drill(w, { kind: "close_position", pair: "ETH/USDC", explained: false });
+    await drill(w, { kind: "close_position", assets: ["paper:eth", "paper:usdc"], explained: false });
     await until(async () => (await kills(w)).includes("position_disputed"), "the dispute");
     expect((await w.call("POST", `/missions/${m.id}/close`, {})).status).toBe(409);
     expect((await w.journal()).filter((e) => e.type === "fill").length).toBe(1);
@@ -389,7 +389,7 @@ describe("the statement and drills", () => {
     const w = await world({ env: { REFLEX_MS: "60000" } }); // reconciliation hasn't looked yet
     const m = (await w.start({})).body;
     await w.settled(m.id, "live");
-    await drill(w, { kind: "close_position", pair: "ETH/USDC", explained: true });
+    await drill(w, { kind: "close_position", assets: ["paper:eth", "paper:usdc"], explained: true });
     await w.call("POST", `/missions/${m.id}/close`, {});
     await Bun.sleep(300);
     expect((await w.journal()).filter((e) => e.type === "fill").length).toBe(1);
@@ -408,11 +408,11 @@ describe("the statement and drills", () => {
   test("a position nobody opened is never adopted: no new risk, until you mark it", async () => {
     const w = await world(fast);
     await live(w);
-    await drill(w, { kind: "foreign_position", pair: "SOL/USDC", qty: ETH(3) });
+    await drill(w, { kind: "foreign_position", assets: ["paper:sol", "paper:usdc"], qty: ETH(3) });
     await until(async () => (await kills(w)).includes("foreign_position"), "the kill");
     expect((await w.call("GET", "/sandboxes")).status).toBe(200);
-    expect(w.db.query("SELECT COUNT(*) AS n FROM missions WHERE pair = 'SOL/USDC'").get()).toEqual({ n: 0 });
-    expect((await w.call("POST", `/orbs/${w.orb.id}/outside_care`, { pair: "SOL/USDC" })).status).toBe(200);
+    expect(w.db.query("SELECT COUNT(*) AS n FROM missions WHERE display = 'SOL/USDC'").get()).toEqual({ n: 0 });
+    expect((await w.call("POST", `/orbs/${w.orb.id}/outside_care`, { assets: ["paper:sol", "paper:usdc"] })).status).toBe(200);
     await Bun.sleep(200);
     expect(await kills(w)).not.toContain("foreign_position");
   }, 30_000);
@@ -422,7 +422,7 @@ describe("the statement and drills", () => {
     const m = await live(w);
     await drill(w, { kind: "silence", on: true });
     await until(async () => (await kills(w)).includes("no_statement"), "unverified");
-    expect((await w.start({ pair: "ETH/USDC" })).status).toBe(409);
+    expect((await w.start({ assets: ["paper:eth", "paper:usdc"] })).status).toBe(409);
     await drill(w, { kind: "silence", on: false });
     await until(async () => !(await kills(w)).includes("no_statement"), "it lifting");
     expect((await w.mission(m.id)).state).toBe("live");
@@ -449,7 +449,7 @@ describe("the statement and drills", () => {
   }, 30_000);
 
   test("only closes you start: no agent, reflex or sweep closes on an orb nobody can check", () => {
-    const mission = { id: 1, pair: "ETH/USDC", state: "live", position: 5n, closable: 5n, stop: null, kills: { level: "reduce", why: ["no statement"], closesByYouOnly: true } } as const;
+    const mission = { id: 1, assets: ["paper:eth", "paper:usdc"], state: "live", position: 5n, closable: 5n, stop: null, kills: { level: "reduce", why: ["no statement"], closesByYouOnly: true } } as const;
     const orb = { id: 1, state: "connected" };
     for (const by of ["reflex", "scout", "manager", "host", "policy"] as const) expect(decideClose(orb, mission, by)).toHaveProperty("refusal");
     expect(decideClose(orb, mission, "user")).toEqual({ closing: true, send: { close: 5n } });
@@ -467,7 +467,7 @@ describe("the statement and drills", () => {
 
   test("what's too small to sell stays in the account, on the record, and the trade ends", async () => {
     const w = await world();
-    const m = (await w.start({ pair: "LOT/USDC" })).body;
+    const m = (await w.start({ assets: ["x:LOT", "x:USDC"] })).body;
     await w.settled(m.id, "live");
     await w.call("POST", `/missions/${m.id}/close`, {});
     await w.settled(m.id, "closed");

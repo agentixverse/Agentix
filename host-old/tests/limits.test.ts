@@ -10,9 +10,9 @@ import { atRisk, checkVenue, withBuffer } from "../src/trading/instruments";
 const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
 const PAGE = readFileSync(join(import.meta.dir, "../../docs/threads/spec.mdx"), "utf8");
 
-const spot = Instrument.parse({ pair: "ETH/USDC", kind: "spot", base: "eth", quote: "usdc", settle: "usdc", price_asset: "usdc", qty_asset: "eth", contract_size: "1", contract_asset: "eth", lot_step: "1", min_qty: "1", tick_size: "1"});
-const perp = Instrument.parse({ ...spot, pair: "ETH/USD:ETH", kind: "perp", quote: "usd", settle: "eth", price_asset: "usd", qty_asset: "c", contract_size: "10", contract_asset: "usd" });
-const option = Instrument.parse({ ...spot, pair: "ETH/USD:ETH-261106-2200-C", kind: "option", quote: "usd", settle: "eth", price_asset: "eth", qty_asset: "c", contract_size: "0.5", contract_asset: "eth", expiry: 4102444800000, strike: "2200", right: "call" });
+const spot = Instrument.parse({ assets: ["paper:eth", "paper:usdc"], display: "eth/usdc", kind: "spot", base: "eth", quote: "usdc", settle: "usdc", price_asset: "usdc", qty_asset: "eth", contract_size: "1", contract_asset: "eth", lot_step: "1", min_qty: "1", tick_size: "1"});
+const perp = Instrument.parse({ ...spot, assets: ["x:ETH", "x:USD-ETH-perp"], kind: "perp", quote: "usd", settle: "eth", price_asset: "usd", qty_asset: "c", contract_size: "10", contract_asset: "usd" });
+const option = Instrument.parse({ ...spot, assets: ["x:ETH", "x:USD-ETH-261106-2200-C-perp"], kind: "option", quote: "usd", settle: "eth", price_asset: "eth", qty_asset: "c", contract_size: "0.5", contract_asset: "eth", expiry: 4102444800000, strike: "2200", right: "call" });
 const q = (amount: string, asset: string, decimals = 0) => ({ amount, asset, decimals });
 const venue = { bid: "0.02", ask: "0.03", as_of: 1 };
 const money = (m: { amount: bigint; asset: string; decimals: number }) => [Number(m.amount) / 10 ** m.decimals, m.asset];
@@ -87,7 +87,7 @@ describe("through the door", () => {
     const orbReply = await call("POST", "/orbs", { command_id: "o-1-aaaa", sector_id: sector.id, name: "O", ...(o.extensions ? { network: "fault-net" } : { network: "paper-net", starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] }), extensions: o.extensions ?? ["paper-dex"] }); const orb = orbReply.body;
     for (let i = 0; i < 200 && (await call("GET", `/orbs/${orb.id}`)).body.state !== "connected"; i++) await Bun.sleep(25);
     let n = 0;
-    const start = (body: object) => call("POST", "/missions", { command_id: `m-${n++}-aaaaaa`, orb_id: orb.id, pair: "ETH/USDC", side: "buy", ...body });
+    const start = (body: object) => call("POST", "/missions", { command_id: `m-${n++}-aaaaaa`, orb_id: orb.id, assets: o.extensions ? ["x:ETH", "x:USDC"] : ["paper:eth", "paper:usdc"], side: "buy", ...body });
     return { call, start, orb, sector };
   }
   const ETH = (eth: number) => ({ amount: String(BigInt(Math.round(eth * 100)) * 10n ** 16n), asset: "paper:eth", decimals: 18 });
@@ -109,18 +109,18 @@ describe("through the door", () => {
     // 0.01 ETH is about $42 and 0.1 SOL about $21.
     await call("PUT", `/orbs/${orb.id}/policy`, { max_position: USD(60) });
     expect((await start({ qty: ETH(0.01) })).status).toBe(201);
-    const over = await start({ pair: "SOL/USDC", qty: SOL(0.1) });
+    const over = await start({ assets: ["paper:sol", "paper:usdc"], qty: SOL(0.1) });
     expect(over.status).toBe(409);
     expect(over.body.error).toContain("would pass");
     await call("PUT", `/orbs/${orb.id}/policy`, { max_position: USD(70) });
-    expect((await start({ pair: "SOL/USDC", qty: SOL(0.1) })).status).toBe(201);
+    expect((await start({ assets: ["paper:sol", "paper:usdc"], qty: SOL(0.1) })).status).toBe(201);
   }, 30_000);
 
   test("twenty at once against a USD limit: exposure never passes it", async () => {
     const { call, start, orb } = await world();
     await call("PUT", `/orbs/${orb.id}/policy`, { max_position: USD(60) });
-    const results = await Promise.all(["ETH/USDC", "WBTC/USDC", "SOL/USDC"].flatMap((pair) => Array.from({ length: 7 }, () => start({ pair, qty: pair === "ETH/USDC" ? ETH(0.01) : pair === "SOL/USDC" ? SOL(0.2) : { amount: "500000000000000", asset: "paper:wbtc", decimals: 18 } }))));
-    const opened = results.filter((r) => r.status === 201).map((r) => r.body.pair);
+    const results = await Promise.all([["paper:eth", "paper:usdc"], ["paper:wbtc", "paper:usdc"], ["paper:sol", "paper:usdc"]].flatMap((assets) => Array.from({ length: 7 }, () => start({ assets, qty: assets[0] === "paper:eth" ? ETH(0.01) : assets[0] === "paper:sol" ? SOL(0.2) : { amount: "500000000000000", asset: "paper:wbtc", decimals: 18 } }))));
+    const opened = results.filter((r) => r.status === 201).map((r) => r.body.display);
     expect(opened.length).toBeGreaterThan(0);
     expect(opened.length).toBeLessThan(3);
   }, 30_000);
@@ -129,7 +129,7 @@ describe("through the door", () => {
     const { call, start, orb } = await world();
     const held = await start({ qty: ETH(0.01) });
     await call("PUT", `/orbs/${orb.id}/policy`, { max_per_trade: { asset: "paper:usdc", amount: "1" }, max_position: USD(1) });
-    const refused = await start({ pair: "SOL/USDC", qty: SOL(0.1) });
+    const refused = await start({ assets: ["paper:sol", "paper:usdc"], qty: SOL(0.1) });
     expect(refused.status).toBe(409);
     expect(refused.body.error).toContain("can't measure");
     expect((await call("POST", `/missions/${held.body.id}/close`, {})).status).toBe(200);
@@ -169,7 +169,7 @@ describe("through the door", () => {
     const code = "open_missions > 1";
     expect((await call("PUT", `/sectors/${sector.id}/policy`, { thresholds: [{ id: "one-at-a-time", code, effect: "reduce" }] })).status).toBe(200);
     expect((await start({ qty: ETH(0.01) })).status).toBe(201);
-    const second = await start({ pair: "SOL/USDC", qty: SOL(0.1) });
+    const second = await start({ assets: ["paper:sol", "paper:usdc"], qty: SOL(0.1) });
     expect(second.status).toBe(409);
     expect(second.body.error).toContain("one-at-a-time");
     expect((await call("GET", `/sectors/${sector.id}/kills`)).body).toEqual([]);
@@ -187,16 +187,16 @@ describe("through the door", () => {
   test("a closed market, a past expiry, a size under the minimum value, and a venue that can't say", async () => {
     const { start } = await world({ extensions: ["rules-dex"], ruleThreads: true });
     const qty = (amount = "1") => ({ amount, asset: "paper:eth", decimals: 0 });
-    const refused = async (pair: string, word: string, amount?: string) => {
-      const r = await start({ pair, qty: qty(amount) });
-      expect([pair, r.status, r.body.error?.includes(word)]).toEqual([pair, 409, true]);
+    const refused = async (assets: readonly string[], word: string, amount?: string) => {
+      const r = await start({ assets, qty: qty(amount) });
+      expect([assets, r.status, r.body.error?.includes(word)]).toEqual([assets, 409, true]);
     };
-    await refused("SHUT/USDC", "closed");
-    await refused("GONE/USDC", "expired");
-    await refused("BIG/USDC", "minimum");
-    await refused("LOST/USDC", "the venue is down");
-    expect((await start({ pair: "OPEN/USDC", qty: qty() })).status).toBe(201);
-    expect((await start({ pair: "SOON/USDC", qty: qty() })).status).toBe(201);
-    expect((await start({ pair: "BIG/USDC", qty: qty("10") })).status).toBe(201);
+    await refused(["x:SHUT", "x:USDC"], "closed");
+    await refused(["x:GONE", "x:USDC"], "expired");
+    await refused(["x:BIG", "x:USDC"], "minimum");
+    await refused(["x:LOST", "x:USDC"], "the venue is down");
+    expect((await start({ assets: ["x:OPEN", "x:USDC"], qty: qty() })).status).toBe(201);
+    expect((await start({ assets: ["x:SOON", "x:USDC"], qty: qty() })).status).toBe(201);
+    expect((await start({ assets: ["x:BIG", "x:USDC"], qty: qty("10") })).status).toBe(201);
   }, 30_000);
 });

@@ -376,9 +376,9 @@ describe("a disputed trade", () => {
     script.calls = [{ tool: "propose_correction", args: { explanation: "liquidated", cites: ["l9"] } }];
     const w = await world();
     await w.call("PUT", `/sectors/${w.sector.id}/policy`, { auto_approve_usd: "100000000000000" });
-    const m = (await w.call("POST", "/missions", { command_id: cmd(), orb_id: w.orb.id, pair: "ok-ok/USDC", side: "buy", qty: QTY })).body;
+    const m = (await w.call("POST", "/missions", { command_id: cmd(), orb_id: w.orb.id, assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY })).body;
     await until(async () => (await w.call("GET", `/missions/${m.id}`)).body.state === "live", "live");
-    w.venue({ positions: [{ pair: "ok-ok/USDC", side: "long", qty: { amount: "2", asset: "paper:eth", decimals: 0 } }], lines: [{ id: "l9", at: 1, kind: "liquidation", moved: [{ amount: "0", asset: "paper:usdc", decimals: 6 }], note: "partly liquidated" }] });
+    w.venue({ positions: [{ assets: ["x:ok-ok", "x:USDC"], side: "long", qty: { amount: "2", asset: "paper:eth", decimals: 0 } }], lines: [{ id: "l9", at: 1, kind: "liquidation", moved: [{ amount: "0", asset: "paper:usdc", decimals: 6 }], note: "partly liquidated" }] });
     const i = await w.opened("position_disputed");
     expect(i.blocked).toContain("frozen");
     expect(i.mission_id).toBe(m.id);
@@ -430,7 +430,7 @@ describe("a review", () => {
   test("the officer reviews a batch of fills by itself, says what looks wrong, and it blocks nothing until you wave it away", async () => {
     script.calls = [{ tool: "raise_review", args: { why: "that fill is far from the market" } }, { tool: "raise_review", args: { why: "that fill is far from the market" } }];
     const w = await world({ ...WITH_MODEL, REVIEW_MS: "100" });
-    const m = (await w.call("POST", "/missions", { command_id: cmd(), orb_id: w.orb.id, pair: "ok-ok/USDC", side: "buy", qty: QTY })).body;
+    const m = (await w.call("POST", "/missions", { command_id: cmd(), orb_id: w.orb.id, assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY })).body;
     const i = await w.opened("review");
     expect([i.summary, i.blocked]).toEqual(["that fill is far from the market", null]);
     expect((await w.kills()).filter((k) => k.reason !== "pressed")).toEqual([]);
@@ -452,7 +452,7 @@ describe("a review", () => {
 describe("a statement has to be of one moment with the record", () => {
   test("one read before our newest fill isn't compared, and the next one is", async () => {
     const w = await world({});
-    const m = (await w.call("POST", "/missions", { command_id: cmd(), orb_id: w.orb.id, pair: "ok-ok/USDC", side: "buy", qty: QTY })).body;
+    const m = (await w.call("POST", "/missions", { command_id: cmd(), orb_id: w.orb.id, assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY })).body;
     await until(async () => (await w.call("GET", `/missions/${m.id}`)).body.state === "live", "live");
     w.venue({ drift: "-500", as_of: 1 });
     await Bun.sleep(1500);
@@ -464,7 +464,7 @@ describe("a statement has to be of one moment with the record", () => {
 
   test("one that arrives with an action unanswered isn't compared", async () => {
     const w = await world({ SWEEP_MS: "100000" }); // nothing asks about it, so it stays unanswered
-    await w.call("POST", "/missions", { command_id: cmd(), orb_id: w.orb.id, pair: "lost_request-ok/USDC", side: "buy", qty: QTY });
+    await w.call("POST", "/missions", { command_id: cmd(), orb_id: w.orb.id, assets: ["x:lost_request-ok", "x:USDC"], side: "buy", qty: QTY });
     w.venue({ drift: "-500" });
     await Bun.sleep(2000);
     expect((await w.journal()).filter((e) => e.type === "reconcile.unexplained")).toEqual([]);
@@ -474,7 +474,7 @@ describe("a statement has to be of one moment with the record", () => {
 describe("an action stuck unknown", () => {
   test("blinds only the two coins of its pair: money moving on another is still found", async () => {
     const w = await world({ SWEEP_MS: "100000" });
-    await w.call("POST", "/missions", { command_id: cmd(), orb_id: w.orb.id, pair: "lost_request-ok/USDC", side: "buy", qty: QTY });
+    await w.call("POST", "/missions", { command_id: cmd(), orb_id: w.orb.id, assets: ["x:lost_request-ok", "x:USDC"], side: "buy", qty: QTY });
     await until(async () => (await w.call("GET", `/orbs/${w.orb.id}/balances`)).status === 200, "a statement");
     w.venue({ drift: "-500", other: "77" });
     await until(async () => (await w.journal()).some((e) => e.type === "reconcile.unexplained"), "a difference on another coin", 20_000);
@@ -564,7 +564,7 @@ describe("closing the day, and screening fills", () => {
 
   test("fills wait for their review, in our own words, and each is reviewed once", () => {
     const db = memory();
-    const fill = () => db.transaction(() => append(db, { sector_id: 1, type: "fill", by: { kind: "thread" }, cause: "a", content: { action_id: "a", mission_id: 1, pair: "ETH/USDC", side: "buy", qty: { amount: "1", asset: "erc20:eth", decimals: 0 }, price: "100", simulated: false, moved: [{ amount: "1", asset: "erc20:eth", decimals: 0 }] } })).immediate();
+    const fill = () => db.transaction(() => append(db, { sector_id: 1, type: "fill", by: { kind: "thread" }, cause: "a", content: { action_id: "a", mission_id: 1, assets: ["x:ETH", "x:USDC"], side: "buy", qty: { amount: "1", asset: "erc20:eth", decimals: 0 }, price: "100", simulated: false, moved: [{ amount: "1", asset: "erc20:eth", decimals: 0 }] } })).immediate();
     expect(fillsToReview(db, 1, 1000)).toBeNull();
     fill();
     const now = Date.now();

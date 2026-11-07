@@ -8,6 +8,7 @@ import type { Mode } from "./index";
 export const spot: Mode = {
   name: "spot",
   kind: "spot",
+  assets: ["base", "quote"],
   settings: z.strictObject({ order_types: z.array(z.enum(["market", "limit", "stop"])).min(1), brackets: z.boolean().optional() }),
   opens: ["buy"],
   simulates: ["market", "stop"],

@@ -4,10 +4,11 @@
  * venue never delays its next message. `app` is what `serve` made: it reads what it would
  * tell anyone who asked, and says it to everyone. Threads import this as `agentix:broadcast`.
  */
+// Bundled in when the kit is built: a supplied module can't import another.
+import { assetsPath, assetsSubject } from "../../modes/assets";
+
 const UNITS = { s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 };
 const msOf = (interval) => Number(interval.slice(0, -1)) * UNITS[interval.slice(-1)];
-const subjectPair = (pair) => pair.replace("/", "-").replaceAll(".", "_");
-const pairPath = (pair) => pair.split("/").map(encodeURIComponent).join("/");
 // A statement carries its recent lines, and a line can repeat: Agentix posts each once.
 const RECENT_LINES = 500;
 // Each speaker's own: on a paper orb, the entry and the thread share this module.
@@ -47,16 +48,16 @@ async function sayStatement(app, env, st) {
 
 async function sayBar(app, env, name, want, close) {
   const ms = msOf(want.interval);
-  const { result } = await read(app, env, `market://${pairPath(want.pair)}/ohlc?interval=${want.interval}&from=${close - 20 * ms}&to=${close}`);
+  const { result } = await read(app, env, `market://${assetsPath(want.assets)}/ohlc?interval=${want.interval}&from=${close - 20 * ms}&to=${close}`);
   const closed = (result?.bars ?? []).filter((b) => b[0] + ms <= Date.now());
   const bar = closed.at(-1);
   if (!bar) return;
-  await env.bus.publish(`market.${name}.${subjectPair(want.pair)}.bar.${want.interval}`, "market.bar.closed", bar, { id: `bar:${name}:${want.pair}:${want.interval}:${bar[0]}` });
+  await env.bus.publish(`market.${name}.${assetsSubject(want.assets)}.bar.${want.interval}`, "market.bar.closed", bar, { id: `bar:${name}:${assetsSubject(want.assets)}:${want.interval}:${bar[0]}` });
 }
 
 async function sayQuote(app, env, name, want) {
-  const { result } = await read(app, env, `market://${pairPath(want.pair)}/quote`);
-  if (result?.bid !== undefined) await env.bus.publish(`market.${name}.${subjectPair(want.pair)}.quote`, "market.quote", result);
+  const { result } = await read(app, env, `market://${assetsPath(want.assets)}/quote`);
+  if (result?.bid !== undefined) await env.bus.publish(`market.${name}.${assetsSubject(want.assets)}.quote`, "market.quote", result);
 }
 
 /** `says` names what this thread broadcasts: `name`, and any of `statement`, `bars`, `quotes`, and `more`, for its own. */
@@ -64,7 +65,7 @@ export async function heard(request, env, ctx, app, says) {
   const m = await request.json();
   const st = stateOf(says);
   const later = (work) => ctx.waitUntil(Promise.resolve(work).catch(() => {}));
-  if (m.subject === `wanted.${says.name}`) st.wanted = m.body?.pairs ?? [];
+  if (m.subject === `wanted.${says.name}`) st.wanted = m.body?.wanted ?? [];
   else if (m.subject === "schedule.recheck") {
     // One at a time. If the last is still going, this one has nothing new to add.
     if (st.speaking) return new Response(null, { status: 204 });

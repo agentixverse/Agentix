@@ -6,7 +6,9 @@ export const DECIMALS = 8;
 const STEP = 10n ** BigInt(DECIMALS);
 
 export const assetOf = (coin) => `binance:${coin}`;
-export const symbolOf = (pair) => pair.replace("/", "");
+/** Binance's own name for an asset, and for a list of them: `binance:ETH` is ETH, `[ETH, USDT]` is ETHUSDT. */
+export const coinOf = (asset) => asset.replace(/^binance:/, "");
+export const symbolOf = (assets) => assets.map(coinOf).join("");
 const trim = (d) => (d.includes(".") ? d.replace(/0+$/, "").replace(/\.$/, "") : d);
 
 /** "1.50000000" in whole units of `decimals`, exactly. Never through a float. */
@@ -32,7 +34,8 @@ export function instrumentOf(s) {
   const notional = filter("NOTIONAL") ?? filter("MIN_NOTIONAL");
   const base = assetOf(s.baseAsset);
   return {
-    pair: `${s.baseAsset}/${s.quoteAsset}`,
+    assets: [base, assetOf(s.quoteAsset)],
+    display: `${s.baseAsset}/${s.quoteAsset}`,
     kind: "spot",
     base,
     quote: assetOf(s.quoteAsset),
@@ -97,7 +100,8 @@ export function reportFrom(actionId, order, trades, qty) {
 }
 
 /** The account as a statement: what it holds, its fees, and what is still waiting. */
-export function statementFrom(account, openOrders, began) {
+/** `listOf` turns Binance's symbol back into its list, from what the exchange said it is. */
+export function statementFrom(account, openOrders, began, listOf) {
   return {
     address: null,
     as_of: began,
@@ -106,7 +110,7 @@ export function statementFrom(account, openOrders, began) {
       .map((b) => ({ amount: String(units(b.free) + units(b.locked)), asset: assetOf(b.asset), decimals: DECIMALS }))
       .filter((b) => b.amount !== "0"),
     fees: { taker_bps: Number(account.commissionRates?.taker ?? 0) * 10_000, fee_in: "received" },
-    open_orders: openOrders.map((o) => ({ client_id: o.clientOrderId, pair: o.symbol, side: o.side.toLowerCase() })),
+    open_orders: openOrders.map((o) => ({ client_id: o.clientOrderId, assets: listOf(o.symbol), side: o.side.toLowerCase() })),
     simulated: true,
   };
 }

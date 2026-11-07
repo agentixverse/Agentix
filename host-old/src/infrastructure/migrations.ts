@@ -1,10 +1,12 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { rows } from "@agentix/kernel";
+import { row, rows } from "@agentix/kernel";
 
 export type Migration = {
   id: string;
   sql: string;
+  /** Throws if the data isn't ready for it, before anything changes. Runs inside its transaction. */
+  requires?(db: Database): void;
   /** Throws if the migration didn't do what it says. Runs inside its transaction. */
   verify(db: Database): void;
 };
@@ -547,6 +549,31 @@ export const MIGRATIONS: Migration[] = [
     `,
     verify(db) {
       hasColumns(db, "thread_registry", ["hash", "scan", "state"]);
+    },
+  },
+  {
+    // A position is named by its list of assets, not a pair (build plan M2a). A name can't be turned
+    // into ids without guessing, so this waits until nothing is open, and keeps the old name to show.
+    id: "0021-assets",
+    requires(db) {
+      const open = row(z.object({ n: z.number() }), db.query("SELECT (SELECT COUNT(*) FROM missions WHERE state != 'closed') + (SELECT COUNT(*) FROM deployments WHERE state != 'stopped') AS n").get())?.n ?? 0;
+      if (open) throw new Error(`close every open mission and stop every deployment before upgrading: ${open} still open. A pair can't be turned into asset ids without guessing`);
+    },
+    sql: `
+      DROP INDEX one_open_mission_per_pair;
+      ALTER TABLE missions RENAME COLUMN pair TO display;
+      ALTER TABLE missions ADD COLUMN assets TEXT NOT NULL DEFAULT '[]';
+      UPDATE missions SET assets = json_array(display);
+      CREATE UNIQUE INDEX one_open_mission_per_position ON missions (orb_id, assets) WHERE state != 'closed';
+      ALTER TABLE actions RENAME COLUMN pair TO display;
+      ALTER TABLE actions ADD COLUMN assets TEXT;
+      UPDATE actions SET assets = json_array(display) WHERE display IS NOT NULL;
+      ALTER TABLE deployments RENAME COLUMN pair TO assets;
+    `,
+    verify(db) {
+      hasColumns(db, "missions", ["assets", "display"]);
+      hasColumns(db, "actions", ["assets", "display"]);
+      hasColumns(db, "deployments", ["assets"]);
     },
   },
 ];

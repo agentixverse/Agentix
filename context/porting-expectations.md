@@ -74,6 +74,8 @@ Check this table against the code when the move starts. It will have grown.
 - [ ] `threads/manifest.ts` still ties `marks`, `funding` and `sized_quotes` to kinds: move each to the mode that needs it.
 - [ ] `declaresOrder` and `simulatesOrder` ask across a thread's modes: make them per mode once a second mode exists.
 - [ ] Release manifests stored before modes are upgraded when read, in `parseStored`. Drop that once no stored data needs it.
+- [ ] Journal entries from before M2a say `pair`, and readers accept it as well as `assets`. Keep that as long as old journals exist.
+- [ ] `agx test`'s 8 s per check is close to what a large venue takes to list everything: measure, and give it its own budget.
 
 ## When it is done
 

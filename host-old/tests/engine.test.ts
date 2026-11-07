@@ -7,26 +7,26 @@ const orb = (o: Partial<OrbView> = {}): OrbView => ({
   id: 1, sectorId: 1, state: "connected", sectorActive: true, traders: 1, busy: new Set(), committed: () => 0n, openMissions: 0,
   rules: { orb: {}, sector: {} }, kills: NO_KILLS, ...o,
 });
-const mission = (m: Partial<MissionView> = {}): MissionView => ({ id: 9, pair: "a/USDC", state: "live", position: 10n, closable: 10n, stop: null, kills: NO_KILLS, ...m });
+const mission = (m: Partial<MissionView> = {}): MissionView => ({ id: 9, assets: ["x:a", "x:USDC"], state: "live", position: 10n, closable: 10n, stop: null, kills: NO_KILLS, ...m });
 
 describe("decide", () => {
   test("starting: scope, the thread, the pair, kills, then policy, each with its reason", () => {
-    expect(decideStart(orb(), { pair: "a/USDC", qty: QTY })).toBeNull();
-    expect(decideStart(orb({ state: "archived" }), { pair: "a/USDC", qty: QTY })?.step).toBe("scope");
-    expect(decideStart(orb({ traders: 2 }), { pair: "a/USDC", qty: QTY })?.step).toBe("kind");
-    expect(decideStart(orb({ busy: new Set(["a/USDC"]) }), { pair: "a/USDC", qty: QTY })).toEqual({ step: "mission", reason: "a/USDC is busy on orb 1" });
-    expect(decideStart(orb({ kills: { level: "reduce", why: ["you pressed it"] } }), { pair: "a/USDC", qty: QTY })).toEqual({ step: "kill", reason: "no new risk under reduce: you pressed it" });
+    expect(decideStart(orb(), { assets: ["x:a", "x:USDC"], qty: QTY })).toBeNull();
+    expect(decideStart(orb({ state: "archived" }), { assets: ["x:a", "x:USDC"], qty: QTY })?.step).toBe("scope");
+    expect(decideStart(orb({ traders: 2 }), { assets: ["x:a", "x:USDC"], qty: QTY })?.step).toBe("kind");
+    expect(decideStart(orb({ busy: new Set([JSON.stringify(["x:a", "x:USDC"])]) }), { assets: ["x:a", "x:USDC"], qty: QTY })).toEqual({ step: "mission", reason: "x:a / x:USDC is busy on orb 1" });
+    expect(decideStart(orb({ kills: { level: "reduce", why: ["you pressed it"] } }), { assets: ["x:a", "x:USDC"], qty: QTY })).toEqual({ step: "kill", reason: "no new risk under reduce: you pressed it" });
     const rules = (orbRules: object, sector: object = {}) => ({ rules: { orb: orbRules, sector } });
-    expect(decideStart(orb(rules({ pairs: ["b/USDC"] })), { pair: "a/USDC", qty: QTY })?.reason).toBe("a/USDC isn't allowed on this orb");
-    expect(decideStart(orb(rules({ max_per_trade: { asset: "paper:eth", amount: "4" } })), { pair: "a/USDC", qty: QTY })?.step).toBe("policy");
-    expect(decideStart(orb(rules({ max_per_trade: { asset: "paper:usdc", amount: "4" } })), { pair: "a/USDC", qty: QTY })?.reason).toContain("can't measure it");
-    expect(decideStart(orb({ ...rules({ max_position: { asset: "paper:eth", amount: "12" } }), committed: () => 8n }), { pair: "a/USDC", qty: QTY })?.reason).toBe("13 paper:eth would pass the limit of 12");
-    expect(decideStart(orb({ ...rules({}, { max_open_missions: 1 }), openMissions: 1 }), { pair: "a/USDC", qty: QTY })?.step).toBe("policy");
-    expect(decideStart(orb({ rules: { unreadable: "bad json" } }), { pair: "a/USDC", qty: QTY })?.reason).toBe("the policy can't be read: bad json");
+    expect(decideStart(orb(rules({ assets: [["x:b", "x:USDC"]] })), { assets: ["x:a", "x:USDC"], qty: QTY })?.reason).toBe("x:a / x:USDC isn't allowed on this orb");
+    expect(decideStart(orb(rules({ max_per_trade: { asset: "paper:eth", amount: "4" } })), { assets: ["x:a", "x:USDC"], qty: QTY })?.step).toBe("policy");
+    expect(decideStart(orb(rules({ max_per_trade: { asset: "paper:usdc", amount: "4" } })), { assets: ["x:a", "x:USDC"], qty: QTY })?.reason).toContain("can't measure it");
+    expect(decideStart(orb({ ...rules({ max_position: { asset: "paper:eth", amount: "12" } }), committed: () => 8n }), { assets: ["x:a", "x:USDC"], qty: QTY })?.reason).toBe("13 paper:eth would pass the limit of 12");
+    expect(decideStart(orb({ ...rules({}, { max_open_missions: 1 }), openMissions: 1 }), { assets: ["x:a", "x:USDC"], qty: QTY })?.step).toBe("policy");
+    expect(decideStart(orb({ rules: { unreadable: "bad json" } }), { assets: ["x:a", "x:USDC"], qty: QTY })?.reason).toBe("the policy can't be read: bad json");
   });
 
   test("an entry needs an opening mission; the pair being busy is its own mission", () => {
-    expect(decideEntry(orb({ busy: new Set(["a/USDC"]) }), mission({ state: "opening", position: 0n }), QTY, "reflex")).toBeNull();
+    expect(decideEntry(orb({ busy: new Set([JSON.stringify(["x:a", "x:USDC"])]) }), mission({ state: "opening", position: 0n }), QTY, "reflex")).toBeNull();
     expect(decideEntry(orb(), mission({ state: "live" }), QTY, "reflex")?.reason).toBe("mission 9 is live, so it can't enter");
   });
 
@@ -60,14 +60,14 @@ describe("apply", () => {
 
   test("a book in memory runs a mission to closed, and the door's rules read it", () => {
     const book: Book = { orb: { id: 1, sectorId: 0, state: "connected", sectorActive: true, traders: 1, rules: { orb: {}, sector: {} }, kills: NO_KILLS }, missions: new Map(), next: 0 };
-    const m = apply(book, { kind: "started", pair: "a/USDC" });
-    expect(decideStart(orbOf(book), { pair: "a/USDC", qty: QTY })?.reason).toBe("a/USDC is busy on orb 1");
+    const m = apply(book, { kind: "started", assets: ["x:a", "x:USDC"] });
+    expect(decideStart(orbOf(book), { assets: ["x:a", "x:USDC"], qty: QTY })?.reason).toBe("x:a / x:USDC is busy on orb 1");
     apply(book, { kind: "sent", mission: m.id });
     expect(apply(book, { kind: "filled", mission: m.id, opens: true, qty: 5n }).state).toBe("live");
     const close = decideClose({ id: 1, state: "connected" }, missionOf(m), "reflex");
     expect(close).toEqual({ closing: true, send: { close: 5n } });
     expect(apply(book, { kind: "sent", mission: m.id, closing: true }).state).toBe("closing");
     expect(apply(book, { kind: "filled", mission: m.id, opens: false, qty: 5n }).state).toBe("closed");
-    expect(decideStart(orbOf(book), { pair: "a/USDC", qty: QTY })).toBeNull();
+    expect(decideStart(orbOf(book), { assets: ["x:a", "x:USDC"], qty: QTY })).toBeNull();
   });
 });

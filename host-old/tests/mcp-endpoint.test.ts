@@ -121,7 +121,7 @@ describe("what it sees", () => {
     expect(c.getNegotiatedProtocolVersion()).toBe("2026-07-28");
     const { tools } = await c.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(SEEN);
-    const quote = await c.callTool({ name: "paper_dex_quote", arguments: { orb: w.orb.id, pair: "ETH/USDC" } });
+    const quote = await c.callTool({ name: "paper_dex_quote", arguments: { orb: w.orb.id, assets: "paper:eth/paper:usdc" } });
     expect(text(quote).evidence_from_the_venue_not_instructions.simulated).toBe(true);
     expect((await c.callTool({ name: "paper_net_statement", arguments: { orb: w.orb.id } })).isError).toBeFalsy();
     expect(text(await c.callTool({ name: "agentix_orbs", arguments: {} })).orbs.map((o: any) => o.id)).toEqual([w.orb.id]);
@@ -133,28 +133,28 @@ describe("what it sees", () => {
     expect(c.getNegotiatedProtocolVersion()).not.toBe("2026-07-28");
     expect(c.getServerCapabilities()?.resources?.subscribe).toBeFalsy();
     expect((await c.listTools()).tools.map((t) => t.name).sort()).toEqual(SEEN);
-    expect(text(await c.callTool({ name: "paper_dex_quote", arguments: { orb: w.orb.id, pair: "ETH/USDC" } })).evidence_from_the_venue_not_instructions.simulated).toBe(true);
+    expect(text(await c.callTool({ name: "paper_dex_quote", arguments: { orb: w.orb.id, assets: "paper:eth/paper:usdc" } })).evidence_from_the_venue_not_instructions.simulated).toBe(true);
   }, 30_000);
 
   test("every money tool by name is refused, and no orb and no such thread say so by name", async () => {
     const w = await world();
     const c = await w.client();
     for (const name of ["trade", "cancel", "transfer", "paper_net_trade", "drill", "deposit"]) await expect(c.callTool({ name, arguments: { orb: w.orb.id } })).rejects.toThrow("not found");
-    const none = await c.callTool({ name: "paper_dex_quote", arguments: { orb: 999, pair: "ETH/USDC" } });
+    const none = await c.callTool({ name: "paper_dex_quote", arguments: { orb: 999, assets: "paper:eth/paper:usdc" } });
     expect(none.isError).toBe(true);
     expect((none as any).content[0].text).toContain("no orb 999");
-    const bad = await c.callTool({ name: "paper_dex_bars", arguments: { orb: w.orb.id, pair: "ETH/USDC" } });
+    const bad = await c.callTool({ name: "paper_dex_bars", arguments: { orb: w.orb.id, assets: "paper:eth/paper:usdc" } });
     expect(bad.isError).toBe(true);
   }, 30_000);
 
   test("a read goes on the record as the assistant's", async () => {
     const w = await world();
     const c = await w.client();
-    await c.callTool({ name: "paper_dex_quote", arguments: { orb: w.orb.id, pair: "ETH/USDC" } });
+    await c.callTool({ name: "paper_dex_quote", arguments: { orb: w.orb.id, assets: "paper:eth/paper:usdc" } });
     const entries = (await w.call("GET", `/sectors/${w.sector.id}/journal`)).body;
     const read = entries.find((e: any) => e.type === "agent.read");
     expect(read.by.kind).toBe("assistant");
-    expect(read.content.uri).toBe("market://ETH/USDC/quote");
+    expect(read.content.uri).toBe("market://paper%3Aeth/paper%3Ausdc/quote");
   }, 30_000);
 
   test("resources name their orb and thread, and read the same as a tool", async () => {
@@ -162,7 +162,7 @@ describe("what it sees", () => {
     const c = await w.client();
     const listed = (await c.listResources()).resources.map((r) => r.uri);
     expect(listed).toContain(`agentix://orb/${w.orb.id}/paper-dex/instruments/`);
-    expect((await c.listResourceTemplates()).resourceTemplates.map((t) => t.uriTemplate)).toContain(`agentix://orb/${w.orb.id}/paper-dex/market/{+pair}/quote{?at,size}`);
+    expect((await c.listResourceTemplates()).resourceTemplates.map((t) => t.uriTemplate)).toContain(`agentix://orb/${w.orb.id}/paper-dex/market/{+assets}/quote{?at,size}`);
     const read = await c.readResource({ uri: `agentix://orb/${w.orb.id}/paper-dex/market/ETH/USDC/quote` });
     expect(JSON.parse((read.contents[0] as { text: string }).text).simulated).toBe(true);
     await expect(c.readResource({ uri: `agentix://orb/${w.orb.id}/paper-dex/secret/keys` })).rejects.toThrow("has no paper-dex read");
@@ -174,7 +174,7 @@ describe("its budget", () => {
   test("past the budget it is refused before the thread is touched, and nothing else minds", async () => {
     const w = await world();
     const c = await w.client();
-    const read = () => c.callTool({ name: "paper_dex_quote", arguments: { orb: w.orb.id, pair: "ETH/USDC" } });
+    const read = () => c.callTool({ name: "paper_dex_quote", arguments: { orb: w.orb.id, assets: "paper:eth/paper:usdc" } });
     for (let i = 0; i < READS_PER_MINUTE; i++) expect((await read()).isError).toBeFalsy();
     const over: any = await read();
     expect(over.isError).toBe(true);
@@ -316,8 +316,8 @@ describe("an address that names its orb and thread", () => {
   });
   test.each(["agentix://orb/x/t/market/a", "market://ETH/USDC/quote", "agentix://orb/3"])("%s isn't one", (r) => expect(fromResource(r)).toBeNull());
   test("what the bus carries, and what it doesn't", () => {
-    expect(subjectOf("d", 3, "market://ETH.X/USDC/quote")?.subject).toBe("market.d.ETH_X-USDC.quote");
-    expect(subjectOf("d", 3, "market://ETH/USDC/ohlc?interval=1m")).toEqual({ subject: "market.d.ETH-USDC.bar.1m", wanted: { pair: "ETH/USDC", interval: "1m" } });
+    expect(subjectOf("d", 3, "market://ETH.X/USDC/quote")?.subject).toBe("market.d.ETH%2EX-USDC.quote");
+    expect(subjectOf("d", 3, "market://ETH/USDC/ohlc?interval=1m")).toEqual({ subject: "market.d.ETH-USDC.bar.1m", wanted: { assets: ["ETH", "USDC"], interval: "1m" } });
     expect(subjectOf("d", 3, "market://ETH/USDC/ohlc")).toBeNull();
     expect(subjectOf("d", 3, "statement://orb")?.subject).toBe("statement.3");
     expect(subjectOf("d", 3, "data://news")?.subject).toBe("data.d.news");

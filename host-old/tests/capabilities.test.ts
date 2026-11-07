@@ -154,7 +154,7 @@ describe("what counts as asking for more", () => {
     ],
     "New market data, data topics, statement parts, `reads`": [
       [data({ market_data: { quotes: true } }), data({ market_data: { quotes: true, depth: true } }), true],
-      [data({ market_data: { quotes: true } }), { ...data({ market_data: { quotes: true } }), reads: [{ name: "oi", uri_template: "oi://{+pair}", description: "Open interest." }] }, true],
+      [data({ market_data: { quotes: true } }), { ...data({ market_data: { quotes: true } }), reads: [{ name: "oi", uri_template: "oi://{+assets}", description: "Open interest." }] }, true],
     ],
     "Anything taken away": [[dex({ order_types: ["market", "stop"] }), dex(), true]],
   };
@@ -170,7 +170,7 @@ describe("releases stored before this step", () => {
 });
 
 describe("sizes and prices", () => {
-  const lot = Instrument.parse({ pair: "ETH/USDC", kind: "spot", base: "a", quote: "b", settle: "b", price_asset: "b", qty_asset: "a", contract_size: "1", contract_asset: "a", lot_step: "0.0001", min_qty: "0.001", tick_size: "0.5"});
+  const lot = Instrument.parse({ assets: ["x:ETH", "x:USDC"], display: "ETH/USDC", kind: "spot", base: "a", quote: "b", settle: "b", price_asset: "b", qty_asset: "a", contract_size: "1", contract_asset: "a", lot_step: "0.0001", min_qty: "0.001", tick_size: "0.5"});
   const of = (amount: string, decimals = 18) => ({ amount, asset: "a", decimals });
   test("a size off the lot step rounds down, and never up", () => {
     expect(fitQty(lot, of("123456789000000000"))).toEqual(of("123400000000000000"));
@@ -236,7 +236,7 @@ describe("through the door, with real workerd", () => {
     const orb = (await call("POST", "/orbs", { command_id: "o-1-aaaa", sector_id: sector.id, name: "O", network: "fault-net", extensions: ["lots-dex"] })).body;
     for (let i = 0; i < 200 && (await call("GET", `/orbs/${orb.id}`)).body.state !== "connected"; i++) await Bun.sleep(25);
     let n = 0;
-    const start = (body: object) => call("POST", "/missions", { command_id: `m-${n++}-aaaaaa`, orb_id: orb.id, pair: "ETH/USDC", side: "buy", ...body });
+    const start = (body: object) => call("POST", "/missions", { command_id: `m-${n++}-aaaaaa`, orb_id: orb.id, assets: ["x:ETH", "x:USDC"], side: "buy", ...body });
     return { call, start, orb, sector };
   }
   const QTY = (amount: string) => ({ amount, asset: "paper:eth", decimals: 2 });
@@ -266,12 +266,12 @@ describe("through the door, with real workerd", () => {
     const short = await start({ side: "sell", qty: QTY("100") });
     expect(short.status).toBe(409);
     expect(short.body.error).toContain("spot can't open with a sell");
-    const kind = await start({ pair: "FUT/USDC", qty: { amount: "100", asset: "paper:fut", decimals: 2 } });
+    const kind = await start({ assets: ["x:FUT", "x:USDC"], qty: { amount: "100", asset: "paper:fut", decimals: 2 } });
     expect(kind.status).toBe(409);
     expect(kind.body.error).toContain("doesn't declare perp");
-    const nope = await start({ pair: "NOPE/USDC", qty: QTY("100") });
+    const nope = await start({ assets: ["x:NOPE", "x:USDC"], qty: QTY("100") });
     expect(nope.status).toBe(409);
-    expect(nope.body.error).toContain("has no pair");
+    expect(nope.body.error).toContain("has no x:NOPE / x:USDC");
     const held = await start({ qty: QTY("100") });
     const stop = await call("POST", `/missions/${held.body.id}/stop`, { trigger_price: "90" });
     expect(stop.status).toBe(409);

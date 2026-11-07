@@ -3,6 +3,7 @@
 import type { Money, MoneyWire } from "@agentix/kernel";
 import { z } from "zod";
 import type { Instrument, Quote } from "../threads/market";
+import { type AssetList, readAssets, type Shape } from "./assets";
 import { spot } from "./spot";
 
 export const OrderType = z.enum(["market", "limit", "stop"]);
@@ -10,6 +11,8 @@ export type OrderType = z.infer<typeof OrderType>;
 
 export type Mode = {
   name: string;
+  /** What each place in one position's list means (docs/modes/assets.mdx). */
+  assets: Shape;
   /** The kind of pair it trades, as `instruments://` says. */
   kind: Instrument["kind"];
   /** What a thread may say under `trade`, in its manifest. */
@@ -39,6 +42,13 @@ export type Trade = Readonly<Record<string, TradeSettings>>;
 
 /** The mode that trades this kind of pair. A kind has one today: the first with two adds `mode` to `trade`. */
 export const modeOf = (kind: string) => Object.values(MODES).find((m) => m.kind === kind);
+
+/** A list checked against the mode that trades this kind, with its places named. */
+export function assetsFor(kind: string, list: AssetList) {
+  const mode = modeOf(kind);
+  if (!mode) throw new Error(`no mode trades ${kind}`);
+  return readAssets(mode.name, mode.assets, list);
+}
 
 /** Why a thread can't declare this under `trade`, or null. */
 export function modeProblem(name: string, settings: unknown, kinds: readonly string[]): string | null {

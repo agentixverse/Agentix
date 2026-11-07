@@ -1,5 +1,7 @@
-import { serve, Says } from "agentix:mcp";
+import { Says, assetsFrom, serve } from "agentix:mcp";
 import { heard } from "agentix:broadcast";
+// A test names its own assets `x:<name>`, and shows them without it.
+const shown = (assets) => assets.map((a) => a.replace(/^x:/, "")).join("/");
 const SAYS = {"name": "agree-net", "statement": true, "bars": true};
 // Bars only, the same for any time asked, so the paper venue and a test's engine price from the same
 // thing: at a bar's open, plus slippage.
@@ -9,8 +11,9 @@ export default serve({
   name: "agree-net",
   read(uri) {
     if (uri.startsWith("instruments://")) {
-      const name = decodeURIComponent(uri.slice("instruments://".length)) || "ETH/USDC";
-      const one = { pair: name, kind: "spot", base: "paper:eth", quote: "paper:usdc", settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:eth", contract_size: "1", contract_asset: "paper:eth", min_qty: "0.001", lot_step: "0.001", tick_size: "0.01"};
+      const asked = assetsFrom(uri.slice("instruments://".length));
+      const assets = asked.length ? asked : ["x:ETH", "x:USDC"];
+      const one = { assets, display: shown(assets), kind: "spot", base: "paper:eth", quote: "paper:usdc", settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:eth", contract_size: "1", contract_asset: "paper:eth", min_qty: "0.001", lot_step: "0.001", tick_size: "0.01"};
       return uri === "instruments://" ? [one] : one;
     }
     if (uri.includes("/ohlc")) {

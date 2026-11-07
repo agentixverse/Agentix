@@ -1,4 +1,4 @@
-import { serve, Says } from "agentix:mcp";
+import { Says, assetsFrom, sameAssets, serve } from "agentix:mcp";
 import { heard } from "agentix:broadcast";
 const SAYS = {"name": "paper-dex", "bars": true, "quotes": true};
 /**
@@ -120,11 +120,12 @@ function waveBars(base, quote, from, to) {
   return out;
 }
 
-// Every pair against the paper dollar. A paper venue takes any size, so its steps are the finest there are.
+// Everything against the paper dollar. A paper venue takes any size, so its steps are the finest there are.
 const INSTRUMENTS = Object.keys(BASE_PRICES)
   .filter((symbol) => symbol !== "USDC")
   .map((symbol) => ({
-    pair: `${symbol}/USDC`,
+    assets: [`paper:${symbol.toLowerCase()}`, "paper:usdc"],
+    display: `${symbol}/USDC`,
     kind: "spot",
     base: `paper:${symbol.toLowerCase()}`,
     quote: "paper:usdc",
@@ -138,7 +139,7 @@ const INSTRUMENTS = Object.keys(BASE_PRICES)
     tick_size: "0.000001",
   }));
 
-// One name in a pair: a symbol, or an asset by its full name. The paper dollar and USD are worth
+// One asset in an address: a symbol, or an asset by its full name. The paper dollar and USD are worth
 // a dollar, and everything else follows its price wave.
 function paperSymbol(raw) {
   const name = decodeURIComponent(raw);
@@ -194,13 +195,13 @@ export default serve({
   name: "paper-dex",
   resources: [{ uri: "instruments://", name: "Instruments", mimeType: "application/json" }],
   templates: [
-    { uriTemplate: "instruments://{pair}", name: "One instrument", mimeType: "application/json" },
+    { uriTemplate: "instruments://{+assets}", name: "One instrument", mimeType: "application/json" },
     { uriTemplate: "market://{base}/{quote}/ohlc{?interval,from,to}", name: "Bars", description: "Simulated bars: a seeded walk, never market history.", mimeType: "application/json" },
     { uriTemplate: "market://{base}/{quote}/quote{?at}", name: "Quote", mimeType: "application/json" },
   ],
   read(uri) {
     if (uri === "instruments://") return INSTRUMENTS;
-    if (uri.startsWith("instruments://")) return INSTRUMENTS.find((i) => i.pair === decodeURIComponent(uri.slice("instruments://".length))) ?? null;
+    if (uri.startsWith("instruments://")) return INSTRUMENTS.find((i) => sameAssets(i.assets, assetsFrom(uri.slice("instruments://".length)))) ?? null;
     if (uri.endsWith("/quote") || uri.includes("/quote?")) return readQuoteResource(uri);
     return readOhlcResource(uri);
   },

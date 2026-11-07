@@ -66,8 +66,8 @@ async function world(more: (threads: string) => void = () => {}) {
   const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network: "fault-net", extensions: ["fault-dex"] })).body;
   await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", "connected");
   const template = async (exit = "false", extra: object = {}, probe = "true") => (await h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "p", code: probe }, { kind: "auto_exit", name: "x", code: exit }], ...extra })).body;
-  const deploy = async (t: any, pair = "ok-ok/USDC") => {
-    const d = await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, pair, interval: "1s", qty: QTY });
+  const deploy = async (t: any, assets = ["x:ok-ok", "x:USDC"]) => {
+    const d = await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, assets, interval: "1s", qty: QTY });
     expect(d.status).toBeLessThan(300);
     return (await h.call("POST", `/deployments/${d.body.id}/approve`, { values_hash: d.body.values_hash })).body;
   };
@@ -127,7 +127,7 @@ describe("pause and resume", () => {
     expect((await post(w, d.id, "resume")).status).toBe(409);
     expect((await post(w, d.id, "pause")).status).toBe(409);
     expect((await post(w, d.id, "undeploy")).body.state).toBe("stopped");
-    const asked = await w.call("POST", "/deployments", { command_id: cmd(), version_id: (await w.template()).version_id, orb_id: w.orb.id, pair: "ok-ok/USDC", interval: "1s", qty: QTY });
+    const asked = await w.call("POST", "/deployments", { command_id: cmd(), version_id: (await w.template()).version_id, orb_id: w.orb.id, assets: ["x:ok-ok", "x:USDC"], interval: "1s", qty: QTY });
     expect((await post(w, asked.body.id, "pause")).status).toBe(409);
     expect((await post(w, asked.body.id, "undeploy")).body.error).toContain("decline");
   }, 40_000);
@@ -179,7 +179,7 @@ describe("undeploy", () => {
 
   test("close: only this deployment's missions, through the door", async () => {
     const w = await world();
-    const [a, b] = [await w.deploy(await w.template()), await w.deploy(await w.template(), "ok-ok/USDT")];
+    const [a, b] = [await w.deploy(await w.template()), await w.deploy(await w.template(), ["x:ok-ok", "x:USDT"])];
     const [ma, mb] = [await w.firstLive(a.id), await w.firstLive(b.id)];
     await post(w, a.id, "undeploy", { close: true });
     await until(async () => (await w.state(a.id)) === "stopped", "it to stop");
@@ -225,7 +225,7 @@ describe("a signal already on its way", () => {
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'o', 'n', 'o', 'connected', 1)");
     db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 't', 'h', 'T', 1)");
     db.run("INSERT INTO template_versions (id, template_id, hash, blocks, created_at) VALUES (1, 1, 'v', '[]', 1)");
-    const add = (id: number, state: string) => db.run("INSERT INTO deployments (id, sector_id, orb_id, version_id, command_id, command_hash, pair, interval, qty, state, created_at) VALUES (?, 1, 1, 1, ?, 'h', 'a/b', '1s', '{}', ?, 1)", [id, `d${id}`, state]);
+    const add = (id: number, state: string) => db.run("INSERT INTO deployments (id, sector_id, orb_id, version_id, command_id, command_hash, assets, interval, qty, state, created_at) VALUES (?, 1, 1, 1, ?, 'h', 'a/b', '1s', '{}', ?, 1)", [id, `d${id}`, state]);
     add(1, "deployed");
     add(2, "paused");
     add(3, "winding_down");

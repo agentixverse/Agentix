@@ -69,7 +69,7 @@ async function world(network: string, env: Record<string, string> = {}, body: ob
   const seen = (): string[] => JSON.parse((db.query("SELECT data FROM thread_storage WHERE thread = ? AND orb_id = ?").get(network, orb.id) as { data: string } | null)?.data ?? "{}").seen ?? [];
   const kills = async () => ((await h.call("GET", `/sectors/${sector.id}/kills`)).body as any[]).map((k) => k.reason);
   const journal = async () => (await h.call("GET", `/sectors/${sector.id}/journal`)).body as any[];
-  const start = (pair = "ETH/USDC") => h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, pair, side: "buy", qty: ETH });
+  const start = (assets = ["x:ETH", "x:USDC"]) => h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, assets, side: "buy", qty: ETH });
   const state = async (id: number) => (await h.call("GET", `/missions/${id}`)).body.state;
   return { ...h, dir, threads, db, sector, orb, storage, seen, kills, journal, start, state };
 }
@@ -84,7 +84,7 @@ describe("a rate limit is a wait", () => {
     await until(async () => (await w.journal()).some((e) => e.type === "reconcile.baseline"), "a statement");
     w.storage({ fail: { statement: wait("rate_limited", { retry_after_ms: 2000 }) } });
     await Bun.sleep(300); // the next statement read shuts the gate
-    const refused = await w.start("SOL/USDC");
+    const refused = await w.start(["x:SOL", "x:USDC"]);
     expect(refused.status).toBe(409);
     expect(refused.body.error).toContain("nothing new opens");
     expect(await w.kills()).toEqual([]);
@@ -92,7 +92,7 @@ describe("a rate limit is a wait", () => {
     await w.call("POST", `/missions/${m.id}/close`, {});
     await until(async () => (await w.state(m.id)) === "closed", "closed");
     w.storage({});
-    await until(async () => (await w.start("SOL/USDC")).status === 201, "it reopening", 6000);
+    await until(async () => (await w.start(["x:SOL", "x:USDC"])).status === 201, "it reopening", 6000);
     expect(await w.kills()).toEqual([]);
     // Not even for a moment: a wait isn't silence, before it ends or just after.
     expect((await w.journal()).filter((e) => e.type === "kill")).toEqual([]);
@@ -136,7 +136,7 @@ describe("a rate limit is a wait", () => {
     await until(async () => (await w.journal()).some((e) => e.type === "reconcile.baseline"), "a statement");
     expect((await w.call("POST", `/orbs/${w.orb.id}/drills`, { kind: "rate_limit", retry_after_ms: 1500 })).status).toBe(200);
     await Bun.sleep(400); // it hears the clock, reads, and says wait
-    expect(String((await w.start("SOL/USDC")).body.error)).toContain("rate limited");
+    expect(String((await w.start(["x:SOL", "x:USDC"])).body.error)).toContain("rate limited");
     expect(await w.kills()).toEqual([]);
     await w.call("POST", `/missions/${m.id}/close`, {});
     await until(async () => (await w.state(m.id)) === "closed", "closed");
@@ -151,7 +151,7 @@ describe("a close during a wait", () => {
     await until(async () => (await w.journal()).some((e) => e.type === "reconcile.baseline"), "a statement");
     await w.call("POST", `/orbs/${w.orb.id}/drills`, { kind: "rate_limit", retry_after_ms: 3000 });
     await Bun.sleep(300); // the next statement read shuts the gate, so reconciliation can't see this:
-    await w.call("POST", `/orbs/${w.orb.id}/drills`, { kind: "close_position", pair: "ETH/USDC", explained: true });
+    await w.call("POST", `/orbs/${w.orb.id}/drills`, { kind: "close_position", assets: ["x:ETH", "x:USDC"], explained: true });
     await w.call("POST", `/missions/${m.id}/close`, {});
     const actions = w.db.query("SELECT effect FROM actions WHERE mission_id = ?").all(m.id) as { effect: string }[];
     expect(actions.map((a) => a.effect)).toEqual(["open"]);

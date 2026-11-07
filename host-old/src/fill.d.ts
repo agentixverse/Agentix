@@ -17,7 +17,7 @@ declare module "*/binance-testnet/logic/binance.js" {
   export const decimalOf: (amount: string | bigint, decimals: number) => string;
   export const instrumentOf: (s: unknown) => unknown;
   export const reportFrom: (id: string, order: unknown, trades: unknown[], qty: { amount: string; asset: string; decimals: number }) => { filled: unknown; state: string; price?: string; fee?: unknown; moved: { amount: string; asset: string; decimals: number }[] };
-  export const statementFrom: (account: unknown, open: unknown[], began: number) => unknown;
+  export const statementFrom: (account: unknown, open: unknown[], began: number, listOf: (symbol: string) => readonly string[]) => unknown;
   export const units: (decimal: string, decimals?: number) => bigint;
   export const whyFrom: (status: number, retrySeconds: number, body: unknown) => { kind: string; retry_after_ms?: number } | null;
 }
