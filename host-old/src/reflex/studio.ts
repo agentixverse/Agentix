@@ -9,6 +9,7 @@ import { byHash, installedRelease } from "../threads/releases";
 import { Refusal } from "../tradespace/errors";
 import { OrbPolicy, SectorPolicy } from "../trading/door";
 import type { Rules } from "../trading/engine";
+import { declaresOrder } from "../modes";
 import { atRisk } from "../trading/instruments";
 import { priceRelease } from "../trading/valuation";
 import { type Batch, COSTS, type CostName, type Costs } from "./backtest-impl";
@@ -135,7 +136,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "rea
   const answered = Instrument.nullable().parse(await readThread(`instruments://${setup.pair.split("/").map(encodeURIComponent).join("/")}`));
   if (!answered) throw new Error(`${setup.thread} has no pair ${setup.pair}`);
   const trade = manifest.capabilities.trade ?? null;
-  const allowed = { sides: trade?.sides ?? [], stop: !!trade?.order_types.includes("stop"), kinds: manifest.capabilities.instruments.kinds };
+  const allowed = { modes: Object.keys(trade ?? {}), stop: !!trade && declaresOrder(trade, "stop"), kinds: manifest.capabilities.instruments.kinds };
 
   // What your orb says, read and never touched.
   const rules: Rules = { orb: {}, sector: {} };
@@ -220,7 +221,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "rea
   let usd: Batch["usd"] = null;
   if (hasUsdLimit) {
     try {
-      const asset = atRisk(answered, "buy", setup.qty, null).asset;
+      const asset = atRisk(answered, setup.qty, null).asset;
       const source = priceRelease(db, isSimulated(manifest), byHash(db, setup.release_hash) ?? undefined);
       // Its own interval when it has it, else the finest it has: the two needn't line up.
       const served = source.manifest.capabilities.market_data?.intervals ?? [];

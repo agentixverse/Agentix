@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { Amounts, Money, type MoneyWire } from "@agentix/kernel";
-import { decimal, e18, firedInBar, notional, settle, slipped, volumeCap } from "../threads/kit/fill.js";
+import { decimal, e18, firedInBar, notional, moneyOf, slipped, volumeCap } from "../threads/kit/fill.js";
 import type { Instrument } from "../threads/market";
 import { apply, type Book, decideClose, decideStart, type Kills, missionOf, NO_KILLS, orbOf, Refused, type Rules } from "../trading/engine";
 import { doorQuestion, fitTrigger, floorToLot, pairRules, withBuffer, atRisk } from "../trading/instruments";
@@ -31,7 +31,7 @@ export type Batch = {
   entry: Entry;
   rules: Rules;
   /** What the venue's thread declares, or the paper venue's rules for a thread that only serves prices. */
-  allowed: { sides: readonly string[]; stop: boolean; kinds: readonly string[] };
+  allowed: { modes: readonly string[]; stop: boolean; kinds: readonly string[] };
   instrument: Instrument;
   starting: MoneyWire[] | null;
   thresholds: Threshold[];
@@ -142,7 +142,7 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
   let qty = asked;
 
   const fill = (mission: number, opens: boolean, side: "buy" | "sell", units: bigint, price: bigint, at: number, basis: string): { refused?: string } => {
-    const s = settle({ units, decimals: qty.decimals, price, quoteDecimals: quote.decimals, side, feeBps: costs.fee_bps, feeIn: opens ? b.feeIn : "quote" });
+    const s = moneyOf(instrument.kind)({ units, decimals: qty.decimals, price, quoteDecimals: quote.decimals, side, feeBps: costs.fee_bps, feeIn: opens ? b.feeIn : "quote" });
     if (held) {
       const payer = s.needsAsset === "quote" ? quote.asset : qty.asset;
       if ((held.get(payer) ?? 0n) < s.needs) return { refused: `not enough ${payer}: this needs ${s.needs}, and ${held.get(payer) ?? 0n} is free` };
@@ -327,11 +327,9 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
             before() {
               openMission(); // drops what's closed, so the door's view holds only what is open
               refuse(decideStart({ ...view(), usd: { trade: 0n, committed: () => 0n } }, { pair: b.pair, qty: asked, side }));
-              const wanted = side === "sell" ? "short" : "long";
-              if (!b.allowed.sides.includes(wanted)) throw new Refused("kind", `${b.thread} doesn't declare ${wanted}`);
               if (entry.stop && !b.allowed.stop) throw new Refused("kind", `${b.thread} doesn't declare stop orders`);
             },
-            rules: () => pairRules(instrument, { thread: b.thread, pair: b.pair, kinds: b.allowed.kinds, side, simulating: true }),
+            rules: () => pairRules(instrument, { thread: b.thread, pair: b.pair, kinds: b.allowed.kinds, modes: b.allowed.modes, side, simulating: true }),
             // The bar's close is all history says of the price. It has no bid and ask, and no closed market.
             venue: () => ({ bid: bar[4].toFixed(12), ask: bar[4].toFixed(12), as_of: closesAt }),
             measure(i_, fitted, venue) {
@@ -342,7 +340,7 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
               const price = usdBars[usdAt];
               if (!price || price[0] + b.usd.ms > closesAt) return undefined;
               const worth = (m: { amount: bigint; decimals: number }) => notional(m.amount, m.decimals, e18(price[4]), 8, true);
-              const risk = atRisk(i_, side, fitted, venue);
+              const risk = atRisk(i_, fitted, venue);
               return { trade: withBuffer(worth({ amount: risk.amount, decimals: risk.decimals })), committed: () => [...book.missions.values()].reduce((n, m) => n + worth({ amount: m.position, decimals: qty.decimals }), 0n) };
             },
             async thresholds() {

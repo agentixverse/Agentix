@@ -1,17 +1,12 @@
-import { Money, type MoneyWire } from "@agentix/kernel";
-import { DECIMAL, type Instrument, type Quote } from "../threads/market";
+import type { Money, MoneyWire } from "@agentix/kernel";
+import { modeOf } from "../modes";
+import { DECIMAL, places, scaled, times, type Instrument, type Quote } from "../threads/market";
 import { Refused } from "./engine";
-import { cantSimulate } from "../threads/kit/fill.js";
 import type { Side } from "./positions";
 
 // A venue's rules for one pair, applied before a refusal could reach the venue
 // (docs/threads/spec.mdx#instruments). Whole numbers, at 18 places or the amount's own, whichever is more.
 
-const places = (d: string) => (d.split(".")[1] ?? "").length;
-const scaled = (d: string, to: number) => {
-  const [whole, fraction = ""] = d.split(".");
-  return BigInt(whole + fraction.padEnd(to, "0"));
-};
 
 /** A size on the lot step, rounded down because a venue must never get more than was asked. Below the minimum is refused. */
 export function fitQty(i: Instrument, qty: MoneyWire): MoneyWire {
@@ -52,31 +47,13 @@ export function fitTrigger(i: Instrument, trigger: string, side: Side): string {
   return fraction ? `${whole}.${fraction}` : whole;
 }
 
-/** Times a decimal string, keeping every digit. */
-function times(amount: bigint, decimals: number, by: string): { amount: bigint; decimals: number } {
-  return { amount: amount * scaled(by, places(by)), decimals: decimals + places(by) };
-}
+const noMode = (i: Instrument) => `${i.pair} is ${i.kind}, and Agentix has no mode that trades it yet`;
 
-const venuePrice = (i: Instrument, venue: Quote | null, side: "bid" | "ask") => {
-  const price = venue?.[side];
-  if (!price) throw new Refused("instrument", `the venue can't say what ${i.pair} costs, and only it knows`);
-  return price;
-};
-
-/**
- * The most this trade can lose, as far as that can be known, in the asset to value it in. The table
- * is docs/threads/spec.mdx#what-a-usd-limit-measures. An option's or an outcome's price is the
- * venue's, since no price source has one; everything else is valued at your source.
- */
-export function atRisk(i: Instrument, side: Side, qty: MoneyWire, venue: Quote | null): Money {
-  const n = BigInt(qty.amount);
-  const of = (x: { amount: bigint; decimals: number }, asset: string) => Money.of(x.amount, asset, x.decimals);
-  const size = times(n, qty.decimals, i.contract_size);
-  if (i.kind === "perp" || i.kind === "future" || (i.kind === "option" && side === "sell")) return of(size, i.contract_asset);
-  if (i.kind === "option") return of(times(size.amount, size.decimals, venuePrice(i, venue, "ask")), i.price_asset);
-  if (i.kind === "outcome" && side === "sell") return of(size, i.settle);
-  if (i.kind === "outcome") return of(times(size.amount, size.decimals, venuePrice(i, venue, "ask")), i.price_asset);
-  return of(size, i.base);
+/** The most this trade can lose, as its mode measures it (docs/modes/overview.mdx). */
+export function atRisk(i: Instrument, qty: MoneyWire, venue: Quote | null): Money {
+  const mode = modeOf(i.kind);
+  if (!mode) throw new Refused("kind", noMode(i));
+  return mode.atRisk(i, qty, venue);
 }
 
 // The price can move between this check and the fill, so an entry is measured a little high.
@@ -99,13 +76,15 @@ export function checkVenue(i: Instrument, qty: MoneyWire, side: Side, venue: Quo
  * What the door says of a pair, from what the thread answered. Live and in a test alike; only a
  * simulation is held to what can be simulated.
  */
-export function pairRules(found: Instrument | null, c: { thread: string; pair: string; kinds: readonly string[]; side?: Side; simulating: boolean }): Instrument {
+export function pairRules(found: Instrument | null, c: { thread: string; pair: string; kinds: readonly string[]; modes: readonly string[]; side?: Side; simulating: boolean }): Instrument {
   if (!found) throw new Refused("instrument", `${c.thread} has no pair ${c.pair}`);
   if (found.pair !== c.pair) throw new Refused("instrument", `${c.thread} answered about ${found.pair} when asked about ${c.pair}`);
   if (!c.kinds.includes(found.kind)) throw new Refused("instrument", `${c.thread} doesn't declare ${found.kind}, and ${c.pair} is one`);
-  const why = c.simulating ? cantSimulate(found.kind, c.side) : null;
-  if (why) throw new Refused("kind", why);
-  if (c.side === "sell" && !found.shortable) throw new Refused("instrument", `${c.pair} can't be shorted on ${c.thread}`);
+  const mode = modeOf(found.kind);
+  if (!mode) throw new Refused("kind", noMode(found));
+  if (!c.modes.includes(mode.name)) throw new Refused("kind", `${c.thread} doesn't declare ${mode.name}, which ${c.pair} needs`);
+  if (c.side && !mode.opens.includes(c.side)) throw new Refused("kind", `${mode.name} can't open with a ${c.side}: shorting is a mode of its own, and it isn't built`);
+  if (c.simulating && !mode.simulates.length) throw new Refused("kind", `a simulation can't stand behind ${mode.name}`);
   return found;
 }
 

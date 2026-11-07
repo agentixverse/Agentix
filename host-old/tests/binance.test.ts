@@ -19,7 +19,7 @@ const QTY = { amount: "5000000", asset: "binance:ETH", decimals: 8 };
 describe("instruments", () => {
   test("a recorded pair is in the spec's shape, with its rules", () => {
     const i = Instrument.parse(instrumentOf(ETHUSDT));
-    expect(i).toMatchObject({ pair: "ETH/USDT", kind: "spot", base: "binance:ETH", quote: "binance:USDT", lot_step: "0.0001", min_qty: "0.0001", tick_size: "0.01", min_notional: "5", shortable: false });
+    expect(i).toMatchObject({ pair: "ETH/USDT", kind: "spot", base: "binance:ETH", quote: "binance:USDT", lot_step: "0.0001", min_qty: "0.0001", tick_size: "0.01", min_notional: "5"});
   });
   test.each([
     ["a halted pair", { ...ETHUSDT, status: "BREAK" }],

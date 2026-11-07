@@ -1,0 +1,102 @@
+---
+title: "Portfolio modes"
+description: "Every way of holding a position that Agentix knows about, what each one risks, and which are built."
+---
+
+A **portfolio mode** says what you hold, how it's paid for, and how you can lose it. Buying a coin outright is one mode. Betting on its price with borrowed money is another. They need different reads, different sums and different protections, so each one has its own spec, and a thread declares which it supports.
+
+Agentix aims to be a workspace for every kind of trading. Each mode is a contained addition, and a mode with no finished spec and code is refused rather than half supported.
+
+<Info>**Built today: `spot`.** The other modes below are specs, so Agentix refuses them everywhere: in a test, on paper and live. They're a first pass, and we'll correct them as we learn from real venues.</Info>
+
+## How a mode is named
+
+A family, then how it's held, in the same form as `storage::isolated`. A family with one obvious way of holding needs no second word.
+
+```js
+spot               // buy the coin
+spot::isolated     // borrow to hold it, or to short it, with margin kept apart per position
+perp::cross        // a perpetual contract, sharing one margin pool
+```
+
+The second word, when it's about margin, means the same in every family:
+
+| Word | The margin behind a position | What a loss can reach |
+|---|---|---|
+| none | you paid in full | what you paid |
+| `isolated` | set aside for that position alone | that position's margin |
+| `cross` | one shared pool | the whole pool |
+| `portfolio::margin` | worked out from the risk of everything together | the whole account |
+
+## Every mode
+
+<CardGroup cols={2}>
+  <Card title="You own it" icon="wallet" href="/modes/outright">
+    `spot`, `option`, `outcome`, `pool`. You paid in full, and can lose only that.
+  </Card>
+  <Card title="Borrowed" icon="landmark" href="/modes/borrowed">
+    `spot::isolated`, `spot::cross`. Borrow a coin to hold more or to short it, and pay interest.
+  </Card>
+  <Card title="Contracts" icon="file-signature" href="/modes/contracts">
+    `perp::*`, `future::*`, `option::written`, `cfd`. A position with no coin behind it.
+  </Card>
+  <Card title="Portfolio margin" icon="layer-group" href="/modes/portfolio-margin">
+    `portfolio::margin`. One risk number for the whole account.
+  </Card>
+  <Card title="On-chain" icon="link" href="/modes/on-chain">
+    `pool::liquidity`, `lend::supply`, `lend::borrow`, `stake`. Your money works in a protocol.
+  </Card>
+</CardGroup>
+
+| Mode | In short | Worst case | Status |
+|---|---|---|---|
+| `spot` | buy the coin | what you paid | **built** |
+| `option` | buy the right to buy or sell | the premium | spec |
+| `outcome` | buy one side of a prediction | what you paid | spec |
+| `pool` | swap against a liquidity pool | what you paid, and gas | spec |
+| `spot::isolated` | borrow, with margin per position | that position's margin | spec |
+| `spot::cross` | borrow, from one shared pool | the whole pool | spec |
+| `perp::isolated` | a contract that never expires, margin per position | that position's margin | spec |
+| `perp::cross` | the same, from one shared pool | the whole pool | spec |
+| `future::isolated` | a contract with a date, margin per position | that position's margin | spec |
+| `future::cross` | the same, from one shared pool | the whole pool | spec |
+| `option::written` | sell an option, and collect the premium | can pass your margin | spec |
+| `cfd` | a broker's contract on a price | your margin, or more | spec |
+| `portfolio::margin` | one risk number across everything | the whole account | spec |
+| `pool::liquidity` | supply a pool, and earn its fees | ends up in the worse coin | spec |
+| `lend::supply` | lend, and earn interest | the protocol failing | spec |
+| `lend::borrow` | borrow against what you supplied | your collateral | spec |
+| `stake` | lock a coin to earn rewards | slashing, and the lock | spec |
+
+## What every mode's spec says
+
+The same eight things, so any two can be compared, and a new one has a list to fill in.
+
+| | |
+|---|---|
+| **You hold** | what's in your account while the position is open |
+| **Worst case** | the most you can lose, and how |
+| **A thread declares** | what goes under `trade` in its manifest |
+| **A thread serves** | the reads the mode can't work without |
+| **A USD limit measures** | what [the door](/concepts/door) counts against your limits |
+| **Money in the books** | what moves, and when, in [the books](/threads/reconciliation#double-entry) |
+| **Rehearsal** | how a test and a paper orb model it, and what they can't tell you |
+| **`agx test` proves** | what [conformance](/threads/spec#conformance) checks of a thread that declares it |
+
+## What isn't a mode
+
+- **Paper and live.** That's a [sector's mode](/concepts/sector), which says whether money is real. Any portfolio mode could run in either.
+- **A strategy.** Grid, DCA, pairs, basis and delta-neutral trading are all things you do with modes. Those that hold two positions at once need [legs on two orbs](/project/roadmap).
+- **An order type.** Market, limit and stop are how an order is placed, and each mode says which it allows.
+- **A venue.** One venue can support many modes, and one mode spans many venues.
+
+## Adding a mode
+
+<Steps>
+  <Step title="Finish its spec">Fill in the eight items on its page, from what real venues do.</Step>
+  <Step title="Add its file">One file in `modes/`, and one entry in the registry: its settings, the side it opens with, what a limit measures, and what can be simulated.</Step>
+  <Step title="Add its money">Its sums in the plain functions a test and a paper orb share.</Step>
+  <Step title="Mark it built">Its row above says **built**. A test holds this table and the registry to the same list.</Step>
+</Steps>
+
+Nothing else should need to change. If it does, that's a flaw in how modes are packaged, and it gets fixed with that mode.

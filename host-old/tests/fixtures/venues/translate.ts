@@ -36,8 +36,7 @@ export const binancePerpInstrument = () => {
     pair: "ETH/USDC:USDC", kind: "perp", base: ETH, quote: USDC, settle: USDC, price_asset: USDC,
     qty_asset: "contract:ETH/USDC:USDC", contract_size: "1", contract_asset: ETH,
     lot_step: filter("LOT_SIZE").stepSize, min_qty: filter("LOT_SIZE").minQty, min_notional: filter("MIN_NOTIONAL").notional,
-    tick_size: filter("PRICE_FILTER").tickSize, shortable: true,
-  };
+    tick_size: filter("PRICE_FILTER").tickSize,  };
 };
 
 // Deribit's inverse perp: a contract is one US dollar, and profit is paid in ETH.
@@ -46,8 +45,7 @@ export const deribitPerpInstrument = () => {
   return {
     pair: "ETH/USD:ETH", kind: "perp", base: ETH, quote: USD, settle: ETH, price_asset: USD,
     qty_asset: "contract:ETH/USD:ETH", contract_size: str(i.contract_size), contract_asset: USD,
-    lot_step: str(i.min_trade_amount), min_qty: str(i.min_trade_amount), tick_size: str(i.tick_size), shortable: true,
-  };
+    lot_step: str(i.min_trade_amount), min_qty: str(i.min_trade_amount), tick_size: str(i.tick_size),  };
 };
 // It accrues all the time, so there is no next moment, only a rate over eight hours.
 export const deribitPerpFunding = () => ({ next: { rate: str(captured.deribit_perp_ticker.funding_8h), at: null, interval_ms: 8 * 3_600_000 }, past: [] });
@@ -61,8 +59,7 @@ export const deribitOptionInstrument = () => {
     pair, kind: "option", base: ETH, quote: USD, settle: ETH, price_asset: ETH,
     qty_asset: `contract:${pair}`, contract_size: str(i.contract_size), contract_asset: ETH,
     expiry: i.expiration_timestamp, strike: str(i.strike), right: i.option_type,
-    lot_step: str(i.min_trade_amount), min_qty: str(i.min_trade_amount), tick_size: str(i.tick_size), shortable: true,
-  };
+    lot_step: str(i.min_trade_amount), min_qty: str(i.min_trade_amount), tick_size: str(i.tick_size),  };
 };
 export const deribitOptionQuote = () => {
   const t = captured.deribit_option_ticker;
@@ -88,8 +85,7 @@ export const polymarketYes = (at: number) => {
     instrument: {
       pair: `MARKET-${m.id}-YES/USDC`, kind: "outcome", base: `outcome:${m.id}:yes`, quote: USDC, settle: USDC, price_asset: USDC,
       qty_asset: `outcome:${m.id}:yes`, contract_size: "1", contract_asset: `outcome:${m.id}:yes`, expiry: ms(m.endDate),
-      lot_step: "0.01", min_qty: str(m.orderMinSize), tick_size: str(m.orderPriceMinTickSize), shortable: false,
-    },
+      lot_step: "0.01", min_qty: str(m.orderMinSize), tick_size: str(m.orderPriceMinTickSize),    },
   };
 };
 

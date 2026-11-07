@@ -1,0 +1,78 @@
+---
+title: "On-chain"
+description: "Your money works inside a protocol: providing liquidity, lending, borrowing and staking."
+---
+
+In these modes you don't really hold a position against a price. You hold a claim on a protocol, signed by your [wallet](/threads/wallet), and what can go wrong includes the protocol itself. Each needs a chain thread first, which is build plan C1.
+
+<Info>**Spec, not built.** Most need new kinds in `instruments.kinds`, and maybe tools beyond `trade`, since a deposit isn't a buy or a sell. Working that out comes with the first one built.</Info>
+
+## `pool::liquidity`
+
+Supply two coins to a pool, and earn a share of its fees.
+
+| | |
+|---|---|
+| **You hold** | a position in the pool, which may be an NFT, in a price range you chose |
+| **Worst case** | you end up holding more of the coin that fell. Outside your range you hold just one coin and earn nothing. One study of Uniswap v3 pools found about half of providers earned less in fees than this cost them |
+| **A thread declares** | `trade: { "pool::liquidity": { … } }`, with `sign` |
+| **A thread serves** | the pool's price, its fees earned, and your range |
+| **A USD limit measures** | the value you put in |
+| **Money in the books** | two coins out, the position in. Fees as `lines`. On leaving, whatever mix comes back |
+| **Rehearsal** | fees and price over time, from a pool's history, with gas. A [fork](/threads/paper#simulated-threads) shows approvals and reverts |
+| **`agx test` proves** | your range and fees read back as declared, and leaving returns what the statement said |
+
+## `lend::supply`
+
+Lend a coin to a protocol, and earn interest.
+
+| | |
+|---|---|
+| **You hold** | a claim on what you supplied, which grows |
+| **Worst case** | the protocol failing, or being unable to pay out when you ask |
+| **A thread declares** | `trade: { "lend::supply": { … } }`, with `sign` |
+| **A thread serves** | the supply rate, and your balance |
+| **A USD limit measures** | what you supplied |
+| **Money in the books** | the coin out, the claim in, and interest as it accrues |
+| **Rehearsal** | interest from past rates. It can't show a protocol failing |
+| **`agx test` proves** | your balance grows as the rate says, and a withdrawal reaches the statement |
+
+## `lend::borrow`
+
+Borrow against what you supplied. If your collateral falls too far, anyone can liquidate it.
+
+On Aave, health factor is your collateral's value, weighted by each coin's liquidation threshold, divided by what you owe. With $10,000 of ETH at an 80% threshold and $6,000 borrowed, it's 1.33. Below 1, you can be liquidated.
+
+| | |
+|---|---|
+| **You hold** | a loan and the collateral behind it |
+| **Worst case** | your collateral, sold to repay the loan at a penalty |
+| **A thread declares** | `trade: { "lend::borrow": { … } }`, with `sign` |
+| **A thread serves** | the borrow rate, each coin's threshold, and your health factor. Thresholds are set by governance and change over time, so they're read rather than kept |
+| **A USD limit measures** | what you borrowed, since your loss follows it |
+| **Money in the books** | the loan in, interest as it accrues, and a liquidation as a `line` |
+| **Rehearsal** | past rates and prices, with liquidation when health falls below 1. It needs a threshold's history, or it says what it assumed |
+| **`agx test` proves** | health answers and moves with prices, and a liquidation reaches the statement |
+
+## `stake`
+
+Lock a coin to help run a network, and earn rewards.
+
+| | |
+|---|---|
+| **You hold** | staked coins, or a token standing for them |
+| **Worst case** | slashing, plus being unable to leave for the length of the lock |
+| **A thread declares** | `trade: { stake: { … } }`, with `sign` |
+| **A thread serves** | the reward rate, how long leaving takes, and your balance |
+| **A USD limit measures** | what you staked |
+| **Money in the books** | the coin out, the claim in, and rewards as `lines` |
+| **Rehearsal** | rewards from past rates, with the wait to leave. A kill can't close this at once, and a test must say so |
+| **`agx test` proves** | the wait to leave is declared, and rewards reach the statement |
+
+**This one tests a rule:** a kill's `flatten` assumes a position can always be closed. A lock breaks that, so the [kill switch](/threads/kill-switch) needs an answer before `stake` can be built.
+
+## Sources
+
+- [Aave: liquidations and health factor](https://aave.com/help/borrowing/liquidations)
+- [Aave: liquidations, concepts](https://aave.com/docs/concepts/liquidations)
+- [Impermanent loss in Uniswap v3 (arXiv)](https://arxiv.org/pdf/2111.09192)

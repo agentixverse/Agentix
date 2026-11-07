@@ -4,6 +4,18 @@ import { z } from "zod";
 // Prices and sizes are decimal strings, so nothing is lost to rounding.
 
 export const DECIMAL = /^\d+(\.\d{1,18})?$/;
+
+export const places = (d: string) => (d.split(".")[1] ?? "").length;
+export const scaled = (d: string, to: number) => {
+  const [whole, fraction = ""] = d.split(".");
+  return BigInt(whole + fraction.padEnd(to, "0"));
+};
+
+/** Times a decimal string, keeping every digit. */
+export function times(amount: bigint, decimals: number, by: string): { amount: bigint; decimals: number } {
+  return { amount: amount * scaled(by, places(by)), decimals: decimals + places(by) };
+}
+
 const Decimal = z.string().regex(DECIMAL);
 const At = z.number().int().positive();
 
@@ -49,7 +61,6 @@ export const Instrument = z
     min_qty: Decimal,
     min_notional: Decimal.optional(),
     tick_size: Decimal,
-    shortable: z.boolean(),
     max_leverage: z.number().optional(),
   })
   .refine((i) => !["future", "option", "outcome"].includes(i.kind) || i.expiry !== undefined, "this kind needs its expiry")

@@ -10,11 +10,9 @@ import { atRisk, checkVenue, withBuffer } from "../src/trading/instruments";
 const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
 const PAGE = readFileSync(join(import.meta.dir, "../../docs/threads/spec.mdx"), "utf8");
 
-const spot = Instrument.parse({ pair: "ETH/USDC", kind: "spot", base: "eth", quote: "usdc", settle: "usdc", price_asset: "usdc", qty_asset: "eth", contract_size: "1", contract_asset: "eth", lot_step: "1", min_qty: "1", tick_size: "1", shortable: true });
-const pool = Instrument.parse({ ...spot, pair: "ETH/USDC@500", kind: "pool" });
+const spot = Instrument.parse({ pair: "ETH/USDC", kind: "spot", base: "eth", quote: "usdc", settle: "usdc", price_asset: "usdc", qty_asset: "eth", contract_size: "1", contract_asset: "eth", lot_step: "1", min_qty: "1", tick_size: "1"});
 const perp = Instrument.parse({ ...spot, pair: "ETH/USD:ETH", kind: "perp", quote: "usd", settle: "eth", price_asset: "usd", qty_asset: "c", contract_size: "10", contract_asset: "usd" });
 const option = Instrument.parse({ ...spot, pair: "ETH/USD:ETH-261106-2200-C", kind: "option", quote: "usd", settle: "eth", price_asset: "eth", qty_asset: "c", contract_size: "0.5", contract_asset: "eth", expiry: 4102444800000, strike: "2200", right: "call" });
-const outcome = Instrument.parse({ ...spot, pair: "YES/USDC", kind: "outcome", base: "yes", qty_asset: "yes", contract_asset: "yes", expiry: 4102444800000 });
 const q = (amount: string, asset: string, decimals = 0) => ({ amount, asset, decimals });
 const venue = { bid: "0.02", ask: "0.03", as_of: 1 };
 const money = (m: { amount: bigint; asset: string; decimals: number }) => [Number(m.amount) / 10 ** m.decimals, m.asset];
@@ -22,27 +20,14 @@ const money = (m: { amount: bigint; asset: string; decimals: number }) => [Numbe
 describe("what a limit measures", () => {
   // Each row on the page, as the sum it describes.
   const ROWS: Record<string, () => void> = {
-    "Buy spot, a pool or an outcome": () => {
-      expect(money(atRisk(spot, "buy", q("5", "eth"), null))).toEqual([5, "eth"]);
-      expect(money(atRisk(pool, "buy", q("5", "eth"), null))).toEqual([5, "eth"]);
-      expect(money(atRisk(outcome, "buy", q("100", "yes"), { bid: "0.40", ask: "0.50", as_of: 1 }))).toEqual([50, "usdc"]);
+    "Buy spot": () => {
+      expect(money(atRisk(spot, q("5", "eth"), null))).toEqual([5, "eth"]);
     },
-    "A perp or a future, either side": () => {
-      for (const side of ["buy", "sell"] as const) expect(money(atRisk(perp, side, q("3", "c"), null))).toEqual([30, "usd"]);
-    },
-    "Buy an option": () => expect(money(atRisk(option, "buy", q("4", "c"), venue))).toEqual([0.06, "eth"]),
-    "Sell an option": () => expect(money(atRisk(option, "sell", q("4", "c"), null))).toEqual([2, "eth"]),
-    "Sell an outcome": () => expect(money(atRisk(outcome, "sell", q("100", "yes"), null))).toEqual([100, "usdc"]),
   };
-  test("every row on the page is here, and is the sum it says", () => {
-    const start = PAGE.indexOf("#### What a USD limit measures");
-    const rows = PAGE.slice(start, PAGE.indexOf("\n#", start + 10)).split("\n").filter((l) => l.startsWith("|") && !l.startsWith("|---")).slice(1).map((l) => l.split("|")[1]!.trim());
-    expect(Object.keys(ROWS).sort()).toEqual(rows.sort());
+  test("each mode says what a limit measures: spot's is quantity × price, and a kind with no mode is refused", () => {
     for (const check of Object.values(ROWS)) check();
-  });
-  test("a price only the venue knows, and it can't say: refused", () => {
-    expect(() => atRisk(option, "buy", q("4", "c"), null)).toThrow("can't say");
-    expect(() => atRisk(option, "buy", q("4", "c"), { ...venue, ask: null })).toThrow("can't say");
+    expect(() => atRisk(perp, q("3", "c"), null)).toThrow("no mode");
+    expect(() => atRisk(option, q("4", "c"), venue)).toThrow("no mode");
   });
   test("the buffer rounds up, and only ever adds", () => {
     expect(withBuffer(10_000n)).toBe(10_100n);
@@ -168,19 +153,15 @@ describe("through the door", () => {
     expect(down.body.error).toContain("no paper venue serves quotes");
   }, 40_000);
 
-  test("a short needs both keys: the venue's and your mandate", async () => {
+  test("a short needs both keys, your mandate and a mode that can short, and spot can't", async () => {
     const { call, start, sector } = await world({ extensions: ["fault-dex"] });
     const noMandate = await start({ side: "sell", qty: ETH(0.01) });
     expect(noMandate.status).toBe(409);
     expect(noMandate.body.error).toContain("doesn't allow shorts");
     expect((await call("PUT", `/sectors/${sector.id}/policy`, { allow_short: true })).status).toBe(200);
-    expect((await start({ side: "sell", qty: ETH(0.01) })).status).toBe(201);
-
-    const longOnly = await world({ extensions: ["lots-dex"] });
-    await longOnly.call("PUT", `/sectors/${longOnly.sector.id}/policy`, { allow_short: true });
-    const noVenue = await longOnly.start({ side: "sell", qty: { amount: "100", asset: "paper:eth", decimals: 2 } });
-    expect(noVenue.status).toBe(409);
-    expect(noVenue.body.error).toContain("doesn't declare short");
+    const withKey = await start({ side: "sell", qty: ETH(0.01) });
+    expect(withKey.status).toBe(409);
+    expect(withKey.body.error).toContain("spot can't open with a sell");
   }, 40_000);
 
   test("a threshold on counts is checked before the trade: nothing opens, and no kill stands", async () => {

@@ -9,6 +9,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { z } from "zod";
+import { declaresOrder } from "../modes";
 import { createBus, type Bus } from "../infrastructure/bus";
 import { migrate, openDatabase } from "../infrastructure/database";
 import { BarsReply, intervalMs } from "../reflex/bars";
@@ -172,7 +173,6 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
           const i = Instrument.safeParse(raw);
           if (!i.success) return `a pair isn't in the spec's shape: ${i.error.issues[0]?.path.join(".")}: ${i.error.issues[0]?.message}`;
           if (!c.instruments!.kinds.includes(i.data.kind)) return `${i.data.pair} is ${i.data.kind}, which it doesn't declare`;
-          if (i.data.shortable && c.trade && !c.trade.sides.includes("short")) return `${i.data.pair} is shortable, and it doesn't declare short`;
         }
         const chosen = o.pair ? all.find((p) => z.object({ pair: z.string() }).safeParse(p).data?.pair === o.pair) : all[0];
         const first = Instrument.safeParse(chosen);
@@ -255,7 +255,7 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
       if (!o.orders) add("orders", "not_checked", "no orders were sent: pass --orders to test them");
       else if (!allowed) add("orders", "not_checked", `refused: ${m.name} is a real thread. Name the test venue it reaches with --testnet, one of its hosts: ${m.hosts.join(", ") || "none"}`);
       else if (!pair || !sample) add("orders", "not_checked", "it has no pair to order");
-      else await orders(sb, scope, pair, sample, !!c.trade.reduce_only, c.trade.order_types.some((t) => t === "stop"), check);
+      else await orders(sb, scope, pair, sample, declaresOrder(c.trade, "stop"), check);
     }
 
     // ── with its venue down ─────────────────────────────
@@ -318,7 +318,7 @@ async function broadcasts(bus: Bus, sb: Sandboxes, scope: Scope, m: Manifest, en
   for (const off of offs) off();
 }
 
-async function orders(sb: Sandboxes, scope: Scope, pair: string, i: Instrument, reduceOnly: boolean, stops: boolean, check: (n: string, w: () => Promise<string | void>) => Promise<void>) {
+async function orders(sb: Sandboxes, scope: Scope, pair: string, i: Instrument, stops: boolean, check: (n: string, w: () => Promise<string | void>) => Promise<void>) {
   const tool = (name: string, args: object) => sb.call(scope, "tools/call", { name, arguments: args });
   const id = () => `act_${randomBytes(14).toString("hex")}`;
   const decimals = 18;
@@ -355,13 +355,6 @@ async function orders(sb: Sandboxes, scope: Scope, pair: string, i: Instrument, 
       if (cancelled.state !== "filled") return `the cancel answered ${cancelled.state}`;
       const after = Report.parse(await sb.read(scope, `status://action/${a}`));
       if (after.state !== "cancelled") return `the stop is ${after.state}, after its cancel`;
-    });
-  }
-  if (reduceOnly) {
-    await check("a reduce-only order can't flip", async () => {
-      const huge = { ...qty, amount: `${smallest}000000000` };
-      const r = Report.parse(await tool("trade", order(id(), { effect: "close", side: "sell", qty: huge })));
-      if (r.state === "filled" && r.filled?.amount === huge.amount) return "a close for far more than it holds filled in full";
     });
   }
 }

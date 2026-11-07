@@ -75,8 +75,8 @@ describe("the door and a test give the same answers", () => {
   const ROWS: { name: string; pair?: string; side?: "buy" | "sell"; qty?: object; orb?: object; sector?: object; settles?: boolean; says: string }[] = [
     { name: "a pair the orb doesn't allow", orb: { pairs: ["OTHER/USDC"] }, says: "OPEN/USDC isn't allowed on this orb" },
     { name: "a short, without your key", side: "sell", says: "your policy doesn't allow shorts" },
-    { name: "a short, with your key", side: "sell", sector: { allow_short: true }, says: "a simulation doesn't simulate short: borrowing and its interest aren't modelled" },
-    { name: "a perp", pair: "PERP/USDC", says: "a simulation doesn't simulate perp: instruments carry no margin tiers, so liquidation would be a guess" },
+    { name: "a short, with your key", side: "sell", sector: { allow_short: true }, says: "spot can't open with a sell: shorting is a mode of its own, and it isn't built" },
+    { name: "a perp", pair: "PERP/USDC", says: "PERP/USDC is perp, and Agentix has no mode that trades it yet" },
     { name: "a kind the thread doesn't declare", pair: "OPTN/USDC", says: "parity-net doesn't declare option, and OPTN/USDC is one" },
     { name: "past its expiry", pair: "GONE/USDC", says: "GONE/USDC has expired" },
     { name: "under the minimum value", pair: "DEAR/USDC", says: "DEAR/USDC has a minimum value of 1000000" },

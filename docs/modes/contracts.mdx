@@ -1,0 +1,92 @@
+---
+title: "Contracts"
+description: "A position on a price, with no coin behind it: perpetuals, dated futures, written options and CFDs."
+---
+
+You hold a contract, and put up margin against it. Since a small margin controls a large position, a price move can take all of it, so each of these needs a liquidation modelled before it can be rehearsed. A perp that should have been liquidated looks like a winner.
+
+<Info>**Spec, not built.** Agentix refuses these everywhere for now, including a real thread trading one live.</Info>
+
+## What they share
+
+- **A USD limit measures the whole position:** quantity × `contract_size` × `contract_asset` in USD, whatever the leverage. Your loss isn't capped by what you put up.
+- **Liquidation is a stop the venue placed.** The price is worked out from your margin and the venue's tiers, and if it fires, the position and its margin are gone.
+- **A venue's tiers** are a read: `market://{pair}/margin`, as `[{ up_to, maintenance_rate, deduction, max_leverage }]`. Bybit, OKX and Hyperliquid publish theirs without a login, and Binance asks for a key.
+- **Closes are `reduce_only`,** so a close can never flip a position by accident.
+
+**The sum, for a linear contract with isolated margin:** margin = notional ÷ leverage. A long liquidates at `(entry × qty − margin − deduction) ÷ (qty × (1 − rate))`, and a short at `(entry × qty + margin + deduction) ÷ (qty × (1 + rate))`, with the rate from the tier the notional falls in.
+
+## `perp::isolated`
+
+A contract that never expires, with funding between longs and shorts keeping it near the spot price.
+
+| | |
+|---|---|
+| **You hold** | the contract, as its own asset, and margin set aside for it |
+| **Worst case** | that position's margin |
+| **A thread declares** | `trade: { "perp::isolated": { order_types: ["market", "stop"], sides: ["long", "short"], max_leverage: 50 } }` |
+| **A thread serves** | `…/margin`, `…/funding`, and `…/mark` |
+| **A USD limit measures** | the whole position |
+| **Money in the books** | a fee on the whole position when it opens and closes. Funding as `lines`, in or out by the rate's sign. Profit or loss in `settle` |
+| **Rehearsal** | margin, fees, funding and liquidation. Bars and quotes stand in for marks if a thread has no mark bars, so a wick can liquidate where a venue's smoothed mark wouldn't: that errs against you, on purpose |
+| **`agx test` proves** | tiers answer for every pair, funding has its sign, and a liquidation reaches the statement |
+
+## `perp::cross`
+
+The same contract, with one pool of margin behind every position.
+
+| | |
+|---|---|
+| **You hold** | every contract, against one pool |
+| **Worst case** | the whole pool |
+| **A thread declares** | `trade: { "perp::cross": { order_types: ["market", "stop"], sides: ["long", "short"], max_leverage: 50 } }` |
+| **A thread serves** | all of `perp::isolated`'s reads |
+| **A USD limit measures** | the whole position |
+| **Money in the books** | as in `perp::isolated`. A liquidation can touch every position |
+| **Rehearsal** | must value the whole pool at each step. There is no one liquidation price, since it moves with everything else you hold |
+| **`agx test` proves** | as in `perp::isolated`, and the statement shows one pool |
+
+## `future::isolated` and `future::cross`
+
+As their perp, with a date and no funding. At expiry it settles, and what happens reaches the books as a statement `line`.
+
+| | |
+|---|---|
+| **You hold** | the contract until its `expiry` |
+| **Worst case** | as its perp |
+| **A thread declares** | `trade: { "future::isolated": { … } }`, as a perp's |
+| **A thread serves** | `expiry` in `instruments://{pair}`, `…/margin` and `…/mark` |
+| **A USD limit measures** | the whole position |
+| **Money in the books** | as a perp, with no funding, and settlement at expiry |
+| **Rehearsal** | as its perp, plus settling at the price the venue used. A position held past expiry must settle, not stay open |
+| **`agx test` proves** | a pair past its expiry refuses new entries, and settlement reaches the statement |
+
+## `option::written`
+
+Sell an option and collect the premium. You then owe whatever it turns out to be worth.
+
+| | |
+|---|---|
+| **You hold** | a short option, with margin against it |
+| **Worst case** | can pass your margin. A sold call has no ceiling |
+| **A thread declares** | `trade: { "option::written": { order_types: ["market"], sides: ["short"] } }` |
+| **A thread serves** | as [`option`](/modes/outright#option), plus how the venue works out margin |
+| **A USD limit measures** | notional: today's size of the position stands in for a loss with no ceiling, which is what brokers ask a seller for margin against |
+| **Money in the books** | the premium in, margin set aside, and settlement at expiry as a `line` |
+| **Rehearsal** | refused until a venue's margin sum for options can be followed. It moves with the option's price, not only the coin's |
+| **`agx test` proves** | your policy must allow it, and settlement reaches the statement |
+
+## `cfd`
+
+A broker's contract on a price, such as a currency, a commodity or an index. You never touch the underlying, and the broker is usually on the other side.
+
+| | |
+|---|---|
+| **You hold** | a position at your broker, with margin against it |
+| **Worst case** | your margin, or more, depending on the broker and on your country's rules |
+| **A thread declares** | `trade: { cfd: { order_types: ["market", "stop"], sides: ["long", "short"], max_leverage: 30 } }`. It needs a new kind in `instruments.kinds` |
+| **A thread serves** | quotes, the broker's margin rate, its overnight charge and the hours its market is open |
+| **A USD limit measures** | the whole position |
+| **Money in the books** | profit or loss in your account's currency, and overnight charges as `lines` |
+| **Rehearsal** | margin and overnight charges, with a closed market refusing new entries. It can't show a broker's own pricing |
+| **`agx test` proves** | a closed market answers `closed`, and charges reach the statement |

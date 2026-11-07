@@ -136,7 +136,6 @@ const INSTRUMENTS = Object.keys(BASE_PRICES)
     lot_step: "0.000000000000000001",
     min_qty: "0.000000000000000001",
     tick_size: "0.000001",
-    shortable: false,
   }));
 
 // One name in a pair: a symbol, or an asset by its full name. The paper dollar and USD are worth

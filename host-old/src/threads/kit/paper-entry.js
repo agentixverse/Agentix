@@ -10,7 +10,7 @@
 import { heard } from "agentix:broadcast";
 import { serve, Says } from "agentix:mcp";
 import thread from "./worker.js";
-import { atQuote, decimal, e18, firedAtQuote, firedInBar, quoteProblem, settle, slipped, volumeCap, walkBook } from "./fill.js";
+import { atQuote, decimal, e18, firedAtQuote, firedInBar, moneyOf, quoteProblem, slipped, volumeCap, walkBook } from "./fill.js";
 
 const MAX_QUOTE_AGE_MS = 60_000;
 const MAX_LINES = 5_000;
@@ -64,7 +64,7 @@ function fill(blob, order, f) {
   const quoteDecimals = blob.balances[instrument.quote]?.decimals;
   if (quoteDecimals === undefined) return { refused: `this account has never held ${instrument.quote}` };
   const units = f.units ?? BigInt(qty.amount);
-  const s = settle({ units, decimals: qty.decimals, price: f.price, quoteDecimals, side, feeBps: blob.costs.fee_bps, feeIn: blob.costs.fee_in });
+  const s = moneyOf(instrument.kind)({ units, decimals: qty.decimals, price: f.price, quoteDecimals, side, feeBps: blob.costs.fee_bps, feeIn: blob.costs.fee_in });
   const needsAsset = s.needsAsset === "quote" ? instrument.quote : qty.asset;
   const free = freeOf(blob, needsAsset, action_id);
   if (free < s.needs) return { refused: `not enough ${needsAsset}: this needs ${s.needs}, and ${free} is free` };
@@ -214,7 +214,7 @@ function hold(blob, order, price) {
     return null;
   }
   if (quoteDecimals === undefined) return `this account has never held ${order.instrument.quote}`;
-  const s = settle({ units: BigInt(order.qty.amount), decimals: order.qty.decimals, price, quoteDecimals, side: "buy", feeBps: blob.costs.fee_bps, feeIn: blob.costs.fee_in });
+  const s = moneyOf(order.instrument.kind)({ units: BigInt(order.qty.amount), decimals: order.qty.decimals, price, quoteDecimals, side: "buy", feeBps: blob.costs.fee_bps, feeIn: blob.costs.fee_in });
   const free = freeOf(blob, order.instrument.quote);
   if (free < s.needs) return `not enough ${order.instrument.quote}: this holds ${s.needs}, and ${free} is free`;
   blob.holds[order.action_id] = { asset: order.instrument.quote, amount: String(s.needs) };
@@ -236,7 +236,7 @@ async function tradeNew(env, blob, args, now) {
   const order_type = args.order_type ?? (args.effect === "stop" ? "stop" : "market");
   const instrument = await env.orb.read(thread, `instruments://${pairPath(pair)}`, urgency(args));
   if (!instrument) return rejected(args, `${thread} has no pair ${pair}`, now);
-  if (instrument.kind !== "spot") return rejected(args, `the paper venue doesn't simulate ${instrument.kind}`, now);
+  if (!moneyOf(instrument.kind)) return rejected(args, `the paper venue doesn't simulate ${instrument.kind}`, now);
   if (blob.drills?.reject_next) {
     blob.drills.reject_next = false;
     return rejected(args, "a drill: the venue refused this order", now);

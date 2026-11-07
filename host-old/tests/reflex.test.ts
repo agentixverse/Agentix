@@ -220,14 +220,14 @@ describe("the order bars run in", () => {
     expect(refused.cause).toContain(`signal:${second.body.id}:`);
   }, 30_000);
 
-  test("a short signal opens a short where you allow it, and is refused where you don't", async () => {
+  test("a short signal can't deploy where no mode can short, whatever your policy says", async () => {
     const { h, orb, sector } = await setup();
+    await h.call("PUT", `/sectors/${sector.id}/policy`, { allow_short: true });
     const short = { command_id: cmd(), name: "S", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: NEVER }], entry: { side: "sell" } };
     const t = (await h.call("POST", "/templates", short)).body;
-    await deploy(h, t.version_id, orb);
-    await until(async () => (await journal(h, sector)).some((e) => e.type === "blocked" && String(e.content.reason).includes("doesn't allow shorts")), 10_000, "refused");
-    await h.call("PUT", `/sectors/${sector.id}/policy`, { allow_short: true });
-    await until(async () => (await journal(h, sector)).some((e) => e.type === "mission.started" && e.content.side === "sell"), 10_000, "a short");
+    const r = await deploy(h, t.version_id, orb);
+    expect(r.status).toBe(400);
+    expect(r.body.error).toContain("a mode that can short");
   }, 30_000);
 
   test("an entry's stop and target are read from the bars: the stop rests, and a close past the target ends the trade", async () => {
@@ -690,11 +690,11 @@ describe("the studio", () => {
     const t = (await h.call("POST", "/templates", body)).body;
     const no = (await runStudio(h, t.version_id, T0, T0 + 5000, "ok-ok/USDC", { orb_id: orb.id })).report;
     expect(no.refused[0].reason).toBe("your policy doesn't allow shorts");
-    // Your key alone isn't enough: a simulation can't stand behind a short.
+    // Your key alone isn't enough: spot can't short.
     await h.call("PUT", `/sectors/${sector.id}/policy`, { allow_short: true });
     const yes = (await runStudio(h, t.version_id, T0, T0 + 5000, "ok-ok/USDC", { orb_id: orb.id })).report;
     expect(yes.fills).toEqual([]);
-    expect(yes.refused[0]).toMatchObject({ step: "kind", reason: expect.stringContaining("doesn't simulate short") });
+    expect(yes.refused[0]).toMatchObject({ step: "kind", reason: expect.stringContaining("spot can't open with a sell") });
     const long = (await template(h, ALWAYS, NEVER)).body;
     await h.call("PUT", `/orbs/${orb.id}/policy`, { max_per_trade: { asset: "fiat:usd", amount: "1" } });
     const capped = (await runStudio(h, long.version_id, T0, T0 + 5000, "ok-ok/USDC", { orb_id: orb.id })).report;

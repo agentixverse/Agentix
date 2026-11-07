@@ -48,16 +48,7 @@ A venue that needs a login for its data needs one here too, through [secrets](/t
 
 ## What it trades
 
-**Spot only, long only, at first.** Anything else is refused with a plain reason, because a wrong simulation is worse than none: a perp that should have been liquidated looks like a winner. A [test](/concepts/strategies#a-test) follows this same table, so what can't be rehearsed here can't be tested either. Build plan 3.2b adds margin to both.
-
-| Kind | On the paper venue | Why |
-|---|---|---|
-| `spot` | yes, long | |
-| `spot` short | refused | borrowing and its interest aren't simulated |
-| `perp` | refused | `instruments://` carries no margin tiers, so liquidation would be a guess |
-| `future`, `option` | refused | they need margin, or settlement at expiry |
-| `outcome` | refused | no read says how a market resolved |
-| `pool` | refused | gas, reverts and approvals are real behaviour here. A chain is better rehearsed on a [fork](#simulated-threads) |
+**[`spot`](/modes/outright#spot), which only opens long.** A test and a paper orb trade the modes that are built, and refuse the rest with a plain reason, because a wrong simulation is worse than none: a perp that should have been liquidated looks like a winner. A mode's [own spec](/modes/overview) says how it would be rehearsed, and what that can't tell you.
 
 ## Its account
 
@@ -177,5 +168,4 @@ Going live is deploying the same version in a live sector. Positions don't carry
 
 | # | Question | For now |
 |---|---|---|
-| A | Perps, once `instruments://` could carry margin tiers | refused |
 | B | Whether the door should also try the venue's own order check, such as Binance's test-order endpoint, on a thread with a read-only key | no. It needs a login, and it breaks the third wall |

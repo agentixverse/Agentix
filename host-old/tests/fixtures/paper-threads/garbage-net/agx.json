@@ -26,13 +26,12 @@
       ]
     },
     "trade": {
-      "order_types": [
-        "market",
-        "stop"
-      ],
-      "sides": [
-        "long"
-      ]
+      "spot": {
+        "order_types": [
+          "market",
+          "stop"
+        ]
+      }
     },
     "statement": {
       "lines": true,

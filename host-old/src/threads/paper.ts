@@ -10,9 +10,6 @@ import { byHash } from "./releases";
 /** On paper, unless its network is a venue of its own, such as a testnet. */
 export const tradesOnPaper = (mode: string, network: Manifest) => mode === "paper" && !isOwnVenue(network);
 
-/** What the paper entry can simulate, for the door and a test. */
-export const SIMULATES = { order_types: ["market", "stop"], sides: ["long"] } as const;
-
 // A sector's mode and an orb's network are fixed for life, so the answer never changes.
 const known = new WeakMap<Database, Map<number, boolean>>();
 

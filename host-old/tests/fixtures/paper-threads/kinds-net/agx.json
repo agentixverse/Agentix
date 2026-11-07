@@ -22,12 +22,11 @@
       ]
     },
     "trade": {
-      "order_types": [
-        "market"
-      ],
-      "sides": [
-        "long"
-      ]
+      "spot": {
+        "order_types": [
+          "market"
+        ]
+      }
     },
     "statement": {}
   },

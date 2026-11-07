@@ -99,7 +99,7 @@ export function firedAtQuote(order, quote) {
 }
 
 /**
- * What a fill does to the account: what it needs free, and what moves. A buy's fee can come out of
+ * `spot`: what a fill does to the account: what it needs free, and what moves. A buy's fee can come out of
  * the coin received, so what you hold is less than what you bought.
  */
 export function settle(c) {
@@ -114,20 +114,8 @@ export function settle(c) {
   return { needs: c.units, needsAsset: "base", fee, feeAsset: "quote", base: -c.units, quote: amount - fee };
 }
 
-// What a simulation can stand behind (docs/threads/paper.mdx#what-it-trades). A wrong simulation is
-// worse than none: a perp that should have been liquidated looks like a winner. One table, for the
-// paper venue and a test's engine alike.
-const NOT_SIMULATED = {
-  perp: "instruments carry no margin tiers, so liquidation would be a guess",
-  future: "it needs margin, or settlement at expiry",
-  option: "it needs margin, or settlement at expiry",
-  outcome: "no read says how a market resolved",
-  pool: "gas, reverts and approvals are real behaviour here",
-};
+// Each mode's money, by name. A test and a paper orb both come here, so one mode has one set of sums.
+const MONEY = { spot: settle };
 
-/** Why a simulation can't trade this, or null when it can. A sell that opens is a short. */
-export function cantSimulate(kind, opensSide) {
-  if (kind !== "spot") return `a simulation doesn't simulate ${kind}: ${NOT_SIMULATED[kind] ?? "nothing says how it behaves"}`;
-  if (opensSide === "sell") return "a simulation doesn't simulate short: borrowing and its interest aren't modelled";
-  return null;
-}
+/** The sums for this mode. Nothing asks for one that isn't built: the door has refused it by now. */
+export const moneyOf = (mode) => MONEY[mode];

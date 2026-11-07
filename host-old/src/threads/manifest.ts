@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { modeProblem, OrderType, type Trade } from "../modes";
 
 // The one declaration, per docs/threads/spec.mdx#capabilities. A closed list: a name or a field not
 // on that page refuses the release.
@@ -23,14 +24,8 @@ const Capabilities = z.strictObject({
     .optional(),
   data: z.strictObject({ topics: some(z.strictObject({ name: z.string().regex(/^[a-z0-9-]+$/), history_days: days })) }).optional(),
   instruments: z.strictObject({ kinds: some(Kind) }).optional(),
-  trade: z
-    .strictObject({
-      order_types: some(z.enum(["market", "limit", "stop"])),
-      sides: some(z.enum(["long", "short"])),
-      reduce_only: z.boolean().optional(),
-      brackets: z.boolean().optional(),
-    })
-    .optional(),
+  // One key per mode. What's under each is checked by that mode, in `broken`.
+  trade: z.record(z.string(), z.looseObject({ order_types: some(OrderType), brackets: z.boolean().optional() })).optional(),
   statement: z.strictObject({ lines: z.boolean().optional(), positions: z.boolean().optional(), fees: z.boolean().optional() }).optional(),
   transfer: z.strictObject({ assets: some(z.string().regex(ASSET)) }).optional(),
   sign: z.strictObject({ chains: some(z.string().regex(/^[a-z0-9-]+:[a-zA-Z0-9-]+$/)), standards: some(z.enum(["eip1559", "eip712", "eip191", "solana"])) }).optional(),
@@ -90,10 +85,12 @@ function broken(m: Manifest): string[] {
     [m.network?.custody === "thread" && !!c.sign, 'custody: "thread" holds its own keys, so it can\'t declare sign'],
     // what must go together
     [!!c.trade && !c.instruments, "trade needs instruments"],
-    [!!c.trade && !c.trade.order_types.includes("market"), "order_types must include market, so a kill can always close"],
-    [!!c.trade?.sides.includes("short") && !c.trade.reduce_only, "sides with short needs reduce_only"],
-    [!!c.trade && has("perp", "future", "option") && !c.trade.reduce_only, "contracts need reduce_only"],
-    [!!c.trade?.brackets && !c.trade.order_types.includes("stop"), "brackets need stop"],
+    [!!c.trade && !Object.keys(c.trade).length, "trade needs at least one mode"],
+    ...Object.entries(c.trade ?? {}).flatMap(([name, settings]): [boolean, string][] => [
+      [!settings.order_types.includes("market"), `${name}'s order_types must include market, so a kill can always close`],
+      [!!settings.brackets && !settings.order_types.includes("stop"), `${name}'s brackets need stop`],
+      [!!modeProblem(name, settings, kinds), modeProblem(name, settings, kinds) ?? ""],
+    ]),
     [!!md?.sized_quotes && !md.quotes, "sized_quotes needs quotes"],
     [has("pool") && !md?.sized_quotes && !!md, "a pool's price depends on the size, so it needs sized_quotes"],
     [has("pool") && kinds.length === 1 && !!md?.depth, "a pool has no book, so it can't declare depth"],
@@ -131,7 +128,18 @@ export const Manifest = Shape.superRefine((m, ctx) => {
 });
 
 /** A release already stored. It isn't held to today's rules: an orb may be using it, and it can't change, because it is named by its bytes. */
-export const parseStored = (raw: unknown): Manifest => Shape.parse(raw);
+export const parseStored = (raw: unknown): Manifest => {
+  const was = BeforeModes.safeParse(raw);
+  return Shape.parse(was.success ? was.data : raw);
+};
+/** A release stored before modes said `trade: { order_types, sides }`, and everything it traded was spot. */
+const BeforeModes = z.looseObject({
+  capabilities: z.looseObject({ trade: z.strictObject({ order_types: some(OrderType), sides: z.array(z.string()), reduce_only: z.boolean().optional(), brackets: z.boolean().optional() }) }),
+}).transform((m) => {
+  const { order_types, brackets } = m.capabilities.trade;
+  return { ...m, capabilities: { ...m.capabilities, trade: { spot: { order_types, ...(brackets === undefined ? {} : { brackets }) } } } };
+});
+export type { Trade };
 
 export const kindOf = (m: Manifest) => (m.network ? "network" : m.requires ? "extension" : "data");
 export const isSimulated = (m: Manifest) => m.capabilities.simulated === true;
@@ -161,11 +169,10 @@ export function asksForNothingNew(next: Manifest, installed: Manifest): boolean 
     next.network?.custody === installed.network?.custody &&
     (n.simulated === true) === (i.simulated === true) &&
     within(n.instruments?.kinds, i.instruments?.kinds) &&
-    (!n.trade || !!i.trade) &&
-    within(n.trade?.order_types, i.trade?.order_types) &&
-    within(n.trade?.sides, i.trade?.sides) &&
-    !turnsOn(n.trade?.reduce_only, i.trade?.reduce_only) &&
-    !turnsOn(n.trade?.brackets, i.trade?.brackets) &&
+    Object.entries(n.trade ?? {}).every(([mode, s]) => {
+      const had = i.trade?.[mode];
+      return !!had && within(s.order_types, had.order_types) && !turnsOn(s.brackets, had.brackets);
+    }) &&
     (!n.transfer || !!i.transfer) &&
     within(n.transfer?.assets, i.transfer?.assets) &&
     (!n.sign || !!i.sign) &&

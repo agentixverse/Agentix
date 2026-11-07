@@ -3,7 +3,8 @@ import { z } from "zod";
 import { Amounts, AssetId, isOneOf, Money, MoneyWire, move, newActionId, row, rows } from "@agentix/kernel";
 import { MISSION_CLOSABLE, missionMachine } from "../lifecycle/machines";
 import { parseStored } from "../threads/manifest";
-import { onPaper, SIMULATES } from "../threads/paper";
+import { declaresOrder, simulatesOrder } from "../modes";
+import { onPaper } from "../threads/paper";
 import { byHash } from "../threads/releases";
 import { append, type By } from "./journal";
 import { decideClose, decideEntry, decideStart, decideStop, type Kills, type MissionView, type OrbView, Refused, type Refusal, type UsdMeasure } from "./engine";
@@ -77,18 +78,15 @@ function declaring(db: Database, orbId: number, kind: string) {
 }
 
 /** Only what the thread declared gets through. A close is never asked: it must always be able to go. */
-export function requireDeclared(db: Database, threadId: number, ask: { side?: Side; order_type?: "stop" }) {
+export function requireDeclared(db: Database, threadId: number, ask: { order_type?: "stop" } = {}) {
   const r = row(z.object({ name: z.string(), orb_id: z.number(), manifest: z.string() }), db.query("SELECT t.name, t.orb_id, r.manifest FROM threads t JOIN thread_registry r ON r.hash = t.release_hash WHERE t.id = ?").get(threadId));
   if (!r) throw new Refused("kind", `no thread ${threadId}`);
   const trade = parseStored(JSON.parse(r.manifest)).capabilities.trade;
-  // On paper an order must be one that can be simulated, and one the real thread declares.
-  if (onPaper(db, r.orb_id)) {
-    if (ask.order_type && !SIMULATES.order_types.includes(ask.order_type)) throw new Refused("kind", `paper doesn't simulate ${ask.order_type} orders`);
-  }
   if (!trade) throw new Refused("kind", `${r.name} doesn't declare trade`);
-  if (ask.side === "sell" && !trade.sides.includes("short")) throw new Refused("kind", `${r.name} doesn't declare short`);
-  if (ask.side === "buy" && !trade.sides.includes("long")) throw new Refused("kind", `${r.name} doesn't declare long`);
-  if (ask.order_type && !trade.order_types.includes(ask.order_type)) throw new Refused("kind", `${r.name} doesn't declare ${ask.order_type} orders`);
+  if (!ask.order_type) return;
+  // On paper an order must be one that can be simulated, and one the real thread declares.
+  if (onPaper(db, r.orb_id) && !simulatesOrder(trade, ask.order_type)) throw new Refused("kind", `paper doesn't simulate ${ask.order_type} orders`);
+  if (!declaresOrder(trade, ask.order_type)) throw new Refused("kind", `${r.name} doesn't declare ${ask.order_type} orders`);
 }
 
 /**
@@ -189,7 +187,7 @@ export function checkStart(db: Database, c: Pick<StartMission, "orb_id" | "pair"
   const o = orbView(db, c.orb_id);
   if (!o) throw new Refused("scope", `no orb ${c.orb_id}`);
   refuse(decideStart({ ...o, usd }, c));
-  if (c.side) requireDeclared(db, threadFor(db, c.orb_id, "trade").id, { side: c.side });
+  if (c.side) requireDeclared(db, threadFor(db, c.orb_id, "trade").id);
   return requireOrb(db, c.orb_id);
 }
 
@@ -222,7 +220,7 @@ export function admitEntry(db: Database, missionId: number, qty: MoneyWire, by: 
   const m = requireOpen(db, missionId);
   db.query("UPDATE missions SET entry_tried = 1 WHERE id = ?").run(m.id);
   refuse(decideEntry({ ...orbView(db, m.orb_id)!, usd }, missionView(db, m), qty, by.kind, m.side));
-  requireDeclared(db, m.thread_id, { side: m.side });
+  requireDeclared(db, m.thread_id);
   return mint(db, {
     sector_id: m.sector_id, orb_id: m.orb_id, mission_id: m.id, thread_id: m.thread_id, kind: "trade", effect: "open",
     target_id: null, pair: m.pair, side: m.side, qty_amount: qty.amount, qty_asset: qty.asset, qty_decimals: qty.decimals,

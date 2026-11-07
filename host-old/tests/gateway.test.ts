@@ -43,7 +43,7 @@ describe("what a manifest declares", () => {
     "`market_data.funding`": [{ instruments: { kinds: ["perp"] }, market_data: { quotes: true, funding: true } }, "market://ETH/USDC:USDC/funding?from=1&to=2"],
     "`instruments`": [{ instruments: { kinds: ["spot"] } }, "instruments://ETH/USDC"],
     "`data`": [{ data: { topics: [{ name: "news", history_days: 1 }] } }, "data://news?from=1&to=2"],
-    "`trade`, `transfer`": [{ instruments: { kinds: ["spot"] }, trade: { order_types: ["market"], sides: ["long"] } }, "status://action/act_1"],
+    "`trade`, `transfer`": [{ instruments: { kinds: ["spot"] }, trade: { spot: { order_types: ["market"] } } }, "status://action/act_1"],
     "`statement`": [{ statement: {} }, "statement://orb?after=5"],
   };
   const rows = every.split("\n").filter((l) => l.startsWith("| `")).map((l) => l.split("|")[3]!.trim());

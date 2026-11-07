@@ -43,7 +43,7 @@ export default serve({ name: "good-net", ${o.listed}
 });`;
 const MANIFEST = {
   name: "good-net", version: "1.0.0", author: "t", hosts: [], network: { id: "good", custody: "thread" }, permissions: ["storage::isolated"], account: "A test venue.",
-  capabilities: { simulated: true, market_data: { intervals: ["1m"], history_days: 1, quotes: true }, instruments: { kinds: ["spot"] }, trade: { order_types: ["market", "stop"], sides: ["long"] }, statement: {} },
+  capabilities: { simulated: true, market_data: { intervals: ["1m"], history_days: 1, quotes: true }, instruments: { kinds: ["spot"] }, trade: { spot: { order_types: ["market", "stop"] } }, statement: {} },
   publishes: ["market.good-net.*", "statement.{orb}", "orders.{orb}.report"], subscribes: ["bar.*", "schedule.recheck", "wanted.good-net"],
 };
 function thread(over: Partial<typeof GOOD> = {}, manifest: object = {}) {
@@ -89,7 +89,6 @@ describe("what passes", () => {
 describe("a thread built to break each check fails that check", () => {
   const CASES: [string, Partial<typeof GOOD>, object, string][] = [
     ["a pair outside its kinds", { instrument: INSTRUMENT.replace('kind: "spot"', 'kind: "perp"') }, {}, "instruments"],
-    ["a shortable pair with no short", { instrument: INSTRUMENT.replace("shortable: false", "shortable: true") }, {}, "instruments"],
     ["a pair in the wrong shape", { instrument: `{ pair: "ETH/USDC" }` }, {}, "instruments"],
     ["no pairs", { instruments: `(uri) => uri === "instruments://" ? [] : null` }, {}, "instruments"],
     ["instruments that isn't a list", { instruments: `() => ({ pairs: [] })` }, {}, "instruments"],
@@ -120,12 +119,6 @@ describe("a thread built to break each check fails that check", () => {
   ];
   test.each(CASES)("%s", async (_n, over, manifest, check) => {
     expect(await failures(thread(over, manifest))).toContain(check);
-  }, 40_000);
-
-  test("a reduce-only order that flips", async () => {
-    const m = { capabilities: { ...MANIFEST.capabilities, instruments: { kinds: ["perp"] }, trade: { order_types: ["market"], sides: ["long", "short"], reduce_only: true } } };
-    const over = { instrument: INSTRUMENT.replace('kind: "spot"', 'kind: "perp"'), trade: `(a) => ({ action_id: a.action_id, state: "filled", filled: a.qty, price: "100" })`, status: `(id) => ({ action_id: id, state: "not_found" })` };
-    expect(await failures(thread(over, m))).toContain("a reduce-only order can't flip");
   }, 40_000);
 
   test("fault-dex, which misbehaves on purpose, fails", async () => {

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { asksForNothingNew, Manifest } from "../src/threads/manifest";
+import { asksForNothingNew, Manifest, parseStored } from "../src/threads/manifest";
 import { fitQty, fitTrigger } from "../src/trading/instruments";
 import { Instrument } from "../src/threads/market";
 
@@ -27,7 +27,7 @@ const made = (m: object) => Manifest.safeParse({ ...base, ...m });
 const NET = { network: { id: "n", custody: "thread" } };
 const ACCOUNT = { account: "Says what it does." };
 const INSTR = { instruments: { kinds: ["spot"] } };
-const TRADE = { order_types: ["market"], sides: ["long"] };
+const TRADE = { spot: { order_types: ["market"] } };
 const EXT = { requires: { network: "n@^1" }, ...ACCOUNT };
 
 describe("the page's valid threads", () => {
@@ -36,8 +36,8 @@ describe("the page's valid threads", () => {
   const list = block.replace(/\/\/.*$/gm, "").trim().replace(/\}\s*\n\s*\{ name/g, "},\n{ name");
   const threads: { name: string }[] = new Function(`return [${list}]`)();
 
-  test("there are six, and each one is accepted", () => {
-    expect(threads.map((t) => t.name)).toEqual(["binance", "ethereum", "uniswap", "paper-net", "oracle", "cryptonews"]);
+  test("there are five, and each one is accepted", () => {
+    expect(threads.map((t) => t.name)).toEqual(["binance", "ethereum", "paper-net", "oracle", "cryptonews"]);
     for (const t of threads) {
       const r = made(t);
       expect([t.name, r.success ? "ok" : r.error.issues.map((i) => i.message)]).toEqual([t.name, "ok"]);
@@ -59,10 +59,12 @@ describe("the page's refused threads", () => {
     "`statement` with no `statement.{orb}` in `publishes` and `schedule.recheck` in `subscribes`": { ...NET, ...ACCOUNT, capabilities: { simulated: true, statement: {} } },
     "`intervals` with no `market.<name>.*` in `publishes`, and `bar.*` and `wanted.<name>` in `subscribes`": { capabilities: { market_data: { intervals: ["1m"], history_days: 1 } } },
     "`capabilities: { margin: { … } }`": { capabilities: { margin: {} } },
-    '`trade: { order_types: ["market", "iceberg"], … }`': { ...EXT, capabilities: { ...INSTR, trade: { ...TRADE, order_types: ["market", "iceberg"] } } },
-    '`trade: { order_types: ["limit"], … }`': { ...EXT, capabilities: { ...INSTR, trade: { ...TRADE, order_types: ["limit"] } } },
+    '`trade: { spot: { order_types: ["market", "iceberg"] } }`': { ...EXT, capabilities: { ...INSTR, trade: { spot: { order_types: ["market", "iceberg"] } } } },
+    '`trade: { spot: { order_types: ["limit"] } }`': { ...EXT, capabilities: { ...INSTR, trade: { spot: { order_types: ["limit"] } } } },
+    "`trade: { swing: { … } }`": { ...EXT, capabilities: { ...INSTR, trade: { swing: { order_types: ["market"] } } } },
+    '`trade: { "perp::isolated": { … } }`': { ...EXT, capabilities: { instruments: { kinds: ["perp"] }, trade: { "perp::isolated": { order_types: ["market"] } } } },
+    '`trade: { spot: { sides: ["long", "short"], … } }`': { ...EXT, capabilities: { ...INSTR, trade: { spot: { order_types: ["market"], sides: ["long", "short"] } } } },
     "`trade` with no `instruments`": { ...EXT, capabilities: { trade: TRADE } },
-    '`sides: ["long", "short"]` with no `reduce_only`': { ...EXT, capabilities: { ...INSTR, trade: { ...TRADE, sides: ["long", "short"] } } },
     "`trade` on a thread with neither `network` nor `requires`": { ...ACCOUNT, capabilities: { ...INSTR, trade: TRADE } },
     "`network` with no `statement`, and not `simulated`": { ...NET, ...ACCOUNT, capabilities: {} },
     '`custody: "thread"` with `sign`': { ...NET, ...ACCOUNT, permissions: ["wallet"], capabilities: { simulated: false, statement: {}, sign: { chains: ["eip155:1"], standards: ["eip712"] } } },
@@ -87,11 +89,13 @@ describe("what must go together", () => {
     expect(r.success ? "ok" : r.error.issues.map((i) => i.message)).toBe("ok");
   };
   test("a data thread with nothing declared is fine: it can just add blocks", () => yes({}));
-  test("a contract needs reduce_only, and with it passes", () => {
-    no({ ...EXT, capabilities: { instruments: { kinds: ["perp"] }, trade: TRADE } });
-    yes({ ...EXT, capabilities: { instruments: { kinds: ["perp"] }, trade: { ...TRADE, reduce_only: true } } });
+  test("a mode needs its kind declared", () => no({ ...EXT, capabilities: { instruments: { kinds: ["perp"] }, trade: TRADE } }));
+  test("trade needs a mode", () => no({ ...EXT, capabilities: { ...INSTR, trade: {} } }));
+  test("brackets need stop", () => no({ ...EXT, capabilities: { ...INSTR, trade: { spot: { order_types: ["market"], brackets: true } } } }));
+  test("a release stored before modes still reads, as spot", () => {
+    const m = parseStored({ ...base, ...EXT, capabilities: { ...INSTR, trade: { order_types: ["market"], sides: ["long"], brackets: false } } });
+    expect(m.capabilities.trade).toEqual({ spot: { order_types: ["market"], brackets: false } });
   });
-  test("brackets need stop", () => no({ ...EXT, capabilities: { ...INSTR, trade: { ...TRADE, brackets: true } } }));
   test("a sized quote is a quote; a pool needs sizes; a pool alone has no book", () => {
     no({ capabilities: { market_data: { intervals: ["1m"], history_days: 1, sized_quotes: true } } });
     no({ capabilities: { market_data: { quotes: true }, instruments: { kinds: ["pool"] } } });
@@ -126,7 +130,7 @@ describe("what must go together", () => {
 
 describe("what counts as asking for more", () => {
   const dex = (trade: object = {}, more: object = {}) => {
-    const m = Manifest.parse({ ...base, ...EXT, capabilities: { ...INSTR, trade: { ...TRADE, ...trade }, ...more } });
+    const m = Manifest.parse({ ...base, ...EXT, capabilities: { ...INSTR, trade: { spot: { ...TRADE.spot, ...trade } }, ...more } });
     return m;
   };
   const data = (more: object) => Manifest.parse({ ...base, capabilities: more });
@@ -136,13 +140,12 @@ describe("what counts as asking for more", () => {
       [dex(), dex({}, { transfer: { assets: ["erc20:0xa"] } }), false],
       [dex(), Manifest.parse({ ...base, ...EXT, permissions: ["secrets"], capabilities: { ...INSTR, trade: TRADE, credentials: { kinds: ["api_key"] } } }), false],
     ],
-    "A new order type, side, kind, transfer asset, chain, signing standard or credential kind": [
+    "A new order type, kind, transfer asset, chain, signing standard or credential kind": [
       [dex(), dex({ order_types: ["market", "stop"] }), false],
-      [dex(), dex({ sides: ["long", "short"], reduce_only: true }), false],
       [dex(), Manifest.parse({ ...base, ...EXT, capabilities: { instruments: { kinds: ["spot", "pool"] }, trade: TRADE } }), false],
     ],
-    "`reduce_only` or `brackets` turning on": [
-      [dex(), dex({ reduce_only: true }), false],
+    "A new mode, or `brackets` turning on": [
+      [dex(), { ...dex(), capabilities: { ...dex().capabilities, trade: { ...dex().capabilities.trade, other: { order_types: ["market"] } } } }, false],
       [dex({ order_types: ["market", "stop"] }), dex({ order_types: ["market", "stop"], brackets: true }), false],
     ],
     "`simulated` changing either way": [
@@ -167,7 +170,7 @@ describe("releases stored before this step", () => {
 });
 
 describe("sizes and prices", () => {
-  const lot = Instrument.parse({ pair: "ETH/USDC", kind: "spot", base: "a", quote: "b", settle: "b", price_asset: "b", qty_asset: "a", contract_size: "1", contract_asset: "a", lot_step: "0.0001", min_qty: "0.001", tick_size: "0.5", shortable: false });
+  const lot = Instrument.parse({ pair: "ETH/USDC", kind: "spot", base: "a", quote: "b", settle: "b", price_asset: "b", qty_asset: "a", contract_size: "1", contract_asset: "a", lot_step: "0.0001", min_qty: "0.001", tick_size: "0.5"});
   const of = (amount: string, decimals = 18) => ({ amount, asset: "a", decimals });
   test("a size off the lot step rounds down, and never up", () => {
     expect(fitQty(lot, of("123456789000000000"))).toEqual(of("123400000000000000"));
@@ -243,7 +246,7 @@ describe("through the door, with real workerd", () => {
     const listed = (await call("GET", "/threads")).body as any[];
     const dex = listed.find((t) => t.name === "lots-dex");
     expect(dex.account).toContain("long market orders");
-    expect(dex.capabilities.trade.sides).toEqual(["long"]);
+    expect(Object.keys(dex.capabilities.trade)).toEqual(["spot"]);
   }, 30_000);
 
   test("a size off the lot step reaches the venue rounded down, and below the minimum it never reaches it", async () => {
@@ -262,7 +265,7 @@ describe("through the door, with real workerd", () => {
     await call("PUT", `/sectors/${sector.id}/policy`, { allow_short: true }); // your key, so it is the venue's that refuses
     const short = await start({ side: "sell", qty: QTY("100") });
     expect(short.status).toBe(409);
-    expect(short.body.error).toContain("doesn't declare short");
+    expect(short.body.error).toContain("spot can't open with a sell");
     const kind = await start({ pair: "FUT/USDC", qty: { amount: "100", asset: "paper:fut", decimals: 2 } });
     expect(kind.status).toBe(409);
     expect(kind.body.error).toContain("doesn't declare perp");

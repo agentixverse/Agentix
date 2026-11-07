@@ -25,14 +25,12 @@
       ]
     },
     "trade": {
-      "order_types": [
-        "market",
-        "stop"
-      ],
-      "sides": [
-        "long"
-      ],
-      "reduce_only": true
+      "spot": {
+        "order_types": [
+          "market",
+          "stop"
+        ]
+      }
     },
     "statement": {},
     "credentials": {

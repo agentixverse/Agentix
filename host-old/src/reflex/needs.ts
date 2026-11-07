@@ -1,6 +1,7 @@
 import type { Manifest } from "../threads/manifest";
 import { DataItems } from "../threads/market";
 import { z } from "zod";
+import { declaresOrder, opensOn, OrderType } from "../modes";
 import { Refusal } from "../tradespace/errors";
 import type { Bar } from "./bars";
 import type { Block, Entry, Read } from "./blocks";
@@ -14,7 +15,7 @@ export const Need = z.strictObject({
   data: z.string().regex(/^[a-z0-9-]+$/).optional(),
   quotes: z.literal(true).optional(),
   bars: z.string().optional(),
-  trade: z.strictObject({ order_types: z.array(z.enum(["market", "limit", "stop"])).optional(), sides: z.array(z.enum(["long", "short"])).optional() }).optional(),
+  trade: z.strictObject({ order_types: z.array(OrderType).optional() }).optional(),
   in_test: z.enum(["pass", "block"]).optional(),
 });
 export type Need = z.infer<typeof Need>;
@@ -73,10 +74,9 @@ export function matchAtDeploy(blocks: readonly Pick<Block, "name" | "reads">[], 
   }
   const wanted = Object.entries(needs).flatMap(([role, n]) => (n.trade ? [{ role, ...n.trade }] : []));
   if (entry.stop) wanted.push({ role: "the entry's stop", order_types: ["stop"] });
-  if (entry.side === "sell") wanted.push({ role: "a short entry", sides: ["short"] });
+  if (entry.side === "sell" && !(w.trade && opensOn(w.trade, "sell"))) throw new Refusal(400, "a short entry needs a mode that can short, and the orb's thread declares none");
   for (const t of wanted) {
-    for (const o of t.order_types ?? []) if (!w.trade?.order_types.includes(o)) throw new Refusal(400, `${t.role} needs ${o} orders, and the orb's thread doesn't declare them`);
-    for (const s of t.sides ?? []) if (!w.trade?.sides.includes(s)) throw new Refusal(400, `${t.role} needs ${s}, and the orb's thread doesn't declare it`);
+    for (const o of t.order_types ?? []) if (!w.trade || !declaresOrder(w.trade, o)) throw new Refusal(400, `${t.role} needs ${o} orders, and the orb's thread doesn't declare them`);
   }
 }
 

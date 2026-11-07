@@ -45,7 +45,6 @@ export function instrumentOf(s) {
     min_qty: trim(lot.minQty),
     ...(notional?.minNotional ? { min_notional: trim(notional.minNotional) } : {}),
     tick_size: trim(tick.tickSize),
-    shortable: false,
   };
 }
 

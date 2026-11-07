@@ -242,8 +242,8 @@ export function createTrading(deps: {
     }
     const answer = Instrument.nullable().safeParse(reply);
     if (!answer.success) throw new Refused("instrument", `${t.name} sent ${pair}'s rules in the wrong shape`);
-    const kinds = byHash(d, t.release_hash)?.manifest.capabilities.instruments?.kinds ?? [];
-    return pairRules(answer.data, { thread: t.name, pair, kinds, ...(side ? { side } : {}), simulating: onPaper(d, orbId) });
+    const c = byHash(d, t.release_hash)?.manifest.capabilities;
+    return pairRules(answer.data, { thread: t.name, pair, kinds: c?.instruments?.kinds ?? [], modes: Object.keys(c?.trade ?? {}), ...(side ? { side } : {}), simulating: onPaper(d, orbId) });
   }
 
   /** A venue's own quote for a pair, when it declares them: only it knows if its market is open. */
@@ -277,10 +277,10 @@ export function createTrading(deps: {
       for (const m of open) {
         if (!rules.has(m.pair)) rules.set(m.pair, { i: await instrumentOf(orbId, m.thread_id, m.pair), venue: await venueQuote(orbId, m.thread_id, m.pair) });
       }
-      const riskOf = (pair: string, s: Side, q: MoneyWire) => atRisk(rules.get(pair)!.i, s, q, rules.get(pair)!.venue);
-      const assets = new Set([riskOf(i.pair, side, qty).asset, ...open.map((m) => riskOf(m.pair, m.side, m.qty).asset)]);
+      const riskOf = (pair: string, q: MoneyWire) => atRisk(rules.get(pair)!.i, q, rules.get(pair)!.venue);
+      const assets = new Set([riskOf(i.pair, qty).asset, ...open.map((m) => riskOf(m.pair, m.qty).asset)]);
       const prices = new Map(await Promise.all([...assets].map(async (asset) => [asset, await deps.valuation.priced(asset, { mode: madeUpMoney(d, orbId) ? "paper" : "live", orbId })] as const)));
-      const risk = riskOf(i.pair, side, qty);
+      const risk = riskOf(i.pair, qty);
       if (prices.get(risk.asset)!.closed) throw new Refused("instrument", `the market for ${risk.asset} is closed, so nothing new opens`);
       return {
         trade: withBuffer(prices.get(risk.asset)!.usd(risk)),
@@ -288,7 +288,7 @@ export function createTrading(deps: {
         committed: () =>
           committedByMission(d, orbId).reduce((total, m) => {
             if (!rules.has(m.pair)) throw new Refused("policy", `${m.pair} opened while this was being checked, so the door can't price it`);
-            const r = riskOf(m.pair, m.side, m.qty);
+            const r = riskOf(m.pair, m.qty);
             const price = prices.get(r.asset);
             if (!price) throw new Refused("policy", `${r.asset} has no price yet`);
             return total + price.usd(r);

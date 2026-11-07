@@ -6,7 +6,7 @@ import { cpSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decideClose } from "../src/trading/engine";
-import { decimal, e18, feeOf, firedAtQuote, firedInBar, notional, quoteProblem, settle, slipped, volumeCap, walkBook } from "../src/threads/kit/fill.js";
+import { decimal, e18, feeOf, firedAtQuote, firedInBar, moneyOf, notional, quoteProblem, slipped, volumeCap, walkBook } from "../src/threads/kit/fill.js";
 
 const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
 const procs: ReturnType<typeof Bun.spawn>[] = [];
@@ -122,8 +122,8 @@ describe("what an order fills at", () => {
   });
   test("a fee can come out of the coin you receive, or out of the quote", () => {
     const c = { units: 1_000_000n, decimals: 6, price: e18("100"), quoteDecimals: 6, side: "buy", feeBps: 10 };
-    expect(settle({ ...c, feeIn: "received" })).toMatchObject({ base: 999_000n, quote: -100_000_000n, feeAsset: "base", needs: 100_000_000n });
-    expect(settle({ ...c, feeIn: "quote" })).toMatchObject({ base: 1_000_000n, quote: -100_100_000n, feeAsset: "quote", needs: 100_100_000n });
+    expect(moneyOf("spot")({ ...c, feeIn: "received" })).toMatchObject({ base: 999_000n, quote: -100_000_000n, feeAsset: "base", needs: 100_000_000n });
+    expect(moneyOf("spot")({ ...c, feeIn: "quote" })).toMatchObject({ base: 1_000_000n, quote: -100_100_000n, feeAsset: "quote", needs: 100_100_000n });
   });
 });
 
@@ -171,10 +171,10 @@ describe("its account", () => {
     await w.call("PUT", `/sectors/${w.sector.id}/policy`, { allow_short: true });
     const short = await w.start({ side: "sell" });
     expect(short.status).toBe(409);
-    expect(short.body.error).toContain("doesn't simulate short");
+    expect(short.body.error).toContain("spot can't open with a sell");
     const perp = await w.start({ pair: "ETH/USDC:USDC" });
     expect(perp.status).toBe(409);
-    expect(perp.body.error).toContain("doesn't simulate perp");
+    expect(perp.body.error).toContain("no mode that trades it");
   }, 30_000);
 
   test("a deposit arrives once, however many times it is sent", async () => {

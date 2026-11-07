@@ -1,0 +1,79 @@
+---
+title: "You own it"
+description: "Modes where you pay in full, borrow nothing, and can lose only what you paid."
+---
+
+Nothing is borrowed here, so nothing can be liquidated. That makes these the simplest modes to rehearse honestly.
+
+## `spot`
+
+<Info>**Built.** Every thread that trades today trades this.</Info>
+
+Buy a coin or a share, hold it, and sell it later. It only opens with a buy: shorting means borrowing the coin first, which is [`spot::isolated` or `spot::cross`](/modes/borrowed).
+
+| | |
+|---|---|
+| **You hold** | the coin itself |
+| **Worst case** | what you paid, if the price goes to zero |
+| **A thread declares** | `trade: { spot: { order_types: ["market", "stop"], brackets: false } }`, with `spot` in `instruments.kinds`. `market` is required, so a kill can always close |
+| **A thread serves** | `instruments://{pair}` and `trade`, `cancel` and `status://action/{id}`. A price from `…/quote` or `…/ohlc` to rehearse on |
+| **A USD limit measures** | quantity × price |
+| **Money in the books** | a buy moves the quote out and the coin in, and a fee comes out of either. A sell is the reverse |
+| **Rehearsal** | [fills from real data](/threads/paper#how-an-order-fills), with the same sums in a test and on paper. Market and stop orders. It can't show your own market impact or your place in a queue |
+| **`agx test` proves** | every pair is `spot`, sizes follow the lot step, an order fills or is refused as declared, and asking twice with one id acts once |
+
+**A close never needs `reduce_only`.** Selling more than you hold is refused, so a spot close can't flip into a short.
+
+## `option`
+
+Buy the right, not the duty, to buy or sell at a set price by a set date.
+
+| | |
+|---|---|
+| **You hold** | the option, which is its own asset |
+| **Worst case** | the premium, if it expires worthless |
+| **A thread declares** | `trade: { option: { order_types: ["market"] } }`, with `option` in `instruments.kinds` |
+| **A thread serves** | `expiry`, `strike` and `right` in `instruments://{pair}`, and `…/quote`, since the premium is only known from the venue. `…/mark` is useful |
+| **A USD limit measures** | the premium: quantity × price × `price_asset` in USD |
+| **Money in the books** | the premium out, the option in. At expiry, its value comes back as a statement `line`, or it goes to nothing |
+| **Rehearsal** | needs settlement at expiry, and an option's price history, which few venues keep. Without one, it stays refused rather than guessed |
+| **`agx test` proves** | no pair lacks a strike, right or expiry, and a pair past its expiry refuses new entries |
+
+## `outcome`
+
+Buy one side of a prediction, such as `FED-CUT-DEC-YES/USDC`. It pays a set amount if it comes true, and nothing if not.
+
+| | |
+|---|---|
+| **You hold** | that side's share |
+| **Worst case** | what you paid. Selling a side you don't hold can lose its full payout |
+| **A thread declares** | `trade: { outcome: { order_types: ["market"] } }`, with `outcome` in `instruments.kinds` |
+| **A thread serves** | `expiry`, as when it resolves, and a read saying how it resolved |
+| **A USD limit measures** | a buy, quantity × price. A sell, quantity × its full payout |
+| **Money in the books** | cost out, shares in. On resolving, the payout comes back as a statement `line` |
+| **Rehearsal** | refused until a read says how a market resolved. A price alone can't show the jump at the end |
+| **`agx test` proves** | a resolved market refuses new entries, and a resolution reaches the statement |
+
+## `pool`
+
+Swap one coin for another against a pool, such as `ETH/USDC@500`, signed by your wallet.
+
+| | |
+|---|---|
+| **You hold** | the coin you swapped into |
+| **Worst case** | what you paid, plus gas, even when a swap reverts |
+| **A thread declares** | `trade: { pool: { order_types: ["market"] } }`, with `pool` in `instruments.kinds` and `sign`. Its network has `custody: "wallet"` |
+| **A thread serves** | `sized_quotes`, since the price depends on the size. A pool has no book, so no `depth` |
+| **A USD limit measures** | quantity × price at that size |
+| **Money in the books** | one coin out, the other in, and gas in the chain's coin |
+| **Rehearsal** | gas, reverts and approvals are real behaviour here, so a [fork of the chain](/threads/paper#simulated-threads) rehearses it better than a simulated fill |
+| **`agx test` proves** | quotes change with size, a reverted swap reports as failed, and gas reaches the statement |
+
+**An example thread, once `pool` is built:**
+
+```js
+{ name: "uniswap", requires: { network: "ethereum@^1" }, permissions: ["wallet", "store"],
+  account: "Swaps tokens on Uniswap, each swap signed by your wallet.",
+  capabilities: { market_data: { quotes: true, sized_quotes: true }, instruments: { kinds: ["pool"] },
+    trade: { pool: { order_types: ["market"] } }, sign: { chains: ["eip155:1"], standards: ["eip1559"] } } }
+```

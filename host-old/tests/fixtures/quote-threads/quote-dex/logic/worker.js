@@ -7,7 +7,7 @@ export default serve({
   read(uri) {
     if (uri.startsWith("instruments://")) {
       const name = decodeURIComponent(uri.slice("instruments://".length)) || "QUOTE/USDC";
-      const one = { pair: name, kind: "spot", base: "paper:eth", quote: "paper:usdc", settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:eth", contract_size: "1", contract_asset: "paper:eth", min_qty: "1", lot_step: "1", tick_size: "0.01", shortable: false };
+      const one = { pair: name, kind: "spot", base: "paper:eth", quote: "paper:usdc", settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:eth", contract_size: "1", contract_asset: "paper:eth", min_qty: "1", lot_step: "1", tick_size: "0.01"};
       return uri === "instruments://" ? [one] : one;
     }
     // SILENT has no market maker, so nothing is ever broadcast for it.

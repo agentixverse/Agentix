@@ -10,7 +10,7 @@ export default serve({
   read(uri) {
     if (uri.startsWith("instruments://")) {
       const name = decodeURIComponent(uri.slice("instruments://".length)) || "ETH/USDC";
-      const one = { pair: name, kind: "spot", base: "paper:eth", quote: "paper:usdc", settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:eth", contract_size: "1", contract_asset: "paper:eth", min_qty: "0.001", lot_step: "0.001", tick_size: "0.01", shortable: false };
+      const one = { pair: name, kind: "spot", base: "paper:eth", quote: "paper:usdc", settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:eth", contract_size: "1", contract_asset: "paper:eth", min_qty: "0.001", lot_step: "0.001", tick_size: "0.01"};
       return uri === "instruments://" ? [one] : one;
     }
     if (uri.includes("/ohlc")) {

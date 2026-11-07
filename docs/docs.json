@@ -36,6 +36,22 @@
         ]
       },
       {
+        "tab": "Portfolio modes",
+        "groups": [
+          {
+            "group": "Portfolio modes",
+            "pages": [
+              "modes/overview",
+              "modes/outright",
+              "modes/borrowed",
+              "modes/contracts",
+              "modes/portfolio-margin",
+              "modes/on-chain"
+            ]
+          }
+        ]
+      },
+      {
         "tab": "The spec",
         "groups": [
           {

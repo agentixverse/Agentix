@@ -3,8 +3,8 @@ import { serve, Says } from "agentix:mcp";
 // whatever reaches it and keeps what it saw, so a test can read what the door really sent.
 const seen = [];
 const INSTRUMENTS = [
-  { pair: "ETH/USDC", kind: "spot", base: "paper:eth", quote: "paper:usdc", settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:eth", contract_size: "1", contract_asset: "paper:eth", lot_step: "0.5", min_qty: "1", tick_size: "0.5", shortable: false },
-  { pair: "FUT/USDC", kind: "perp", base: "paper:fut", quote: "paper:usdc", settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:fut", contract_size: "1", contract_asset: "paper:fut", lot_step: "1", min_qty: "1", tick_size: "1", shortable: false },
+  { pair: "ETH/USDC", kind: "spot", base: "paper:eth", quote: "paper:usdc", settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:eth", contract_size: "1", contract_asset: "paper:eth", lot_step: "0.5", min_qty: "1", tick_size: "0.5"},
+  { pair: "FUT/USDC", kind: "perp", base: "paper:fut", quote: "paper:usdc", settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:fut", contract_size: "1", contract_asset: "paper:fut", lot_step: "1", min_qty: "1", tick_size: "1"},
 ];
 export default serve({
   name: "lots-dex",

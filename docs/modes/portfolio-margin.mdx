@@ -1,0 +1,36 @@
+---
+title: "Portfolio margin"
+description: "One risk number for the whole account, worked out from everything you hold together."
+---
+
+## `portfolio::margin`
+
+Instead of margin per position, the venue stresses the whole account: it asks what you'd lose if prices and volatility moved sharply, and asks you to hold that much. So a hedged book needs far less margin than the same positions would alone. OKX, for example, works out maintenance margin from stress tests across nine dimensions, and lets spot holdings offset derivatives.
+
+<Info>**Spec, not built.** This is the hardest mode to rehearse honestly, so it comes last.</Info>
+
+| | |
+|---|---|
+| **You hold** | everything together: coins, contracts and options, in one account |
+| **Worst case** | the whole account. Low margin on a hedge means large positions, and a hedge can fail just when it matters |
+| **A thread declares** | `trade: { "portfolio::margin": { order_types: ["market", "stop"], sides: ["long", "short"] } }`, and at least two kinds in `instruments.kinds` |
+| **A thread serves** | the account's current margin requirement, in the statement. The venue's own number is the only true one |
+| **A USD limit measures** | the whole position, each one alone. A limit stays simple even where the venue's margin doesn't: a hedge doesn't make your limit bigger |
+| **Money in the books** | as each instrument's own mode. A liquidation can touch everything |
+| **Rehearsal** | **refused for now.** The venue's model is its own and changes, so a copy would be a guess. Live on a testnet, with the venue's own number, is the only honest rehearsal |
+| **`agx test` proves** | the statement carries the requirement, and it changes when a position does |
+
+## How venues differ
+
+A venue can make this a setting on the whole account, and that's the part that matters for Agentix:
+
+- **One orb has one account,** so this mode describes the orb's account, not a single trade. An orb in this mode can't also be `perp::isolated` in the same account. That's a limit worth keeping in view while specifying it.
+- **Switching can need a clean slate.** OKX, for example, won't let you change account mode with positions or pending orders open.
+- **Isolated stays isolated.** On OKX, account modes differ only in cross margin, so an isolated position behaves the same in each.
+
+**Open questions:** whether the mode is set by the thread, by you on the orb, or read from the venue; and how to show a risk number that only the venue can work out.
+
+## Sources
+
+- [OKX: multi-currency margin mode vs. portfolio margin mode](https://web3.okx.com/help/vi-multi-currency-margin-mode-vs-portfolio-margin-mode)
+- [OKX: differences in trading account modes](https://web3.okx.com/learn/differences-in-trading-account-modes)
