@@ -5,11 +5,12 @@
  * Offers:  —
  * Asks:    —
  * Today:   host-old/src/reflex/commands.ts
+ * Today:   host-old/src/reflex/winding.ts
  * Was:     services/strategy/compile-service.ts (deploy, undeploy)
  * Was:     services/trading/mission-population.ts
  * Was:     services/strategy/compile-service.ts (fill-ins: what you didn't say, chosen and listed for your approval)
  * Spec:    docs/concepts/strategies.mdx#deploying
  * Spec:    docs/concepts/strategies.mdx#a-trade-you-ask-for (a one-trade deployment winds down when its mission closes)
- * Status:  part built: values from you and the template, approval pinned to values_hash; the scout's fitting, pause and wind-down to build (Flow 07)
+ * Status:  part built: values from you and the template, approval pinned to values_hash; pause and undeploy (4.1a); the scout's fitting to build (4.1c)
  */
 export {};

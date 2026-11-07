@@ -14,7 +14,7 @@ import type { Officer } from "../agents/compliance";
 import type { Sandboxes } from "../sandbox/sandboxes";
 import { AssetId, isOneOf, Money, MoneyWire, stopIfBroken } from "@agentix/kernel";
 import { NoValue, priceSource, setPriceSource, type Valuation } from "../trading/valuation";
-import { approveDeployment, createDeployment, createTemplate, declineDeployment, fitDeployment, namedValues, readDeployment, readVersion } from "../reflex/commands";
+import { approveDeployment, createDeployment, createTemplate, declineDeployment, fitDeployment, namedValues, readDeployment, readVersion, pauseDeployment, resumeDeployment, undeployDeployment } from "../reflex/commands";
 import { COSTS, createTest, type CostSettings, moveTest, sweepCombinations } from "../reflex/studio";
 import { kindOf } from "../threads/manifest";
 import { onPaper } from "../threads/paper";
@@ -84,6 +84,7 @@ const Defaults = z.object({ pairs: z.array(text).min(1).optional(), interval: te
 const CreateTemplate = z.strictObject({ command_id: commandId, name: text, blocks: Blocks, entry: EntryInput.optional(), values: Defaults.optional(), needs: Needs.optional() });
 const CreateDeployment = z.strictObject({ command_id: commandId, version_id: z.number().int().positive(), orb_id: z.number().int().positive(), pair: text.optional(), interval: text.optional(), qty: Qty.optional(), values: NamedValues.optional() });
 const Approve = z.strictObject({ values_hash: z.string().min(1) });
+const Undeploy = z.strictObject({ close: z.boolean().optional() }).default({});
 const CostValue = z.number().int().min(0).max(100_000);
 const CreateTest = z.strictObject({
   command_id: commandId,
@@ -221,6 +222,18 @@ export function serve(api: Api) {
     },
     "POST /deployments/:id/decline": async ({ db, num, at }) => {
         return json(declineDeployment(db, num(at)));
+    },
+    "POST /deployments/:id/pause": async ({ db, num, at }) => {
+        return json(pauseDeployment(db, num(at)));
+    },
+    "POST /deployments/:id/resume": async ({ db, num, at }) => {
+        return json(resumeDeployment(db, num(at)));
+    },
+    "POST /deployments/:id/undeploy": async ({ db, trading, body, num, at }) => {
+        const { close } = await body(Undeploy);
+        const d = undeployDeployment(db, num(at), close);
+        if (close && d.state === "winding_down") await trading().exitScope(d.sector_id, { kind: "strategy", id: d.id }, { kind: "user" });
+        return json(readDeployment(db, num(at)));
     },
     "POST /tests": async ({ db, requireStudio, body }) => {
         const asked = await body(CreateTest);
@@ -483,7 +496,7 @@ export function serve(api: Api) {
     try {
       return await work();
     } catch (error) {
-      if (error instanceof Refusal) return json({ error: error.message }, error.status);
+      if (error instanceof Refusal) return json({ error: error.message, ...error.details }, error.status);
       if (error instanceof Refused) return json({ error: error.message, step: error.step }, 409);
       if (error instanceof KillRefused) return json({ error: error.message }, 409);
       if (error instanceof ThreadUnavailable) return json({ error: error.message }, 502);

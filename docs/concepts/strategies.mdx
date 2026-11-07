@@ -274,7 +274,19 @@ Changing values edits the deployment. Changing logic edits the template and make
 
 **With the scout off, no agent is asked anything,** neither about signals nor about fitting. The template's own values are used, and you type any it leaves out. A template that states every value deploys with no model at all. With no model set, it works the same way.
 
-Built: values from you and the template, matching needs, the refusal that names what's missing, and approval pinned to what you saw, for one cluster on one orb. Not built yet: several clusters and lanes (M3), the scout filling what's missing (4.1c), pause and wind-down (4.1a), and a trade you ask for (4.1b).
+Built: values from you and the template, matching needs, the refusal that names what's missing, and approval pinned to what you saw, for one cluster on one orb. Built in 4.1a: pause, resume and undeploy, below. Not built yet: several clusters and lanes (M3), the scout filling what's missing (4.1c), and a trade you ask for (4.1b).
+
+### Pausing and stopping
+
+| | Route | What happens |
+|---|---|---|
+| **Pause** | `POST /deployments/:id/pause` | no new entries. Exits and managers keep running. Bars it misses aren't replayed when it resumes |
+| **Resume** | `POST /deployments/:id/resume` | entries open again, from the next bar |
+| **Undeploy** | `POST /deployments/:id/undeploy` | ends it, for good. With nothing open, it stops at once. With something open and no choice made, it's refused, naming what's open, so you choose: |
+| | `{ "close": false }` | keep what it holds: it winds down, exits keep running, and the last close stops it |
+| | `{ "close": true }` | close what it holds, through the door. A frozen mission waits for you, and then closes |
+
+A signal already on its way when you pause is refused at the door, and journaled. **A strategy can't outlive what it reads:** revoking the only thread that publishes a topic it reads winds it down, keeping what it holds, and an extension publishing one can't be detached while it runs.
 
 ## A trade you ask for
 

@@ -1,7 +1,9 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { canonicalHash, MoneyWire, move, row, rows, sqlList, stateSchema } from "@agentix/kernel";
-import { DEPLOYMENT_WINDABLE, deploymentMachine } from "../lifecycle/machines";
+import { canonicalHash, isOneOf, MoneyWire, move, row, rows, sqlList, stateSchema } from "@agentix/kernel";
+import { DEPLOYMENT_RUNNING, DEPLOYMENT_WINDABLE, deploymentMachine } from "../lifecycle/machines";
+import type { Manifest } from "../threads/manifest";
+import { finishWindDown, openMissionsOf, windDown } from "./winding";
 import { Refusal } from "../tradespace/errors";
 import { threadFor } from "../trading/door";
 import { byHash, installedRelease } from "../threads/releases";
@@ -59,9 +61,7 @@ export function stopDeployments(db: Database, orbId: number) {
   for (const d of windable) {
     move(db, deploymentMachine, "deployments", d.id, d.state, "winding_down");
   }
-  for (const { id } of db.query("SELECT id FROM deployments WHERE orb_id = ? AND state = 'winding_down'").all(orbId) as { id: number }[]) {
-    move(db, deploymentMachine, "deployments", id, "winding_down", "stopped");
-  }
+  for (const { id } of db.query("SELECT id FROM deployments WHERE orb_id = ? AND state = 'winding_down'").all(orbId) as { id: number }[]) finishWindDown(db, id);
   // One still waiting for you will never be approved now.
   for (const { id } of db.query("SELECT id FROM deployments WHERE orb_id = ? AND state = 'awaiting_approval'").all(orbId) as { id: number }[]) {
     move(db, deploymentMachine, "deployments", id, "awaiting_approval", "stopped");
@@ -108,6 +108,57 @@ export function approveDeployment(db: Database, id: number, shown: string) {
     move(db, deploymentMachine, "deployments", id, "awaiting_approval", "deployed");
     return readDeployment(db, id);
   }).immediate();
+}
+
+/** No new entries. Exits and managers keep running, and bars it misses aren't replayed when it resumes. */
+export function pauseDeployment(db: Database, id: number) {
+  return db.transaction(() => {
+    const d = getDeployment(db, id);
+    if (d.state === "paused") return deploymentView(d);
+    if (d.state !== "deployed") throw new Refusal(409, `deployment ${id} is ${d.state}, so it can't be paused`);
+    move(db, deploymentMachine, "deployments", id, "deployed", "paused");
+    return readDeployment(db, id);
+  }).immediate();
+}
+
+export function resumeDeployment(db: Database, id: number) {
+  return db.transaction(() => {
+    const d = getDeployment(db, id);
+    if (d.state === "deployed") return deploymentView(d);
+    if (d.state !== "paused") throw new Refusal(409, `deployment ${id} is ${d.state}, so it can't resume`);
+    move(db, deploymentMachine, "deployments", id, "paused", "deployed");
+    return readDeployment(db, id);
+  }).immediate();
+}
+
+/**
+ * Ends it. With something open and no choice made it asks, naming what's open, so a screen can draw
+ * the question from the refusal. `close` is a standing order, which the sweep keeps trying.
+ */
+export function undeployDeployment(db: Database, id: number, close?: boolean) {
+  return db.transaction(() => {
+    const d = getDeployment(db, id);
+    if (d.state === "stopped") return deploymentView(d);
+    if (!isOneOf(DEPLOYMENT_RUNNING, d.state) && d.state !== "winding_down") throw new Refusal(409, `deployment ${id} is ${d.state}; decline it instead`);
+    const open = openMissionsOf(db, id);
+    if (open.length && close === undefined && d.state !== "winding_down") {
+      throw new Refusal(409, `deployment ${id} holds ${open.length} open mission(s). Close them now, or keep them until they exit by themselves?`, { open_missions: open, choices: [{ close: true }, { close: false }] });
+    }
+    if (d.state !== "winding_down" || close) windDown(db, id, close ? "flatten" : "reduce", close ? "you undeployed it, closing what it holds" : "you undeployed it, keeping what it holds until it exits", { kind: "user" });
+    return readDeployment(db, id);
+  }).immediate();
+}
+
+/** Running deployments that read a topic this release publishes, with nobody else publishing it. */
+export function deploymentsReading(db: Database, manifest: Manifest, onOrb?: number): number[] {
+  const topics = (manifest.capabilities.data?.topics ?? []).map((t) => t.name);
+  if (!topics.length) return [];
+  const others = installedThreads(db).filter((r) => r.manifest.name !== manifest.name).flatMap((r) => (r.manifest.capabilities.data?.topics ?? []).map((t) => t.name));
+  const running = rows(z.object({ id: z.number(), orb_id: z.number(), version_id: z.number() }), db.query(`SELECT id, orb_id, version_id FROM deployments WHERE state IN ${sqlList(DEPLOYMENT_RUNNING)}`).all());
+  return running
+    .filter((d) => onOrb === undefined || d.orb_id === onOrb)
+    .filter((d) => Object.values(readVersion(db, d.version_id)?.needs ?? {}).some((n) => n.data && topics.includes(n.data) && !others.includes(n.data)))
+    .map((d) => d.id);
 }
 
 export function declineDeployment(db: Database, id: number) {

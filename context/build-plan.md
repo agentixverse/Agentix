@@ -2,7 +2,7 @@
 
 The order of work, and only what's ahead. What's done is in [the build history](build-history.md), and how the code moves is in [the porting expectations](porting-expectations.md). This file is deleted once every line is done.
 
-**Where we are:** steps through 3.2b and M1 are done, and `spot` is the one built mode. On 2026-11-07 the model of what a strategy trades changed. It's in the docs as the target, and not yet in the code, so docs say so where they differ.
+**Where we are:** steps through 3.2b, M1 and 4.1a are done, and `spot` is the one built mode. On 2026-11-07 the model of what a strategy trades changed. It's in the docs as the target, and not yet in the code, so docs say so where they differ.
 
 ## The new model
 
@@ -83,7 +83,6 @@ Step numbers are kept, since docs and code cite them.
 
 | # | Step | Reaches | Tests that must fail first | Done when |
 |---|---|---|---|---|
-| 4.1a | **A strategy's life**: pause, resume, undeploy; `wound_down` on the kill switch; the last close stops it; a data extension a running deployment reads can't be detached | `reflex/commands.ts`, `trading/`, `tradespace/orbs.ts`, `api/` | see [its plan](#plan-for-41a) | the state machine's Deployment section is built |
 | M2 | **Spot on lists**: `readAssets`, the one way to read a list, and the validators it's built from; `[base, quote]` replaces `pair` in deployments, missions, reads and subjects; side and quantity move under the mode; nothing parses a name, so the `USDC` guess in `reflex/bars.ts` and the copies go | everything naming a `pair`: 279 lines in 28 files | `[x, y, z]` is refused as spot, by name; a test-only second shape passes through the same grammar | no code reads a list by index, and `pair` is only a display name |
 | M3 | **A strategy over lanes**: a deployment belongs to its sector, with no orb of its own. Orbs are lanes it hooks into. A strategy is clusters, each with a lane, a mode, assets and blocks. The first group is `each`: one rule on each list, with one approval and one shared limit | `deployments`, `reflex/`, `needs`, `commands.ts`, migration | a strategy on two lanes; archiving one lane stops only that lane's clusters; a kill on an orb covers only its lane | [the strategies page](../docs/concepts/strategies.mdx) reads as built |
 | M4 | **The engine moves, and a test becomes a unit**: out of the sandbox, into a Bun Worker or a child process, never the main thread. One runner: one clock, one report, one cluster at a time. A mode brings its reads, fills and what accrues, or says `test: null`, and goes only to simulation. Simulation is the full run, on the paper sector. `tests/parity.test.ts` keeps only the same sums and the same door refusals | `reflex/backtest-impl.ts`, `reflex/studio.ts`, `modes/` | a slow test can't delay a kill on the same host; today's reports come out the same; a dependency between clusters is declared, and the report says what it assumed | [A test](../docs/concepts/strategies.mdx#a-test) reads as built |
@@ -150,31 +149,6 @@ Step numbers are kept, since docs and code cite them.
 | U6 | **Panel logic**: `logic.wasm` on the web, in a Worker per panel | `app/` | hostile modules hit each limit, and the panel goes unwell alone | U2 |
 | U7 | **The GPUI app**: the same panels, unchanged | new | the panel-against-interface permutations | U0b, U6 |
 
-## Plan for 4.1a
-
-| Where | Change | Source |
-|---|---|---|
-| `POST /deployments/:id/pause`, `/resume`, `/undeploy` | `undeploy` with open missions and no choice answers 409 naming them and the two choices, `{ close: true }` or `{ close: false }`, so the app can draw its dialog from the refusal | the old app's `undeployStrategy` and `undeploy-dialog`: the same question |
-| `reflex/commands.ts` | the moves, on `deploymentMachine`, which already has them | state machine, Deployment |
-| `trading/` | the last close of a `winding_down` deployment moves it to `stopped` in the same commit, in one place | state machine: derived, never written by whoever closed it |
-| `trading/kills.ts` | reason `wound_down`: you, on a strategy, `reduce`, final | the kill switch page's table |
-| `tradespace/orbs.ts` | detaching a data extension a running deployment reads is refused by name, and a revoke stops that deployment | a gap on the ledger, from 3.2c |
-
-| Case | What happens |
-|---|---|
-| Paused | no new entries; exits and managers keep running; resuming doesn't replay bars it missed |
-| Pause or undeploy twice | the same answer, nothing new |
-| Resume while winding down, or after stopped | refused |
-| Undeploy, nothing open | straight to `stopped` |
-| Undeploy, keep | `winding_down`: exits run, and the last close stops it |
-| Undeploy, close | closes only this deployment's missions, through the door. A frozen one waits |
-| A kill over its orb while winding down | the kill wins, and it stops when its missions close |
-| A close that fails midway | the rest still go, and the sweep carries on |
-| A crash midway | the next boot finds `winding_down` with nothing open, and stops it |
-| A signal in flight during a pause | the door asks the state: refused and journaled |
-
-Written before lanes: archiving or revoking a lane stops only that lane's clusters once M3 is in, so those lines change with it.
-
 ## Every feature, and what it still owes
 
 What's built, how you reach it today, and which step finishes it. A row leaves when it owes nothing. Most of this works only through the API today: **U1 gives the shell, and 4.4 and 4.4b give the screens.**
@@ -183,7 +157,7 @@ What's built, how you reach it today, and which step finishes it. A row leaves w
 |---|---|---|---|
 | Sectors | `GET /sectors`, `POST /sectors`, `GET /sectors/:id`, `PATCH /sectors/:id`, `POST /sectors/:id/archive`, `GET /sectors/:id/orbs` | a screen | U1 |
 | Orbs | `POST /orbs`, `GET /orbs/:id`, `PATCH /orbs/:id`, `POST /orbs/:id/connect`, `POST /orbs/:id/archive`, `POST /orbs/:id/deposit` | a screen | U1 |
-| Attaching extensions | `POST /orbs/:id/threads`, `DELETE /orbs/:id/threads/:sub` | a screen. A strategy reading a detached data extension isn't stopped, by hand or by a revoke | 4.4b, 4.1a |
+| Attaching extensions | `POST /orbs/:id/threads`, `DELETE /orbs/:id/threads/:sub` | a screen | 4.4b |
 | Trades, which name a `pair`, `side` and `qty` | `POST /missions`, `GET /missions/:id`, `POST /missions/:id/close`, `POST /missions/:id/stop`, `POST /missions/:id/chat`, `GET /missions/:id/chat` | a screen, with a frozen mark. `pair` becomes a list of assets. `POST /missions` goes | 4.4, M2, 4.1b |
 | Issues and corrections | `GET /issues`, `GET /sectors/:id/issues`, `GET /issues/:id`, `POST /issues/:id/chat`, `POST /issues/:id/dismiss`, `POST /adjustments/:id/approve`, `POST /adjustments/:id/reject` | a screen, with reminders | 4.4 |
 | Settling money by hand | `POST /orbs/:id/accept_balances`, `POST /missions/:id/accept_position`, `POST /orbs/:id/outside_care`, `POST /actions/:id/write_off` | buttons on the issue's screen | 4.4 |
@@ -195,7 +169,7 @@ What's built, how you reach it today, and which step finishes it. A row leaves w
 | Your price source | `GET /price_source`, `PUT /price_source` | a screen, and telling you when a revoke cleared it | 4.4b |
 | Values and balances | `POST /sectors/:id/value`, `GET /orbs/:id/balances` | views in USD with `as_of` and coverage | 4.2 |
 | The journal | `GET /sectors/:id/journal`, `GET /sectors/:id/stream` | truthful views over it | 4.2 |
-| Strategies | `POST /templates`, `POST /deployments`, `GET /deployments/:id`, `POST /deployments/:id/approve`, `POST /deployments/:id/decline` | pause and undeploy. No longer under one orb, with clusters on lanes. A trade you ask for. Fitting. The template folder. Screens | 4.1a, M3, 4.1b, 4.1c, 4.1d, 4.4 |
+| Strategies | `POST /templates`, `POST /deployments`, `GET /deployments/:id`, `POST /deployments/:id/approve`, `POST /deployments/:id/decline`, `POST /deployments/:id/pause`, `POST /deployments/:id/resume`, `POST /deployments/:id/undeploy` | no longer under one orb, with clusters on lanes. A trade you ask for. Fitting. The template folder. An exit that reads a topic whose only publisher was revoked holds. Screens, drawing undeploy's question from its refusal | M3, 4.1b, 4.1c, 4.1d, 4.4 |
 | Tests in the studio | `POST /tests`, `GET /tests/:id`, `POST /tests/:id/cancel` | a test is the whole deployment, on one pair, in a sandbox: it becomes a cluster's unit test, in a worker. A screen | M4, 4.4 |
 | A host's insides | `GET /bus`, `GET /sandboxes`, `POST /orbs/:id/drills` | nothing: for authors and tests, so no screen | — |
 | Outside assistants | `POST /mcp`, with the token in `mcp.token` | a screen: its token, what it read and raised. `toolsListChanged`, a stdio bridge. Asking for a trade | 4.4b, 3.5, 4.1b |

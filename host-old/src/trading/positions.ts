@@ -5,6 +5,7 @@ import { ACTION_IN_FLIGHT, actionMachine, missionMachine, type MissionState } fr
 import { accounts, balanceOf } from "./books";
 import { settle } from "./engine";
 import { append, BY_KINDS, fillsOf, type By } from "./journal";
+import { finishWindDown } from "../reflex/winding";
 
 const SideSchema = z.enum(["buy", "sell"]);
 export type Side = z.infer<typeof SideSchema>;
@@ -92,6 +93,7 @@ export function settleMission(db: Database, missionId: number, by: By = { kind: 
   }
   if (state === "closed" && m.state !== "closed") {
     append(db, { sector_id: m.sector_id, type: "mission.closed", by, cause: String(missionId), content: { mission_id: missionId } });
+    if (m.deployment_id !== null) finishWindDown(db, m.deployment_id);
   }
   return state;
 }

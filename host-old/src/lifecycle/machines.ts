@@ -89,6 +89,8 @@ export const deploymentMachine = machine("deployment", {
 export type DeploymentState = (typeof deploymentMachine.states)[number];
 /** Its missions are still watched: running, paused, or winding down. */
 export const DEPLOYMENT_WATCHED: readonly DeploymentState[] = ["deployed", "paused", "winding_down"];
+/** Approved and not being wound down. */
+export const DEPLOYMENT_RUNNING: readonly DeploymentState[] = ["deployed", "paused"];
 /** What stopping its orb winds down. */
 export const DEPLOYMENT_WINDABLE = deploymentMachine.into("winding_down");
 

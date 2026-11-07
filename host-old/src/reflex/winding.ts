@@ -1,0 +1,39 @@
+// How a deployment ends (docs/project/state-machine.mdx#deployment). Apart from commands.ts, since the
+// last close stops it, and that happens inside the mission's own commit.
+import type { Database } from "bun:sqlite";
+import { z } from "zod";
+import { isOneOf, move, row, rows } from "@agentix/kernel";
+import { DEPLOYMENT_RUNNING, deploymentMachine } from "../lifecycle/machines";
+import type { By } from "../trading/journal";
+import { liftKill, raiseKill, standingKills } from "../trading/kills";
+
+const Row = z.object({ id: z.number(), sector_id: z.number(), state: z.string() });
+const deployment = (db: Database, id: number) => row(Row, db.query("SELECT id, sector_id, state FROM deployments WHERE id = ?").get(id));
+
+export const openMissionsOf = (db: Database, deploymentId: number) =>
+  rows(z.object({ id: z.number(), orb_id: z.number(), pair: z.string(), state: z.string() }), db.query("SELECT id, orb_id, pair, state FROM missions WHERE deployment_id = ? AND state != 'closed'").all(deploymentId));
+
+/** Stopped is derived: winding down, with nothing left open. Its kill has done its work, so it goes too. */
+export function finishWindDown(db: Database, deploymentId: number) {
+  const d = deployment(db, deploymentId);
+  if (d?.state !== "winding_down" || openMissionsOf(db, deploymentId).length) return;
+  for (const k of standingKills(db, d.sector_id)) {
+    if (k.reason === "wound_down" && k.scope.kind === "strategy" && k.scope.id === d.id) liftKill(db, d.sector_id, k.id, "its last mission has closed", { kind: "host" }, "conditionMet");
+  }
+  move(db, deploymentMachine, "deployments", d.id, "winding_down", "stopped");
+}
+
+/** Nothing new opens, on the record, and it stops as soon as nothing is open. `flatten` is a standing order to close. */
+export function windDown(db: Database, deploymentId: number, level: "reduce" | "flatten", why: string, by: By) {
+  const d = deployment(db, deploymentId);
+  if (!d) return;
+  if (isOneOf(DEPLOYMENT_RUNNING, d.state)) move(db, deploymentMachine, "deployments", d.id, d.state, "winding_down");
+  raiseKill(db, d.sector_id, { reason: "wound_down", scope: { kind: "strategy", id: d.id }, level, detail: level, why }, by);
+  finishWindDown(db, d.id);
+}
+
+/** Whether a running deployment may still open a trade. A signal already on its way asks this at the door. */
+export function requireEntriesOpen(db: Database, deploymentId: number): string | null {
+  const d = deployment(db, deploymentId);
+  return d && d.state !== "deployed" ? `deployment ${d.id} is ${d.state}, so nothing new opens` : null;
+}

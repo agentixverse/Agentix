@@ -1,0 +1,272 @@
+// Build plan 4.1a: a strategy's life, against docs/project/state-machine.mdx#deployment. Pause, resume
+// and undeploy, on a real host with real workerd, and what each does to entries, exits and kills.
+import { Database } from "bun:sqlite";
+import { afterEach, describe, expect, test } from "bun:test";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { migrate } from "../src/infrastructure/database";
+import { requireEntriesOpen } from "../src/reflex/winding";
+
+const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
+const FIXTURES = join(import.meta.dir, "fixtures");
+const QTY = { amount: "5", asset: "paper:eth", decimals: 0 };
+const procs: { kill(signal?: string | number): void; exited: Promise<number> }[] = [];
+let n = 0;
+const cmd = () => `cmd-dep-${Date.now()}-${n++}`;
+
+afterEach(async () => {
+  for (const p of procs.splice(0)) {
+    p.kill("SIGKILL");
+    await p.exited;
+  }
+});
+
+async function until(check: () => Promise<boolean>, what: string, ms = 15_000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await check()) return;
+    await Bun.sleep(25);
+  }
+  throw new Error(`never: ${what}`);
+}
+
+async function boot(dir: string, threads: string) {
+  const proc = Bun.spawn(["bun", "run", FIXTURE], { env: { ...process.env, AGENTIX_DATA_DIR: dir, AGENTIX_PORT: "0", AGENTIX_THREADS_DIR: threads, CONNECT: "real", CALL_MS: "2000", SWEEP_MS: "50", REFLEX_MS: "100" }, stdout: "pipe", stderr: "ignore" });
+  procs.push(proc);
+  let port = 0;
+  const reader = proc.stdout.getReader();
+  let tail = "";
+  while (!(port && tail.includes('"state":"open"'))) {
+    const { value, done } = await reader.read();
+    if (done) throw new Error("the host died");
+    tail += new TextDecoder().decode(value);
+    port = Number(/"port":(\d+)/.exec(tail)?.[1] ?? 0);
+  }
+  void (async () => {
+    while (!(await reader.read()).done);
+  })();
+  const token = readFileSync(join(dir, "api.token"), "utf8");
+  const call = async (method: string, path: string, body?: unknown) => {
+    const res = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { authorization: `Bearer ${token}` }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    return { status: res.status, body: (await res.json()) as any };
+  };
+  return { proc, call };
+}
+
+async function world(more: (threads: string) => void = () => {}) {
+  const dir = mkdtempSync(join(tmpdir(), "agentix-dep-"));
+  const threads = mkdtempSync(join(tmpdir(), "agentix-dept-"));
+  cpSync(join(import.meta.dir, "../../threads"), threads, { recursive: true });
+  cpSync(join(FIXTURES, "fault-threads"), threads, { recursive: true });
+  more(threads);
+  const h = await boot(dir, threads);
+  const sector = (await h.call("POST", "/sectors", { command_id: cmd(), name: "Desk", mode: "paper" })).body;
+  await h.call("PATCH", `/sectors/${sector.id}`, { scout_on: false });
+  const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network: "fault-net", extensions: ["fault-dex"] })).body;
+  await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", "connected");
+  const template = async (exit = "false", extra: object = {}, probe = "true") => (await h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "p", code: probe }, { kind: "auto_exit", name: "x", code: exit }], ...extra })).body;
+  const deploy = async (t: any, pair = "ok-ok/USDC") => {
+    const d = await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, pair, interval: "1s", qty: QTY });
+    expect(d.status).toBeLessThan(300);
+    return (await h.call("POST", `/deployments/${d.body.id}/approve`, { values_hash: d.body.values_hash })).body;
+  };
+  const state = async (id: number) => (await h.call("GET", `/deployments/${id}`)).body.state as string;
+  const journal = async () => (await h.call("GET", `/sectors/${sector.id}/journal`)).body as any[];
+  const kills = async () => (await h.call("GET", `/sectors/${sector.id}/kills`)).body as any[];
+  // A mission's entry cites the signal that started it, and the signal names its deployment.
+  const started = async (id: number) => {
+    const entries = await journal();
+    const keys = new Set(entries.filter((e) => e.type === "signal" && e.content.deployment_id === id).map((e) => e.cause));
+    return entries.filter((e) => e.type === "mission.started" && keys.has(e.cause));
+  };
+  const firstLive = async (id: number) => {
+    await until(async () => (await started(id)).length > 0, "a mission");
+    const m = (await started(id))[0].content.mission_id as number;
+    await until(async () => (await h.call("GET", `/missions/${m}`)).body.state === "live", "live");
+    return m;
+  };
+  const mission = async (id: number) => (await h.call("GET", `/missions/${id}`)).body.state as string;
+  const close = async (m: number) => {
+    await h.call("POST", `/missions/${m}/close`, {});
+    await until(async () => (await mission(m)) === "closed", "closed");
+  };
+  return { ...h, dir, threads, sector, orb, template, deploy, state, journal, kills, started, firstLive, mission, close };
+}
+
+const post = (w: Awaited<ReturnType<typeof world>>, id: number, what: string, body?: object) => w.call("POST", `/deployments/${id}/${what}`, body);
+
+describe("pause and resume", () => {
+  test("paused, nothing new opens and exits keep running; resuming opens again, and doesn't replay what it missed", async () => {
+    const w = await world();
+    const d = await w.deploy(await w.template("bars_held >= 2"));
+    const m = await w.firstLive(d.id);
+    expect((await post(w, d.id, "pause")).body.state).toBe("paused");
+    // Its exit still fires while paused.
+    await until(async () => (await w.mission(m)) === "closed", "the exit to run");
+    await Bun.sleep(2500);
+    expect(await w.started(d.id)).toHaveLength(1);
+    // Paused, the reflex asks for nothing: no entry is even tried, so nothing is refused either.
+    expect((await w.journal()).filter((e) => e.type === "blocked")).toEqual([]);
+    const resumedAt = Date.now();
+    expect((await post(w, d.id, "resume")).body.state).toBe("deployed");
+    await until(async () => (await w.started(d.id)).length === 2, "an entry after resuming");
+    const signals = (await w.journal()).filter((e) => e.type === "signal" && e.content.deployment_id === d.id);
+    expect(signals.at(-1).content.bar_t).toBeGreaterThan(resumedAt - 3000);
+  }, 40_000);
+
+  test("twice is the same answer, and only what can move does", async () => {
+    const w = await world();
+    const d = await w.deploy(await w.template());
+    expect((await post(w, d.id, "pause")).status).toBe(200);
+    expect((await post(w, d.id, "pause")).body.state).toBe("paused");
+    expect((await post(w, d.id, "resume")).status).toBe(200);
+    expect((await post(w, d.id, "resume")).body.state).toBe("deployed");
+    await post(w, d.id, "pause");
+    expect((await post(w, d.id, "undeploy")).body.state).toBe("stopped");
+    expect((await post(w, d.id, "resume")).status).toBe(409);
+    expect((await post(w, d.id, "pause")).status).toBe(409);
+    expect((await post(w, d.id, "undeploy")).body.state).toBe("stopped");
+    const asked = await w.call("POST", "/deployments", { command_id: cmd(), version_id: (await w.template()).version_id, orb_id: w.orb.id, pair: "ok-ok/USDC", interval: "1s", qty: QTY });
+    expect((await post(w, asked.body.id, "pause")).status).toBe(409);
+    expect((await post(w, asked.body.id, "undeploy")).body.error).toContain("decline");
+  }, 40_000);
+});
+
+describe("undeploy", () => {
+  test("nothing open stops at once, on the record, leaving no kill and no issue", async () => {
+    const w = await world();
+    const d = await w.deploy(await w.template());
+    await post(w, d.id, "pause");
+    const r = await post(w, d.id, "undeploy");
+    expect(r.body.state).toBe("stopped");
+    expect(await w.kills()).toEqual([]);
+    const entries = await w.journal();
+    expect(entries.some((e) => e.type === "kill" && e.content.reason === "wound_down")).toBe(true);
+    expect((await w.call("GET", `/sectors/${w.sector.id}/issues?state=open`)).body).toEqual([]);
+  }, 40_000);
+
+  test("with something open and no choice, it asks, naming what's open, and changes nothing", async () => {
+    const w = await world();
+    const d = await w.deploy(await w.template());
+    const m = await w.firstLive(d.id);
+    const r = await post(w, d.id, "undeploy");
+    expect(r.status).toBe(409);
+    expect(r.body.open_missions.map((o: any) => o.id)).toEqual([m]);
+    expect(r.body.choices).toEqual([{ close: true }, { close: false }]);
+    expect(await w.state(d.id)).toBe("deployed");
+  }, 40_000);
+
+  test("keep: nothing new opens, you can't lift it, and the last close stops it in the same commit", async () => {
+    const w = await world();
+    const d = await w.deploy(await w.template());
+    const m = await w.firstLive(d.id);
+    expect((await post(w, d.id, "undeploy", { close: false })).body.state).toBe("winding_down");
+    const [kill] = await w.kills();
+    expect([kill.reason, kill.level]).toEqual(["wound_down", "reduce"]);
+    expect((await w.call("POST", `/sectors/${w.sector.id}/lift`, { id: kill.id })).status).toBe(409);
+    expect((await post(w, d.id, "resume")).status).toBe(409);
+    expect((await w.mission(m))).toBe("live");
+    // You chose this, so nothing comes to you about it.
+    await Bun.sleep(300);
+    expect((await w.call("GET", `/sectors/${w.sector.id}/issues?state=open`)).body).toEqual([]);
+    await w.close(m);
+    expect(await w.state(d.id)).toBe("stopped");
+    expect(await w.kills()).toEqual([]);
+    await Bun.sleep(1500);
+    expect(await w.started(d.id)).toHaveLength(1);
+  }, 40_000);
+
+  test("close: only this deployment's missions, through the door", async () => {
+    const w = await world();
+    const [a, b] = [await w.deploy(await w.template()), await w.deploy(await w.template(), "ok-ok/USDT")];
+    const [ma, mb] = [await w.firstLive(a.id), await w.firstLive(b.id)];
+    await post(w, a.id, "undeploy", { close: true });
+    await until(async () => (await w.state(a.id)) === "stopped", "it to stop");
+    expect(await w.mission(ma)).toBe("closed");
+    expect(await w.mission(mb)).toBe("live");
+    expect(await w.state(b.id)).toBe("deployed");
+    expect(await w.kills()).toEqual([]);
+  }, 40_000);
+
+  test("close, with a mission frozen: it waits for the freeze, then closes by itself", async () => {
+    const w = await world();
+    const d = await w.deploy(await w.template());
+    const m = await w.firstLive(d.id);
+    const frozen = (await w.call("POST", `/sectors/${w.sector.id}/kill`, { scope: { kind: "mission", id: m }, level: "freeze", why: "looking at it" })).body;
+    await post(w, d.id, "undeploy", { close: true });
+    await Bun.sleep(600);
+    expect(await w.mission(m)).toBe("live");
+    expect(await w.state(d.id)).toBe("winding_down");
+    await w.call("POST", `/sectors/${w.sector.id}/lift`, { id: frozen.id });
+    await until(async () => (await w.state(d.id)) === "stopped", "the sweep to close it");
+  }, 40_000);
+
+  test("a crash while winding down carries on: the kill stands, and the last close stops it", async () => {
+    const w = await world();
+    const d = await w.deploy(await w.template());
+    const m = await w.firstLive(d.id);
+    await post(w, d.id, "undeploy", { close: false });
+    w.proc.kill("SIGKILL");
+    await w.proc.exited;
+    const again = await boot(w.dir, w.threads);
+    expect((await again.call("GET", `/deployments/${d.id}`)).body.state).toBe("winding_down");
+    expect((await again.call("GET", `/sectors/${w.sector.id}/kills`)).body.map((k: any) => k.reason)).toContain("wound_down");
+    await again.call("POST", `/missions/${m}/close`, {});
+    await until(async () => (await again.call("GET", `/deployments/${d.id}`)).body.state === "stopped", "it to stop");
+  }, 60_000);
+});
+
+describe("a signal already on its way", () => {
+  test("the door asks the state: only a deployed strategy may open", () => {
+    const db = new Database(":memory:", { strict: true });
+    migrate(db);
+    db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c', 'S', 'paper', 'active', 1)");
+    db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'o', 'n', 'o', 'connected', 1)");
+    db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 't', 'h', 'T', 1)");
+    db.run("INSERT INTO template_versions (id, template_id, hash, blocks, created_at) VALUES (1, 1, 'v', '[]', 1)");
+    const add = (id: number, state: string) => db.run("INSERT INTO deployments (id, sector_id, orb_id, version_id, command_id, command_hash, pair, interval, qty, state, created_at) VALUES (?, 1, 1, 1, ?, 'h', 'a/b', '1s', '{}', ?, 1)", [id, `d${id}`, state]);
+    add(1, "deployed");
+    add(2, "paused");
+    add(3, "winding_down");
+    expect(requireEntriesOpen(db, 1)).toBeNull();
+    expect(requireEntriesOpen(db, 2)).toContain("paused");
+    expect(requireEntriesOpen(db, 3)).toContain("winding_down");
+  });
+});
+
+describe("what a strategy reads", () => {
+  const NEWS = { needs: { news: { data: "news-eth", in_test: "pass" } } };
+  const feed = (threads: string, name: string, more: object) => {
+    mkdirSync(join(threads, name, "logic"), { recursive: true });
+    writeFileSync(join(threads, name, "logic/worker.js"), `import { serve } from "agentix:mcp";\nexport default serve({ name: "${name}" });\n`);
+    writeFileSync(join(threads, name, "agx.json"), JSON.stringify({ name, version: "1.0.0", author: "t", hosts: [], permissions: [], publishes: [`data.${name}.*`], capabilities: { simulated: true, data: { topics: [{ name: "news-eth", history_days: 0 }] } }, ...more }));
+  };
+  const reading = 'data("news", "score") > 1.0';
+
+  test("revoking the thread it reads winds it down; with another publishing, it carries on", async () => {
+    const w = await world((t) => {
+      feed(t, "news-a", {});
+      feed(t, "news-b", {});
+    });
+    const d = await w.deploy(await w.template("false", NEWS, reading));
+    const hash = async (name: string) => (await w.call("GET", "/threads")).body.find((t: any) => t.name === name).hash;
+    await w.call("POST", `/threads/${await hash("news-a")}/revoke`);
+    expect(await w.state(d.id)).toBe("deployed");
+    await w.call("POST", `/threads/${await hash("news-b")}/revoke`);
+    expect(await w.state(d.id)).toBe("stopped");
+  }, 40_000);
+
+  test("an extension publishing what a running strategy reads can't be detached", async () => {
+    const w = await world((t) => feed(t, "news-x", { requires: { network: "paper@^1" } }));
+    const orb = (await w.call("POST", `/orbs/${w.orb.id}/threads`, { thread: "news-x" })).body;
+    expect(orb.error).toBeUndefined();
+    const d = await w.deploy(await w.template("false", NEWS, reading));
+    const x = orb.threads.find((t: any) => t.name === "news-x");
+    const r = await w.call("DELETE", `/orbs/${w.orb.id}/threads/${x.id}`);
+    expect(r.status).toBe(409);
+    expect(r.body.error).toContain("news-x");
+    await post(w, d.id, "undeploy");
+    expect((await w.call("DELETE", `/orbs/${w.orb.id}/threads/${x.id}`)).status).toBe(200);
+  }, 40_000);
+});

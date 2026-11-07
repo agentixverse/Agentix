@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { canonicalHash, type MoneyWire, move, row, sqlList } from "@agentix/kernel";
 import { ACTION_IN_FLIGHT, attachmentMachine, orbMachine, type OrbState } from "../lifecycle/machines";
-import { stopDeployments } from "../reflex/commands";
+import { deploymentsReading, stopDeployments } from "../reflex/commands";
 import { append } from "../trading/journal";
 import { fitsNetwork, isSimulated, kindOf } from "../threads/manifest";
 import { tradesOnPaper } from "../threads/paper";
@@ -189,6 +189,9 @@ export function detachExtension(db: Database, orbId: number, attachmentId: numbe
     const trades = !!byHash(db, t.release_hash)?.manifest.capabilities.trade;
     const running = db.query("SELECT COUNT(*) AS n FROM deployments WHERE orb_id = ? AND state != 'stopped'").get(orbId) as { n: number };
     if (t.state === "attached" && trades && running.n) throw new Refusal(409, `${running.n} deployment(s) trade through ${t.name}`);
+    const release = byHash(db, t.release_hash);
+    const reading = release ? deploymentsReading(db, release.manifest, orbId) : [];
+    if (t.state === "attached" && reading.length) throw new Refusal(409, `deployment(s) ${reading.join(", ")} read what ${t.name} publishes`);
     if (t.state === "attached") move(db, attachmentMachine, "threads", attachmentId, "attached", "detached");
     return getOrb(db, orbId);
   }).immediate();

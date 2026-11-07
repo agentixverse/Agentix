@@ -6,6 +6,8 @@ import { isOneOf, rows } from "@agentix/kernel";
 import { RELEASE_REVOCABLE } from "../lifecycle/machines";
 import { beginRevoking, byHash, endRevoking, stillRevoking, type Release } from "../threads/releases";
 import { Refusal } from "../tradespace/errors";
+import { deploymentsReading } from "../reflex/commands";
+import { windDown } from "../reflex/winding";
 import { nothingOpen, releaseLeaves } from "../tradespace/orbs";
 import type { By } from "./journal";
 import { liftKill, raiseKill, standingKills } from "./kills";
@@ -27,6 +29,8 @@ export function revokeRelease(db: Database, hash: string, o: { flatten?: true | 
     if (!isOneOf(RELEASE_REVOCABLE, r.state)) throw new Refusal(409, `release ${hash.slice(0, 12)} is ${r.state}, so it has no trust to revoke`);
     if (r.state === "installed") forgetPriceSource(db, r.name);
     if (r.state !== "revoking") beginRevoking(db, r);
+    // A strategy can't read what you stopped trusting, so it winds down, keeping what it holds.
+    for (const id of deploymentsReading(db, r.manifest)) windDown(db, id, "reduce", `you revoked ${r.name}, which it reads`, USER);
     for (const sectorId of new Set(attachments(db, hash).map((a) => a.sector_id))) {
       const scope = { kind: "release" as const, hash };
       const why = `you revoked your trust in ${r.name} ${r.version}`;

@@ -60,7 +60,7 @@ function resolve(d: Database, i: Issue, why: string, by: By) {
 /** One issue per kill standing, whatever raised it. You pressed the ones you pressed: those need no telling. */
 export function syncIssues(d: Database, sectorId: number) {
   d.transaction(() => {
-    const standing = standingKills(d, sectorId).filter((k) => k.reason !== "pressed");
+    const standing = standingKills(d, sectorId).filter((k) => k.reason !== "pressed" && k.reason !== "wound_down");
     const opened = openIssues(d, sectorId);
     for (const k of standing) {
       if (opened.some((i) => i.key === k.id)) continue;

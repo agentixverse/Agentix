@@ -15,6 +15,7 @@ import { onPaper } from "../threads/paper";
 import { isSimulated } from "../threads/manifest";
 import { OrbPolicy, Refused, SectorPolicy, admitClose, admitEntry, admitStop, checkStart, committedByMission, journalRefusal, sectorFacts, threadFor } from "./door";
 import { accounts } from "./books";
+import { requireEntriesOpen } from "../reflex/winding";
 import { finishRevoking } from "./revoking";
 import { covers, type KillScope, killsOver, type Level, levelOf, liftKill, missionTarget, raiseKill, standingKills } from "./kills";
 import { fillLegs, post } from "./books";
@@ -611,6 +612,8 @@ export function createTrading(deps: {
         d.transaction(() => {
           if (JSON.stringify(sectorFacts(d, sectorRow.sector_id)) !== ready.facts) throw new Refused("policy", "the sector changed while its thresholds were being checked");
           const orb = checkStart(d, c, ready.usd);
+          const closedTo = c.deployment_id === undefined ? null : requireEntriesOpen(d, c.deployment_id);
+          if (closedTo) throw new Refused("scope", closedTo);
           const thread = threadFor(d, c.orb_id, "trade");
           const row = d
             .query(
