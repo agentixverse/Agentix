@@ -141,6 +141,17 @@ function requireNothingOpen(db: Database, orbId: number, threadId?: number) {
   if (actions) throw new Refusal(409, `${actions} action(s) are still in flight`);
 }
 
+/** Whether anything still depends on this orb's threads. */
+export function nothingOpen(db: Database, orbId: number) {
+  try {
+    requireNothingOpen(db, orbId);
+    return true;
+  } catch (error) {
+    if (error instanceof Refusal) return false;
+    throw error;
+  }
+}
+
 export function requireNotArchived(orb: Orb): Orb {
   if (orb.state === "archived") throw new Refusal(409, `orb ${orb.id} is archived`);
   return orb;
@@ -181,6 +192,14 @@ export function detachExtension(db: Database, orbId: number, attachmentId: numbe
     if (t.state === "attached") move(db, attachmentMachine, "threads", attachmentId, "attached", "detached");
     return getOrb(db, orbId);
   }).immediate();
+}
+
+/** A revoked release leaves an orb with nothing open. A network is fixed for the orb's life, so the orb goes with it. */
+export function releaseLeaves(db: Database, orbId: number, attachment: { id: number; role: string }) {
+  if (attachment.role === "network") return void archiveOrb(db, orbId);
+  const trades = !!byHash(db, row(z.object({ release_hash: z.string() }), db.query("SELECT release_hash FROM threads WHERE id = ?").get(attachment.id))!.release_hash)?.manifest.capabilities.trade;
+  if (trades) stopDeployments(db, orbId);
+  detachExtension(db, orbId, attachment.id);
 }
 
 /** created → connected, once its network thread has answered. */

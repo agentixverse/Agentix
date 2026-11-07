@@ -379,6 +379,19 @@ describe("the process lifecycle (16 F02)", () => {
 });
 
 describe("a release is its bytes (16 F04)", () => {
+  test("a revoked release doesn't start, for an orb or for anyone, and a revoking one still does", async () => {
+    const w = world();
+    const a = w.orb("a");
+    const scope = w.scope("probe-net", a);
+    const revoke = (state: string) => w.db.run("UPDATE thread_registry SET state = ? WHERE hash = ?", [state, scope.release_hash]);
+    revoke("revoking");
+    await expect(w.sandboxes.get(scope)).resolves.toBeDefined();
+    await w.sandboxes.stopFor(a);
+    revoke("revoked");
+    await expect(w.sandboxes.get(scope)).rejects.toThrow("you revoked your trust");
+    await expect(w.sandboxes.get({ ...scope, orb_id: 0 })).rejects.toBeInstanceOf(ThreadUnavailable);
+  });
+
   test("changing a stored release's code stops it starting", async () => {
     const w = world();
     const s = w.scope("probe-net", w.orb("a"));

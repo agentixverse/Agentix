@@ -36,6 +36,17 @@ function writes(text: string): string[] {
   return [...sql, ...moved].filter((t) => t === "${" || tables.has(t));
 }
 
+// Goes with the build plan, when that is deleted: nothing is owed by then.
+describe("the ledger", () => {
+  test("every REST route says what it still owes", () => {
+    const routes = [...read("host-old/src/api/server.ts").matchAll(/^\s*"((?:GET|POST|PUT|PATCH|DELETE) \/[^"]*)"/gm)].map((m) => m[1]!);
+    expect(routes.length).toBeGreaterThan(50);
+    const plan = readFileSync(join(ROOT, "context/build-plan.md"), "utf8");
+    const ledger = plan.slice(plan.indexOf("## Every feature, and what it still owes"), plan.indexOf("## What was admitted"));
+    expect(routes.filter((r) => !ledger.includes(`\`${r}\``))).toEqual([]);
+  });
+});
+
 describe("one owner per table", () => {
   test("every table has exactly one owner", () => {
     const wrong = [...tables].filter((t) => owners.get(t)?.length !== 1).map((t) => `${t}: ${owners.get(t)?.map((o) => o.file).join(", ") ?? "no owner"}`);

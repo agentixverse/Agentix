@@ -1,9 +1,9 @@
 import type { Database } from "bun:sqlite";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { canonicalHash, move, sha256 } from "@agentix/kernel";
+import { canonicalHash, move, sha256, sqlList } from "@agentix/kernel";
 import { Refusal } from "../tradespace/errors";
-import { releaseMachine, type ReleaseState } from "../lifecycle/machines";
+import { RELEASE_REVOKED, releaseMachine, type ReleaseState } from "../lifecycle/machines";
 import { Manifest, asksForNothingNew, parseStored } from "./manifest";
 import { scan, type ScanReport } from "./scan";
 
@@ -95,6 +95,21 @@ export function declineRelease(db: Database, hash: string): Release {
   }).immediate();
 }
 
+/** Trust withdrawn: it is no longer installed, so nothing new can use it, and what's open can still close. */
+export function beginRevoking(db: Database, r: Release) {
+  move(db, releaseMachine, "thread_registry", r.id, r.state, "revoking");
+}
+
+/** Final: nothing is left on it, and it never runs again. */
+export function endRevoking(db: Database, r: Release) {
+  move(db, releaseMachine, "thread_registry", r.id, "revoking", "revoked");
+}
+
+export const stillRevoking = (db: Database) => listReleases(db).filter((r) => r.state === "revoking");
+
+/** You took your trust from this name once, so its next version asks you. */
+const everRevoked = (db: Database, name: string) => !!db.query(`SELECT 1 FROM thread_registry WHERE name = ? AND state IN ${sqlList(RELEASE_REVOKED)} LIMIT 1`).get(name);
+
 const storedAt = (dataDir: string, hash: string) => join(dataDir, "releases", hash);
 
 // A release's bytes live under its hash, so an orb pinned to an old release can still run it
@@ -183,7 +198,7 @@ function admit(
 
   const current = installedRelease(db, manifest.name);
   const older = current !== null && Bun.semver.order(manifest.version, current.version) < 0;
-  if (report.flags.length || older || (current && !asksForNothingNew(manifest, current.manifest))) {
+  if (report.flags.length || older || everRevoked(db, manifest.name) || (current && !asksForNothingNew(manifest, current.manifest))) {
     log("thread-waiting", { name: manifest.name, version: manifest.version, flags: report.flags });
     return;
   }

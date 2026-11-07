@@ -270,6 +270,7 @@ export function createHost(config: Config, deps: Deps = {}) {
             },
       sandboxes: () => sb.list(),
       stopSandboxes: (orbId, thread) => sb.stopFor(orbId, thread),
+      leaveRevoked: () => trading?.leaveRevoked() ?? Promise.resolve(),
       balances: (orbId) => sb.statementOf(orbId, null),
       deposit: (orbId, id, money) => sb.paperDeposit(orbId, id, money),
       onOrbCreated: async (orbId) => {

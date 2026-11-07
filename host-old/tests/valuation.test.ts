@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Money } from "@agentix/kernel";
 import { migrate } from "../src/infrastructure/database";
+import { revokeRelease } from "../src/trading/revoking";
 import { createValuation, NoValue, setPriceSource, valueInUsd } from "../src/trading/valuation";
 
 const NOW = 1_800_000_000_000;
@@ -162,6 +163,13 @@ describe("your price source", () => {
     const { v, add } = world();
     add("paper-other", ["quote"], true);
     await expect(v.value(USDC(1n), { mode: "paper" })).rejects.toThrow("more than one paper venue");
+  });
+
+  test("a source you revoke stops being your source, and USD reads refuse until you choose another", async () => {
+    const { db, v } = world();
+    setPriceSource(db, "oracle");
+    revokeRelease(db, "h-oracle", {});
+    await expect(v.value(USDC(1n), { mode: "live" })).rejects.toThrow("no price source is chosen");
   });
 
   test("a time is passed to the source", async () => {

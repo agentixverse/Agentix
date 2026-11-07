@@ -255,6 +255,11 @@ describe("release", () => {
     await h.opened;
     const list = async () => (await h.call("GET", "/threads")).body.filter((t: any) => t.name === "paper-net");
     if (state === "installed") return { h, hash: (await list())[0].hash, env };
+    if (state === "revoked") {
+      const { hash } = (await list())[0];
+      await h.call("POST", `/threads/${hash}/revoke`);
+      return { h, hash, env };
+    }
     await stop(h);
     if (state === "superseded") {
       writeFileSync(path, JSON.stringify({ ...manifest, version: "1.0.1" }));
@@ -274,9 +279,10 @@ describe("release", () => {
     const threads = mkdtempSync(join(tmpdir(), "agentix-pr-"));
     cpSync(THREADS, threads, { recursive: true });
     const code = join(threads, "paper-net/logic/worker.js");
-    if (state === "installed") {
+    if (state === "installed" || state === "revoked") {
       const h = await boot({ AGENTIX_THREADS_DIR: threads });
       await h.opened;
+      if (state === "revoked") await h.call("POST", `/threads/${(await h.call("GET", "/threads")).body.find((t: any) => t.name === "paper-net").hash}/revoke`);
       return h;
     }
     // Flagged by the scan, so it waits as `scanned` with nothing installed.
@@ -302,6 +308,7 @@ describe("release", () => {
   const ACTIONS: Record<string, (state: string) => Promise<number>> = {
     "trust it": async (s) => { const { h, hash } = await inState(s); const r = await h.call("POST", `/threads/${hash}/trust`); await stop(h); return r.status; },
     "decline it": async (s) => { const { h, hash } = await inState(s); const r = await h.call("POST", `/threads/${hash}/decline`); await stop(h); return r.status; },
+    "revoke it, with nothing open": async (s) => { const { h, hash } = await inState(s); const r = await h.call("POST", `/threads/${hash}/revoke`); await stop(h); return r.status; },
     "trust an unknown hash": async (s) => { const { h } = await inState(s); const r = await h.call("POST", `/threads/${"0".repeat(64)}/trust`); await stop(h); return r.status; },
     "trust it, no token": async (s) => { const { h, hash } = await inState(s); const r = await h.call("POST", `/threads/${hash}/trust`, undefined, false); await stop(h); return r.status; },
     "make an orb from its name, nothing else installed": async (s) => {

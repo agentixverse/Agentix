@@ -15,11 +15,17 @@ export const releaseMachine = machine("release", {
   found: ["scanned"],
   scanned: ["trusted", "declined"],
   trusted: ["installed"],
-  installed: ["superseded"],
+  installed: ["superseded", "revoking"],
   declined: [],
-  superseded: [],
+  superseded: ["revoking"],
+  revoking: ["revoked"],
+  revoked: [],
 });
 export type ReleaseState = (typeof releaseMachine.states)[number];
+/** You took your trust away, or are about to have. */
+export const RELEASE_REVOKED = ["revoking", "revoked"] as const satisfies readonly ReleaseState[];
+/** It has your trust, or is still losing it, so revoking means something. */
+export const RELEASE_REVOCABLE = ["installed", "superseded", "revoking"] as const satisfies readonly ReleaseState[];
 
 export const attachmentMachine = machine("attachment", {
   attached: ["detached"],

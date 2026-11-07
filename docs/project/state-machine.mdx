@@ -418,8 +418,11 @@ stateDiagram-v2
   scanned --> declined: you decline
   trusted --> installed: recorded under its hash
   installed --> superseded: a newer release is installed
+  installed --> revoking: you revoke your trust
+  superseded --> revoking: you revoke your trust
+  revoking --> revoked: nothing is open on any orb running it
   declined --> [*]
-  superseded --> [*]
+  revoked --> [*]
 ```
 
 Threads that ship with Agentix are trusted by shipping unless the scan flags them or an update asks for more; then they wait in `scanned` for you, and the old release keeps running. So does a release older than the installed one, which can't be trusted at all. The scan reports what it didn't check. A `superseded` release stays on disk until no attachment pins it and it has no action left to answer about.

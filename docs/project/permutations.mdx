@@ -69,14 +69,15 @@ Each cell uses a fresh orb in that state.
 Each cell starts from a fresh host holding a release in that state. A release in `scanned` is an update that asks for a new host, which is the one way a shipped thread waits for you.
 
 {/* table: release */}
-| Command | `scanned` | `installed` | `superseded` | `declined` |
-|---|---|---|---|---|
-| trust it | 200 | 409 | 409 | 409 |
-| decline it | 200 | 409 | 409 | 409 |
-| trust an unknown hash | 404 | 404 | 404 | 404 |
-| trust it, no token | 401 | 401 | 401 | 401 |
-| make an orb from its name, nothing else installed | 400 | 201 | 400 | 400 |
-| run it on an orb already pinned to it | — | 200 | 200 | — |
+| Command | `scanned` | `installed` | `superseded` | `declined` | `revoked` |
+|---|---|---|---|---|---|
+| trust it | 200 | 409 | 409 | 409 | 409 |
+| decline it | 200 | 409 | 409 | 409 | 409 |
+| revoke it, with nothing open | 409 | 200 | 200 | 409 | 200 |
+| trust an unknown hash | 404 | 404 | 404 | 404 | 404 |
+| trust it, no token | 401 | 401 | 401 | 401 | 401 |
+| make an orb from its name, nothing else installed | 400 | 201 | 400 | 400 | 400 |
+| run it on an orb already pinned to it | — | 200 | 200 | — | — |
 
 ## Mission
 

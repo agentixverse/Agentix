@@ -3,7 +3,7 @@ title: "Kill switch"
 description: "One feature for every reason to stop. Everything that sends anything asks it first."
 ---
 
-<Note>**Built (build plan 1.1):** kills as journal entries, the three levels, all six scopes, the registry, the rules on raising and lifting, and the door asking one function for every action in the table below. **Not built yet:** the reasons whose raiser isn't built: trust revoked (build plan 3.2), a strategy wound down (4.1) and the host stopping as a kill (R1; today the host refuses new work while it drains); and a transfer out, which isn't built at all (C1).</Note>
+<Note>**Built (build plan 1.1, and 3.2c for revoking):** kills as journal entries, the three levels, all six scopes, the registry, the rules on raising and lifting, and the door asking one function for every action in the table below. **Not built yet:** the reasons whose raiser isn't built: a strategy wound down (4.1) and the host stopping as a kill (R1; today the host refuses new work while it drains); and a transfer out, which isn't built at all (C1).</Note>
 
 Trading firms and exchanges have had this for years. CME Globex has a kill switch, and industry guidance for automated trading requires one. Their shape is the same: **one action that stops new orders at once, scoped to an account or a firm. Turning trading back on is a deliberate human act, never a timer.** Agentix copies that shape and adds what an exchange can't know: why it stopped.
 
@@ -61,20 +61,22 @@ Every reason is declared once, in one table in the code. A reason that isn't in 
 | Actions unresolved at boot | recovery | orb | `freeze` | its actions resolved, or written off by you |
 | A thread that keeps reporting wrongly | the door | orb | `reduce` | a correct answer |
 | A fill for an action already final | the door | orb | `reduce` | you: money may have moved |
-| Trust revoked | you | thread release | `reduce`, or `flatten` if you choose | the last position on it closing |
+| Trust revoked | you | thread release | `reduce`, or `flatten` if you choose | nothing open on any orb running it |
 | A finding | the compliance officer, or [an outside assistant](/threads/spec#outside-assistants) you connected | orb or sector | `reduce` or `freeze` | you |
 | A strategy wound down | you | strategy | `reduce`: no new entries, exits keep running | final |
 | The host stopping | the host | tradespace | `reduce` | the next boot |
 
 ## Revoking trust
 
-You revoke a release that has positions open:
+You revoke a release, with `POST /threads/:id/revoke`. Only you can: no agent or assistant has this route. It is final, and a fixed version comes as a new release you trust.
 
 <Steps>
-  <Step title="Stop new trades at once">Every orb running it gets `reduce`. Nothing new opens through it.</Step>
-  <Step title="Keep it alive to leave">Its sandbox stays up only to close, to answer about actions it was sent, and to give statements. Choose `flatten` to close everything now; otherwise trades close as their exits fire, or as you close them.</Step>
-  <Step title="Stop it">Once the last position on it is closed and every action resolved, its sandboxes stop and the release can't run again.</Step>
+  <Step title="Stop new trades at once">Every orb running it gets `reduce`, whichever role it has there, since an exit can depend on any thread on the orb. It is no longer installed, so no new orb can use it. Nothing is open? It goes straight to the last step.</Step>
+  <Step title="Keep it alive to leave">Its sandbox stays up only to close, to answer about actions it was sent, and to give statements. Send `{ "flatten": true }` to close everything on those orbs now, or send it later if you change your mind; otherwise trades close as their exits fire, or as you close them. A thread that won't close doesn't hold you: close on the venue, reconciliation sees the position gone, and the trade closes.</Step>
+  <Step title="Stop it">Once an orb has nothing open and every action resolved, the release leaves it. An extension is detached, and the deployments trading through it stop. A network thread can't be swapped, so its orb is archived, with its history kept and any money at the venue untouched. Once it has left every orb, its sandboxes stop and the release can't run again.</Step>
 </Steps>
+
+If it was your price source, it stops being your source at once. USD reads refuse, so new risk waits until you choose another. A newer version of the same name waits for your trust, even a bundled one.
 
 ## Every level against every action
 

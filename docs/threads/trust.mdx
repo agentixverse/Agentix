@@ -13,6 +13,6 @@ Trust works like VS Code extensions: the store scans, you decide.
   <Step title="Use">A network thread creates an orb. An extension is attached to an orb its network made. A data thread runs where a deployment uses its block. Each gets its own sandbox, with its scope fixed when it starts.</Step>
 </Steps>
 
-**Revoking trust** in a release that holds positions is a [kill](/threads/kill-switch#revoking-trust): nothing new opens through it, and it stays up only until its last position is closed.
+**Revoking trust** in a release is final, and with anything open it is a [kill](/threads/kill-switch#revoking-trust): nothing new opens on its orbs, and it stays up only until what's open is closed. Its next version asks you again.
 
 **Updates that ask for more** (a new host, a new permission, [more capability](/threads/spec#what-counts-as-asking-for-more)) stay paused until you trust them again, and the old release keeps running. You are never asked twice for the same release: declining is final. A release older than the one installed can't be trusted, because a pin only moves forward.

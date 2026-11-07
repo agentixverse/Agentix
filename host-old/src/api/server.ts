@@ -23,6 +23,7 @@ import { getMission } from "../trading/positions";
 import { declineRelease, listReleases, trustRelease, type Release } from "../threads/releases";
 import { OrbPolicy, Refused, SectorPolicy } from "../trading/door";
 import { KillRefused, LEVELS, standingKills } from "../trading/kills";
+import { revokeRelease } from "../trading/revoking";
 import { KillScope, readJournal } from "../trading/journal";
 import type { Trading } from "../trading/trading";
 import { SecretRefused, type Secrets } from "../sandbox/secrets";
@@ -104,6 +105,7 @@ const CreateTest = z.strictObject({
   sweep: z.record(ValueName, z.array(z.number().finite()).min(1).max(32)).optional(),
 });
 // You press the kill switch: a scope in that sector, a level, and why.
+const Revoke = z.strictObject({ flatten: z.literal(true).optional() }).default({});
 const Kill = z.strictObject({ scope: KillScope, level: z.enum(LEVELS), why: z.string().trim().min(1).max(2000) });
 const Lift = z.strictObject({ id: text });
 const PriceSource = z.strictObject({ thread: text });
@@ -128,6 +130,7 @@ export type Api = {
   studio: () => { dataDir: string; cel: Cel; enqueueTest: (id: number) => Promise<void>; accept: (orb: { id: number; sector_id: number }) => Promise<void>; acceptPosition: (missionId: number) => Promise<void>; outsideCare: (orb: { id: number; sector_id: number }, pair: string) => void; drill: (orbId: number, drill: unknown) => Promise<unknown> } | null;
   sandboxes: () => unknown;
   stopSandboxes: (orbId: number, thread?: string) => Promise<void>;
+  leaveRevoked: () => Promise<void>;
   balances: (orbId: number) => Promise<unknown>;
   deposit: (orbId: number, id: string, money: unknown[]) => Promise<unknown>;
   /** Called after a new orb commits. A crash in between is covered by boot recovery. */
@@ -461,6 +464,11 @@ export function serve(api: Api) {
     },
     "POST /threads/:id/decline": async ({ db, at }) => {
         return json(publicRelease(declineRelease(db, at)));
+    },
+    "POST /threads/:id/revoke": async ({ db, at, body }) => {
+        revokeRelease(db, at, await body(Revoke));
+        await api.leaveRevoked();
+        return json(publicRelease(byHash(db, at)!));
     },
   };
 

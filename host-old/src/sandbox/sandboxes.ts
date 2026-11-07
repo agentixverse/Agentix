@@ -296,6 +296,8 @@ export function createSandboxes(deps: {
   async function start(id: string, scope: Scope): Promise<Live> {
     const binary = workerdBinary();
     if (!binary) throw new ThreadUnavailable("workerd isn't installed");
+    const d = deps.db();
+    if (d && byHash(d, scope.release_hash)?.state === "revoked") throw new ThreadUnavailable(`${scope.thread}: you revoked your trust in this release, so it can't run`);
     let release;
     try {
       release = loadRelease(dataDir, scope.release_hash);
@@ -708,6 +710,11 @@ export function createSandboxes(deps: {
     async stopFor(orbId: number, thread?: string) {
       const going = [...live.values()].filter((s) => s.scope.orb_id === orbId && (!thread || s.scope.thread === thread));
       await Promise.all(going.map(stop));
+    },
+
+    /** Stops a release's workers everywhere, shared ones included. */
+    async stopRelease(hash: string) {
+      await Promise.all([...live.values()].filter((s) => s.scope.release_hash === hash).map(stop));
     },
 
     /**

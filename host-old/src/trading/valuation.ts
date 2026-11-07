@@ -51,6 +51,9 @@ export function setPriceSource(db: Database, thread: string) {
   db.query("UPDATE users SET price_source = ?").run(thread);
 }
 
+/** A source you stopped trusting stops being your source, and USD reads refuse until you choose another. */
+export const forgetPriceSource = (db: Database, thread: string) => void db.query("UPDATE users SET price_source = NULL WHERE price_source = ?").run(thread);
+
 export const priceSource = (db: Database) => row(z.object({ price_source: z.string().nullable() }), db.query("SELECT price_source FROM users LIMIT 1").get())?.price_source ?? null;
 
 function chosenSource(db: Database) {

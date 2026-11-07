@@ -20,8 +20,7 @@ type Lifter = "you" | "condition" | "final";
 type Reason = { raisedBy: readonly By["kind"][]; scopes: readonly ScopeKind[]; levels: readonly Level[]; lifter: Lifter };
 
 // The registry. A reason that isn't here can't be raised. The reasons the spec lists that nothing
-// raises yet (trust revoked, a finding, a strategy wound down,
-// the host stopping) arrive with the step that raises them.
+// raises yet (a strategy wound down, the host stopping) arrive with the step that raises them.
 export const REASONS = {
   /** You press it. */
   pressed: { raisedBy: ["user"], scopes: ["sector", "orb", "release", "strategy", "mission"], levels: LEVELS, lifter: "you" },
@@ -49,6 +48,8 @@ export const REASONS = {
   keeps_lying: { raisedBy: ["host"], scopes: ["orb"], levels: ["reduce"], lifter: "condition" },
   /** A fill for an action already final: money may have moved, so you look. */
   fill_for_final: { raisedBy: ["host"], scopes: ["orb"], levels: ["reduce"], lifter: "you" },
+  /** You stopped trusting a release: it stays up only to close. It lifts when nothing is open on any orb that runs it. */
+  trust_revoked: { raisedBy: ["user"], scopes: ["release"], levels: ["reduce", "flatten"], lifter: "condition" },
 } as const satisfies Record<string, Reason>;
 export type ReasonName = keyof typeof REASONS;
 export const ReasonName = z.custom<ReasonName>((v) => typeof v === "string" && Object.hasOwn(REASONS, v));

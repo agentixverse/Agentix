@@ -15,6 +15,7 @@ import { onPaper } from "../threads/paper";
 import { isSimulated } from "../threads/manifest";
 import { OrbPolicy, Refused, SectorPolicy, admitClose, admitEntry, admitStop, checkStart, committedByMission, journalRefusal, sectorFacts, threadFor } from "./door";
 import { accounts } from "./books";
+import { finishRevoking } from "./revoking";
 import { covers, type KillScope, killsOver, type Level, levelOf, liftKill, missionTarget, raiseKill, standingKills } from "./kills";
 import { fillLegs, post } from "./books";
 import { MoneyWire, append, type By } from "./journal";
@@ -65,7 +66,7 @@ function requireInSector(d: Database, sectorId: number, scope: KillScope) {
 
 export function createTrading(deps: {
   db: () => Database | null;
-  sandboxes: Pick<Sandboxes, "call" | "read" | "statementOf" | "gateOf">;
+  sandboxes: Pick<Sandboxes, "call" | "read" | "statementOf" | "gateOf" | "stopFor" | "stopRelease">;
   log: (event: string, detail?: Record<string, unknown>) => void;
   callTimeoutMs?: number;
   sweepMs?: number;
@@ -463,6 +464,13 @@ export function createTrading(deps: {
     );
   }
 
+  /** Revoked releases leave the orbs with nothing open, and those workers stop. */
+  async function leaveRevoked(d: Database) {
+    const { left, ended } = finishRevoking(d);
+    await Promise.all(left.map((l) => deps.sandboxes.stopFor(l.orbId, l.thread)));
+    await Promise.all(ended.map((hash) => deps.sandboxes.stopRelease(hash)));
+  }
+
   // ── the sweep ──────────────────────────────────────────────────────────────
   async function sweep() {
     const d = deps.db();
@@ -486,6 +494,8 @@ export function createTrading(deps: {
       for (const k of standingKills(d, s.id)) if (k.level === "flatten") await exitScope(s.id, k.scope, HOST, true);
     }
     if (!deps.db()) return;
+    await leaveRevoked(d);
+    if (!deps.db()) return;
     // A freeze from boot lifts once the thread has answered for everything.
     for (const s of sectors) {
       for (const k of standingKills(d, s.id)) {
@@ -497,6 +507,9 @@ export function createTrading(deps: {
   }
 
   return {
+    /** A revoke with nothing open ends now, not at the next sweep. */
+    leaveRevoked: () => leaveRevoked(db()),
+
     /** Boot recovery. The door isn't open yet, so nothing races this. */
     async recover() {
       const d = db();

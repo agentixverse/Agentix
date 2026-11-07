@@ -519,4 +519,34 @@ export const MIGRATIONS: Migration[] = [
       hasColumns(db, "secrets", ["thread", "orb_id", "name", "value", "size"]);
     },
   },
+  {
+    // A CHECK can't be altered, so the table is rebuilt. Threads point at it, and those checks wait
+    // for the commit, by when the same rows are back.
+    id: "0020-revoking",
+    sql: `
+      PRAGMA defer_foreign_keys = ON;
+      CREATE TEMP TABLE thread_registry_was AS SELECT * FROM thread_registry;
+      DROP TABLE thread_registry;
+      CREATE TABLE thread_registry (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        hash       TEXT NOT NULL UNIQUE,
+        name       TEXT NOT NULL,
+        version    TEXT NOT NULL,
+        manifest   TEXT NOT NULL,
+        scan       TEXT,
+        trusted_by TEXT CHECK (trusted_by IN ('bundled', 'user')),
+        state      TEXT NOT NULL CHECK (state IN ('found', 'scanned', 'trusted', 'installed', 'declined', 'superseded', 'revoking', 'revoked')),
+        found_at   INTEGER NOT NULL
+      ) STRICT;
+      INSERT INTO thread_registry (id, hash, name, version, manifest, scan, trusted_by, state, found_at)
+        SELECT id, hash, name, version, manifest, scan, trusted_by, state, found_at FROM thread_registry_was;
+      DROP TABLE thread_registry_was;
+      CREATE UNIQUE INDEX one_installed_release ON thread_registry (name) WHERE state = 'installed';
+      CREATE TRIGGER releases_fixed BEFORE UPDATE OF hash, name, version, manifest ON thread_registry
+      BEGIN SELECT RAISE(ABORT, 'a release is named by its hash and never changes'); END;
+    `,
+    verify(db) {
+      hasColumns(db, "thread_registry", ["hash", "scan", "state"]);
+    },
+  },
 ];
