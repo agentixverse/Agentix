@@ -42,11 +42,12 @@
             "group": "Portfolio modes",
             "pages": [
               "modes/overview",
+              "modes/assets",
               "modes/outright",
               "modes/borrowed",
               "modes/contracts",
-              "modes/portfolio-margin",
-              "modes/on-chain"
+              "modes/on-chain",
+              "modes/funding"
             ]
           }
         ]

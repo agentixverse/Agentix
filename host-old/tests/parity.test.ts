@@ -355,8 +355,8 @@ describe("blocks reading what threads broadcast, live", () => {
     const orb = String(w.orb.id);
     // Each row of the page's table, as the subject it names.
     const SPOKEN: Record<string, RegExp> = {
-      "`market.<venue>.<pair>.bar.<interval>`": /^market\.quote-dex\..*\.bar\.1s$/,
-      "`market.<venue>.<pair>.quote`": /^market\.quote-dex\..*\.quote$/,
+      "`market.<venue>.<assets>.bar.<interval>`": /^market\.quote-dex\..*\.bar\.1s$/,
+      "`market.<venue>.<assets>.quote`": /^market\.quote-dex\..*\.quote$/,
       "`mcp.<thread>.<orb>.<release>`": new RegExp(`^mcp\\.quote-dex\\.${orb}\\.`),
       "`statement.<orb>`": new RegExp(`^statement\\.${orb}$`),
       "`data.<thread>.<topic>`": /^data\.news-feed\.news-eth$/,

@@ -7,7 +7,7 @@ A thread is a **conduit for one venue**. It carries the venue's data out and the
 
 One page, so you, or the model writing your thread, can follow it end to end. [`agx test`](#conformance) checks a thread against it.
 
-<Warning>**This is the target.** Built today: the `spot` [portfolio mode](/modes/overview); the manifest, with `capabilities` and `account` checked at install and at attach; `instruments://{pair}`, with sizes on the lot step, the minimum quantity, stops on the tick, and undeclared kinds, sides and order types refused; `trade`, `cancel`, `status://action/{id}`, `…/ohlc` and `…/quote`, for spot pairs; private storage and `journal:fills`; `publishes` and `subscribes`; asset names in `type:address` form; action ids of 32 characters; a thread as a real MCP server, which the official client reads in a test (build plan 3.1a). A statement and orders have met one real venue, the Binance Spot testnet, through `threads/binance-testnet` (build plan 3.4). Everything else on this page is spec; [the bus and its modules](/threads/bus) says what of it runs.</Warning>
+<Warning>**This is the target.** Not built: [assets in a list](/modes/assets). Until build plan M2, addresses, subjects and records name a `pair`, such as `ETH/USDC`, in the place this page says `assets`, and a manifest's `{+assets}` is `{+pair}`. Built today: the `spot` [portfolio mode](/modes/overview); the manifest, with `capabilities` and `account` checked at install and at attach; `instruments://{assets}`, with sizes on the lot step, the minimum quantity, stops on the tick, and undeclared kinds, sides and order types refused; `trade`, `cancel`, `status://action/{id}`, `…/ohlc` and `…/quote`, for `spot`; private storage and `journal:fills`; `publishes` and `subscribes`; asset names in `type:address` form; action ids of 32 characters; a thread as a real MCP server, which the official client reads in a test (build plan 3.1a). A statement and orders have met one real venue, the Binance Spot testnet, through `threads/binance-testnet` (build plan 3.4). Everything else on this page is spec; [the bus and its modules](/threads/bus) says what of it runs.</Warning>
 
 ## From your side
 
@@ -123,7 +123,7 @@ Each rule is checked at install from the manifest alone, except the two marked *
 |---|---|
 | `trade` needs `instruments` | the door can't round a size it knows nothing about |
 | `order_types` includes `market` | a kill has to be able to close at any moment, whatever the price |
-| A mode under `trade` needs its kind in `instruments.kinds` | a mode trades a kind of pair |
+| A mode under `trade` needs its kind in `instruments.kinds` | a mode trades one kind of instrument |
 | `brackets` needs `stop` | a bracket is an order with a stop attached |
 | `sized_quotes` needs `quotes` | it is a kind of quote |
 | `kinds` with `pool` needs `sized_quotes`, and refuses `depth` when `pool` is the only kind | a pool's price depends on the size, and it has no book |
@@ -214,7 +214,7 @@ These make a release wait for you. None refuses it:
 
 | Capability | You see at install | The door enforces | The thread answers |
 |---|---|---|---|
-| `market_data` | "Serves prices" | reads with `from` and `to` only; no new entry on a closed quote | `market://{pair}/ohlc`, `…/quote`, `…/depth`, `…/mark`, `…/funding`, each as declared |
+| `market_data` | "Serves prices" | reads with `from` and `to` only; no new entry on a closed quote | `market://{assets}/ohlc`, `…/quote`, `…/depth`, `…/mark`, `…/funding`, each as declared |
 | `data` | "Serves data: *its topics*" | reads with `from` and `to` only | `data://{topic}` |
 | `instruments` | "Trades *its kinds*" | only declared kinds; sizes rounded to the lot step and refused below the minimum, prices on the tick; nothing new past an expiry | `instruments://` |
 | `trade` | "Places orders", in plain words for each mode it trades | only declared modes and order types; shorts only where a mode allows them **and** your policy does | `trade`, `cancel`, `status://action/{id}` |
@@ -245,7 +245,7 @@ An update that asks for more [waits for you](/threads/trust); one that doesn't t
 |---|---|---|
 | At install, and on every update | everything on this page that the manifest alone can show | the release is refused, with the rule it broke |
 | When an extension attaches | the two rules marked **at attach** | the attach is refused |
-| [`agx test`](#conformance) | that the thread does what it declared: every pair within its `kinds`, each declared read answered | you, its author, are told |
+| [`agx test`](#conformance) | that the thread does what it declared: everything it lists within its `kinds`, each declared read answered | you, its author, are told |
 | Every call | the door checks the action against the declaration, and refuses what isn't declared | the action is refused and journaled |
 
 A [strategy's `needs`](/concepts/strategies) are matched against these same fields. So a strategy that needs stop orders can only run where `trade.order_types` includes `stop`.
@@ -294,50 +294,50 @@ Throw `Says` to say why you can't answer: `new Says("Binance said 429", { kind: 
 
 | Read | Answers | Who serves it |
 |---|---|---|
-| `market://{pair}/ohlc?interval&from&to` | closed bars | `market_data` |
-| `market://{pair}/quote?at&size` | best bid and ask | `market_data.quotes` |
-| `market://{pair}/depth` | the order book | `market_data.depth` |
-| `market://{pair}/mark?at` | the venue's mark and index price | `market_data.marks` |
-| `market://{pair}/funding?from&to` | funding, past and next | `market_data.funding` |
-| `instruments://` | every pair, what it is and its rules | `instruments` |
-| `instruments://{pair}` | one pair, or `null` if you have no such pair | `instruments` |
+| `market://{assets}/ohlc?interval&from&to` | closed bars | `market_data` |
+| `market://{assets}/quote?at&size` | best bid and ask | `market_data.quotes` |
+| `market://{assets}/depth` | the order book | `market_data.depth` |
+| `market://{assets}/mark?at` | the venue's mark and index price | `market_data.marks` |
+| `market://{assets}/funding?from&to` | funding, past and next | `market_data.funding` |
+| `instruments://` | everything it lists, what each is and its rules | `instruments` |
+| `instruments://{assets}` | one, or `null` if you have no such list | `instruments` |
 | `data://{topic}?from&to` | a data thread's items | `data` |
 | `status://action/{id}` | where one action stands | `trade`, `transfer` |
 | `statement://orb?after` | what the venue says you hold | `statement` |
 
 The actions are tools: `trade`, `cancel` and `transfer`.
 
-### Pairs
+### Assets
 
-A **pair** is one thing you can trade at a venue, named by its thread. Everything here keys on it: reads, orders, subjects, positions and missions.
+What you trade is [a list of assets, and each mode's spec says what its list means](/modes/assets). Everything here keys on it: reads, orders, subjects, positions and missions. **Nothing reads a list except through its spec, and nothing parses a name.**
 
-| Kind | Pair | Notes |
+| Mode | Its list | Shown as |
 |---|---|---|
-| `spot` | `ETH/USDC`, `GOOG/USD` | base and quote, and nothing else |
-| `perp` | `ETH/USDC:USDC` | `:` and the asset it settles in |
-| `future` | `ETH/USDC:USDC-261225` | then its expiry |
-| `option` | `ETH/USDC:USDC-261225-3000-C` | then its strike, and `C` or `P` |
-| `pool` | `ETH/USDC@500` | `@` and which pool, because one pair of assets can have several |
-| `outcome` | `FED-CUT-DEC-YES/USDC` | one side of a prediction, as a base |
+| `spot` | `[ETH, USDC]` | `ETH/USDC` |
+| `perp::isolated` | `[ETH, USDC]` | `ETH/USDC:USDC` |
+| `future::isolated` | `[ETH-USDC-261225]` | `ETH/USDC:USDC-261225` |
+| `option` | `[ETH-USDC-261225-3000-C]` | `ETH/USDC:USDC-261225-3000-C` |
+| `pool` | `[ETH, USDC]` | `ETH/USDC@500`, with the pool in its rules |
+| `outcome` | `[FED-CUT-DEC-YES, USDC]` | `FED-CUT-DEC-YES/USDC` |
 
-The form is [CCXT's unified symbol](https://github.com/ccxt/ccxt/wiki/Manual#contract-naming-conventions), extended for pools and outcomes, so a pair reads the same on every thread. **Nothing above a thread parses a name.** What a pair is comes from [`instruments://`](#instruments).
+**The name you see is the thread's `display`,** in [CCXT's unified form](https://github.com/ccxt/ccxt/wiki/Manual#contract-naming-conventions) where it can be, extended for pools and outcomes. Nothing reads it.
 
-In a URL, everything between `market://` and the last word is the pair. Its slash stays; anything else reserved is percent-encoded. On the bus, `/` becomes `-` and `.` becomes `_`, so one pair is one word in a subject: `market.binance.ETH-USDC:USDC.quote`.
+In a URL, each asset is one part of the path, percent-encoded: `market://ETH/USDC/ohlc`. On the bus, the parts join with `-`, and `.` becomes `_`, so one list is one word in a subject: `market.binance.ETH-USDC.quote`.
 
 ### Market data
 
 ```text
-market://{pair}/ohlc?interval=1m&from=<ms>&to=<ms>
-market://{pair}/quote?at=<ms>&size=<qty>     // best bid and ask; no `at` means now
-market://{pair}/depth                        // the order book, now
-market://{pair}/mark?at=<ms>                 // what the venue marks positions at
-market://{pair}/funding?from=<ms>&to=<ms>    // what longs and shorts pay each other
+market://{assets}/ohlc?interval=1m&from=<ms>&to=<ms>
+market://{assets}/quote?at=<ms>&size=<qty>     // best bid and ask; no `at` means now
+market://{assets}/depth                        // the order book, now
+market://{assets}/mark?at=<ms>                 // what the venue marks positions at
+market://{assets}/funding?from=<ms>&to=<ms>    // what longs and shorts pay each other
 ```
 
 - A **bar** is one candle: open, high, low, close and volume over one interval, such as one minute. `[t, o, h, l, c, v]`, with `t` the time it opened, in epoch ms.
 - `from` and `to` are required. A "last N bars" read gives a different answer every minute, and nothing built on it can be repeated.
 - Serve only bars that have **closed**. A bar still forming is not history.
-- **Publish each bar when it closes** on `market.<venue>.<pair>.bar.<interval>`: when the venue pushes it, or when you hear the host's `bar.<interval>` and read it. Agentix runs strategies on these messages.
+- **Publish each bar when it closes** on `market.<venue>.<assets>.bar.<interval>`: when the venue pushes it, or when you hear the host's `bar.<interval>` and read it. Agentix runs strategies on these messages.
 - **Keep your history in your store,** every bar you publish included, and serve `from`/`to` reads from it, filling gaps from the venue. Tests then read exactly what live saw. The format is yours to choose.
 - Mark simulated data `simulated: true`, with a `provenance` note.
 - **Mark prices are quotes,** read from you when needed and never stored. There is one read for a price, whatever it is for.
@@ -345,7 +345,7 @@ market://{pair}/funding?from=<ms>&to=<ms>    // what longs and shorts pay each o
 
 #### A quote
 
-One unit of the pair's base is worth this much of its `price_asset`, according to you, at this moment. The read answers with this, and `market.<venue>.<pair>.quote` carries it as its body, under the type `market.quote`:
+One unit of the list's base is worth this much of its `price_asset`, according to you, at this moment. The read answers with this, and `market.<venue>.<assets>.quote` carries it as its body, under the type `market.quote`:
 
 ```js
 { bid: "3117.20", bid_size: "1.5", ask: "3117.30", ask_size: "0.8", as_of: 1793106000000, simulated: true }
@@ -362,7 +362,7 @@ One unit of the pair's base is worth this much of its `price_asset`, according t
 
 #### The book
 
-`market://{pair}/depth` answers, and `market.<venue>.<pair>.depth` carries, the best price first on each side:
+`market://{assets}/depth` answers, and `market.<venue>.<assets>.depth` carries, the best price first on each side:
 
 ```js
 { bids: [["3117.20", "1.5"], …], asks: [["3117.30", "0.8"], …], as_of, simulated }
@@ -375,8 +375,8 @@ The same strings as a quote. A venue with no book, such as a pool, doesn't decla
 For contracts. A venue values positions and liquidates at its own mark, not at the last trade.
 
 ```js
-market://{pair}/mark      { mark: "3117.25", index: "3116.90", as_of }
-market://{pair}/funding   { next: { rate: "0.0001", at, interval_ms }, past: [{ rate, at }] }
+market://{assets}/mark      { mark: "3117.25", index: "3116.90", as_of }
+market://{assets}/funding   { next: { rate: "0.0001", at, interval_ms }, past: [{ rate, at }] }
 ```
 
 A `rate` is a fraction of the position's value over `interval_ms`, paid by longs to shorts when positive. `at` is `null` where funding accrues all the time, as on Deribit. `index` is `null` if the venue has none. What funding actually cost you arrives in the [statement](#the-statement), as `lines`.
@@ -394,7 +394,7 @@ data://{topic}?from=<ms>&to=<ms>
 
 #### Your price source
 
-You choose one thread that declares `quotes` as your price source. Agentix values any amount in USD by reading `market://{asset}/fiat:usd/quote` from it, at the middle of the quote. Here the pair is two assets by their full names, encoded: `market://erc20%3A0xA0b8…/fiat%3Ausd/quote`.
+You choose one thread that declares `quotes` as your price source. Agentix values any amount in USD by reading `market://{asset}/fiat:usd/quote` from it, at the middle of the quote. Here the list is two assets by their full names, encoded: `market://erc20%3A0xA0b8…/fiat%3Ausd/quote`.
 
 - It answers for every asset it can price in USD, and an error for the rest. A stablecoin is an asset like any other: never answer 1 unless it is 1.
 - No price, an old price, a source that is down, a one-sided or crossed quote: the value is refused, never guessed.
@@ -402,11 +402,11 @@ You choose one thread that declares `quotes` as your price source. Agentix value
 
 ### Instruments
 
-What each pair is, and its rules. The fields are the ones venues already publish, such as Binance's exchange filters and CCXT's market structure.
+What each list is, and its rules. The fields are the ones venues already publish, such as Binance's exchange filters and CCXT's market structure.
 
 ```js
 instruments://
-[{ pair: "ETH/USDC:USDC", kind: "perp",
+[{ assets: ["ETH", "USDC"], display: "ETH/USDC:USDC", kind: "perp",
    base: "native:eth", quote: "erc20:0xA0b8…", settle: "erc20:0xA0b8…", price_asset: "erc20:0xA0b8…",
    qty_asset: "contract:ETH/USDC:USDC", contract_size: "1", contract_asset: "native:eth",
    expiry, strike, right,                     // when they apply
@@ -418,14 +418,14 @@ instruments://
 | `kind` | `spot`, `perp`, `future`, `option`, `pool` or `outcome` |
 | `settle` | what profit and loss are paid in. For spot and a pool, the quote |
 | `price_asset` | what its prices are in. Usually the quote. A Deribit option is `ETH/USD`, with a strike in dollars and a price in ETH |
-| `qty_asset` | the asset `qty` counts. For spot and a pool, the base; for a contract, `contract:<pair>` |
+| `qty_asset` | the asset `qty` counts. For spot and a pool, the base; for a contract, `contract:<assets>` |
 | `contract_size`, `contract_asset` | what one unit of `qty` is. Binance's linear perp: `"1"` of ETH. Deribit's inverse perp: `"1"` of `fiat:usd`. For spot, `"1"` of the base |
 | `expiry` | when a future or option expires, or an outcome resolves, in epoch ms |
 | `strike`, `right` | an option's strike, and `call` or `put` |
 
-- `instruments://{pair}` answers one record. The door reads this before each entry, so a venue with thousands of pairs isn't asked for all of them. Agentix never keeps it, because a venue can change its rules.
+- `instruments://{assets}` answers one record. The door reads this before each entry, so a venue with thousands isn't asked for all of them. Agentix never keeps it, because a venue can change its rules.
 - A venue refuses an order of 0.123456789 ETH if its step is 0.0001. The door rounds and checks first, so a refusal never reaches the venue.
-- The door refuses a new entry on a pair past its `expiry`.
+- The door refuses a new entry past its `expiry`.
 - A contract is its own asset, so the [books](/threads/reconciliation#double-entry) hold it like any coin. What happens at expiry reaches them as statement `lines`, like funding.
 
 #### What a USD limit measures
@@ -436,7 +436,8 @@ instruments://
 
 ```js
 tools/call trade
-{ action_id, effect: "open" | "close" | "stop", pair, side: "buy" | "sell",
+{ action_id, effect: "open" | "close" | "stop", mode, assets,
+  side: "buy" | "sell",                       // what the mode opens with; these are spot's
   qty: { amount, asset, decimals }, order_type: "market" | "limit" | "stop",
   limit_price?, trigger_price?, reduce_only? }
 ```
@@ -456,7 +457,7 @@ tools/call trade
   price, fee, pnl, moved: [ … ], simulated, at }
 ```
 
-Amounts are whole numbers in strings, so `1e21` is refused. A report that names the wrong pair, side or asset, or more than was asked, isn't applied.
+Amounts are whole numbers in strings, so `1e21` is refused. A report that names the wrong assets, side or asset, or more than was asked, isn't applied.
 
 ### The statement
 
@@ -482,7 +483,7 @@ A thread that can't answer says why: on a read, in the standard JSON-RPC error, 
 | `rate_limited` | The venue says wait. `retry_after_ms` says how long, if the venue said | Routine calls to this thread wait, behind [the gate](#the-gate). **No kill, and it doesn't count as a missed statement** |
 | `unauthorized` | The login is missing, wrong or expired | That orb gets `reduce`, with this as the reason, until a call succeeds. You are told. Closes are still tried |
 | `venue_down` | The venue itself isn't answering | That orb gets `reduce`, as a thread not answering does, until it answers |
-| `refused` | This request can't be answered, such as a pair it doesn't list | That request fails with the reason. No kill, and it isn't retried |
+| `refused` | This request can't be answered, such as a list it doesn't have | That request fails with the reason. No kill, and it isn't retried |
 
 Anything else, or no `kind` at all, counts as a thread failing, as it does today. So a thread that says nothing is treated as the least trustworthy.
 
@@ -560,14 +561,14 @@ It serves reads, and lets an assistant raise a kill. It never serves a thread's 
 **The declared surface is the whole surface.** A thread can be read for what [its capabilities imply](#every-url) and what its manifest's `reads` add, and nothing else, whatever it lists at runtime. Anything more is refused before the thread is asked. The manifest is pinned by hash, so it can't change after install, and an update that adds a read [takes effect by itself](#what-counts-as-asking-for-more), since it is more to read and nothing more it can do.
 
 ```js
-reads: [{ name: "open_interest", uri_template: "oi://{+pair}{?at}", description: "Open interest for a pair." }]
+reads: [{ name: "open_interest", uri_template: "oi://{+assets}{?at}", description: "Open interest." }]
 ```
 
-`uri_template` is an [RFC 6570](https://www.rfc-editor.org/rfc/rfc6570) template. `{+pair}` keeps its slashes, `{id}` doesn't, and `{?at}` names what may follow in a query. `description` is at most 300 characters and goes to the model, so it is shown at install. A read of its own can't use `market`, `instruments`, `data`, `status`, `statement` or `journal`: those come from capabilities.
+`uri_template` is an [RFC 6570](https://www.rfc-editor.org/rfc/rfc6570) template. `{+assets}` keeps its slashes, `{id}` doesn't, and `{?at}` names what may follow in a query. `description` is at most 300 characters and goes to the model, so it is shown at install. A read of its own can't use `market`, `instruments`, `data`, `status`, `statement` or `journal`: those come from capabilities.
 
 ### What an agent gets
 
-**A new thread gives agents its reads with no code.** Each declared read becomes a tool named for its thread and read, such as `paper_dex_quote(pair)`, so nothing has to guess which thread is meant and the model never needs a URL. Every agent on an orb gets the same list, because nothing here moves money:
+**A new thread gives agents its reads with no code.** Each declared read becomes a tool named for its thread and read, such as `paper_dex_quote(assets)`, so nothing has to guess which thread is meant and the model never needs a URL. Every agent on an orb gets the same list, because nothing here moves money:
 
 | Comes from | Tools |
 |---|---|
@@ -612,7 +613,7 @@ bun run agx test ./my-thread
 | It checks | On a thread that declares |
 |---|---|
 | That it speaks MCP, and lists what it declares | anything |
-| Every pair within its `kinds`, and a pair it doesn't list answering `null` | `instruments` |
+| Everything it lists within its `kinds`, and a list it doesn't have answering `null` | `instruments` |
 | A quote not crossed, with `as_of`, not old | `quotes` |
 | Only closed bars, `from` and `to` honoured, oldest first, and the same past bars when asked twice | `intervals` |
 | Nothing visible before `visible_at` | `data` |

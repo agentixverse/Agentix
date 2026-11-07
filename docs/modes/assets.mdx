@@ -1,0 +1,78 @@
+---
+title: "Assets in a list"
+description: "What you trade is a bounded list of assets, and a spec says what each place in it means."
+---
+
+<Warning>**This is the target, and nothing here is built yet.** Today everything names a `pair`, such as `ETH/USDC`. Build plan M2 moves `spot` onto lists and adds `readAssets`, and M3 adds strategies over several lists.</Warning>
+
+**A list on its own means nothing. Its spec gives it meaning.** `[ETH, USDC]` is a spot position under `spot`, and two coins you supply under `pool::liquidity`. Everything that can trade fits this one rule, so a new mode never needs a new way of naming what it trades.
+
+## The rule
+
+A strategy takes a nested list of assets. A spec says what each place in the list means, how long each level can be, and how deep it goes. A list that doesn't fit is refused. Code reads a list only through its spec, never by counting places.
+
+## Two levels, two owners
+
+| Level | Owner | Example | What it says |
+|---|---|---|---|
+| **One position** | the [mode](/modes/overview) | `[ETH, USDC]` | what's held, and what pays for it |
+| **Several positions** | the [strategy](/concepts/strategies#clusters-and-lanes), by its `group` | `[[ETH, USDC], [SOL, USDC]]` | whether they run alone, get ranked, or go together |
+
+So a mode never says how positions combine, and a strategy never says what a place in a position means.
+
+## The shape of a list
+
+A mode declares its shape, and a place is either a name or a list of them.
+
+```js
+spot:             { assets: ["base", "quote"] }
+stock:            { assets: ["share"] }
+"pool::liquidity": { assets: ["first", "second"] }
+"lend::supply":   { assets: ["coin"] }
+"lend::borrow":   { assets: [{ list: "collateral", min: 1, max: 10 }, { list: "owes", min: 1, max: 1 }] }
+```
+
+- **A name is one asset,** in the `type:address` form of [the spec](/threads/spec#assets), such as `binance:ETH`. Short names are used on these pages to keep them readable.
+- **A list has a minimum and a maximum.** Every level is bounded, so nothing is open-ended.
+- **The depth is whatever the shape says,** and a list that goes deeper is refused.
+
+## Reading a list
+
+**`readAssets` is the only way to read one.** It checks the list against its spec and hands back the names, so code can't read a list without checking it, and never counts places.
+
+```js
+readAssets("spot", ["ETH", "USDC"])         // { base: "ETH", quote: "USDC" }
+readAssets("spot", ["X", "Y", "Z"])         // refused: spot takes 2 assets: base, quote. Got 3
+readAssets("lend::borrow", [["ETH"], []])   // refused: owes needs at least 1. Got 0
+```
+
+The same few helpers run wherever a list arrives: at install, at deploy, at the door and in [`agx test`](/threads/spec#conformance). Each mode has a table of good and bad lists, and its tests come from that table.
+
+## Groups
+
+A strategy's `group` gives the outer level its meaning, and it has a shape of its own.
+
+| `group` | The list | It means | Status |
+|---|---|---|---|
+| `each` | `[[ETH, USDC], [SOL, USDC]]` | the same rule runs on each, with one approval and one shared limit | M3 |
+| `rank` | `[[ETH, USDC], [SOL, USDC], …]` | one decision over them all, such as holding the strongest three | C2 |
+| `together` | `[[ETH, USDC], [BTC, USDC]]` | they open and close as one | C2 |
+| `baskets` | `[[s1, s2, s3], [s4]]` | each inner list moves as one basket | a first idea, not yet decided |
+
+A new group is one new entry, with its shape and what it means. It changes nothing in any mode.
+
+**Stocks in a list:** `[s1, s2, s3]` under `stock` with `each` is three separate stocks, each a one-place list written short.
+
+## What stays out of a list
+
+| Not in the list | Where it goes |
+|---|---|
+| How much, which side, leverage, a price range | what [a mode](/modes/overview) opens with |
+| How an account is funded | [the orb's funding](/modes/funding) |
+| Which account | the cluster's [lane](/concepts/strategies#clusters-and-lanes) |
+| What a block reads, beyond the list | the block |
+| A name to show you | the thread's `display` in `instruments://`, such as `ETH/USDC`. Nothing reads it |
+
+## In a read
+
+A read's address is the list, with each asset as one part of the path: `market://ETH/USDC/ohlc`. Only a position's own flat list goes in an address. **Open question:** how a thread serves reads on a nested list such as `lend::borrow`. Probably one read per part, decided with the first one built.

@@ -389,7 +389,7 @@ describe("mission", () => {
     "close part of it": async (s) => (await h.call("POST", `/missions/${(await missionIn(s)).id}/close`, { qty: "1" })).status,
     "close more than it holds": async (s) => (await h.call("POST", `/missions/${(await missionIn(s)).id}/close`, { qty: "99" })).status,
     "arm a stop": async (s) => (await h.call("POST", `/missions/${(await missionIn(s)).id}/stop`, { trigger_price: "0" })).status,
-    "start another on its pair": async (s) => {
+    "start another on its assets": async (s) => {
       const m = await missionIn(s);
       return (await h.call("POST", "/missions", { ...m.body, command_id: fresh() })).status;
     },

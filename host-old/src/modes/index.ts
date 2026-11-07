@@ -27,10 +27,9 @@ export const MODES: Readonly<Record<string, Mode>> = { [spot.name]: spot };
 
 /** The modes with a spec and no code. Naming one says why it's refused, rather than that it doesn't exist. */
 export const SPECCED = [
-  "option", "outcome", "pool",
+  "stock", "option", "outcome", "pool",
   "spot::isolated", "spot::cross",
   "perp::isolated", "perp::cross", "future::isolated", "future::cross", "option::written", "cfd",
-  "portfolio::margin",
   "pool::liquidity", "lend::supply", "lend::borrow", "stake",
 ] as const;
 

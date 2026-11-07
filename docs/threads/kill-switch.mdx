@@ -13,7 +13,7 @@ Every kill has the same four parts.
 
 | Part | Values |
 |---|---|
-| **Scope** | tradespace, sector, orb, thread release (every orb running it), strategy, mission |
+| **Scope** | tradespace, sector, orb, thread release (every orb running it), strategy, mission. An orb is [a lane](/concepts/strategies#clusters-and-lanes): a kill on one stops only that lane's clusters, and a kill on a strategy stops them on every lane |
 | **Level** | `reduce`, `flatten` or `freeze` |
 | **Reason** | one of the registered reasons below, naming who raised it |
 | **Lifter** | who or what may end it, fixed by the reason |

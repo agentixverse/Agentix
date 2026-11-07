@@ -22,6 +22,7 @@ A contract that never expires, with funding between longs and shorts keeping it 
 
 | | |
 |---|---|
+| **Its list** | `[tracks, settles]`: what it follows, and what profit is paid in. `[ETH, USDC]` |
 | **You hold** | the contract, as its own asset, and margin set aside for it |
 | **Worst case** | that position's margin |
 | **A thread declares** | `trade: { "perp::isolated": { order_types: ["market", "stop"], sides: ["long", "short"], max_leverage: 50 } }` |
@@ -33,11 +34,12 @@ A contract that never expires, with funding between longs and shorts keeping it 
 
 ## `perp::cross`
 
-The same contract, with one pool of margin behind every position.
+The same contract, drawing on the account's shared pool. It needs [funding](/modes/funding) of `cross` or `portfolio`.
 
 | | |
 |---|---|
-| **You hold** | every contract, against one pool |
+| **Its list** | `[tracks, settles]`, as `perp::isolated` |
+| **You hold** | the contract, against the pool |
 | **Worst case** | the whole pool |
 | **A thread declares** | `trade: { "perp::cross": { order_types: ["market", "stop"], sides: ["long", "short"], max_leverage: 50 } }` |
 | **A thread serves** | all of `perp::isolated`'s reads |
@@ -52,6 +54,7 @@ As their perp, with a date and no funding. At expiry it settles, and what happen
 
 | | |
 |---|---|
+| **Its list** | `[contract]`: one asset, named with its date |
 | **You hold** | the contract until its `expiry` |
 | **Worst case** | as its perp |
 | **A thread declares** | `trade: { "future::isolated": { … } }`, as a perp's |
@@ -67,6 +70,7 @@ Sell an option and collect the premium. You then owe whatever it turns out to be
 
 | | |
 |---|---|
+| **Its list** | `[option]`, as [`option`](/modes/outright#option) |
 | **You hold** | a short option, with margin against it |
 | **Worst case** | can pass your margin. A sold call has no ceiling |
 | **A thread declares** | `trade: { "option::written": { order_types: ["market"], sides: ["short"] } }` |
@@ -82,6 +86,7 @@ A broker's contract on a price, such as a currency, a commodity or an index. You
 
 | | |
 |---|---|
+| **Its list** | `[tracks]`: the price it follows, in the account's currency |
 | **You hold** | a position at your broker, with margin against it |
 | **Worst case** | your margin, or more, depending on the broker and on your country's rules |
 | **A thread declares** | `trade: { cfd: { order_types: ["market", "stop"], sides: ["long", "short"], max_leverage: 30 } }`. It needs a new kind in `instruments.kinds` |

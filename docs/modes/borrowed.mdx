@@ -13,28 +13,28 @@ Each position has its own margin and its own loan. If it goes wrong, only that p
 
 | | |
 |---|---|
+| **Its list** | `[base, quote]`: what you hold or short, and what backs it |
 | **You hold** | the coin and a loan, with margin set aside. Shorting holds the sale's proceeds and owes the coin |
 | **Worst case** | that position's margin |
 | **A thread declares** | `trade: { "spot::isolated": { order_types: ["market", "stop"], sides: ["long", "short"], max_leverage: 5 } }` |
-| **A thread serves** | which pairs can be borrowed, a borrow rate per coin, and the level at which the venue liquidates |
+| **A thread serves** | which lists can be borrowed, a borrow rate per coin, and the level at which the venue liquidates |
 | **A USD limit measures** | the whole position: quantity × price, not just the margin. Your loss depends on the size of the position |
 | **Money in the books** | a loan in, and the coin bought with it. Interest as `lines`. On closing, the loan is repaid |
 | **Rehearsal** | margin and interest over time, with liquidation as a stop the venue placed. It needs past borrow rates. Without them it's refused |
-| **`agx test` proves** | a pair that can't be borrowed refuses a short, closes are `reduce_only`, and interest reaches the statement |
+| **`agx test` proves** | a list that can't be borrowed refuses a short, closes are `reduce_only`, and interest reaches the statement |
 
 ## `spot::cross`
 
-The same, with one pool of margin behind every position, so one position's profit can hold up another. And one position's loss can take them all.
+The same, drawing on the account's shared pool, so one position's profit can hold up another. And one position's loss can take them all. It needs [funding](/modes/funding) of `cross` or `portfolio`.
 
 | | |
 |---|---|
+| **Its list** | `[base, quote]`, as `spot::isolated` |
 | **You hold** | every coin and every loan in one pool |
 | **Worst case** | the whole pool |
 | **A thread declares** | `trade: { "spot::cross": { order_types: ["market", "stop"], sides: ["long", "short"], max_leverage: 3 } }` |
 | **A thread serves** | all of `spot::isolated`'s reads, plus how the venue values each coin as collateral |
 | **A USD limit measures** | the whole position, as in `spot::isolated` |
 | **Money in the books** | as in `spot::isolated`. A liquidation can touch every position |
-| **Rehearsal** | must value the whole pool at every step, with a price for every coin held. So it costs more, and a test of one pair can't stand behind it alone |
+| **Rehearsal** | must value the whole pool at every step, with a price for every coin held. So it costs more, and a unit test of one cluster can't stand behind it alone |
 | **`agx test` proves** | as in `spot::isolated`, and the statement shows one pool |
-
-**Open question:** does one orb hold both isolated and cross? A venue's account can, but it makes "what's at risk" harder to read. It's a question for when one is built.

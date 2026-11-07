@@ -12,7 +12,7 @@ import { pairRules } from "../src/trading/instruments";
 const DOCS = join(import.meta.dir, "../../docs/modes");
 const PAGE = readFileSync(join(DOCS, "overview.mdx"), "utf8");
 const table = PAGE.split("\n").filter((l) => /^\| `[a-z:]+` \|/.test(l)).map((l) => l.split("|").map((c) => c.trim()));
-const rows = table.filter((r) => r.length === 6).map((r) => ({ name: r[1]!.replaceAll("`", ""), status: r[4]! }));
+const rows = table.filter((r) => r.length === 7).map((r) => ({ name: r[1]!.replaceAll("`", ""), status: r[5]! }));
 
 describe("the page and the registry", () => {
   test("every row marked built is in the registry, and every other row is specced", () => {
@@ -20,11 +20,13 @@ describe("the page and the registry", () => {
     expect(rows.filter((r) => r.status === "spec").map((r) => r.name).sort()).toEqual([...SPECCED].sort());
   });
 
-  test("every mode has its section, with all eight items", () => {
+  test("every mode has its section, with all nine items", () => {
     const pages = [...new Glob("*.mdx").scanSync(DOCS)].filter((f) => f !== "overview.mdx").map((f) => readFileSync(join(DOCS, f), "utf8")).join("\n");
     const headed = (name: string) => pages.includes(`## \`${name}\``) || pages.includes(`\`${name}\` and`) || pages.includes(`and \`${name}\``);
     expect(rows.map((r) => r.name).filter((n) => !headed(n))).toEqual([]);
-    for (const item of ["You hold", "Worst case", "A thread declares", "A thread serves", "A USD limit measures", "Money in the books", "Rehearsal", "`agx test` proves"]) expect(pages).toContain(`**${item}**`);
+    // Every table that opens with its list carries the rest.
+    expect(pages.split("| **Its list** |").length - 1).toBe(rows.length - 1);
+    for (const item of ["Its list", "You hold", "Worst case", "A thread declares", "A thread serves", "A USD limit measures", "Money in the books", "Rehearsal", "`agx test` proves"]) expect(pages).toContain(`**${item}**`);
   });
 });
 

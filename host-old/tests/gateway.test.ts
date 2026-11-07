@@ -34,7 +34,7 @@ const INTERVALS = { publishes: ["market.t.*", "data.t.*"], subscribes: ["bar.*",
 
 describe("what a manifest declares", () => {
   // Each row of the spec's table: a read, and what declares it.
-  const every = readFileSync(join(ROOT, "../docs/threads/spec.mdx"), "utf8").split("### Every URL")[1]!.split("### Pairs")[0]!;
+  const every = readFileSync(join(ROOT, "../docs/threads/spec.mdx"), "utf8").split("### Every URL")[1]!.split("### Assets")[0]!;
   const CAPS: Record<string, [object, string]> = {
     "`market_data`": [{ market_data: { intervals: ["1m"], history_days: 1 } }, "market://ETH/USDC/ohlc?interval=1m&from=1&to=2"],
     "`market_data.quotes`": [{ market_data: { quotes: true } }, "market://ETH/USDC/quote?at=1&size=2"],

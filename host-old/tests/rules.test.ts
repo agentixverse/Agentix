@@ -42,7 +42,7 @@ describe("the ledger", () => {
     const routes = [...read("host-old/src/api/server.ts").matchAll(/^\s*"((?:GET|POST|PUT|PATCH|DELETE) \/[^"]*)"/gm)].map((m) => m[1]!);
     expect(routes.length).toBeGreaterThan(50);
     const plan = readFileSync(join(ROOT, "context/build-plan.md"), "utf8");
-    const ledger = plan.slice(plan.indexOf("## Every feature, and what it still owes"), plan.indexOf("## What was admitted"));
+    const ledger = plan.slice(plan.indexOf("## Every feature, and what it still owes"), plan.indexOf("## Still open, and not tied to one feature"));
     expect(routes.filter((r) => !ledger.includes(`\`${r}\``))).toEqual([]);
   });
 });

@@ -1,0 +1,41 @@
+---
+title: "Funding"
+description: "How an account pays for what it holds. A setting on the orb, not a way of trading."
+---
+
+A [mode](/modes/overview) says what one position is. **Funding says how the whole account backs its positions.** It belongs to the orb, since [an orb is one account](/concepts/sector), and venues usually set it on the account too.
+
+<Info>**Spec, not built.** Today every orb is `cash`, since `spot` is the only mode built.</Info>
+
+| `funding` | What backs a position | Modes it allows |
+|---|---|---|
+| `cash` | what you paid in full | those with nothing borrowed, and `*::isolated`, whose margin is set aside per position |
+| `cross` | one shared pool, measured position by position | the same, plus `*::cross` |
+| `portfolio` | one shared pool, measured from the risk of everything together | the same as `cross` |
+
+**`*::isolated` and `*::cross` are about the position:** whether it has margin of its own or draws on the pool. Funding is about how the pool is measured. A position's mode must be one its orb's funding allows, and the door refuses it otherwise.
+
+## `portfolio`
+
+Instead of margin per position, the venue stresses the whole account: it asks what you'd lose if prices and volatility moved sharply, and asks you to hold that much. So a hedged book needs far less margin than the same positions alone. OKX, for example, works out maintenance margin from stress tests across nine dimensions, and lets spot holdings offset derivatives.
+
+| | |
+|---|---|
+| **Worst case** | the whole account. Low margin on a hedge means large positions, and a hedge can fail just when it matters |
+| **A thread serves** | the account's current margin requirement, in the statement. The venue's own number is the only true one |
+| **A USD limit measures** | each position alone, as its mode says. A hedge doesn't make your limit bigger |
+| **Rehearsal** | a cluster's [unit test](/concepts/strategies#a-test) can't stand behind it, since the venue's model is its own and changes. A simulation on a testnet, with the venue's own number, is the only honest rehearsal |
+| **`agx test` proves** | the statement carries the requirement, and it changes when a position does |
+
+## How venues differ
+
+- **Switching can need a clean slate.** OKX, for example, won't let you change account mode with positions or pending orders open. So funding is fixed for an orb's life at first.
+- **Isolated stays isolated.** On OKX, account modes differ only in cross margin, so an isolated position behaves the same in each.
+- **Names vary.** OKX has several account modes, including multi-currency margin, and Binance and Bybit each name theirs differently. A thread translates, as it does for everything else.
+
+**Open questions:** whether funding is read from the venue or set by you on the orb, and how to show a risk number only the venue can work out.
+
+## Sources
+
+- [OKX: multi-currency margin mode vs. portfolio margin mode](https://web3.okx.com/help/vi-multi-currency-margin-mode-vs-portfolio-margin-mode)
+- [OKX: differences in trading account modes](https://web3.okx.com/learn/differences-in-trading-account-modes)

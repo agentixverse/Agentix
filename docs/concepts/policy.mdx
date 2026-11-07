@@ -18,6 +18,7 @@ Every layer must pass.
 
 - A strategy can tighten a policy, never loosen it.
 - **Every limit names its asset, and USD is the one that fits everything.** A limit in `fiat:usd` measures every trade, whatever its asset, at [what it can lose](/threads/spec#what-a-usd-limit-measures), valued at [your price source](/threads/spec#your-price-source). Its amount is a whole number at 8 places: $100 is `10000000000`. A limit in any other asset measures only trades in that asset, and any other trade is refused, never waved through.
+- **A limit can sit on a strategy too.** A cluster with `group: each` shares one limit across its lists, such as "at most 3 open", as well as what its lane and sector say. Not built: M3.
 - **A price that can't be read refuses the trade.** No source, a source that is down, an old price: nothing opens. The same limit never stops a close.
 - **An entry is measured 1% high,** since the price can move before it fills. A position that grows in USD as the price rises blocks new entries, and never force-sells. A threshold can do that if you want it.
 - **Long-only until you say otherwise.** `allow_short` on the sector is your key; a thread declaring [a mode that can short](/modes/overview) is the venue's. A short needs both, and `spot` can't.

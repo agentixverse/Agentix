@@ -3,6 +3,8 @@ title: "Agents and missions"
 description: "A scout per sector decides in seconds. A manager per mission watches and talks with you."
 ---
 
+<Note>**Target:** this page describes [assets in a list](/modes/assets) and [orbs as lanes](/concepts/strategies#clusters-and-lanes). Until build plan M2 and M3, the code names a `pair`, and a deployment sits on one orb.</Note>
+
 Three agents with narrow jobs: the scout judges a signal, a manager minds its mission, and [the compliance officer](/threads/reconciliation#the-compliance-officer) looks into what doesn't add up.
 
 | | Scope | Memory | Job |
@@ -25,22 +27,22 @@ One runner and a definition: **what it listens to, the tools it has, and its sco
 ## When a reflex fires
 
 <Steps>
-  <Step title="Signal">A deployment's probe fires on an orb and pair, and a `signal` entry is written.</Step>
-  <Step title="Pre-check">The door is asked without creating anything: is a kill over it, is there room under every limit, is the orb and pair free, is the market data fresh? If not, a `blocked` entry is written and nothing else happens. The scout is never asked about a signal the door would refuse.</Step>
+  <Step title="Signal">A cluster's probe fires on a lane and a list of assets, and a `signal` entry is written.</Step>
+  <Step title="Pre-check">The door is asked without creating anything: is a kill over it, is there room under every limit, is that position free, is the market data fresh? If not, a `blocked` entry is written and nothing else happens. The scout is never asked about a signal the door would refuse.</Step>
   <Step title="The scout judges">It has about ten seconds. It reads the **brief**, built on the spot: recent bars, open positions, room under each limit, and recent entries. The brief is kept under its hash, and the decision cites it. **A missed deadline is a no-go**, and so is an answer in the wrong shape or a model that fails.</Step>
-  <Step title="The mission starts">`start_mission({ deployment, orb, pair, started_by })` creates the mission, in `opening`, and its manager.</Step>
+  <Step title="The mission starts">`start_mission({ deployment, cluster, orb, assets, started_by })` creates the mission, in `opening`, and its manager.</Step>
   <Step title="The entry goes to the door">The door checks everything again, then hands the action to the thread.</Step>
 </Steps>
 
 **The scout needs a model.** Set `AGENTIX_MODEL` to `provider/model`, such as `anthropic/claude-sonnet-4-6`, with the provider's own key, or add `AGENTIX_MODEL_URL` and `AGENTIX_MODEL_KEY` for any OpenAI-compatible endpoint, Ollama among them. With no model, a scout that is on says no to every signal, and says why. Agentix turns Mastra's usage reporting off.
 
-**The scout can be turned off.** Then the deployment that fired starts the mission straight after the pre-check: faster, but nothing judges the signal. Fitting a deployment then uses the template's own values, and you type any it leaves out; see [deploying](/concepts/strategies#deploying). If two deployments fire on the same orb and pair, the earlier signal wins and the other is journaled as `blocked: pair busy`.
+**The scout can be turned off.** Then the deployment that fired starts the mission straight after the pre-check: faster, but nothing judges the signal. Fitting a deployment then uses the template's own values, and you type any it leaves out; see [deploying](/concepts/strategies#deploying). If two deployments fire on the same position, the earlier signal wins and the other is journaled as `blocked: pair busy`.
 
 **You can ask the scout for a trade** ("buy 1 ETH on Main, stop 5% below"). It fits a one-trade deployment with your exits, you approve it, and the reflex enters through the door. See [a trade you ask for](/concepts/strategies#a-trade-you-ask-for).
 
 ## Missions
 
-The life of one position on one orb and pair. Only one mission per orb and pair at a time.
+The life of one position on one orb. Only one mission per orb and [list of assets](/modes/assets) at a time.
 
 ```mermaid
 stateDiagram-v2

@@ -63,7 +63,7 @@ flowchart LR
 |---|---|---|---|---|---|
 | [Signal](#signal) | probe firing | derived | journal entries that cite it | the reflex, door, scout | stated; built in Flows 05 and 06 |
 | [Door request](#door-request) | request | in memory | one transaction | the door | stated; built in Flow 04 |
-| [Mission](#mission) | position on an orb and pair | stored | `missions` | one function, on fills | stated; built in Flow 04 |
+| [Mission](#mission) | position on an orb and list of assets | stored | `missions` | one function, on fills | stated; built in Flow 04 |
 | [Action](#action) | thing done to the outside | stored | `actions` | only the door | stated; built in Flow 04 |
 | [Position](#position) | mission | derived | the sum of its fills | nobody | stated |
 | [Manager](#manager) | mission | stored | `managers`, with its conversation in Mastra's memory | events | wake rules stated; states filled in; built in Flow 06 |
@@ -75,7 +75,7 @@ flowchart LR
 | [Reconcile](#reconcile) | orb | derived | balance reports and actions | the reflex | stated; waiting for settled actions filled in; built in Flow 05 |
 | [Host](#host) | machine | in memory | the running process | boot and shutdown | stated; `draining` from the review |
 | [Sandbox](#sandbox) | release, scope and config | in memory | workerd | the spawner | `unhealthy` stated; the rest filled in; built in Flow 03 |
-| [Freshness](#freshness) | thread, pair and interval | derived | `as_of` against the clock | the clock | stated; built in Flow 05 |
+| [Freshness](#freshness) | thread, assets and interval | derived | `as_of` against the clock | the clock | stated; built in Flow 05 |
 | [Entry](#entry) | journal entry | derived | `visible_at` against the clock | the clock | stated |
 | [Release](#release) | content hash | stored | `thread_registry` | the scan, you | stated; built in Flow 02 |
 | [Attachment](#attachment) | thread on an orb | stored | `threads` | you | filled in; built in Flow 02 |
@@ -110,7 +110,7 @@ If the deployment was winding down and this was its last mission, the same commi
 
 ### Signal
 
-A probe firing and what became of it. It has no status column: the state is read from the signal entry and the entries that cite it. A probe fires at most once per deployment, orb, pair and bar, so a restart can't fire the same bar twice.
+A probe firing and what became of it. It has no status column: the state is read from the signal entry and the entries that cite it. A probe fires at most once per deployment, cluster, list of assets and bar, so a restart can't fire the same bar twice.
 
 ```mermaid
 stateDiagram-v2
@@ -123,7 +123,7 @@ stateDiagram-v2
   judging --> go: scout says go
   judging --> no_go: scout says no, late, or stale
   go --> started: start_mission succeeds
-  go --> blocked: pair busy or under a kill
+  go --> blocked: position busy or under a kill
   go --> no_go: restart, too old
   blocked --> [*]
   no_go --> [*]
@@ -153,7 +153,7 @@ stateDiagram-v2
 
 ### Mission
 
-The life of one position. It only moves forward, and one function moves it, on facts. `(orb, pair)` is held from `opening` until `closed`, which is how a second signal learns the pair is busy.
+The life of one position. It only moves forward, and one function moves it, on facts. `(orb, assets)` is held from `opening` until `closed`, which is how a second signal learns the position is busy.
 
 ```mermaid
 stateDiagram-v2
@@ -378,7 +378,7 @@ stateDiagram-v2
 
 ### Freshness
 
-Derived: `as_of` against the clock, for a thread, pair and interval. The check sits in the pre-check, so it holds with the scout off.
+Derived: `as_of` against the clock, for a thread, list of assets and interval. The check sits in the pre-check, so it holds with the scout off.
 
 ```mermaid
 stateDiagram-v2
@@ -504,7 +504,7 @@ stateDiagram-v2
 
 ### Deployment
 
-A template version fitted to one sector. `stopped` is derived from the deployment having no open missions, never written by whoever closed the last one.
+A template version fitted to one sector, with each of its clusters on a lane. It has no orb of its own. `stopped` is derived from the deployment having no open missions, never written by whoever closed the last one.
 
 ```mermaid
 stateDiagram-v2
@@ -540,7 +540,7 @@ stateDiagram-v2
 
 A deployment whose values all come from you and its template skips `fitting`: there is nothing to wait for. `fitting` is the scout at work.
 
-Archiving the orb moves its deployments through `winding_down` to `stopped` at once, since nothing can be open by then, and one still awaiting approval to `stopped`. A thread that a running deployment trades through can't be detached.
+Archiving an orb stops the clusters on that lane, since nothing can be open there by then. A deployment with no lanes left moves through `winding_down` to `stopped` at once, and one still awaiting approval to `stopped`. A thread that a running deployment trades through can't be detached.
 
 Undeploy with **close** closes only this deployment's missions, through the door. Taking an upgrade or changing values doesn't change the state. It applies to new missions only.
 
@@ -554,7 +554,7 @@ These are checked in every reachable state of the [model](#how-this-was-checked)
 | **S2** | A `failed` action never executed at the venue |
 | **S3** | A `done` action has recorded everything the venue executed |
 | **S4** | A `closed` mission has flat fills, nothing in flight and no exposure at the venue |
-| **S5** | At most one open mission per orb and pair |
+| **S5** | At most one open mission per orb and list of assets |
 | **S6** | Exposure never passes a limit, even with actions `unknown` |
 | **S7** | No action is ever created on a closed mission |
 | **S8** | The door never opens with an action unresolved, unless its orb is frozen |
@@ -603,7 +603,7 @@ The concept pages didn't have these until this page was written. Each was tested
 | 2 | Write `sent` before sending | Sent first, crash before the write: boot sees `requested`, wrongly fails it, and the venue fills it. Money moved on a failed action | S4 |
 | 3 | A "not found" answer burns the id at the thread | The message is slow, not lost. Asked, the thread says not found, so the action is `failed`. Then the message arrives and the venue fills it | S4 |
 | 4 | A close is capped by position **minus closes in flight** | Two closes each pass "no more than the position". Both fill and the mission ends short. This is review finding 11 F02 | S1 |
-| 5 | A mission starts `opening` | If it started `live` and flat and the door refused the entry, it could never close (no fills to go flat, and nothing to close). It would hold the pair forever | L1 |
+| 5 | A mission starts `opening` | If it started `live` and flat and the door refused the entry, it could never close (no fills to go flat, and nothing to close). It would hold that position forever | L1 |
 | 6 | `closed` needs nothing in flight | A flat mission closes while its entry is still out. The fill then lands on a closed mission | S4 |
 | 7 | Action state `resting` | Call a resting stop `done`, and its later fill has nowhere to go. Call it `sent`, and boot can never resolve it, so the door never opens | S13 |
 | 8 | Cancel a resting stop before closing around it | The exit closes the position and the stop fires too. The mission ends short | S1 |
@@ -640,7 +640,7 @@ The model can't settle these, because they are choices about the product. Each h
 | G | **Decided:** what pins a live mission's rules? | "Changing values edits the deployment", and `missions` stores only the deployment id. Editing would change a running mission's exits. This is 06 F03 again | A mission records the deployment version it started under. Build plan step 2.3 |
 | H | **Decided:** where do a test's missions and actions live? | The journal can belong to a test, the other tables can't, and "tests never touch a sector" | Nowhere: a test is a calculation that saves only its report, and makes no mission or action. See [three ways to try a strategy](/concepts/strategies#three-ways-to-try-a-strategy) |
 | I | **Decided:** when several deployments fire together, does the scout pick or does the earlier signal win? | The agents page says both: one for the scout's job, one under scout off | Scout on: signals from the same bar go to it as one batch. Scout off: the earlier signal wins. Build plan step 2.3 |
-| J | **Decided:** who fits a template with the scout off? | Fitting is the scout's job, and it isn't a ten-second call | Nobody needs to: a template is a recipe that states its own values, pairs, interval and size. With the scout off, those are used and you type any it leaves out, then approve. No model is needed. The old studio's compile did the same, listing what it filled in. See [deploying](/concepts/strategies#deploying) |
+| J | **Decided:** who fits a template with the scout off? | Fitting is the scout's job, and it isn't a ten-second call | Nobody needs to: a template is a recipe that states its own values, assets, interval and size. With the scout off, those are used and you type any it leaves out, then approve. No model is needed. The old studio's compile did the same, listing what it filled in. See [deploying](/concepts/strategies#deploying) |
 | K | **Decided:** can you revoke trust in a release that holds a position? | Trust has no reverse move, and removing a thread could strand a close | Yes: its orbs hold at once, its sandbox stays up only to close, and it stops when the last position closes. See [revoking trust](/threads/kill-switch#revoking-trust) |
 | L | **Decided:** how many times is a mismatched fill asked about? | "Asked again" has no end if the thread keeps sending the wrong one | After three, a `keeps_lying` kill on the orb, and you are told. The action stays `unknown`. Built in Flow 04 |
 | M | **Decided:** does a threshold crash in the reflex raise its kill? | The door refuses on a crash, but nothing says what the reflex does when it can't evaluate | Yes: treat it as `violated`, and name the block. Built in Flow 05 |
@@ -659,5 +659,5 @@ Run it with `npm run state:check`. It writes `context/state-model/results.md` an
 4. **This page against the model.** For the five modelled machines, every move the model makes must be drawn here, and every drawn move must happen in the model or be listed as not modelled. Every machine must be well formed: all states reachable, all states able to finish, no way out of a final state. Every move door.mdx and agents.mdx state must be kept, every failure row mapped, and every new word declared.
 
 <Note>
-**What this does not prove.** The model is small: one orb, up to two pairs, a few units and a limited number of faults. Bugs that need more than that can hide. The other 17 machines are checked for shape only, not behaviour. The model is a design, not the code. The host, release, attachment, orb, sector, action, mission, deployment, test and sandbox machines exist in code so far, and a test holds each one equal to its diagram here. See the [roadmap](/project/roadmap) for what runs. The conformance test for those guarantees still has to be written against real workerd and the real migrated database.
+**What this does not prove.** The model is small: one orb, up to two lists of assets, a few units and a limited number of faults. Bugs that need more than that can hide. The other 17 machines are checked for shape only, not behaviour. The model is a design, not the code. The host, release, attachment, orb, sector, action, mission, deployment, test and sandbox machines exist in code so far, and a test holds each one equal to its diagram here. See the [roadmap](/project/roadmap) for what runs. The conformance test for those guarantees still has to be written against real workerd and the real migrated database.
 </Note>

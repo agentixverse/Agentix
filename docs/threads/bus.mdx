@@ -3,6 +3,8 @@ title: "The bus and the modules"
 description: "Threads and strategies reach the host through modules with a written spec. Under them runs one pub/sub bus. The host picks which implementation sits behind each one."
 ---
 
+<Note>**Target:** this page describes [assets in a list](/modes/assets) and [orbs as lanes](/concepts/strategies#clusters-and-lanes). Until build plan M2 and M3, the code names a `pair`, and a deployment sits on one orb.</Note>
+
 <Note>**Built (build plan 1.3):** the router, with subjects, a log for what must arrive, the newest value, gaps said out loud, request and reply, and a queue per subscriber. A binding per permission for `agentix:storage`, `agentix:fills` and `agentix:bus`. Threads publish under their manifest's subjects and hear what they subscribe to. The clock, and the reflex, thresholds, managers and reconciliation as subscribers; the app's stream. `agentix:trade` and `agentix:data` are built as roles, not bindings, since a block is data and no strategy calls them: one bar step with `trade-impl` and `backtest-impl`, and history handed to a test in one batch (2.4b). **Built in 3.2:** `agentix:secrets`. **Not built yet:** `agentix:store` and `agentix:wallet`. Every call to a thread is a request on the bus. The gateway that puts outside MCP clients on it is step 3.1. Delivery into a worker, in either direction, is one HTTP request per message over its private socket: that socket is the bus's wire, not a second path; the one WebSocket per sandbox waits until rates need it. **Built in 2.6:** threads broadcast, and reconciliation and the reflex listen. The door's sweep still asks about anything in flight that has gone quiet. The log keeps the last 1,000 messages per subject.</Note>
 
 **The host is the government; threads build on its roads.** The host doesn't make data or trade. It builds the roads, keeps them safe and fast, and enforces who may use which. Everything else is a thread or a strategy built on top.
@@ -73,9 +75,9 @@ Names with dots, read from left to right, with wildcards for subscribing:
 
 | Subject | Published by |
 |---|---|
-| `market.<venue>.<pair>.bar.<interval>` | the thread that trades that pair |
-| `market.<venue>.<pair>.quote` | the same thread |
-| `market.<venue>.<pair>.depth` | the same thread, once something listens: its first listener is a panel, in step U2 |
+| `market.<venue>.<assets>.bar.<interval>` | the thread that trades it |
+| `market.<venue>.<assets>.quote` | the same thread |
+| `market.<venue>.<assets>.depth` | the same thread, once something listens: its first listener is a panel, in step U2 |
 | `mcp.<thread>.<orb>.<release>` | the host, for each call to that worker. A thread can't name these, or begin a subject with a wildcard |
 | `orders.<orb>.report` | the trading thread, for each action it reports on |
 | `statement.<orb>` | the network thread, or the paper venue on a paper orb |
@@ -83,9 +85,9 @@ Names with dots, read from left to right, with wildcards for subscribing:
 | `journal.<sector>.<type>` | the owner of each entry type, after it is written |
 | `bar.<interval>` | the host's clock, at each close: what wakes a thread whose venue doesn't push |
 | `schedule.recheck` | the host's clock, every few seconds: what wakes a thread for what can change with no close, such as its statement |
-| `wanted.<thread>` | the host, when it changes: which pairs and intervals anyone is listening for, so a venue with thousands of pairs broadcasts only those |
+| `wanted.<thread>` | the host, when it changes: which lists and intervals anyone is listening for, so a venue with thousands broadcasts only those |
 
-A pair is one word in a subject: `/` becomes `-` and `.` becomes `_`, so a perp is `ETH-USDC:USDC`. `market.*.ETH-USDC.bar.1h` subscribes to that pair's hourly bars from every venue. An orb's threads see only their own orb's `orders` and `statement` subjects.
+A [list of assets](/modes/assets) is one word in a subject: its parts join with `-`, and `.` becomes `_`. `market.*.ETH-USDC.bar.1h` subscribes to that list's hourly bars from every venue. An orb's threads see only their own orb's `orders` and `statement` subjects.
 
 ### Delivery
 
@@ -121,12 +123,12 @@ subscribes: ["bar.1m", "bar.1h"],
 | A thread that declares | Must publish | Must hear |
 |---|---|---|
 | `statement` | `statement.{orb}`, with its [statement](/threads/spec#the-statement), or `{ error: { kind, retry_after_ms } }` when it [can't answer](/threads/spec#when-it-cant-answer) | `schedule.recheck` |
-| `market_data` with `intervals` | `market.<name>.<pair>.bar.<interval>`, each closed bar, for each pair in `wanted.<name>` | `bar.*`, `wanted.<name>` |
-| `market_data` with `quotes` | `market.<name>.<pair>.quote`, for each pair in `wanted.<name>` that asks for it | `schedule.recheck`, `wanted.<name>` |
+| `market_data` with `intervals` | `market.<name>.<assets>.bar.<interval>`, each closed bar, for each list in `wanted.<name>` | `bar.*`, `wanted.<name>` |
+| `market_data` with `quotes` | `market.<name>.<assets>.quote`, for each list in `wanted.<name>` that asks for it | `schedule.recheck`, `wanted.<name>` |
 | `data` | `data.<name>.<topic>`, each new item | `schedule.recheck` |
 
 - **Answer quickly when you hear something,** and do the reading afterwards, so a slow venue doesn't delay your next message.
-- **Give each bar an id,** such as `bar:<name>:<pair>:<interval>:<t>`, since one thread can run on several orbs and each hears the clock. The router drops the repeat.
+- **Give each bar an id,** such as `bar:<name>:<assets>:<interval>:<t>`, since one thread can run on several orbs and each hears the clock. The router drops the repeat.
 - **Asking is for what isn't news:** history, an account's detail, one action's status, your price source. Those are reads.
 - **A statement carries its recent lines,** and a line can repeat: Agentix posts each once. Its `as_of` is no later than when the read began, so one read before a fill is never compared with the record after it.
 - **Silence is noticed.** A thread that declares `statement` and publishes none for three rechecks leaves its orb [unverified](/threads/reconciliation#what-each-case-becomes).

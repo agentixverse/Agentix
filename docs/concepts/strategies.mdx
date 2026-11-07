@@ -3,23 +3,30 @@ title: "Strategies"
 description: "A strategy is a folder. It is a client of a venue: the same folder runs against the engine in a test and against a real venue live."
 ---
 
+<Warning>**This page is the target.** Built today: one cluster on one orb, named by a `pair`, tested whole in a sandbox. Build plan M2 moves it onto [lists of assets](/modes/assets), M3 adds clusters and lanes, and M4 moves the engine and makes a test a unit test.</Warning>
+
 A strategy is written once, as a **template**: a folder of files. It runs as a **deployment** in a sector. The same version runs in a test, in a paper sector and in a live sector, and nothing is rewritten between them.
 
 **A strategy is a client.** The reflex reads what the strategy needs and asks for its orders. Live, a real venue answers through the door. In a test, the engine answers. The strategy can't tell which, and that is the whole design.
 
 ## Templates and blocks
 
-A template is a folder, the way a [thread release](/threads/overview#a-release) is:
+A template is a folder, the way a [thread release](/threads/overview#a-release) is. A strategy with one part keeps its blocks at the top. One with several gives each [cluster](#clusters-and-lanes) a folder of its own:
 
 ```text
-breakout/
-  strategy.json    name, needs, entry, values
+basis/
+  strategy.json    name, what's shared
   strategy.md      how you trade, in your own words: what the agents read
-  probe/           entry scanners
-  condition/       gates on an entry
-  exit/            auto exits
   threshold/       limits this strategy must never pass
   checklist.md     what the scout must confirm before a go
+  spot-leg/
+    cluster.json   mode, group, assets, needs, entry, values
+    probe/         entry scanners
+    condition/     gates on an entry
+    exit/          auto exits
+  perp-leg/
+    cluster.json
+    probe/ condition/ exit/
 ```
 
 - **Its version is the hash of all its files.** Changing any file makes a new version. A deployment keeps the version it started with, and is offered the upgrade.
@@ -30,18 +37,22 @@ breakout/
 
 ### strategy.json
 
+With one cluster, its fields sit in `strategy.json` and the folder needs nothing more:
+
 ```js
 {
   name: "breakout",
+  mode: "spot",
+  group: "each",
   needs: {
-    // What it needs, never which thread. Deploying chooses the thread.
-    spot: { trade: { order_types: ["market", "stop"] } },
+    // What it needs, never which thread. Deploying chooses the lane.
+    trade: { trade: { order_types: ["market", "stop"] } },
     news: { data: "news-eth", in_test: "pass" },
   },
-  entry: { side: "buy", stop: "close(0) - stop_atr * atr(14)", target: "close(0) + 4 * atr(14)" },
+  entry: { open: { side: "buy" }, stop: "close(0) - stop_atr * atr(14)", target: "close(0) + 4 * atr(14)" },
   values: {
     // Its defaults, as a recipe states its quantities. A deployment takes them unless you give your own.
-    pairs: ["ETH/USDC"],
+    assets: [["ETH", "USDC"], ["SOL", "USDC"]],
     interval: "1h",
     qty: { amount: "1000000000000000000", asset: "erc20:0xC02a…", decimals: 18 },
     stop_atr: 2,
@@ -49,11 +60,41 @@ breakout/
 }
 ```
 
-- **`needs` names a capability, never a thread.** `spot` needs anything that can trade with market and stop orders; `news` needs a data thread that publishes the `news-eth` topic. The same folder trades Binance in one sector and Uniswap in another.
+- **`mode` says what a position is, and `assets` lists them.** [A mode's spec](/modes/overview) says what each place in a list means, and refuses one that doesn't fit, so `spot` refuses `[x, y, z]`.
+- **`group` says how the lists work together.** [`each` runs the rule on each one.](/modes/assets#groups)
+- **`entry.open` is what the mode opens with.** For `spot` it's a side. Another mode has its own words, such as a price range for `pool::liquidity`.
+- **`needs` names a capability, never a thread.** `spot` needs anything that can trade with market and stop orders; `news` needs a data thread that publishes the `news-eth` topic. The same folder trades Binance in one sector and another venue in the next.
 - **What a block reads is read from the block.** A strategy only states what can't be read from it: which topic a role means, and how a gate behaves in a test that can't give it. A 1h trend gating a 5m entry, and news gating a breakout, are the same thing: `close("1h", 0) > sma("1h", close, 50, 1)`, and `data("news", "score") > 0`.
 - **A named value is a number the blocks use,** such as `stop_atr`. It goes into a block before the block is checked, so it can also be how far back the block reads. Changing it edits the deployment, not the logic.
 - **The warm-up is read from the blocks:** the longest lookback any of them uses. Every run reads those bars first, so a block always sees a window of the same length, live or in a test.
-- **The orb is never in a template,** since a template belongs to every sector and an orb to one.
+- **The orb is never in a template,** since a template belongs to every sector and an orb to one. Deploying chooses the lanes.
+
+## Clusters and lanes
+
+**A strategy is made of clusters, and orbs are the lanes they run on.** A deployment is the strategy running live, in its sector. It isn't under any one orb: it can work a single lane or several.
+
+| | What it is | Says |
+|---|---|---|
+| **Lane** | an [orb](/concepts/sector): one account, where money sits | where a cluster's trades go |
+| **Cluster** | blocks that belong together, on one lane, in one mode | its mode, its `group`, its assets, its blocks and exits |
+| **Deployment** | the whole strategy, live | which lane each cluster runs on, and every value |
+
+**A combination is a strategy, never a mode.** A basis trade is a `spot` cluster on one lane and a `perp::isolated` cluster on another, in one strategy. An arbitrage is the same mode on two lanes.
+
+**Cluster so that each part can be tested.** A strategy is a set of if-this-then-that rules, and a cluster is a set of rules you can [test on their own](#a-test). It's up to you to draw that line well: if a part can't be tested alone, it's two parts tangled, or it belongs to [simulation](#three-ways-to-try-a-strategy). Agentix doesn't make the shape of a test mirror how a strategy looks on screen.
+
+**A cluster can depend on another, and has to say so.**
+
+```js
+// perp-leg/cluster.json: only short the perp while the spot is held
+depends: { on: "spot-leg", when: "open", in_test: "pass" }
+```
+
+The strategy runs it live. In a unit test, the other cluster isn't there, so `in_test` says how to behave, as it does for [a need](#what-a-block-needs-and-what-a-test-can-give), and the report says what it assumed. So a passing test can't hide an assumption.
+
+**What a kill covers:** a kill on an orb stops only the clusters on that lane. A kill on the strategy stops them all. Archiving an orb stops that lane's clusters and leaves the rest. A strategy whose last lane goes is `stopped`.
+
+**A group that opens and closes together across lanes** is `together`, and it isn't built. Build plan C2 decides what happens when one side fills and the other doesn't.
 
 ## The reflex
 
@@ -63,9 +104,9 @@ On each event, the reflex runs each kind of block in one fixed order, the old ru
 
 | Kind | Runs | Sees | Must return |
 |---|---|---|---|
-| **probe** | on each close, for each pair | the bars of its inputs, data subjects, indicators | `true` or `false` |
+| **probe** | on each close, for each list of assets in its cluster | the bars of its inputs, data subjects, indicators | `true` or `false` |
 | **condition** | when a probe fires | the same, plus which probe fired | `true` or `false` |
-| **entry** | when every condition passes | the same | a side; a stop and a target, as prices |
+| **entry** | when every condition passes | the same | what its mode opens with, such as a side; a stop and a target, as prices |
 | **auto exit** | on each close, while the mission is open | the same, plus `position`, `entry_price`, `bars_held` | close or not; a new stop, which only moves your way |
 | **threshold** | on each close and each fill | the sector's facts: open missions, fills, realized P&L per asset | `true` or `false`, with its kill level |
 | context, checklist | never | — | prose the agents read |
@@ -134,13 +175,17 @@ A test over a range where live ran replays those recorded answers. Everywhere el
 
 ## Three ways to try a strategy
 
-| | A test | A forward test | Live |
+**A test is a unit test, and a simulation is the full run.** One tells you whether a part makes sense, in seconds. The other tells you whether the parts work together, on the clock.
+
+| | A test | A simulation | Live |
 |---|---|---|---|
+| Covers | one cluster | the whole strategy, across its clusters and lanes | the whole strategy |
 | Where | the studio | a deployment in a paper sector | a deployment in a live sector |
 | Its bars come from | the threads' stores, in the order each became visible | the bus, as bars close | the bus, as bars close |
 | Orders are answered by | the engine, with [the costs you set](#a-test) | the paper venue, through the door | the venue, through the door |
 | Agents | none, and their recorded answers where live ran | the scout and managers | the scout and managers |
 | What is kept | only its report | the journal | the journal |
+| Can't tell you | how clusters interact | what would have happened last year | — |
 
 ### One engine
 
@@ -159,24 +204,25 @@ A test over a range where live ran replays those recorded answers. Everywhere el
 Every run is the same three steps on each event, in the order events became visible:
 
 1. **The reflex:** what the blocks say about the event that just became visible.
-2. **Decide:** the door's checks, as one function: the kill switch, policy, limits, the pair being free. It returns the entries to write, or a refusal.
+2. **Decide:** the door's checks, as one function: the kill switch, policy, limits, the position being free. It returns the entries to write, or a refusal.
 3. **Apply:** the record, as one function: entries in, the new state out (missions, positions, postings).
 
 **In a test the engine owns time.** It hands the strategy the event at t, takes its orders, and only then moves on. Live, the wall clock moves on instead. That is what makes a test repeatable and keeps the strategy from seeing past t. It is borrowed from co-simulation, where a part asks for time to advance and is granted it (HLA, IEEE 1516), and from trading firms, which test against an exchange simulator that speaks the same protocol as the exchange.
 
-**Where each part runs.** The reflex is WebAssembly, in the strategy's sandbox, in both modes. Decide and apply are plain functions with money in whole numbers, so they give the same answer in Bun and in workerd: the door runs them live, and the test runs them in its sandbox. So does the door's whole question before an entry: one function in one order, and the door and a test only differ in where its answers come from. A table of refusals runs against both, and each must give the same words.
+**Where each part runs.** The reflex is WebAssembly, in both. Decide and apply are plain functions with money in whole numbers, so they give the same answer anywhere: the door runs them live, and a test runs them in its worker. So does the door's whole question before an entry: one function in one order, and the door and a test only differ in where its answers come from. A table of refusals runs against both, and each must give the same words.
 
-**A test and the paper venue are two simulators, sharing their rules.** One replays the past in seconds; the other keeps an account apart from the books today, so reconciliation has something to check. They share how an order fills, and [one table of what can be simulated](/threads/paper#what-it-trades). The door also checks threshold blocks before an action, with the same reflex binary. That is safe outside a sandbox because WebAssembly can touch only what it is handed, and a block is data, not code: it can't loop, reach the network or write anything.
+**A test and the paper venue are two simulators, and two things stay the same between them: the money sums and the door's refusals.** One replays the past in seconds; the other keeps an account apart from the books today, so reconciliation has something to check. Beyond those two, a test doesn't try to mirror the whole deployment. The door also checks threshold blocks before an action, with the same reflex binary. That is safe outside a sandbox because WebAssembly can touch only what it is handed, and a block is data, not code: it can't loop, reach the network or write anything.
 
 ### A test
 
-A test is **a calculation, not a place**. There is one tradespace. A test makes no sector, orb, mission, action or journal entry, so it can't reach money and leaves nothing to clean up. **It runs in a sandbox of its own with no bindings:** the host reads the history and hands it over in one batch, the reflex and the engine walk it, and the report comes back named by its hash. So it can't hold up the door, and cancelling it stops the sandbox.
+A test is **a unit test of one cluster, and a calculation, not a place**. There is one tradespace. A test makes no sector, orb, mission, action or journal entry, so it can't reach money and leaves nothing to clean up. **It runs off the host's main thread, in a worker:** every mode needs an engine of its own shape, and some need more than a sandbox can load. The host reads the history and hands it over in one batch, the reflex and the engine walk it, and the report comes back named by its hash. So it can't hold up the door, and cancelling it stops the sandbox.
 
 **It trades the way live would:**
 
-- **The whole deployment:** its one pair, one starting balance, and the door's own question, so it refuses what live would refuse: policy, limits, thresholds, one mission per orb and pair. The starting balances come from an orb you name, read and never touched, or from numbers you give. With no orb named, the report says your rules weren't applied.
-- **The venue's limits:** only the order types, sides and kinds the venue's thread declares, the pair's minimums, its lot steps and its tick. A thread that serves only prices is held to the paper venue's. A close sells what fits the lot, and what is smaller stays as dust.
-- **Only what can be simulated:** the [portfolio modes](/modes/overview) that are built, which today is `spot`. A short, a perp or a pool is refused. A wrong simulation is worse than none.
+- **One cluster:** its lists, one starting balance, and the door's own question, so it refuses what live would refuse: policy, limits, thresholds, one mission per position. The starting balances come from an orb you name, read and never touched, or from numbers you give. With no orb named, the report says your rules weren't applied.
+- **The venue's limits:** only the order types, sides and kinds the venue's thread declares, the instrument's minimums, its lot steps and its tick. A thread that serves only prices is held to the paper venue's. A close sells what fits the lot, and what is smaller stays as dust.
+- **Only what can be simulated:** the [portfolio modes](/modes/overview) that are built, which today is `spot`. A mode brings what's different about it: what it reads, how it fills, and what accrues while it's held. A mode that can't honestly be tested says `test: null`, and goes to simulation only. A wrong simulation is worse than none.
+- **Blocks a thread contributes stay in a sandbox,** if they're someone else's code, and the engine calls them.
 - **Thresholds run on this test's own trades,** on each fill and close. `reduce` stops entries while violated, and `flatten` closes and stands.
 - **A limit in USD is priced from your source's history** at each bar, as the door would have priced it. A source with no past refuses every entry, as the door does when it can't price a trade.
 - **Fills come late and cost something:** an order goes out after the close, waits the delay, and fills at the next bar's open plus slippage and the fee. A fill is capped to a share of the bar's volume, so it can come in part.
@@ -186,11 +232,11 @@ A test is **a calculation, not a place**. There is one tradespace. A test makes 
 
 - **Each cost is one value or a range.** A range runs the test once for each combination and shows how the result changes, so you see how much cost the strategy can bear before it stops paying. It costs little: the blocks decide the same way whatever the costs, so the reflex runs once and only the fills are priced again.
 - **A cost you don't set takes its default,** and the report names where each one came from: you, your account, your fills, or a fixed default.
-- **The defaults get better as you trade.** The fee is your account's real rate, when the venue's thread serves it in [the statement](/threads/spec#the-statement), and a paper orb's own setting is named as that. Slippage and delay are the median of your own live entries on that thread and pair, each against the bar it was placed at, once there are 30. Simulated fills never count. Until then a fixed default is used, and the report lists it as a fidelity gap.
+- **The defaults get better as you trade.** The fee is your account's real rate, when the venue's thread serves it in [the statement](/threads/spec#the-statement), and a paper orb's own setting is named as that. Slippage and delay are the median of your own live entries on that thread and list, each against the bar it was placed at, once there are 30. Simulated fills never count. Until then a fixed default is used, and the report lists it as a fidelity gap.
 
 **And it is honest about itself:**
 
-- **It takes seconds for a year of one-minute bars.** The test runs in its sandbox, with the year read in one batch. The reflex answers once for every bar, since a block's answer doesn't depend on what the engine holds, and the engine walks those answers. Only an exit that reads its trade is asked bar by bar.
+- **It takes seconds for a year of one-minute bars.** The test runs in its worker, with the year read in one batch. The reflex answers once for every bar, since a block's answer doesn't depend on what the engine holds, and the engine walks those answers. Only an exit that reads its trade is asked bar by bar.
 - **Its range ends before now,** since only closed bars exist. It reads the warm-up before its first bar.
 - **Data comes as it was known.** A data thread serves its own history, each item stamped with when it became known. One that can't has its blocks disarmed.
 - **Its report is named by a hash:** the same test gives the same hash. It names the settings it used, the version of every thread and indicator, and lists its fidelity gaps: every way live will differ.
@@ -198,7 +244,7 @@ A test is **a calculation, not a place**. There is one tradespace. A test makes 
 
 ### The shadow
 
-**Every live deployment has a shadow:** the test of its own version, over exactly the bars live saw, rerun as bars arrive. Live and its shadow are compared trade by trade, and each difference names its cause from the journal:
+**Every live cluster has a shadow:** the test of its own version, over exactly the bars live saw, rerun as bars arrive. Live and its shadow are compared trade by trade, and each difference names its cause from the journal:
 
 | Live differs because | Seen in |
 |---|---|
@@ -213,13 +259,13 @@ That shows what the agents add over the mechanics, and where live leaks. It borr
 
 **Live becomes history.** The market thread keeps every bar it publishes in its store, so tomorrow's test reads exactly what live saw today. Each decision keeps a fingerprint of the window it read. A replay that reads different bars says the history changed since live decided.
 
-<Note>**Built (build plans 2.4, 2.4b):** everything above but the shadow (4.3). A year of one-minute bars with 44,300 fills takes 7 to 9 seconds on this machine. Reading the year and storing its report still hold the host for a moment: under half a second for that size, and about 3 seconds for an extreme year with 350,000 fills. **Not built:** strategy-level `threshold/` blocks and blocks a thread contributes (4.1); [other portfolio modes](/modes/overview), as they're needed (3.6); reading smaller bars, needed once a target can rest at a venue, since two resting orders can tie inside one bar. Slippage and delay measured from fills are built, and have nothing to read until a real venue connects.</Note>
+<Note>**Built (build plans 2.4, 2.4b):** everything above but the shadow (4.3). A year of one-minute bars with 44,300 fills takes 7 to 9 seconds on this machine. Reading the year and storing its report still hold the host for a moment: under half a second for that size, and about 3 seconds for an extreme year with 350,000 fills. **Not built:** strategy-level `threshold/` blocks and blocks a thread contributes (4.1); [other portfolio modes](/modes/overview), as they're needed (3.6); a test as a cluster's unit test, in a worker (M4). Today a test is the whole deployment, in a sandbox; reading smaller bars, needed once a target can rest at a venue, since two resting orders can tie inside one bar. Slippage and delay measured from fills are built, and have nothing to read until a real venue connects.</Note>
 
 ## Deploying
 
 <Steps>
-  <Step title="Every need is met">Each need is matched to something in the sector: a trading need to an orb whose threads can do it, a data need to an installed data thread that publishes it. A need nothing meets is refused, by name.</Step>
-  <Step title="Every value is filled">The orb, pair, interval and size, each from the first place that has it: what you said; then the template's own value; then, with the scout on, the scout's choice for the sector. A value nobody gave is refused, by name. A template that trades several pairs needs you to pick one, and refuses a pair it doesn't list.</Step>
+  <Step title="Every need is met">Each cluster is matched to a lane: an orb whose threads declare its mode and needs, and whose [funding](/modes/funding) allows it. Each data need is matched to an installed data thread that publishes it. A need nothing meets is refused, by name.</Step>
+  <Step title="Every value is filled">Each cluster's lane, assets, interval and size, each from the first place that has it: what you said; then the template's own value; then, with the scout on, the scout's choice for the sector. A value nobody gave is refused, by name. A list that doesn't fit its mode is refused, by name.</Step>
   <Step title="You approve every value">The deployment waits in `awaiting_approval`, showing each value and each match with where it came from, and a `values_hash` of exactly those. "You didn't say, so I chose" is said out loud, so approving means something. Approving sends that hash back, and is refused if the values aren't the ones you were shown. Declining stops it, and nothing ran.</Step>
   <Step title="The deployment pins the version">Template version plus the sector's values. Editing the template later doesn't change it; the deployment is offered the upgrade.</Step>
 </Steps>
@@ -228,7 +274,7 @@ Changing values edits the deployment. Changing logic edits the template and make
 
 **With the scout off, no agent is asked anything,** neither about signals nor about fitting. The template's own values are used, and you type any it leaves out. A template that states every value deploys with no model at all. With no model set, it works the same way.
 
-Built: values from you and the template, matching needs, the refusal that names what's missing, and approval pinned to what you saw. Not built yet: the scout filling what's missing, picking the orb for you, pause and wind-down, and a trade you ask for.
+Built: values from you and the template, matching needs, the refusal that names what's missing, and approval pinned to what you saw, for one cluster on one orb. Not built yet: several clusters and lanes (M3), the scout filling what's missing (4.1c), pause and wind-down (4.1a), and a trade you ask for (4.1b).
 
 ## A trade you ask for
 
@@ -241,6 +287,8 @@ Every trade comes from a deployment, so every position has an exit. A trade you 
   <Step title="The reflex enters through the door">With every check the door makes, and the kill switch over it. The mission records `started_by: user`. The scout doesn't judge the signal again: you already approved it.</Step>
   <Step title="It winds down by itself">The deployment was for one trade. When that mission closes, the deployment moves to `winding_down`, then `stopped`.</Step>
 </Steps>
+
+**It's one list on one lane,** such as `[ETH, USDC]`.
 
 **With the scout off,** the app's order ticket opens instead, with what you asked for filled in. You pick a template for its exits, and its values arrive prefilled; you complete the rest and approve. Everything after that is the same.
 

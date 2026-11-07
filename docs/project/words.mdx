@@ -9,15 +9,19 @@ description: "Agentix uses its original words. A new word has to prove no existi
 | **sector** | One shared file: a journal, actions and positions, with one scout | `sectors` |
 | **orb** | One account where money sits, made by exactly one network thread | `orbs` |
 | **thread** | An installed extension that brings a facility into Agentix | `thread_registry`, `threads` |
-| **pair / asset** | One thing that can be traded in an orb, named by its thread: `ETH/USDC` spot, `ETH/USDC:USDC` a perp. Assets use ids like `erc20:0x…` and `native:eth` | the agentixverse thread spec |
-| **portfolio mode** | What you hold, how it's paid for and how you can lose it: `spot`, `perp::isolated`. A thread declares the ones it trades | your direction, 2026-11-07, named in the form of `storage::isolated` |
+| **asset** | One thing that can be held, by id, such as `erc20:0x…` or `native:eth`. What you trade is [a list of them](/modes/assets), which a mode's spec reads | the agentixverse thread spec |
+| **pair** | Only a name to show you now, such as `ETH/USDC`: the thread's `display`. Nothing reads it | the agentixverse thread spec |
+| **lane** | An orb, as a strategy sees it: where one cluster's trades go | your direction, 2026-11-07 |
+| **cluster** | Blocks that belong together, on one lane, in one mode: what a test tests | your direction, 2026-11-07 |
+| **simulation** | A whole strategy, on a paper sector, on the clock. A test covers one cluster | your direction, 2026-11-07 |
+| **portfolio mode** | What one position holds, what names it and how you can lose it: `spot`, `perp::isolated`. A thread declares the ones it trades | your direction, 2026-11-07, named in the form of `storage::isolated` |
 | **template** | A strategy as written: a folder of files, tested in the studio | the studio's strategy folders |
 | **deployment** | A template version fitted to one sector | deployment cards, `deployed_compilation_id` |
 | **block** | One unit of a strategy or policy, written as an expression: probe, condition, entry, auto exit, threshold; or prose: context, checklist | the strategy model |
 | **reflex** | The one program that runs every strategy's blocks, with no model | `how-things-move.md` |
 | **policy** | Blocks that belong to a place: tradespace, sector, orb | "Sector Policy" |
 | **scout** | The sector's agent: go or no-go, and which deployment | the agents page |
-| **mission** | The life of one position on one orb and pair | `trade_actions` |
+| **mission** | The life of one position on one orb | `trade_actions` |
 | **manager** | The mission's agent, with its own memory | the agents page |
 | **journal** | The sector's append-only record | `journal_entries` |
 | **action** | Anything done to the outside world: a trade, a transfer or a signature | `trade_actions` |

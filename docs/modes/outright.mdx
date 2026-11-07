@@ -13,16 +13,35 @@ Buy a coin or a share, hold it, and sell it later. It only opens with a buy: sho
 
 | | |
 |---|---|
+| **Its list** | `[base, quote]`: what you hold and what you pay with. `[ETH, USDC]` |
 | **You hold** | the coin itself |
 | **Worst case** | what you paid, if the price goes to zero |
 | **A thread declares** | `trade: { spot: { order_types: ["market", "stop"], brackets: false } }`, with `spot` in `instruments.kinds`. `market` is required, so a kill can always close |
-| **A thread serves** | `instruments://{pair}` and `trade`, `cancel` and `status://action/{id}`. A price from `…/quote` or `…/ohlc` to rehearse on |
+| **A thread serves** | `instruments://{assets}` and `trade`, `cancel` and `status://action/{id}`. A price from `…/quote` or `…/ohlc` to rehearse on |
 | **A USD limit measures** | quantity × price |
 | **Money in the books** | a buy moves the quote out and the coin in, and a fee comes out of either. A sell is the reverse |
-| **Rehearsal** | [fills from real data](/threads/paper#how-an-order-fills), with the same sums in a test and on paper. Market and stop orders. It can't show your own market impact or your place in a queue |
-| **`agx test` proves** | every pair is `spot`, sizes follow the lot step, an order fills or is refused as declared, and asking twice with one id acts once |
+| **Rehearsal** | [fills from real data](/threads/paper#how-an-order-fills), with the same sums in a unit test and a simulation. Market and stop orders. It can't show your own market impact or your place in a queue |
+| **`agx test` proves** | everything it lists is `spot`, sizes follow the lot step, an order fills or is refused as declared, and asking twice with one id acts once |
+
+**Stocks that a venue quotes against a currency, such as `GOOG/USD`, can also be `spot`.** The thread chooses, by how its venue works.
 
 **A close never needs `reduce_only`.** Selling more than you hold is refused, so a spot close can't flip into a short.
+
+## `stock`
+
+Buy a share in your account's currency. A broker's account has one currency, so a share needs no second asset, and a strategy's list reads as `[s1, s2, s3]`.
+
+| | |
+|---|---|
+| **Its list** | `[share]`: the share. What pays for it is the account's currency |
+| **You hold** | the share |
+| **Worst case** | what you paid |
+| **A thread declares** | `trade: { stock: { order_types: ["market", "stop"] } }`. It needs a new kind in `instruments.kinds` |
+| **A thread serves** | as `spot`, plus the hours its market is open |
+| **A USD limit measures** | quantity × price, in the account's currency |
+| **Money in the books** | as `spot`, with dividends and splits as statement `lines` |
+| **Rehearsal** | fills from real data, with a closed market refusing new entries. A split in the history must be adjusted, or a test sees a crash that never happened |
+| **`agx test` proves** | a closed market answers `closed`, and a dividend reaches the statement |
 
 ## `option`
 
@@ -30,14 +49,15 @@ Buy the right, not the duty, to buy or sell at a set price by a set date.
 
 | | |
 |---|---|
+| **Its list** | `[option]`: one asset, since a contract is its own asset, named with its strike, right and expiry |
 | **You hold** | the option, which is its own asset |
 | **Worst case** | the premium, if it expires worthless |
 | **A thread declares** | `trade: { option: { order_types: ["market"] } }`, with `option` in `instruments.kinds` |
-| **A thread serves** | `expiry`, `strike` and `right` in `instruments://{pair}`, and `…/quote`, since the premium is only known from the venue. `…/mark` is useful |
+| **A thread serves** | `expiry`, `strike` and `right` in `instruments://{assets}`, and `…/quote`, since the premium is only known from the venue. `…/mark` is useful |
 | **A USD limit measures** | the premium: quantity × price × `price_asset` in USD |
 | **Money in the books** | the premium out, the option in. At expiry, its value comes back as a statement `line`, or it goes to nothing |
 | **Rehearsal** | needs settlement at expiry, and an option's price history, which few venues keep. Without one, it stays refused rather than guessed |
-| **`agx test` proves** | no pair lacks a strike, right or expiry, and a pair past its expiry refuses new entries |
+| **`agx test` proves** | nothing lacks a strike, right or expiry, and one past its expiry refuses new entries |
 
 ## `outcome`
 
@@ -45,6 +65,7 @@ Buy one side of a prediction, such as `FED-CUT-DEC-YES/USDC`. It pays a set amou
 
 | | |
 |---|---|
+| **Its list** | `[side, pays]`: the side you hold, and what it pays in. `[FED-CUT-DEC-YES, USDC]` |
 | **You hold** | that side's share |
 | **Worst case** | what you paid. Selling a side you don't hold can lose its full payout |
 | **A thread declares** | `trade: { outcome: { order_types: ["market"] } }`, with `outcome` in `instruments.kinds` |
@@ -60,6 +81,7 @@ Swap one coin for another against a pool, such as `ETH/USDC@500`, signed by your
 
 | | |
 |---|---|
+| **Its list** | `[from, to]`: what you swap out of and into. Which pool is in their names or the thread's rules |
 | **You hold** | the coin you swapped into |
 | **Worst case** | what you paid, plus gas, even when a swap reverts |
 | **A thread declares** | `trade: { pool: { order_types: ["market"] } }`, with `pool` in `instruments.kinds` and `sign`. Its network has `custody: "wallet"` |

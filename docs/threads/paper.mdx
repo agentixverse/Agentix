@@ -5,9 +5,9 @@ description: "How a paper sector trades on a real thread's real data, without an
 
 <Note>**Built (build plans 2.1b, 2.2, 3.1e):** the entry in front of a real thread, starting money, balance checks and holds, fills, wake and replay, the statement and drills. Limit orders come with build plan 4.5, since the door sends only market and stop orders. A paper orb's reports don't list [the gaps below](#what-it-cant-tell-you) until build plan 4.2.</Note>
 
-A paper orb uses the real thread, such as Binance, with its real prices and its real pair rules. Everything above the thread runs as it does live: the reflex, the scout, the managers, the door, the kill switch, the journal and the books. **Only the spec's money routes are replaced,** by a venue that keeps a simulated account. The thread and its author have nothing to do for this.
+A paper orb uses the real thread, such as Binance, with its real prices and its real rules. Everything above the thread runs as it does live: the reflex, the scout, the managers, the door, the kill switch, the journal and the books. **Only the spec's money routes are replaced,** by a venue that keeps a simulated account. The thread and its author have nothing to do for this.
 
-It is the same split as NautilusTrader's sandbox: real market data, simulated execution. A test and a paper orb differ in their clock and in what stands behind the door, not in the rules they obey.
+It is the same split as NautilusTrader's sandbox: real market data, simulated execution. A [test](/concepts/strategies#a-test) and a paper orb differ in what they cover, their clock and what stands behind the door, not in the money sums or the door's refusals. A paper sector is where a whole strategy gets [simulated](/concepts/strategies#three-ways-to-try-a-strategy).
 
 ## Who answers what
 
@@ -39,9 +39,9 @@ POST /orbs
 ```
 
 - **`starting` is required.** There is no default wallet, as a default would hide how much a result depended on it.
-- **Assets keep their real names,** so pair rules and prices apply to them.
+- **Assets keep their real names,** so the venue's rules and prices apply to them.
 - **The starting money is a deposit.** It arrives as a `deposit` line on the venue's first statement and posts to `external`, like any deposit. Adding more later works the same way.
-- **The reads are tried when the orb connects.** It asks for the instruments and for a quote or bar of one pair. If the thread can't answer without a login, the orb is refused with the thread's own reason. Nothing is declared for this: asking is the only proof.
+- **The reads are tried when the orb connects.** It asks for the instruments and for a quote or bar of one list. If the thread can't answer without a login, the orb is refused with the thread's own reason. Nothing is declared for this: asking is the only proof.
 - **A reset is a new orb.** Entries are never deleted.
 
 A venue that needs a login for its data needs one here too, through [secrets](/threads/spec#secrets), or its own demo account, as a [simulated thread](#simulated-threads).
@@ -72,7 +72,7 @@ Each order reads the price after your delay, then takes the first of these the t
 | bars only | at the next bar's open, plus your slippage, capped to your share of the bar's volume |
 
 - **A stop** fires when the price reaches it, then fills as a market order. When the price gaps past it, it fills at the gap, not at the trigger.
-- **It refuses to guess.** A quote that is old, one-sided or crossed rejects the order. So does a closed market or a pair the thread no longer lists. Resting orders wait.
+- **It refuses to guess.** A quote that is old, one-sided or crossed rejects the order. So does a closed market or something the thread no longer lists. Resting orders wait.
 
 **The costs are the [same settings as a test's](/concepts/strategies#a-test):** fee, slippage, delay and share of volume, plus which coin pays the fee, given as `costs` when you make the orb. If you leave one out: a 10 basis point fee, 5 of slippage, no delay, all of a bar's volume, and the fee from the coin received.
 

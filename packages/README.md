@@ -53,7 +53,7 @@ host/src/           main · composition · readiness
 3. **Packages never import each other's code.** `kernel` sits under all of them. `sandbox`, `harness` and `tradespace` are siblings, and `host` wires them together: it answers the `ports.ts` that sandbox and harness declare, and hands tradespace the `act` capability. This is the old plan's rule (`repository-structure.md` §7).
 4. **The door holds the only key.** Host hands sandbox's `act` to `trading/door` alone. An agent's tools reach the door through `harness/ports.ts`.
 5. **Imports go through `index.ts` only.**
-6. **There is one tradespace.** A paper sector tries a strategy on the wall clock. A studio test is a calculation that saves only its report.
+6. **There is one tradespace.** A paper sector simulates a whole strategy on the wall clock. A studio test is a unit test of one cluster: a calculation that saves only its report.
 
 `host-old/tests/rules.test.ts` checks rules 1, 3 and 5 on the code, wherever it sits. It reads each table's owner from the
 write-ups' `Owns` lines, and allows a write only from that owner or from a host-old file its `Today` lines name, so the

@@ -49,6 +49,7 @@ Check this table against the code when the move starts. It will have grown.
 - [ ] **Packages never import each other.** `kernel` sits under them, and `host` wires them, as `packages/README.md` says.
 - [ ] **Imports go through `index.ts`,** and each package's surface stays small enough to read.
 - [ ] **Plain functions for sums,** with no storage, clock or reads, so a test and a paper orb run the same ones.
+- [ ] **Decide where the runner lands:** M4's engine, in a worker, and each mode's test part.
 - [ ] **Decide where modes land.** `sandbox` and `tradespace` both need them, and neither may import the other, so `packages/modes` under both, like `kernel`, is the first candidate.
 
 ## How files move
