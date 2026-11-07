@@ -1,0 +1,77 @@
+{
+  "type": "strategy",
+  "name": "rotation",
+  "interval": "1h",
+  "needs": {},
+  "values": {
+    "budget": {
+      "range": {
+        "min": 50,
+        "max": 150,
+        "pick": "agent",
+        "moves": "larger when most of the coins are trending up"
+      }
+    },
+    "stop_atr": 2
+  },
+  "children": [
+    {
+      "type": "select",
+      "name": "best-two",
+      "of": "entry",
+      "where": { "formula": "self.wants" },
+      "by": { "formula": "close(0) / close(20) - 1" },
+      "max": 2,
+      "counts": "held"
+    },
+    {
+      "type": "cluster",
+      "name": "majors",
+      "mode": "spot",
+      "lane": "main",
+      "lists": [
+        ["binance:ETH", "binance:USDT"],
+        ["binance:SOL", "binance:USDT"],
+        ["binance:BNB", "binance:USDT"],
+        ["binance:XRP", "binance:USDT"],
+        ["binance:ADA", "binance:USDT"],
+        ["binance:AVAX", "binance:USDT"],
+        ["binance:LINK", "binance:USDT"],
+        ["binance:DOT", "binance:USDT"],
+        ["binance:ATOM", "binance:USDT"],
+        ["binance:NEAR", "binance:USDT"],
+        ["binance:ARB", "binance:USDT"],
+        ["binance:OP", "binance:USDT"]
+      ],
+      "children": [
+        {
+          "type": "probe",
+          "name": "trend",
+          "code": { "formula": "close(0) > sma(close, 50, 1)" }
+        },
+        {
+          "type": "condition",
+          "name": "volume",
+          "code": { "formula": "volume(0) > sma(volume, 20, 1)" }
+        },
+        {
+          "type": "entry",
+          "name": "buy",
+          "trade": {
+            "spot": {
+              "side": "buy",
+              "qty": { "formula": "budget / close(0)" },
+              "order_type": "market"
+            }
+          },
+          "stop": { "formula": "close(0) - stop_atr * atr(14)" }
+        },
+        {
+          "type": "exit",
+          "name": "lost-trend",
+          "when": { "formula": "close(0) < sma(close, 50, 1)" }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "name": "@agentix/sample-rotation",
+  "private": true,
+  "type": "module",
+  "description": "A sample strategy as a tree, run for one bar. See README.md.",
+  "dependencies": {
+    "unist-util-select": "5.1.0"
+  }
+}

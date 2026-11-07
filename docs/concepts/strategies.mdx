@@ -3,7 +3,7 @@ title: "Strategies"
 description: "A strategy is a folder. It is a client of a venue: the same folder runs against the engine in a test and against a real venue live."
 ---
 
-<Warning>**This page is the target.** Built today: one cluster on one orb, on [a list of assets](/modes/assets), tested whole in a sandbox. M3 adds clusters and lanes, and M4 moves the engine and makes a test a unit test.</Warning>
+<Warning>**This page is the target.** Built today: one cluster on one orb, on [a list of assets](/modes/assets), tested whole in a sandbox. M3b adds clusters and lanes, and M4 moves the engine and makes a test a unit test.</Warning>
 
 A strategy is written once, as a **template**: a folder of files. It runs as a **deployment** in a sector. The same version runs in a test, in a paper sector and in a live sector, and nothing is rewritten between them.
 
@@ -20,7 +20,7 @@ basis/
   threshold/       limits this strategy must never pass
   checklist.md     what the scout must confirm before a go
   spot-leg/
-    cluster.json   mode, group, assets, needs, entry, values
+    cluster.json   mode, lane, lists, needs, entry, values
     probe/         entry scanners
     condition/     gates on an entry
     exit/          auto exits
@@ -31,7 +31,7 @@ basis/
 
 - **Its version is the hash of all its files.** Changing any file makes a new version. A deployment keeps the version it started with, and is offered the upgrade.
 - **You, an agent, your editor or git can work on it,** because it is files.
-- **Blocks** come from one palette: core blocks (probe, condition, auto exit, threshold, checklist, context), and blocks that installed threads contribute (`limit-entry`, `funding-rate`, `news-score`).
+- **Blocks** come from one palette: probe, condition, auto exit, threshold, checklist and context. A thread adds data, never blocks: [a block reads a thread's data](/concepts/composer#where-a-thread-comes-in) through a role. A strategy as [a tree of blocks](/concepts/composer) is the target.
 - A template must yield an **entry** (what to send when a probe fires and its conditions pass) and an **exit** (an auto exit).
 - Templates belong to the tradespace, so every sector can deploy any of them. The studio lists templates made in the current sector first, with a toggle for all.
 
@@ -43,7 +43,6 @@ With one cluster, its fields sit in `strategy.json` and the folder needs nothing
 {
   name: "breakout",
   mode: "spot",
-  group: "each",
   needs: {
     // What it needs, never which thread. Deploying chooses the lane.
     trade: { trade: { order_types: ["market", "stop"] } },
@@ -62,8 +61,8 @@ With one cluster, its fields sit in `strategy.json` and the folder needs nothing
 ```
 
 - **`mode` says what a position is, and `assets` lists them.** [A mode's spec](/modes/overview) says what each place in a list means, and refuses one that doesn't fit, so `spot` refuses `[x, y, z]`.
-- **`group` says how the lists work together.** [`each` runs the rule on each one.](/modes/assets#groups)
-- **`trade` is what each position opens, as its mode's own JSON.** For `spot` that's a side and a quantity, as Binance's spot order takes them. Another mode has its own fields, such as a price range for `pool::liquidity`. The mode's schema checks it whole, and nothing else reads inside it. The entry says only when, and at what stop and target. **Built (M2b):** a deployment carries one trade, with its list in it. M3 fills in each list of a cluster.
+- **Every block runs once on each list,** and a [`select`](/concepts/composer#selectors-and-cel-two-jobs-joined-by-select) says how many may go at once, and which first.
+- **`trade` is what each position opens, as its mode's own JSON.** For `spot` that's a side and a quantity, as Binance's spot order takes them. Another mode has its own fields, such as a price range for `pool::liquidity`. The mode's schema checks it whole, and nothing else reads inside it. The entry says only when, and at what stop and target. **Built (M2b):** a deployment carries one trade, with its list in it. M3b fills in each list of a cluster.
 - **`needs` names a capability, never a thread.** `spot` needs anything that can trade with market and stop orders; `news` needs a data thread that publishes the `news-eth` topic. The same folder trades Binance in one sector and another venue in the next.
 - **What a block reads is read from the block.** A strategy only states what can't be read from it: which topic a role means, and how a gate behaves in a test that can't give it. A 1h trend gating a 5m entry, and news gating a breakout, are the same thing: `close("1h", 0) > sma("1h", close, 50, 1)`, and `data("news", "score") > 0`.
 - **A named value is a number the blocks use,** such as `stop_atr`. It goes into a block before the block is checked, so it can also be how far back the block reads. Changing it edits the deployment, not the logic.
@@ -77,7 +76,7 @@ With one cluster, its fields sit in `strategy.json` and the folder needs nothing
 | | What it is | Says |
 |---|---|---|
 | **Lane** | an [orb](/concepts/sector): one account, where money sits | where a cluster's trades go |
-| **Cluster** | blocks that belong together, on one lane, in one mode | its mode, its `group`, its assets, its blocks and exits |
+| **Cluster** | blocks that belong together, on one lane, in one mode | its mode, its lists, its blocks and exits |
 | **Deployment** | the whole strategy, live | which lane each cluster runs on, and every value |
 
 **A combination is a strategy, never a mode.** A basis trade is a `spot` cluster on one lane and a `perp::isolated` cluster on another, in one strategy. An arbitrage is the same mode on two lanes.
@@ -143,7 +142,7 @@ A block that fails any of these is refused, with the reason. At run time, a bloc
 
 ### Indicators
 
-An indicator is a pure function over a series, such as `atr(14)` or `sma(volume, 20, 1)`, named and versioned. They come from the core library, inside the reflex, so every run gets the same numbers to the last digit, in Bun and in workerd alike. **Indicators are not part of the engine:** the engine only judges. Indicators you write yourself, or that a thread contributes, aren't specified yet.
+An indicator is a pure function over a series, such as `atr(14)` or `sma(volume, 20, 1)`, named and versioned. They come from the core library, inside the reflex, so every run gets the same numbers to the last digit, in Bun and in workerd alike. **Indicators are not part of the engine:** the engine only judges. Indicators you write yourself aren't specified yet.
 
 <Note>**Built (build plan 2.3):** the reflex in WebAssembly, every check at save, the indicators (`highest`, `lowest`, `sma`, `ema`, `atr`, `rsi`), and blocks as expressions. A whole number next to a price is read as a decimal, so `2 * atr(14)` and `close(0) > 3000` both work. **It differs from this page in two ways:** one reflex sandbox serves every strategy, since a block is data and holds nothing private, and an auto exit says close or not: it can't move a stop yet. **Built in 2.4b:** `needs`, named values, other intervals, `data()` and `quote()`.</Note>
 
@@ -222,7 +221,6 @@ A test is **a unit test of one cluster, and a calculation, not a place**. There 
 - **One cluster:** its lists, one starting balance, and the door's own question, so it refuses what live would refuse: policy, limits, thresholds, one mission per position. The starting balances come from an orb you name, read and never touched, or from numbers you give. With no orb named, the report says your rules weren't applied.
 - **The venue's limits:** only the order types, sides and kinds the venue's thread declares, the instrument's minimums, its lot steps and its tick. A thread that serves only prices is held to the paper venue's. A close sells what fits the lot, and what is smaller stays as dust.
 - **Only what can be simulated:** the [portfolio modes](/modes/overview) that are built, which today is `spot`. A mode brings what's different about it: what it reads, how it fills, and what accrues while it's held. A mode that can't honestly be tested says `test: null`, and goes to simulation only. A wrong simulation is worse than none.
-- **Blocks a thread contributes stay in a sandbox,** if they're someone else's code, and the engine calls them.
 - **Thresholds run on this test's own trades,** on each fill and close. `reduce` stops entries while violated, and `flatten` closes and stands.
 - **A limit in USD is priced from your source's history** at each bar, as the door would have priced it. A source with no past refuses every entry, as the door does when it can't price a trade.
 - **Fills come late and cost something:** an order goes out after the close, waits the delay, and fills at the next bar's open plus slippage and the fee. A fill is capped to a share of the bar's volume, so it can come in part.
@@ -259,7 +257,7 @@ That shows what the agents add over the mechanics, and where live leaks. It borr
 
 **Live becomes history.** The market thread keeps every bar it publishes in its store, so tomorrow's test reads exactly what live saw today. Each decision keeps a fingerprint of the window it read. A replay that reads different bars says the history changed since live decided.
 
-<Note>**Built (build plans 2.4, 2.4b):** everything above but the shadow (4.3). A year of one-minute bars with 44,300 fills takes 7 to 9 seconds on this machine. Reading the year and storing its report still hold the host for a moment: under half a second for that size, and about 3 seconds for an extreme year with 350,000 fills. **Not built:** strategy-level `threshold/` blocks and blocks a thread contributes (4.1); [other portfolio modes](/modes/overview), as they're needed (3.6); a test as a cluster's unit test, in a worker (M4). Today a test is the whole deployment, in a sandbox; reading smaller bars, needed once a target can rest at a venue, since two resting orders can tie inside one bar. Slippage and delay measured from fills are built, and have nothing to read until a real venue connects.</Note>
+<Note>**Built (build plans 2.4, 2.4b):** everything above but the shadow (4.3). A year of one-minute bars with 44,300 fills takes 7 to 9 seconds on this machine. Reading the year and storing its report still hold the host for a moment: under half a second for that size, and about 3 seconds for an extreme year with 350,000 fills. **Not built:** strategy-level `threshold/` blocks (4.1); [other portfolio modes](/modes/overview), as they're needed (3.6); a test as a cluster's unit test, in a worker (M4). Today a test is the whole deployment, in a sandbox; reading smaller bars, needed once a target can rest at a venue, since two resting orders can tie inside one bar. Slippage and delay measured from fills are built, and have nothing to read until a real venue connects.</Note>
 
 ## Deploying
 
@@ -274,7 +272,7 @@ Changing values edits the deployment. Changing logic edits the template and make
 
 **With the scout off, no agent is asked anything,** neither about signals nor about fitting. The template's own values are used, and you type any it leaves out. A template that states every value deploys with no model at all. With no model set, it works the same way.
 
-Built: values from you and the template, matching needs, the refusal that names what's missing, and approval pinned to what you saw, for one cluster on one orb. Built in 4.1a: pause, resume and undeploy, below. Not built yet: several clusters and lanes (M3), the scout filling what's missing (4.1c), and a trade you ask for (4.1b).
+Built: values from you and the template, matching needs, the refusal that names what's missing, and approval pinned to what you saw, for one cluster on one orb. Built in 4.1a: pause, resume and undeploy, below. Not built yet: several clusters and lanes (M3b), the scout filling what's missing (4.1c), and a trade you ask for (4.1b).
 
 ### Pausing and stopping
 

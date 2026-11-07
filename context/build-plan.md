@@ -24,15 +24,15 @@ The order of work, and only what's ahead. What's done is in [the build history](
 | 5 | The same list can mean different things | **specced:** a mode owns the inner list, a strategy the outer one | M1 |
 | 6 | Nothing stops a wrong list, such as `[x, y, z]` as spot | **done (M2a):** `readAssets`, at the door and in `agx test`. At install it waits for `trade` to carry `mode` | M2a |
 | 7 | I proposed a composite spec such as `basis` | **dropped:** a composite is a strategy over lanes | C2 |
-| 8 | The code puts a deployment under one orb (`deployments.orb_id`), though the state machine says it's fitted to a sector | it belongs to its sector, and hooks into lanes | M3 |
-| 9 | One pair per deployment can't do a list, a ranking or linked positions, and 50 coins would be 50 approvals | one deployment holds many lists, with one approval. `each` first, then `rank` and `together` | M3, C2 |
+| 8 | The code puts a deployment under one orb (`deployments.orb_id`), though the state machine says it's fitted to a sector | it belongs to its sector, and hooks into lanes | M3b |
+| 9 | One pair per deployment can't do a list, a ranking or linked positions, and 50 coins would be 50 approvals | one deployment holds many lists, with one approval. `each` first, then `rank` and `together` | M3b, C2 |
 | 10 | My idea of a group of one-pair deployments | **dropped,** for issue 9's answer | — |
 | 11 | "A test is the whole deployment" can't stretch to several modes and orbs | **specced:** a test covers one cluster, and simulation the whole | M4 |
 | 12 | Clusters can depend on each other, which a unit test can't see | **specced:** `depends` is declared, with `in_test`, and the report says what it assumed | M4 |
 | 13 | Simulation on the wall clock takes weeks for a slow strategy | accepted for now. The simulator can replay a whole strategy on a fake clock | 5.1 |
 | 14 | The sandbox won't suit every mode: large data, and libraries workerd can't load | the engine moves out | M4 |
 | 15 | The sandbox is also what stops a test holding up the door: a year takes 7 to 9 seconds | it goes to a Bun Worker or a child process, never the main thread | M4 |
-| 16 | Blocks a thread contributes may be third-party code | they stay in a sandbox, and the engine calls them | 4.1d |
+| 16 | Blocks a thread contributes may be third-party code | **dropped, 2026-11-07:** a thread supplies data and never adds a block, so no third-party block code runs. Blocks read a thread's data by role, through `needs` ([the composer](../docs/concepts/composer.mdx#where-a-thread-comes-in)) | — |
 | 17 | A full engine per mode would be mostly copies | one runner, and a mode brings its reads, fills and what accrues, or `test: null` | M4 |
 | 18 | How much parity to keep | a test stops being the whole deployment and mirroring the UI. **The same money sums and the same door refusals stay** | M4 |
 | 19 | Lending has rates and no bars, and an option has few | **specced:** a mode says what it serves | 3.6 |
@@ -74,6 +74,63 @@ The order of work, and only what's ahead. What's done is in [the build history](
    built, how you reach it today, and what it still owes with the step that pays it, known gaps
    included. Nothing is owed "later": it names a step. A test fails on a REST route missing there.
 
+## Plan for M3b: a strategy over lanes
+
+<!-- On hold, 2026-11-07: strategies become a tree of blocks (docs/concepts/composer.mdx). M3a builds the tree first; this plan is rewritten on it as M3b. -->
+
+**Why.** A deployment today is one row with one `orb_id`, one trade and one `last_bar` (`deployments` in [migrations.ts](../host-old/src/infrastructure/migrations.ts)). So a strategy can trade one list on one orb, 50 coins would be 50 deployments and 50 approvals, and archiving the orb stops the whole thing (`stopDeployments` in [commands.ts](../host-old/src/reflex/commands.ts)). [The strategies page](../docs/concepts/strategies.mdx#clusters-and-lanes) says a deployment belongs to its sector, and orbs are lanes its clusters run on.
+
+**What will expand:** lanes (more orbs in one strategy), lists (more coins in one cluster) and groups (`each`, then `rank` and `together` in C2). Each should be one more row or one more entry, never a new kind of deployment.
+
+**What already holds, and only needs a test:** a kill's target already carries both the orb and the strategy (`missionTarget` in [kills.ts](../host-old/src/trading/kills.ts)), so a kill on an orb stops only what trades there, and a kill on the strategy stops every lane. M3b adds the tests that prove it across two lanes.
+
+### The shape
+
+```text
+deployment   sector, template version, interval, state, one approval
+  cluster    its lane (an orb), its group, state: running or stopped
+    trade    one per list: that list's trade, as its mode's JSON, and the last bar it ran
+```
+
+A probe runs once per list, as now. A signal's key gains the lane, `signal:<deployment>:<orb>:<list>:<bar>`, so the same list on two lanes is two signals.
+
+### Decisions, with permutations
+
+| # | Question | Options | Recommend, and why |
+|---|---|---|---|
+| D1 | Do templates get several clusters now? | **a.** No: a template stays one cluster of blocks, and a deployment runs it on one or more lanes. A template with clusters of different blocks, such as a basis trade, comes with C2. **b.** Yes: template versions gain `clusters`, each with its own blocks, entry and needs | **a.** Every built mode is spot, so two different clusters have no use yet, and perps are skipped. The done-when, a strategy on two lanes, is met. Clusters of different blocks go on the ledger with C2, where `together` and `depends` need them |
+| D2 | Where does each list's trade live? | **a.** One row per list, under its cluster: its trade, whole, and its own `last_bar`. **b.** One JSON array on the cluster. **c.** One trade with no list, copied onto each list | **a.** Each coin needs its own size, since `qty` is in the coin, and each list's bars move on their own. **c** would make 1 ETH and 1 SOL the same trade |
+| D3 | What `each` shares | **a.** One approval for the whole deployment, and one limit on how many it holds open at once, `max_open`, checked by the door. **b.** Only the approval, with limits left to sector policy | **a.** It's what the strategies and policy pages say: "at most 3 open" across 50 lists is the reason to group them |
+| D4 | The tables | **a.** `deployments` loses `orb_id`, `trade` and `last_bar`. Two new tables, `clusters` and `cluster_trades`, owned by `reflex/commands.ts`. Migration 0023 rebuilds `deployments`, since SQLite can't drop a column a foreign key names, and turns each deployment into one cluster with one list. **b.** Keep `deployments.orb_id` as the first lane | **a.** One owner per table, and nothing half-moved |
+| D5 | Archiving an orb | **Walked back, 2026-11-07, your call.** A deployment is a live strategy, so archiving an orb with trades open is refused, and you are told to close them first. The code already refuses (`requireNothingOpen` in `tradespace/orbs.ts`: "N open mission(s) depend on this"). What's missing is on the ledger under Orbs | — |
+| D6 | The API | **a.** `POST /deployments { version_id, interval, lanes: [{ orb_id, trades: [ … ] }], values }`. The values hash covers every lane and trade. **b.** Keep `orb_id` and `trade` for one lane, and add `lanes` beside them | **a.** One shape. The app doesn't call it yet, and tests move to the new body |
+| D7 | Checks at deploy | **a.** Each lane is checked on its own: its trading thread declares each trade's mode, the needs are met there, and every trade is one its mode can open. **b.** Check the first lane only | **a.** A lane that can't trade would fail on its first signal, after you approved it |
+| D8 | A template's defaults | **a.** `values.trade` stays one trade, used when you give one list; a template's `assets` list stays the lists it may trade. **b.** Defaults become a lane list | **a.** A template belongs to every sector, and a lane is an orb, which is one sector's. Lanes are only ever given at deploy |
+
+**Stays out:** clusters with different blocks, `depends`, `rank` and `together` (C2); a test of several clusters (M4 makes a test one cluster); fitting by the scout (U0's J).
+
+### What changes
+
+- `reflex/commands.ts`: `createDeployment`, the views, the values hash, `stopDeployments(orb)` stopping only that lane, `deploymentsReading` per lane.
+- `reflex/reflex.ts`: the watched units become (deployment, cluster, list), with `last_bar` per list. Bars and quotes are wanted per list, as now.
+- `reflex/winding.ts`: a deployment winds down when every cluster is stopped and nothing is open.
+- `trading/door.ts` and `engine.ts`: `max_open` per deployment in the policy check, read inside the door's transaction.
+- `tradespace/orbs.ts`: detaching a thread counts clusters on the orb, not deployments.
+- `agents/scout.ts`: the signal carries its lane.
+- `reflex/studio.ts`: a test's replay of recorded scout answers reads the new signal key.
+- API, migration 0023, the rules test's table owners, and the docs: strategies, schema, state machine and words.
+
+### Tests that must fail first
+
+- A strategy on two lanes, approved once: each lane opens its own mission, and each signal names its lane.
+- A kill on one orb stops entries on that lane only; a kill on the strategy stops both.
+- `each` on three lists with `max_open: 2`: two open, and the third is refused by the door with that reason.
+- Two lists in one cluster with different sizes keep their own sizes.
+- A lane whose thread doesn't declare the trade's mode is refused at deploy, by name.
+- The migration turns an old deployment, running, into one cluster with one list, and its bar history carries on.
+
+**Done when:** those pass, the full suite and `agx test` on the testnet pass, and [the strategies page](../docs/concepts/strategies.mdx#clusters-and-lanes) marks lanes, lists and `each` as built.
+
 ## What's next, in order
 
 Step numbers are kept, since docs and code cite them.
@@ -82,16 +139,17 @@ Step numbers are kept, since docs and code cite them.
 
 | # | Step | Reaches | Tests that must fail first | Done when |
 |---|---|---|---|---|
-| M3 | **A strategy over lanes**: a deployment belongs to its sector, with no orb of its own. Orbs are lanes it hooks into. A strategy is clusters, each with a lane, a mode, assets and blocks. The first group is `each`: one rule on each list, with one approval and one shared limit | `deployments`, `reflex/`, `needs`, `commands.ts`, migration | a strategy on two lanes; archiving one lane stops only that lane's clusters; a kill on an orb covers only its lane | [the strategies page](../docs/concepts/strategies.mdx) reads as built |
+| M3a | **The composer's tree** ([the composer](../docs/concepts/composer.mdx)): a strategy stored as a unist tree of strategy, clusters and blocks; addresses as JSON Pointer; every edit a JSON Patch the host checks; `unist-util-select` for selectors; formulas reading the tree through CEL (`parent`, `root`); the checker's reads drawn as arrows; a field bound as fixed, a formula, a range or open. `select` with `of`, `where`, `by` and `max`, held by the door too; one bar's fixed order; edits by selector, all or none. State read from facts (`open`, `bars_held`, `bars_since_exit`); cel-go's list functions turned on, with ordering in the host since `sortBy` isn't stable | `reflex/`, templates, API, migration | one entry on many lists with `select max: 2` holds at most two, the strongest by `by`, live and in a test, and a door refusal passes the slot to the next; a formula reading `root.<cluster>.<block>` runs live and in a test; a patch that breaks a rule is refused with its address; a loop of reads is refused; a selector edit changes every field it names | the composer page marks its first part built |
+| M3b | **A strategy over lanes**, on the tree: a deployment belongs to its sector, each cluster names its lane, and `each` runs one rule on each list, with one approval and one shared limit. Archiving an orb with trades open stays refused | `deployments`, `reflex/`, `needs`, `commands.ts`, migration | a strategy on two lanes; a kill on an orb covers only its lane; a kill on the strategy covers both | [the strategies page](../docs/concepts/strategies.mdx) reads as built |
 | M4 | **The engine moves, and a test becomes a unit**: out of the sandbox, into a Bun Worker or a child process, never the main thread. One runner: one clock, one report, one cluster at a time. A mode brings its reads, fills and what accrues, or says `test: null`, and goes only to simulation. Simulation is the full run, on the paper sector. `tests/parity.test.ts` keeps only the same sums and the same door refusals | `reflex/backtest-impl.ts`, `reflex/studio.ts`, `modes/` | a slow test can't delay a kill on the same host; today's reports come out the same; a dependency between clusters is declared, and the report says what it assumed | [A test](../docs/concepts/strategies.mdx#a-test) reads as built |
 
 ### B. Finish flow 07
 
 | # | Step | Reaches | Tests that must fail first | Done when |
 |---|---|---|---|---|
-| 4.1b | **A trade you ask for**: `runs: "one_trade"`; your order ticket; an assistant's `ask_for_trade`; `POST /missions` goes. Its plan is rewritten on lists after M3 | `reflex/`, `api/` | a template with no exit is refused; a declined one sends nothing; its one mission's close stops it | the strategies page's section reads as built |
+| 4.1b | **A trade you ask for**: `runs: "one_trade"`; your order ticket; an assistant's `ask_for_trade`; `POST /missions` goes. Its plan is rewritten on lists after M3b | `reflex/`, `api/` | a template with no exit is refused; a declined one sends nothing; its one mission's close stops it | the strategies page's section reads as built |
 | 4.1c | **The scout fits**: `fitting`, the scout filling what's missing and picking the lanes, and asking it in words | `agents/scout.ts`, `reflex/commands.ts` | a value from the scout says so; scout off asks no agent | plan first |
-| 4.1d | **The template folder**: `threshold/` blocks, blocks a thread contributes, which stay sandboxed if they're third-party code, how an indicator is written and checked (roadmap open question 5), and a block reading an asset beyond its own, such as BTC gating SOL | `reflex/`, spec | plan first | plan first |
+| 4.1d | **The template folder**: a saved subtree reused by copy, one `add` patch; `threshold/` blocks, how an indicator is written and checked (roadmap open question 5), and a block reading an asset beyond its own, such as BTC gating SOL | `reflex/`, spec | plan first | plan first |
 
 ### C. Truthful views
 
@@ -132,7 +190,7 @@ Step numbers are kept, since docs and code cite them.
 | 3.6 | **A mode when something needs it**: one at a time, each with its spec finished from a real venue, a running thread, its file, its money and its test part or `test: null`, then `agx test` and a real testnet. No order is set: you choose, as trading needs arise. A closed market seen live, so the translations in `tests/venue-shapes.test.ts` meet the real thing | `docs/modes/`, `modes/`, `threads/` | each mode added touches only what `docs/modes/overview.mdx` says it should | that mode's row says built |
 | 3.5 | **Wrapping an MCP server someone else wrote**: a data thread that reads through one, with each read declared by hand, since its annotations can't be trusted. A small `agx mcp` bridge for assistants that only speak stdio | `threads/`, new package | an undeclared tool on the wrapped server is unreachable | — |
 | C1 | **The first chain thread**: the wallet, transfers and signatures; whether it needs to call its network thread, as declared non-money tools on one orb; a transfer out through the door; money in expressions, since CEL has no number big enough for wei (roadmap open question 3); then bridges and lending | `threads/`, `trading/`, cel_wasm | [the wallet page](../docs/threads/wallet.mdx)'s rules; a threshold on a wei amount is exact | the wallet page reads "built" |
-| C2 | **Groups beyond `each`**: `rank`, one decision over many lists; `together`, positions that open and close together across lanes, such as an arbitrage or a basis trade (roadmap open question 7). Notifications beyond the app | spec first | its spec's rules | it stands on C1 for anything on-chain |
+| C2 | **`together`**: positions that open and close together across lanes, such as an arbitrage or a basis trade, and baskets moving as one (roadmap open question 7). A statechart node, only if a strategy needs a state the facts can't say. (`rank` became `select`, in M3a.) Notifications beyond the app | spec first | its spec's rules | it stands on C1 for anything on-chain |
 | L1 | **The AI review**, a further-out goal: before a release reaches the store and on every update, since a thread you trust holds your login. To decide when it is planned: what "continuously" means for bytes pinned by their hash, what happens when it is wrong, and who runs it. Today's scan is a handful of regex checks | new | — | — |
 
 ### H. Panels, last by your call
@@ -154,7 +212,7 @@ What's built, how you reach it today, and which step finishes it. A row leaves w
 | Feature | How you reach it today | Still owes | Step |
 |---|---|---|---|
 | Sectors | `GET /sectors`, `POST /sectors`, `GET /sectors/:id`, `PATCH /sectors/:id`, `POST /sectors/:id/archive`, `GET /sectors/:id/orbs` | a screen | U1 |
-| Orbs | `POST /orbs`, `GET /orbs/:id`, `PATCH /orbs/:id`, `POST /orbs/:id/connect`, `POST /orbs/:id/archive`, `POST /orbs/:id/deposit` | a screen | U1 |
+| Orbs | `POST /orbs`, `GET /orbs/:id`, `PATCH /orbs/:id`, `POST /orbs/:id/connect`, `POST /orbs/:id/archive`, `POST /orbs/:id/deposit` | a screen. Archiving an orb with trades open is refused today; the screen must list those trades and the strategies running there, and offer to close them, through the door's close or a `flatten` on the orb, before you archive. Archiving with no trades open still stops the strategies there: decide whether it should ask first | U1, 4.4 |
 | Attaching extensions | `POST /orbs/:id/threads`, `DELETE /orbs/:id/threads/:sub` | a screen | 4.4b |
 | Trades, each its mode's own JSON | `POST /missions`, `GET /missions/:id`, `POST /missions/:id/close`, `POST /missions/:id/stop`, `POST /missions/:id/chat`, `GET /missions/:id/chat` | a screen, with a frozen mark. `POST /missions` goes | 4.4, 4.1b |
 | Issues and corrections | `GET /issues`, `GET /sectors/:id/issues`, `GET /issues/:id`, `POST /issues/:id/chat`, `POST /issues/:id/dismiss`, `POST /adjustments/:id/approve`, `POST /adjustments/:id/reject` | a screen, with reminders | 4.4 |
@@ -167,7 +225,7 @@ What's built, how you reach it today, and which step finishes it. A row leaves w
 | Your price source | `GET /price_source`, `PUT /price_source` | a screen, and telling you when a revoke cleared it | 4.4b |
 | Values and balances | `POST /sectors/:id/value`, `GET /orbs/:id/balances` | views in USD with `as_of` and coverage | 4.2 |
 | The journal | `GET /sectors/:id/journal`, `GET /sectors/:id/stream` | truthful views over it | 4.2 |
-| Strategies | `POST /templates`, `POST /deployments`, `GET /deployments/:id`, `POST /deployments/:id/approve`, `POST /deployments/:id/decline`, `POST /deployments/:id/pause`, `POST /deployments/:id/resume`, `POST /deployments/:id/undeploy` | no longer under one orb, with clusters on lanes. A trade you ask for. Fitting. The template folder. An exit that reads a topic whose only publisher was revoked holds. Screens, drawing undeploy's question from its refusal | M3, 4.1b, 4.1c, 4.1d, 4.4 |
+| Strategies | `POST /templates`, `POST /deployments`, `GET /deployments/:id`, `POST /deployments/:id/approve`, `POST /deployments/:id/decline`, `POST /deployments/:id/pause`, `POST /deployments/:id/resume`, `POST /deployments/:id/undeploy` | a strategy as a tree of blocks: addresses, selectors, patches, the chart, ranges and state you program. No longer under one orb, with clusters on lanes. A trade you ask for. Fitting. The template folder. An exit that reads a topic whose only publisher was revoked holds. Screens, drawing undeploy's question from its refusal | M3a, M3b, 4.1b, 4.1c, 4.1d, 4.4 |
 | Tests in the studio | `POST /tests`, `GET /tests/:id`, `POST /tests/:id/cancel` | a test is the whole deployment, on one pair, in a sandbox: it becomes a cluster's unit test, in a worker. A screen | M4, 4.4 |
 | A host's insides | `GET /bus`, `GET /sandboxes`, `POST /orbs/:id/drills` | nothing: for authors and tests, so no screen | — |
 | Outside assistants | `POST /mcp`, with the token in `mcp.token` | a screen: its token, what it read and raised. `toolsListChanged`, a stdio bridge. Asking for a trade | 4.4b, 3.5, 4.1b |
@@ -176,7 +234,7 @@ What's built, how you reach it today, and which step finishes it. A row leaves w
 | Outbound network | `hosts` in the manifest | showing them at install | 4.4 |
 | Funding on an orb | a spec only: every orb is `cash` today | built with the first mode that needs it | 3.6 |
 | Paper orbs | `mode: paper` | report what they can't tell you. Limit orders | 4.2, 4.5 |
-| Portfolio modes | `modes/`, and `trade` in a manifest. `spot` is built, and 16 others are specs | A mode's test part: the test engine and the paper venue still simulate spot's fields, and `agx test`'s order checks speak spot. A trade per list of a cluster. Each mode as trading needs it. Reads per kind (`marks`, `funding`, `sized_quotes`) moving to their mode. `trade` gaining `mode` when a kind has two. Order types checked per mode. Showing a thread's modes at install. A kill's `flatten` for a mode that can't close at once, such as `stake` | M3, M4, 3.6, R1, 4.4 |
+| Portfolio modes | `modes/`, and `trade` in a manifest. `spot` is built, and 16 others are specs | A mode's test part: the test engine and the paper venue still simulate spot's fields, and `agx test`'s order checks speak spot. A trade per list of a cluster. Each mode as trading needs it. Reads per kind (`marks`, `funding`, `sized_quotes`) moving to their mode. `trade` gaining `mode` when a kind has two. Order types checked per mode. Showing a thread's modes at install. A kill's `flatten` for a mode that can't close at once, such as `stake` | M3b, M4, 3.6, R1, 4.4 |
 | `binance-testnet` | shipped with Agentix, attached only when you make an orb on it | the rows in 4.7. Whether a testnet thread ships to everyone, or moves to the store | 4.7, U4 |
 | Reconciliation | runs by itself | adopting a foreign position | 4.5 |
 

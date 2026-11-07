@@ -1,0 +1,272 @@
+---
+title: "The composer"
+description: "A strategy is a tree of blocks, like a web page is a tree of elements. You find blocks with selectors, read them with CEL, and change them with patches."
+---
+
+<Warning>**This page is the target, decided 2026-11-07, and nothing on it is built.** Built today: blocks as CEL formulas, what a block reads read from it, and `needs` matching those reads to threads at deploy ([strategies](/concepts/strategies)). It covers `spot`, the one built [mode](/modes/overview). A new mode adds its own fields to `entry`, and nothing else on this page changes.</Warning>
+
+**A strategy is a tree.** A web page is a tree of elements: each has a type, attributes and children, and any part can be found, read or changed by where it sits. A strategy is the same: a strategy holds clusters, a cluster holds blocks.
+
+```text
+strategy "rotation"
+├─ select "best-two"        of: entry   by: roc(close, 20)   max: 2
+└─ cluster "majors"         lane: main   mode: spot   lists: 50 coins against USDT
+   ├─ probe "trend"         close(0) > sma(close, 50, 1)
+   ├─ condition "volume"    volume(0) > sma(volume, 20, 1)
+   ├─ entry "buy"           spot buy   qty: range 50–150 USDT worth   stop: close(0) - 2 * atr(14)
+   └─ exit "lost-trend"     close(0) < sma(close, 50, 1)
+```
+
+**This runs one rule on 50 coins, and holds the two strongest.** On each bar, every coin whose trend and volume pass wants to buy. `best-two` keeps only the strongest of them, by 20-bar rate of change, up to two held at once. Nothing else in the tree knows there are 50.
+
+## What we borrow, and what's ours
+
+| The job | What does it | Notes |
+|---|---|---|
+| The tree's format | [unist](https://github.com/syntax-tree/unist): every node is `{ type, children, … }` | the format behind the markdown tools, which turn text into a tree and a tree into a page. We turn code into a tree and a tree into a chart |
+| Finding nodes | [`unist-util-select`](https://github.com/syntax-tree/unist-util-select): `select` and `selectAll`, with CSS selectors | tried on a strategy tree on 2026-11-07: `entry[mode=spot]`, `cluster[name=majors] entry`, `cluster > entry` and `:has(…)` all work. Its `matches` checks one node alone |
+| An address for every node and field | JSON Pointer, [RFC 6901](https://www.rfc-editor.org/rfc/rfc6901) | you write addresses by name, `/majors/buy/stop`. JSON Pointer goes by position, `/children/1/children/2/stop`, so the host turns one into the other before a patch applies |
+| Every change | JSON Patch, [RFC 6902](https://www.rfc-editor.org/rfc/rfc6902) | `{ op: "replace", path: "/majors/buy/stop", value }` |
+| A formula reading the tree | [CEL](https://kubernetes.io/docs/reference/using-api/cel), which the reflex already runs | Kubernetes reads object trees with it, as `self.spec.replicas`. Its `all`, `exists`, `exists_one`, `filter`, `map` and `size` work on lists. CEL has no sort, so ordering is done by the host, from a number CEL gives each candidate |
+
+**What's ours:** which node types exist, what each field may hold, what each node shows while it runs, and the order a bar runs in. When the host moves to Rust, the borrowed parts can become our own.
+
+## Selectors and CEL: two jobs, joined by `select`
+
+| | A selector | A CEL formula |
+|---|---|---|
+| **Answers** | which nodes, by type, name, field and place in the tree | is it true, or how much, right now |
+| **When** | when the tree is saved: it depends only on the tree | at every bar: it depends on prices and data |
+| **Example** | `cluster[name=majors] > entry` | `close(0) > sma(close, 50, 1)` |
+
+**`select` is the two together, the way SQL is:**
+
+| SQL | A `select` node | What it does |
+|---|---|---|
+| `FROM` | `of`: a selector | which nodes are candidates, inside the select's parent |
+| `WHERE` | `where`: a CEL formula, run for each candidate | which candidates are in the running this bar |
+| `ORDER BY` | `by`: a CEL formula, run for each candidate | a number for each; the highest goes first |
+| `LIMIT` | `max` | how many may be held at once |
+
+So **"only 2 out of a myriad"** is the selector naming every entry it governs, CEL saying which want to go and how strong each one is, and `max` letting through only what fits.
+
+## The tree
+
+### A node
+
+Every node has `type` and `name`. A strategy and a cluster have `children`. The rest are its fields.
+
+- **`name`** is unique among its siblings, lowercase letters, digits and `-`, so an address reads cleanly: `/majors/buy`.
+- **The order of children is meaningful.** It's the order things run in, and it breaks a tie.
+- **Where a node sits on the chart is layout,** kept apart from the tree, so nothing exists only on the chart.
+
+### Where each type may sit
+
+| Type | Parent | Children |
+|---|---|---|
+| `strategy` | none: it's the root | clusters, and strategy-wide `select`, `threshold`, `context` and `checklist` |
+| `cluster` | `strategy` | `probe`, `condition`, `entry`, `exit`, `select`, `threshold`, `context` |
+| `probe`, `condition`, `entry`, `exit` | `cluster` | none |
+| `select`, `threshold`, `context` | `strategy` or `cluster` | none |
+| `checklist` | `strategy` | none |
+
+### Each type
+
+**`strategy`**: the whole thing.
+
+| Field | Holds | Bound as |
+|---|---|---|
+| `interval` | the bar its blocks run on, such as `1h` | fixed, open |
+| `needs` | each role and what it means, such as `{ news: { data: "news-eth", in_test: "pass" } }` | fixed |
+| `values` | named numbers its formulas use, such as `stop_atr` | fixed, range, open |
+
+**`cluster`**: the smallest part you can test, in one mode family.
+
+| Field | Holds | Bound as |
+|---|---|---|
+| `mode` | its mode family: `spot` | fixed |
+| `lane` | a role, bound to an orb at deploy, such as `main` | fixed |
+| `lists` | the lists its blocks run on, each [a list of assets](/modes/assets) its mode reads, such as `[["binance:ETH", "binance:USDT"], …]` | fixed, open |
+
+**Every block in a cluster runs once for each list.** One `entry` on 50 lists is 50 candidates. Each of those is an **instance**, named by the block and its list.
+
+**`probe`**: a scanner. **`condition`**: a gate. Both say yes or no.
+
+| Field | Holds | Bound as |
+|---|---|---|
+| `code` | a CEL formula that gives `true` or `false` | formula |
+
+**`entry`**: what opens, and when.
+
+| Field | Holds | Bound as |
+|---|---|---|
+| `trade` | [the mode's trade](/modes/overview#a-trade), less its list, which comes from the instance: for spot, `{ side, qty, order_type }` | each field fixed, range or open; `qty` also a formula |
+| `when` | when it wants to open | formula. Left out, it's: a probe in its cluster fired, and every condition passes |
+| `stop` | a price that closes it, resting at the venue | formula, open, or none |
+| `target` | a price that closes it once a bar closes past it | formula, open, or none |
+
+**`exit`**: when what's open closes.
+
+| Field | Holds | Bound as |
+|---|---|---|
+| `when` | a CEL formula; it can read `position`, `entry_price` and `bars_held` | formula |
+| `of` | which entries it closes, as a selector | fixed. Left out: `entry`, every entry in its cluster |
+
+**`select`**: lets only some candidates go.
+
+| Field | Holds | Bound as |
+|---|---|---|
+| `of` | a selector, inside the select's parent | fixed |
+| `where` | a CEL formula, for each candidate | formula. Left out: `self.wants` |
+| `by` | a CEL formula giving a number, for each candidate. It runs on that candidate's list, so `roc(close, 20)` is that coin's | formula. Left out: none, so tree order then list order decide |
+| `max` | how many may be held at once | fixed, range, open |
+| `counts` | `held`: `max` counts what's already open; `new`: `max` is per bar | fixed. Left out: `held` |
+
+**`threshold`**: a line it must never cross.
+
+| Field | Holds | Bound as |
+|---|---|---|
+| `code` | a CEL formula over its parent's facts: open trades, fills, realized | formula |
+| `effect` | `reduce` or `flatten`, as [a kill](/threads/kill-switch) | fixed |
+
+**`context`** holds prose, and **`checklist`** holds items. The agents read them, and nothing runs them.
+
+### Bound as
+
+| Binding | Written | Who sets the value |
+|---|---|---|
+| **fixed** | `max: 2` | whoever wrote it |
+| **formula** | `stop: close(0) - 2 * atr(14)` | CEL, at each bar |
+| **range** | `max: { min: 1, max: 3, pick: "agent", moves: "more when the market trends" }` | one picker: `rule` (a CEL formula), `agent` (at each signal) or `sweep` (in a test). Never outside the bounds, and journaled |
+| **open** | `qty: open` | you or the agent, before it can deploy |
+
+**In the stored tree,** a plain value is fixed, `{ "formula": "…" }` is a formula, `{ "range": { min, max, pick, moves } }` is a range, and `{ "open": true }` is open. The sample strategy in the repo's `context/samples/rotation/` is written this way, and runs one bar through the real parts.
+
+A field only takes the bindings its table allows. **A range keeps the result deterministic:** the pick stays inside the bounds, the door still checks the trade, and a test replays the journaled pick, as it replays the scout's answers today.
+
+## What CEL sees
+
+**Every formula sees `self`, `parent` and `root`,** plus what its own type sees today: bars and indicators, `position`, `entry_price` and `bars_held` in an exit, and the sector's facts in a threshold. On the tree, a node is a map of its fields, and its children are both a list and named:
+
+```js
+root.majors.buy.stop                                   // a field, by place
+parent.children.filter(b, b.type == "entry").size()    // how many entries beside me
+root.majors.buy.held                                   // how many of its instances are open
+```
+
+**While a strategy runs, each node also shows what it's doing.** A formula can read these, never set them:
+
+| Type | Shows | For each instance |
+|---|---|---|
+| `probe` | `fired` | yes |
+| `condition` | `passes` | yes |
+| `entry` | `wants`: its `when` is true this bar · `chosen`: a select let it go · `open`, `position`, `entry_price`, `bars_held` · `bars_since_exit`: bars since its last trade on this list closed, or none | yes |
+| `entry` | `held`: how many of its instances are open | no, the total |
+| `exit` | `fires` | yes |
+| `select` | `chosen`: which candidates it let through this bar · `held` · `room`: `max` less `held` | no |
+| `cluster` | `held`: open trades in it | no |
+| `strategy` | `held`, and its facts | no |
+
+**State is read from these facts, not stored as a node of its own.** For each instance: watching is `!self.open`, holding is `self.open`, and cooling down is `!self.open && self.bars_since_exit <= 5`. A cool-down is one more term in `when`.
+
+**Reading an instance's fields reads its own list.** In the cluster above, `self.wants` on the SOL instance is SOL's.
+
+**Outside the tree, a formula reads through a role.** `data("news", "score")`, `close("1h", 0)` and `quote("bid")` read what `needs` binds each role to at deploy. A thread supplies data and never adds a block:
+
+| Step | Who | What |
+|---|---|---|
+| Declares | its manifest | `capabilities.data.topics: [{ name: "news-eth", history_days: 30 }]` |
+| Publishes | the thread | each new item on [the bus](/threads/bus), at `data.<thread>.news-eth` |
+| Keeps its past | the thread | `data://news-eth?from&to`, each item stamped with when it became known |
+| Names a role | your strategy | `needs: { news: { data: "news-eth", in_test: "pass" } }` |
+| Reads it | a formula | `data("news", "score") > 0` |
+
+Bars and quotes come the same way. **A thread supplies named data, and a block reads named data. `needs` joins them by role,** so no strategy names a thread.
+
+**The checker lists everything a formula reads,** as it already does for bars, data and quotes. That list is the chart's arrows. A formula that reads itself, through any path, is refused.
+
+## One bar, in order
+
+Every run, live or in a test, takes these steps in this order. Within a step, nodes go in tree order, depth first, and instances in list order.
+
+1. **Read** the bar and everything the formulas need.
+2. **Probes and conditions** answer, for each instance.
+3. **Exits** answer for each open instance. What fires asks the door to close. A close is never held back by a `select`.
+4. **Entries** answer `when`, for each instance that isn't open. That's `wants`.
+5. **Selects** run, inner ones first: a select inside a cluster before one on the strategy. Each one:
+   1. takes its candidates: the instances `of` names, among those still in the running;
+   2. keeps those whose `where` is true;
+   3. scores each with `by`, and the host orders them highest first. A tie goes to tree order, then list order. CEL's own `sortBy` isn't used for this: in cel-go v0.33.2 it sorts with Go's `sort.Slice` (`ext/lists.go:619`), which isn't stable, so a tie could come out in a different order;
+   4. counts `held` among everything `of` names, and lets the first `max − held` through. With `counts: new`, it lets the first `max` through;
+   5. drops the rest from the running for this bar, with the reason journaled once.
+6. **The door** gets what's left, in that order, one at a time. **If the door refuses one, the next in line takes its place,** so a refused trade doesn't waste a slot.
+7. **The door holds `max` too,** inside its transaction, by counting the open trades under each select. Two signals can't both take the last place.
+
+**A trade remembers where it came from:** its entry's address, its list, and every select that let it through. That's how `held` is counted, and how the journal says why each candidate went or didn't.
+
+### The example, on one bar
+
+`best-two` has `max: 2`. ETH is already held.
+
+| Step | Result |
+|---|---|
+| Entries | 7 of the 50 coins want to buy: SOL, AVAX, LINK, DOT, ATOM, NEAR, ARB |
+| `where` | all 7 stay in |
+| `by` | SOL 8.1, NEAR 6.4, LINK 5.0, … |
+| Room | `max` 2 less 1 held = 1 |
+| Through | SOL. The other 6 are journaled as "best-two: no room" |
+| Door | refuses SOL: it's below the venue's minimum. NEAR is next, and the door takes it |
+
+## Changing many at once
+
+**A value in a selector that starts with a digit is quoted:** `select[max="2"]`. Unquoted, it doesn't parse.
+
+**An edit by selector is many patches, all applied or none.** The host finds every match with `selectAll`, makes one JSON Patch for each, checks them all, and applies them in one step. If any one is refused, nothing changes, and the refusal names its address.
+
+| You want | Selector | Field and value |
+|---|---|---|
+| A wider stop on every spot entry | `entry[mode=spot]` | `stop`: `close(0) - 3 * atr(14)` |
+| At most 3 held in every select | `select` | `max`: `3` |
+| Every exit in one cluster closes after a day | `cluster[name=majors] > exit` | `when`: `bars_held > 24` |
+| Let the agent size every entry | `entry` | `trade/qty`: a range with `pick: "agent"` |
+| Open every size for a template | `entry` | `trade/qty`: `open` |
+
+**What a patch must keep, checked on every one:**
+
+- each node sits under a parent its type allows;
+- names are unique among siblings;
+- each field holds one of the bindings its type allows, and a formula passes [the checker](/concepts/strategies#a-block), against its type;
+- a range has `min` at most `max`, and a picker;
+- a selector parses, and in `of` it names nodes of a type the field allows: an `exit`'s `of` names entries;
+- nothing reads itself;
+- what `needs` names exists, and every role a formula reads is in `needs`;
+- an `entry`'s trade, given any of its cluster's lists, is one [its mode](/modes/overview#a-trade) reads.
+
+## Three views of one tree
+
+| View | For | Edits by |
+|---|---|---|
+| **The chart** | the big picture: nodes, and arrows drawn from what formulas read | dragging, and connecting loosely |
+| **The code** | the exact tree, as text | typing |
+| **The agent** | asking for a change in words | patches it proposes |
+
+**Every edit is a patch, and the host checks every patch.** The patches are the undo history, and the list of what the agent changed.
+
+**Sketch, then tighten.** On the chart you can connect two things loosely: "this news should gate that buy". The link is kept as what you meant, never guessed at. The agent turns each one into exact patches and lists them, as the old studio's compile listed what it filled in. The checker, not the agent, accepts them. Then you see the tightened tree, as a markdown editor shows the formatted text.
+
+## Templates
+
+**A template is a tree with some fields open.** Filling it is filling them, one at a time or many by selector, and it can't deploy until none is left. A range left in a template is a choice made at each signal, within bounds you can see.
+
+## Decided, and where each goes
+
+Each was permuted on 2026-11-07. None is left open.
+
+| What | Options | Decided | Built in |
+|---|---|---|---|
+| **State you program** | a statechart node, with states and formulas on its arrows · state read from facts the tree already shows · a state field on the cluster | **read from facts**: `open`, `bars_held` and `bars_since_exit` say watching, holding and cooling down. One less node type, and nothing stored that the record already says | M3a. A statechart node only if a strategy needs a state these facts can't say: C2 |
+| **A group of blocks reused** | a saved subtree, copied in by one patch · a live reference that changes when its source does | **a copy**: it's one `add` patch, and an approved strategy never changes behind your back | 4.1d, with the template folder |
+| **Ordering a select** | the host, from `by` · CEL's own `sortBy` | **the host**, with tree order and list order breaking ties. `sortBy` isn't stable. CEL's list functions (`slice`, `distinct`, `flatten`) are still turned on for formulas | M3a |
+| **`held(…)` across lanes, and a select over several lanes** | now · with lanes | **with lanes**: a selector already reaches another cluster; what's missing is lanes, and the door counting across orbs | M3b |
+| **One decision over many lists** (was `rank`) | a group of its own · `select` | **`select`**: it's exactly `of`, `by` and `max` | M3a |
+| **`together` and baskets** | now · later | **later**: one side filling and the other not needs rules of its own | C2 |

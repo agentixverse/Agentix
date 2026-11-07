@@ -18,7 +18,7 @@ Every layer must pass.
 
 - A strategy can tighten a policy, never loosen it.
 - **Every limit is in USD, so one limit measures every trade,** whatever it trades, at [what it can lose](/threads/spec#what-a-usd-limit-measures), valued at [your price source](/threads/spec#your-price-source). Its amount is a whole number at 8 places: $100 is `10000000000`. A limit in any other asset is refused when you save it. This was decided on 2026-11-02, after a limit of 100 USDC let a trade of 5 ETH through, and kept on 2026-11-07.
-- **A limit can sit on a strategy too.** A cluster with `group: each` shares one limit across its lists, such as "at most 3 open", as well as what its lane and sector say. Not built: M3.
+- **A limit can sit on a strategy too.** A [`select`](/concepts/composer#selectors-and-cel-two-jobs-joined-by-select) holds one limit across everything it names, such as "at most 3 open", as well as what its lane and sector say. The door holds it too. Not built: M3b.
 - **A price that can't be read refuses the trade.** No source, a source that is down, an old price: nothing opens. The same limit never stops a close.
 - **An entry is measured 1% high,** since the price can move before it fills. A position that grows in USD as the price rises blocks new entries, and never force-sells. A threshold can do that if you want it.
 - **Your mandate is the modes you allow.** `modes` on the sector lists the [modes](/modes/overview) it may open, such as `["spot"]`. Shorting, leverage and lending are each a mode, so this is where you allow them, and a thread must also declare the mode. Left out, any built mode a thread declares may open. `spot` can't open with a sell: a short is [a mode of its own](/modes/borrowed).

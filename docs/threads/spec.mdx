@@ -44,7 +44,7 @@ What you do, and which part of the spec makes it work.
   permissions: ["storage::isolated", "store", "secrets", "read:orb"],
   publishes: ["market.binance.*", "orders.{orb}.report", "statement.{orb}"],
   subscribes: ["bar.1m", "bar.1h"],
-  contributes: { panels, blocks, journal_types },
+  contributes: { panels, journal_types },
   ui: { panels: [{ id, slot, size, file, logic, reads }] },   // planned: see the thread UI plan
 }
 ```
@@ -59,7 +59,7 @@ What you do, and which part of the spec makes it work.
 | `hosts` | [Where it says it talks to](#hosts), as origins, which you see at install. The scan checks the code against it. A thread with none reaches nothing |
 | `permissions` | Which modules it gets, each one a binding. See [what the host gives a thread](#what-the-host-gives-a-thread) |
 | `publishes`, `subscribes` | The subjects it may publish and read on [the bus](/threads/bus). `{orb}` is filled in when its sandbox starts |
-| `contributes` | Panels, studio blocks (expressions over its own data, such as `funding-rate`), and journal entry types of its own |
+| `contributes` | Panels, and journal entry types of its own. Not blocks: a thread supplies data, and [blocks read it](/concepts/composer#where-a-thread-comes-in) |
 
 ## Capabilities
 

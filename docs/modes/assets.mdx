@@ -3,7 +3,7 @@ title: "Assets in a list"
 description: "What you trade is a bounded list of assets, and a spec says what each place in it means."
 ---
 
-<Note>**Built (build plan M2a):** lists, `readAssets` and its helpers, for `spot`, everywhere a `pair` used to be: reads, orders, statements, subjects, missions and the API. **Not built:** groups beyond one list per deployment (M3), and a nested list, since no built mode has one. **Built (M2b):** a trade is the mode's own JSON, with its list in it.</Note>
+<Note>**Built (build plan M2a):** lists, `readAssets` and its helpers, for `spot`, everywhere a `pair` used to be: reads, orders, statements, subjects, missions and the API. **Not built:** many lists in one cluster (M3a), and a nested list, since no built mode has one. **Built (M2b):** a trade is the mode's own JSON, with its list in it.</Note>
 
 **A list on its own means nothing. Its spec gives it meaning.** `[ETH, USDC]` is a spot position under `spot`, and two coins you supply under `pool::liquidity`. Everything that can trade fits this one rule, so a new mode never needs a new way of naming what it trades.
 
@@ -16,7 +16,7 @@ A strategy takes a nested list of assets. A spec says what each place in the lis
 | Level | Owner | Example | What it says |
 |---|---|---|---|
 | **One position** | the [mode](/modes/overview) | `[ETH, USDC]` | what's held, and what pays for it |
-| **Several positions** | the [strategy](/concepts/strategies#clusters-and-lanes), by its `group` | `[[ETH, USDC], [SOL, USDC]]` | whether they run alone, get ranked, or go together |
+| **Several positions** | the [strategy](/concepts/strategies#clusters-and-lanes): a cluster's lists, and the [`select`](/concepts/composer) nodes over them | `[[ETH, USDC], [SOL, USDC]]` | whether they run alone, get ranked, or go together |
 
 So a mode never says how positions combine, and a strategy never says what a place in a position means.
 
@@ -50,18 +50,18 @@ The same few helpers run wherever a list arrives: at install, at deploy, at the 
 
 ## Groups
 
-A strategy's `group` gives the outer level its meaning, and it has a shape of its own.
+How lists work together is said by [the composer](/concepts/composer)'s tree, not by a field of its own.
 
-| `group` | The list | It means | Status |
-|---|---|---|---|
-| `each` | `[[ETH, USDC], [SOL, USDC]]` | the same rule runs on each, with one approval and one shared limit | M3 |
-| `rank` | `[[ETH, USDC], [SOL, USDC], …]` | one decision over them all, such as holding the strongest three | C2 |
-| `together` | `[[ETH, USDC], [BTC, USDC]]` | they open and close as one | C2 |
-| `baskets` | `[[s1, s2, s3], [s4]]` | each inner list moves as one basket | a first idea, not yet decided |
+| What you want | How it's said | Status |
+|---|---|---|
+| The same rule on each list | a cluster's `lists`: every block in it runs once per list | M3a |
+| One decision over them all, such as holding the strongest three | a [`select`](/concepts/composer#selectors-and-cel-two-jobs-joined-by-select) with `by` and `max` | M3a |
+| Lists that open and close as one, such as a basis trade | `together`, a node of its own, since a fill on one side and not the other needs rules of its own | C2 |
+| Each inner list moving as one basket, `[[s1, s2, s3], [s4]]` | `together`, once per basket | C2 |
 
-A new group is one new entry, with its shape and what it means. It changes nothing in any mode.
+A new way to combine lists is one new node type. It changes nothing in any mode.
 
-**Stocks in a list:** `[s1, s2, s3]` under `stock` with `each` is three separate stocks, each a one-place list written short.
+**Stocks in a list:** `[s1, s2, s3]` as a cluster's lists under `stock` is three separate stocks, each a one-place list written short.
 
 ## What stays out of a list
 
