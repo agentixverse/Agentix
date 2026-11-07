@@ -136,7 +136,7 @@ const INSTRUMENTS = Object.keys(BASE_PRICES)
     lot_step: "0.000000000000000001",
     min_qty: "0.000000000000000001",
     tick_size: "0.000001",
-    shortable: true,
+    shortable: false,
   }));
 
 // One name in a pair: a symbol, or an asset by its full name. The paper dollar and USD are worth
@@ -186,7 +186,8 @@ function readOhlcResource(uri) {
     interval,
     simulated: true,
     provenance: "A seeded regime-switching random walk from the Paper DEX. Synthetic, and the same every time.",
-    bars: interval === "1m" ? waveBars(base, quote, from, to) : count <= 0 ? [] : buildOhlc(base, quote, interval, count).filter((b) => b[0] >= from && b[0] < to),
+    // Only what has closed: a bar still forming isn't history.
+    bars: (interval === "1m" ? waveBars(base, quote, from, to) : count <= 0 ? [] : buildOhlc(base, quote, interval, count).filter((b) => b[0] >= from && b[0] < to)).filter((b) => b[0] + stepMs <= Date.now()),
   };
 }
 

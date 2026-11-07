@@ -27,7 +27,7 @@ const INSTRUMENTS_TIMEOUT_MS = 5_000;
 
 // What a thread says about an action. Parsed, never trusted, and checked against the action. Its
 // money has the journal's own shape, so nothing that passes here can fail to be written there.
-const Report = z.object({
+export const Report = z.object({
   action_id: z.string(),
   state: z.enum(["filled", "cancelled", "rejected", "resting", "not_found"]),
   filled: MoneyWire.optional(),

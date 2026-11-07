@@ -9,6 +9,7 @@
   ],
   "scripts": {
     "dev": "bun host-old/src/main.ts",
+    "agx": "bun host-old/src/agx/cli.ts",
     "dev:host": "bun host-old/src/main.ts",
     "dev:app": "bun run --filter @agentix/app dev",
     "build": "bun run --filter '*' build",

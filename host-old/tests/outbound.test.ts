@@ -35,7 +35,7 @@ export default serve({ name: "out-ext",
   },
 });`;
 
-function world(o: { devMode?: boolean; hosts?: string[]; trusted?: boolean } = {}) {
+function world(o: { devMode?: boolean; offline?: boolean; hosts?: string[]; trusted?: boolean } = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), "agentix-out-"));
   const threads = mkdtempSync(join(tmpdir(), "agentix-out-th-"));
   mkdirSync(join(threads, "out-ext/logic"), { recursive: true });
@@ -47,7 +47,7 @@ function world(o: { devMode?: boolean; hosts?: string[]; trusted?: boolean } = {
   // A flagged release waits for you; these tests are about what it can reach once you say yes.
   db.run("UPDATE thread_registry SET state = 'installed' WHERE name = 'out-ext'");
   const bus = createBus({ db: () => db, log: () => {} });
-  const sb = createSandboxes({ dataDir, db: () => db, log: () => {}, bus, ...(o.devMode ? { devMode: true } : {}) });
+  const sb = createSandboxes({ dataDir, db: () => db, log: () => {}, bus, ...(o.devMode ? { devMode: true } : {}), ...(o.offline ? { offline: true } : {}) });
   const marker = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(req, s) { if (new URL(req.url).pathname === "/ws" && s.upgrade(req)) return; return new Response("LOCAL-MARKER"); }, websocket: { message() {} } });
   const w = { sb, db, stop: () => marker.stop(true) };
   worlds.push(w);
@@ -85,6 +85,11 @@ describe("what a thread reaches", () => {
     expect((await w.go(`http://127.0.0.1:${w.port}/`)).reached).toBe("LOCAL-MARKER");
     expect((await w.go(`http://localhost:${w.port}/`)).reached).toBe("LOCAL-MARKER");
     expect((await w.go(`http://127.0.0.1:${w.port}/ws`)).reached).toBe("websocket");
+  });
+
+  test("offline reaches nothing, even in dev mode: how agx test sees a venue down", async () => {
+    const w = world({ devMode: true, offline: true, hosts: PUBLIC });
+    expect((await w.go(`http://127.0.0.1:${w.port}/`)).reached).toBeUndefined();
   });
 
   test("a call that fails is one the thread catches, and the sandbox stays up", async () => {

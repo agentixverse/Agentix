@@ -124,6 +124,8 @@ export function createSandboxes(deps: {
   idleMs?: number;
   /** Threads with `hosts` can also reach your machine and network, for a local node. Read when each sandbox starts. */
   devMode?: boolean;
+  /** No thread reaches anything, whatever it declares: how `agx test` sees what a thread does with its venue down. */
+  offline?: boolean;
   /** Where a thread's secrets are kept. By default, encrypted under a key in the OS keychain. */
   secrets?: Secrets;
   /** The longest a rate limit is a wait: past it, nobody can check the orb. */
@@ -343,7 +345,7 @@ export function createSandboxes(deps: {
     }
     const wantsHost = bindings.length > 0;
     writeFileSync(join(dir, "scope.json"), JSON.stringify({ orb_id: scope.orb_id, sector_id: scope.sector_id }));
-    writeFileSync(join(dir, "config.capnp"), workerdConfig({ modules, socket, hostSocket: wantsHost ? hostSocket : null, bindings, kit: Object.keys(kit.modules), paper: !!paper, outbound: manifest.hosts.length ? (deps.devMode ? "dev" : "public") : null }));
+    writeFileSync(join(dir, "config.capnp"), workerdConfig({ modules, socket, hostSocket: wantsHost ? hostSocket : null, bindings, kit: Object.keys(kit.modules), paper: !!paper, outbound: manifest.hosts.length && !deps.offline ? (deps.devMode ? "dev" : "public") : null }));
 
     const hostServer = wantsHost ? hostSide(hostSocket, scope, can, { source: `${scope.thread}@${manifest.version}`, subjects: publishes }) : null;
     const proc = Bun.spawn([binary, "serve", join(dir, "config.capnp")], {

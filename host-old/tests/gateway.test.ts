@@ -265,7 +265,8 @@ describe("the rules", () => {
   });
 
   test("tools/call: the door's send, and the paper venue's own setup and drills", () => {
-    expect(using('"tools/call"')).toEqual(["sandbox/sandboxes.ts", "threads/mcp.ts", "trading/trading.ts"]);
+    // agx/test.ts sends orders only in its own throwaway world, and only when told to.
+    expect(using('"tools/call"')).toEqual(["agx/test.ts", "sandbox/sandboxes.ts", "threads/mcp.ts", "trading/trading.ts"]);
     const calls = [...readFileSync(join(SRC, "sandbox/sandboxes.ts"), "utf8").matchAll(/call\(venue, "tools\/call", \{ name: "(\w+)"/g)].map((m) => m[1]);
     expect(calls.sort()).toEqual(["deposit", "drill", "open_account"]);
     expect([...readFileSync(join(SRC, "trading/trading.ts"), "utf8").matchAll(/"tools\/call"/g)]).toHaveLength(1);

@@ -5,7 +5,7 @@ description: "The whole contract a thread signs. Follow it, and Agentix does the
 
 A thread is a **conduit for one venue**. It carries the venue's data out and the venue's actions in, and nothing else. How it talks to the venue (an API, a login, a node, a website) is its own business. What it must do is answer this spec. Everything above it then works without knowing which thread it is: the door, the kill switch, reconciliation, the scout and managers, backtests and the app.
 
-One page, so you, or the model writing your thread, can follow it end to end. `agx test` will check a thread against it before it can be installed.
+One page, so you, or the model writing your thread, can follow it end to end. [`agx test`](#conformance) checks a thread against it.
 
 <Warning>**This is the target.** Built today: the manifest, with `capabilities` and `account` checked at install and at attach; `instruments://{pair}`, with sizes on the lot step, the minimum quantity, stops on the tick, and undeclared kinds, sides and order types refused; `trade`, `cancel`, `status://action/{id}`, `…/ohlc` and `…/quote`, for spot pairs; private storage and `journal:fills`; `publishes` and `subscribes`; asset names in `type:address` form; action ids of 32 characters; a thread as a real MCP server, which the official client reads in a test (build plan 3.1a). Everything else on this page is spec; [the bus and its modules](/threads/bus) says what of it runs.</Warning>
 
@@ -247,7 +247,7 @@ An update that asks for more [waits for you](/threads/trust); one that doesn't t
 |---|---|---|
 | At install, and on every update | everything on this page that the manifest alone can show | the release is refused, with the rule it broke |
 | When an extension attaches | the two rules marked **at attach** | the attach is refused |
-| [`agx test`](#conformance) | that the thread does what it declared: every pair within its `kinds`, a `shortable` pair only with `short`, `account` agreeing with `capabilities`, each declared read answered | it can't be installed |
+| [`agx test`](#conformance) | that the thread does what it declared: every pair within its `kinds`, a `shortable` pair only with `short`, each declared read answered | you, its author, are told |
 | Every call | the door checks the action against the declaration, and refuses what isn't declared | the action is refused and journaled |
 
 A [strategy's `needs`](/concepts/strategies) are matched against these same fields. So a strategy that needs stop orders can only run where `trade.order_types` includes `stop`.
@@ -615,6 +615,29 @@ Point any MCP client at `POST /mcp` on the host's port, with the token in `mcp.t
 
 ## Conformance
 
-`agx test` also answers every read and tool with each error `kind`, and with garbage, and checks that the host stays up and does what [the table](#when-it-cant-answer) says.
+```bash
+bun run agx test ./my-thread
+```
 
-`agx test` starts your thread in the same sandbox it will run in, and runs every capability's tests against it. Among them: asking twice with one action id, a crossed quote, a quote without `as_of`, a pair not in `instruments://`, a past read answered with now, "not found" burning an id, a bar that hasn't closed, a reduce-only order that would flip, a statement that disagrees with itself, and a write that loses a race. A thread that claims a capability and fails its tests can't be installed. That's what makes the spec real, the way conformance suites keep browsers and Kubernetes honest.
+`agx test` starts your thread in the same sandbox it will run in, drives it with the official MCP client and the real bus, and tells you what passed, what failed, and what it couldn't check. A check it can't run is never counted as a pass.
+
+| It checks | On a thread that declares |
+|---|---|
+| That it speaks MCP, and lists what it declares | anything |
+| Every pair within its `kinds`, `shortable` only with `short`, and a pair it doesn't list answering `null` | `instruments` |
+| A quote not crossed, with `as_of`, not old | `quotes` |
+| Only closed bars, `from` and `to` honoured, oldest first, and the same past bars when asked twice | `intervals` |
+| Nothing visible before `visible_at` | `data` |
+| A statement that agrees with itself, with no line repeating | `statement` |
+| What it declares, broadcast on its own subjects when it hears the clock | what it publishes |
+| Saying it can't answer when its network is off, rather than answering anyway | `hosts` |
+| One id twice is one order, "not found" burns an id, a cancel, and a reduce-only order that can't flip | `trade`, with `--orders` |
+
+- **It sends no orders unless you say,** with `--orders`, and to a real thread only with its test venue named: `--testnet <origin>`, one of its `hosts`.
+- **`--paper`** runs it with [the paper entry](/threads/paper) in front, as on a paper orb. A thread with no order code of its own, such as `paper-dex`, needs this.
+- **`--secrets <file>`** gives it logins, as a JSON object of names and values. They stay out of the report.
+- **`--json`** is the report for a machine. It exits 0 only with no failures.
+
+**What it doesn't check.** Whether your `account` sentence agrees with your capabilities takes reading it. Each error `kind` can't be caused from outside without a fake venue, so it checks what it can cause, a dead network, and [the host's handling of each one](#when-it-cant-answer) is tested in Agentix itself. A write that loses a race is the host's to refuse, and it does.
+
+**It is your tool, not a gate.** Installing still runs [the scan](/threads/trust), and you decide.

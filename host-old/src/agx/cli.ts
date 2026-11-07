@@ -1,0 +1,52 @@
+#!/usr/bin/env bun
+/**
+ * `bun run agx test <folder> [--paper] [--orders] [--testnet <origin>] [--secrets <file>] [--json]`.
+ * The checks are `testThread`'s, so a screen can draw the same report. Exit 0 only with no failures.
+ */
+import { readFileSync } from "node:fs";
+import { z } from "zod";
+import { testThread, type Check } from "./test";
+
+const USAGE = "usage: agx test <folder> [--paper] [--orders] [--testnet <origin>] [--secrets <file>] [--json]";
+const MARK: Record<Check["status"], string> = { pass: "pass", fail: "FAIL", warn: "warn", not_checked: "skip" };
+
+async function main(argv: string[]) {
+  const [command, ...rest] = argv;
+  if (command !== "test") {
+    console.error(USAGE);
+    return 2;
+  }
+  const flag = (name: string) => {
+    const at = rest.indexOf(name);
+    if (at === -1) return undefined;
+    const value = rest[at + 1];
+    rest.splice(at, 2);
+    return value;
+  };
+  const bool = (name: string) => {
+    const at = rest.indexOf(name);
+    if (at === -1) return false;
+    rest.splice(at, 1);
+    return true;
+  };
+  const testnet = flag("--testnet");
+  const secretsFile = flag("--secrets");
+  const [paper, orders, json] = [bool("--paper"), bool("--orders"), bool("--json")];
+  const folder = rest[0];
+  if (!folder || rest.length > 1) {
+    console.error(USAGE);
+    return 2;
+  }
+  const secrets = secretsFile ? z.record(z.string(), z.string()).parse(JSON.parse(readFileSync(secretsFile, "utf8"))) : undefined;
+  const report = await testThread(folder, { paper, orders, ...(testnet ? { testnet } : {}), ...(secrets ? { secrets } : {}) });
+  if (json) console.log(JSON.stringify(report, null, 2));
+  else {
+    console.log(`${report.thread}\n`);
+    for (const c of report.checks) console.log(`  ${MARK[c.status]}  ${c.name}${c.detail ? `: ${c.detail}` : ""}`);
+    const count = (s: Check["status"]) => report.checks.filter((c) => c.status === s).length;
+    console.log(`\n${count("pass")} passed, ${count("fail")} failed, ${count("warn")} warnings, ${count("not_checked")} not checked`);
+  }
+  return report.passed ? 0 : 1;
+}
+
+process.exit(await main(process.argv.slice(2)));

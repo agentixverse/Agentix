@@ -3,7 +3,7 @@ import { canonicalHash } from "@agentix/kernel";
 
 export type Bar = [t: number, o: number, h: number, l: number, c: number, v: number];
 
-const BarsReply = z.object({
+export const BarsReply = z.object({
   simulated: z.boolean().optional(),
   provenance: z.string().optional(),
   bars: z.array(z.tuple([z.number(), z.number(), z.number(), z.number(), z.number(), z.number()])),
