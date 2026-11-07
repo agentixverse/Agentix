@@ -12,7 +12,7 @@ const spot = (assets) => ({ assets, display: shown(assets), kind: assets.some((a
 const reached = (name) => async (args, env) => {
   const { data, version } = await env.storage.read();
   await env.storage.write({ ...data, reached: [...(data.reached ?? []), name] }, version);
-  return { action_id: args.action_id, state: "filled", filled: args.qty, price: "1", at: Date.now() };
+  return { action_id: args.action_id, state: "filled", filled: args.spot?.qty, price: "1", at: Date.now() };
 };
 
 export default serve({

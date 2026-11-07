@@ -358,7 +358,11 @@ async function handle(env, method, params) {
   } else if (method === "tools/call") {
     const args = params?.arguments ?? {};
     if (params?.name === "trade") {
-      result = await trade(env, blob, { ...args, thread: env.PAPER.thread }, now);
+      // A trade is its mode's JSON, keyed by the mode. This venue simulates spot, and keeps a spot
+      // order's own fields; any other mode is refused, as the host never sends one it can't simulate.
+      const { spot, ...envelope } = args;
+      if (!spot) throw new Says(`the paper venue simulates spot trades, and this one names ${Object.keys(envelope).filter((k) => k !== "action_id" && k !== "effect").join(", ") || "no mode"}`);
+      result = await trade(env, blob, { ...envelope, ...spot, thread: env.PAPER.thread }, now);
       if (blob.drills?.lose_reply) {
         blob.drills.lose_reply = false;
         lost = true;

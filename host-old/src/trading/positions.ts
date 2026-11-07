@@ -7,9 +7,8 @@ import { settle } from "./engine";
 import { append, BY_KINDS, fillsOf, type By } from "./journal";
 import { finishWindDown } from "../reflex/winding";
 import { fromKey } from "../modes/assets";
+import { readTrade, type ReadTrade } from "../modes";
 
-const SideSchema = z.enum(["buy", "sell"]);
-export type Side = z.infer<typeof SideSchema>;
 // A row as stored: a column that doesn't fit is an error where it is read, never a cast.
 export const MissionRow = z.object({
   id: z.number(),
@@ -21,7 +20,6 @@ export const MissionRow = z.object({
   // Stored as one string; read back as the list it is.
   assets: z.string().transform(fromKey),
   display: z.string(),
-  side: SideSchema,
   started_by: z.enum(BY_KINDS),
   state: stateSchema(missionMachine),
   entry_tried: z.number(),
@@ -36,13 +34,8 @@ export const ActionRow = z.object({
   kind: z.string(),
   effect: z.enum(["open", "close", "stop", "cancel"]),
   target_id: z.string().nullable(),
-  assets: z.string().nullable().transform((k) => (k === null ? null : fromKey(k))),
-  display: z.string().nullable(),
-  side: SideSchema.nullable(),
-  qty_amount: z.string(),
-  qty_asset: z.string(),
-  qty_decimals: z.number(),
-  trigger_price: z.string().nullable(),
+  // The mode's own JSON, as sent. A cancel has none.
+  trade: z.string().nullable().transform((t) => (t === null ? null : (JSON.parse(t) as Record<string, unknown>))),
   state: stateSchema(actionMachine),
   started_by: z.enum(BY_KINDS),
   mismatches: z.number(),
@@ -50,6 +43,21 @@ export const ActionRow = z.object({
   created_at: z.number(),
 });
 export type Action = z.infer<typeof ActionRow>;
+
+/** An action's trade, read through its mode. Only a cancel has none. */
+export function tradeOf(a: Action): ReadTrade {
+  if (a.trade === null) throw new Error(`${a.id} is a ${a.effect}, with no trade`);
+  return readTrade(a.trade);
+}
+
+/** How much of the position an action moves, in the units the books keep it in. */
+export const askedOf = (a: Action): bigint => (a.trade === null ? 0n : BigInt(tradeOf(a).mode.moves(tradeOf(a).ticket).amount));
+
+/** The trade a mission opened with: its entry's. Null if it never sent one. */
+export const openingOf = (db: Database, missionId: number): ReadTrade | null => {
+  const entry = actionsOf(db, missionId).find((a) => a.effect === "open");
+  return entry ? tradeOf(entry) : null;
+};
 
 export const isInFlight = (a: Action) => isOneOf(ACTION_IN_FLIGHT, a.state);
 
@@ -73,7 +81,7 @@ export const positionOf = (db: Database, missionId: number): bigint => balanceOf
 export function closableOf(db: Database, missionId: number): bigint {
   let n = positionOf(db, missionId);
   for (const a of actionsOf(db, missionId)) {
-    if (a.effect === "close" && isInFlight(a)) n -= BigInt(a.qty_amount) - filledOf(db, a.id);
+    if (a.effect === "close" && isInFlight(a)) n -= askedOf(a) - filledOf(db, a.id);
   }
   return n;
 }

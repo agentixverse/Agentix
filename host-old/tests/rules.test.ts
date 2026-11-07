@@ -131,6 +131,20 @@ describe("the ratchet", () => {
     expect(wrong).toEqual([]);
   });
 
+  // A trade is its mode's JSON, and only the mode reads inside it (build plan M2b). Each file here says
+  // why it still names a side, and the step that takes it off this list.
+  const NAMES_A_SIDE: Record<string, string> = {
+    "host-old/src/agx/test.ts": "its order checks speak spot, until a mode brings its own (the ledger's portfolio modes row)",
+    "host-old/src/reflex/backtest-impl.ts": "the test engine simulates spot's fills, until a mode brings its test part (M4)",
+    "host-old/src/reflex/commands.ts": "reads a template stored before M2b, which was spot",
+    "host-old/src/reflex/studio.ts": "reads a test and a fill stored before M2b, which were spot",
+  };
+  test("nothing outside a mode names a side, and the list of files that still do never grows", () => {
+    const naming = code.filter((f) => !f.includes("/src/modes/") && /"(buy|sell)"/.test(read(f)));
+    expect(naming).toEqual(Object.keys(NAMES_A_SIDE).filter((f) => naming.includes(f)));
+    expect(naming.length).toBeLessThanOrEqual(Object.keys(NAMES_A_SIDE).length);
+  });
+
   test("casts never rise", () => {
     const n = code.reduce((sum, f) => sum + casts(read(f)), 0);
     expect(n).toBeLessThanOrEqual(CASTS_AT_MOST);

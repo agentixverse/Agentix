@@ -5,7 +5,7 @@ description: "Holding more than you paid for, or shorting a coin, with money or 
 
 Here you borrow from the venue, either money to hold more of a coin, or the coin itself to short it. You owe interest for as long as the loan is open, and the venue can sell your position to get its loan back.
 
-<Info>**Spec, not built.** Agentix refuses these everywhere for now. Your policy's `allow_short` stays off by default too: a thread saying it can short and you allowing it are two separate keys.</Info>
+<Info>**Spec, not built.** Agentix refuses these everywhere for now. When built, a short needs two keys: a thread declaring the mode, and your policy's `modes` allowing it.</Info>
 
 ## `spot::isolated`
 

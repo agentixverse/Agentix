@@ -1,9 +1,10 @@
 import type { Database } from "bun:sqlite";
 import { Agent, type ToolsInput } from "@mastra/core/agent";
 import { z } from "zod";
-import { canonicalHash, type MoneyWire } from "@agentix/kernel";
-import { OrbPolicy, SectorPolicy, committedOn } from "../trading/door";
-import { positionOf } from "../trading/positions";
+import { canonicalHash } from "@agentix/kernel";
+import { OrbPolicy, SectorPolicy, committedByMission } from "../trading/door";
+import { openingOf, positionOf } from "../trading/positions";
+import type { TradeJson } from "../modes";
 import type { Bar } from "../reflex/bars";
 import type { ReadDone } from "./reads";
 import type { Model } from "./model";
@@ -25,7 +26,8 @@ export type Signal = {
   deployment_id: number;
   assets: AssetList;
   interval: string;
-  qty: MoneyWire;
+  /** What it would open: its mode's JSON. */
+  trade: TradeJson;
   bar_t: number;
   fingerprint: string;
   bars: Bar[];
@@ -53,18 +55,18 @@ export function buildBrief(db: Database, s: Signal) {
   };
   const policy = OrbPolicy.parse(JSON.parse(orb.policy));
   const { thresholds, ...sectorPolicy } = SectorPolicy.parse(JSON.parse(orb.sector_policy));
-  const open = (db.query("SELECT id, display, side, state FROM missions WHERE orb_id = ? AND state != 'closed'").all(s.orb_id) as { id: number; display: string; side: string; state: string }[]).map(
-    (m) => ({ ...m, position: String(positionOf(db, m.id)) })
+  const open = (db.query("SELECT id, display, state FROM missions WHERE orb_id = ? AND state != 'closed'").all(s.orb_id) as { id: number; display: string; state: string }[]).map(
+    (m) => ({ ...m, trade: openingOf(db, m.id)?.json ?? null, position: String(positionOf(db, m.id)) })
   );
-  const committed = String(committedOn(db, s.orb_id, s.qty.asset));
+  const committed = committedByMission(db, s.orb_id).map((m) => ({ mission_id: m.id, held: m.held }));
   const recent = (db.query("SELECT seq, type, at, content FROM journal WHERE sector_id = ? AND type != 'agent.read' ORDER BY seq DESC LIMIT ?").all(s.sector_id, RECENT) as { seq: number; type: string; at: number; content: string }[])
     .reverse()
     .map((e) => ({ seq: e.seq, type: e.type, at: e.at, ...summary(e.type, JSON.parse(e.content)) }));
   return {
-    signal: { deployment_id: s.deployment_id, assets: s.assets, interval: s.interval, bar_t: s.bar_t, qty: s.qty, fingerprint: s.fingerprint },
+    signal: { deployment_id: s.deployment_id, assets: s.assets, interval: s.interval, bar_t: s.bar_t, trade: s.trade, fingerprint: s.fingerprint },
     bars: s.bars.slice(-BRIEF_BARS),
     open_on_orb: open,
-    limits: { orb: policy, sector: { ...sectorPolicy, thresholds: (thresholds ?? []).map((t) => t.id) }, committed_in_asset: committed },
+    limits: { orb: policy, sector: { ...sectorPolicy, thresholds: (thresholds ?? []).map((t) => t.id) }, committed_by_mission: committed },
     recent,
   };
 }
@@ -72,7 +74,7 @@ export function buildBrief(db: Database, s: Signal) {
 // The parts of an entry worth a decision. What a thread said word for word stays out: it is the
 // one place someone else's text could reach a model.
 function summary(type: string, c: any): Record<string, unknown> {
-  if (type === "fill") return { mission_id: c.mission_id, assets: c.assets ?? c.pair, side: c.side, qty: c.qty, price: c.price, pnl: c.pnl };
+  if (type === "fill") return { mission_id: c.mission_id, assets: c.assets ?? c.pair, trade: c.trade ?? { side: c.side }, qty: c.qty, price: c.price, pnl: c.pnl };
   if (type === "fill.not_applied") return { action_id: c.action_id, reason: c.reason };
   if (type === "signal") return { assets: c.assets ?? c.pair, bar_t: c.bar_t };
   if (type === "kill") return { scope: c.scope, level: c.level };

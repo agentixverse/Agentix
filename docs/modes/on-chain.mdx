@@ -5,7 +5,7 @@ description: "Your money works inside a protocol: providing liquidity, lending, 
 
 In these modes you don't really hold a position against a price. You hold a claim on a protocol, signed by your [wallet](/threads/wallet), and what can go wrong includes the protocol itself. Each needs a chain thread first, which is build plan C1.
 
-<Info>**Spec, not built.** Most need new kinds in `instruments.kinds`. Each opens with its own words, since a deposit isn't a buy or a sell, and a thread may need tools beyond `trade`. Working that out comes with the first one built.</Info>
+<Info>**Spec, not built.** Most need new kinds in `instruments.kinds`. Each has its own trade, since a deposit isn't a buy or a sell, and a thread may need tools beyond `trade`. Working that out comes with the first one built.</Info>
 
 ## `pool::liquidity`
 
@@ -13,7 +13,7 @@ Supply two coins to a pool, and earn a share of its fees.
 
 | | |
 |---|---|
-| **Its list** | `[first, second]`: the two coins you supply. Your range goes in what it opens with, not the list |
+| **Its list** | `[first, second]`: the two coins you supply. Your range goes in its trade, beside the list |
 | **You hold** | a position in the pool, which may be an NFT, in a price range you chose |
 | **Worst case** | you end up holding more of the coin that fell. Outside your range you hold just one coin and earn nothing. One study of Uniswap v3 pools found about half of providers earned less in fees than this cost them |
 | **A thread declares** | `trade: { "pool::liquidity": { … } }`, with `sign` |

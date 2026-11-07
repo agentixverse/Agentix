@@ -23,7 +23,7 @@ import { readTools } from "../agents/reads";
 import { createMcpEndpoint, type McpEndpoint, type Wanted } from "../api/mcp";
 import { intervalMs } from "../reflex/bars";
 import { createScout, noModel } from "../agents/scout";
-import { moveTest, prepareBatch, runInSandbox, type TestSetup } from "../reflex/studio";
+import { moveTest, prepareBatch, readSetup, runInSandbox } from "../reflex/studio";
 import { createOfficer, type Officer } from "../agents/compliance";
 import { createRunner } from "../agents/runner";
 import { clearDust, closeDay, syncIssues } from "../reflex/adjustments";
@@ -420,7 +420,7 @@ export function createHost(config: Config, deps: Deps = {}) {
     moveTest(d, id, "queued", "running");
     const cancelled = () => (d.query("SELECT state FROM tests WHERE id = ?").get(id) as { state: string }).state === "cancelled";
     try {
-      const setup = JSON.parse(t.setup) as TestSetup;
+      const setup = readSetup(t.setup);
       const batch = await prepareBatch(d, sb, cel, setup, readVersion(d, t.version_id)!);
       if (cancelled()) return;
       const report = await runInSandbox({ id, batch, sandboxes: sb, cel, cancelled });

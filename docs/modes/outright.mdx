@@ -14,6 +14,7 @@ Buy a coin or a share, hold it, and sell it later. It only opens with a buy: sho
 | | |
 |---|---|
 | **Its list** | `[base, quote]`: what you hold and what you pay with. `[ETH, USDC]` |
+| **Its trade** | `{ spot: { assets, side, qty, order_type, trigger_price? } }`: Binance's own spot order, with `qty` in the base. It opens only with a buy, at market. A close is a sell of what's held, and a stop is that sell resting at its trigger. **Built** |
 | **You hold** | the coin itself |
 | **Worst case** | what you paid, if the price goes to zero |
 | **A thread declares** | `trade: { spot: { order_types: ["market", "stop"], brackets: false } }`, with `spot` in `instruments.kinds`. `market` is required, so a kill can always close |

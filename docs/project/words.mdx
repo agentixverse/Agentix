@@ -15,6 +15,7 @@ description: "Agentix uses its original words. A new word has to prove no existi
 | **cluster** | Blocks that belong together, on one lane, in one mode: what a test tests | your direction, 2026-11-07 |
 | **simulation** | A whole strategy, on a paper sector, on the clock. A test covers one cluster | your direction, 2026-11-07 |
 | **portfolio mode** | What one position holds, what names it and how you can lose it: `spot`, `perp::isolated`. A thread declares the ones it trades | your direction, 2026-11-07, named in the form of `storage::isolated` |
+| **trade** | What a position opens or closes: its mode's own JSON, keyed by the mode's name, such as `{ spot: { assets, side, qty } }`, stored and sent whole. Also the tool a thread serves to take one | the order ticket a broker keeps; your direction, 2026-11-07 |
 | **template** | A strategy as written: a folder of files, tested in the studio | the studio's strategy folders |
 | **deployment** | A template version fitted to one sector | deployment cards, `deployed_compilation_id` |
 | **block** | One unit of a strategy or policy, written as an expression: probe, condition, entry, auto exit, threshold; or prose: context, checklist | the strategy model |

@@ -18,6 +18,7 @@ import { createSandboxes, Statement, ThreadSaysNo, type Sandboxes, type Scope } 
 import { createSecrets } from "../sandbox/secrets";
 import { MONEY_READS, readsOf } from "../threads/gateway";
 import { DataItems, Instrument, Quote } from "../threads/market";
+import { spot, type SpotTrade } from "../modes/spot";
 import { Manifest } from "../threads/manifest";
 import { onPaper } from "../threads/paper";
 import { discoverReleases, installedRelease, listReleases, trustRelease } from "../threads/releases";
@@ -336,7 +337,9 @@ async function orders(sb: Sandboxes, scope: Scope, assets: AssetList, i: Instrum
   const lots = Math.ceil(wanted / Number(i.lot_step));
   const smallest = String(BigInt(Math.round(lots * Number(i.lot_step) * 10 ** 8)) * 10n ** 10n);
   const qty = { amount: smallest, asset: i.qty_asset, decimals };
-  const order = (action_id: string, more: object = {}) => ({ action_id, effect: "open", assets, side: "buy", qty, order_type: "market", ...more });
+  // A trade is its mode's JSON. These checks speak spot, the one built mode: a new mode brings its own.
+  const open: SpotTrade = { assets, side: "buy", qty, order_type: "market" };
+  const order = (action_id: string, effect = "open", t: SpotTrade = open) => ({ action_id, effect, spot: t });
   await check("one id twice is one order", async () => {
     const a = id();
     const first = Report.safeParse(await tool("trade", order(a)));
@@ -357,7 +360,7 @@ async function orders(sb: Sandboxes, scope: Scope, assets: AssetList, i: Instrum
   if (stops) {
     await check("a cancel takes a resting stop off", async () => {
       const a = id();
-      const placed = Report.parse(await tool("trade", order(a, { effect: "stop", side: "sell", order_type: "stop", trigger_price: "0.000001" })));
+      const placed = Report.parse(await tool("trade", order(a, "stop", spot.close(open, qty, "0.000001") as SpotTrade)));
       if (placed.state !== "resting") return; // it can't rest here, as a sell with nothing held may not
       const cancelled = Report.parse(await tool("cancel", { action_id: id(), target: a }));
       if (cancelled.state !== "filled") return `the cancel answered ${cancelled.state}`;

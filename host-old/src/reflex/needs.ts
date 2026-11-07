@@ -1,7 +1,7 @@
 import type { Manifest } from "../threads/manifest";
 import { DataItems } from "../threads/market";
 import { z } from "zod";
-import { declaresOrder, opensOn, OrderType } from "../modes";
+import { declaresOrder, OrderType } from "../modes";
 import { Refusal } from "../tradespace/errors";
 import type { Bar } from "./bars";
 import type { Block, Entry, Read } from "./blocks";
@@ -67,14 +67,13 @@ export function requireDeclared(blocks: readonly Pick<Block, "name" | "reads">[]
 }
 
 /** At deploy: every need is met by something in the sector, or it is refused by name. */
-export function matchAtDeploy(blocks: readonly Pick<Block, "name" | "reads">[], entry: Pick<Entry, "reads" | "stop" | "side">, needs: Needs, w: World) {
+export function matchAtDeploy(blocks: readonly Pick<Block, "name" | "reads">[], entry: Pick<Entry, "reads" | "stop">, needs: Needs, w: World) {
   for (const { where, r } of readsOf(blocks, entry)) {
     const n = needOf(r, needs);
     if (!INPUTS[r.kind].offered(r, n, w)) throw new Refusal(400, `${where} needs ${INPUTS[r.kind].name(r, n)}, and nothing here offers it`);
   }
   const wanted = Object.entries(needs).flatMap(([role, n]) => (n.trade ? [{ role, ...n.trade }] : []));
   if (entry.stop) wanted.push({ role: "the entry's stop", order_types: ["stop"] });
-  if (entry.side === "sell" && !(w.trade && opensOn(w.trade, "sell"))) throw new Refusal(400, "a short entry needs a mode that can short, and the orb's thread declares none");
   for (const t of wanted) {
     for (const o of t.order_types ?? []) if (!w.trade || !declaresOrder(w.trade, o)) throw new Refusal(400, `${t.role} needs ${o} orders, and the orb's thread doesn't declare them`);
   }

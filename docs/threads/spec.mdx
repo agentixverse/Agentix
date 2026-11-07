@@ -7,7 +7,7 @@ A thread is a **conduit for one venue**. It carries the venue's data out and the
 
 One page, so you, or the model writing your thread, can follow it end to end. [`agx test`](#conformance) checks a thread against it.
 
-<Warning>**This is the target.** Built (M2a): [assets in a list](/modes/assets), for `spot`. Not built: a `mode` on `trade`, which waits for a kind with two modes, and `side` under what a mode opens with (M2b). Built today: the `spot` [portfolio mode](/modes/overview); the manifest, with `capabilities` and `account` checked at install and at attach; `instruments://{assets}`, with sizes on the lot step, the minimum quantity, stops on the tick, and undeclared kinds, sides and order types refused; `trade`, `cancel`, `status://action/{id}`, `…/ohlc` and `…/quote`, for `spot`; private storage and `journal:fills`; `publishes` and `subscribes`; asset names in `type:address` form; action ids of 32 characters; a thread as a real MCP server, which the official client reads in a test (build plan 3.1a). A statement and orders have met one real venue, the Binance Spot testnet, through `threads/binance-testnet` (build plan 3.4). Everything else on this page is spec; [the bus and its modules](/threads/bus) says what of it runs.</Warning>
+<Warning>**This is the target.** Built (M2a): [assets in a list](/modes/assets), for `spot`. Built (M2b): [a trade as its mode's JSON](/modes/overview#a-trade), for `spot`. Not built: a `mode` on `trade` in a manifest, which waits for a kind with two modes. Built today: the `spot` [portfolio mode](/modes/overview); the manifest, with `capabilities` and `account` checked at install and at attach; `instruments://{assets}`, with sizes on the lot step, the minimum quantity, stops on the tick, and undeclared kinds, sides and order types refused; `trade`, `cancel`, `status://action/{id}`, `…/ohlc` and `…/quote`, for `spot`; private storage and `journal:fills`; `publishes` and `subscribes`; asset names in `type:address` form; action ids of 32 characters; a thread as a real MCP server, which the official client reads in a test (build plan 3.1a). A statement and orders have met one real venue, the Binance Spot testnet, through `threads/binance-testnet` (build plan 3.4). Everything else on this page is spec; [the bus and its modules](/threads/bus) says what of it runs.</Warning>
 
 ## From your side
 
@@ -92,7 +92,7 @@ capabilities: {
 | `trade` | one key per [portfolio mode](/modes/overview) it trades | at least one built mode. **Built today: `spot`** | — |
 | | under each mode, `order_types` | `market`, and any of `limit`, `stop` | — |
 | | under each mode, `brackets` | `true` or `false` | `false` |
-| | anything else under a mode | what [that mode's spec](/modes/overview) says: `sides` only where a mode has two | — |
+| | anything else under a mode | what [that mode's spec](/modes/overview) says | — |
 | `statement` | `lines`, `positions`, `fees` | `true` or `false`: which optional parts it sends | `false` |
 | `transfer` | `assets` | at least one asset by its full name. No wildcard | — |
 | `sign` | `chains` | at least one [CAIP-2](https://chainagnostic.org/CAIPs/caip-2) id, such as `eip155:1` | — |
@@ -436,11 +436,13 @@ instruments://
 
 ```js
 tools/call trade
-{ action_id, effect: "open" | "close" | "stop", mode, assets,
-  side: "buy" | "sell",                       // what the mode opens with; these are spot's
-  qty: { amount, asset, decimals }, order_type: "market" | "limit" | "stop",
-  limit_price?, trigger_price?, reduce_only? }
+{ action_id, effect: "open" | "close" | "stop",
+  spot: { assets, side: "buy" | "sell", qty: { amount, asset, decimals },   // the mode's own JSON,
+          order_type: "market" | "limit" | "stop", trigger_price? } }      // keyed by its name
 ```
+
+- **The trade is [the mode's own JSON](/modes/overview#a-trade), under the mode's name,** as your manifest declared it under `trade`. Each mode's spec says its fields. For `spot` they're Binance's own spot order: a side, a quantity in the base, an order type, and a stop's trigger. A close and a stop are the mode's too: for `spot`, a sell of what is held.
+- **A trade under a mode you didn't declare is refused.** Say why, and nothing reaches the venue.
 
 - **`action_id` is your idempotency key, and the venue's own order id.** Send it as the venue's client order id (Binance's `newClientOrderId`), so the venue's records can be matched to Agentix's. It is 32 characters or fewer.
 - Asking again with the same id must never act twice.
@@ -457,7 +459,7 @@ tools/call trade
   price, fee, pnl, moved: [ … ], simulated, at }
 ```
 
-Amounts are whole numbers in strings, so `1e21` is refused. A report that names the wrong assets, side or asset, or more than was asked, isn't applied.
+Amounts are whole numbers in strings, so `1e21` is refused. A report that names the wrong assets, or doesn't [match](/modes/overview#a-trade) the trade as its mode reads it, such as the wrong side, or is in the wrong asset or for more than was asked, isn't applied.
 
 ### The statement
 

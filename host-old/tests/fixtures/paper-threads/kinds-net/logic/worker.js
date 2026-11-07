@@ -30,7 +30,7 @@ export default serve({
   tools: {
     async trade(a, env) {
       await noted("trade", env);
-      return { action_id: a.action_id, state: "filled", filled: a.qty, price: "100", at: Date.now(), simulated: true };
+      return { action_id: a.action_id, state: "filled", filled: a.spot.qty, price: "100", at: Date.now(), simulated: true };
     },
     async cancel(a, env) {
       await noted("cancel", env);

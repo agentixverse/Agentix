@@ -55,7 +55,7 @@ const app = {
       if (uri.startsWith("instruments://")) return said(id, uri === "instruments://" ? [spot] : spot);
       if (uri.includes("/quote")) return said(id, { bid: "100", ask: "100", bid_size: null, ask_size: null, as_of: Date.now() });
       if (method === "tools/call") {
-        const report = { action_id: params.arguments.action_id, state: "filled", filled: params.arguments.qty, price: "100", at: Date.now() };
+        const report = { action_id: params.arguments.action_id, state: "filled", filled: params.arguments.spot?.qty, price: "100", at: Date.now() };
         return Response.json({ jsonrpc: "2.0", id, result: { resultType: "complete", content: [{ type: "text", text: JSON.stringify(report) }], structuredContent: report, isError: false } });
       }
     }

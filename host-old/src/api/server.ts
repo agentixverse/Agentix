@@ -33,6 +33,7 @@ import { Refusal } from "../tradespace/errors";
 import * as orbs from "../tradespace/orbs";
 import * as sectors from "../tradespace/sectors";
 import { AssetList } from "../modes/assets";
+import { TradeJson } from "../modes";
 
 export type Status = { state: HostState; port: number | null; bootId: number | null; previous: string };
 
@@ -69,21 +70,22 @@ const Drill = z.discriminatedUnion("kind", [
 const UpdateOrb = z.strictObject({ name: text.optional(), context: z.string().max(20_000).optional() });
 const Attach = z.strictObject({ thread: text });
 const Qty = z.strictObject({ amount: z.string().regex(/^[1-9]\d*$/), asset: AssetId, decimals: z.number().int().min(0).max(36) });
-const StartMission = z.strictObject({ command_id: commandId, orb_id: z.number().int().positive(), assets: AssetList, side: z.enum(["buy", "sell"]), qty: Qty });
+// A trade is its mode's own JSON, such as { spot: { assets, side, qty } }. Its mode checks the rest.
+const StartMission = z.strictObject({ command_id: commandId, orb_id: z.number().int().positive(), trade: TradeJson });
 const CloseMission = z.strictObject({ qty: z.string().regex(/^[1-9]\d*$/).optional() });
 const ArmStop = z.strictObject({ trigger_price: z.string().regex(/^\d+(\.\d+)?$/) });
 const Reject = z.strictObject({ note: z.string().trim().min(1).max(1000).optional() });
 const Chat = z.strictObject({ text: z.string().trim().min(1).max(4000) });
 const WriteOff = z.strictObject({ note: z.string().trim().min(1).max(2000) });
 const Blocks = z.array(BlockInput).min(1).max(50);
-const RESERVED = new Set(["open", "high", "low", "close", "volume", "position", "entry_price", "bars_held", "open_missions", "fills", "realized", "assets", "interval", "qty", "true", "false", "null", "data", "quote"]);
+const RESERVED = new Set(["open", "high", "low", "close", "volume", "position", "entry_price", "bars_held", "open_missions", "fills", "realized", "assets", "interval", "qty", "trade", "true", "false", "null", "data", "quote"]);
 // What a template states for itself; a deployment takes these unless you give your own.
 // The rest are named numbers, which go into its blocks.
 const ValueName = z.string().regex(/^[a-z_][a-z0-9_]*$/).refine((n) => !RESERVED.has(n), "that name means something already");
 const NamedValues = z.record(ValueName, z.number().finite());
-const Defaults = z.object({ assets: z.array(AssetList).min(1).optional(), interval: text.optional(), qty: Qty.optional() }).catchall(z.number().finite());
+const Defaults = z.object({ assets: z.array(AssetList).min(1).optional(), interval: text.optional(), trade: TradeJson.optional() }).catchall(z.number().finite());
 const CreateTemplate = z.strictObject({ command_id: commandId, name: text, blocks: Blocks, entry: EntryInput.optional(), values: Defaults.optional(), needs: Needs.optional() });
-const CreateDeployment = z.strictObject({ command_id: commandId, version_id: z.number().int().positive(), orb_id: z.number().int().positive(), assets: AssetList.optional(), interval: text.optional(), qty: Qty.optional(), values: NamedValues.optional() });
+const CreateDeployment = z.strictObject({ command_id: commandId, version_id: z.number().int().positive(), orb_id: z.number().int().positive(), trade: TradeJson.optional(), interval: text.optional(), values: NamedValues.optional() });
 const Approve = z.strictObject({ values_hash: z.string().min(1) });
 const Undeploy = z.strictObject({ close: z.boolean().optional() }).default({});
 const CostValue = z.number().int().min(0).max(100_000);
@@ -91,11 +93,10 @@ const CreateTest = z.strictObject({
   command_id: commandId,
   version_id: z.number().int().positive(),
   thread: text,
-  assets: AssetList,
+  trade: TradeJson,
   interval: text,
   from: z.number().int().positive(),
   to: z.number().int().positive(),
-  qty: Qty,
   // Each one value, or a range the test runs once per. Left out, each takes a default the report names.
   costs: z.strictObject(Object.fromEntries(COSTS.map((c) => [c, z.union([CostValue, z.array(CostValue).min(1).max(32)]).optional()]))).optional(),
   starting: z.array(MoneyWire).min(1).max(50).optional(),

@@ -20,9 +20,11 @@ export const KillScope = z.discriminatedUnion("kind", [
 ]);
 export const KillEntry = z.strictObject({ id: z.string(), reason: z.string(), scope: KillScope, level: z.enum(KILL_LEVELS), why: z.string() });
 
-// Entries written before build plan M2a say `pair`, and they never change: whoever reads them takes either.
+// Entries written before build plan M2a say `pair`, and before M2b `side` where a trade now is. They
+// never change: whoever reads them takes either. A trade is its mode's JSON, as sent.
+const Trade = z.record(z.string(), z.unknown());
 const SCHEMAS = {
-  "mission.started": z.strictObject({ mission_id: z.number(), orb_id: z.number(), assets: AssetList, side: z.enum(["buy", "sell"]) }),
+  "mission.started": z.strictObject({ mission_id: z.number(), orb_id: z.number(), assets: AssetList, trade: Trade }),
   "mission.closed": z.strictObject({ mission_id: z.number() }),
   blocked: z.strictObject({ orb_id: z.number(), assets: AssetList.optional(), reason: z.string() }),
   refused: z.strictObject({ mission_id: z.number().nullable(), effect: z.string(), step: z.string(), reason: z.string() }),
@@ -30,7 +32,9 @@ const SCHEMAS = {
     action_id: z.string(),
     mission_id: z.number(),
     assets: AssetList,
-    side: z.enum(["buy", "sell"]),
+    /** The trade this fill is part of. */
+    trade: Trade,
+    /** What filled, in the units the books keep the position in. */
     qty: MoneyWire,
     price: z.string(),
     fee: MoneyWire.optional(),

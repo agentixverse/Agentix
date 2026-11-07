@@ -10,7 +10,8 @@ export type Says = (block: { kind: Block["kind"] | "stop" | "target"; code: stri
 
 export type OpenTrade = {
   id: number;
-  side: "buy" | "sell";
+  /** How the venue's statement shows it, which says which way a price must move to reach its target. */
+  heldAs: "long" | "short";
   position: bigint;
   decimals: number;
   entryPrice: number;
@@ -33,7 +34,7 @@ export interface TradeImpl {
   stale(): Promise<string | null> | string | null;
   blocked(reason: string, step?: "policy"): void;
   /** The door's whole question, creating nothing. A no is recorded by whoever answers. */
-  ask(side: "buy" | "sell"): Promise<boolean>;
+  ask(): Promise<boolean>;
   /** The scout: live it judges, and in a test its recorded answer stands. */
   judge(): Promise<boolean>;
   start(levels: Levels): void | Promise<void>;
@@ -45,7 +46,7 @@ export function tradeVars(position: bigint, decimals: number, entryPrice: number
 }
 
 /** A target is a price the entry fixed: a close past it ends the trade. */
-export const targetHit = (side: string, close: number, target: number) => (side === "buy" ? close >= target : close <= target);
+export const targetHit = (heldAs: "long" | "short", close: number, target: number) => (heldAs === "long" ? close >= target : close <= target);
 
 async function exits(bar: { t: number; close: number; ms: number }, says: Says, impl: TradeImpl) {
   for (const trade of await impl.open()) {
@@ -63,7 +64,7 @@ async function exits(bar: { t: number; close: number; ms: number }, says: Says, 
         break;
       }
     }
-    const reached = trade.target !== null && targetHit(trade.side, bar.close, Number(trade.target));
+    const reached = trade.target !== null && targetHit(trade.heldAs, bar.close, Number(trade.target));
     if (fired || reached) await impl.close(trade.id);
   }
 }
@@ -96,7 +97,7 @@ async function entries(says: Says, blocks: readonly Block[], entry: Entry, impl:
     if (r.value === undefined || !Number.isFinite(r.value) || r.value <= 0) return impl.blocked(`the entry's ${k} can't be read: ${r.reason ?? r.value}`, "policy");
     levels[k] = r.value.toFixed(8);
   }
-  if (!(await impl.ask(entry.side))) return;
+  if (!(await impl.ask())) return;
   if (!(await impl.judge())) return;
   await impl.start(levels);
 }

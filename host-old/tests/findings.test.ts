@@ -105,11 +105,11 @@ const template = (h: Host, probe: string, exit = NEVER, extra: any[] = []) =>
   h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "probe", code: probe }, { kind: "auto_exit", name: "exit", code: exit }, ...extra] });
 // A deployment waits for you, so these approve exactly what they were shown.
 const deploy = async (h: Host, version_id: number, orb: any, assets = ["x:ok-ok", "x:USDC"]) => {
-  const d = await h.call("POST", "/deployments", { command_id: cmd(), version_id, orb_id: orb.id, assets, interval: "1s", qty: QTY });
+  const d = await h.call("POST", "/deployments", { command_id: cmd(), version_id, orb_id: orb.id, trade: { spot: { assets: assets, side: "buy", qty: QTY } }, interval: "1s" });
   return d.status >= 300 ? d : h.call("POST", `/deployments/${d.body.id}/approve`, { values_hash: d.body.values_hash });
 };
 const journal = async (h: Host, sector: any) => (await h.call("GET", `/sectors/${sector.id}/journal`)).body as any[];
-const start = (h: Host, orb: any, assets: readonly string[], qty = QTY) => h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, assets, side: "buy", qty });
+const start = (h: Host, orb: any, assets: readonly string[], qty = QTY) => h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets, side: "buy", qty } } });
 const kills = async (h: Host, sector: any) => (await h.call("GET", `/sectors/${sector.id}/kills`)).body as any[];
 
 describe("a promise the host made survives a crash", () => {
@@ -280,22 +280,23 @@ describe("a verdict reads one moment", () => {
   }, 40_000);
 });
 
-describe("amounts compare only within one asset", () => {
-  test("a position in another asset doesn't count toward a limit in this one", async () => {
+describe("a policy limit is in one unit, USD, so every position counts toward it", () => {
+  // fault-dex prices every asset at $1, so a unit is a dollar here. An entry is measured 1% high.
+  const USD = (dollars: number) => ({ asset: "fiat:usd", amount: String(Math.round(dollars * 100) * 1_000_000) });
+  test("a position in another asset counts toward the limit too, at its price", async () => {
     const { h, orb } = await setup();
     // Opened before there was a limit.
     expect((await start(h, orb, ["x:ok-btc", "x:USDC"], { amount: "8", asset: "paper:btc", decimals: 0 })).status).toBe(201);
-    await h.call("PUT", `/orbs/${orb.id}/policy`, { max_position: { asset: "paper:eth", amount: "10" } });
+    await h.call("PUT", `/orbs/${orb.id}/policy`, { max_position: USD(13.5) });
     expect((await start(h, orb, ["x:ok-b", "x:USDC"], { amount: "5", asset: "paper:eth", decimals: 0 })).status).toBe(201);
     expect((await start(h, orb, ["x:ok-c", "x:USDC"], { amount: "6", asset: "paper:eth", decimals: 0 })).status).toBe(409);
   });
 
-  test("a limit the door can't measure a trade against refuses it, never waves it through", async () => {
+  test("a limit in a coin is refused when it is set, so no trade is ever measured against one", async () => {
     const { h, orb } = await setup();
-    await h.call("PUT", `/orbs/${orb.id}/policy`, { max_per_trade: { asset: "paper:usdc", amount: "100000000" } });
-    const r = await start(h, orb, ["x:ok-ok", "x:USDC"], { amount: "5", asset: "paper:eth", decimals: 0 });
-    expect(r.status).toBe(409);
-    expect(r.body.error).toContain("can't measure");
+    const r = await h.call("PUT", `/orbs/${orb.id}/policy`, { max_per_trade: { asset: "paper:usdc", amount: "100000000" } });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toContain("fiat:usd");
   });
 });
 
@@ -320,7 +321,7 @@ describe("the studio", () => {
   test("its workers end when it does", async () => {
     const { h } = await setup({ BLOCK_IDLE_MS: "300" });
     const t = (await template(h, ALWAYS, ALWAYS)).body;
-    const run = (await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", assets: ["x:ok-ok", "x:USDC"], interval: "1s", from: T0, to: T0 + 20_000, qty: QTY })).body;
+    const run = (await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", from: T0, to: T0 + 20_000 })).body;
     await until(async () => (await h.call("GET", `/tests/${run.id}`)).body.state === "done", 20_000, "done");
     await until(async () => !(await h.call("GET", "/sandboxes")).body.some((s: any) => s.orb_id === 0), 5000, "no workers for no orb");
   }, 30_000);
@@ -328,7 +329,7 @@ describe("the studio", () => {
   test("a fill is stamped at the open it filled at", async () => {
     const { h } = await setup();
     const t = (await template(h, ALWAYS, ALWAYS)).body;
-    const run = (await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", assets: ["x:ok-ok", "x:USDC"], interval: "1s", from: T0, to: T0 + 10_000, qty: QTY })).body;
+    const run = (await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", from: T0, to: T0 + 10_000 })).body;
     await until(async () => (await h.call("GET", `/tests/${run.id}`)).body.state === "done", 20_000, "done");
     const r = (await h.call("GET", `/tests/${run.id}`)).body.report;
     // A signal on bar t is placed when t closes, and fills at the next bar's open: t + 1s.
@@ -338,7 +339,7 @@ describe("the studio", () => {
   test("a test can't run over bars that haven't closed", async () => {
     const { h } = await setup();
     const t = (await template(h, ALWAYS, ALWAYS)).body;
-    const r = await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", assets: ["x:ok-ok", "x:USDC"], interval: "1s", from: Date.now() - 10_000, to: Date.now() + 60_000, qty: QTY });
+    const r = await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", from: Date.now() - 10_000, to: Date.now() + 60_000 });
     expect(r.status).toBe(400);
   });
 });

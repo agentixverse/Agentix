@@ -5,7 +5,8 @@ import type { Judge } from "../agents/scout";
 import { Refused, SectorPolicy, sectorFacts } from "../trading/door";
 import { liftKill, raiseKill, type ReasonName, standingKills } from "../trading/kills";
 import { append, type By } from "../trading/journal";
-import { actionsOf, MissionRow, positionOf } from "../trading/positions";
+import { actionsOf, MissionRow, openingOf, positionOf } from "../trading/positions";
+import { readTrade, TradeJson } from "../modes";
 import type { Trading } from "../trading/trading";
 import { Refusal } from "../tradespace/errors";
 import { getSector } from "../tradespace/sectors";
@@ -26,10 +27,9 @@ export const DeploymentRow = z.object({
   sector_id: z.number(),
   orb_id: z.number(),
   version_id: z.number(),
-  // Stored as one string; read back as the list it is.
-  assets: z.string().transform(fromKey),
+  // What it opens: its mode's own JSON, as a trade is everywhere. Its list is read from it.
+  trade: z.string().transform((t) => TradeJson.parse(JSON.parse(t))),
   interval: z.string(),
-  qty: z.string(),
   state: z.string(),
   /** The last bar it ran. Null until its first. */
   last_bar: z.number().nullable().optional(),
@@ -37,10 +37,10 @@ export const DeploymentRow = z.object({
   sources: z.string(),
   /** What its values make of its blocks. */
   fitted: z.string().nullable().optional(),
-});
+}).transform((d) => ({ ...d, assets: readTrade(d.trade).ticket.assets }));
 export type Deployment = z.infer<typeof DeploymentRow>;
 /** What a template states for itself, as a recipe states its quantities. Every value is optional. */
-export type Defaults = { assets?: AssetList[]; interval?: string; qty?: MoneyWire } & Record<string, unknown>;
+export type Defaults = { assets?: AssetList[]; interval?: string; trade?: TradeJson } & Record<string, unknown>;
 class NotYet extends Error {}
 export type ReadBars = (d: Deployment, from: number, to: number) => Promise<{ bars: Bar[]; thread: string }>;
 
@@ -177,7 +177,6 @@ export function createReflex(deps: {
     const barT = bar[0];
     const key = `signal:${dep.id}:${assetsSubject(dep.assets)}:${barT}`;
     const blocked = (reason: string) => void d.transaction(() => append(d, { sector_id: dep.sector_id, type: "blocked", by: REFLEX, cause: key, content: { orb_id: dep.orb_id, assets: dep.assets, reason } })).immediate();
-    const qty = MoneyWire.parse(JSON.parse(dep.qty));
     let by: By["kind"] = "reflex";
     return {
       open() {
@@ -186,7 +185,8 @@ export function createReflex(deps: {
           if (m.state !== "live") return [];
           const trade = tradeOf(d, m.id);
           // A mission keeps the rules it started under, whatever the deployment has moved to since.
-          return [{ id: m.id, side: m.side, position: positionOf(d, m.id), decimals: trade.decimals, entryPrice: trade.entryPrice, enteredAt: trade.enteredAt, target: trade.target, blocks: versionOf(d, m.version_id ?? dep.version_id).blocks }];
+          const opened = openingOf(d, m.id)!;
+          return [{ id: m.id, heldAs: opened.mode.heldAs(opened.ticket), position: positionOf(d, m.id), decimals: trade.decimals, entryPrice: trade.entryPrice, enteredAt: trade.enteredAt, target: trade.target, blocks: versionOf(d, m.version_id ?? dep.version_id).blocks }];
         });
       },
       protect: (trade) => protectStop(trade.id),
@@ -224,9 +224,9 @@ export function createReflex(deps: {
       blocked,
       // The rest of the pre-check is the door's own question, creating nothing. Nobody is asked
       // about a signal the door would refuse.
-      async ask(side) {
+      async ask() {
         try {
-          await deps.trading.prepare({ orb_id: dep.orb_id, assets: dep.assets, qty, side });
+          await deps.trading.prepare({ orb_id: dep.orb_id, trade: dep.trade });
           return true;
         } catch (error) {
           if (!(error instanceof Refused)) throw error;
@@ -236,7 +236,7 @@ export function createReflex(deps: {
       },
       async judge() {
         if (!(deps.judge && getSector(d, dep.sector_id).scout_on)) return true;
-        const j = await deps.judge(d, { key, sector_id: dep.sector_id, orb_id: dep.orb_id, deployment_id: dep.id, assets: dep.assets, interval: dep.interval, qty, bar_t: barT, fingerprint: segment.fingerprint, bars: [...latestBars] });
+        const j = await deps.judge(d, { key, sector_id: dep.sector_id, orb_id: dep.orb_id, deployment_id: dep.id, assets: dep.assets, interval: dep.interval, trade: dep.trade, bar_t: barT, fingerprint: segment.fingerprint, bars: [...latestBars] });
         d.transaction(() => {
           append(d, { sector_id: dep.sector_id, type: "scout.decided", by: SCOUT, cause: key, content: { key, go: j.go, reason: j.reason, brief_hash: j.brief_hash, ms: j.ms } });
           if (!j.go) append(d, { sector_id: dep.sector_id, type: "no_go", by: SCOUT, cause: key, content: { key, reason: j.reason } });
@@ -251,7 +251,7 @@ export function createReflex(deps: {
           return;
         }
         try {
-          const { mission } = await deps.trading.startMission({ command_id: key, orb_id: dep.orb_id, assets: dep.assets, side: plan.entry.side, qty, started_by: by, deployment_id: dep.id, version_id: dep.version_id });
+          const { mission } = await deps.trading.startMission({ command_id: key, orb_id: dep.orb_id, trade: dep.trade, started_by: by, deployment_id: dep.id, version_id: dep.version_id });
           if (levels.stop || levels.target) d.transaction(() => append(d, { sector_id: dep.sector_id, type: "entry.levels", by: REFLEX, cause: String(mission.id), content: { mission_id: mission.id, ...levels } })).immediate();
           await protectStop(mission.id);
         } catch (error) {

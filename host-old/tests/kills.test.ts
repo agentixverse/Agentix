@@ -34,16 +34,16 @@ function world() {
   }
   const mission = (id: number, orb: number, assets: readonly string[], held: string, deployment: number | null) => {
     db.run(
-      "INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, assets, display, side, started_by, state, entry_tried, command_id, command_hash, created_at) VALUES (?, 1, ?, ?, ?, ?, ?, 'buy', 'user', 'live', 1, ?, 'x', ?)",
+      "INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, assets, display, started_by, state, entry_tried, command_id, command_hash, created_at) VALUES (?, 1, ?, ?, ?, ?, ?, 'user', 'live', 1, ?, 'x', ?)",
       [id, orb, orb, deployment, JSON.stringify(assets), assets.join("/"), `c-m${id}`, now]
     );
     db.run(
-      "INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, assets, display, side, qty_amount, qty_asset, qty_decimals, state, started_by, created_at) VALUES (?, 1, ?, ?, ?, 'trade', 'open', ?, ?, 'buy', ?, 'paper:eth', 0, 'done', 'user', ?)",
-      [`act_e${id}`, orb, id, orb, JSON.stringify(assets), assets.join("/"), held, now]
+      "INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, trade, state, started_by, created_at) VALUES (?, 1, ?, ?, ?, 'trade', 'open', ?, 'done', 'user', ?)",
+      [`act_e${id}`, orb, id, orb, JSON.stringify({ spot: { assets, side: "buy", qty: { ...QTY, amount: held }, order_type: "market" } }), now]
     );
     // A fill goes into the journal and the books together, as the door's record of it does.
     const qty = { ...QTY, amount: held };
-    const seq = append(db, { sector_id: 1, type: "fill", by: { kind: "thread" }, cause: `act_e${id}`, content: { action_id: `act_e${id}`, mission_id: id, assets, side: "buy", qty, price: "100", simulated: true } });
+    const seq = append(db, { sector_id: 1, type: "fill", by: { kind: "thread" }, cause: `act_e${id}`, content: { action_id: `act_e${id}`, mission_id: id, assets, trade: { spot: { assets, side: "buy", qty, order_type: "market" } }, qty, price: "100", simulated: true } });
     post(db, { sectorId: 1, orbId: orb, seq, entry: `fill:act_e${id}:${seq}`, legs: fillLegs({ missionId: id, opens: true, qty }) });
   };
   mission(1, 1, ["x:a", "x:USDC"], "10", 7);
@@ -169,7 +169,7 @@ describe("every level against every action", () => {
         return x;
       };
       let x = w();
-      expect([level, go(() => checkStart(x.db, { orb_id: 1, assets: ["x:new", "x:USDC"], qty: QTY }))]).toEqual([level, TABLE[level].start[0]]);
+      expect([level, go(() => checkStart(x.db, { orb_id: 1, assets: ["x:new", "x:USDC"], mode: "spot" }))]).toEqual([level, TABLE[level].start[0]]);
       x = w();
       expect([level, go(() => admitClose(x.db, 1, USER))]).toEqual([level, TABLE[level].close[0]]);
       x = w();
@@ -188,7 +188,7 @@ describe("every level against every action", () => {
     const { db, press } = world();
     press({ kind: "orb", id: 1 }, "flatten");
     const close = admitClose(db, 1, USER, 3n)!;
-    expect(close.qty_amount).toBe("10");
+    expect((close.trade as any).spot.qty.amount).toBe("10");
   });
 
   test("raising reduce leaves a resting stop alone (rule 9)", () => {

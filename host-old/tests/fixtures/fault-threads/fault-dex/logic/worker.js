@@ -88,7 +88,10 @@ const instrument = (assets) => {
     lot_step: "0.000000000000000001", min_qty: "0.000000000000000001", tick_size: "0.000001",  };
 };
 
-async function trade(args, env, ctx) {
+// A trade is its mode's JSON. This venue trades spot, and keeps a spot order's own fields.
+async function trade(called, env, ctx) {
+  const { spot, ...envelope } = called;
+  const args = { ...envelope, ...spot };
   const decide = retry(async () => {
     const { blob, etag } = await read(env);
     if (blob.reports[args.action_id]) return { reply: blob.reports[args.action_id] };
@@ -235,6 +238,8 @@ export default serve({
   name: "fault-dex",
   read(uri, env) {
     if (uri.startsWith("instruments://")) return instrument(assetsFrom(uri.slice("instruments://".length)));
+    // Every quote is $1 a unit, so a test can write a policy limit in USD as plain units.
+    if (uri.startsWith("market://") && uri.includes("/quote")) return { bid: "1", ask: "1", as_of: Date.now(), simulated: true };
     if (uri.startsWith("market://")) return tape(uri);
     if (uri.startsWith("status://action/")) return status(uri.slice("status://action/".length), env);
     throw new Says(`no ${uri}`);

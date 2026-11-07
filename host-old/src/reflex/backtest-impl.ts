@@ -4,7 +4,8 @@ import { Amounts, Money, type MoneyWire } from "@agentix/kernel";
 import { decimal, e18, firedInBar, notional, moneyOf, slipped, volumeCap } from "../threads/kit/fill.js";
 import type { Instrument } from "../threads/market";
 import { apply, type Book, decideClose, decideStart, type Kills, missionOf, NO_KILLS, orbOf, Refused, type Rules } from "../trading/engine";
-import { doorQuestion, fitTrigger, floorToLot, assetRules, withBuffer, atRisk } from "../trading/instruments";
+import { doorQuestion, assetRules, withBuffer, atRisk } from "../trading/instruments";
+import { readTrade, type Ticket, type TradeJson } from "../modes";
 import type { Block, Entry, Outcome } from "./blocks";
 import type { Bar } from "./bars";
 import { factVars, type Facts, type OpenTrade, refuseOverThreshold, type Says, stepBar, type Threshold, type TradeImpl } from "./step";
@@ -19,9 +20,11 @@ export type Costs = Record<CostName, number>;
 
 export type Item = { visible_at: number; fields: Record<string, number> };
 export type Batch = {
+  /** The trade's list, read from it by the host. */
   assets: AssetList;
   thread: string;
-  qty: MoneyWire;
+  /** What each entry opens: its mode's JSON. Every close and stop is its mode's close of it. */
+  trade: TradeJson;
   bars: readonly Bar[];
   ms: number;
   first: number;
@@ -108,7 +111,13 @@ const answerOf = (json: string): Outcome => {
 
 /** One run of the engine, at one set of costs. It only ever moves forward through the bars. */
 async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Costs, valuesJson: string, memo: Map<string, Outcome>) {
-  const { bars, ms, first, instrument, qty: asked, entry } = b;
+  const { bars, ms, first, instrument } = b;
+  // What it opens, read through its mode. Closes and stops are its mode's, fitted as the door fits them.
+  const trade = readTrade(b.trade);
+  const { mode } = trade;
+  let ticket: Ticket = trade.ticket;
+  /** Which way the kit's fill sums take an order, from the side of the book it meets. */
+  const toward = (t: Ticket) => (mode.meets(t) === "ask" ? "buy" : "sell");
   const quote = { asset: instrument.quote, decimals: b.starting?.find((m) => m.asset === instrument.quote)?.decimals ?? 6 };
   const held: Map<string, bigint> | null = b.starting ? new Map(b.starting.map((m) => [m.asset, BigInt(m.amount)])) : null;
   const recorded = new Map(b.recorded);
@@ -138,9 +147,10 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
   let spent = 0n;
   let enteredAt = 0;
   let entryPrice = 0;
-  let stop = nothing<string>();
+  let stop = nothing<Ticket>();
   let target = nothing<string>();
-  let qty = asked;
+  let qty: MoneyWire = mode.moves(ticket);
+  const closing = (held: bigint, trigger?: string) => mode.close(ticket, { ...qty, amount: String(held) }, trigger);
 
   const fill = (mission: number, opens: boolean, side: "buy" | "sell", units: bigint, price: bigint, at: number, basis: string): { refused?: string } => {
     const s = moneyOf(instrument.kind)({ units, decimals: qty.decimals, price, quoteDecimals: quote.decimals, side, feeBps: costs.fee_bps, feeIn: opens ? b.feeIn : "quote" });
@@ -179,7 +189,7 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
     apply(book, { kind: "sent", mission, closing: true });
     apply(book, { kind: "filled", mission, opens: false, qty: m.position });
   };
-  const sellable = (position: bigint) => BigInt(floorToLot(instrument, { ...qty, amount: String(position) }).amount);
+  const sellable = (position: bigint) => BigInt(mode.moves(mode.fit(closing(position), instrument, null, "close")).amount);
 
   // Thresholds, on what this run has done. It starts from nothing, since it is a question about this strategy.
   const facts = (): Facts => ({ open_missions: book.missions.size && openMission() ? 1 : 0, fills: fillCount, realized: realized.toRecord() });
@@ -253,12 +263,12 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
     // A stop rests at the venue, so it fires inside the bar, before anything that waits for the close.
     const live = openMission();
     if (live?.state === "live" && !order && stop) {
-      const fired = firedInBar({ order_type: "stop", side: "sell", trigger_price: stop }, bar);
+      const fired = firedInBar(stop, bar);
       if (fired !== null) {
         const units = sellable(live.position);
         if (units > 0n) {
           apply(book, { kind: "sent", mission: live.id, closing: true });
-          if (fill(live.id, false, "sell", units, slipped(fired, costs.slippage_bps, "sell"), closesAt, "stop").refused) apply(book, { kind: "filled", mission: live.id, opens: false, qty: 0n });
+          if (fill(live.id, false, toward(stop), units, slipped(fired, costs.slippage_bps, toward(stop)), closesAt, "stop").refused) apply(book, { kind: "filled", mission: live.id, opens: false, qty: 0n });
         }
         leaveDust(live.id);
         stop = target = null;
@@ -290,7 +300,7 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
       open(): OpenTrade[] {
         const m = openMission();
         if (m?.state !== "live" || order) return [];
-        return [{ id: m.id, side: entry.side, position: m.position, decimals: qty.decimals, entryPrice, enteredAt, target, blocks: b.blocks }];
+        return [{ id: m.id, heldAs: mode.heldAs(ticket), position: m.position, decimals: qty.decimals, entryPrice, enteredAt, target, blocks: b.blocks }];
       },
       protect() {},
       close(id) {
@@ -306,7 +316,7 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
         stop = target = null;
         if (units === 0n) return leaveDust(id);
         apply(book, { kind: "sent", mission: id, closing: close.closing });
-        order = { mission: id, opens: false, side: "sell", left: units, notBefore: closesAt + costs.delay_ms, firstFill: false };
+        order = { mission: id, opens: false, side: toward(closing(units)), left: units, notBefore: closesAt + costs.delay_ms, firstFill: false };
       },
       cantSay() {},
       signalled: () => false,
@@ -315,25 +325,25 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
       blocked(reason, step) {
         if (step) refused.push({ at: t, step, reason });
       },
-      async ask(side) {
+      async ask() {
         const view = () => ({ ...orbOf(book), openMissions: openMission() ? 1 : 0 });
         const refuse = (r: ReturnType<typeof decideStart>) => {
           if (r) throw new Refused(r.step, r.reason);
         };
         try {
+          const start = { assets: b.assets, mode: mode.name };
           const answer = await doorQuestion({
-            qty: asked,
-            side,
+            trade,
             now: closesAt,
             before() {
               openMission(); // drops what's closed, so the door's view holds only what is open
-              refuse(decideStart({ ...view(), usd: { trade: 0n, committed: () => 0n } }, { assets: b.assets, qty: asked, side }));
-              if (entry.stop && !b.allowed.stop) throw new Refused("kind", `${b.thread} doesn't declare stop orders`);
+              refuse(decideStart({ ...view(), usd: { trade: 0n, committed: () => 0n } }, start));
+              if (b.entry.stop && !b.allowed.stop) throw new Refused("kind", `${b.thread} doesn't declare stop orders`);
             },
-            rules: () => assetRules(instrument, { thread: b.thread, assets: b.assets, kinds: b.allowed.kinds, modes: b.allowed.modes, side, simulating: true }),
+            rules: () => assetRules(instrument, { thread: b.thread, assets: b.assets, kinds: b.allowed.kinds, modes: b.allowed.modes, mode: mode.name, simulating: true }),
             // The bar's close is all history says of the price. It has no bid and ask, and no closed market.
             venue: () => ({ bid: bar[4].toFixed(12), ask: bar[4].toFixed(12), as_of: closesAt }),
-            measure(i_, fitted, venue) {
+            measure(i_, held, venue) {
               if (!b.hasUsdLimit) return undefined;
               if (!b.usd) return undefined;
               const usdBars = b.usd.bars;
@@ -341,18 +351,19 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
               const price = usdBars[usdAt];
               if (!price || price[0] + b.usd.ms > closesAt) return undefined;
               const worth = (m: { amount: bigint; decimals: number }) => notional(m.amount, m.decimals, e18(price[4]), 8, true);
-              const risk = atRisk(i_, fitted, venue);
+              const risk = atRisk(i_, held, venue);
               return { trade: withBuffer(worth({ amount: risk.amount, decimals: risk.decimals })), committed: () => [...book.missions.values()].reduce((n, m) => n + worth({ amount: m.position, decimals: qty.decimals }), 0n) };
             },
             async thresholds() {
               await refuseOverThreshold(b.thresholds, facts(), async (th, vars) => askThreshold(th, vars, i));
               return "";
             },
-            after(fitted, usd) {
-              refuse(decideStart({ ...view(), ...(usd ? { usd } : {}) }, { assets: b.assets, qty: fitted, side }));
+            after(_, usd) {
+              refuse(decideStart({ ...view(), ...(usd ? { usd } : {}) }, start));
             },
           });
-          qty = answer.qty;
+          ticket = answer.ticket;
+          qty = mode.moves(ticket);
           return true;
         } catch (error) {
           if (!(error instanceof Refused)) throw error;
@@ -364,14 +375,14 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
       start(levels) {
         const m = apply(book, { kind: "started", assets: b.assets });
         apply(book, { kind: "sent", mission: m.id });
-        order = { mission: m.id, opens: true, side: entry.side, left: BigInt(qty.amount), notBefore: closesAt + costs.delay_ms, firstFill: true };
+        order = { mission: m.id, opens: true, side: toward(ticket), left: BigInt(qty.amount), notBefore: closesAt + costs.delay_ms, firstFill: true };
         spent = 0n;
-        stop = levels.stop ? fitTrigger(instrument, levels.stop, "sell") : null;
+        stop = levels.stop ? mode.fit(closing(BigInt(qty.amount), levels.stop), instrument, null, "stop") : null;
         target = levels.target ?? null;
       },
     };
 
-    await stepBar({ t, close: bar[4], ms }, { blocks: b.blocks, entry, entriesOpen: true }, says(i), impl);
+    await stepBar({ t, close: bar[4], ms }, { blocks: b.blocks, entry: b.entry, entriesOpen: true }, says(i), impl);
 
     // A flatten closes what is open and stands. Reopening is yours, and nobody is here to do it.
     const open = openMission();

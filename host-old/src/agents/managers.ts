@@ -103,7 +103,7 @@ export function createManagers(deps: {
   const describe = (e: Event) => {
     const c = e.content;
     if (e.type === "chat") return `The owner wrote: ${c.text}`;
-    if (e.type === "fill") return `Fill: ${c.side} ${c.qty.amount} ${c.qty.asset} at ${c.price}${c.pnl ? `, realized ${c.pnl.amount} ${c.pnl.asset}` : ""}.`;
+    if (e.type === "fill") return `Fill: ${c.qty.amount} ${c.qty.asset} at ${c.price}, on ${JSON.stringify(c.trade ?? { side: c.side })}${c.pnl ? `, realized ${c.pnl.amount} ${c.pnl.asset}` : ""}.`;
     if (e.type === "fill.not_applied") return `A report about action ${c.action_id} wasn't applied: ${c.reason}.`;
     if (e.type === "refused") return `The door refused a ${c.effect}: ${c.reason}.`;
     if (e.type === "kill") return `A ${c.level} kill now covers this mission: ${c.why}.`;

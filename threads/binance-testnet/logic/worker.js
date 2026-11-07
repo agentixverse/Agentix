@@ -164,7 +164,11 @@ async function statement(env, now) {
 // ── tools ────────────────────────────────────────────
 const refused = (a, reason) => ({ action_id: a.action_id, state: "rejected", filled: { amount: "0", asset: a.qty.asset, decimals: a.qty.decimals }, at: Date.now(), reason, simulated: true });
 
-async function trade(a, env) {
+// A trade is its mode's JSON, keyed by the mode. This thread trades spot: Binance's own spot order.
+async function trade(called, env) {
+  const { spot, ...envelope } = called;
+  if (!spot) throw new Says(`this thread trades spot, and this trade names ${Object.keys(envelope).filter((k) => k !== "action_id" && k !== "effect").join(", ") || "no mode"}`);
+  const a = { ...envelope, ...spot };
   const r = await recorded(env);
   if (r.burned[a.action_id]) return refused(a, "this id was already answered as not found");
   if (a.side === "sell" && a.effect === "open") return refused(a, "this thread doesn't short");

@@ -446,7 +446,7 @@ describe("what threads say is checked", () => {
 
     const venue = w.scope("paper-dex", orb.id); // a network and an extension share one account
     const qty = { amount: "250000000000000000", asset: "paper:eth", decimals: 18 };
-    const trade = { name: "trade", arguments: { action_id: "act_1", effect: "open", thread: "paper-dex", assets: ["paper:eth", "paper:usdc"], side: "buy", qty } };
+    const trade = { name: "trade", arguments: { action_id: "act_1", effect: "open", thread: "paper-dex", spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty } } };
     const first = (await w.sandboxes.call(venue, "tools/call", trade)) as any;
     expect(first.action_id).toBe("act_1");
     expect(first.filled).toEqual(qty);
@@ -477,7 +477,7 @@ describe("the paper walls, below the door", () => {
     // The entry answers: its order tools are never reached, whatever is asked or however.
     await w.sandboxes.call(thread, "tools/call", { name: "open_account", arguments: { starting: [{ amount: "1000000", asset: "erc20:usdc", decimals: 6 }] } });
     for (const name of ["trade", "cancel"]) {
-      await w.sandboxes.call(thread, "tools/call", { name, arguments: { action_id: `act_${name}`, target: "act_x", effect: "open", assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "1", asset: "erc20:eth", decimals: 18 } } }).catch(() => {});
+      await w.sandboxes.call(thread, "tools/call", { name, arguments: { action_id: `act_${name}`, target: "act_x", effect: "open", spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "1", asset: "erc20:eth", decimals: 18 } } } }).catch(() => {});
     }
     for (const name of ["transfer", "sign", "anything"]) await expect(w.sandboxes.call(thread, "tools/call", { name, arguments: {} })).rejects.toThrow("has no tool");
     // Straight onto the bus, past the sandbox's own call.
@@ -531,7 +531,7 @@ describe("things at the same time", () => {
     const w = world((t) => cpSync(REPO_THREADS, t, { recursive: true }));
     const { orb, venue } = await paperOrb(w, "orb-cmd-many");
     const qty = { amount: "1", asset: "paper:eth", decimals: 18 };
-    const trade = (i: number) => ({ name: "trade", arguments: { action_id: `act_${i}`, effect: "open", thread: "paper-dex", assets: ["paper:eth", "paper:usdc"], side: "buy", qty } });
+    const trade = (i: number) => ({ name: "trade", arguments: { action_id: `act_${i}`, effect: "open", thread: "paper-dex", spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty } } });
     const replies = (await Promise.all(Array.from({ length: 20 }, (_, i) => w.sandboxes.call(venue, "tools/call", trade(i), 30_000)))) as any[];
     expect(replies.every((r) => r.state === "filled")).toBe(true);
     const stored = heldEth(w, orb.id);
@@ -542,7 +542,7 @@ describe("things at the same time", () => {
   test("the same trade twenty times at once is still one trade", async () => {
     const w = world((t) => cpSync(REPO_THREADS, t, { recursive: true }));
     const { orb, venue } = await paperOrb(w, "orb-cmd-same");
-    const trade = { name: "trade", arguments: { action_id: "act_same", effect: "open", thread: "paper-dex", assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 18 } } };
+    const trade = { name: "trade", arguments: { action_id: "act_same", effect: "open", thread: "paper-dex", spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 18 } } } };
     await Promise.all(Array.from({ length: 20 }, () => w.sandboxes.call(venue, "tools/call", trade)));
     expect(heldEth(w, orb.id).balances["paper:eth"].amount).toBe("1");
   }, 40_000);

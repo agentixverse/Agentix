@@ -1,16 +1,17 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { AssetList, assetsKey, fromKey } from "../modes/assets";
-import { Amounts, AssetId, isOneOf, Money, MoneyWire, move, newActionId, row, rows } from "@agentix/kernel";
+import { AssetList, fromKey } from "../modes/assets";
+import { Amounts, isOneOf, Money, MoneyWire, move, newActionId, row, rows } from "@agentix/kernel";
 import { MISSION_CLOSABLE, missionMachine } from "../lifecycle/machines";
 import { parseStored } from "../threads/manifest";
-import { declaresOrder, simulatesOrder } from "../modes";
+import { asJson, declaresOrder, type OrderType, type ReadTrade, simulatesOrder } from "../modes";
+import type { Instrument } from "../threads/market";
 import { onPaper } from "../threads/paper";
 import { byHash } from "../threads/releases";
 import { append, type By } from "./journal";
 import { decideClose, decideEntry, decideStart, decideStop, type Kills, type MissionView, type OrbView, Refused, type Refusal, type UsdMeasure } from "./engine";
 import { killsOver, levelOf, missionTarget, orbTarget, type Target } from "./kills";
-import { type Action, ActionRow, actionsOf, closableOf, filledOf, getMission, isInFlight, type Mission, positionOf, type Side } from "./positions";
+import { type Action, ActionRow, actionsOf, askedOf, closableOf, filledOf, getMission, isInFlight, type Mission, openingOf, positionOf } from "./positions";
 
 // The only place an action is created. It checks and creates in one transaction, so two
 // requests can't both spend the same room. Everything is rebuilt from the database; nothing a
@@ -18,8 +19,8 @@ import { type Action, ActionRow, actionsOf, closableOf, filledOf, getMission, is
 
 export { Refused };
 
-// A limit always names its asset.
-const Limit = z.strictObject({ asset: AssetId, amount: z.string().regex(/^\d+$/) });
+// A policy limit is in USD, whole at 8 places: one unit measures every trade (docs/concepts/policy.mdx).
+const Limit = z.strictObject({ asset: z.literal("fiat:usd", { error: "a policy limit is in fiat:usd: one unit measures every trade" }), amount: z.string().regex(/^\d+$/) });
 export const OrbPolicy = z.strictObject({
   // The lists this orb may open, if you limit it.
   assets: z.array(AssetList).optional(),
@@ -28,8 +29,9 @@ export const OrbPolicy = z.strictObject({
 });
 export const SectorPolicy = z.strictObject({
   max_open_missions: z.number().int().min(0).optional(),
-  // Your mandate: long-only unless this says otherwise. A short also needs the venue to declare it.
-  allow_short: z.boolean().optional(),
+  // Your mandate: the modes this sector may open. Unset, any built mode the thread declares.
+  // Shorting is a mode of its own, so this is also where a short is allowed.
+  modes: z.array(z.string().min(1)).min(1).optional(),
   // Enforced by the reflex, on each close and fill. `code` runs in its own sandbox. The effect is the
   // level of the kill a breach raises.
   thresholds: z.array(z.strictObject({ id: z.string().min(1), code: z.string().min(1), effect: z.enum(["reduce", "flatten"]) })).optional(),
@@ -80,35 +82,27 @@ function declaring(db: Database, orbId: number, kind: string) {
 }
 
 /** Only what the thread declared gets through. A close is never asked: it must always be able to go. */
-export function requireDeclared(db: Database, threadId: number, ask: { order_type?: "stop" } = {}) {
+export function requireDeclared(db: Database, threadId: number, ask: { order_type?: OrderType; mode?: string } = {}) {
   const r = row(z.object({ name: z.string(), orb_id: z.number(), manifest: z.string() }), db.query("SELECT t.name, t.orb_id, r.manifest FROM threads t JOIN thread_registry r ON r.hash = t.release_hash WHERE t.id = ?").get(threadId));
   if (!r) throw new Refused("kind", `no thread ${threadId}`);
   const trade = parseStored(JSON.parse(r.manifest)).capabilities.trade;
   if (!trade) throw new Refused("kind", `${r.name} doesn't declare trade`);
+  if (ask.mode !== undefined && !trade[ask.mode]) throw new Refused("kind", `${r.name} doesn't declare ${ask.mode}`);
   if (!ask.order_type) return;
   // On paper an order must be one that can be simulated, and one the real thread declares.
   if (onPaper(db, r.orb_id) && !simulatesOrder(trade, ask.order_type)) throw new Refused("kind", `paper doesn't simulate ${ask.order_type} orders`);
   if (!declaresOrder(trade, ask.order_type)) throw new Refused("kind", `${r.name} doesn't declare ${ask.order_type} orders`);
 }
 
-/**
- * Positions in this asset plus what entries still out could add. An `unknown` entry counts: it
- * may have happened. A position is in its entry's asset, so others never add in.
- */
-export function committedOn(db: Database, orbId: number, asset: string): bigint {
-  return committedByMission(db, orbId)
-    .filter((m) => m.qty.asset === asset)
-    .reduce((n, m) => n + BigInt(m.qty.amount), 0n);
-}
-
 /** What each open mission on an orb has committed: its position, and what its entry could still add. */
 export function committedByMission(db: Database, orbId: number) {
-  const missions = rows(z.object({ id: z.number(), assets: z.string().transform(fromKey), side: z.enum(["buy", "sell"]), thread_id: z.number() }), db.query("SELECT id, assets, side, thread_id FROM missions WHERE orb_id = ? AND state != 'closed'").all(orbId));
+  const missions = rows(z.object({ id: z.number(), assets: z.string().transform(fromKey), thread_id: z.number() }), db.query("SELECT id, assets, thread_id FROM missions WHERE orb_id = ? AND state != 'closed'").all(orbId));
   return missions.flatMap((m) => {
     const entry = actionsOf(db, m.id).find((a) => a.effect === "open");
     if (!entry) return [];
-    const amount = positionOf(db, m.id) + (isInFlight(entry) ? BigInt(entry.qty_amount) - filledOf(db, entry.id) : 0n);
-    return [{ ...m, qty: { amount: String(amount), asset: entry.qty_asset, decimals: entry.qty_decimals } satisfies MoneyWire }];
+    const amount = positionOf(db, m.id) + (isInFlight(entry) ? askedOf(entry) - filledOf(db, entry.id) : 0n);
+    const { mode, ticket } = openingOf(db, m.id)!;
+    return [{ ...m, held: { ...mode.moves(ticket), amount: String(amount) } satisfies MoneyWire }];
   });
 }
 
@@ -124,7 +118,6 @@ export function sectorFacts(d: Database, sectorId: number) {
   return { open_missions: open, realized: realized.toRecord(), fills: fills.length };
 }
 
-export type StartMission = { orb_id: number; assets: AssetList; side: Side; qty: MoneyWire; started_by: By["kind"]; command_id: string; command_hash: string };
 
 // The door reads what the engine needs from the database, asks the engine, and writes what it
 // decides. Every check lives in the engine once; a studio test asks the same functions.
@@ -159,7 +152,6 @@ export function orbView(db: Database, orbId: number): OrbView | null {
     sectorActive: orb.sector_state === "active",
     traders: declaring(db, orbId, "trade").length,
     busy: new Set(open.map((m) => m.assets)),
-    committed: (asset) => committedOn(db, orbId, asset),
     openMissions,
     rules,
     kills: killsOn(db, orbTarget(db, orb.sector_id, orb.id)),
@@ -185,24 +177,20 @@ const refuse = (r: Refusal | null) => {
 };
 
 /** The pre-check and start_mission's guard: the same question, creating nothing. */
-export function checkStart(db: Database, c: Pick<StartMission, "orb_id" | "assets" | "qty"> & { side?: Side }, usd?: UsdMeasure) {
+export function checkStart(db: Database, c: { orb_id: number; assets: AssetList; mode: string }, usd?: UsdMeasure) {
   const o = orbView(db, c.orb_id);
   if (!o) throw new Refused("scope", `no orb ${c.orb_id}`);
   refuse(decideStart({ ...o, usd }, c));
-  if (c.side) requireDeclared(db, threadFor(db, c.orb_id, "trade").id);
+  requireDeclared(db, threadFor(db, c.orb_id, "trade").id, { mode: c.mode });
   return requireOrb(db, c.orb_id);
 }
 
 function mint(db: Database, a: Omit<Action, "id" | "state" | "mismatches" | "reason" | "created_at">): Action {
   const id = newActionId();
   db.query(
-    `INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, target_id, assets, display, side,
-       qty_amount, qty_asset, qty_decimals, trigger_price, state, started_by, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'requested', ?, ?)`
-  ).run(
-    id, a.sector_id, a.orb_id, a.mission_id, a.thread_id, a.kind, a.effect, a.target_id, a.assets === null ? null : assetsKey(a.assets), a.display, a.side,
-    a.qty_amount, a.qty_asset, a.qty_decimals, a.trigger_price, a.started_by, Date.now()
-  );
+    `INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, target_id, trade, state, started_by, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'requested', ?, ?)`
+  ).run(id, a.sector_id, a.orb_id, a.mission_id, a.thread_id, a.kind, a.effect, a.target_id, a.trade === null ? null : JSON.stringify(a.trade), a.started_by, Date.now());
   return row(ActionRow, db.query("SELECT * FROM actions WHERE id = ?").get(id))!;
 }
 
@@ -213,20 +201,17 @@ function requireOpen(db: Database, missionId: number): Mission {
   return m;
 }
 
-const opposite = (s: Side): Side => (s === "buy" ? "sell" : "buy");
-const entryOf = (db: Database, m: Mission) => actionsOf(db, m.id).find((a) => a.effect === "open");
 const activeStop = (db: Database, m: Mission) => actionsOf(db, m.id).find((a) => a.effect === "stop" && isInFlight(a));
 
 /** The entry. Checks everything again: the answer the pre-check gave may be stale. */
-export function admitEntry(db: Database, missionId: number, qty: MoneyWire, by: By, usd?: UsdMeasure): Action {
+export function admitEntry(db: Database, missionId: number, trade: ReadTrade, by: By, usd?: UsdMeasure): Action {
   const m = requireOpen(db, missionId);
   db.query("UPDATE missions SET entry_tried = 1 WHERE id = ?").run(m.id);
-  refuse(decideEntry({ ...orbView(db, m.orb_id)!, usd }, missionView(db, m), qty, by.kind, m.side));
-  requireDeclared(db, m.thread_id);
+  refuse(decideEntry({ ...orbView(db, m.orb_id)!, usd }, missionView(db, m), trade.mode.name, by.kind));
+  requireDeclared(db, m.thread_id, { mode: trade.mode.name });
   return mint(db, {
     sector_id: m.sector_id, orb_id: m.orb_id, mission_id: m.id, thread_id: m.thread_id, kind: "trade", effect: "open",
-    target_id: null, assets: m.assets, display: m.display, side: m.side, qty_amount: qty.amount, qty_asset: qty.asset, qty_decimals: qty.decimals,
-    trigger_price: null, started_by: by.kind,
+    target_id: null, trade: trade.json, started_by: by.kind,
   });
 }
 
@@ -247,33 +232,36 @@ export function admitClose(db: Database, missionId: number, by: By, partial?: bi
   if ("cancel" in d.send) {
     return mint(db, {
       sector_id: m.sector_id, orb_id: m.orb_id, mission_id: m.id, thread_id: m.thread_id, kind: "cancel", effect: "cancel",
-      target_id: d.send.cancel, assets: null, display: null, side: null, qty_amount: "0", qty_asset: "none", qty_decimals: 0, trigger_price: null, started_by: by.kind,
+      target_id: d.send.cancel, trade: null, started_by: by.kind,
     });
   }
   return mintClose(db, m, d.send.close, by);
 }
 
+/** What closes a mission: its mode's close of the trade it opened with, for this much of it. */
+function closingTrade(db: Database, m: Mission, amount: bigint, trigger?: { price: string; instrument: Instrument | null }) {
+  const { mode, ticket } = openingOf(db, m.id)!;
+  const held = { ...mode.moves(ticket), amount: String(amount) };
+  const close = mode.close(ticket, held, trigger?.price);
+  return asJson(mode, trigger?.instrument ? mode.fit(close, trigger.instrument, null, "stop") : close);
+}
+
 function mintClose(db: Database, m: Mission, qty: bigint, by: By): Action {
-  const entry = entryOf(db, m)!;
   return mint(db, {
     sector_id: m.sector_id, orb_id: m.orb_id, mission_id: m.id, thread_id: m.thread_id, kind: "trade", effect: "close",
-    target_id: null, assets: m.assets, display: m.display, side: opposite(m.side), qty_amount: String(qty), qty_asset: entry.qty_asset,
-    qty_decimals: entry.qty_decimals, trigger_price: null, started_by: by.kind,
+    target_id: null, trade: closingTrade(db, m, qty), started_by: by.kind,
   });
 }
 
-/** A stop that rests at the venue, so it holds while Agentix is offline. */
-export function admitStop(db: Database, missionId: number, triggerPrice: string, by: By): Action {
+/** A stop that rests at the venue, so it holds while Agentix is offline. On the tick when the venue says it. */
+export function admitStop(db: Database, missionId: number, triggerPrice: string, by: By, instrument: Instrument | null = null): Action {
   const m = requireOpen(db, missionId);
   const d = decideStop(orbView(db, m.orb_id)!, missionView(db, m), by.kind);
   if ("refusal" in d) throw new Refused(d.refusal.step, d.refusal.reason);
   requireDeclared(db, m.thread_id, { order_type: "stop" });
-  const pos = d.qty;
-  const entry = entryOf(db, m)!;
   return mint(db, {
     sector_id: m.sector_id, orb_id: m.orb_id, mission_id: m.id, thread_id: m.thread_id, kind: "trade", effect: "stop",
-    target_id: null, assets: m.assets, display: m.display, side: opposite(m.side), qty_amount: String(pos), qty_asset: entry.qty_asset,
-    qty_decimals: entry.qty_decimals, trigger_price: triggerPrice, started_by: by.kind,
+    target_id: null, trade: closingTrade(db, m, d.qty, { price: triggerPrice, instrument }), started_by: by.kind,
   });
 }
 

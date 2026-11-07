@@ -576,4 +576,39 @@ export const MIGRATIONS: Migration[] = [
       hasColumns(db, "deployments", ["assets"]);
     },
   },
+  {
+    // A trade is its mode's own JSON, stored whole (build plan M2b). Every row so far is spot, the
+    // only built mode, so each converts exactly and nothing has to wait. Shorting is a mode now,
+    // not a switch on the sector, so `allow_short` goes from stored policies.
+    id: "0022-trade",
+    sql: `
+      ALTER TABLE actions ADD COLUMN trade TEXT;
+      UPDATE actions SET trade = json_object('spot', json_patch(
+        json_object('assets', json(assets), 'side', side,
+          'qty', json_object('amount', qty_amount, 'asset', qty_asset, 'decimals', qty_decimals),
+          'order_type', CASE WHEN effect = 'stop' THEN 'stop' ELSE 'market' END),
+        CASE WHEN trigger_price IS NULL THEN '{}' ELSE json_object('trigger_price', trigger_price) END))
+      WHERE effect != 'cancel';
+      ALTER TABLE actions DROP COLUMN side;
+      ALTER TABLE actions DROP COLUMN qty_amount;
+      ALTER TABLE actions DROP COLUMN qty_asset;
+      ALTER TABLE actions DROP COLUMN qty_decimals;
+      ALTER TABLE actions DROP COLUMN trigger_price;
+      ALTER TABLE actions DROP COLUMN assets;
+      ALTER TABLE actions DROP COLUMN display;
+      ALTER TABLE missions DROP COLUMN side;
+      ALTER TABLE deployments ADD COLUMN trade TEXT NOT NULL DEFAULT '{}';
+      UPDATE deployments SET trade = json_object('spot',
+        json_object('assets', json(assets), 'side', 'buy', 'qty', json(qty), 'order_type', 'market'));
+      ALTER TABLE deployments DROP COLUMN assets;
+      ALTER TABLE deployments DROP COLUMN qty;
+      UPDATE sectors SET policy = json_remove(policy, '$.allow_short');
+    `,
+    verify(db) {
+      hasColumns(db, "actions", ["trade"]);
+      hasColumns(db, "deployments", ["trade"]);
+      const lost = row(z.object({ n: z.number() }), db.query("SELECT (SELECT COUNT(*) FROM actions WHERE effect != 'cancel' AND trade IS NULL) + (SELECT COUNT(*) FROM deployments WHERE trade = '{}') AS n").get())?.n ?? 0;
+      if (lost) throw new Error(`${lost} rows have no trade after converting`);
+    },
+  },
 ];

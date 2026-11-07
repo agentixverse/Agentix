@@ -15,9 +15,11 @@ export default serve({
     throw new Says("no such read");
   },
   tools: {
+    // A trade is its mode's JSON: this venue trades spot.
     trade(a) {
       seen.push(a);
-      return { action_id: a.action_id, state: "filled", filled: a.qty, price: "100", at: Date.now(), simulated: true, fee: { amount: "0", asset: "paper:usdc", decimals: 6 }, moved: [{ amount: a.qty.amount, asset: a.qty.asset, decimals: a.qty.decimals }] };
+      const { qty } = a.spot;
+      return { action_id: a.action_id, state: "filled", filled: qty, price: "100", at: Date.now(), simulated: true, fee: { amount: "0", asset: "paper:usdc", decimals: 6 }, moved: [{ amount: qty.amount, asset: qty.asset, decimals: qty.decimals }] };
     },
   },
 });

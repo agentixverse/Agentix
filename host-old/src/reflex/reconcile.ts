@@ -8,7 +8,7 @@ import { Instrument } from "../threads/market";
 import { accounts, balancesOf, post, type Leg } from "../trading/books";
 import { append, type By } from "../trading/journal";
 import { liftKill, raiseKill, standingKills } from "../trading/kills";
-import { MissionRow, positionOf, settleMission } from "../trading/positions";
+import { ActionRow, type Mission, MissionRow, openingOf, positionOf, settleMission, tradeOf } from "../trading/positions";
 import { setOutsideCare, statementRead } from "../tradespace/orbs";
 
 // Reconciliation's code half (docs/threads/reconciliation.mdx#the-process): the record against the
@@ -41,21 +41,29 @@ export function liftIfClear(d: Database, orb: { id: number; sector_id: number },
 
 const holding = (d: Database, orbId: number) => rows(MissionRow, d.query("SELECT * FROM missions WHERE orb_id = ? AND state != 'closed'").all(orbId)).filter((m) => positionOf(d, m.id) > 0n);
 
-function entryAsset(d: Database, missionId: number) {
-  return row(z.object({ qty_asset: z.string(), qty_decimals: z.number() }), d.query("SELECT qty_asset, qty_decimals FROM actions WHERE mission_id = ? AND effect = 'open' LIMIT 1").get(missionId));
+/** The asset and places a mission's position is kept in, from the trade it opened with. */
+function heldIn(d: Database, missionId: number) {
+  const opened = openingOf(d, missionId);
+  return opened ? opened.mode.moves(opened.ticket) : null;
 }
 
 /** Sets a mission's position to what the venue holds, and closes it if that is nothing. */
 export function correctPosition(d: Database, m: z.infer<typeof MissionRow>, by_: bigint, against: string, content: object, by: By) {
-  const asset = entryAsset(d, m.id)!;
-  const money = { amount: String(by_), asset: asset.qty_asset, decimals: asset.qty_decimals };
+  const money = { ...heldIn(d, m.id)!, amount: String(by_) };
   const seq = append(d, { sector_id: m.sector_id, type: "reconcile.position", by, cause: String(m.id), content: { mission_id: m.id, moved: money, ...content } });
   post(d, { sectorId: m.sector_id, orbId: m.orb_id, seq, entry: `position:${m.id}:${seq}`, legs: [{ account: accounts.position(m.id), money }, { account: against, money: negate(money) }] });
   settleMission(d, m.id, by);
 }
 
-export const stated = (s: Statement, assets: AssetList, side: string) => {
-  const found = s.positions?.find((p) => sameAssets(p.assets, assets) && p.side === (side === "buy" ? "long" : "short"));
+/** How a mission's position shows on a statement, in the statement's own words. */
+const heldAs = (d: Database, m: Mission) => {
+  const opened = openingOf(d, m.id)!;
+  return opened.mode.heldAs(opened.ticket);
+};
+
+/** What the venue's statement says it holds of a mission's position. */
+export const stated = (d: Database, s: Statement, m: Mission) => {
+  const found = s.positions?.find((p) => sameAssets(p.assets, m.assets) && p.side === heldAs(d, m));
   return found ? BigInt(found.qty.amount) : 0n;
 };
 
@@ -64,16 +72,16 @@ function checkPositions(d: Database, orb: { id: number; sector_id: number }, s: 
   const ours = new Map<string, bigint>();
   for (const m of holding(d, orb.id)) {
     const have = positionOf(d, m.id);
-    ours.set(`${assetsKey(m.assets)} ${m.side === "buy" ? "long" : "short"}`, have);
-    const venue = stated(s, m.assets, m.side);
+    ours.set(`${assetsKey(m.assets)} ${heldAs(d, m)}`, have);
+    const venue = stated(d, s, m);
     const id = `position_disputed:mission-${m.id}`;
     if (venue >= have) {
       liftKill(d, orb.sector_id, id, "the venue holds it again", REFLEX, "conditionMet");
       continue;
     }
     const gone = have - venue;
-    const asset = entryAsset(d, m.id);
-    const line = asset && explaining.find((x) => x.asset === asset.qty_asset && x.amount === String(-gone));
+    const asset = heldIn(d, m.id);
+    const line = asset && explaining.find((x) => x.asset === asset.asset && x.amount === String(-gone));
     if (line) {
       // The venue said why: a liquidation, or a close on its website. The trade ends there.
       correctPosition(d, m, -gone, accounts.platform, { why: "a line on the venue's statement explains it" }, REFLEX);
@@ -179,7 +187,7 @@ export async function statementHeard(d: Database, sandboxes: Pick<Sandboxes, "st
   const statement = parsed.data;
   // Read before our newest fill, or with something on its way, it isn't of one moment with the
   // record. The thread is alive, so this isn't silence, and the next one decides.
-  const unsettled = rows(z.object({ state: z.string(), qty_asset: z.string().nullable(), assets: z.string().nullable(), thread_id: z.number() }), d.query(`SELECT state, qty_asset, assets, thread_id FROM actions WHERE orb_id = ? AND state IN ${sqlList(UNSETTLED)}`).all(orb.id));
+  const unsettled = rows(ActionRow, d.query(`SELECT * FROM actions WHERE orb_id = ? AND state IN ${sqlList(UNSETTLED)}`).all(orb.id));
   if (unsettled.some((a) => a.state !== "unknown") || statement.as_of <= lastMoved(d, orb.id)) {
     heardMap(d).set(orb.id, Date.now());
     return;
@@ -189,10 +197,11 @@ export async function statementHeard(d: Database, sandboxes: Pick<Sandboxes, "st
   const untouched = new Set<string>();
   try {
     for (const a of unsettled) {
-      if (a.qty_asset) untouched.add(a.qty_asset);
+      const trade = a.trade === null ? null : tradeOf(a);
+      if (trade) untouched.add(trade.mode.moves(trade.ticket).asset);
       const t = row(z.object({ name: z.string(), release_hash: z.string() }), d.query("SELECT name, release_hash FROM threads WHERE id = ?").get(a.thread_id));
-      if (a.assets && t) {
-        const i = Instrument.nullable().parse(await sandboxes.read({ thread: t.name, release_hash: t.release_hash, orb_id: orb.id, sector_id: orb.sector_id }, `instruments://${assetsPath(fromKey(a.assets))}`));
+      if (trade && t) {
+        const i = Instrument.nullable().parse(await sandboxes.read({ thread: t.name, release_hash: t.release_hash, orb_id: orb.id, sector_id: orb.sector_id }, `instruments://${assetsPath(trade.ticket.assets)}`));
         if (i) for (const asset of [i.base, i.quote, i.settle]) untouched.add(asset);
       }
     }
@@ -249,7 +258,7 @@ export async function acceptPosition(d: Database, sandboxes: Pick<Sandboxes, "st
   const s = await sandboxes.statementOf(m.orb_id, orbFacts(d, m.orb_id).statement_next);
   if (!s.positions) throw new ThreadUnavailable("this venue's statement says nothing about positions");
   d.transaction(() => {
-    const gap = stated(s, m.assets, m.side) - positionOf(d, m.id);
+    const gap = stated(d, s, m) - positionOf(d, m.id);
     if (gap !== 0n) correctPosition(d, m, gap, accounts.platform, { why: "you accepted the venue's size" }, USER);
     liftKill(d, m.sector_id, `position_disputed:mission-${m.id}`, "you accepted the venue's size", USER, "conditionMet");
   }).immediate();

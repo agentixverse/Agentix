@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Instrument } from "../src/threads/market";
 import { atRisk, checkVenue, withBuffer } from "../src/trading/instruments";
+import { spot as spotMode } from "../src/modes/spot";
 
 const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
 const PAGE = readFileSync(join(import.meta.dir, "../../docs/threads/spec.mdx"), "utf8");
@@ -14,6 +15,7 @@ const spot = Instrument.parse({ assets: ["paper:eth", "paper:usdc"], display: "e
 const perp = Instrument.parse({ ...spot, assets: ["x:ETH", "x:USD-ETH-perp"], kind: "perp", quote: "usd", settle: "eth", price_asset: "usd", qty_asset: "c", contract_size: "10", contract_asset: "usd" });
 const option = Instrument.parse({ ...spot, assets: ["x:ETH", "x:USD-ETH-261106-2200-C-perp"], kind: "option", quote: "usd", settle: "eth", price_asset: "eth", qty_asset: "c", contract_size: "0.5", contract_asset: "eth", expiry: 4102444800000, strike: "2200", right: "call" });
 const q = (amount: string, asset: string, decimals = 0) => ({ amount, asset, decimals });
+const buy = (qty: { amount: string; asset: string; decimals: number }) => ({ assets: ["paper:eth", "paper:usdc"], side: "buy" as const, qty: { ...qty, asset: "eth" }, order_type: "market" as const });
 const venue = { bid: "0.02", ask: "0.03", as_of: 1 };
 const money = (m: { amount: bigint; asset: string; decimals: number }) => [Number(m.amount) / 10 ** m.decimals, m.asset];
 
@@ -39,14 +41,16 @@ describe("the venue's state for one pair", () => {
   const NOW = 2_000_000_000_000;
   const quote = { bid: "100", ask: "100", as_of: NOW };
   test("past its expiry, a closed market, or under the minimum value: no new entry", () => {
-    expect(() => checkVenue({ ...option, expiry: NOW - 1 }, q("1", "c"), "buy", quote, NOW)).toThrow("expired");
-    expect(() => checkVenue(spot, q("1", "eth"), "buy", { ...quote, closed: true }, NOW)).toThrow("closed");
-    expect(() => checkVenue({ ...spot, min_notional: "1000" }, q("5", "eth"), "buy", quote, NOW)).toThrow("minimum");
+    expect(() => checkVenue({ ...option, expiry: NOW - 1 }, quote, NOW)).toThrow("expired");
+    expect(() => checkVenue(spot, { ...quote, closed: true }, NOW)).toThrow("closed");
+    // A minimum value is about the trade's size, so spot's own fit holds it.
+    expect(() => spotMode.fit(buy(q("5", "eth")), { ...spot, min_notional: "1000" }, quote, "open")).toThrow("minimum");
   });
   test("otherwise it passes, and a venue that serves no quotes has no market state to check", () => {
-    checkVenue(spot, q("1", "eth"), "buy", quote, NOW);
-    checkVenue({ ...spot, min_notional: "1000" }, q("10", "eth"), "buy", quote, NOW);
-    checkVenue(spot, q("1", "eth"), "buy", null, NOW);
+    checkVenue(spot, quote, NOW);
+    spotMode.fit(buy(q("10", "eth")), { ...spot, min_notional: "1000" }, quote, "open");
+    spotMode.fit(buy(q("1", "eth")), { ...spot, min_notional: "1000" }, null, "open");
+    checkVenue(spot, null, NOW);
   });
 });
 
@@ -87,7 +91,8 @@ describe("through the door", () => {
     const orbReply = await call("POST", "/orbs", { command_id: "o-1-aaaa", sector_id: sector.id, name: "O", ...(o.extensions ? { network: "fault-net" } : { network: "paper-net", starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] }), extensions: o.extensions ?? ["paper-dex"] }); const orb = orbReply.body;
     for (let i = 0; i < 200 && (await call("GET", `/orbs/${orb.id}`)).body.state !== "connected"; i++) await Bun.sleep(25);
     let n = 0;
-    const start = (body: object) => call("POST", "/missions", { command_id: `m-${n++}-aaaaaa`, orb_id: orb.id, assets: o.extensions ? ["x:ETH", "x:USDC"] : ["paper:eth", "paper:usdc"], side: "buy", ...body });
+    // A trade is spot's JSON: what a test names goes into it, over a buy.
+    const start = (spot: object) => call("POST", "/missions", { command_id: `m-${n++}-aaaaaa`, orb_id: orb.id, trade: { spot: { assets: o.extensions ? ["x:ETH", "x:USDC"] : ["paper:eth", "paper:usdc"], side: "buy", ...spot } } });
     return { call, start, orb, sector };
   }
   const ETH = (eth: number) => ({ amount: String(BigInt(Math.round(eth * 100)) * 10n ** 16n), asset: "paper:eth", decimals: 18 });
@@ -125,18 +130,22 @@ describe("through the door", () => {
     expect(opened.length).toBeLessThan(3);
   }, 30_000);
 
-  test("a limit in another asset is still refused, not guessed; a close is never measured", async () => {
+  test("a limit in a coin is refused when it is set; a close is never measured", async () => {
     const { call, start, orb } = await world();
     const held = await start({ qty: ETH(0.01) });
-    await call("PUT", `/orbs/${orb.id}/policy`, { max_per_trade: { asset: "paper:usdc", amount: "1" }, max_position: USD(1) });
+    const coin = await call("PUT", `/orbs/${orb.id}/policy`, { max_per_trade: { asset: "paper:usdc", amount: "1" } });
+    expect(coin.status).toBe(400);
+    expect(coin.body.error).toContain("fiat:usd");
+    await call("PUT", `/orbs/${orb.id}/policy`, { max_position: USD(1) });
     const refused = await start({ assets: ["paper:sol", "paper:usdc"], qty: SOL(0.1) });
     expect(refused.status).toBe(409);
-    expect(refused.body.error).toContain("can't measure");
+    expect(refused.body.error).toContain("would pass the limit");
     expect((await call("POST", `/missions/${held.body.id}/close`, {})).status).toBe(200);
   }, 30_000);
 
   test("the price is your source's, not the trading thread's; with no usable source, the trade is refused", async () => {
-    const lots = await world({ extensions: ["lots-dex"] });
+    // paper-dex is the one paper venue that prices here: fault-dex would be a second.
+    const lots = await world({ extensions: ["lots-dex"], prepare: (threads) => rmSync(join(threads, "fault-dex"), { recursive: true }) });
     await lots.call("PUT", `/orbs/${lots.orb.id}/policy`, { max_per_trade: USD(100) });
     // lots-dex would fill at 100, so its own number would pass. paper-dex says about 4,200 an ETH.
     const r = await lots.start({ qty: { amount: "100", asset: "paper:eth", decimals: 2 } });
@@ -145,7 +154,7 @@ describe("through the door", () => {
 
     const none = await world({
       extensions: ["lots-dex"],
-      prepare: (threads) => rmSync(join(threads, "paper-dex"), { recursive: true }),
+      prepare: (threads) => ["paper-dex", "fault-dex"].forEach((t) => rmSync(join(threads, t), { recursive: true })),
     });
     await none.call("PUT", `/orbs/${none.orb.id}/policy`, { max_per_trade: USD(1000000) });
     const down = await none.start({ qty: { amount: "100", asset: "paper:eth", decimals: 2 } });
@@ -153,15 +162,19 @@ describe("through the door", () => {
     expect(down.body.error).toContain("no paper venue serves quotes");
   }, 40_000);
 
-  test("a short needs both keys, your mandate and a mode that can short, and spot can't", async () => {
+  test("a short is a mode of its own: spot can't open with a sell, and your policy says which modes may open", async () => {
     const { call, start, sector } = await world({ extensions: ["fault-dex"] });
-    const noMandate = await start({ side: "sell", qty: ETH(0.01) });
-    expect(noMandate.status).toBe(409);
-    expect(noMandate.body.error).toContain("doesn't allow shorts");
-    expect((await call("PUT", `/sectors/${sector.id}/policy`, { allow_short: true })).status).toBe(200);
-    const withKey = await start({ side: "sell", qty: ETH(0.01) });
-    expect(withKey.status).toBe(409);
-    expect(withKey.body.error).toContain("spot can't open with a sell");
+    const sell = await start({ side: "sell", qty: ETH(0.01) });
+    expect(sell.status).toBe(409);
+    expect(sell.body.error).toContain("spot can't open with a sell");
+    // There is no switch for shorts: a policy names the modes it allows.
+    expect((await call("PUT", `/sectors/${sector.id}/policy`, { allow_short: true })).status).toBe(400);
+    expect((await call("PUT", `/sectors/${sector.id}/policy`, { modes: ["perp::isolated"] })).status).toBe(200);
+    const notAllowed = await start({ qty: ETH(0.01) });
+    expect(notAllowed.status).toBe(409);
+    expect(notAllowed.body.error).toContain("your policy doesn't allow spot");
+    expect((await call("PUT", `/sectors/${sector.id}/policy`, { modes: ["spot"] })).status).toBe(200);
+    expect((await start({ qty: ETH(0.01) })).status).toBe(201);
   }, 40_000);
 
   test("a threshold on counts is checked before the trade: nothing opens, and no kill stands", async () => {

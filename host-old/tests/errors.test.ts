@@ -69,7 +69,7 @@ async function world(network: string, env: Record<string, string> = {}, body: ob
   const seen = (): string[] => JSON.parse((db.query("SELECT data FROM thread_storage WHERE thread = ? AND orb_id = ?").get(network, orb.id) as { data: string } | null)?.data ?? "{}").seen ?? [];
   const kills = async () => ((await h.call("GET", `/sectors/${sector.id}/kills`)).body as any[]).map((k) => k.reason);
   const journal = async () => (await h.call("GET", `/sectors/${sector.id}/journal`)).body as any[];
-  const start = (assets = ["x:ETH", "x:USDC"]) => h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, assets, side: "buy", qty: ETH });
+  const start = (assets = ["x:ETH", "x:USDC"]) => h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets, side: "buy", qty: ETH } } });
   const state = async (id: number) => (await h.call("GET", `/missions/${id}`)).body.state;
   return { ...h, dir, threads, db, sector, orb, storage, seen, kills, journal, start, state };
 }

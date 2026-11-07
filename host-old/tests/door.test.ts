@@ -8,7 +8,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ACTION_IN_FLIGHT } from "../src/lifecycle/machines";
 import { migrate } from "../src/infrastructure/database";
-import { committedOn } from "../src/trading/door";
+import { committedByMission } from "../src/trading/door";
+
+/** What the orb's open missions hold and could still add, in one asset. */
+const committedOn = (db: Database, orbId: number, asset: string) => committedByMission(db, orbId).filter((m) => m.held.asset === asset).reduce((n, m) => n + BigInt(m.held.amount), 0n);
 import { append } from "../src/trading/journal";
 import { fillLegs, post } from "../src/trading/books";
 
@@ -103,7 +106,7 @@ async function setup(env: Record<string, string> = {}, extensions = ["fault-dex"
   return { dir, threads, h, sector, orb };
 }
 const start = (h: Host, orb: any, assets: readonly string[], amount = "10", command_id = cmd()) =>
-  h.call("POST", "/missions", { command_id, orb_id: orb.id, assets, side: "buy", qty: QTY(amount) });
+  h.call("POST", "/missions", { command_id, orb_id: orb.id, trade: { spot: { assets, side: "buy", qty: QTY(amount) } } });
 // You press the kill switch on something in a sector.
 const press = (h: Host, sector: any, scope: unknown, level: string, why: string) => h.call("POST", `/sectors/${sector.id}/kill`, { scope, level, why });
 const mission = async (h: Host, id: number) => (await h.call("GET", `/missions/${id}`)).body;
@@ -200,7 +203,7 @@ describe("a round trip", () => {
   test("with the real paper-dex: a fill carries units, a fee and the venue's own P&L", async () => {
     const { h, orb, sector } = await setup({ CALL_MS: "3000" }, ["paper-dex"]);
     const qty = { amount: "250000000000000000", asset: "paper:eth", decimals: 18 };
-    const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, assets: ["paper:eth", "paper:usdc"], side: "buy", qty })).body;
+    const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty } } })).body;
     await settled(h, m.id, "live");
     await h.call("POST", `/missions/${m.id}/close`, {});
     await settled(h, m.id, "closed");
@@ -217,7 +220,7 @@ describe("a round trip", () => {
     const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Rich", network: "paper-net", starting: [{ amount: `1${"0".repeat(40)}`, asset: "paper:usdc", decimals: 6 }], extensions: ["paper-dex"] })).body;
     await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", 8000, "connected");
     const qty = { amount: "250000000000000000000000", asset: "paper:eth", decimals: 0 };
-    const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, assets: ["paper:eth", "paper:usdc"], side: "buy", qty })).body;
+    const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty } } })).body;
     await settled(h, m.id, "live");
     await h.call("POST", `/missions/${m.id}/close`, {});
     await settled(h, m.id, "closed");
@@ -394,9 +397,12 @@ describe("closing safely", () => {
 });
 
 describe("policy and kills", () => {
+  // A policy limit is in USD. fault-dex prices every asset at $1, so a unit is a dollar here, and an
+  // entry is measured 1% high: 10 units is $10.10.
+  const USD = (dollars: number) => ({ asset: "fiat:usd", amount: String(Math.round(dollars * 100) * 1_000_000) });
   test("two missions can't both spend the last of a limit, even with one unknown", async () => {
     const { h, orb, dir } = await setup({ SWEEP_MS: "100000" });
-    await h.call("PUT", `/orbs/${orb.id}/policy`, { max_position: { asset: "paper:eth", amount: "10" } });
+    await h.call("PUT", `/orbs/${orb.id}/policy`, { max_position: USD(11) });
     const a = (await start(h, orb, ["x:lost_reply-ok", "x:USDC"], "10")).body;
     expect(a.actions[0].state).toBe("unknown");
     const b = await start(h, orb, ["x:ok-ok", "x:USDC"], "1");
@@ -407,15 +413,18 @@ describe("policy and kills", () => {
 
   test("twenty at once against a limit: exposure never passes it", async () => {
     const { h, orb, dir } = await setup();
-    await h.call("PUT", `/orbs/${orb.id}/policy`, { max_position: { asset: "paper:eth", amount: "3" } });
+    await h.call("PUT", `/orbs/${orb.id}/policy`, { max_position: USD(3.5) });
     await Promise.all(Array.from({ length: 20 }, (_, i) => start(h, orb, [`x:ok-ok${i}`, "x:USDC"], "1")));
     const held = Object.values(venue(dir, orb.id).positions as Record<string, string>).reduce((t, x) => t + BigInt(x), 0n);
-    expect(held).toBe(3n);
+    // Never past it. A USD limit prices every open position before the door's transaction, so one
+    // that opened meanwhile can't be priced and refuses the rest: more say no, never more say yes.
+    expect(held).toBeGreaterThan(0n);
+    expect(held).toBeLessThanOrEqual(3n);
   });
 
   test("the policy says which pairs, and how much per trade", async () => {
     const { h, orb } = await setup();
-    await h.call("PUT", `/orbs/${orb.id}/policy`, { assets: [["x:ok-ok", "x:USDC"]], max_per_trade: { asset: "paper:eth", amount: "5" } });
+    await h.call("PUT", `/orbs/${orb.id}/policy`, { assets: [["x:ok-ok", "x:USDC"]], max_per_trade: USD(5.5) });
     expect((await start(h, orb, ["x:other", "x:USDC"], "1")).status).toBe(409);
     expect((await start(h, orb, ["x:ok-ok", "x:USDC"], "6")).status).toBe(409);
     expect((await start(h, orb, ["x:ok-ok", "x:USDC"], "5")).status).toBe(201);
@@ -554,10 +563,10 @@ describe("crashes", () => {
     const { dir, threads, h, orb } = await setup({ SWEEP_MS: "100000" });
     await h.kill();
     const db = new Database(join(dir, "agentix.db"));
-    db.run(`INSERT INTO missions (sector_id, orb_id, thread_id, assets, display, side, started_by, state, entry_tried, command_id, command_hash, created_at)
-            VALUES (1, ${orb.id}, ${orb.threads.find((t: any) => t.name === "fault-dex").id}, '["x:ok-ok","x:USDC"]', 'ok-ok/USDC', 'buy', 'user', 'opening', 1, 'x', 'x', 1)`);
-    db.run(`INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, assets, display, side, qty_amount, qty_asset, qty_decimals, state, started_by, created_at)
-            VALUES ('act_never', 1, ${orb.id}, 1, ${orb.threads.find((t: any) => t.name === "fault-dex").id}, 'trade', 'open', '["x:ok-ok","x:USDC"]', 'ok-ok/USDC', 'buy', '10', 'paper:eth', 0, 'requested', 'user', 1)`);
+    db.run(`INSERT INTO missions (sector_id, orb_id, thread_id, assets, display, started_by, state, entry_tried, command_id, command_hash, created_at)
+            VALUES (1, ${orb.id}, ${orb.threads.find((t: any) => t.name === "fault-dex").id}, '["x:ok-ok","x:USDC"]', 'ok-ok/USDC', 'user', 'opening', 1, 'x', 'x', 1)`);
+    db.run(`INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, trade, state, started_by, created_at)
+            VALUES ('act_never', 1, ${orb.id}, 1, ${orb.threads.find((t: any) => t.name === "fault-dex").id}, 'trade', 'open', '{"spot":{"assets":["x:ok-ok","x:USDC"],"side":"buy","qty":{"amount":"10","asset":"paper:eth","decimals":0},"order_type":"market"}}', 'requested', 'user', 1)`);
     db.close();
     const b = await host(dir, threads);
     const m = (await b.call("GET", "/missions/1")).body;
@@ -570,8 +579,8 @@ describe("crashes", () => {
     const { dir, threads, h, orb } = await setup({ SWEEP_MS: "100000" });
     await h.kill();
     const db = new Database(join(dir, "agentix.db"));
-    db.run(`INSERT INTO missions (sector_id, orb_id, thread_id, assets, display, side, started_by, state, entry_tried, command_id, command_hash, created_at)
-            VALUES (1, ${orb.id}, ${orb.threads.find((t: any) => t.name === "fault-dex").id}, '["x:ok-ok","x:USDC"]', 'ok-ok/USDC', 'buy', 'user', 'opening', 0, 'y', 'y', 1)`);
+    db.run(`INSERT INTO missions (sector_id, orb_id, thread_id, assets, display, started_by, state, entry_tried, command_id, command_hash, created_at)
+            VALUES (1, ${orb.id}, ${orb.threads.find((t: any) => t.name === "fault-dex").id}, '["x:ok-ok","x:USDC"]', 'ok-ok/USDC', 'user', 'opening', 0, 'y', 'y', 1)`);
     db.close();
     const b = await host(dir, threads);
     expect((await b.call("GET", "/missions/1")).body.state).toBe("closed");
@@ -701,16 +710,16 @@ describe("what's committed on an orb", () => {
   db.run("INSERT INTO thread_registry (id, hash, name, version, manifest, state, found_at) VALUES (1, 'h', 'fault-dex', '1.0.0', '{}', 'installed', ?)", [now]);
   db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'h', 'fault-dex', 'extension', 'attached', ?)", [now]);
   const mission = (id: number, assets: readonly string[]) =>
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, assets, display, side, started_by, state, command_id, command_hash, created_at) VALUES (?, 1, 1, 1, ?, ?, 'buy', 'user', 'live', ?, 'x', ?)", [id, JSON.stringify(assets), assets.join("/"), `c-m${id}`, now]);
+    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, assets, display, started_by, state, command_id, command_hash, created_at) VALUES (?, 1, 1, 1, ?, ?, 'user', 'live', ?, 'x', ?)", [id, JSON.stringify(assets), assets.join("/"), `c-m${id}`, now]);
   const entry = (id: string, missionId: number, amount: string, state: string, asset = "paper:eth") =>
     db.run(
-      "INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, assets, display, side, qty_amount, qty_asset, qty_decimals, state, started_by, created_at) VALUES (?, 1, 1, ?, 1, 'trade', 'open', '[\"x:x\"]', 'x', 'buy', ?, ?, 0, ?, 'user', ?)",
-      [id, missionId, amount, asset, state, now]
+      "INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, trade, state, started_by, created_at) VALUES (?, 1, 1, ?, 1, 'trade', 'open', ?, ?, 'user', ?)",
+      [id, missionId, JSON.stringify({ spot: { assets: ["x:A", "x:B"], side: "buy", qty: { amount, asset, decimals: 0 }, order_type: "market" } }), state, now]
     );
   // A fill goes into the journal and the books together, as the door's record of it does.
   const fill = (actionId: string, missionId: number, amount: string, asset = "paper:eth") => {
     const qty = { amount, asset, decimals: 0 };
-    const seq = append(db, { sector_id: 1, type: "fill", by: { kind: "thread" }, cause: actionId, content: { action_id: actionId, mission_id: missionId, assets: ["x:x"], side: "buy", qty, price: "100", simulated: true } });
+    const seq = append(db, { sector_id: 1, type: "fill", by: { kind: "thread" }, cause: actionId, content: { action_id: actionId, mission_id: missionId, assets: ["x:A", "x:B"], trade: { spot: { assets: ["x:A", "x:B"], side: "buy", qty, order_type: "market" } }, qty, price: "100", simulated: true } });
     post(db, { sectorId: 1, orbId: 1, seq, entry: `fill:${actionId}:${seq}`, legs: fillLegs({ missionId, opens: true, qty }) });
   };
 

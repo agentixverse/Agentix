@@ -134,7 +134,7 @@ const ALWAYS = "true";
 const NEVER = "false";
 async function deploy(h: Host, orb: any, probe = ALWAYS, assets = ["x:ok-ok", "x:USDC"]) {
   const t = (await h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "probe", code: probe }, { kind: "auto_exit", name: "exit", code: NEVER }] })).body;
-  const d = (await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, assets, interval: "1s", qty: QTY })).body;
+  const d = (await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, trade: { spot: { assets: assets, side: "buy", qty: QTY } }, interval: "1s" })).body;
   return (await h.call("POST", `/deployments/${d.id}/approve`, { values_hash: d.values_hash })).body;
 }
 const journal = async (h: Host, sector: any) => (await h.call("GET", `/sectors/${sector.id}/journal`)).body as any[];
@@ -232,7 +232,7 @@ describe("the scout", () => {
 });
 
 describe("managers", () => {
-  const start = (h: Host, orb: any, assets = ["x:ok-ok", "x:USDC"]) => h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, assets, side: "buy", qty: QTY });
+  const start = (h: Host, orb: any, assets = ["x:ok-ok", "x:USDC"]) => h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets, side: "buy", qty: QTY } } });
   const said = async (h: Host, id: number) => (await h.call("GET", `/missions/${id}/chat`)).body;
 
   test("a mission's fill wakes its manager, which says so, once", async () => {
@@ -244,7 +244,7 @@ describe("managers", () => {
     expect(c.messages.filter((x: any) => x.type === "manager.said").length).toBe(1);
     expect(c.manager.state).toBe("asleep");
     const prompt = text(asked.find((a) => a.who === "manager")!.body.messages.at(-1));
-    expect(prompt).toContain("Fill: buy 5 paper:eth");
+    expect(prompt).toContain("Fill: 5 paper:eth at");
   });
 
   test("a kill over its mission wakes it, and one elsewhere doesn't", async () => {
@@ -293,7 +293,7 @@ describe("managers", () => {
     await h.call("POST", `/missions/${m.id}/chat`, { text: "remember me" });
     await until(async () => (await said(h, m.id)).messages.filter((x: any) => x.type === "manager.said").length >= 2, 8000, "a second answer");
     const last = asked.filter((a) => a.who === "manager").at(-1)!.body.messages.map(text).join("\n");
-    expect(last).toContain("Fill: buy 5 paper:eth");
+    expect(last).toContain("Fill: 5 paper:eth at");
     expect(last).toContain("remember me");
   });
 
@@ -314,7 +314,7 @@ describe("managers", () => {
     script.manager = "talk";
     const b = await host(dir, threads, WITH_MODEL);
     await until(async () => (await said(b, m.id)).messages.some((x: any) => x.type === "manager.said"), 10_000, "the answer after the boot");
-    expect(text(asked.filter((a) => a.who === "manager").at(-1)!.body.messages.at(-1))).toContain("Fill: buy 5");
+    expect(text(asked.filter((a) => a.who === "manager").at(-1)!.body.messages.at(-1))).toContain("Fill: 5 paper:eth");
   }, 30_000);
 
   test("a manager that was thinking when the host died isn't shown thinking after it", async () => {

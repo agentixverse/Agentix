@@ -4,7 +4,16 @@ import { describe, expect, test } from "bun:test";
 import { Glob } from "bun";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { declaresOrder, MODES, modeOf, modeProblem, opensOn, simulatesOrder, SPECCED } from "../src/modes";
+import { declaresOrder, type Mode, MODES, modeOf, modeProblem, readTrade, simulatesOrder, SPECCED } from "../src/modes";
+import { Database } from "bun:sqlite";
+import { z } from "zod";
+import { Money, MoneyWire } from "@agentix/kernel";
+import { migrate } from "../src/infrastructure/database";
+import { fillLegs, post } from "../src/trading/books";
+import { admitClose, admitEntry, checkStart } from "../src/trading/door";
+import { append, type By } from "../src/trading/journal";
+import { settleMission } from "../src/trading/positions";
+import { spot } from "../src/modes/spot";
 import { assetsPath, assetsSubject, readAssets, sameAssets } from "../src/modes/assets";
 import { moneyOf } from "../src/threads/kit/fill.js";
 import { Instrument } from "../src/threads/market";
@@ -12,6 +21,8 @@ import { assetRules } from "../src/trading/instruments";
 import { barsUri } from "../src/reflex/bars";
 
 const DOCS = join(import.meta.dir, "../../docs/modes");
+const FAULT_DEX = readFileSync(join(import.meta.dir, "fixtures/fault-threads/fault-dex/agx.json"), "utf8");
+const USER: By = { kind: "user" };
 const PAGE = readFileSync(join(DOCS, "overview.mdx"), "utf8");
 const table = PAGE.split("\n").filter((l) => /^\| `[a-z:]+` \|/.test(l)).map((l) => l.split("|").map((c) => c.trim()));
 const rows = table.filter((r) => r.length === 7).map((r) => ({ name: r[1]!.replaceAll("`", ""), status: r[5]! }));
@@ -36,7 +47,7 @@ describe("a mode", () => {
   test("each built one has its sums, a market order and a side to open on", () => {
     for (const m of Object.values(MODES)) {
       expect(typeof moneyOf(m.name)).toBe("function");
-      expect(m.opens.length).toBeGreaterThan(0);
+      expect(typeof m.trade.safeParse).toBe("function");
       expect(modeOf(m.kind)?.name).toBe(m.name);
     }
   });
@@ -51,7 +62,17 @@ describe("a mode", () => {
 
   test("spot opens with a buy, and simulates market and stop, not limit", () => {
     const trade = { spot: { order_types: ["market", "limit"] as const } };
-    expect([opensOn(trade, "buy"), opensOn(trade, "sell")]).toEqual([true, false]);
+    const open = (side: "buy" | "sell") => spot.openProblem({ assets: ["x:ETH", "x:USDC"], side, qty: { amount: "1", asset: "x:ETH", decimals: 0 }, order_type: "market" });
+    expect([open("buy"), open("sell")]).toEqual([null, "spot can't open with a sell: shorting is a mode of its own, and it isn't built"]);
+    // Its schema checks the trade whole: an extra key, a missing size, three assets, or a stop with no trigger.
+    const ok = { assets: ["x:ETH", "x:USDC"], side: "buy", qty: { amount: "1", asset: "x:ETH", decimals: 0 } };
+    expect(readTrade({ spot: ok }).ticket).toEqual({ ...ok, order_type: "market" });
+    expect(() => readTrade({ spot: { ...ok, leverage: 3 } })).toThrow("spot");
+    expect(() => readTrade({ spot: { ...ok, qty: undefined } })).toThrow("spot");
+    expect(() => readTrade({ spot: { ...ok, assets: ["x:ETH", "x:USDC", "x:SOL"] } })).toThrow("spot takes 2 assets");
+    expect(() => readTrade({ spot: { ...ok, order_type: "stop" } })).toThrow("trigger_price");
+    expect(() => readTrade({ "perp::isolated": ok })).toThrow("has a spec, but isn't built");
+    expect(() => readTrade({ spot: ok, pool: ok })).toThrow("exactly one mode");
     expect([declaresOrder(trade, "limit"), declaresOrder(trade, "stop")]).toEqual([true, false]);
     expect([simulatesOrder(trade, "stop"), simulatesOrder(trade, "limit")]).toEqual([true, false]);
   });
@@ -123,5 +144,58 @@ describe("nothing outside modes/ decides by a mode", () => {
     const branch = new RegExp(`\\.kind\\s*[!=]==\\s*"(spot|perp|future|option|pool|outcome)"|(mode|name)\\s*[!=]==\\s*"(${names})"`);
     const wrong = [...new Glob("**/*.{ts,js}").scanSync(src)].filter((f) => !f.startsWith("modes/") && f !== "threads/market.ts").filter((f) => branch.test(readFileSync(join(src, f), "utf8")));
     expect(wrong).toEqual([]);
+  });
+});
+
+describe("a trade is its mode's own JSON", () => {
+  // A mode written only here, with no side and no `qty`: you deposit an amount, and leave by
+  // withdrawing it. Nothing above modes/ changes for it, and the door opens and closes it.
+  type Deposit = { assets: readonly string[]; amount: { amount: string; asset: string; decimals: number }; order_type: "market"; withdraw?: boolean };
+  const deposit: Mode<Deposit> = {
+    name: "deposit",
+    kind: "pool",
+    assets: ["coin"],
+    settings: z.strictObject({ order_types: z.array(z.literal("market")).min(1) }),
+    simulates: [],
+    trade: z.strictObject({ assets: z.array(z.string()), amount: MoneyWire, order_type: z.literal("market"), withdraw: z.boolean().optional() }),
+    openProblem: (t) => (t.withdraw ? "a withdrawal opens nothing" : null),
+    moves: (t) => t.amount,
+    fit: (t) => t,
+    atRisk: (_, held) => Money.of(BigInt(held.amount), held.asset, held.decimals),
+    close: (open, held) => ({ assets: open.assets, amount: held, order_type: "market", withdraw: true }),
+    matches: () => null,
+    heldAs: () => "long",
+    meets: () => "ask",
+  };
+
+  test("a mode with no side and no qty is admitted and closed by the door, with nothing above modes/ changed", () => {
+    (MODES as Record<string, Mode>)[deposit.name] = deposit as unknown as Mode;
+    try {
+      const db = new Database(":memory:", { strict: true });
+      migrate(db);
+      const now = Date.now();
+      const manifest = { ...JSON.parse(FAULT_DEX), name: "lend-dex", capabilities: { ...JSON.parse(FAULT_DEX).capabilities, instruments: { kinds: ["pool"] }, trade: { deposit: { order_types: ["market"] } } } };
+      db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
+      db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
+      db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('rel', 'lend-dex', '1.0.0', ?, 'installed', ?)", [JSON.stringify(manifest), now]);
+      db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'rel', 'lend-dex', 'extension', 'attached', ?)", [now]);
+      const USDC = { amount: "500", asset: "x:USDC", decimals: 0 };
+      const asked = readTrade({ deposit: { assets: ["x:USDC"], amount: USDC, order_type: "market" } });
+      expect(asked.mode.name).toBe("deposit");
+      expect(() => readTrade({ deposit: { assets: ["x:USDC"], amount: USDC, order_type: "market", side: "buy" } })).toThrow("deposit");
+      checkStart(db, { orb_id: 1, assets: ["x:USDC"], mode: "deposit" });
+      db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, assets, display, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, '[\"x:USDC\"]', 'USDC', 'user', 'opening', 'c-m', 'h', ?)", [now]);
+      const entry = admitEntry(db, 1, asked, USER);
+      expect(entry.trade).toEqual({ deposit: { assets: ["x:USDC"], amount: USDC, order_type: "market" } });
+      // It fills, in the books and the journal, as the door records a report.
+      const seq = append(db, { sector_id: 1, type: "fill", by: { kind: "thread" }, cause: entry.id, content: { action_id: entry.id, mission_id: 1, assets: ["x:USDC"], trade: entry.trade!, qty: USDC, price: "1", simulated: true } });
+      post(db, { sectorId: 1, orbId: 1, seq, entry: `fill:${entry.id}:${seq}`, legs: fillLegs({ missionId: 1, opens: true, qty: USDC }) });
+      db.run("UPDATE actions SET state = 'done' WHERE id = ?", [entry.id]);
+      settleMission(db, 1);
+      const close = admitClose(db, 1, USER)!;
+      expect(close.trade).toEqual({ deposit: { assets: ["x:USDC"], amount: USDC, order_type: "market", withdraw: true } });
+    } finally {
+      delete (MODES as Record<string, Mode>)[deposit.name];
+    }
   });
 });

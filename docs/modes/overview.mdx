@@ -88,6 +88,31 @@ The same nine things, so any two can be compared, and a new one has a list to fi
 | **Rehearsal** | how a [unit test](/concepts/strategies#a-test) and a [simulation](/concepts/strategies#three-ways-to-try-a-strategy) treat it, and what they can't tell you |
 | **`agx test` proves** | what [conformance](/threads/spec#conformance) checks of a thread that declares it |
 
+## A trade
+
+<Info>**Built (build plan M2b),** for `spot`.</Info>
+
+**A trade is the mode's own JSON, keyed by its name, and kept whole.** A broker keeps an order ticket as it was written and checks it against the product's form, and Binance's order endpoint works the same way: one call, with different fields for spot, futures and margin. So Agentix stores the trade as sent, sends it to the thread as is, and never reads inside it.
+
+```js
+{ spot: { assets: ["binance:ETH", "binance:USDT"], side: "buy", qty: { amount: "10000000000000000", asset: "binance:ETH", decimals: 18 }, order_type: "market" } }
+```
+
+- **Every trade has `assets` and `order_type`.** The list is [the mode's list](/modes/assets), and every mode's settings say which order types it allows. Everything else is the mode's: `spot` has a side and a quantity, and `pool::liquidity` will have two amounts and a range.
+- **The mode's schema checks it, and its type comes from that schema,** so a trade that doesn't fit is refused by name before anything is written.
+- **The host asks a mode only what its own work needs:**
+
+| The host's concern | What it asks the mode | `spot` answers |
+|---|---|---|
+| Can this trade open a position? | `openProblem` | only a buy, at market |
+| Does it fit the venue? | `fit` | the lot step, the minimum, the tick, the minimum value |
+| A USD limit | `atRisk` | quantity × price |
+| How much the position moves, for the books | `moves` | its `qty` |
+| The kill switch, and every close | `close` | a sell of what is held, at market or resting at a trigger |
+| Did the venue do what was asked? | `matches` | the side it reports is the side asked |
+| A statement's positions | `heldAs` | `long` |
+| Which price an order meets | `meets` | a buy, the ask |
+
 ## What isn't a mode
 
 - **Paper and live.** That's a [sector's mode](/concepts/sector), which says whether money is real. Any portfolio mode could run in either.
@@ -100,7 +125,7 @@ The same nine things, so any two can be compared, and a new one has a list to fi
 
 <Steps>
   <Step title="Finish its spec">Fill in the nine items on its page, from what real venues do.</Step>
-  <Step title="Add its file">One file in `modes/`, and one entry in the registry: its list's shape, its settings, what it opens with, what a limit measures, and its test part, or `test: null` if a unit test can't stand behind it.</Step>
+  <Step title="Add its file">One file in `modes/`, and one entry in the registry: its list's shape, its settings, its trade's schema and the few answers the host asks of it, what a limit measures, and its test part, or `test: null` if a unit test can't stand behind it.</Step>
   <Step title="Add its money">Its sums in the plain functions a test and a paper orb share.</Step>
   <Step title="Mark it built">Its row above says **built**. A test holds this table and the registry to the same list.</Step>
 </Steps>

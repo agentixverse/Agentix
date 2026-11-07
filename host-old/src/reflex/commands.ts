@@ -11,9 +11,17 @@ import { type Cel, DEFAULT_ENTRY, type Block, type Entry, Read, StoredBlock, Sto
 import { matchAtDeploy, Needs, type World } from "./needs";
 import { DeploymentRow, versionHash, warmUpOf, type Defaults, type Deployment } from "./reflex";
 import { intervalMs } from "./bars";
-import { AssetList, assetsKey, assetsText, sameAssets } from "../modes/assets";
+import { AssetList, assetsText, sameAssets } from "../modes/assets";
+import { readTrade, type ReadTrade, TradeJson, TradeRefused } from "../modes";
 
-const StoredDefaults = z.looseObject({ assets: z.array(AssetList).optional(), interval: z.string().optional(), qty: MoneyWire.optional() });
+// A template states the trade it opens, as its mode's JSON. Versions stored before build plan M2b
+// state a `qty` beside one list instead, and a version never changes, so it's read as the spot trade
+// it was: spot was the only mode then, and it opened only with a buy.
+const StoredDefaults = z
+  .looseObject({ assets: z.array(AssetList).optional(), interval: z.string().optional(), trade: TradeJson.optional(), qty: MoneyWire.optional() })
+  .transform(({ qty, ...d }) =>
+    d.trade || !qty || d.assets?.length !== 1 ? d : { ...d, trade: { spot: { assets: d.assets[0], side: "buy", qty, order_type: "market" } } }
+  );
 const VersionRow = z.object({ blocks: z.string(), entry: z.string().nullable(), defaults: z.string(), needs: z.string().nullable() });
 /** A template version, as what it is. Everyone who reads one reads it here. */
 export function readVersion(db: Database, id: number) {
@@ -88,7 +96,7 @@ export const fittedOf = (d: Pick<Deployment, "fitted">): Fitted => (d.fitted ? F
 /** The named numbers among a template's values: everything that isn't its assets, an interval or a size. */
 export const namedValues = (d: Defaults): Values => Object.fromEntries(Object.entries(d).filter((e): e is [string, number] => typeof e[1] === "number"));
 /** What you approve: the values, nothing else. If they change, so does this, and the approval is refused. */
-const valuesHash = (d: Deployment) => canonicalHash({ version_id: d.version_id, orb_id: d.orb_id, assets: d.assets, interval: d.interval, qty: JSON.parse(d.qty), values: fittedOf(d).values });
+const valuesHash = (d: Deployment) => canonicalHash({ version_id: d.version_id, orb_id: d.orb_id, trade: d.trade, interval: d.interval, values: fittedOf(d).values });
 export const deploymentView = (d: Deployment) => ({ ...d, from: JSON.parse(d.sources) as Record<string, Source>, values_hash: valuesHash(d) });
 
 function getDeployment(db: Database, id: number): Deployment {
@@ -198,22 +206,34 @@ function worldOf(db: Database, orbId: number): World {
   return { market: manifest, trade: manifest?.capabilities.trade ?? null, dataThreads: installedThreads(db).map((r) => r.manifest) };
 }
 
+/** A trade a strategy can open with, read through its mode, or a 400 saying why not. */
+function openable(raw: unknown): ReadTrade {
+  let trade: ReadTrade;
+  try {
+    trade = readTrade(raw);
+  } catch (error) {
+    if (error instanceof TradeRefused) throw new Refusal(400, error.message);
+    throw error;
+  }
+  const why = trade.mode.openProblem(trade.ticket);
+  if (why) throw new Refusal(400, why);
+  return trade;
+}
+
 /**
  * Each value comes from the first place that has it: what you said, then what the template
  * states. One nobody gave is refused, by name. The deployment then waits for you to approve it.
  */
-export function createDeployment(db: Database, c: { command_id: string; version_id: number; orb_id: number; assets?: AssetList; interval?: string; qty?: MoneyWire; values?: Values }, fitted: Fitted | null = null) {
+export function createDeployment(db: Database, c: { command_id: string; version_id: number; orb_id: number; trade?: unknown; interval?: string; values?: Values }, fitted: Fitted | null = null) {
   const hash = canonicalHash(c);
   const seenRow = db.query("SELECT * FROM deployments WHERE command_id = ?").get(c.command_id);
-  const seen = seenRow ? DeploymentRow.extend({ command_hash: z.string() }).parse(seenRow) : null;
-  if (seen) {
-    if (seen.command_hash !== hash) throw new Refusal(409, `command ${c.command_id} already made a different deployment`);
-    return { created: false, deployment: deploymentView(seen) };
+  if (seenRow) {
+    if (z.object({ command_hash: z.string() }).parse(seenRow).command_hash !== hash) throw new Refusal(409, `command ${c.command_id} already made a different deployment`);
+    return { created: false, deployment: deploymentView(DeploymentRow.parse(seenRow)) };
   }
   const version = readVersion(db, c.version_id);
   if (!version) throw new Refusal(404, `no template version ${c.version_id}`);
   const defaults = version.defaults;
-  if (c.assets && defaults.assets && !defaults.assets.some((a) => sameAssets(a, c.assets!))) throw new Refusal(400, `the template trades only ${defaults.assets.map(assetsText).join(", ")}`);
   const sources: Record<string, Source> = {};
   for (const name of Object.keys(fitted?.values ?? {})) sources[name] = c.values?.[name] !== undefined ? "you" : "template";
   const pick = <T>(name: string, yours: T | undefined, template: T | undefined): T | undefined => {
@@ -221,26 +241,26 @@ export function createDeployment(db: Database, c: { command_id: string; version_
     else if (template !== undefined) sources[name] = "template";
     return yours ?? template;
   };
-  const assets = pick("assets", c.assets, defaults.assets?.length === 1 ? defaults.assets[0] : undefined);
+  const asked = pick("trade", c.trade, defaults.trade);
   const interval = pick("interval", c.interval, defaults.interval);
-  const qty = pick("qty", c.qty, defaults.qty);
-  if (assets === undefined || interval === undefined || qty === undefined) {
+  if (asked === undefined || interval === undefined) {
     const missing = [
-      assets === undefined && (defaults.assets ? `assets (one of ${defaults.assets.map(assetsText).join(", ")})` : "assets"),
+      asked === undefined && (defaults.assets ? `trade (on one of ${defaults.assets.map(assetsText).join(", ")})` : "trade"),
       interval === undefined && "interval",
-      qty === undefined && "qty",
     ].filter(Boolean);
     throw new Refusal(400, `the template doesn't state ${missing.join(", ")}, so give ${missing.length > 1 ? "them" : "it"}`);
   }
+  const trade = openable(asked);
+  if (defaults.assets && !defaults.assets.some((a) => sameAssets(a, trade.ticket.assets))) throw new Refusal(400, `the template trades only ${defaults.assets.map(assetsText).join(", ")}`);
   const orb = db.query("SELECT sector_id, state FROM orbs WHERE id = ?").get(c.orb_id) as { sector_id: number; state: string } | null;
   if (!orb) throw new Refusal(404, `no orb ${c.orb_id}`);
   if (orb.state !== "connected") throw new Refusal(409, `orb ${c.orb_id} is ${orb.state}`);
   checkInterval(interval);
   const deployment = db
     .query(
-      `INSERT INTO deployments (sector_id, orb_id, version_id, assets, interval, qty, state, sources, fitted, command_id, command_hash, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'awaiting_approval', ?, ?, ?, ?, ?) RETURNING *`
+      `INSERT INTO deployments (sector_id, orb_id, version_id, trade, interval, state, sources, fitted, command_id, command_hash, created_at)
+       VALUES (?, ?, ?, ?, ?, 'awaiting_approval', ?, ?, ?, ?, ?) RETURNING *`
     )
-    .get(orb.sector_id, c.orb_id, c.version_id, assetsKey(assets), interval, JSON.stringify(qty), JSON.stringify(sources), fitted ? JSON.stringify(fitted) : null, c.command_id, hash, Date.now());
+    .get(orb.sector_id, c.orb_id, c.version_id, JSON.stringify(trade.json), interval, JSON.stringify(sources), fitted ? JSON.stringify(fitted) : null, c.command_id, hash, Date.now());
   return { created: true, deployment: deploymentView(DeploymentRow.parse(deployment)) };
 }

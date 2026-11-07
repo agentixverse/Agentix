@@ -49,12 +49,13 @@ With one cluster, its fields sit in `strategy.json` and the folder needs nothing
     trade: { trade: { order_types: ["market", "stop"] } },
     news: { data: "news-eth", in_test: "pass" },
   },
-  entry: { open: { side: "buy" }, stop: "close(0) - stop_atr * atr(14)", target: "close(0) + 4 * atr(14)" },
+  entry: { stop: "close(0) - stop_atr * atr(14)", target: "close(0) + 4 * atr(14)" },
   values: {
     // Its defaults, as a recipe states its quantities. A deployment takes them unless you give your own.
     assets: [["ETH", "USDC"], ["SOL", "USDC"]],
     interval: "1h",
-    qty: { amount: "1000000000000000000", asset: "erc20:0xC02a…", decimals: 18 },
+    // What each position opens: its mode's own JSON, kept whole.
+    trade: { spot: { assets: ["ETH", "USDC"], side: "buy", qty: { amount: "1000000000000000000", asset: "erc20:0xC02a…", decimals: 18 } } },
     stop_atr: 2,
   },
 }
@@ -62,7 +63,7 @@ With one cluster, its fields sit in `strategy.json` and the folder needs nothing
 
 - **`mode` says what a position is, and `assets` lists them.** [A mode's spec](/modes/overview) says what each place in a list means, and refuses one that doesn't fit, so `spot` refuses `[x, y, z]`.
 - **`group` says how the lists work together.** [`each` runs the rule on each one.](/modes/assets#groups)
-- **`entry.open` is what the mode opens with.** For `spot` it's a side. Another mode has its own words, such as a price range for `pool::liquidity`.
+- **`trade` is what each position opens, as its mode's own JSON.** For `spot` that's a side and a quantity, as Binance's spot order takes them. Another mode has its own fields, such as a price range for `pool::liquidity`. The mode's schema checks it whole, and nothing else reads inside it. The entry says only when, and at what stop and target. **Built (M2b):** a deployment carries one trade, with its list in it. M3 fills in each list of a cluster.
 - **`needs` names a capability, never a thread.** `spot` needs anything that can trade with market and stop orders; `news` needs a data thread that publishes the `news-eth` topic. The same folder trades Binance in one sector and another venue in the next.
 - **What a block reads is read from the block.** A strategy only states what can't be read from it: which topic a role means, and how a gate behaves in a test that can't give it. A 1h trend gating a 5m entry, and news gating a breakout, are the same thing: `close("1h", 0) > sma("1h", close, 50, 1)`, and `data("news", "score") > 0`.
 - **A named value is a number the blocks use,** such as `stop_atr`. It goes into a block before the block is checked, so it can also be how far back the block reads. Changing it edits the deployment, not the logic.
@@ -106,7 +107,7 @@ On each event, the reflex runs each kind of block in one fixed order, the old ru
 |---|---|---|---|
 | **probe** | on each close, for each list of assets in its cluster | the bars of its inputs, data subjects, indicators | `true` or `false` |
 | **condition** | when a probe fires | the same, plus which probe fired | `true` or `false` |
-| **entry** | when every condition passes | the same | what its mode opens with, such as a side; a stop and a target, as prices |
+| **entry** | when every condition passes | the same | a stop and a target, as prices. What opens is the deployment's trade |
 | **auto exit** | on each close, while the mission is open | the same, plus `position`, `entry_price`, `bars_held` | close or not; a new stop, which only moves your way |
 | **threshold** | on each close and each fill | the sector's facts: open missions, fills, realized P&L per asset | `true` or `false`, with its kill level |
 | context, checklist | never | — | prose the agents read |
@@ -123,8 +124,7 @@ A probe that fires and passes its conditions asks for its entry; an auto exit as
 // probe/breakout — fires when the close breaks the 20-bar high on rising volume
 close(0) > highest(high, 20, 1) && volume(0) > 1.5 * sma(volume, 20, 1)
 
-// entry — buy, with a stop two ATRs under the close and a target at twice that distance
-side: "buy"
+// entry — a stop two ATRs under the close and a target at twice that distance
 stop: close(0) - 2 * atr(14)
 target: close(0) + 4 * atr(14)
 ```

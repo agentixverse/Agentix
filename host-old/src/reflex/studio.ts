@@ -9,7 +9,7 @@ import { byHash, installedRelease } from "../threads/releases";
 import { Refusal } from "../tradespace/errors";
 import { OrbPolicy, SectorPolicy } from "../trading/door";
 import type { Rules } from "../trading/engine";
-import { declaresOrder } from "../modes";
+import { declaresOrder, readTrade, type ReadTrade, TradeJson, TradeRefused } from "../modes";
 import { atRisk } from "../trading/instruments";
 import { priceRelease } from "../trading/valuation";
 import { type Batch, COSTS, type CostName, type Costs } from "./backtest-impl";
@@ -33,11 +33,11 @@ const HOST_TIMEOUT_MS = 3_600_000;
 export type TestSetup = {
   thread: string;
   release_hash: string;
-  assets: AssetList;
+  /** What each entry opens: its mode's JSON, as a deployment's trade. */
+  trade: TradeJson;
   interval: string;
   from: number;
   to: number;
-  qty: MoneyWire;
   costs?: CostSettings;
   fee_in?: "received" | "quote";
   /** Numbers you give. An orb you name gives them too, read and never touched. */
@@ -62,9 +62,30 @@ export function sweepCombinations(base: Values, sweep: Record<string, number[]> 
   return names.reduce<Values[]>((all, name) => all.flatMap((v) => sweep[name]!.map((x) => ({ ...v, [name]: x }))), [base]);
 }
 
+/** A test stored before build plan M2b says `assets` and `qty`, and was spot: it's read as the trade it was. */
+export function readSetup(raw: string): TestSetup {
+  const s = JSON.parse(raw) as TestSetup & { assets?: AssetList; qty?: MoneyWire };
+  if (s.trade) return s;
+  const { assets, qty, ...rest } = s;
+  return { ...rest, trade: { spot: { assets, side: "buy", qty, order_type: "market" } } };
+}
+
+/**
+ * What a test opens: a trade read through its mode, or a 400 saying why it isn't one. One its mode
+ * can't open with is refused by the test's own door, in its report, as live refuses it.
+ */
+function testTrade(raw: unknown): ReadTrade {
+  try {
+    return readTrade(raw);
+  } catch (error) {
+    if (error instanceof TradeRefused) throw new Refusal(400, error.message);
+    throw error;
+  }
+}
+
 export function createTest(
   db: Database,
-  c: { command_id: string; version_id: number; thread: string; assets: AssetList; interval: string; from: number; to: number; qty: MoneyWire; costs?: CostSettings; fee_in?: "received" | "quote"; starting?: MoneyWire[]; orb_id?: number; deployment_id?: number; values?: Values; sweep?: Record<string, number[]> }
+  c: { command_id: string; version_id: number; thread: string; trade: TradeJson; interval: string; from: number; to: number; costs?: CostSettings; fee_in?: "received" | "quote"; starting?: MoneyWire[]; orb_id?: number; deployment_id?: number; values?: Values; sweep?: Record<string, number[]> }
 ) {
   const { command_id, version_id, ...rest } = c;
   const hash = canonicalHash(c);
@@ -77,6 +98,7 @@ export function createTest(
   const release = installedRelease(db, c.thread);
   if (!release) throw new Refusal(400, `no installed thread called ${c.thread}`);
   if (c.to <= c.from) throw new Refusal(400, "to must be after from");
+  testTrade(c.trade);
   // A test replays bars that closed. Past now, there are none a real venue could have sent.
   if (c.to > Date.now()) throw new Refusal(400, "to is in the future, and a test only runs over bars that have closed");
   const runs = costCombinations(c.costs ?? {}).length + sweepCombinations({}, c.sweep).length;
@@ -100,10 +122,10 @@ const median = (xs: number[]) => {
  */
 export function measuredCosts(db: Database, thread: string, assets: AssetList): { slippage_bps: number; delay_ms: number; fills: number } | null {
   const found = rows(
-    z.object({ price: z.string(), side: z.string(), at: z.number(), signal: z.string(), interval: z.string() }),
+    z.object({ price: z.string(), fill: z.string(), at: z.number(), signal: z.string(), interval: z.string() }),
     db
       .query(
-        `SELECT json_extract(f.content, '$.price') AS price, json_extract(f.content, '$.side') AS side, f.at, s.content AS signal, d.interval
+        `SELECT json_extract(f.content, '$.price') AS price, f.content AS fill, f.at, s.content AS signal, d.interval
          FROM journal f
          JOIN actions a ON a.id = f.cause AND a.effect = 'open'
          JOIN missions m ON m.id = a.mission_id
@@ -111,7 +133,7 @@ export function measuredCosts(db: Database, thread: string, assets: AssetList): 
          JOIN sectors x ON x.id = m.sector_id AND x.mode = 'live'
          JOIN deployments d ON d.id = m.deployment_id
          JOIN journal s ON s.type = 'signal' AND s.cause = m.command_id
-         WHERE f.type = 'fill' AND a.assets = ? AND json_extract(f.content, '$.simulated') = 0`
+         WHERE f.type = 'fill' AND m.assets = ? AND json_extract(f.content, '$.simulated') = 0`
       )
       .all(thread, assetsKey(assets))
   );
@@ -119,7 +141,10 @@ export function measuredCosts(db: Database, thread: string, assets: AssetList): 
     const signal = z.object({ bar_t: z.number(), close: z.number().optional() }).parse(JSON.parse(f.signal));
     if (!signal.close) return [];
     const moved = ((Number(f.price) - signal.close) / signal.close) * 10_000;
-    return [{ slippage: f.side === "buy" ? moved : -moved, delay: f.at - (signal.bar_t + intervalMs(f.interval)) }];
+    // A worse price is a higher one for a trade that meets the ask. Fills before M2b say `side`.
+    const fill = JSON.parse(f.fill) as { trade?: unknown; side?: string };
+    const paysUp = fill.trade ? readTrade(fill.trade).mode.meets(readTrade(fill.trade).ticket) === "ask" : fill.side === "buy";
+    return [{ slippage: paysUp ? moved : -moved, delay: f.at - (signal.bar_t + intervalMs(f.interval)) }];
   });
   if (measured.length < FILLS_TO_MEASURE) return null;
   return { slippage_bps: Math.max(0, Math.round(median(measured.map((m) => m.slippage)))), delay_ms: Math.max(0, median(measured.map((m) => m.delay))), fills: measured.length };
@@ -129,13 +154,15 @@ export function measuredCosts(db: Database, thread: string, assets: AssetList): 
 export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "read" | "statementOf">, cel: Pick<Cel, "checked" | "checkedEntry">, setup: TestSetup, version: { blocks: Block[]; entry: Entry; defaults: Defaults; needs: Needs }): Promise<Batch> {
   const manifest = byHash(db, setup.release_hash)?.manifest;
   if (!manifest) throw new Error(`no release ${setup.release_hash}`);
+  const opens = readTrade(setup.trade);
+  const assets = opens.ticket.assets;
   const scope = { release_hash: setup.release_hash, thread: setup.thread, orb_id: 0, sector_id: 0 };
   const readThread = (uri: string) => sandboxes.read(scope, uri);
 
   // The rules a venue would hold it to. A thread with none can't be tested as a venue.
   if (!manifest.capabilities.instruments) throw new Error(`${setup.thread} declares no instruments, so there are no rules to test against`);
-  const answered = Instrument.nullable().parse(await readThread(`instruments://${assetsPath(setup.assets)}`));
-  if (!answered) throw new Error(`${setup.thread} has no ${assetsText(setup.assets)}`);
+  const answered = Instrument.nullable().parse(await readThread(`instruments://${assetsPath(assets)}`));
+  if (!answered) throw new Error(`${setup.thread} has no ${assetsText(assets)}`);
   const trade = manifest.capabilities.trade ?? null;
   const allowed = { modes: Object.keys(trade ?? {}), stop: !!trade && declaresOrder(trade, "stop"), kinds: manifest.capabilities.instruments.kinds };
 
@@ -151,22 +178,22 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "rea
     if (!orb) throw new Refusal(404, `no orb ${setup.orb_id}`);
     rules.orb = OrbPolicy.parse(JSON.parse(orb.policy));
     const sector = SectorPolicy.parse(JSON.parse(orb.sector_policy));
-    rules.sector = { ...(sector.allow_short !== undefined ? { allow_short: sector.allow_short } : {}), ...(sector.max_open_missions !== undefined ? { max_open_missions: sector.max_open_missions } : {}) };
+    rules.sector = { ...(sector.modes !== undefined ? { modes: sector.modes } : {}), ...(sector.max_open_missions !== undefined ? { max_open_missions: sector.max_open_missions } : {}) };
     thresholds = sector.thresholds ?? [];
     const statement = await sandboxes.statementOf(setup.orb_id, null);
     starting ??= statement.balances;
     if (statement.fees?.taker_bps !== undefined) accountFee = { value: statement.fees.taker_bps, from: orb.mode === "paper" ? "this paper orb's setting" : "your account" };
     feeIn ??= statement.fees?.fee_in ?? null;
   } else {
-    // With no orb, everything may be shorted and nothing limited: only the mandate that was named applies.
-    rules.sector = { allow_short: true };
+    // With no orb, any mode may open and nothing is limited.
+    rules.sector = {};
     gaps.push("No orb was named, so your policy and your sector's thresholds weren't applied.");
   }
   if (thresholds.length) gaps.push("Thresholds read this test's own trades, from nothing, and not the rest of your sector.");
 
   const recorded = new Map<number, boolean>();
   if (setup.deployment_id !== undefined) {
-    const said = rows(z.object({ cause: z.string(), go: z.number() }), db.query("SELECT cause, json_extract(content, '$.go') AS go FROM journal WHERE type = 'scout.decided' AND cause LIKE ?").all(`signal:${setup.deployment_id}:${assetsSubject(setup.assets)}:%`));
+    const said = rows(z.object({ cause: z.string(), go: z.number() }), db.query("SELECT cause, json_extract(content, '$.go') AS go FROM journal WHERE type = 'scout.decided' AND cause LIKE ?").all(`signal:${setup.deployment_id}:${assetsSubject(assets)}:%`));
     for (const r of said) recorded.set(Number(r.cause.split(":").at(-1)), r.go === 1);
   }
 
@@ -189,7 +216,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "rea
 
   const ms = intervalMs(setup.interval);
   // The warm-up comes first, so a block sees a window of the same length from its first step.
-  const read = await readBars(readThread, setup.thread, setup.assets, setup.interval, setup.from - (warmUp - 1) * ms, setup.to);
+  const read = await readBars(readThread, setup.thread, assets, setup.interval, setup.from - (warmUp - 1) * ms, setup.to);
   const bars = closedBy(read.bars, setup.interval, setup.to + ms);
   const first = bars.findIndex((b) => b[0] >= setup.from);
   if (first < 0) throw new Error("the thread has no bars in that range");
@@ -200,7 +227,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "rea
     const blockedOff = blocks.filter((b) => off.has(b.name)).some((b) => b.reads?.some((r) => r.interval === iv));
     if (blockedOff) continue;
     const ivMs = intervalMs(iv);
-    const other = await readBars(readThread, setup.thread, setup.assets, iv, setup.from - n * ivMs, setup.to);
+    const other = await readBars(readThread, setup.thread, assets, iv, setup.from - n * ivMs, setup.to);
     others[iv] = { ms: ivMs, bars: other.bars };
     fingerprints[iv] = other.fingerprint;
   }
@@ -222,7 +249,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "rea
   let usd: Batch["usd"] = null;
   if (hasUsdLimit) {
     try {
-      const asset = atRisk(answered, setup.qty, null).asset;
+      const asset = atRisk(answered, opens.mode.moves(opens.ticket), null).asset;
       const source = priceRelease(db, isSimulated(manifest), byHash(db, setup.release_hash) ?? undefined);
       // Its own interval when it has it, else the finest it has: the two needn't line up.
       const served = source.manifest.capabilities.market_data?.intervals ?? [];
@@ -239,7 +266,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "rea
   }
 
   // What each cost is, and where it came from.
-  const measured = measuredCosts(db, setup.thread, setup.assets);
+  const measured = measuredCosts(db, setup.thread, assets);
   const defaults: Costs = { ...FIXED_DEFAULTS, ...(accountFee ? { fee_bps: accountFee.value } : {}), ...(measured ? { slippage_bps: measured.slippage_bps, delay_ms: measured.delay_ms } : {}) };
   const cost_sources: Partial<Record<CostName, string>> = {};
   for (const name of COSTS) {
@@ -251,9 +278,9 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "rea
   }
 
   return {
-    assets: setup.assets,
+    assets,
     thread: setup.thread,
-    qty: setup.qty,
+    trade: opens.json,
     bars,
     ms,
     first,

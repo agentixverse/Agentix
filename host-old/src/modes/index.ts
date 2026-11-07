@@ -1,32 +1,53 @@
 // The portfolio modes Agentix trades (docs/modes/overview.mdx). What a mode is lives in its own file;
 // nothing else branches on a mode's name. A mode with no entry here is refused, even with a spec.
+//
+// A trade is the mode's own JSON, keyed by its name: `{ spot: { assets, side, qty, … } }`, the way a
+// broker keeps an order ticket whole and checks it against the product's form. The host stores it,
+// sends it and never reads inside it. It asks the mode only what its own concerns need, below.
 import type { Money, MoneyWire } from "@agentix/kernel";
 import { z } from "zod";
 import type { Instrument, Quote } from "../threads/market";
-import { type AssetList, readAssets, type Shape } from "./assets";
+import { type AssetList, AssetsRefused, readAssets, type Shape } from "./assets";
 import { spot } from "./spot";
 
 export const OrderType = z.enum(["market", "limit", "stop"]);
 export type OrderType = z.infer<typeof OrderType>;
 
-export type Mode = {
+/** What every mode's trade shares: the list it trades, and how its order is placed. The rest is the mode's. */
+export type Ticket = { assets: AssetList; order_type: OrderType };
+
+export type Mode<T extends Ticket = Ticket> = {
   name: string;
   /** What each place in one position's list means (docs/modes/assets.mdx). */
   assets: Shape;
-  /** The kind of pair it trades, as `instruments://` says. */
+  /** The kind of instrument it trades, as `instruments://` says. */
   kind: Instrument["kind"];
   /** What a thread may say under `trade`, in its manifest. */
   settings: z.ZodType;
-  /** The sides that open a position. A close is always the opposite. */
-  opens: readonly ("buy" | "sell")[];
   /** What a test and a paper orb can stand behind. Empty means it can't be rehearsed. */
   simulates: readonly OrderType[];
-  /** The most this trade can lose, in the asset to value it in. */
-  atRisk(i: Instrument, qty: MoneyWire, venue: Quote | null): Money;
+  /** Its trade, checked whole. */
+  trade: z.ZodType<T, unknown>;
+  /** Why this trade can't open a position, or null. */
+  openProblem(t: T): string | null;
+  /** How much this trade adds to or takes from the position, in the units the books keep it in. */
+  moves(t: T): MoneyWire;
+  /** The trade on the venue's rules: lots, ticks, minimums. Throws Refused. */
+  fit(t: T, i: Instrument, venue: Quote | null, as: "open" | "close" | "stop"): T;
+  /** The most a position this size can lose, in the asset to value it in. */
+  atRisk(i: Instrument, held: MoneyWire, venue: Quote | null): Money;
+  /** The trade that closes what this opened, for what is held: at market, or resting at a trigger. */
+  close(open: T, held: MoneyWire, trigger?: string): T;
+  /** Why a venue's report doesn't describe this trade, beyond the list and the size, or null. */
+  matches(t: T, said: { side?: string | undefined }): string | null;
+  /** How a statement shows what this opened: `long` or `short`, in the statement's own words. */
+  heldAs(open: T): "long" | "short";
+  /** Which side of the book this trade meets, so a worse price is known. */
+  meets(t: T): "ask" | "bid";
 };
 
 /** The modes that are built. Add a file, add it here, and mark it built on its page. */
-export const MODES: Readonly<Record<string, Mode>> = { [spot.name]: spot };
+export const MODES: Readonly<Record<string, Mode>> = { [spot.name]: spot as unknown as Mode };
 
 /** The modes with a spec and no code. Naming one says why it's refused, rather than that it doesn't exist. */
 export const SPECCED = [
@@ -40,7 +61,7 @@ export const SPECCED = [
 export type TradeSettings = { order_types: readonly OrderType[]; brackets?: boolean | undefined };
 export type Trade = Readonly<Record<string, TradeSettings>>;
 
-/** The mode that trades this kind of pair. A kind has one today: the first with two adds `mode` to `trade`. */
+/** The mode that trades this kind of instrument. A kind has one today: the first with two adds `mode` to `trade`. */
 export const modeOf = (kind: string) => Object.values(MODES).find((m) => m.kind === kind);
 
 /** A list checked against the mode that trades this kind, with its places named. */
@@ -49,6 +70,36 @@ export function assetsFor(kind: string, list: AssetList) {
   if (!mode) throw new Error(`no mode trades ${kind}`);
   return readAssets(mode.name, mode.assets, list);
 }
+
+export class TradeRefused extends Error {}
+
+/** A trade as sent, stored and journaled: one key, a mode's name, holding that mode's JSON. */
+export const TradeJson = z.record(z.string(), z.unknown()).refine((t) => Object.keys(t).length === 1, "a trade names exactly one mode");
+export type TradeJson = Readonly<Record<string, unknown>>;
+/** A trade read through its mode: the only way any code reads one. */
+export type ReadTrade = { mode: Mode; ticket: Ticket; json: TradeJson };
+
+/** Checks a trade against its mode, and hands back the mode with it. Throws TradeRefused. */
+export function readTrade(raw: unknown): ReadTrade {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new TradeRefused("a trade is an object with one key: its mode");
+  const keys = Object.keys(raw);
+  if (keys.length !== 1) throw new TradeRefused(`a trade names exactly one mode. Got ${keys.length ? keys.join(", ") : "none"}`);
+  const name = keys[0]!;
+  const mode = MODES[name];
+  if (!mode) throw new TradeRefused((SPECCED as readonly string[]).includes(name) ? `${name} has a spec, but isn't built` : `no such mode: ${name}`);
+  const parsed = mode.trade.safeParse((raw as Record<string, unknown>)[name]);
+  if (!parsed.success) throw new TradeRefused(`${name}: ${z.prettifyError(parsed.error)}`);
+  try {
+    readAssets(mode.name, mode.assets, parsed.data.assets);
+  } catch (error) {
+    if (error instanceof AssetsRefused) throw new TradeRefused(error.message);
+    throw error;
+  }
+  return { mode, ticket: parsed.data, json: { [name]: parsed.data } };
+}
+
+/** The same mode's JSON, from a ticket it made. */
+export const asJson = (mode: Mode, ticket: Ticket): TradeJson => ({ [mode.name]: ticket });
 
 /** Why a thread can't declare this under `trade`, or null. */
 export function modeProblem(name: string, settings: unknown, kinds: readonly string[]): string | null {
@@ -64,6 +115,3 @@ export const declaresOrder = (trade: Trade, type: OrderType) => Object.values(tr
 
 /** Whether a built mode among these can simulate this kind of order. */
 export const simulatesOrder = (trade: Trade, type: OrderType) => Object.keys(trade).some((name) => MODES[name]?.simulates.includes(type));
-
-/** Whether a mode among these opens on this side. */
-export const opensOn = (trade: Trade, side: "buy" | "sell") => Object.keys(trade).some((name) => MODES[name]?.opens.includes(side));

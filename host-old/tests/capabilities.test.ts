@@ -5,7 +5,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { asksForNothingNew, Manifest, parseStored } from "../src/threads/manifest";
-import { fitQty, fitTrigger } from "../src/trading/instruments";
+import { spot } from "../src/modes/spot";
 import { Instrument } from "../src/threads/market";
 
 const PAGE = readFileSync(join(import.meta.dir, "../../docs/threads/spec.mdx"), "utf8");
@@ -172,6 +172,9 @@ describe("releases stored before this step", () => {
 describe("sizes and prices", () => {
   const lot = Instrument.parse({ assets: ["x:ETH", "x:USDC"], display: "ETH/USDC", kind: "spot", base: "a", quote: "b", settle: "b", price_asset: "b", qty_asset: "a", contract_size: "1", contract_asset: "a", lot_step: "0.0001", min_qty: "0.001", tick_size: "0.5"});
   const of = (amount: string, decimals = 18) => ({ amount, asset: "a", decimals });
+  // Fitting a trade to lots and ticks is its mode's, here spot's.
+  const fitQty = (i: Instrument, qty: { amount: string; asset: string; decimals: number }) => spot.fit({ assets: ["x:ETH", "x:USDC"], side: "buy", qty, order_type: "market" }, i, null, "open").qty;
+  const fitTrigger = (i: Instrument, trigger: string, side: "buy" | "sell") => spot.fit({ assets: ["x:ETH", "x:USDC"], side, qty: of("1"), order_type: "stop", trigger_price: trigger }, i, null, "stop").trigger_price;
   test("a size off the lot step rounds down, and never up", () => {
     expect(fitQty(lot, of("123456789000000000"))).toEqual(of("123400000000000000"));
     expect(fitQty(lot, of("1000000000000000"))).toEqual(of("1000000000000000"));
@@ -236,7 +239,8 @@ describe("through the door, with real workerd", () => {
     const orb = (await call("POST", "/orbs", { command_id: "o-1-aaaa", sector_id: sector.id, name: "O", network: "fault-net", extensions: ["lots-dex"] })).body;
     for (let i = 0; i < 200 && (await call("GET", `/orbs/${orb.id}`)).body.state !== "connected"; i++) await Bun.sleep(25);
     let n = 0;
-    const start = (body: object) => call("POST", "/missions", { command_id: `m-${n++}-aaaaaa`, orb_id: orb.id, assets: ["x:ETH", "x:USDC"], side: "buy", ...body });
+    // A trade is spot's JSON: what a test names goes into it, over a buy of ETH.
+    const start = (spot: object) => call("POST", "/missions", { command_id: `m-${n++}-aaaaaa`, orb_id: orb.id, trade: { spot: { assets: ["x:ETH", "x:USDC"], side: "buy", ...spot } } });
     return { call, start, orb, sector };
   }
   const QTY = (amount: string) => ({ amount, asset: "paper:eth", decimals: 2 });
@@ -257,12 +261,11 @@ describe("through the door, with real workerd", () => {
     const ok = await start({ qty: QTY("125") });
     expect(ok.status).toBe(201);
     const actions = (await call("GET", `/missions/${ok.body.id}`)).body.actions;
-    expect(actions[0].qty).toBe("100");
+    expect(actions[0].trade.spot.qty.amount).toBe("100");
   }, 30_000);
 
   test("what the thread didn't declare is refused: a short, a stop, a kind, a pair it doesn't list", async () => {
     const { start, call, sector } = await world();
-    await call("PUT", `/sectors/${sector.id}/policy`, { allow_short: true }); // your key, so it is the venue's that refuses
     const short = await start({ side: "sell", qty: QTY("100") });
     expect(short.status).toBe(409);
     expect(short.body.error).toContain("spot can't open with a sell");

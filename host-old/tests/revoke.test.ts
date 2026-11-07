@@ -73,7 +73,7 @@ async function world() {
   const kills = async () => (await h.call("GET", `/sectors/${sector.id}/kills`)).body as any[];
   const getOrb = async () => (await h.call("GET", `/orbs/${orb.id}`)).body;
   const open = async () => {
-    const m = await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, assets: PAIR, side: "buy", qty: QTY });
+    const m = await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: PAIR, side: "buy", qty: QTY } } });
     await until(async () => (await h.call("GET", `/missions/${m.body.id}`)).body.state === "live", "live");
     return m.body;
   };
@@ -124,7 +124,7 @@ describe("with a position open", () => {
     expect((await w.call("POST", `/threads/${hash}/revoke`)).body.state).toBe("revoking");
     const [kill] = await w.kills();
     expect([kill.reason, kill.level, kill.scope]).toEqual(["trust_revoked", "reduce", { kind: "release", hash }]);
-    expect((await w.call("POST", "/missions", { command_id: cmd(), orb_id: w.orb.id, assets: PAIR, side: "buy", qty: QTY })).status).toBeGreaterThanOrEqual(400);
+    expect((await w.call("POST", "/missions", { command_id: cmd(), orb_id: w.orb.id, trade: { spot: { assets: PAIR, side: "buy", qty: QTY } } })).status).toBeGreaterThanOrEqual(400);
     expect((await w.call("POST", `/sectors/${w.sector.id}/lift`, { id: kill.id })).status).toBeGreaterThanOrEqual(400);
     expect(await w.kills()).toHaveLength(1);
     expect((await w.getOrb()).threads.find((t: any) => t.name === "paper-dex").state).toBe("attached");

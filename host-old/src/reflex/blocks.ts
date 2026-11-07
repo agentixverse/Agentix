@@ -29,10 +29,12 @@ export type Values = Record<string, number>;
 export type Outcome = { outcome: "fired" | "quiet" | "unknown"; reason?: string; value?: number };
 
 /** What to send when a probe fires and its conditions pass. A stop and a target are expressions that give prices. */
-export const EntryInput = z.strictObject({ side: z.enum(["buy", "sell"]), stop: z.string().min(1).max(20_000).optional(), target: z.string().min(1).max(20_000).optional() });
-export const StoredEntry = z.object({ side: z.enum(["buy", "sell"]), stop: z.string().optional(), target: z.string().optional(), warm_up: z.number().optional(), reads: z.array(Read).optional() });
+// What a strategy opens is its deployment's trade, so an entry says only when and with what levels.
+// Entries stored before build plan M2b carry a `side`, which is read past.
+export const EntryInput = z.strictObject({ stop: z.string().min(1).max(20_000).optional(), target: z.string().min(1).max(20_000).optional() });
+export const StoredEntry = z.object({ stop: z.string().optional(), target: z.string().optional(), warm_up: z.number().optional(), reads: z.array(Read).optional() });
 export type Entry = z.infer<typeof StoredEntry>;
-export const DEFAULT_ENTRY: Entry = { side: "buy" };
+export const DEFAULT_ENTRY: Entry = {};
 
 type CelKind = z.infer<typeof BlockKind> | "threshold" | "stop" | "target";
 const Report = z.object({ ok: z.boolean(), errors: z.array(z.string()).optional(), warm_up: z.number(), trade: z.boolean().optional(), reads: z.array(Read).optional() });

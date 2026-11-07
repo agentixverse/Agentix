@@ -202,7 +202,7 @@ export async function approveAdjustment(d: Database, sandboxes: Pick<Sandboxes, 
     const i = issueOf(d, fresh.issue_id)!;
     const m = getMission(d, i.mission_id!)!;
     if (!s!.positions) throw new Refusal(409, "the venue's statement says nothing about positions");
-    const gap = stated(s!, m.assets, m.side) - positionOf(d, m.id);
+    const gap = stated(d, s!, m) - positionOf(d, m.id);
     // It only ever moves down to what the venue holds: it adds no risk.
     if (gap > 0n) {
       move(d, adjustmentMachine, "adjustments", id, "proposed", "stale", { decided_at: String(Date.now()) });
@@ -265,7 +265,7 @@ export function fillsToReview(d: Database, sectorId: number, everyMs: number, no
   return {
     through: found.at(-1)!.seq,
     fills: found.map((f) => {
-      const c = z.object({ mission_id: z.number(), assets: AssetList.optional(), pair: z.string().optional(), side: z.string(), qty: z.unknown(), price: z.string(), fee: z.unknown().optional(), simulated: z.boolean() }).parse(JSON.parse(f.content));
+      const c = z.object({ mission_id: z.number(), assets: AssetList.optional(), pair: z.string().optional(), trade: z.record(z.string(), z.unknown()).optional(), side: z.string().optional(), qty: z.unknown(), price: z.string(), fee: z.unknown().optional(), simulated: z.boolean() }).parse(JSON.parse(f.content));
       return { seq: f.seq, at: f.at, ...c };
     }),
   };

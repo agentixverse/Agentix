@@ -76,6 +76,9 @@ Check this table against the code when the move starts. It will have grown.
 - [ ] Release manifests stored before modes are upgraded when read, in `parseStored`. Drop that once no stored data needs it.
 - [ ] Journal entries from before M2a say `pair`, and readers accept it as well as `assets`. Keep that as long as old journals exist.
 - [ ] `agx test`'s 8 s per check is close to what a large venue takes to list everything: measure, and give it its own budget.
+- [ ] Journal fills and missions from before M2b say `side`, and stored templates and tests say `qty`: readers upgrade them as spot (`StoredDefaults`, `readSetup`, `measuredCosts`). Keep that as long as old rows exist.
+- [ ] The test engine (`reflex/backtest-impl.ts`), the paper venue and `fill.js` still simulate spot's fields: they become each mode's test part in M4. The rules test lists every file outside `modes/` that names a side, and that list only shrinks.
+- [ ] `fault-dex` quotes every asset at $1, so its tests can write a policy limit in USD as units. Keep the fixture's prices that plain.
 
 ## When it is done
 

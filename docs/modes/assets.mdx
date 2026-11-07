@@ -3,7 +3,7 @@ title: "Assets in a list"
 description: "What you trade is a bounded list of assets, and a spec says what each place in it means."
 ---
 
-<Note>**Built (build plan M2a):** lists, `readAssets` and its helpers, for `spot`, everywhere a `pair` used to be: reads, orders, statements, subjects, missions and the API. **Not built:** groups beyond one list per deployment (M3), and a nested list, since no built mode has one. A mode's own `open`, with `side` and `qty` under it, is M2b.</Note>
+<Note>**Built (build plan M2a):** lists, `readAssets` and its helpers, for `spot`, everywhere a `pair` used to be: reads, orders, statements, subjects, missions and the API. **Not built:** groups beyond one list per deployment (M3), and a nested list, since no built mode has one. **Built (M2b):** a trade is the mode's own JSON, with its list in it.</Note>
 
 **A list on its own means nothing. Its spec gives it meaning.** `[ETH, USDC]` is a spot position under `spot`, and two coins you supply under `pool::liquidity`. Everything that can trade fits this one rule, so a new mode never needs a new way of naming what it trades.
 
@@ -67,7 +67,7 @@ A new group is one new entry, with its shape and what it means. It changes nothi
 
 | Not in the list | Where it goes |
 |---|---|
-| How much, which side, leverage, a price range | what [a mode](/modes/overview) opens with |
+| How much, which side, leverage, a price range | the rest of [the mode's trade](/modes/overview#a-trade), beside the list |
 | How an account is funded | [the orb's funding](/modes/funding) |
 | Which account | the cluster's [lane](/concepts/strategies#clusters-and-lanes) |
 | What a block reads, beyond the list | the block |

@@ -15,6 +15,6 @@ export default serve({
     throw new Says(`no ${uri}`);
   },
   tools: {
-    trade: (a) => ({ action_id: a.action_id, state: "filled", filled: a.qty, price: "100", at: Date.now(), simulated: true, moved: [{ amount: a.qty.amount, asset: a.qty.asset, decimals: a.qty.decimals }] }),
+    trade: ({ action_id, spot: { qty } }) => ({ action_id, state: "filled", filled: qty, price: "100", at: Date.now(), simulated: true, moved: [{ amount: qty.amount, asset: qty.asset, decimals: qty.decimals }] }),
   },
 });

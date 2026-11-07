@@ -93,7 +93,7 @@ const template = (h: Host, probe: string, exit = NEVER, extra: any[] = []) =>
   h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "probe", code: probe }, { kind: "auto_exit", name: "exit", code: exit }, ...extra] });
 // A deployment waits for you, so these approve exactly what they were shown.
 const deploy = async (h: Host, version_id: number, orb: any, assets = ["x:ok-ok", "x:USDC"], interval = "1s") => {
-  const d = await h.call("POST", "/deployments", { command_id: cmd(), version_id, orb_id: orb.id, assets, interval, qty: QTY });
+  const d = await h.call("POST", "/deployments", { command_id: cmd(), version_id, orb_id: orb.id, trade: { spot: { assets: assets, side: "buy", qty: QTY } }, interval });
   return d.status >= 300 ? d : h.call("POST", `/deployments/${d.body.id}/approve`, { values_hash: d.body.values_hash });
 };
 const journal = async (h: Host, sector: any) => (await h.call("GET", `/sectors/${sector.id}/journal`)).body as any[];
@@ -121,7 +121,7 @@ describe("templates", () => {
       expect(r.body.error).toContain(says);
     }
     expect((await template(h, "true", "close(0) > entry_price && bars_held > 2 && position > 0")).status).toBe(201); // an exit can
-    expect((await h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "false" }], entry: { side: "buy", stop: "close(0) > 1" } })).status).toBe(400); // a stop must be a price
+    expect((await h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "false" }], entry: { stop: "close(0) > 1" } })).status).toBe(400); // a stop must be a price
     const id = cmd();
     const body = { command_id: id, name: "T", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: NEVER }] };
     const a = await h.call("POST", "/templates", body);
@@ -132,7 +132,8 @@ describe("templates", () => {
 });
 
 describe("deploying", () => {
-  const values = { assets: [["x:ok-ok", "x:USDC"]], interval: "1s", qty: QTY };
+  const TRADE = { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } };
+  const values = { assets: [["x:ok-ok", "x:USDC"]], interval: "1s", trade: TRADE };
   const recipe = (h: Host, v: unknown = values) =>
     h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: NEVER }], values: v });
 
@@ -142,8 +143,9 @@ describe("deploying", () => {
     const d = await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id });
     expect(d.status).toBe(201);
     expect(d.body.state).toBe("awaiting_approval");
-    expect(d.body.from).toEqual({ assets: "template", interval: "template", qty: "template" });
+    expect(d.body.from).toEqual({ trade: "template", interval: "template" });
     expect(d.body.assets).toEqual(["x:ok-ok", "x:USDC"]);
+    expect(d.body.trade.spot.qty).toEqual(QTY);
     // Nothing runs before you approve.
     await Bun.sleep(1500);
     expect((await journal(h, sector)).some((e) => e.type === "signal")).toBe(false);
@@ -160,12 +162,16 @@ describe("deploying", () => {
     const mine = await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, interval: "2s" });
     expect(mine.body.interval).toBe("2s");
     expect(mine.body.from.interval).toBe("you");
-    expect((await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, assets: ["paper:eth", "paper:usdc"] })).status).toBe(400);
+    // A list the template doesn't trade, and a trade spot can't open with, are refused before you approve.
+    expect((await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, trade: { spot: { ...TRADE.spot, assets: ["paper:eth", "paper:usdc"] } } })).status).toBe(400);
+    const sell = await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, trade: { spot: { ...TRADE.spot, side: "sell" } } });
+    expect(sell.status).toBe(400);
+    expect(sell.body.error).toContain("spot can't open with a sell");
     const bare = (await recipe(h, {})).body;
-    const missing = await h.call("POST", "/deployments", { command_id: cmd(), version_id: bare.version_id, orb_id: orb.id, assets: ["x:ok-ok", "x:USDC"] });
+    const missing = await h.call("POST", "/deployments", { command_id: cmd(), version_id: bare.version_id, orb_id: orb.id });
     expect(missing.status).toBe(400);
     expect(missing.body.error).toContain("interval");
-    expect(missing.body.error).toContain("qty");
+    expect(missing.body.error).toContain("trade");
     // Declining ends it; nothing ran.
     const d = (await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id })).body;
     expect((await h.call("POST", `/deployments/${d.id}/decline`)).body.state).toBe("stopped");
@@ -220,19 +226,17 @@ describe("the order bars run in", () => {
     expect(refused.cause).toContain(`signal:${second.body.id}:`);
   }, 30_000);
 
-  test("a short signal can't deploy where no mode can short, whatever your policy says", async () => {
-    const { h, orb, sector } = await setup();
-    await h.call("PUT", `/sectors/${sector.id}/policy`, { allow_short: true });
-    const short = { command_id: cmd(), name: "S", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: NEVER }], entry: { side: "sell" } };
-    const t = (await h.call("POST", "/templates", short)).body;
-    const r = await deploy(h, t.version_id, orb);
+  test("a deployment that would open with a sell is refused before you approve: spot can't short", async () => {
+    const { h, orb } = await setup();
+    const t = (await template(h, ALWAYS, NEVER)).body;
+    const r = await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "sell", qty: QTY } }, interval: "1s" });
     expect(r.status).toBe(400);
-    expect(r.body.error).toContain("a mode that can short");
+    expect(r.body.error).toContain("spot can't open with a sell");
   }, 30_000);
 
   test("an entry's stop and target are read from the bars: the stop rests, and a close past the target ends the trade", async () => {
     const { h, orb, sector, dir } = await setup();
-    const body = { command_id: cmd(), name: "L", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: NEVER }], entry: { side: "buy", stop: "close(0) - 2 * (high(0) - low(0)) - 1", target: "close(0) * 0.5" } };
+    const body = { command_id: cmd(), name: "L", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: NEVER }], entry: { stop: "close(0) - 2 * (high(0) - low(0)) - 1", target: "close(0) * 0.5" } };
     const t = (await h.call("POST", "/templates", body)).body;
     await deploy(h, t.version_id, orb);
     await until(async () => (await journal(h, sector)).some((e) => e.type === "mission.closed"), 15_000, "the target closing it");
@@ -375,7 +379,7 @@ describe("the bus moves it", () => {
     const port = h.events.find((e) => e.event === "listening").port;
     const res = await fetch(`http://127.0.0.1:${port}/sectors/${sector.id}/stream`, { headers: { authorization: `Bearer ${token}` } });
     expect(res.headers.get("content-type")).toBe("text/event-stream");
-    await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY });
+    await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } } });
     const reader = res.body!.getReader();
     let got = "";
     while (!got.includes("event: fill")) got += new TextDecoder().decode((await reader.read()).value);
@@ -391,7 +395,7 @@ describe("a stop after a late fill", () => {
   test("an entry whose fill is reported after the door's call returned gets its stop on that fill, not at the next bar", async () => {
     const { h, orb, dir } = await setup();
     // The venue does it and the answer never comes, so the mission isn't live when the call returns.
-    const body = { command_id: cmd(), name: "L", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: NEVER }], entry: { side: "buy", stop: "close(0) * 0.5" } };
+    const body = { command_id: cmd(), name: "L", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: NEVER }], entry: { stop: "close(0) * 0.5" } };
     const t = (await h.call("POST", "/templates", body)).body;
     // A minute's bars, so the next bar is too far off to be what armed it.
     await deploy(h, t.version_id, orb, ["x:lost_reply-ok", "x:USDC"], "1m");
@@ -429,8 +433,8 @@ describe("the order inside one bar", () => {
     // Exits come first, so a trade opened on one bar's close is first asked to close on the next bar's.
     // Entries first would close it on the bar it opened.
     const fills = (await journal(h, sector)).filter((e) => e.type === "fill");
-    const opens = fills.findIndex((f) => f.content.side === "buy");
-    expect(fills[opens + 1].content.side).toBe("sell");
+    const opens = fills.findIndex((f) => f.content.trade.spot.side === "buy");
+    expect(fills[opens + 1].content.trade.spot.side).toBe("sell");
     expect(fills[opens + 1].at - fills[opens].at).toBeGreaterThan(500);
   }, 40_000);
 });
@@ -502,19 +506,19 @@ describe("thresholds", () => {
   test("a reduce threshold kills new risk while violated and lifts when clear", async () => {
     const { h, orb, sector } = await setup();
     // Opened first: with the threshold already there, the door would have refused this trade.
-    const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY })).body;
+    const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } } })).body;
     await h.call("PUT", `/sectors/${sector.id}/policy`, {
       thresholds: [{ id: "one-at-a-time", code: "open_missions > 0", effect: "reduce" }],
     });
     await until(async () => (await h.call("GET", `/sectors/${sector.id}/kills`)).body.some((x: any) => x.id === `threshold_reduce:sector-${sector.id}:one-at-a-time`), 8000, "the kill");
-    expect((await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, assets: ["x:ok-b", "x:USDC"], side: "buy", qty: QTY })).status).toBe(409);
+    expect((await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["x:ok-b", "x:USDC"], side: "buy", qty: QTY } } })).status).toBe(409);
     await h.call("POST", `/missions/${m.id}/close`, {});
     await until(async () => !(await h.call("GET", `/sectors/${sector.id}/kills`)).body.length, 8000, "the kill to lift");
   });
 
   test("a flatten threshold closes everything and stands until you lift it", async () => {
     const { h, orb, sector } = await setup();
-    const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY })).body;
+    const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } } })).body;
     await h.call("PUT", `/sectors/${sector.id}/policy`, { thresholds: [{ id: "stop-all", code: "fills > 0", effect: "flatten" }] });
     await until(async () => (await h.call("GET", `/missions/${m.id}`)).body.state === "closed", 8000, "the close");
     const kills = (await h.call("GET", `/sectors/${sector.id}/kills`)).body;
@@ -525,7 +529,7 @@ describe("thresholds", () => {
 
   test("a crash after a flatten threshold's kill and before its closes: the kill stands, and the next boot closes (build plans 0.5 and 1.1)", async () => {
     const { h, orb, sector, dir, threads } = await setup({ AGENTIX_FAIL_POINTS: "reflex.threshold.before-close=crash" });
-    const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY })).body;
+    const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } } })).body;
     await until(async () => (await h.call("GET", `/missions/${m.id}`)).body.state === "live", 8000, "the entry to fill");
     await h.call("PUT", `/sectors/${sector.id}/policy`, { thresholds: [{ id: "stop-all", code: "fills > 0", effect: "flatten" }] });
     // The host dies after the kill is on the record and before a single close goes out.
@@ -553,7 +557,7 @@ describe("reconciliation", () => {
   test("paper balances move with trades, and agree with the record", async () => {
     const { h, orb, sector } = await setup({}, "paper-net", ["paper-dex"]);
     const qty = { amount: "250000000000000000", asset: "paper:eth", decimals: 18 };
-    const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, assets: ["paper:eth", "paper:usdc"], side: "buy", qty })).body;
+    const m = (await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty } } })).body;
     await until(async () => (await h.call("GET", `/missions/${m.id}`)).body.state === "live", 8000, "live");
     const bal = (await h.call("GET", `/orbs/${orb.id}/balances`)).body.balances;
     expect(bal.find((b: any) => b.asset === "paper:eth").amount).toBe("249750000000000000"); // less the fee, taken from the coin bought
@@ -571,10 +575,10 @@ describe("reconciliation", () => {
     db.close();
     await until(async () => (await h.call("GET", `/sectors/${sector.id}/kills`)).body.some((x: any) => x.reason === "unexplained_money"), 8000, "the kill");
     expect((await journal(h, sector)).find((e) => e.type === "reconcile.unexplained").content.asset).toBe("paper:usdc");
-    expect((await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY })).status).toBe(409);
+    expect((await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } } })).status).toBe(409);
     await h.call("POST", `/orbs/${orb.id}/accept_balances`);
     expect((await h.call("GET", `/sectors/${sector.id}/kills`)).body).toEqual([]);
-    expect((await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY })).status).toBe(201);
+    expect((await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } } })).status).toBe(201);
   });
 
   test("trades on a network that follows its fills never look unexplained", async () => {
@@ -589,9 +593,10 @@ describe("reconciliation", () => {
 });
 
 describe("the studio", () => {
-  const runStudio = async (h: Host, version_id: number, from: number, to: number, assets = ["x:ok-ok", "x:USDC"], extra = {}) => {
+  const runStudio = async (h: Host, version_id: number, from: number, to: number, assets = ["x:ok-ok", "x:USDC"], extra: Record<string, unknown> = {}) => {
+    const { side = "buy", ...rest } = extra;
     // Far under a bar's volume, and big enough that a fee is a fraction of it.
-    const t = (await h.call("POST", "/tests", { command_id: cmd(), version_id, thread: "fault-dex", assets, interval: "1s", from, to, qty: { amount: "100000000000000000", asset: "paper:eth", decimals: 18 }, ...extra })).body;
+    const t = (await h.call("POST", "/tests", { command_id: cmd(), version_id, thread: "fault-dex", trade: { spot: { assets, side, qty: { amount: "100000000000000000", asset: "paper:eth", decimals: 18 } } }, interval: "1s", from, to, ...rest })).body;
     await until(async () => ["done", "failed"].includes((await h.call("GET", `/tests/${t.id}`)).body.state), 20_000, "the test");
     return (await h.call("GET", `/tests/${t.id}`)).body;
   };
@@ -656,7 +661,7 @@ describe("the studio", () => {
   test("a stop rests in the engine and fires inside the bar, ahead of an exit that waits for the close", async () => {
     const { h } = await setup();
     // A stop far above a long fires on the next bar, and the exit says yes on every close too.
-    const body = { command_id: cmd(), name: "S", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: ALWAYS }], entry: { side: "buy", stop: "close(0) * 100.0" } };
+    const body = { command_id: cmd(), name: "S", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: ALWAYS }], entry: { stop: "close(0) * 100.0" } };
     const t = (await h.call("POST", "/templates", body)).body;
     const r = (await runStudio(h, t.version_id, T0, T0 + 10_000)).report;
     expect(r.fills[1].basis).toBe("stop");
@@ -664,7 +669,7 @@ describe("the studio", () => {
 
   test("a target closes on the close past it", async () => {
     const { h } = await setup();
-    const body = { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: NEVER }], entry: { side: "buy", target: "close(0) * 0.5" } };
+    const body = { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: NEVER }], entry: { target: "close(0) * 0.5" } };
     const t = (await h.call("POST", "/templates", body)).body;
     const r = (await runStudio(h, t.version_id, T0, T0 + 10_000)).report;
     expect(r.fills[1].side).toBe("sell");
@@ -684,17 +689,16 @@ describe("the studio", () => {
     expect(open.fidelity_gaps.join(" ")).toContain("no starting balance");
   }, 30_000);
 
-  test("it refuses what your orb's policy refuses, read and never touched: a short, and a limit in USD priced from your source's history", async () => {
+  test("it refuses what live refuses, read and never touched: a sell spot can't open, a mode your policy doesn't allow, and a limit in USD priced from your source's history", async () => {
     const { h, orb, sector } = await setup();
-    const body = { command_id: cmd(), name: "S", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: ALWAYS }], entry: { side: "sell" } };
-    const t = (await h.call("POST", "/templates", body)).body;
-    const no = (await runStudio(h, t.version_id, T0, T0 + 5000, ["x:ok-ok", "x:USDC"], { orb_id: orb.id })).report;
-    expect(no.refused[0].reason).toBe("your policy doesn't allow shorts");
-    // Your key alone isn't enough: spot can't short.
-    await h.call("PUT", `/sectors/${sector.id}/policy`, { allow_short: true });
-    const yes = (await runStudio(h, t.version_id, T0, T0 + 5000, ["x:ok-ok", "x:USDC"], { orb_id: orb.id })).report;
-    expect(yes.fills).toEqual([]);
-    expect(yes.refused[0]).toMatchObject({ step: "kind", reason: expect.stringContaining("spot can't open with a sell") });
+    const t = (await template(h, ALWAYS, ALWAYS)).body;
+    const sell = (await runStudio(h, t.version_id, T0, T0 + 5000, ["x:ok-ok", "x:USDC"], { orb_id: orb.id, side: "sell" })).report;
+    expect(sell.fills).toEqual([]);
+    expect(sell.refused[0]).toMatchObject({ step: "kind", reason: expect.stringContaining("spot can't open with a sell") });
+    await h.call("PUT", `/sectors/${sector.id}/policy`, { modes: ["perp::isolated"] });
+    const mode = (await runStudio(h, t.version_id, T0, T0 + 5000, ["x:ok-ok", "x:USDC"], { orb_id: orb.id })).report;
+    expect(mode.refused[0].reason).toBe("your policy doesn't allow spot");
+    await h.call("PUT", `/sectors/${sector.id}/policy`, {});
     const long = (await template(h, ALWAYS, NEVER)).body;
     await h.call("PUT", `/orbs/${orb.id}/policy`, { max_per_trade: { asset: "fiat:usd", amount: "1" } });
     const capped = (await runStudio(h, long.version_id, T0, T0 + 5000, ["x:ok-ok", "x:USDC"], { orb_id: orb.id })).report;
@@ -749,10 +753,10 @@ describe("the studio", () => {
 
   test("a sweep runs one strategy over a range of a named value, ranked, with its warm-up right for each", async () => {
     const { h } = await setup();
-    const body = { command_id: cmd(), name: "W", values: { n: 2, far: 0.5 }, blocks: [{ kind: "probe", name: "p", code: "close(0) > sma(close, n, 0)" }, { kind: "auto_exit", name: "x", code: "bars_held > n" }], entry: { side: "buy", stop: "close(0) * far" } };
+    const body = { command_id: cmd(), name: "W", values: { n: 2, far: 0.5 }, blocks: [{ kind: "probe", name: "p", code: "close(0) > sma(close, n, 0)" }, { kind: "auto_exit", name: "x", code: "bars_held > n" }], entry: { stop: "close(0) * far" } };
     const t = (await h.call("POST", "/templates", body)).body;
-    expect((await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", assets: ["x:ok-ok", "x:USDC"], interval: "1s", from: T0, to: T0 + 5000, qty: QTY, sweep: { nobody: [1] } })).status).toBe(400);
-    expect((await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", assets: ["x:ok-ok", "x:USDC"], interval: "1s", from: T0, to: T0 + 5000, qty: QTY, sweep: { n: [1.5] } })).status).toBe(400);
+    expect((await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", from: T0, to: T0 + 5000, sweep: { nobody: [1] } })).status).toBe(400);
+    expect((await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", from: T0, to: T0 + 5000, sweep: { n: [1.5] } })).status).toBe(400);
     const r = (await runStudio(h, t.version_id, T0, T0 + 60_000, ["x:ok-ok", "x:USDC"], { sweep: { n: [2, 30] } })).report;
     expect(r.values).toEqual({ n: 2, far: 0.5 });
     expect(r.sweep.map((x: any) => x.values.n).sort((a: number, b: number) => a - b)).toEqual([2, 30]);
@@ -774,11 +778,11 @@ describe("the studio", () => {
   test("a deployment fills a named value, approves it, and the live blocks run under it", async () => {
     const { h, orb, sector } = await setup();
     const t = (await h.call("POST", "/templates", { command_id: cmd(), name: "V", values: { level: 1000000 }, blocks: [{ kind: "probe", name: "p", code: "close(0) > level" }, { kind: "auto_exit", name: "x", code: NEVER }] })).body;
-    expect((await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, assets: ["x:ok-ok", "x:USDC"], interval: "1s", qty: QTY, values: { nobody: 1 } })).status).toBe(400);
-    const d = (await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, assets: ["x:ok-ok", "x:USDC"], interval: "1s", qty: QTY, values: { level: 1 } })).body;
+    expect((await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", values: { nobody: 1 } })).status).toBe(400);
+    const d = (await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", values: { level: 1 } })).body;
     expect(d.from.level).toBe("you");
     // What you approve includes it: another value is another thing to approve.
-    const other = (await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, assets: ["x:ok-ok", "x:USDC"], interval: "1s", qty: QTY, values: { level: 2 } })).body;
+    const other = (await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", values: { level: 2 } })).body;
     expect(other.values_hash).not.toBe(d.values_hash);
     await h.call("POST", `/deployments/${other.id}/decline`, {});
     await h.call("POST", `/deployments/${d.id}/approve`, { values_hash: d.values_hash });
@@ -788,7 +792,7 @@ describe("the studio", () => {
   test("every need is met at deploy, or refused by name", async () => {
     const { h, orb } = await setup();
     const make = (extra: any) => h.call("POST", "/templates", { command_id: cmd(), name: "N", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: NEVER }], ...extra });
-    const deployIt = async (t: any) => h.call("POST", "/deployments", { command_id: cmd(), version_id: t.body.version_id, orb_id: orb.id, assets: ["x:ok-ok", "x:USDC"], interval: "1s", qty: QTY });
+    const deployIt = async (t: any) => h.call("POST", "/deployments", { command_id: cmd(), version_id: t.body.version_id, orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s" });
     const week = await deployIt(await make({ blocks: [{ kind: "probe", name: "p", code: 'close("2w", 0) > 1.0' }, { kind: "auto_exit", name: "x", code: NEVER }] }));
     expect([week.status, week.body.error]).toEqual([400, "p needs 2w bars, and nothing here offers it"]);
     const news = await deployIt(await make({ needs: { news: { data: "nobody-publishes", in_test: "pass" } }, blocks: [{ kind: "probe", name: "p", code: 'data("news", "score") > 1.0' }, { kind: "auto_exit", name: "x", code: NEVER }] }));
@@ -802,7 +806,7 @@ describe("the studio", () => {
     const t = (await template(h, "close(0) > highest(high, 20, 1)", "close(0) < sma(close, 20, 1)")).body;
     const from = Date.UTC(2025, 0, 1);
     const started = Date.now();
-    const run = (await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "paper-dex", assets: ["paper:eth", "paper:usdc"], interval: "1m", from, to: from + 365 * 86_400_000, qty: { amount: "1000000", asset: "paper:eth", decimals: 18 } })).body;
+    const run = (await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "paper-dex", trade: { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "1000000", asset: "paper:eth", decimals: 18 } } }, interval: "1m", from, to: from + 365 * 86_400_000 })).body;
     await until(async () => ["done", "failed"].includes((await h.call("GET", `/tests/${run.id}`)).body.state), 110_000, "the year");
     const done = (await h.call("GET", `/tests/${run.id}`)).body;
     expect(done.reason ?? null).toBeNull();
@@ -819,8 +823,8 @@ describe("the studio", () => {
     expect(r.signals.length).toBeGreaterThan(2);
     expect(r.refused).toEqual(r.signals.slice(1).map((at: number) => ({ at, step: "mission", reason: "x:ok-ok / x:USDC is busy on orb 0" })));
     // Live, the door says the same words, naming its real orb.
-    await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY });
-    const again = await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY });
+    await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } } });
+    const again = await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } } });
     expect([again.status, again.body.error]).toEqual([409, `x:ok-ok / x:USDC is busy on orb ${orb.id}`]);
   }, 30_000);
 
@@ -874,7 +878,7 @@ describe("the studio", () => {
     db.close();
     const b = await host(dir, threads);
     expect((await b.call("GET", "/tests/1")).body.state).toBe("failed");
-    const q = (await b.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", assets: ["x:ok-ok", "x:USDC"], interval: "1s", from: T0, to: T0 + 3_600_000, qty: QTY })).body;
+    const q = (await b.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", from: T0, to: T0 + 3_600_000 })).body;
     await b.call("POST", `/tests/${q.id}/cancel`);
     await until(async () => (await b.call("GET", `/tests/${q.id}`)).body.state === "cancelled", 10_000, "cancelled");
   }, 40_000);
@@ -885,7 +889,7 @@ describe("paper market data", () => {
     const { h, orb } = await setup({}, "paper-net", ["paper-dex"]);
     const t = (await template(h, ALWAYS, NEVER)).body;
     const from = Date.UTC(2026, 5, 1);
-    const run = () => h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "paper-dex", assets: ["paper:eth", "paper:usdc"], interval: "1h", from, to: from + 48 * 3_600_000, qty: { amount: "1", asset: "paper:eth", decimals: 18 } });
+    const run = () => h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "paper-dex", trade: { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 18 } } }, interval: "1h", from, to: from + 48 * 3_600_000 });
     const a = (await run()).body;
     const b = (await run()).body;
     await until(async () => (await h.call("GET", `/tests/${b.id}`)).body.state === "done", 20_000, "done");

@@ -3,7 +3,7 @@ title: "Schema"
 description: "The tables, and what each replaces in the previous app."
 ---
 
-<Note>**Target.** Until build plan M3, a deployment has one orb. Until M2b, a mission keeps `side` rather than what its mode opens with. Missions and actions keep `display`, the name they were shown with, and missions from before M2a keep their old name there.</Note>
+<Note>**Target.** Until build plan M3, a deployment has one orb. Missions keep `display`, the name they were shown with, and missions from before M2a keep their old name there. Until M3, a deployment's `trade` is one trade, with its list in it.</Note>
 
 These tables replace the previous app's 18. Each one arrives with the flow that needs it, so the database only holds what runs. What is fixed for life is enforced in the database too, and a retried command finds what it already made, by its `command_id`, compared with what it first asked for rather than what the row says now.
 
@@ -15,10 +15,10 @@ These tables replace the previous app's 18. Each one arrives with the flow that 
 | `orbs` | sector and network (both fixed for life), name, your context, address, key reference, policy | `orbs` |
 | `thread_registry`, `threads` | releases installed in the tradespace; which orb each network thread made and which extensions are on it | the same two tables |
 | `thread_storage` | private thread state, per thread and orb, versioned so writers can't overwrite each other, never money truth | the isolated and network storage tables |
-| `deployments` | sector, template version, each cluster's lane and values (assets, interval, size) and where each came from, state | `strategies.deployed_compilation_id` |
-| `missions` | deployment and cluster (empty until Flow 07), orb, the thread it trades through, its mode and assets, what it opened with, state, started_by | `trade_actions` |
+| `deployments` | sector, template version, each cluster's lane and values (its trade, as its mode's JSON, and interval) and where each came from, state | `strategies.deployed_compilation_id` |
+| `missions` | deployment and cluster (empty until Flow 07), orb, the thread it trades through, its assets, state, started_by. What it opened with is its entry's trade, never copied | `trade_actions` |
 | `journal` | typed entries, fills among them, owned by a sector. The database refuses updates and deletes | `journal_entries`, `fills` |
-| `actions` | the door's record: one row per action and its state | the execution half of `trade_actions`; `intents` (armed state now lives in the block) |
+| `actions` | the door's record: one row per action, its trade as [its mode's JSON](/modes/overview#a-trade), kept whole, and its state | the execution half of `trade_actions`; `intents` (armed state now lives in the block) |
 | `templates`, `template_versions` | a template and its versions, each with its blocks and its own values; a version never changes | the strategy tables |
 | `tests` | studio runs: setup, state and report. A test writes nothing else: its trades are calculated, and appear only in the report | the legacy backtest tables |
 | `managers` | one per mission: its state, and the journal `seq` it has read to | new |
