@@ -25,7 +25,7 @@ import { Report } from "../trading/trading";
 
 export type Check = { name: string; status: "pass" | "fail" | "warn" | "not_checked"; detail?: string };
 export type TestReport = { thread: string; passed: boolean; checks: Check[] };
-export type TestOptions = { paper?: boolean; orders?: boolean; testnet?: string; secrets?: Record<string, string>; checkMs?: number; hearMs?: number };
+export type TestOptions = { paper?: boolean; orders?: boolean; testnet?: string; pair?: string; secrets?: Record<string, string>; checkMs?: number; hearMs?: number };
 
 const FRESH_MS = 60_000;
 const NO_PAIR = "AGX-NO-SUCH-PAIR/AGX";
@@ -34,7 +34,8 @@ const subjectPair = (pair: string) => pair.replace("/", "-").replaceAll(".", "_"
 
 /** Unreachable isn't wrong: it says the venue couldn't be asked, not that the thread failed. */
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 300);
-const unreachable = (e: unknown) => (e instanceof ThreadSaysNo && (e.kind === "venue_down" || e.kind === "rate_limited")) || /fetch failed|unable to connect|network|internal error/i.test(said(e));
+/** It needs what it wasn't given, or its venue is out of reach: neither says the thread is wrong. */
+const unreachable = (e: unknown) => (e instanceof ThreadSaysNo && (e.kind === "venue_down" || e.kind === "rate_limited" || e.kind === "unauthorized")) || /fetch failed|unable to connect|network|internal error/i.test(said(e));
 
 /** What a template looks like with its names gone, so `{+pair}` and `{base}/{quote}` compare equal. */
 const skeleton = (template: string) => template.replace(/\{\?[^}]*\}/, "").replace(/\{[^}]*\}/g, "*").replace(/(\*\/)+\*/g, "*").replace(/\/$/, "");
@@ -173,9 +174,10 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
           if (!c.instruments!.kinds.includes(i.data.kind)) return `${i.data.pair} is ${i.data.kind}, which it doesn't declare`;
           if (i.data.shortable && c.trade && !c.trade.sides.includes("short")) return `${i.data.pair} is shortable, and it doesn't declare short`;
         }
-        const first = Instrument.safeParse(all[0]);
+        const chosen = o.pair ? all.find((p) => z.object({ pair: z.string() }).safeParse(p).data?.pair === o.pair) : all[0];
+        const first = Instrument.safeParse(chosen);
         if (first.success) [pair, sample] = [first.data.pair, first.data];
-        if (!pair) return "it lists no pairs";
+        if (!pair) return o.pair ? `it lists no ${o.pair}` : "it lists no pairs";
       });
       await check("a pair it doesn't list answers null", async () => {
         const none = await read(`instruments://${pairPath(NO_PAIR)}`);
@@ -302,7 +304,10 @@ async function broadcasts(bus: Bus, sb: Sandboxes, scope: Scope, m: Manifest, en
   }
   for (const [name, subject] of expect) {
     const got = heard.get(subject);
-    add(name, got ? "pass" : "fail", got ? undefined : `it declares this, and said nothing on ${subject} when it heard the clock`);
+    // A thread saying why it can't answer has spoken, and whether it can is another question.
+    const why = z.object({ error: z.object({ kind: z.string() }) }).safeParse(got?.body).data?.error.kind;
+    if (why) add(name, "not_checked", `it said ${why}`);
+    else add(name, got ? "pass" : "fail", got ? undefined : `it declares this, and said nothing on ${subject} when it heard the clock`);
   }
   const statement = heard.get(`statement.${scope.orb_id}`);
   if (statement) {
@@ -317,7 +322,11 @@ async function orders(sb: Sandboxes, scope: Scope, pair: string, i: Instrument, 
   const tool = (name: string, args: object) => sb.call(scope, "tools/call", { name, arguments: args });
   const id = () => `act_${randomBytes(14).toString("hex")}`;
   const decimals = 18;
-  const smallest = String(BigInt(Math.ceil(Number(i.min_qty ?? i.lot_step) * 10 ** 6)) * 10n ** 12n);
+  // Enough to clear the venue's own minimum, on its lot, by what it quotes.
+  const ask = i.min_notional ? Quote.safeParse(await sb.read(scope, `market://${pairPath(pair)}/quote`).catch(() => null)).data?.ask : null;
+  const wanted = Math.max(Number(i.min_qty), ask && i.min_notional ? (Number(i.min_notional) * 1.2) / Number(ask) : 0);
+  const lots = Math.ceil(wanted / Number(i.lot_step));
+  const smallest = String(BigInt(Math.round(lots * Number(i.lot_step) * 10 ** 8)) * 10n ** 10n);
   const qty = { amount: smallest, asset: i.qty_asset, decimals };
   const order = (action_id: string, more: object = {}) => ({ action_id, effect: "open", pair, side: "buy", qty, order_type: "market", ...more });
   await check("one id twice is one order", async () => {

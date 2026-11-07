@@ -221,7 +221,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "rea
   if (hasUsdLimit) {
     try {
       const asset = atRisk(answered, "buy", setup.qty, null).asset;
-      const source = priceRelease(db, isSimulated(manifest));
+      const source = priceRelease(db, isSimulated(manifest), byHash(db, setup.release_hash) ?? undefined);
       // Its own interval when it has it, else the finest it has: the two needn't line up.
       const served = source.manifest.capabilities.market_data?.intervals ?? [];
       const interval = served.includes(setup.interval) ? setup.interval : [...served].sort((a, b) => intervalMs(a) - intervalMs(b))[0];

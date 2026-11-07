@@ -1,0 +1,20 @@
+{
+  "name": "binance-testnet",
+  "version": "1.0.0",
+  "author": "agentix",
+  "group": "binance",
+  "network": { "id": "binance-testnet", "custody": "thread" },
+  "hosts": ["https://testnet.binance.vision"],
+  "permissions": ["secrets", "storage::isolated"],
+  "account": "Reads your Binance Spot testnet account and places orders on it with the key you give it. The money there is fake.",
+  "capabilities": {
+    "simulated": true,
+    "market_data": { "intervals": ["1m", "5m", "15m", "1h", "4h", "1d", "1w"], "history_days": 30, "quotes": true, "depth": true },
+    "instruments": { "kinds": ["spot"] },
+    "trade": { "order_types": ["market", "stop"], "sides": ["long"] },
+    "statement": { "fees": true },
+    "credentials": { "kinds": ["api_key"] }
+  },
+  "publishes": ["market.binance-testnet.*", "statement.{orb}", "orders.{orb}.report"],
+  "subscribes": ["bar.*", "schedule.recheck", "wanted.binance-testnet"]
+}

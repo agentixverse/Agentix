@@ -278,7 +278,7 @@ export function createTrading(deps: {
       }
       const riskOf = (pair: string, s: Side, q: MoneyWire) => atRisk(rules.get(pair)!.i, s, q, rules.get(pair)!.venue);
       const assets = new Set([riskOf(i.pair, side, qty).asset, ...open.map((m) => riskOf(m.pair, m.side, m.qty).asset)]);
-      const prices = new Map(await Promise.all([...assets].map(async (asset) => [asset, await deps.valuation.priced(asset, { mode: madeUpMoney(d, orbId) ? "paper" : "live" })] as const)));
+      const prices = new Map(await Promise.all([...assets].map(async (asset) => [asset, await deps.valuation.priced(asset, { mode: madeUpMoney(d, orbId) ? "paper" : "live", orbId })] as const)));
       const risk = riskOf(i.pair, side, qty);
       if (prices.get(risk.asset)!.closed) throw new Refused("instrument", `the market for ${risk.asset} is closed, so nothing new opens`);
       return {

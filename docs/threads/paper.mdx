@@ -147,8 +147,8 @@ On their own, the two records would nearly always agree, and the failure paths w
 
 `simulated: true` still means what it says: everything this thread says about money is made up. Such a thread runs only in a paper sector, keeps its bindings, and comes in two shapes.
 
-- **A venue of its own:** a network with a `statement`, whose thread or extension declares `trade`. No entry sits in front of it, and the thread answers for itself. This is a **testnet, a demo account or a chain fork**, and it is the only kind that runs a thread's real order code. It is also what `fault-dex` is. Keys and logins here belong to that test account.
-- **Prices only:** a network with no `statement`. The paper venue answers, over made-up prices. This is `paper-net` and `paper-dex`, for working offline and for tests. Only a simulated thread can price them, so an orb on one is valued from the simulated thread that declares `quotes`.
+- **A venue of its own:** a network with a `statement`, whose thread or extension declares `trade`. No entry sits in front of it, and the thread answers for itself. This is a **testnet, a demo account or a chain fork**, and it is the only kind that runs a thread's real order code. It is also what `fault-dex` and `binance-testnet` are. Keys and logins here belong to that test account. **It prices its own orb:** an orb on such a thread values its money from that thread, so another simulated thread installed beside it changes nothing.
+- **Prices only:** a network with no `statement`. The paper venue answers, over made-up prices. This is `paper-net` and `paper-dex`, for working offline and for tests. Only a simulated thread can price them, so an orb on one is valued from the simulated thread that declares `quotes`, and the one its own sector holds comes first. Two that could both answer refuse, rather than pick.
 
 ## What it can't tell you
 

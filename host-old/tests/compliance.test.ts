@@ -7,10 +7,11 @@ import { cpSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { migrate } from "../src/infrastructure/database";
-import { closeDay, fillsToReview, refusalOf } from "../src/reflex/adjustments";
+import { clearDust, closeDay, fillsToReview, proposeBalance, refusalOf } from "../src/reflex/adjustments";
 import { post } from "../src/trading/books";
 import { liftKill, raiseKill, KillRefused } from "../src/trading/kills";
 import { append } from "../src/trading/journal";
+import { NoValue } from "../src/trading/valuation";
 
 const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
 type Call = { tool: string; args: object };
@@ -348,6 +349,18 @@ describe("what posts without you", () => {
     expect(d.content.moved.amount).toBe("50");
   }, 40_000);
 
+  test("its size is priced for that orb, since a venue of its own prices only its own money", async () => {
+    const w = await world({});
+    w.venue(offBy50);
+    const i = await w.opened("unexplained_money");
+    await w.call("PUT", `/sectors/${w.sector.id}/policy`, { dust_usd: "100000000" });
+    const asked: unknown[] = [];
+    const valuation = { value: async (_: unknown, o: { orbId?: number }) => { asked.push(o.orbId); throw new NoValue("not needed here"); } };
+    await clearDust(w.db, valuation as never, w.orb);
+    await proposeBalance(w.db, { sandboxes: { statementOf: async () => ({ balances: [], positions: [], open_orders: [], lines: [], as_of: Date.now() }) }, valuation } as never, i.id, entry().args as never).catch(() => {});
+    expect(asked).toEqual([w.orb.id, w.orb.id]);
+  }, 40_000);
+
   test("over dust, it stays in suspense", async () => {
     const w = await world({});
     await w.call("PUT", `/sectors/${w.sector.id}/policy`, { dust_usd: "1" });
@@ -455,6 +468,19 @@ describe("a statement has to be of one moment with the record", () => {
     w.venue({ drift: "-500" });
     await Bun.sleep(2000);
     expect((await w.journal()).filter((e) => e.type === "reconcile.unexplained")).toEqual([]);
+  }, 40_000);
+});
+
+describe("an action stuck unknown", () => {
+  test("blinds only the two coins of its pair: money moving on another is still found", async () => {
+    const w = await world({ SWEEP_MS: "100000" });
+    await w.call("POST", "/missions", { command_id: cmd(), orb_id: w.orb.id, pair: "lost_request-ok/USDC", side: "buy", qty: QTY });
+    await until(async () => (await w.call("GET", `/orbs/${w.orb.id}/balances`)).status === 200, "a statement");
+    w.venue({ drift: "-500", other: "77" });
+    await until(async () => (await w.journal()).some((e) => e.type === "reconcile.unexplained"), "a difference on another coin", 20_000);
+    const found = (await w.journal()).filter((e) => e.type === "reconcile.unexplained").map((e) => e.content.asset);
+    expect(found).toContain("paper:other");
+    expect(found).not.toContain("paper:usdc"); // that one is the stuck action's, and waits
   }, 40_000);
 });
 

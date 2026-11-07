@@ -7,7 +7,7 @@ A thread is a **conduit for one venue**. It carries the venue's data out and the
 
 One page, so you, or the model writing your thread, can follow it end to end. [`agx test`](#conformance) checks a thread against it.
 
-<Warning>**This is the target.** Built today: the manifest, with `capabilities` and `account` checked at install and at attach; `instruments://{pair}`, with sizes on the lot step, the minimum quantity, stops on the tick, and undeclared kinds, sides and order types refused; `trade`, `cancel`, `status://action/{id}`, `…/ohlc` and `…/quote`, for spot pairs; private storage and `journal:fills`; `publishes` and `subscribes`; asset names in `type:address` form; action ids of 32 characters; a thread as a real MCP server, which the official client reads in a test (build plan 3.1a). Everything else on this page is spec; [the bus and its modules](/threads/bus) says what of it runs.</Warning>
+<Warning>**This is the target.** Built today: the manifest, with `capabilities` and `account` checked at install and at attach; `instruments://{pair}`, with sizes on the lot step, the minimum quantity, stops on the tick, and undeclared kinds, sides and order types refused; `trade`, `cancel`, `status://action/{id}`, `…/ohlc` and `…/quote`, for spot pairs; private storage and `journal:fills`; `publishes` and `subscribes`; asset names in `type:address` form; action ids of 32 characters; a thread as a real MCP server, which the official client reads in a test (build plan 3.1a). A statement and orders have met one real venue, the Binance Spot testnet, through `threads/binance-testnet` (build plan 3.4). Everything else on this page is spec; [the bus and its modules](/threads/bus) says what of it runs.</Warning>
 
 ## From your side
 
@@ -400,7 +400,7 @@ You choose one thread that declares `quotes` as your price source. Agentix value
 
 - It answers for every asset it can price in USD, and an error for the rest. A stablecoin is an asset like any other: never answer 1 unless it is 1.
 - No price, an old price, a source that is down, a one-sided or crossed quote: the value is refused, never guessed.
-- An orb on a real thread uses your source, even on paper. An orb on a [simulated thread](/threads/paper#simulated-threads) uses the simulated thread that declares `quotes`, since only it can price its made-up assets.
+- An orb on a real thread uses your source, even on paper. An orb on a [simulated thread](/threads/paper#simulated-threads) uses its own thread if that thread declares `quotes`. Otherwise it uses the simulated thread that does, since only that can price its made-up assets.
 
 ### Instruments
 

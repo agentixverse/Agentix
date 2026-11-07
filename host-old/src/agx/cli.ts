@@ -1,13 +1,13 @@
 #!/usr/bin/env bun
 /**
- * `bun run agx test <folder> [--paper] [--orders] [--testnet <origin>] [--secrets <file>] [--json]`.
+ * `bun run agx test <folder> [--paper] [--orders] [--testnet <origin>] [--pair <pair>] [--secrets <file>] [--json]`.
  * The checks are `testThread`'s, so a screen can draw the same report. Exit 0 only with no failures.
  */
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { testThread, type Check } from "./test";
 
-const USAGE = "usage: agx test <folder> [--paper] [--orders] [--testnet <origin>] [--secrets <file>] [--json]";
+const USAGE = "usage: agx test <folder> [--paper] [--orders] [--testnet <origin>] [--pair <pair>] [--secrets <file>] [--json]";
 const MARK: Record<Check["status"], string> = { pass: "pass", fail: "FAIL", warn: "warn", not_checked: "skip" };
 
 async function main(argv: string[]) {
@@ -30,6 +30,7 @@ async function main(argv: string[]) {
     return true;
   };
   const testnet = flag("--testnet");
+  const pair = flag("--pair");
   const secretsFile = flag("--secrets");
   const [paper, orders, json] = [bool("--paper"), bool("--orders"), bool("--json")];
   const folder = rest[0];
@@ -38,7 +39,7 @@ async function main(argv: string[]) {
     return 2;
   }
   const secrets = secretsFile ? z.record(z.string(), z.string()).parse(JSON.parse(readFileSync(secretsFile, "utf8"))) : undefined;
-  const report = await testThread(folder, { paper, orders, ...(testnet ? { testnet } : {}), ...(secrets ? { secrets } : {}) });
+  const report = await testThread(folder, { paper, orders, ...(testnet ? { testnet } : {}), ...(pair ? { pair } : {}), ...(secrets ? { secrets } : {}) });
   if (json) console.log(JSON.stringify(report, null, 2));
   else {
     console.log(`${report.thread}\n`);

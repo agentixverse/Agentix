@@ -127,6 +127,29 @@ describe("your price source", () => {
     await expect(v.value(ETH(1n), { mode: "live" })).rejects.toThrow(NoValue);
   });
 
+  test("made-up money is priced by its own orb's thread, with another simulated one installed", async () => {
+    const { db, v, asked, replies, add } = world();
+    add("other-dex", ["quote"], true);
+    db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c', 'S', 'paper', 'active', 1)");
+    db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'o', 'n', 'o', 'connected', 1)");
+    db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, (SELECT hash FROM thread_registry WHERE name = 'other-dex'), 'other-dex', 'network', 'attached', 1)");
+    replies["other-dex"] = at("2", Date.now());
+    expect((await v.value(USDC(1n), { mode: "paper", orbId: 1 })).source).toBe("other-dex");
+    expect(asked.map((a) => a.thread)).toEqual(["other-dex"]);
+    // With no orb to go by, two are still a guess.
+    await expect(v.value(USDC(1n), { mode: "paper" })).rejects.toThrow("more than one");
+  });
+
+  test("two on one orb are a guess too, even with another to fall back on", async () => {
+    const { db, v, add } = world();
+    add("one-dex", ["quote"], true);
+    add("two-dex", ["quote"], true);
+    db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c', 'S', 'paper', 'active', 1)");
+    db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'o', 'n', 'o', 'connected', 1)");
+    for (const [name, role] of [["one-dex", "network"], ["two-dex", "extension"]]) db.run("INSERT INTO threads (orb_id, release_hash, name, role, state, created_at) VALUES (1, (SELECT hash FROM thread_registry WHERE name = ?), ?, ?, 'attached', 1)", [name!, name!, role!]);
+    await expect(v.value(USDC(1n), { mode: "paper", orbId: 1 })).rejects.toThrow("more than one paper venue serves quotes here");
+  });
+
   test("a paper sector uses the paper venue's prices, whatever you chose for live", async () => {
     const { db, v, asked, replies } = world();
     setPriceSource(db, "oracle");

@@ -202,7 +202,8 @@ describe("the kit", () => {
   test("no thread or fixture holds a copy: the sandbox supplies it", () => {
     const paths = [...globSync("*/logic/*.js", { cwd: SHIPPED }), ...globSync("*/*/logic/*.js", { cwd: FIXTURES })];
     expect(paths.length).toBeGreaterThan(15);
-    for (const p of paths) expect(p).toMatch(/\/worker\.js$|fill\.js$/);
+    // A thread's own helpers are its business. A copy of the kit, under any name, would carry its protocol version.
+    for (const p of paths) expect(readFileSync(join(p.split("/").length > 3 ? FIXTURES : SHIPPED, p), "utf8")).not.toContain(MCP_VERSION);
   });
 
   test("it speaks the host's version", () => {

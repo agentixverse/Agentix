@@ -3,6 +3,7 @@ import { z } from "zod";
 import { Amounts, BrokenRule, failPoint, Money, type MoneyWire, row, rows, sqlList } from "@agentix/kernel";
 import { ACTION_FINAL, ACTION_IN_FLIGHT } from "../lifecycle/machines";
 import { type Sandboxes, Statement, ThreadUnavailable } from "../sandbox/sandboxes";
+import { Instrument } from "../threads/market";
 import { accounts, balancesOf, post, type Leg } from "../trading/books";
 import { append, type By } from "../trading/journal";
 import { liftKill, raiseKill, standingKills } from "../trading/kills";
@@ -94,7 +95,7 @@ function checkPositions(d: Database, orb: { id: number; sector_id: number }, s: 
   }
 }
 
-function applyStatement(d: Database, orb: { id: number; sector_id: number }, s: Statement): readonly string[] {
+function applyStatement(d: Database, orb: { id: number; sector_id: number }, s: Statement, untouched: ReadonlySet<string> = new Set()): readonly string[] {
   const asks: string[] = [];
   const facts = orbFacts(d, orb.id);
   const opening = facts.statement_next === null;
@@ -107,7 +108,8 @@ function applyStatement(d: Database, orb: { id: number; sector_id: number }, s: 
     const state = line.client_id ? actionState(line.client_id) : undefined;
     if (line.client_id && state && !ACTION_FINAL.some((f) => f === state)) asks.push(line.client_id);
   }
-  if (asks.length) return [...new Set(asks)];
+  // What a stuck action can touch is left out below, so it blinds nothing else. Anything else unsettled waits.
+  if (asks.some((id) => actionState(id) !== "unknown")) return [...new Set(asks)];
 
   const explaining: MoneyWire[] = [];
   const baseline = row(z.object({ content: z.string() }), d.query("SELECT content FROM journal WHERE sector_id = ? AND type = 'reconcile.baseline' AND json_extract(content, '$.orb_id') = ? ORDER BY seq LIMIT 1").get(orb.sector_id, orb.id));
@@ -127,7 +129,7 @@ function applyStatement(d: Database, orb: { id: number; sector_id: number }, s: 
   const decimals = new Map<string, number>(s.balances.map((b) => [b.asset, b.decimals]));
   const books = balancesOf(d, orb.id);
   for (const b of books.toWire()) if (!decimals.has(b.asset)) decimals.set(b.asset, b.decimals);
-  const off = books.differences(new Amounts().addAll(s.balances.map(Money.from)));
+  const off = books.differences(new Amounts().addAll(s.balances.map(Money.from))).filter((d_) => !untouched.has(d_.asset));
   if (opening) {
     // Where the account stands when Agentix first looks. Nothing to compare it with.
     const seq = append(d, { sector_id: orb.sector_id, type: "reconcile.baseline", by: REFLEX, content: { orb_id: orb.id, balances: s.balances, as_of: s.as_of, lines: (s.lines ?? []).map((l) => l.id) } });
@@ -147,7 +149,7 @@ function applyStatement(d: Database, orb: { id: number; sector_id: number }, s: 
   }
   checkPositions(d, orb, s, explaining);
   statementRead(d, orb.id, s.next ?? "");
-  return [];
+  return [...new Set(asks)];
 }
 
 // When each orb last spoke. Nothing heard since a boot counts from that boot.
@@ -165,7 +167,7 @@ const ErrorSaid = z.object({ error: z.object({ kind: z.string(), retry_after_ms:
  * A thread broadcast its statement (docs/threads/reconciliation.mdx#the-process). Anything unanswered
  * means the two readings aren't of one moment, so this one is skipped and the next one decides.
  */
-export async function statementHeard(d: Database, sandboxes: Pick<Sandboxes, "statementSaid">, orb: { id: number; sector_id: number }, body: unknown, askAbout?: (actionId: string) => Promise<void>) {
+export async function statementHeard(d: Database, sandboxes: Pick<Sandboxes, "statementSaid" | "read">, orb: { id: number; sector_id: number }, body: unknown, askAbout?: (actionId: string) => Promise<void>) {
   const said = ErrorSaid.safeParse(body);
   if (said.success) {
     sandboxes.statementSaid(orb.id, said.data.error);
@@ -174,17 +176,35 @@ export async function statementHeard(d: Database, sandboxes: Pick<Sandboxes, "st
   const parsed = Statement.safeParse(body);
   if (!parsed.success) return; // rubbish is no statement
   const statement = parsed.data;
-  // Read before our newest fill, or with something still unanswered, it isn't of one moment with the
+  // Read before our newest fill, or with something on its way, it isn't of one moment with the
   // record. The thread is alive, so this isn't silence, and the next one decides.
-  if (d.query(`SELECT 1 FROM actions WHERE orb_id = ? AND state IN ${sqlList(UNSETTLED)} LIMIT 1`).get(orb.id) || statement.as_of <= lastMoved(d, orb.id)) {
+  const unsettled = rows(z.object({ state: z.string(), qty_asset: z.string().nullable(), pair: z.string().nullable(), thread_id: z.number() }), d.query(`SELECT state, qty_asset, pair, thread_id FROM actions WHERE orb_id = ? AND state IN ${sqlList(UNSETTLED)}`).all(orb.id));
+  if (unsettled.some((a) => a.state !== "unknown") || statement.as_of <= lastMoved(d, orb.id)) {
     heardMap(d).set(orb.id, Date.now());
     return;
+  }
+  // A reply that was lost can stay unknown for as long as a venue takes to answer. It says nothing of
+  // any coin but the two of its pair, so the rest are still compared.
+  const untouched = new Set<string>();
+  try {
+    for (const a of unsettled) {
+      if (a.qty_asset) untouched.add(a.qty_asset);
+      const t = row(z.object({ name: z.string(), release_hash: z.string() }), d.query("SELECT name, release_hash FROM threads WHERE id = ?").get(a.thread_id));
+      if (a.pair && t) {
+        const i = Instrument.nullable().parse(await sandboxes.read({ thread: t.name, release_hash: t.release_hash, orb_id: orb.id, sector_id: orb.sector_id }, `instruments://${a.pair.split("/").map(encodeURIComponent).join("/")}`));
+        if (i) for (const asset of [i.base, i.quote, i.settle]) untouched.add(asset);
+      }
+    }
+  } catch (error) {
+    if (error instanceof BrokenRule) throw error;
+    heardMap(d).set(orb.id, Date.now());
+    return; // it can't say what they touch, so nothing can be compared yet
   }
   failPoint("reconcile.statement");
   let asks: readonly string[];
   try {
     asks = d.transaction(() => {
-      const answer = applyStatement(d, orb, statement);
+      const answer = applyStatement(d, orb, statement, untouched);
       liftKill(d, orb.sector_id, `no_statement:orb-${orb.id}`, "a statement arrived", REFLEX, "conditionMet");
       return answer;
     }).immediate();

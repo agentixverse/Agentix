@@ -85,12 +85,14 @@ describe("thread releases", () => {
     const h = await start(tempDir());
     const { body } = await h.call("GET", "/threads");
     expect(body.map((t: any) => [t.name, t.state, t.kind, t.trusted_by])).toEqual([
+      ["binance-testnet", "installed", "network", "bundled"],
       ["paper-dex", "installed", "extension", "bundled"],
       ["paper-net", "installed", "network", "bundled"],
     ]);
-    expect(body[0].hash).toMatch(/^[0-9a-f]{64}$/);
-    expect(body[0].scan.flags).toEqual([]);
-    expect(body[0].scan.not_checked.length).toBeGreaterThan(0);
+    const dex = body.find((t: any) => t.name === "paper-dex");
+    expect(dex.hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(dex.scan.flags).toEqual([]);
+    expect(dex.scan.not_checked.length).toBeGreaterThan(0);
   });
 
   test("a second boot changes nothing", async () => {

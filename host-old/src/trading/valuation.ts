@@ -4,7 +4,7 @@ import { Money, row, rows } from "@agentix/kernel";
 import type { Sandboxes } from "../sandbox/sandboxes";
 import { isSimulated, servesQuotes } from "../threads/manifest";
 import { DECIMAL, Quote } from "../threads/market";
-import { installedRelease } from "../threads/releases";
+import { byHash, installedRelease, type Release } from "../threads/releases";
 import { Refusal } from "../tradespace/errors";
 
 // Any amount to USD as of a time, from your price source. A price is a quote against USD, the
@@ -61,37 +61,44 @@ function chosenSource(db: Database) {
   return release;
 }
 
-/** The simulated thread that serves quotes. With two of them, which one a paper dollar means isn't ours to guess. */
-function paperVenue(db: Database) {
+/** The simulated thread that prices made-up money: its own orb's, or its sector's, or with neither to go by, the only one. Two are a guess, which isn't ours to make. */
+function paperVenue(db: Database, on: { orbId?: number | undefined; sectorId?: number | undefined } = {}) {
+  const quoting = (r: Release | null) => !!r && isSimulated(r.manifest) && servesQuotes(r.manifest);
+  const on_ = on.orbId !== undefined ? rows(z.object({ release_hash: z.string() }), db.query("SELECT release_hash FROM threads WHERE orb_id = ? AND state = 'attached'").all(on.orbId)) : on.sectorId !== undefined ? rows(z.object({ release_hash: z.string() }), db.query("SELECT t.release_hash FROM threads t JOIN orbs o ON o.id = t.orb_id WHERE o.sector_id = ? AND t.state = 'attached'").all(on.sectorId)) : [];
+  const near = [...new Set(on_.map((t) => t.release_hash))].map((hash) => byHash(db, hash)).filter(quoting);
+  if (near.length === 1) return near[0]!;
+  if (near.length > 1) throw new NoValue(`more than one paper venue serves quotes here: ${near.map((v) => v!.manifest.name).join(", ")}`);
   const names = rows(z.object({ name: z.string() }), db.query("SELECT name FROM thread_registry WHERE state = 'installed' ORDER BY name").all());
-  const venues = names.map((n) => installedRelease(db, n.name)!).filter((r) => isSimulated(r.manifest) && servesQuotes(r.manifest));
+  // A thread with a statement is a venue of its own, and prices only its own orb, as above.
+  const venues = names.map((n) => installedRelease(db, n.name)!).filter((r) => quoting(r) && !r.manifest.capabilities?.statement);
   if (venues.length !== 1) throw new NoValue(venues.length ? `more than one paper venue serves quotes: ${venues.map((v) => v.manifest.name).join(", ")}` : "no paper venue serves quotes");
   return venues[0]!;
 }
 
 /** Where a USD price comes from: your source for real money; the simulated thread that prices made-up money. */
-export const priceRelease = (db: Database, madeUp: boolean) => (madeUp ? paperVenue(db) : chosenSource(db));
+export const priceRelease = (db: Database, madeUp: boolean, own?: Release) => (madeUp ? (own && servesQuotes(own.manifest) ? own : paperVenue(db)) : chosenSource(db));
 
 export function createValuation(deps: { db: () => Database | null; sandboxes: Pick<Sandboxes, "read">; maxAgeMs?: number; timeoutMs?: number }) {
   const maxAgeMs = deps.maxAgeMs ?? 60_000;
 
   return {
     /** Made-up money uses the simulated thread that prices it; real money, the source you chose. A paper sector's own value prefers your source. */
-    async value(m: Money, o: { mode: "paper" | "live" | "sector"; at?: number }): Promise<Value> {
+    async value(m: Money, o: { mode: "paper" | "live" | "sector"; at?: number; orbId?: number; sectorId?: number }): Promise<Value> {
       const { quote, source } = await this.quoteOf(m.asset, o);
       return valueInUsd(m, quote, { at: o.at ?? Date.now(), maxAgeMs, source });
     },
 
     /** One asset's price, to value amounts with later, when reading it isn't possible: inside the door's transaction. */
-    async priced(asset: string, o: { mode: "paper" | "live" }) {
+    async priced(asset: string, o: { mode: "paper" | "live"; orbId?: number }) {
       const { quote, source } = await this.quoteOf(asset, o);
       return { closed: quote.closed === true, usd: (m: Money) => valueInUsd(m, quote, { at: Date.now(), maxAgeMs, source }).usd.amount };
     },
 
-    async quoteOf(asset: string, o: { mode: "paper" | "live" | "sector"; at?: number }) {
+    async quoteOf(asset: string, o: { mode: "paper" | "live" | "sector"; at?: number; orbId?: number; sectorId?: number }) {
       const d = deps.db();
       if (!d) throw new NoValue("the database is closed");
-      const release = o.mode === "paper" ? paperVenue(d) : o.mode === "sector" ? (priceSource(d) ? chosenSource(d) : paperVenue(d)) : chosenSource(d);
+      const on = { orbId: o.orbId, sectorId: o.sectorId };
+      const release = o.mode === "paper" ? paperVenue(d, on) : o.mode === "sector" ? (priceSource(d) ? chosenSource(d) : paperVenue(d, on)) : chosenSource(d);
       const source = release.manifest.name;
       const uri = `market://${encodeURIComponent(asset)}/${encodeURIComponent(USD.asset)}/quote${o.at === undefined ? "" : `?at=${o.at}`}`;
       let reply: unknown;

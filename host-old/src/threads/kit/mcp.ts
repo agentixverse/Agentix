@@ -79,7 +79,7 @@ export function serve(thread: Thread) {
       const { pathname } = new URL(request.url);
       if (pathname === "/bus" && thread.bus) return thread.bus(request, env, ctx, app);
       if (pathname !== "/mcp") return new Response("Not Found", { status: 404 });
-      return createMcpHandler(() => server(thread, env, ctx), { legacy: "reject", responseMode: "json" }).fetch(request);
+      return createMcpHandler(() => server(thread, env, ctx), { legacy: "reject" }).fetch(request);
     },
   };
   return app;

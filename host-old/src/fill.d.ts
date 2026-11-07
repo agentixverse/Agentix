@@ -13,3 +13,12 @@ declare module "*/threads/kit/fill.js" {
   export const volumeCap: (units: bigint, decimals: number, volume: number, shareBps: number) => bigint;
   export const walkBook: (depth: object, side: string, units: bigint, decimals: number) => { units: bigint; price: bigint } | null;
 }
+declare module "*/binance-testnet/logic/binance.js" {
+  export const barsFrom: (klines: unknown[][], stepMs: number, from: number, to: number, now: number) => number[][];
+  export const decimalOf: (amount: string | bigint, decimals: number) => string;
+  export const instrumentOf: (s: unknown) => unknown;
+  export const reportFrom: (id: string, order: unknown, trades: unknown[], qty: { amount: string; asset: string; decimals: number }) => { filled: unknown; state: string; price?: string; fee?: unknown; moved: { amount: string; asset: string; decimals: number }[] };
+  export const statementFrom: (account: unknown, open: unknown[], began: number) => unknown;
+  export const units: (decimal: string, decimals?: number) => bigint;
+  export const whyFrom: (status: number, retrySeconds: number, body: unknown) => { kind: string; retry_after_ms?: number } | null;
+}

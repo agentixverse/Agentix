@@ -134,9 +134,9 @@ function postBalance(d: Database, a: Adjustment, approvedBy: string) {
 }
 
 const policyOf = (d: Database, sectorId: number) => SectorPolicy.parse(JSON.parse(row(z.object({ policy: z.string() }), d.query("SELECT policy FROM sectors WHERE id = ?").get(sectorId))!.policy));
-const usdOf = async (valuation: Pick<Valuation, "value">, m: MoneyWire) => {
+const usdOf = async (valuation: Pick<Valuation, "value">, m: MoneyWire, orbId?: number) => {
   const amount = BigInt(m.amount);
-  return (await valuation.value(Money.of(amount < 0n ? -amount : amount, m.asset, m.decimals), { mode: "sector" })).usd.amount;
+  return (await valuation.value(Money.of(amount < 0n ? -amount : amount, m.asset, m.decimals), { mode: "sector", ...(orbId === undefined ? {} : { orbId }) })).usd.amount;
 };
 
 /** The agent proposes. Code verifies, and it posts at once only if it is small, and of a kind the platform names. */
@@ -146,7 +146,7 @@ export async function proposeBalance(d: Database, deps: { sandboxes: Pick<Sandbo
   const s = await deps.sandboxes.statementOf(i.orb_id, null);
   const asked = suspenseOf(d, i.orb_id).find((m) => m.asset === p.asset);
   const usd = asked
-    ? await usdOf(deps.valuation, asked).catch((error) => {
+    ? await usdOf(deps.valuation, asked, i.orb_id).catch((error) => {
         if (error instanceof NoValue) return null;
         throw error;
       })
@@ -325,7 +325,7 @@ export async function clearDust(d: Database, valuation: Pick<Valuation, "value">
   const limit = policyOf(d, orb.sector_id).dust_usd;
   if (limit === undefined) return;
   for (const held of suspenseOf(d, orb.id)) {
-    const usd = await usdOf(valuation, held).catch((error) => {
+    const usd = await usdOf(valuation, held, orb.id).catch((error) => {
       if (error instanceof NoValue) return null;
       throw error;
     });

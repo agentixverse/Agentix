@@ -14,6 +14,7 @@ export default serve({
     }
     const { data: store } = await env.storage.read();
     if (store.drift) held.get("paper:usdc").amount += BigInt(store.drift);
+    if (store.other) held.set("paper:other", { amount: BigInt(store.other), decimals: 6 });
     const after = Number(/[?&]after=(\d+)/.exec(uri)?.[1] ?? 0);
     const lines = store.lines ?? [];
     return {
