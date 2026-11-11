@@ -25,10 +25,10 @@ description: "agx.json, field by field: what a thread declares about itself."
   permissions: ["storage::isolated", "store", "secrets"],
   rooms: { … },                           // what it publishes, beyond what its capabilities imply
   tools: { … },                           // what it answers, beyond the same
-  listens: ["clock.1m", "clock.1h"],      // rooms it reads, from the host or another thread
+  listens: ["clock.1m", "clock.1h"],      // rooms it listens to, from the host or another thread
   calls: ["oracle.quote"],                // tools it uses from another thread
   contributes: { panels, journal_types },
-  ui: { panels: [{ id, slot, size, file, logic, reads }] },   // planned
+  ui: { panels: [{ id, slot, size, file, logic, rooms, tools }] },   // planned
 }
 ```
 
@@ -49,7 +49,7 @@ description: "agx.json, field by field: what a thread declares about itself."
 | `tools` | [Tools](/reference/threads/tools/overview) of its own: each one's `input` and `output` schema, and whether it is `pure`. They only read: a tool of its own can't move money |
 | `listens`, `calls` | The rooms and tools it uses from the host and from other threads, shown at install like any permission. `{orb}` is filled in when its sandbox starts |
 | `contributes` | Panels, and journal entry types of its own. Not blocks. A strategy connects to a thread through [a connection](/reference/composer/connections) |
-| `ui` | Panels, by slot. See [panels](/reference/threads/panels). Planned |
+| `ui` | Panels, by slot. Each names the `rooms` it listens to and the `tools` it calls. See [panels](/reference/threads/panels). Planned |
 
 ## Rules
 

@@ -14,7 +14,7 @@ Room: `market.<thread>.<assets>.bar.<interval>`
 Item body:
 
 ```js
-{ o, h, l, c, v }
+{ open, high, low, close, volume }
 ```
 
 ## Fields
@@ -24,7 +24,7 @@ Item body:
 | `id` | the time the bar opened, in epoch ms |
 | `time` | the time the bar opened |
 | `visible_at` | the time the bar closed |
-| `o`, `h`, `l`, `c`, `v` | open, high, low, close and volume over the interval. Plain numbers |
+| `open`, `high`, `low`, `close`, `volume` | the first, highest, lowest and last price over the interval, and the volume traded. Plain numbers |
 
 A bar is one candle over one interval, such as one minute.
 
@@ -40,7 +40,7 @@ A bar is one candle over one interval, such as one minute.
 ## Example
 
 ```js
-{ id: "1793102400000", time: 1793102400000, visible_at: 1793106000000, body: { o: 144.2, h: 145.3, l: 143.9, c: 145.1, v: 8421 } }
+{ id: "1793102400000", time: 1793102400000, visible_at: 1793106000000, body: { open: 144.2, high: 145.3, low: 143.9, close: 145.1, volume: 8421 } }
 ```
 
 ## A thread declares

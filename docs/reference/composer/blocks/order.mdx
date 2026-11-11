@@ -34,6 +34,7 @@ An `order` block asks the door to place one order. Its fields are exactly the mo
 6. An attached stop or take profit needs a thread that declares `brackets`.
 7. The block asks the door. The door checks the order and the kill switch. The block never acts on its own.
 8. The common rules of [blocks](/reference/composer/blocks/overview#rules) apply.
+9. A quantity given as a plain number is turned into the mode's own amount, `{ amount, asset, decimals }`, on the lot step, just before the door.
 
 ## Example
 

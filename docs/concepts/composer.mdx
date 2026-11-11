@@ -3,14 +3,14 @@ title: "The composer"
 description: "One Rust program, built to WebAssembly, that runs a strategy: a tree of blocks kept as data. Threads carry data in and orders out, CEL decides what may pass, and money moves only through the door."
 ---
 
-<Note>**Settled, not built.** Build plan phase 6. Built today is the reflex it replaces: blocks as CEL formulas run on each closed bar ([roadmap](/project/roadmap)). [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** Build plan 6.4 to 6.7. Built today is the reflex it replaces: blocks as CEL formulas run on each closed bar ([roadmap](/project/roadmap)). [How to read the spec](/reference/conventions).</Note>
 
 **A strategy is a tree of blocks, the way a web page is a tree of elements.** Each block has a type, fields and a place in the tree, and any block can be found, read or changed by a selector. The composer is the one program that runs every strategy. Nobody writes a strategy as a program: you, or an agent, fill in blocks.
 
 ```text
-connection "sol"      room: market.binance.SOL-USDT.bar.1h     last: 200
+connection "sol"      room: market.binance.{assets}.bar.1h     assets: [[binance:SOL, binance:USDT]]   last: 200
 connection "sma50"    function: indicators.sma                 when: sol
-connection "size"     value: number, 50..150, picked by the scout
+connection "size"     value: number, 50..150, set_by: scout
 
 1      line "trend trade"
 1.1      logic  "breakout"      sol.latest.body.close > sma50.latest
@@ -37,6 +37,7 @@ Read them in order: each builds on the one before.
 | 6 | [The agent channel](/reference/composer/agent-channel) | how the composer and the scout talk |
 | 7 | [The interface](/reference/composer/interface) | what you see: explorations, runs, and the scout's conversation |
 | 8 | [The strategy file](/reference/composer/strategy-file) | how a strategy is stored |
+| 9 | [The composer's rules](/reference/composer/overview) | what holds across every part |
 
 ## Why this shape
 
@@ -74,7 +75,7 @@ All of it, for one mode: `spot`.
 | A tool is called for every new item | one call may carry many jobs ([tools](/reference/threads/tools/overview#rules), rule 3) |
 | The answer and the bar could come from different moments | rule 6 |
 | A list can be shorter than a formula needs | rule 7 |
-| `all, or 30s` makes a ranking wait up to 30 seconds | the deadline caps it; without waiting, the first coins to arrive would win |
+| `{ "all": "30s" }` makes a ranking wait up to 30 seconds | the deadline caps it; without waiting, the first coins to arrive would win |
 | An indicator is someone else's code | `agx test` sends the same input twice; a replay reads the recorded answers |
 | A thread update changes a room's body under a running strategy | ⚠️ Open. No rule says what happens to the deployment |
 | One call per bar to an indicator thread | ⚠️ Open. Not measured |
@@ -98,7 +99,7 @@ Each block is a node you can find with a selector, the way a web page's elements
 |---|---|
 | `logic`, `listen`, `order` | blocks for ladders, scaling in, two trades together |
 | `line`, `if`, `all` | handing a trade from one branch to another |
-| bindings: fixed, formula, open, and a range the scout picks from | the agent changing a running strategy more widely than a range |
+| a field is a value or a formula; a value is `written`, `open` or `scout` with a range | the scout changing a running strategy more widely than a range |
 | stored as JSON | editing a strategy as text |
 | one mode: `spot` | other modes |
 
@@ -109,12 +110,12 @@ Each block is a node you can find with a selector, the way a web page's elements
 | Any block may read any store | rule 5; a block reading itself through any path is refused at edit |
 | Renaming a block breaks a formula that selects it by title | checked at every edit: each `$("…")` must match a block |
 | A `locked` block can't run again until the trade closes | rule 8 doing its job; rule 9 says what may replay |
-| The agent can fill a field or switch a block off | bindings say who may change what; every call is checked and journaled |
+| The scout can fill a field or switch a block off | a field says who may change it; every call is checked and journaled |
 | Two blocks set the same property in one cycle | ⚠️ Open. Which one wins has no rule yet |
 | A block is switched off while it is `waiting` | ⚠️ Open |
 | A loop of sets: A switches B, B switches A | ⚠️ Open |
 | Three blocks can't say a ladder, scaling in, or two trades together | ⚠️ Open, by choice. They are after v1 |
-| The agent changing a running strategy more widely than a range | ⚠️ Open |
+| The scout changing a running strategy more widely than a range | ⚠️ Open |
 | `each` over 50 coins is 50 copies of a group's state | ⚠️ Open. Not measured |
 
 ### CEL
@@ -138,7 +139,7 @@ The composer is Rust, so it uses the Rust crate.
 |---|---|
 | No type checker in the crate | our three checks |
 | No cost limit in the crate (issue #56, open since 2024-06-25) | rule 8 |
-| A parser panic on bad input, CVE-2025-62162, fixed in 0.11.4 | a current version; a panic restarts the instance from its last commit |
+| A parser panic on bad input, CVE-2025-62162, fixed in 0.11.4 | a current version; a panic restarts the program from its last commit |
 | No sort in CEL | the harness ranks |
 | A slow formula holds up every event behind it, a close included | rule 8 |
 | The dry run misses the side of `a \|\| b` it didn't take | ⚠️ Open. It is caught only when it runs. A real checker is the fix |
@@ -177,7 +178,7 @@ All of it.
 | The door or the scout never answers | rule 11 |
 | A deadline is only as exact as its clock room | a finer room, such as `clock.1s`, at the price of more events |
 | A gap leaves blocks unable to say | an entry is blocked and an exit is held; a stop already set at the venue still stands |
-| A panic in wasm kills the instance | restart from the last commit |
+| A panic in wasm kills the program | restart from the last commit |
 | Events arrive faster than cycles finish | rule 13: the mailbox holds at most one message per room, plus the asks still open |
 | `selectors`, `cssparser` and a JSON Schema crate must build to wasm | ⚠️ Open. Taken as true; the first build shows it |
 
@@ -192,7 +193,7 @@ The composer is always on. The scout is a model in a conversation. A coding harn
 | In v1 | After v1 |
 |---|---|
 | `select`, `read`, `fill`, `set` | tools a strategy declares itself |
-| notify, and ask with a deadline | pre and post hooks on the agent's input |
+| notify, and ask with a deadline | pre and post hooks on the scout's input |
 
 #### Costs
 
@@ -226,7 +227,7 @@ All of it.
 | Runs pile up, one per exploration that went live | rule 5: trades per day and money out cap them |
 | An exploration that finds nothing holds back every new one | rule 4: a second one would find nothing either |
 | A green arrow on a loss | rule 6 |
-| Many explorations and runs of one strategy alive at once | the harness holds one instance for each ([the harness](/reference/composer/harness)) |
+| Many missions of one strategy alive at once | the harness holds each one's block states and stores apart ([the harness](/reference/composer/harness)) |
 
 ### The strategy file
 
@@ -256,6 +257,7 @@ A web page is one document: a tree of elements, each with a type and attributes.
 - **CEL:** a selector is a literal string, so the harness knows what every formula reads before anything runs.
 - **Connections:** CEL passes JSON between connections, so a room's list can be shaped into a function's input. CEL shapes a function's input but never makes the call, because the answer takes time.
 - **The harness:** gathering only reads, so making a gathered call again after a crash is harmless. The composer never reads the wall clock, so a replay gives the same result. A room's message is a list that repeats recent items, so the newest message stands for the older ones still in the mailbox.
+- **The strategy file:** a field the schema doesn't know refuses the file, because a key nobody reads is a promise nobody keeps.
 - **The interface:** a second explorer would only repeat the first. The same strategy on the same data does the same thing, so one is enough.
 
 ## Settled
@@ -270,7 +272,7 @@ A web page is one document: a tree of elements, each with a type and attributes.
 | 6 | Data moves by two verbs: `subscribe` to a room, `call` a tool. No URLs |
 | 7 | A room carries a list of recent items, each with an id |
 | 8 | A thread is a server with handlers. It is not an MCP server |
-| 9 | No clusters. Mode and coins come from the thread a block connects to |
+| 9 | Mode and coins come from the thread a block connects to |
 | 10 | Three groups: `line`, `if`, `all`. Three blocks: `logic`, `listen`, `order`. A stop, a take profit or a close is an order block |
 | 11 | The composer and the scout talk over a channel, not a second model |
 | 12 | The tree runs in sync: gather every input, run once, one cycle at a time |
@@ -279,40 +281,4 @@ A web page is one document: a tree of elements, each with a type and attributes.
 
 ## The rules
 
-These hold across every part. Each part's own rules are on its page.
-
-### The composer and the host
-
-1. **A strategy is data, and one engine runs it.** No strategy is ever compiled or turned into code.
-2. **The composer is threadlike:** one release with a manifest. Each deployment gets its own instance, as a thread gets one per orb.
-3. **The host does two jobs: the door and the record.** It runs no strategy logic.
-4. **The door is a permission:** a binding the manifest grants. Without it the ask can't be made, and the door still checks every trade.
-5. **You approve exactly what runs.** Approval is of the strategy file's hash, and a mission keeps the version it started under.
-
-### Trades
-
-6. **Many trades in one run.** The composer holds nothing back and records each trade with its own id. [The policy](/concepts/policy) caps how many may open, and the door enforces it.
-7. **Every opening has a way out.** An order that opens a trade must be able to reach an order that closes it, or carry a stop, or the strategy is refused.
-8. **A close never sells more than its own trade holds,** and several stops on one coin together never lock more than is held.
-9. **An order whose reply never arrived is `unknown`.** The host asks the venue by id, and no second open is sent.
-
-### Guards
-
-10. **Stale data blocks entries.** Exits still run.
-11. **Can't say holds an exit and blocks an entry.**
-12. **No trade without a readable stop,** checked before the trade takes a place.
-13. **A missing stop is put back,** for every open trade.
-14. **Paused or winding down means exits only.**
-15. **A late scout answer is a no.**
-
-### Bounds and errors
-
-16. **No block lives forever.** A block that can pass more than once says its bound: `once`, `max n`, `ttl n` or `cooldown n`.
-17. **Every block that asks says what happens when it fails.** A catch can retry with a limit, go back to an earlier block, kill its group, or pass the error up.
-18. **Errors climb:** block, group, strategy, scout, you. The scout may close or reduce a trade, never flatten everything or lift a kill.
-19. **A close is retried, never dropped.** An issue is raised after 3 tries.
-
-### Tests
-
-20. **A test is a replay:** the same engine, the same events, the same asks out.
-21. **What a test can't make the same is listed, never faked:** live quotes, USD limits priced from today's prices, kills, a venue refusing an order, and network timing.
+The 21 rules that hold across every part are on [the composer's rules](/reference/composer/overview). Each part's own rules are on its page.

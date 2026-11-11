@@ -3,17 +3,17 @@ title: "The interface"
 description: "What is shown of a strategy: missions that explore, missions that are live, and each mission's journal."
 ---
 
-<Note>**Settled, not built.** Build plan phase 6. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** Build plan 6.7. [How to read the spec](/reference/conventions).</Note>
 
 ## Fields
 
 | Part | Is |
 |---|---|
-| Exploration | one pass of a strategy, looking for a trade. It has no money at stake |
-| Run | an exploration that has opened a trade: a live exploration |
+| Mission | one pass of a strategy, with the states `exploring`, `live`, `closing` and `closed`. One id, from exploring to closed. It can hold several trades |
+| Exploration | a mission that is `exploring`. It has no money at stake |
+| Run | a mission that is `live`: it has had its first fill |
 | Schedule | how often the strategy checks whether to start a new exploration |
 | Sidebar | the list of explorations and runs, each with its sign |
-| Mission | one exploration and the run it becomes. One id, from exploring to closed |
 | The mission's journal | the transcript of one mission: the composer's messages, the scout's thoughts and answers, the user's words, fills and refusals ([the journal room](/reference/threads/rooms/journal)) |
 
 ### The three signs
@@ -26,10 +26,10 @@ description: "What is shown of a strategy: missions that explore, missions that 
 
 ## Rules
 
-1. **An exploration opens no live trade. It wanders.** It becomes a run the moment its first trade opens.
+1. **An exploration has no fill yet. It wanders.** It becomes a run the moment its first fill arrives.
 2. **One exploration per strategy at a time.** "Every 2 seconds" means: every 2 seconds, if none of this strategy's explorations is still exploring, start one.
 3. **A run doesn't hold back the next exploration.** Once an exploration has gone live, the schedule may start another. One strategy can have many runs alive, the way a coding harness has many chats.
-4. **A second explorer would only repeat the first.** To make explorations differ, bind a value to a range ([connections](/reference/composer/connections)).
+4. **A second explorer would only repeat the first.** To make explorations differ, set a value to `scout` with a range ([connections](/reference/composer/connections)).
 5. **The policy is what stops it.** The user sets how many trades may open per run and per day, and how much money may go out. Past a cap the door refuses, and no new exploration starts.
 6. **An arrow is decided by the sign of the realized profit or loss,** never by how the run ended. A losing trade that closed normally is an arrow down.
 7. **An arrow is never faked.** With no result yet, the sign is the chart glyph.
@@ -37,6 +37,10 @@ description: "What is shown of a strategy: missions that explore, missions that 
 9. **The scout's answer is an entry too, with its result:** which blocks it changed, and which refused it and why.
 10. **Opening a mission in the sidebar shows its journal,** as a transcript. A closed mission's journal is read-only.
 11. **An exploration and the run it becomes are one mission,** with one id and one journal.
+12. **A mission's screen has four one-click actions:** close all or part, tighten the stop, stop new entries for this mission, and ask the scout to look now. Each goes through the door or the kill switch, as the same request typed in chat would.
+13. **A closed mission says what closed it:** a block, the venue's own stop, the user, or a kill.
+14. **The history page lists every mission across sectors,** filtered by state and date. Each opens its journal.
+15. **A journal entry shows who wrote it,** the scout's confidence where it gave one, and a way to rate it.
 
 ## Example
 
@@ -46,7 +50,7 @@ A strategy set to every 2 seconds.
 00:00  exploration A starts                    sidebar: A  chart
 00:02  A is still exploring → nothing starts
 00:04  A is still exploring → nothing starts
-00:05  A opens a trade: it is now run A        sidebar: A  chart
+00:05  A has its first fill: it is now run A    sidebar: A  chart
 00:06  none is exploring → exploration B starts sidebar: A  chart · B  chart
 00:31  run A closes, +12.40                    sidebar: A  up    · B  chart
 ```

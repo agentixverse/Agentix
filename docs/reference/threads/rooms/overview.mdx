@@ -1,11 +1,11 @@
 ---
 title: "Rooms"
-description: "A room is a named subject a thread publishes lists in. Items, messages, names, and the rules of the bus."
+description: "A room is a named place a thread publishes lists in. Items, messages, names, and the rules of the bus."
 ---
 
-<Note>**Settled, not built.** Built today (build plan 1.3 and 2.6): the router, with subjects, the newest value per subject and a queue per subscriber; a binding per permission; threads that publish one message at a time. The two verbs, lists, the kit and the clock rooms are build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** Built today (build plan 1.3 and 2.6): the router, with the newest value per room and a queue per listener; a binding per permission; threads that publish one message at a time. The two verbs, lists, the kit and the clock rooms are build plan 6.2. [How to read the spec](/reference/conventions).</Note>
 
-A room is a named subject a thread publishes lists of recent items in. The host routes; it doesn't make data or trade.
+A room is a named place a thread publishes lists of recent items in. The host routes; it doesn't make data or trade.
 
 ## Schema
 
@@ -13,12 +13,12 @@ A message:
 
 ```js
 {
-  room: "market.binance.SOL-USDT.bar.1h",
+  room: "market.binance.binance:SOL-binance:USDT.bar.1h",
   source: "binance@1.2.0",                     // the release that published it
   sent: 1793109600412,                         // when it was published
   items: [
-    { id: "1793102400000", time: 1793102400000, visible_at: 1793106000000, body: { o: 144.2, h: 145.3, l: 143.9, c: 145.1, v: 8421 } },
-    { id: "1793106000000", time: 1793106000000, visible_at: 1793109600000, body: { o: 145.1, h: 146.0, l: 144.8, c: 145.7, v: 6130 } },
+    { id: "1793102400000", time: 1793102400000, visible_at: 1793106000000, body: { open: 144.2, high: 145.3, low: 143.9, close: 145.1, volume: 8421 } },
+    { id: "1793106000000", time: 1793106000000, visible_at: 1793109600000, body: { open: 145.1, high: 146.0, low: 144.8, close: 145.7, volume: 6130 } },
   ],
 }
 ```
@@ -29,7 +29,7 @@ A message:
 
 | Part | Is |
 |---|---|
-| Room | a named subject a thread publishes lists in, such as `market.binance.SOL-USDT.bar.1h` or `data.noaa.rainfall.miami` |
+| Room | a named place a thread publishes lists in, such as `market.binance.binance:SOL-binance:USDT.bar.1h` or `data.noaa.rainfall.miami` |
 | Item | one entry in a list: `{ id, time, visible_at, body }` |
 | Tool | something a thread answers: input in, one output back. See [tools](/reference/threads/tools/overview) |
 | Clock room | a room the host publishes in, such as `clock.5s` or `clock.1h` |
@@ -43,7 +43,7 @@ The composer, an agent, a panel and a thread use the same two.
 
 | Verb | Does |
 |---|---|
-| `subscribe(room, { last })` | joins a room. Each message is a list |
+| `subscribe(room, { last })` | joins a room as a listener. Each message is a list |
 | `call(tool, input)` | asks one thread, gets one answer |
 
 ### Item
@@ -75,7 +75,7 @@ Names have dots, read from left to right.
 | [`market.<thread>.<assets>.depth`](/reference/threads/rooms/depth) | the same thread |
 | [`orders.{orb}.report`](/reference/threads/rooms/orders-report) | the trading thread, one item per report |
 | [`statement.{orb}`](/reference/threads/rooms/statement) | the network thread, or the paper venue on a paper orb |
-| [`data.<thread>.<topic>`](/reference/threads/rooms/data) | a data thread, such as `data.cryptonews.eth` |
+| [`data.<thread>.<topic>`](/reference/threads/rooms/data) | a data thread, such as `data.cryptonews.news-eth` |
 | [`journal.<sector>.<mission>`](/reference/threads/rooms/journal) | the host, after each entry of that mission is written |
 | [`journal.<sector>`](/reference/threads/rooms/journal) | the host, for entries that belong to no mission |
 | [`clock.<interval>`](/reference/threads/rooms/clock) | the host |
@@ -101,13 +101,13 @@ Each worker has one private Unix socket with one entry, owned by the kit. It car
 
 ## Rules
 
-1. A message is a list of recent items, oldest first.
+1. A message is a list of recent items, oldest first. A list may be one item long: the statement room's list holds one item, the newest statement.
 2. Every item has an id, and an id's body never changes. A correction is a new item.
-3. A reader posts each id once. It keeps the id of the last item it posted.
-4. A list that doesn't reach back to that id is a gap, and the reader knows. It raises its `last`, or calls the room's `history` tool.
+3. A listener acts on each id once. It keeps the id of the last item it acted on.
+4. A list that doesn't reach back to that id is a gap, and the listener knows. It raises its `last`, or calls the room's `history` tool.
 5. A room serves the longest `last` any listener asked for, up to its `max`. A shorter ask is ignored.
 6. The length is never a contract. A list can be longer or shorter than asked. Take what is needed from the end, and fall back if there is less.
-7. A joiner is handed the room's newest message at once.
+7. A new listener is handed the room's newest message at once.
 8. A thread publishes only in rooms it declared, and every body is checked against the room's schema.
 9. A room with `{orb}` in its name is private. The host fills it in, and only that orb's listeners may join.
 10. The host keeps the newest message per room and no history. The past is the thread's `history` tool.
@@ -140,15 +140,15 @@ export default thread({
 
 | Case | What happens |
 |---|---|
-| A reader wants 50 bars and the list has 200 | it takes the last 50 |
+| A listener wants 50 bars and the list has 200 | it takes the last 50 |
 | It wants 50 and a new coin has 3 | it can't say |
 | Its last id is in the list | it posts the items after it |
 | Its last id is not in the list | a gap: rule 4 |
-| It joins for the first time | everything in the newest message is new |
+| A listener joins for the first time | everything in the newest message is new |
 | The same list arrives twice | nothing is new, so nothing wakes |
 | It was away an hour on a room of fills | a gap: rule 4. The door's sweep still asks about anything in flight that went quiet |
 | It restarts | the same as a first join, with its saved last id |
-| A thread reads another thread's room | the same, through `listens` |
+| A thread listens to another thread's room | the same, through `listens` |
 | A venue pushes | it runs as a Durable Object with `preventEviction` |
 | A tool doesn't answer in time | the caller gets `timeout` |
 | A venue is down | the room's message is `venue_down`, until a list can be published again |

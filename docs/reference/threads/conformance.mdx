@@ -3,7 +3,7 @@ title: "Conformance"
 description: "agx test: what it checks of a thread, and its flags."
 ---
 
-<Note>**Settled, partly built.** `agx test` and the paper entry run today. The two verbs and rooms are build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** `agx test` and the paper venue run today. The two verbs and rooms are build plan 6.2. [How to read the spec](/reference/conventions).</Note>
 
 `agx test` starts a thread in the same sandbox it will run in, drives it with the two verbs on the real bus, and reports what passed, what failed, and what it couldn't check. A check it can't run is never counted as a pass.
 
@@ -38,7 +38,7 @@ bun run agx test ./my-thread
 | `--orders` | sends orders. To a real thread only with `--testnet <origin>` named, one of its `hosts` |
 | `--testnet <origin>` | the test venue to send orders to |
 | `--assets` | the list to use, as ids separated by commas: `--assets binance:ETH,binance:USDT`. By default, the first thing a thread lists |
-| `--paper` | runs it with [the paper entry](/reference/threads/paper-venue) in front, as on a paper orb. A thread with no order code of its own, such as `paper-dex`, needs this |
+| `--paper` | runs it with [the paper venue](/reference/threads/paper-venue) in front, as on a paper orb. A thread with no order code of its own, such as `paper-dex`, needs this |
 | `--secrets <file>` | gives it logins, as a JSON object of names and values. They stay out of the report |
 | `--json` | the report for a machine. It exits 0 only with no failures |
 

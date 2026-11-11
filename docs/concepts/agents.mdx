@@ -3,7 +3,7 @@ title: "Agents and missions"
 description: "One scout per mission, from exploring to closed, and a compliance officer for what doesn't add up."
 ---
 
-<Note>**Settled, partly built.** Built today (flow 06): a scout per sector that judges every signal, a manager per mission, and the compliance officer, on Mastra. The scout as part of a strategy, asked only by a block over [the agent channel](/reference/composer/agent-channel), is build plan 6.7. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** The compliance officer is built (flow 06), on Mastra. The scout as part of a strategy, asked only by a block over [the agent channel](/reference/composer/agent-channel), is build plan 6.7. The note at the end says what runs today. [How to read the spec](/reference/conventions).</Note>
 
 Two agents with narrow jobs, as in a trading firm: a scout runs one mission from start to finish, and [the compliance officer](/reference/laws/reconciliation#the-compliance-officer) looks into what doesn't add up.
 
@@ -12,7 +12,7 @@ Two agents with narrow jobs, as in a trading firm: a scout runs one mission from
 | **Scout** | one per mission, from exploring to closed | the mission's journal | answer when a block asks; talk with you; close or arm a stop once the mission is live |
 | **Compliance officer** | one per sector | the issue it is on | explain a difference between the record and the venue |
 
-There is no separate manager. The agent that explored is the one that minds the trade, as in the previous app, where one agent ran a mission from scouting to closed.
+The scout that explored is the one that minds the trade, as in the previous app, where one agent ran a mission from scouting to closed.
 
 ## What an agent is
 
@@ -27,7 +27,7 @@ One runner and a definition: **what it listens to, the tools it has, and its sco
 
 ## The scout
 
-**The scout belongs to the strategy, and speaks only when a block asks.** Nothing sends every opening past it. A block that wants a judgement says so, carries `directions` in your words, and sets a deadline.
+**The scout belongs to its mission, and speaks only when a block asks.** Nothing sends every opening past it. A block that wants a judgement says so, carries `directions` in your words, and sets a deadline.
 
 <Steps>
   <Step title="A block asks">The composer writes an ask into the mission's journal, and the scout sees it on its next turn: the block's number and title, its `directions`, the values the block read, and a deadline.</Step>
@@ -61,11 +61,9 @@ One runner and a definition: **what it listens to, the tools it has, and its sco
 - **The store is Agentix's own.** The model framework keeps no memory and no database. It is handed the conversation, built from the journal, on each call.
 - **What the model sees and what you see are the same entries.** There is one copy, so they can't disagree.
 
-Built today: agent memory in a second database, `memory.db`, kept by the framework. Moving it into the journal is build plan 6.7.
-
 ## Missions
 
-**A mission is one pass of a strategy, from the moment it starts looking to the moment it is out of the market.** It begins as an [exploration](/reference/composer/interface), with no money at stake. When its first trade opens it is a run. It can hold more than one trade, each with its own id, and [the policy](/concepts/policy) caps how many.
+**A mission is one pass of a strategy, from the moment it starts looking to the moment it is out of the market.** It begins `exploring`, an [exploration](/reference/composer/interface), with no money at stake. On its first fill it goes `live`: a run. It can hold more than one trade, each with its own id, and [the policy](/concepts/policy) caps how many.
 
 ```mermaid
 stateDiagram-v2
@@ -85,8 +83,6 @@ This is how the previous app worked: its Action Room showed one mission's journa
 
 Asks in flight and missions that never tried their entry are dropped at a restart. Their moment has passed.
 
-Built today: a mission is one trade, one per orb and list of assets, and the journal is kept per sector with no mission on the entry. A mission as a pass of a strategy, with its own journal, is build plan 6.7 and 6.8.
-
 ## Once the mission is live
 
 The same scout stays with the mission.
@@ -102,4 +98,4 @@ The same scout stays with the mission.
 
 **A strategy has one mission exploring at a time.** Once that mission goes live, the strategy may start another, each with its own scout and its own journal. [The policy](/concepts/policy) decides how far that goes: how many trades may open per run and per day, and how much money may go out. Past a cap, no new mission starts.
 
-Built today: a scout per sector and a manager per mission. One scout per mission is build plan 6.7.
+Built today: one journal per sector, with the mission inside each entry's content or cause; a scout per sector and a manager per mission. The scout's memory is in a second database, `memory.db`, kept by the framework. One scout per mission, the mission on every entry, and the memory in the journal are build plan 6.7.

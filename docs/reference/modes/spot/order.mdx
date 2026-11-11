@@ -72,7 +72,7 @@ The attached order takes the other side, for the quantity that filled. With both
 ## Rules
 
 1. **One order has one type.** The type decides which fields are needed, and nothing else does.
-2. **Every thread that trades `spot` serves `market`.** A kill has to be able to close at any moment, whatever the price.
+2. **Every thread that trades `spot` serves `market`.**
 3. **A thread serves only the types it declares.** The door refuses any other before anything is sent.
 4. **Spot opens only with a buy.** A sell is of what is held, and selling more is refused, so a sell can never open a short.
 5. **A resting order is the venue's.** It fires while Agentix is off, and its action is `resting` until it fills or is cancelled.

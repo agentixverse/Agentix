@@ -45,7 +45,7 @@ The answer is a report. Each new report is also an item in [`orders.{orb}.report
 7. A `reduce_only` order may only make a position smaller, never flip it. A mode that can flip says so. A `spot` close can't flip: selling more than is held is refused.
 8. A bracket opens a position with its stop and target attached, if the venue supports it.
 9. Amounts are whole numbers in strings. `1e21` is refused.
-10. A report that names the wrong assets, or doesn't [match](/modes/overview#a-trade) the trade as its mode reads it, is not applied. Examples: the wrong side, the wrong asset, or more than was asked.
+10. A report that names the wrong assets, or doesn't [match](/modes/overview#an-order) the trade as its mode reads it, is not applied. Examples: the wrong side, the wrong asset, or more than was asked.
 11. A venue's own refusal is not an error. It is a report with `state: "rejected"`.
 12. An order carries no mark saying it gets in or gets out. The door works out whether it adds to what is held or takes from it, from the fills so far and the order's side.
 13. An order that only takes from what is held is never measured against a USD limit, and a kill that stops new risk still lets it through.

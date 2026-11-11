@@ -3,7 +3,7 @@ title: "The agent channel"
 description: "How the composer and the scout talk: messages one way, four tools the other."
 ---
 
-<Note>**Settled, not built.** Build plan phase 6. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** Build plan 6.7. [How to read the spec](/reference/conventions).</Note>
 
 The agent channel carries messages from the composer to the scout, and four tools from the scout back to the composer.
 
@@ -13,14 +13,14 @@ The agent channel carries messages from the composer to the scout, and four tool
 |---|---|
 | Message | an entry the composer writes in the mission's journal between the scout's turns: `block.notified`, `block.asked` or `block.failed` |
 | Harness tool | what the scout calls to find or change a block. The same four for every strategy |
-| Budget | how many messages one deployment may send per minute |
+| Budget | 10 notes a minute for one deployment. A question to the scout is never counted or dropped |
 
 ### The three messages
 
 | Message | Sent by | Must the scout answer? |
 |---|---|---|
-| notify | a `listen` block, or any block with `directions` | no |
-| ask | a block that needs the agent's input: a field to fill, a go or no-go | yes, before the deadline |
+| notify | a `listen` block with `notify: true` | no |
+| ask | a `logic` block with `asks_scout`: a field to fill, a go or no-go | yes, before the deadline |
 | error | an error that climbed to the top | no, but it should tell the user |
 
 ### What a message carries
@@ -37,8 +37,8 @@ The agent channel carries messages from the composer to the scout, and four tool
 | Tool | Does |
 |---|---|
 | [`select`](/reference/composer/scout-tools/select) | lists the matching blocks: number, title, type, state |
-| [`read`](/reference/composer/scout-tools/read) | gives their fields, bindings, properties, store and last trace lines |
-| [`fill`](/reference/composer/scout-tools/fill) | sets a field's value, where its binding allows |
+| [`read`](/reference/composer/scout-tools/read) | gives their fields, properties, store and last trace lines |
+| [`fill`](/reference/composer/scout-tools/fill) | sets a field's value, where the field allows it |
 | [`set`](/reference/composer/scout-tools/set) | sets a property, where it may be set |
 
 ## Rules
@@ -47,7 +47,7 @@ The agent channel carries messages from the composer to the scout, and four tool
 2. A late answer is a no.
 3. An ask and an error are never dropped. An ask expires at its own deadline.
 4. A block's older notifies are replaced by its newest, with a count.
-5. Past the budget, notifies are counted and not sent, and the trace says so.
+5. Past the budget, notes are counted and not sent, and the trace says so.
 6. Every tool call becomes an event in the mailbox. It waits its turn like a bar does.
 7. Every call is checked. The answer lists each block it changed and each it refused, with the reason.
 8. No tool opens, closes or moves a trade. A tool changes a block. The block's logic decides. The door checks.
@@ -71,9 +71,9 @@ composer → scout   changed: 1.3a.1   refused: none
 | A news room sends a hundred items while the scout is thinking | rule 4: one notify per block, with a count |
 | The scout answers an ask after its deadline | rule 2 |
 | The scout fills `qty` with 500 on a 50..150 range | [`fill`](/reference/composer/scout-tools/fill#rules) refuses it |
-| A field is bound open | the user or the scout fills it before deploy. The strategy can't deploy until none is left |
-| A field is bound to a range the agent picks from | the scout fills it on an ask, each time the block needs it. It is journaled |
-| The scout wants to close a trade | it asks the door, as agents do today. It doesn't use these tools |
+| A field is a value connection set `open` | the user or the scout fills it before deploy. The strategy can't deploy until none is left |
+| A field is a `scout` value with a range | the scout fills it on an ask, each time the block needs it. It is journaled |
+| The scout wants to close a trade | it asks the door. It doesn't use these tools |
 
 ## See also
 

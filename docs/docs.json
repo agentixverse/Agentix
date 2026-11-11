@@ -244,6 +244,7 @@
           {
             "group": "Composer",
             "pages": [
+              "reference/composer/overview",
               "reference/composer/strategy-file",
               "reference/composer/connections",
               {
@@ -281,6 +282,7 @@
           {
             "group": "Laws",
             "pages": [
+              "reference/laws/door",
               "reference/laws/kill-switch",
               "reference/laws/reconciliation",
               "reference/laws/state-machine",
@@ -301,7 +303,8 @@
               "project/thread-ui-plan",
               "project/words",
               "project/decisions",
-              "project/state-machine-checks"
+              "project/state-machine-checks",
+              "project/replaced-tables"
             ]
           }
         ]

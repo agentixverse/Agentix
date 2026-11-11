@@ -3,7 +3,7 @@ title: "lend::borrow"
 description: "Borrowing against what was supplied."
 ---
 
-<Note>**Spec, not built.** Most need new kinds in `instruments.kinds`. Each has its own trade, and a thread may need tools beyond `trade`. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** A borrow isn't a buy or a sell, so it has its own order. Its thread needs the `sign` capability and tools beyond `trade`: the borrow rate and the health factor. [How to read the spec](/reference/conventions).</Note>
 
 `lend::borrow` borrows against what was supplied. If the collateral falls too far, anyone can liquidate it.
 

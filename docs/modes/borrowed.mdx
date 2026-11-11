@@ -5,7 +5,7 @@ description: "Holding more than you paid for, or shorting a coin, with money or 
 
 Here you borrow from the venue, either money to hold more of a coin, or the coin itself to short it. You owe interest for as long as the loan is open, and the venue can sell your position to get its loan back.
 
-<Info>**Spec, not built.** Agentix refuses these everywhere for now. When built, a short needs two keys: a thread declaring the mode, and your policy's `modes` allowing it.</Info>
+<Info>**Settled, not built.** Agentix refuses these everywhere for now. When built, a short needs two keys: a thread declaring the mode, and your policy's `modes` allowing it.</Info>
 
 ## `spot::isolated`
 
@@ -17,4 +17,4 @@ The same, drawing on the account's shared pool, so one position's profit can hol
 
 ## Why `spot::cross` costs more to rehearse
 
-It must value the whole pool at every step, with a price for every coin held. So it costs more, and a unit test of one cluster can't stand behind it alone.
+It must value the whole pool at every step, with a price for every coin held. So it costs more, and a unit test of one position can't stand behind it alone.

@@ -3,7 +3,7 @@ title: "spot::cross"
 description: "The cross borrowed spot mode: positions draw on the account's shared pool."
 ---
 
-<Note>**Spec, not built.** [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** [How to read the spec](/reference/conventions).</Note>
 
 `spot::cross` is `spot::isolated` drawing on the account's shared pool. It needs [funding](/reference/modes/funding) of `cross` or `portfolio`.
 
@@ -14,7 +14,7 @@ description: "The cross borrowed spot mode: positions draw on the account's shar
 | **Its list** | `[base, quote]`, as `spot::isolated` |
 | **You hold** | every coin and every loan in one pool |
 | **Worst case** | the whole pool |
-| **A thread declares** | `trade: { "spot::cross": { order_types: ["market", "stop"], sides: ["long", "short"], max_leverage: 3 } }` |
+| **A thread declares** | `trade: { "spot::cross": { order_types: ["market", "stop_loss"], sides: ["long", "short"], max_leverage: 3 } }` |
 | **A thread serves** | all of `spot::isolated`'s reads, plus how the venue values each coin as collateral |
 | **A USD limit measures** | the whole position, as in `spot::isolated` |
 | **Money in the books** | as in `spot::isolated`. A liquidation can touch every position |

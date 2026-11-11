@@ -14,7 +14,7 @@ Every orb keeps its own accounts.
 | Account | Holds |
 |---|---|
 | `asset:<coin>` | what the orb holds of one coin, on the platform |
-| `position:<mission>` | one open trade's size, in its coin |
+| `position:<mission>` | what one mission holds of one list of assets, summed over its trades, in each coin |
 | `fees` | what the platform charged |
 | `pnl` | profit and loss realized by closing |
 | `external` | what the user moved in or out: deposits and withdrawals |
@@ -35,14 +35,14 @@ Entries are never changed or deleted. A correction is a new entry, naming who ap
 
 ## What a thread provides
 
-One read: [a statement as of a moment](/reference/threads/tools/statement).
+One tool: [`statement`](/reference/threads/tools/statement), a statement as of a moment.
 
 ## The process
 
 <Steps>
-  <Step title="Match: code, exact">The thread broadcasts its statement, and reconciliation listens. If anything is still on its way, that statement is skipped, and the next one decides. An action stuck `unknown` doesn't skip it: the coins of that action's list aren't compared until it is answered, and everything else still is, so one lost reply can't blind the whole account. Otherwise Agentix's record and the statement are compared, account by account. A line carrying our `client_id` belongs to that action, so Agentix asks the thread about it, through the one path every fill takes. Anything still in flight is a **timing difference**: listed, not judged, until it clears. A line with no action explains itself: it posts to `external` if its kind says deposit, withdrawal or transfer, and to `platform` otherwise. Everything else goes to `suspense`. **The first statement opens the books:** whatever the account holds then posts to `external`.</Step>
-  <Step title="Freeze: code, at once">While `suspense` isn't zero for an orb, beyond a dust amount the user sets in USD, **the orb takes no new risk.** While a trade's position is in suspense, **its automatic actions are frozen**: its exits, its stops, its manager's tools. Both are reasons on the [kill switch](/reference/laws/kill-switch), and only clearing the suspense lifts them.</Step>
-  <Step title="Investigate: the compliance officer">Nothing calls it. It listens: a difference raises a kill, the kill opens an issue, and the officer hears the issue open. It reads the evidence for each suspense item: the statement's lines and open orders, the journal, the trade's manager's notes. It may ask the thread more read-only questions. It writes a finding: *"Binance liquidated the ETH position at 3,100 at 14:02. Order 88123, marked LIQUIDATION."*</Step>
+  <Step title="Match: code, exact">The thread publishes its statement in [the statement room](/reference/threads/rooms/statement), and reconciliation listens. If anything is still on its way, that statement is skipped, and the next one decides. An action stuck `unknown` doesn't skip it: the coins of that action's list aren't compared until it is answered, and everything else still is, so one lost reply can't blind the whole account. Otherwise Agentix's record and the statement are compared, account by account. A line carrying our `client_id` belongs to that action, so Agentix asks the thread about it, through the one path every fill takes. Anything still in flight is a **timing difference**: listed, not judged, until it clears. A line with no action explains itself: it posts to `external` if its kind says deposit, withdrawal or transfer, and to `platform` otherwise. Everything else goes to `suspense`. **The first statement opens the books:** whatever the account holds then posts to `external`.</Step>
+  <Step title="Freeze: code, at once">While `suspense` isn't zero for an orb, beyond a dust amount the user sets in USD, **the orb takes no new risk.** While a mission's position is in suspense, **its automatic actions are frozen**: its exits, its stops, its scout's tools. Both are reasons on the [kill switch](/reference/laws/kill-switch), and only clearing the suspense lifts them.</Step>
+  <Step title="Investigate: the compliance officer">Nothing calls it. It listens: a difference raises a kill, the kill opens an issue, and the officer hears the issue open. It reads the evidence for each suspense item: the statement's lines and open orders, the journal, the mission's own entries. It may ask the thread more read-only questions. It writes a finding: *"Binance liquidated the ETH position at 3,100 at 14:02. Order 88123, marked LIQUIDATION."*</Step>
   <Step title="Propose: the compliance officer">It proposes an adjusting entry: the accounts, the amounts, the explanation, and the statement lines it cites.</Step>
   <Step title="Verify: code">The agent names the coin, the amount, the account and the lines. Code builds the entry, so it always cancels out. It must clear the suspense item exactly, against `platform`, `fees` or `external` and nothing else, citing lines that exist, each explaining only one entry. Anything else is rejected with the reason, and after three refusals it stops proposing and it goes to the user. The agent can't make up money.</Step>
   <Step title="Approve">A small amount of a kind the platform names, such as a 1.20 USDC funding fee, is posted at once with the agent's note, once the user sets `auto_approve_usd`. Anything bigger, unusual, against the user's own money, or a position, goes to the user with the write-up: approve or reject. Unset, everything goes to the user. Everything is checked again when the user approves, and an entry whose money has moved goes stale.</Step>
@@ -53,12 +53,12 @@ One read: [a statement as of a moment](/reference/threads/tools/statement).
 
 | The platform shows | Agentix does |
 |---|---|
-| A trade's position smaller, or gone | Its automatic actions freeze. Explained, such as a liquidation or a close on the website: posted to `platform`, and the trade closes. Unexplained: the trade is **disputed** until the user decides, with `POST /missions/:id/accept_position` |
-| A position Agentix never opened | Never adopted on its own. The orb takes no new risk. The user marks it as outside Agentix's care, with `POST /orbs/:id/outside_care`. Taking it into a trade isn't built |
+| A mission's position smaller, or gone | Its automatic actions freeze. Explained, such as a liquidation or a close on the website: posted to `platform`, and the mission closes. Unexplained: the mission is **disputed** until the user decides, with `POST /missions/:id/accept_position` |
+| A position Agentix never opened | Never adopted on its own. The orb takes no new risk. The user marks it as outside Agentix's care, with `POST /orbs/:id/outside_care`. Taking it into a mission isn't built |
 | A balance off, positions agreeing | Explained, such as fees, funding, interest or a deposit: posted. Unexplained: suspense, and the user, with `POST /orbs/:id/accept_balances`. Money that comes back clears it by itself |
 | A stop still waiting at the platform | Read from `open_orders`, so the orb is never skipped while a stop waits. One missing from there has moved, so the thread is asked about it |
 | A difference below dust | Posted, and on the record |
-| No statement, three reads in a row | The orb is **unverified**: no new risk, and only closes the user starts |
+| No statement for three clock messages in a row | The orb is **unverified**: no new risk, and only closes the user starts |
 
 ## Routes
 
@@ -78,7 +78,7 @@ One read: [a statement as of a moment](/reference/threads/tools/statement).
 3. The officer can open a review itself. A review blocks nothing, and the user waves it away.
 4. Approving is a button, not a chat. Typing "yes, post it" moves nothing. Only the button reaches code, which checks everything again.
 5. The officer offers no tool that posts, approves or lifts.
-6. Open issues are listed in the Actions list in the sidebar, on the issue's screen, as a mark on a frozen trade's row, and in Observatory → Agents (on or off, `auto_approve_usd`, `dust_usd`, past issues, the daily closes).
+6. Open issues are listed in the Actions list in the sidebar, on the issue's screen, as a mark on a frozen mission's row, and in Observatory → Agents (on or off, `auto_approve_usd`, `dust_usd`, past issues, the daily closes).
 
 ## The compliance officer
 

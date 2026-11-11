@@ -78,15 +78,15 @@ The same few helpers run wherever a list arrives: at install, at deploy, at the 
 
 | Not in the list | Where it goes |
 |---|---|
-| How much, which side, leverage, a price range | the rest of [the mode's trade](/modes/overview#a-trade), beside the list |
+| How much, which side, leverage, a price range | the rest of [the mode's order](/modes/overview#an-order), beside the list |
 | How an account is funded | [the orb's funding](/modes/funding) |
 | Which account | the `trade` connection's [lane](/concepts/strategies#lanes) |
 | What a block reads, beyond the list | the block |
-| A name to show the user | the thread's `display` in `instruments://`, such as `ETH/USDC`. Nothing reads it |
+| A name to show the user | the thread's `display` in the `instruments` tool, such as `ETH/USDC`. Nothing reads it |
 
-### In a read
+### In a tool call
 
-A read's address is the list, with each asset as one part of the path: `market://ETH/USDC/ohlc`. Only a position's own flat list goes in an address. **Open question:** how a thread serves reads on a nested list such as `lend::borrow`. Probably one read per part, decided with the first one built.
+A tool takes the list as its `assets` input: `call("binance.bars", { assets: ["binance:ETH", "binance:USDT"], ... })`. Only a position's own flat list goes in a call. No tool serves a nested list such as `lend::borrow` yet.
 
 ### Who owns a level
 
@@ -99,9 +99,9 @@ A read's address is the list, with each asset as one part of the path: `market:/
 
 | What is wanted | How it's said | Status |
 |---|---|---|
-| The same rule on each list | a connection's lists: a group with `each` runs one copy per list | phase 6 |
-| One decision over them all, such as holding the strongest three | a block outside the `each` group: it sees every list together, and the harness ranks them ([connections](/reference/composer/connections)) | phase 6 |
-| Lists that open and close as one, such as a basis trade | `together`, a node of its own, since a fill on one side and not the other needs rules of its own | 12.4 |
+| The same rule on each list | a connection's lists: a group with `each` runs one copy per list | 6.4 |
+| One decision over them all, such as holding the strongest three | a block outside the `each` group: it sees every list together, and the harness ranks them ([connections](/reference/composer/connections)) | 6.4 |
+| Lists that open and close as one, such as a basis trade | `together`, a group of its own, not built (build plan 12.4) | 12.4 |
 | Each inner list moving as one basket, `[[s1, s2, s3], [s4]]` | `together`, once per basket | 12.4 |
 
 ## Rules

@@ -3,7 +3,7 @@ title: "cfd"
 description: "The CFD: a broker's contract on a price."
 ---
 
-<Note>**Spec, not built.** [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** [How to read the spec](/reference/conventions).</Note>
 
 `cfd` is a broker's contract on a price, such as a currency, a commodity or an index. The underlying is never touched, and the broker is usually on the other side.
 
@@ -14,7 +14,7 @@ description: "The CFD: a broker's contract on a price."
 | **Its list** | `[tracks]`: the price it follows, in the account's currency |
 | **You hold** | a position at the broker, with margin against it |
 | **Worst case** | the margin, or more, depending on the broker and on the country's rules |
-| **A thread declares** | `trade: { cfd: { order_types: ["market", "stop"], sides: ["long", "short"], max_leverage: 30 } }`. It needs a new kind in `instruments.kinds` |
+| **A thread declares** | `trade: { cfd: { order_types: ["market", "stop_loss"], sides: ["long", "short"], max_leverage: 30 } }`. It needs a new kind in `instruments.kinds` |
 | **A thread serves** | quotes, the broker's margin rate, its overnight charge and the hours its market is open |
 | **A USD limit measures** | the whole position |
 | **Money in the books** | profit or loss in the account's currency, and overnight charges as `lines` |

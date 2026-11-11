@@ -3,7 +3,7 @@ title: "Policy"
 description: "Rules that belong to a place. Change them, never skip them."
 ---
 
-A policy is a file of blocks that belongs to a place, not to a strategy. **Context blocks** advise the agents; **threshold blocks** are enforced.
+A policy is a file that belongs to a place, not to a strategy. It holds **thresholds**, each a formula with a kill level, and **context**, prose the scout reads. Thresholds are enforced. Context advises. A threshold can sit on the tradespace, a sector, an orb or a deployment.
 
 ## Layers
 
@@ -36,8 +36,8 @@ Policy is not a gate in front of the door. A second gate could be walked around,
 | **The host** | on every bar close and every fill | a violated threshold raises a [kill](/reference/laws/kill-switch): `reduce` stops new trades in its scope; `flatten` also closes everything in it through the door, so nothing new opens behind it. It stands until it clears or you lift it, so a crash or a `freeze` only delays the closes |
 | **Venue** | where the thread supports it | stops rest at the venue, so they hold while Agentix is offline |
 
-- **Pre-check:** before the scout wakes, the door is asked the same question without creating anything. A doomed signal costs no model call; only the real check counts.
+- **Pre-check:** the door is asked the same question first without creating anything, so an order that would be refused costs no model call. Only the real check counts.
 - **[Reconciliation](/reference/laws/reconciliation)** checks Agentix's record against the venue's statement, in double entry. A difference nobody has explained waits in suspense, and the orb takes no new risk until it clears.
-- **A threshold block** is an [expression](/concepts/strategies#a-block) over the sector's facts: open missions, fills, and realized P&L per asset. The host evaluates it on every bar close and every fill, and the door evaluates the same one before a trade opens, reading the facts as if it had. So a limit on open missions refuses the trade that would break it, rather than raising a kill after. It is checked when it is saved, so it always finishes. It is stored when it changes. **If it fails to evaluate, it counts as violated**, and the kill names it.
+- **A threshold** is an [expression](/concepts/strategies#a-block) over the sector's facts: open missions, fills, and realized P&L per asset. The host evaluates it on every bar close and every fill, and the door evaluates the same one before a trade opens, reading the facts as if it had. So a limit on open missions refuses the trade that would break it, rather than raising a kill after. It is checked when it is saved, so it always finishes. It is stored when it changes. **If it fails to evaluate, it counts as violated**, and the kill names it.
 - **Closes are never refused by risk limits.** A close is the trade [its mode](/modes/overview) says closes what the mission opened, for no more than that position **minus closes already in flight**. A resting stop is cancelled before anything closes around it; otherwise both fire and the mission ends up short.
 - The UI says which limits hold offline and which only hold while Agentix runs.

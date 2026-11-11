@@ -21,7 +21,7 @@ simulated: false
 
 ## Rules
 
-1. A simulated thread runs only in a paper sector. A real thread runs in either. In a paper sector its orders stop at [the paper venue](/reference/threads/paper-venue).
+1. A simulated thread runs only in a paper sector. A real thread runs in either. In a paper sector its orders stop at [the paper venue](/reference/threads/paper-venue). A thread that declares `simulated: true` and its own `statement` and `trade` answers its own orders, with no paper venue in front of it.
 2. `simulated: true` refuses `transfer`.
 3. A simulated thread answers the same spec, and marks every answer `simulated`.
 4. **At attach:** an extension's `simulated` matches its network's.

@@ -1,0 +1,53 @@
+---
+title: "The composer's rules"
+description: "The rules that hold across every part of the composer."
+---
+
+<Note>**Settled, not built.** Build plan 6.4 to 6.7. [How to read the spec](/reference/conventions).</Note>
+
+The composer runs strategies: a tree of three blocks in three groups, held in one JSON file. These rules hold across every part. Each part's own rules are on its page.
+
+## Rules
+
+### The composer and the host
+
+1. **A strategy is data, and one engine runs it.** No strategy is ever compiled or turned into code.
+2. **The composer is threadlike:** one release with a manifest. One WebAssembly program runs per deployment, as a thread gets one sandbox per orb. Inside it, each mission has its own block states and stores.
+3. **The host does two jobs: the door and the record.** It runs no strategy logic.
+4. **The door is a permission:** a binding the manifest grants. Without it the ask can't be made, and the door still checks every trade.
+5. **The user approves exactly what runs.** Approval is of the strategy file's hash, and a mission keeps the version it started under.
+
+### Trades
+
+6. **Many trades in one run.** The composer holds nothing back and records each trade with its own id. [The policy](/concepts/policy) caps how many may open, and the door enforces it.
+7. **A strategy whose orders can't all get out is refused.** [The harness](/reference/composer/harness#rules) states the check.
+8. **A close never sells more than its own trade holds,** and several stops on one coin together never lock more than is held.
+9. **An order whose reply never arrived is `unknown`.** The host asks the venue by id, and no second open is sent.
+
+### Guards
+
+10. **Stale data blocks entries.** Exits still run.
+11. **Can't say holds an exit and blocks an entry.**
+12. **No trade without a readable stop,** checked before the trade takes a place.
+13. **A missing stop is put back,** for every open trade.
+14. **Paused or winding down means exits only.**
+15. **A late scout answer is a no.**
+
+### Bounds and errors
+
+16. **No block lives forever.** A block that can pass more than once says its bound: `once`, `max n`, `ttl n` or `cooldown n`.
+17. **Every block that asks says what happens when it fails.** A catch can retry with a limit, go back to an earlier block, kill its group, or pass the error up.
+18. **Errors climb:** block, group, strategy, scout, user. The scout may close or reduce a trade, never flatten everything or lift a kill.
+19. **A close is retried, never dropped.** An issue is raised after 3 tries.
+
+### Tests
+
+20. **A test is a replay:** the same engine, the same events, the same asks out.
+21. **What a test can't make the same is listed, never faked:** live quotes, USD limits priced from today's prices, kills, a venue refusing an order, and network timing.
+
+## See also
+
+- [Connections](/reference/composer/connections)
+- [Blocks](/reference/composer/blocks/overview)
+- [The harness](/reference/composer/harness)
+- [About the composer](/concepts/composer)

@@ -10,7 +10,7 @@ description: "Kit: thread(definition), the default export of a thread."
 ## Schema
 
 ```js
-export default thread({ rooms, tools, serves, onRooms, on })
+export default thread({ rooms, tools, serves, listens, calls, onRooms, on })
 ```
 
 ## Fields
@@ -19,6 +19,8 @@ export default thread({ rooms, tools, serves, onRooms, on })
 |---|---|
 | `rooms` | rooms of its own |
 | `tools` | tools of its own, each with `run` |
+| `listens` | the rooms it listens to, from the host or another thread, such as `clock.5m`. `{orb}` is filled in when its sandbox starts |
+| `calls` | the tools it uses from another thread, such as `oracle.quote` |
 | `serves` | what its capabilities owe: one handler per tool, such as `instruments`, `quote`, `trade` |
 | `onRooms(rooms, env)` | which of its rooms have listeners now, each with its `last` |
 | `on(room, items, env)` | a list arrived in a room it listens to |

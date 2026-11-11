@@ -1,62 +1,36 @@
 ---
 title: "The door and actions"
-description: "The only place an action is created, and how it moves to done."
+description: "The only place an action is created, and why it is built that way."
 ---
 
-<Note>**Built,** for trades, on one orb per deployment. Not built: more than one trade per coin (build plan 6.8), transfers and signatures. [How to read the spec](/reference/conventions).</Note>
+**An action is anything done to the outside world:** a trade, a transfer or a signature. Only the door creates one, whoever asks: [the composer](/concepts/composer), the scout, you, or policy itself. The checks, in order, and the states an action moves through are in [the door](/reference/laws/door).
 
-**An action is anything done to the outside world:** a trade, a transfer or a signature. Only the door creates one, whoever asks: [the composer](/concepts/composer), the scout, you, or policy itself.
+## Why the checks are in this order
 
-## What the door checks, in order
+- **Scope is rebuilt from the database,** never trusted from the caller, so a caller can't claim a sector or an orb that isn't its own.
+- **A close isn't checked for kind,** because it must always be able to go.
+- **Policy is checked inside the door,** so two entries can't both spend the same room. Prices can't be read inside the transaction, so they are read just before it, and the quantities they multiply are read inside it.
+- **The action is written as `requested` before anything leaves the box,** and `sent` is written before it goes to the thread. A crash can then never hide something that already left.
+- **In a paper sector the action goes to the paper venue,** through these same steps, so a paper order has been checked as a live one is.
 
-<Steps>
-  <Step title="Scope">The asker may act for this sector; this orb belongs to this sector; this thread is on this orb. Rebuilt from the database, never trusted from the caller.</Step>
-  <Step title="Mission">It is open, and the action belongs to it. This applies to trades; a transfer or signature has no mission.</Step>
-  <Step title="Kind">The thread [declared](/reference/threads/capabilities/overview) this action kind, [mode](/modes/overview) and order type. Anything undeclared fails closed. For an entry, the [list of assets](/modes/assets) fits its mode, it is one the thread lists, of a kind it declared, and the size goes on the lot step and over the minimum. A close isn't asked: it must always be able to go.</Step>
-  <Step title="Kills">Nothing over this orb, mission, strategy or sector stops new risk. See the [kill switch](/reference/laws/kill-switch).</Step>
-  <Step title="Policy">Every layer passes: limits in USD, the modes your policy allows, the caps on trades per run and per day, thresholds. A crash or a timeout counts as a refusal. So does a market that is closed, something past its expiry, or a price that can't be read. Prices can't be read inside the transaction, so they are read just before it, and the quantities they multiply are read inside it, so two entries can't both spend the same room.</Step>
-  <Step title="Create">The door mints the action id and writes it as `requested` **before anything leaves the box**.</Step>
-  <Step title="Send">The door writes `sent`, **then** the action goes to the thread, which uses the id as its idempotency key at the venue. Writing first means a crash can never hide something that already left. In a paper sector it goes to [the paper venue](/reference/threads/paper-venue) instead, through these same steps.</Step>
-</Steps>
+**The door is the only caller of a tool that moves money.** Everyone else's tools [only read](/reference/threads/tools/overview#rules). So there is one place to check, and nothing around it.
 
-**The door is the only caller of a tool that moves money:** a thread's `trade`, `cancel` and `transfer`. Everyone else's tools [only read](/reference/threads/tools/overview#rules). The composer reaches the door through the `agentix:trade` binding, which its manifest must be granted.
+**The checks are one function, `decide`.** The door runs it live, and a test runs the same one, so a test refuses what live would refuse. See [one engine](/concepts/strategies#one-engine).
 
-These checks are one function, **decide**. The door runs it live, and a test runs the same one, so a test refuses what live would refuse. See [one engine](/concepts/strategies#one-engine).
+## Why a close sends what it sends
 
-## What a close sends
+**A sell sized to a position that's gone could open a short.** So a close never sends more than its own trade holds, and never more than the venue holds, and it reads the venue's position first. A list of assets can carry several trades, and each close is sized to its own. What is smaller than a lot can't be sold, so it stays in the account and the trade ends without it.
 
-**Never more than its own trade holds, and never more than the venue holds, on its lot step.** A coin can carry several trades, and each close is sized to its own. A sell sized to a position that's gone could open a short. So a close reads the venue's position first, when the venue states one, and takes the smaller of that and what the trade holds. If the venue holds nothing, nothing is sent, and [reconciliation](/reference/laws/reconciliation#what-each-case-becomes) settles the trade.
+## Why the action states are what they are
 
-**What is smaller than a lot can't be sold.** It stays in the account, journaled as `position.dust`, and the trade ends without it.
-
-## Action states
-
-```mermaid
-stateDiagram-v2
-  [*] --> requested
-  requested --> sent
-  requested --> failed
-  sent --> done
-  sent --> failed
-  sent --> unknown
-  sent --> resting
-  unknown --> done
-  unknown --> failed
-  unknown --> resting
-  resting --> done
-```
-
-- **These states record what Agentix knows, not what happened.** Only `requested` proves nothing left the box, and only `done` and `failed` prove the outcome.
-- **`requested` found at boot becomes `failed`.** `sent` is written before sending, so this one never left.
-- **`unknown` means the reply was lost.** It is resolved only by asking the thread about the same action id, never by sending a new trade. Until then it counts as spent.
-- **A "not found" answer burns the id.** The thread must refuse that id from then on, so a slow message can't fill an action already marked `failed`.
-- **`resting` means the venue holds the order,** like a stop, and it can fill at any moment. It counts as spent, and recovery asks about it too. A stop cancelled at the venue ends `done` with no fills.
-- `done` and `failed` are final. A fill that arrives for a final action isn't applied: it is journaled and the orb gets a `reduce` kill, because money may have moved.
-- **If a thread never answers again,** you can write off an `unknown` action by hand. It is journaled under your name, and it is the only other way out of `unknown`.
-- A fill is accepted only if it names this action, its assets and side. It is written as a journal entry citing the action.
-- Who started each action is recorded: `composer`, `scout`, `user` or `policy`. Built today there are also `reflex` and `manager`.
-
-<Note>On-chain, Agentix's key store signs only for an action the door has admitted. That stops a buggy thread from moving money outside the record.</Note>
+- **They record what Agentix knows, not what happened.** A venue can fill an order while the action still says `sent`.
+- **`requested` found at boot becomes `failed`,** because `sent` is written before sending, so this one never left.
+- **`unknown` is resolved only by asking about the same action id,** never by sending a new trade, because a new trade could double the risk. Until then it counts as spent.
+- **A "not found" answer burns the id,** so a slow message can't fill an action already marked `failed`.
+- **`resting` counts as spent,** since the order can fill at any moment.
+- **A fill for a final action isn't applied, and the orb gets a `reduce` kill,** because money may have moved.
+- **You can write off an `unknown` action by hand,** because a thread that never answers again would otherwise hold it forever.
+- **On-chain, Agentix's key store signs only for an action the door has admitted.** That stops a buggy thread from moving money outside the record.
 
 ## Where the wallet's practice comes from
 

@@ -2,7 +2,7 @@
 
 **What has been done, and why it was done that way.** What is ahead is in [the build plan](build-plan.md).
 
-Each done step keeps the number it was built under, because docs, code comments and tests cite it. Steps still ahead were renumbered on 2026-11-10, and where this file points at one it uses the new number; [the plan lists the old ones](build-plan.md#the-old-step-numbers). Paths and details are as they were when each step was written: `threads/paper-venue` and the three walls, for example, went in 3.1e.
+Each done step keeps the number it was built under, because docs, code comments and tests cite it. Steps still ahead were renumbered on 2026-11-10, and where this file points at one it uses the new number; [the old numbers are listed at the end](#the-old-step-numbers). Paths and details are as they were when each step was written: `threads/paper-venue` and the three walls, for example, went in 3.1e.
 
 | Section | Holds |
 |---|---|
@@ -454,7 +454,7 @@ Real MCP, the gateway, outside assistants, storage, `agx test`, the first real v
 **What was built.** [Portfolio modes](../docs/modes/overview.mdx): 17 named, each with the same eight items, and `spot` is the only one built. `modes/index.ts` is the registry and `modes/spot.ts` holds what spot is: its settings, the side it opens on, what can be simulated, and what a limit measures. Its money stays in `fill.js`, under `moneyOf`, since a sandbox runs it. `trade` in a manifest is now one key per mode, so `sides`, `reduce_only` and `shortable` are gone. A release stored in the old shape still reads.
 
 - **What changed in behaviour:** a short and every non-spot trade are refused everywhere, live included, which closes the gap where a live perp could trade without being rehearsed. `cantSimulate` and `SIMULATES` are gone.
-- **Left for later:** the rules tying `marks`, `funding` and `sized_quotes` to a kind stay in the manifest, since they're about reads; `allow_short` stays as your key, with nothing to unlock yet; a short's paths in reconciliation and the journal stay, untested by a real thread. See the ledger. [Porting expectations](porting-expectations.md) is new, for 10.1
+- **Left for later:** the rules tying `marks`, `funding` and `sized_quotes` to a kind stay in the manifest, since they're about reads; `allow_short` stays as your key, with nothing to unlock yet; a short's paths in reconciliation and the journal stay, untested by a real thread. See the ledger. step 10.1 of [the plan](build-plan.md#101-the-move) is new, for 10.1
 
 ### 3.2c · Revoking a release
 
@@ -530,7 +530,7 @@ Assets in a list, and a trade as its mode's own JSON.
 
 *Done 2026-11-07, docs only.*
 
-**What was built.** The new model is in the docs as the target: [assets in a list](../docs/modes/assets.mdx), with `readAssets` and groups; [funding](../docs/modes/funding.mdx) on the orb, replacing `portfolio::margin`; nine items per mode, with each mode's list; `stock` added as `[share]`; [clusters and lanes](../docs/concepts/strategies.mdx#clusters-and-lanes), a deployment in a sector, `depends`, a test as a unit test and simulation as the full run; `pair` retired to a thread's `display`. The thread spec, bus, state machine, schema, words and others follow, each saying where the code still differs. Code touched only to match: `SPECCED`, and test names and markers
+**What was built.** The new model is in the docs as the target: [assets in a list](../docs/modes/assets.mdx), with `readAssets` and groups; [funding](../docs/modes/funding.mdx) on the orb, replacing `portfolio::margin`; nine items per mode, with each mode's list; `stock` added as `[share]`; [clusters and lanes](../docs/concepts/strategies.mdx#lanes), a deployment in a sector, `depends`, a test as a unit test and simulation as the full run; `pair` retired to a thread's `display`. The thread spec, bus, state machine, schema, words and others follow, each saying where the code still differs. Code touched only to match: `SPECCED`, and test names and markers
 
 ### M2a · Assets in a list
 
@@ -545,7 +545,7 @@ Assets in a list, and a trade as its mode's own JSON.
 
 *Done 2026-11-07.*
 
-**What was built.** A trade is [its mode's own JSON](../docs/modes/overview.mdx#a-trade), keyed by the mode's name, `{ spot: { assets, side, qty, order_type, trigger_price? } }`, stored whole on the action and the deployment, and sent to the thread as is. `readTrade` checks it against the mode's zod schema, and the host asks the mode only `openProblem`, `fit`, `atRisk`, `moves`, `close`, `matches`, `heldAs` and `meets`. Spot's lot, tick and minimum-value fitting moved into `modes/spot.ts`. Policy limits are USD only: a limit in a coin is refused when saved, and the per-asset sums went (decided 2026-11-07, after tracing USD back to 2026-11-02). `allow_short` became the sector's `modes`. A template's `entry.side` went: the deployment's trade says what opens. Migration 0022 converts every row in SQL, open missions included.
+**What was built.** A trade is [its mode's own JSON](../docs/modes/overview.mdx#an-order), keyed by the mode's name, `{ spot: { assets, side, qty, order_type, trigger_price? } }`, stored whole on the action and the deployment, and sent to the thread as is. `readTrade` checks it against the mode's zod schema, and the host asks the mode only `openProblem`, `fit`, `atRisk`, `moves`, `close`, `matches`, `heldAs` and `meets`. Spot's lot, tick and minimum-value fitting moved into `modes/spot.ts`. Policy limits are USD only: a limit in a coin is refused when saved, and the per-asset sums went (decided 2026-11-07, after tracing USD back to 2026-11-02). `allow_short` became the sector's `modes`. A template's `entry.side` went: the deployment's trade says what opens. Migration 0022 converts every row in SQL, open missions included.
 
 - **What it found:** the review batch and the garbage fixture still required a side on fills, and a USD limit under twenty concurrent entries refuses more than a coin limit did, never fewer, since a position opened meanwhile can't be priced.
 - **Changed from the plan:** a test of a trade its mode can't open with is refused in its report, as the door refuses it, not when it's created; fault-dex quotes every asset at $1 so its policy-limit tests are in USD; the test engine, the paper venue and `agx test` still speak spot, listed in the rules test's shrinking list until 6.10. 955 tests pass; a mode written only in a test, with no side and no qty, is opened and closed by the door; 5 rules broken on purpose, each caught. `agx test` passes 18 checks on the real testnet with orders
@@ -613,7 +613,7 @@ The one panel step done so far; the rest is phase 13 of the plan.
 
 ### Issues from the 2026-11-07 model change, closed
 
-The ones still open are in [the plan](build-plan.md#issues-the-steps-still-answer).
+The ones still open were folded into the steps of [the plan](build-plan.md) that answer them.
 
 | # | Issue | Answer | Step |
 |---|---|---|---|
@@ -676,3 +676,42 @@ Written 2026-11-06. Everything found open was tried in every step that could hol
 | Legs on two orbs; notifications | 4.x · 12.4 | **12.4, new** | It needs its own spec, and everything before it works without it |
 | Limit in another asset refused, not converted | 8.1 · never | **stays** | Decided (state machine N): a USD limit measures anything, so nothing is lost |
 | The sweep's timer | 3.4 · stays | **stays** | The bus page keeps it as the fallback for what has gone quiet |
+
+## The old step numbers
+
+Steps still open were renumbered on 2026-11-10, and docs, code and tests were moved to the new numbers. The history keeps the numbers of its own steps.
+
+| Was | Is | Step |
+|---|---|---|
+| M3a | 6 | The composer |
+| M3a.1 to M3a.8 | 6.1 to 6.8 | its eight parts |
+| M3b | 6.9 | A strategy over more than one orb |
+| M4 | 6.10 | A test is a replay |
+| 4.1 | 7 | Strategies, as a group |
+| 4.1b | 7.1 | A trade you ask for |
+| 4.1c | 7.2 | The scout fits |
+| 4.1d | 7.3 | The template folder |
+| 4.2 | 8.1 | Truthful views |
+| 4.3 | 8.2 | The shadow |
+| U1 | 9.1 | The app shell |
+| 4.4 | 9.2 | The app's trade screens |
+| 4.4b | 9.3 | The app's control screens |
+| 4.5 | 9.4 | Exits that do more |
+| 4.6 | 9.5 | What the agents still can't do |
+| 4.7 | 9.6 | Before a small live trade |
+| R1 | 10.1 | The move |
+| R2 | 10.2 | Optimise, with numbers |
+| 5.1 | 11.1 | The simulator |
+| 5.2 | 11.2 | Decide on Effect |
+| 3.6 | 12.1 | A mode when something needs it |
+| 3.5 | 12.2 | Wrapping an MCP server |
+| C1 | 12.3 | The first chain thread |
+| C2 | 12.4 | `together` |
+| L1 | 12.5 | The AI review |
+| U0b | 13.1 | Blitz inside GPUI |
+| U2 | 13.2 | Show a panel |
+| U3 | 13.3 | Dashboard cards |
+| U4 | 13.4 | Connect |
+| U5 | 13.5 | Buttons |
+| U6 | 13.6 | Panel logic |
+| U7 | 13.7 | The GPUI app |

@@ -3,7 +3,7 @@ title: "spot::isolated"
 description: "The isolated borrowed spot mode: each position has its own margin and its own loan."
 ---
 
-<Note>**Spec, not built.** [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** [How to read the spec](/reference/conventions).</Note>
 
 `spot::isolated` holds more than was paid for, or shorts a coin, with money or coins borrowed from the venue. Each position has its own margin and its own loan.
 
@@ -14,7 +14,7 @@ description: "The isolated borrowed spot mode: each position has its own margin 
 | **Its list** | `[base, quote]`: what is held or shorted, and what backs it |
 | **You hold** | the coin and a loan, with margin set aside. Shorting holds the sale's proceeds and owes the coin |
 | **Worst case** | that position's margin |
-| **A thread declares** | `trade: { "spot::isolated": { order_types: ["market", "stop"], sides: ["long", "short"], max_leverage: 5 } }` |
+| **A thread declares** | `trade: { "spot::isolated": { order_types: ["market", "stop_loss"], sides: ["long", "short"], max_leverage: 5 } }` |
 | **A thread serves** | which lists can be borrowed, a borrow rate per coin, and the level at which the venue liquidates |
 | **A USD limit measures** | the whole position: quantity × price, not just the margin |
 | **Money in the books** | a loan in, and the coin bought with it. Interest as `lines`. On closing, the loan is repaid |

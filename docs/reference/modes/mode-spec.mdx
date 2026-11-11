@@ -37,7 +37,7 @@ A mode is a family, then how it is held, in the same form as `storage::isolated`
 
 | The host's concern | What it asks the mode | `spot` answers |
 |---|---|---|
-| Can this trade open a position? | `openProblem` | only a buy, at market |
+| Can this order open a position? | `openProblem` | only with a buy (a limit buy opens too) |
 | Does it fit the venue? | `fit` | the lot step, the minimum, the tick, the minimum value |
 | A USD limit | `atRisk` | quantity × price |
 | How much the position moves, for the books | `moves` | its `qty` |

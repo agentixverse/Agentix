@@ -7,7 +7,7 @@
  * Today:   host-old/src/trading/door.ts
  * Today:   host-old/src/trading/instruments.ts (a size on the lot step, a stop on the tick, what a trade can lose, the venue's state)
  * Was:     services/trading/trade-door.ts
- * Spec:    docs/concepts/door.mdx#what-the-door-checks-in-order
+ * Spec:    docs/reference/laws/door.mdx#rules
  * Status:  built, moving
  */
 export {};

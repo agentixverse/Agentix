@@ -5,7 +5,7 @@ description: "One feature for every reason to stop. Everything that sends anythi
 
 <Note>**Built (build plan 1.1, and 3.2c for revoking):** kills as journal entries, the three levels, all six scopes, the registry, the rules on raising and lifting, and the door asking one function for every action in the table below. **Not built yet:** the reason whose raiser isn't built: the host stopping as a kill (10.1; today the host refuses new work while it drains); and a transfer out, which isn't built at all (12.3).</Note>
 
-A kill is one action that stops new orders at once, scoped to an account or a firm. Turning trading back on is a deliberate human act, never a timer.
+A kill is one action that stops new orders at once, scoped to an account or a firm.
 
 ## A kill
 
@@ -13,7 +13,7 @@ Every kill has the same four parts.
 
 | Part | Values |
 |---|---|
-| **Scope** | tradespace, sector, orb, thread release (every orb running it), strategy, mission. An orb is [a lane](/concepts/strategies#lanes): a kill on one stops only what trades through that lane, and a kill on a strategy stops it on every lane |
+| **Scope** | tradespace, sector, orb, thread release (every orb running it), strategy (a deployment's), mission. An orb is [a lane](/concepts/strategies#lanes): a kill on one stops only what trades through that lane, and a kill on a strategy stops it on every lane |
 | **Level** | `reduce`, `flatten` or `freeze` |
 | **Reason** | one of the registered reasons below, naming who raised it |
 | **Lifter** | who or what may end it, fixed by the reason |
@@ -26,7 +26,7 @@ Every kill has the same four parts.
 | `flatten` | refused | go, **and everything in scope is closed** | the user wants out |
 | `freeze` | refused | **refused too** | sending anything could be wrong: the thread can't answer, or a position is in dispute |
 
-Each name says what is still allowed. Under `reduce`, only what takes risk off goes, as in an exchange's reduce-only orders. Under `flatten`, everything in scope is closed until it is flat. Under `freeze`, nothing is sent at all.
+Under `reduce`, only what takes risk off goes. Under `flatten`, everything in scope is closed until it is flat. Under `freeze`, nothing is sent at all.
 
 `flatten` is a standing order. While it stands, every sweep closes whatever is still open in its scope. A crash or a freeze only delays it.
 
@@ -50,8 +50,8 @@ Every reason is declared once, in one table in the code. A reason that isn't in 
 | Reason | Raised by | Scope | Level | Lifted by |
 |---|---|---|---|---|
 | The user presses it | the user | any | the user chooses | the user |
-| A threshold with effect `reduce` | the host | sector | `reduce` | the threshold clearing |
-| A threshold with effect `flatten` | the host | sector | `flatten` | the user |
+| A threshold with effect `reduce` | the host | where the threshold sits: the tradespace, a sector, an orb or a deployment | `reduce` | the threshold clearing |
+| A threshold with effect `flatten` | the host | where the threshold sits | `flatten` | the user |
 | Money nobody has explained | [reconciliation](/reference/laws/reconciliation) | orb | `reduce` | the suspense clearing |
 | A position nobody here opened | reconciliation | orb | `reduce` | it going away, or the user marking it outside Agentix's care |
 | A position in dispute | reconciliation | mission | `freeze` | the venue agreeing, or the user accepting its size |
@@ -112,5 +112,5 @@ If it was the price source, it stops being the source at once. USD reads refuse,
 
 - [About the kill switch](/concepts/kill-switch)
 - [Reconciliation](/reference/laws/reconciliation)
-- [The door](/concepts/door)
+- [The door](/reference/laws/door)
 - [When things break](/concepts/failures)

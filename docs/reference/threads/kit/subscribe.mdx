@@ -22,7 +22,7 @@ subscribe("clock.1m", { last: 1 })
 
 ## Rules
 
-1. A joiner is handed the room's newest message at once.
+1. A new listener is handed the room's newest message at once.
 2. A room serves the longest `last` any listener asked for, up to its `max`.
 3. A list arrives at `on(room, items, env)`.
 

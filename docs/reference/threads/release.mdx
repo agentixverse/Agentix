@@ -3,7 +3,7 @@ title: "A release"
 description: "What a thread ships: its files, and how they are pinned."
 ---
 
-<Note>**Settled, partly built.** The manifest, `logic/` and the content hash run today. `ui/dist/` is not built. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** The manifest, `logic/` and the content hash run today. `ui/` is not built. [How to read the spec](/reference/conventions).</Note>
 
 A thread is shipped as a release: logic, an optional UI and a manifest, pinned together by one content hash. A thread is a small program that runs in a workerd sandbox.
 
@@ -13,7 +13,7 @@ A thread is shipped as a release: logic, an optional UI and a manifest, pinned t
 my-thread/
   agx.json      the manifest
   logic/        runs in workerd, starting from logic/worker.js
-  ui/dist/      optional panels, shown in sandboxed frames
+  ui/           optional panels, shown in sandboxed frames
 ```
 
 ## Fields
@@ -22,7 +22,7 @@ my-thread/
 |---|---|
 | `agx.json` | [the manifest](/reference/threads/manifest) |
 | `logic/` | the code. It runs in workerd, starting from `logic/worker.js`, and is written against [the kit](/reference/threads/kit/overview) |
-| `ui/dist/` | optional [panels](/reference/threads/panels), shown in sandboxed frames |
+| `ui/` | optional [panels](/reference/threads/panels), shown in sandboxed frames |
 
 ## Rules
 

@@ -3,7 +3,7 @@ title: "journal room"
 description: "journal.<sector>.<mission>: one mission's journal, entry by entry."
 ---
 
-<Note>**Settled, not built.** Built today: one journal per sector, with the mission inside each entry's content, and no room. The mission on every entry, the narrative entry types and the room are build plan 6.2 and 6.7. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** Built today: one journal per sector, with the mission inside each entry's content or cause, and no room. The mission on every entry, the narrative entry types and the room are build plan 6.7. [How to read the spec](/reference/conventions).</Note>
 
 A journal room carries the entries of one mission, in the order they were written. A second room carries the entries that belong to no mission.
 
@@ -32,7 +32,7 @@ Item body, the entry as written:
 | `body.mission_id` | the mission the entry belongs to, or `null` |
 | `body.seq` | the entry's order in its sector |
 | `body.type` | the entry's type |
-| `body.by` | who wrote it: a thread, the composer, the scout, the user or the host |
+| `body.by` | who wrote it, as `{ kind }`: one of `thread`, `composer`, `scout`, `user` or `host` |
 | `body.cause` | the id of what led to it, or `null` |
 | `body.content` | the type's own fields. Money is always `{ amount, asset, decimals }` |
 
@@ -44,7 +44,7 @@ Item body, the entry as written:
 | What the composer told the scout | `block.notified`, `block.asked`, `block.failed` | the composer |
 | What the scout did | `scout.said`, `scout.answered`, `scout.failed`, `agent.read` | the scout |
 | What the user said | `chat`, `user.feedback` | the user |
-| The strategy | `signal`, `no_go`, `block.unknown` | the composer |
+| The strategy | `block.unknown` | the composer |
 | The door | `blocked`, `refused`, `entry.levels`, `action.written_off` | the door |
 | Fills | `fill`, `fill.not_applied`, `position.dust` | the door |
 | A kill over this mission | `kill`, `kill.lifted` | whoever raised or lifted it |
@@ -66,7 +66,7 @@ A thread's own types, from `contributes.journal_types` in its manifest, are publ
 | Type | Content |
 |---|---|
 | `mission.started` | the deployment, the strategy's version, and the lane. The mission is exploring |
-| `mission.live` | the first trade that opened. The mission is a run |
+| `mission.live` | the first fill. The mission is a run |
 | `mission.closed` | the realized profit or loss, in the quote, or `null` when the venue hasn't said |
 | `block.notified` | the block's number and title, its `directions`, and the values it read |
 | `block.asked` | the same, plus the deadline |

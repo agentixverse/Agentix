@@ -74,18 +74,18 @@ The same nine things, so any two can be compared, and a new one has a list to fi
 
 The nine items are listed in [the mode spec](/reference/modes/mode-spec#the-nine-items).
 
-## A trade
+## An order
 
 <Info>**Built (build plan M2b),** for `spot`.</Info>
 
-**A trade is the mode's own JSON, keyed by its name, and kept whole.** A broker keeps an order ticket as it was written and checks it against the product's form, and Binance's order endpoint works the same way: one call, with different fields for spot, futures and margin. So Agentix stores the trade as sent, sends it to the thread as is, and never reads inside it.
+**An order is what is sent: the mode's own JSON, keyed by its name, and kept whole.** A trade is one entry and what it holds until it is out. A broker keeps an order ticket as it was written and checks it against the product's form, and Binance's order endpoint works the same way: one call, with different fields for spot, futures and margin. So Agentix stores the order as sent, sends it to the thread as is, and never reads inside it. The tool and the capability keep the name `trade`.
 
 ```js
-{ spot: { assets: ["binance:ETH", "binance:USDT"], side: "buy", qty: { amount: "10000000000000000", asset: "binance:ETH", decimals: 18 }, order_type: "market" } }
+{ spot: { assets: ["binance:ETH", "binance:USDT"], side: "buy", qty: { amount: "10000000000000000", asset: "binance:ETH", decimals: 18 }, type: "market" } }
 ```
 
-- **Every trade has `assets` and `order_type`.** The list is [the mode's list](/modes/assets), and every mode's settings say which order types it allows. Everything else is the mode's: `spot` has a side and a quantity, and `pool::liquidity` will have two amounts and a range.
-- **The mode's schema checks it, and its type comes from that schema,** so a trade that doesn't fit is refused by name before anything is written.
+- **Every order has `assets` and `type`.** The list is [the mode's list](/modes/assets), and every mode's settings say which order types it allows. For `spot` they are `market`, `limit`, `stop_loss`, `stop_loss_limit`, `take_profit`, `take_profit_limit` and `oco`. Everything else is the mode's: `spot` has a side and a quantity, and `pool::liquidity` will have two amounts and a range.
+- **The mode's schema checks it, and its type comes from that schema,** so an order that doesn't fit is refused by name before anything is written.
 - **The host asks a mode only what its own work needs:**
 
 The questions and `spot`'s answers are in [the mode spec](/reference/modes/mode-spec#what-the-host-asks-a-mode).
@@ -95,14 +95,14 @@ The questions and `spot`'s answers are in [the mode spec](/reference/modes/mode-
 - **Paper and live.** That's a [sector's mode](/concepts/sector), which says whether money is real. Any portfolio mode could run in either.
 - **A strategy.** Grid, DCA, pairs, basis and delta-neutral trading are all things you do with modes. Mixing modes or orbs is what [a strategy's connections and lanes](/concepts/strategies#lanes) are for, so a combination is never a mode of its own.
 - **Funding.** How the account backs what it holds is [a setting on the orb](/modes/funding).
-- **An order type.** Market, limit and stop are how an order is placed, and each mode says which it allows.
+- **An order type.** `market`, `limit`, `stop_loss` and the rest are how an order is placed, and each mode says which it allows.
 - **A venue.** One venue can support many modes, and one mode spans many venues.
 
 ## Adding a mode
 
 <Steps>
   <Step title="Finish its spec">Fill in the nine items on its page, from what real venues do.</Step>
-  <Step title="Add its file">One file in `modes/`, and one entry in the registry: its list's shape, its settings, its trade's schema and the few answers the host asks of it, what a limit measures, and its test part, or `test: null` if a unit test can't stand behind it.</Step>
+  <Step title="Add its file">One file in `modes/`, and one entry in the registry: its list's shape, its settings, its order's schema and the few answers the host asks of it, what a limit measures, and its test part, or `test: null` if a unit test can't stand behind it.</Step>
   <Step title="Add its money">Its sums in the plain functions a test and a paper orb share.</Step>
   <Step title="Mark it built">Its row above says **built**. A test holds this table and the registry to the same list.</Step>
 </Steps>

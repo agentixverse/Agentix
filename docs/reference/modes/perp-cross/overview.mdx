@@ -3,7 +3,7 @@ title: "perp::cross"
 description: "The cross perpetual: a contract drawing on the account's shared pool."
 ---
 
-<Note>**Spec, not built.** [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** [How to read the spec](/reference/conventions).</Note>
 
 `perp::cross` is `perp::isolated` drawing on the account's shared pool. It needs [funding](/reference/modes/funding) of `cross` or `portfolio`.
 
@@ -14,7 +14,7 @@ description: "The cross perpetual: a contract drawing on the account's shared po
 | **Its list** | `[tracks, settles]`, as `perp::isolated` |
 | **You hold** | the contract, against the pool |
 | **Worst case** | the whole pool |
-| **A thread declares** | `trade: { "perp::cross": { order_types: ["market", "stop"], sides: ["long", "short"], max_leverage: 50 } }` |
+| **A thread declares** | `trade: { "perp::cross": { order_types: ["market", "stop_loss"], sides: ["long", "short"], max_leverage: 50 } }` |
 | **A thread serves** | all of `perp::isolated`'s reads |
 | **A USD limit measures** | the whole position |
 | **Money in the books** | as in `perp::isolated`. A liquidation can touch every position |

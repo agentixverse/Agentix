@@ -6,7 +6,7 @@
  * Asks:    the kill switch's refusal(level, act, by)
  * Today:   host-old/src/trading/engine.ts
  * Spec:    docs/concepts/strategies.mdx#one-engine
- * Spec:    docs/concepts/door.mdx#what-the-door-checks-in-order
+ * Spec:    docs/reference/laws/door.mdx#rules
  * Status:  built (1.2)
  * Gap:     live apply still writes through the database, sharing only settle with the book; a test's book has no stops, kills or policy until whole-deployment tests (2.4)
  */

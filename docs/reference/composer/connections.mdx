@@ -3,7 +3,7 @@ title: "Connections"
 description: "How a strategy plugs in: a connection is a named, typed source that blocks read."
 ---
 
-<Note>**Settled, not built.** Build plan phase 6. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** Build plan 6.3. [How to read the spec](/reference/conventions).</Note>
 
 ## Fields
 
@@ -26,15 +26,17 @@ Every connection has a JSON Schema, whatever its kind.
 | Room | the room's `body` schema | SOL's hourly bars |
 | Function | the tool's `input` and `output` schemas, and a deadline | `sma`, within 2 seconds |
 
-A value connection also says who sets it:
+### Who sets a value
 
-| Set by | Means |
+A value connection says who sets it, with `set_by`:
+
+| `set_by` | Means |
 |---|---|
-| written | fixed when the strategy is saved |
-| open | the user or the scout fills it before deploy |
-| a range, picked by the scout | the scout picks inside the user's bounds, when a block asks |
+| `written` | the value is in the file, fixed when the strategy is saved |
+| `open` | the user or the scout fills it before deploy |
+| `scout` | the scout picks it when a block asks. A range is `scout` with bounds, and the pick stays inside them |
 
-So a field on a block reads a value connection or a formula, and the same size can feed three blocks.
+A field of a block is a value or a formula. A value connection can feed it, and the same size can feed three blocks.
 
 ### The four names
 
@@ -49,9 +51,9 @@ So a field on a block reads a value connection or a formula, and the same size c
 
 | Rule | Means | Use |
 |---|---|---|
-| `each` | every new item | one coin's bars |
-| `every 5s` | on each message from `clock.5s`, with the lists as they stand | fast quotes not acted on one by one |
-| `all, or 30s` | when every coin on the connection has an item for the same time, or the deadline passes | ranking 50 coins fairly |
+| `"each"` | every new item | one coin's bars |
+| `{ "every": "5s" }` | on each message from `clock.5s`, with the lists as they stand | fast quotes not acted on one by one |
+| `{ "all": "30s" }` | when every coin on the connection has an item for the same time, or the deadline passes | ranking 50 coins fairly |
 
 ## Rules
 
@@ -69,8 +71,8 @@ So a field on a block reads a value connection or a formula, and the same size c
 ## Example
 
 ```text
-connection "size"     value: number, 25..75, picked by the scout
-connection "majors"   rooms: market.binance.{assets}.bar.1h   lists: [SOL,USDT], [ETH,USDT], … 50   last: 200
+connection "size"     value: number, 25..75, set_by: scout
+connection "majors"   room: market.binance.{assets}.bar.1h   assets: [[binance:SOL, binance:USDT], [binance:ETH, binance:USDT], … 50]   last: 200   wake: each
 connection "sma50"    function: indicators.sma   deadline: 2s
                       when:  majors
                       input: { values: majors.range.map(b, b.body.close), period: 50 }

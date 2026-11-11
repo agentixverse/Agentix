@@ -22,7 +22,7 @@ A panel is HTML and CSS. JavaScript can't be added on any interface. A panel dec
 </section>
 ```
 
-The structure is fixed at release. Only data changes. A panel that only shows data lists the resources it reads in the manifest, and needs nothing else.
+The structure is fixed at release. Only data changes. A panel that only shows data names the `rooms` it listens to and the `tools` it calls in the manifest, and needs nothing else.
 
 ## Fields
 
@@ -54,7 +54,7 @@ out: {"ask":"trade","side":"long","size":"2"}
 | Network, clock, page, panel structure | none available to the logic |
 | Messages | it receives one message and can send messages back |
 | Time and memory | limited. A panel that breaks a limit is marked unwell, without harming anything else |
-| Real data | comes from the thread, through `read` and `subscribe` |
+| Real data | comes from the thread, through `call` and `subscribe` |
 
 ## Rules
 
@@ -70,13 +70,13 @@ The host checks each panel against an allow-list at release, and refuses a relea
 
 1. On the web, each panel runs in a frame with no same-origin, no top navigation and no network. The only script in it is Agentix's. The app launches it, and only the app.
 2. In the GPUI app, Blitz draws the panel with no networking linked in at all.
-3. The only way out is the bridge: messages over a channel made for that one panel. Through it a panel can read its own thread's resources on its own orb, [through the gateway](/reference/threads/gateway), subscribe to them for live updates, and ask for a trade or a connection. A read about another orb is refused.
+3. The only way out is the bridge: messages over a channel made for that one panel. Through it a panel can call its own thread's tools on its own orb, [through the gateway](/reference/threads/gateway), subscribe to its rooms for live updates, and ask for a trade or a connection. A call about another orb is refused.
 4. The app passes theme tokens and the slot size.
 
 ### Secrets and clicks
 
 1. A secret never enters a panel. A `connect` panel asks, and the app draws its own field outside the panel, naming the thread. What is typed goes into Agentix's [secret store](/reference/threads/bindings/secrets), for its thread to use. Nothing can read it back out, and the journal only records that the orb connected.
-2. A button only asks. A Buy click becomes a trade the user asks for, with the panel's values filled in. It needs a real click. The scout fits a one-trade deployment, or with the scout off the app's order ticket opens, and the user approves it in the app's own screen, never the panel's, before anything is sent. See [a trade the user asks for](/concepts/strategies#a-trade-you-ask-for).
+2. A button only asks. A Buy click becomes a trade the user asks for, with the panel's values filled in. It needs a real click. The scout fits a one-trade deployment, and the user approves it in the app's own screen, never the panel's, before anything is sent. See [a trade the user asks for](/concepts/strategies#a-trade-you-ask-for).
 
 ## See also
 

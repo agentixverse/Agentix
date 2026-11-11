@@ -26,7 +26,7 @@ trade: { spot: { order_types: ["market", "limit", "stop_loss"], brackets: false 
 
 1. `trade` needs `instruments`, and each mode needs its kind in `instruments.kinds`.
 2. `order_types` includes `market`.
-3. `brackets` needs a stop in `order_types`.
+3. `brackets` needs `stop_loss` or `stop_loss_limit` in `order_types`.
 4. `trade` needs `account`.
 5. Shorting needs two keys. The thread declares a mode that can short, under `trade`. The user's policy allows it, long-only by default. The door needs both.
 6. Only the door calls `trade` and `cancel`.

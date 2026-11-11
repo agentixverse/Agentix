@@ -3,7 +3,7 @@ title: "lend::supply"
 description: "Lending: supply a coin to a protocol and earn interest."
 ---
 
-<Note>**Spec, not built.** Most need new kinds in `instruments.kinds`. Each has its own trade, and a thread may need tools beyond `trade`. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** A deposit isn't a buy or a sell, so it has its own order. Its thread needs the `sign` capability and tools beyond `trade`: the supply rate and the balance. [How to read the spec](/reference/conventions).</Note>
 
 `lend::supply` lends a coin to a protocol, and earns interest.
 

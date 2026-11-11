@@ -10,7 +10,7 @@ The [state machine](/reference/laws/state-machine) is checked against an executa
 Run it with `npm run state:check`. It writes `context/state-model/results.md` and fails if anything below fails.
 
 1. **Every reachable state.** `context/state-model/` is an executable model of the run path: signals, missions, actions, positions, the deployment and the host, across a crash, a lost message, a slow thread, a hung thread, partial fills, rejections, resting stops, and kills at `reduce` and `flatten`. The checker walks every state of nine scenarios and tests the properties above.
-2. **Take each rule out.** With each of the 12 rules above and 7 others from the concept pages removed one at a time, the checker must fail. A rule nothing fails without hasn't proved it is needed. This is also how we know the checker can catch anything at all.
+2. **Take each rule out.** With each rule listed in [what must always be true](/reference/laws/state-machine#what-must-always-be-true) and 7 others from the concept pages removed one at a time, the checker must fail. A rule nothing fails without hasn't proved it is needed. This is also how we know the checker can catch anything at all.
 3. **Scripted scenarios.** The roadmap's "it works" test, plus the previous app's real bugs (11 F01, 11 F02, 06 F02).
 4. **This page against the model.** For the five modelled machines, every move the model makes must be drawn here, and every drawn move must happen in the model or be listed as not modelled. Every machine must be well formed: all states reachable, all states able to finish, no way out of a final state. Every move door.mdx and agents.mdx state must be kept, every failure row mapped, and every new word declared.
 

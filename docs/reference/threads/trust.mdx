@@ -14,7 +14,7 @@ A release gets from the store onto the machine in five steps. The store scans, t
   <Step title="Scan">Every release is scanned before the trust prompt, and again on every update. Addresses in the code must be ones the manifest declares, and each declared one is [explained](/reference/threads/hosts). Eval, dynamic imports and obfuscated code are flagged. Dependencies are checked against known-bad lists, and the UI must load no remote scripts. The report says what it didn't check. **Built so far:** eval, `new Function`, dynamic imports and addresses.</Step>
   <Step title="Trust">The user sees the scan, the addresses the thread says it talks to, the permissions, the custody and the contributions, then decides.</Step>
   <Step title="Install">The release is recorded under its content hash, for the whole tradespace. A new hash is a new release.</Step>
-  <Step title="Use">A network thread creates an orb. An extension is attached to an orb its network made. A data thread runs where a deployment uses its block. Each gets its own sandbox, with its scope fixed when it starts.</Step>
+  <Step title="Use">A network thread creates an orb. An extension is attached to an orb its network made. A data thread runs where a deployment connects to it. Each gets its own sandbox, with its scope fixed when it starts.</Step>
 </Steps>
 
 ## Rules

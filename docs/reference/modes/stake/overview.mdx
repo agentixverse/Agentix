@@ -3,7 +3,7 @@ title: "stake"
 description: "Staking: lock a coin to help run a network."
 ---
 
-<Note>**Spec, not built.** Most need new kinds in `instruments.kinds`. Each has its own trade, and a thread may need tools beyond `trade`. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** Locking a coin isn't a buy or a sell, so it has its own order. Its thread needs the `sign` capability and tools beyond `trade`: the reward rate and how long leaving takes. The kill switch needs an answer for a locked position first. [How to read the spec](/reference/conventions).</Note>
 
 `stake` locks a coin to help run a network, and earns rewards.
 

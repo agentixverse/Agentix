@@ -58,7 +58,7 @@ Each rule is checked at install from the manifest alone, except the two marked *
 1. `trade` needs `instruments`.
 2. `order_types` includes `market`.
 3. A mode under `trade` needs its kind in `instruments.kinds`.
-4. `brackets` needs a stop in `order_types`.
+4. `brackets` needs `stop_loss` or `stop_loss_limit` in `order_types`.
 5. `sized_quotes` needs `quotes`.
 6. `kinds` with `pool` needs `sized_quotes`, and refuses `depth` when `pool` is the only kind.
 7. `marks` needs `kinds` with `perp`, `future` or `option`. `funding` needs `perp`.
@@ -163,7 +163,7 @@ An update that asks for more [waits for the user](/reference/threads/trust). One
 | [`agx test`](/reference/threads/conformance) | that the thread does what it declared | its author is told |
 | Every call | the door checks the action against the declaration | the action is refused and journaled |
 
-A [strategy's `needs`](/concepts/strategies) are matched against these same fields.
+A deploy matches what a [strategy's connections ask for](/concepts/strategies) against these same fields.
 
 ## See also
 

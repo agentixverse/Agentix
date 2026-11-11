@@ -1,15 +1,15 @@
 ---
 title: "The sector"
-description: "One shared file: a journal, actions and positions, read through one clock."
+description: "One shared file: a journal, actions and positions."
 ---
 
 A sector is the file that every participant writes to or reads from, the way many VS Code extensions work on one open file.
 
 | Part | What it holds | Who writes it |
 |---|---|---|
-| **Journal** | Append-only, typed entries. Each belongs to a [mission](/concepts/agents#missions), and a mission's entries are its journal: what the scout was told, thought and answered, what you said, fills, refusals. Entries with no mission belong to the sector | each entry type has one owner: the composer, the scout, managers, the door, the host, you |
+| **Journal** | Append-only, typed entries. Each belongs to a [mission](/concepts/agents#missions), and a mission's entries are its journal: what the scout was told, thought and answered, what you said, fills, refusals. Entries with no mission belong to the sector | each entry type has one owner: the composer, the scout, the door, the host, you |
 | **Actions** | One row per thing done to the outside world, with its state | only the [door](/concepts/door) |
-| **Positions** | One per mission, read from the record: its own [double-entry postings](/reference/laws/reconciliation#double-entry) | nobody: they are computed |
+| **Positions** | One per mission and list of assets, read from the record: its own [double-entry postings](/reference/laws/reconciliation#double-entry) | nobody: they are computed |
 
 **Orbs are the sector's lanes.** Each is one account, and a [strategy](/concepts/strategies#lanes) running here can work one or several.
 
@@ -23,7 +23,7 @@ A sector is the file that every participant writes to or reads from, the way man
   type: "fill",              // one schema per type, checked on write
   at: 1793109605204,         // epoch ms UTC: when it happened
   visible_at: 1793109605390, // epoch ms UTC: when Agentix knew
-  by: { thread | composer | scout | user | host },
+  by: { thread | composer | scout | user | host },   // the entry's `by`: who wrote it
   cause: "act_…",            // what led to it
   content: { … }             // money is always { amount, asset, decimals }
 }

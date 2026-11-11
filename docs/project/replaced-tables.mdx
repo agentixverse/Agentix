@@ -1,0 +1,23 @@
+---
+title: "What the tables replace"
+description: "For each table of the sector's database, the table of the previous app it took over from."
+---
+
+The tables are in [the schema](/reference/laws/schema). This page records what each one replaced in the previous app.
+
+| Table | Replaces |
+|---|---|
+| `boots` | new |
+| `users` | `users` |
+| `sectors` | `sectors` |
+| `orbs` | `orbs` |
+| `thread_registry`, `threads` | the same two tables |
+| `thread_storage` | the isolated and network storage tables |
+| `deployments` | `strategies.deployed_compilation_id` |
+| `missions` | `trade_actions` |
+| `journal` | `journal_entries`, `fills` |
+| `actions` | the execution half of `trade_actions`; `intents` (armed state now lives in the block) |
+| `templates`, `template_versions` | the strategy tables |
+| `tests` | the legacy backtest tables |
+| `scouts` | new. Built today as `managers`, a manager per mission |
+| `briefs` | new. Built today, and going: what a block asked the scout is a journal entry |

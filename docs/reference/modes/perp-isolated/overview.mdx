@@ -3,7 +3,7 @@ title: "perp::isolated"
 description: "The isolated perpetual: a contract that never expires."
 ---
 
-<Note>**Spec, not built.** [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** [How to read the spec](/reference/conventions).</Note>
 
 `perp::isolated` is a contract that never expires, with funding between longs and shorts keeping it near the spot price. See [the rules contracts share](/reference/modes/contracts/overview).
 
@@ -14,7 +14,7 @@ description: "The isolated perpetual: a contract that never expires."
 | **Its list** | `[tracks, settles]`: what it follows, and what profit is paid in. `[ETH, USDC]` |
 | **You hold** | the contract, as its own asset, and margin set aside for it |
 | **Worst case** | that position's margin |
-| **A thread declares** | `trade: { "perp::isolated": { order_types: ["market", "stop"], sides: ["long", "short"], max_leverage: 50 } }` |
+| **A thread declares** | `trade: { "perp::isolated": { order_types: ["market", "stop_loss"], sides: ["long", "short"], max_leverage: 50 } }` |
 | **A thread serves** | the margin tiers, [`funding`](/reference/threads/tools/funding) and [`mark`](/reference/threads/tools/mark) |
 | **A USD limit measures** | the whole position |
 | **Money in the books** | a fee on the whole position when it opens and closes. Funding as `lines`, in or out by the rate's sign. Profit or loss in `settle` |

@@ -71,22 +71,22 @@ A plain module, with no other imports allowed. Every message is JSON.
 
 | Message | Direction | Meaning |
 |---|---|---|
-| `data` | in | values from a read or subscription, and the theme and slot size |
+| `data` | in | values from a call or a room, and the theme and slot size |
 | `event` | in | a click or input the panel declared, with `trusted: true` from a real user gesture |
 | `reply` | in | the answer to an ask |
 | `set_data` | out | the values to show. Logic never touches the structure |
-| `read`, `subscribe` | out | the thread's own resources, as the manifest lists them |
+| `call`, `subscribe` | out | the thread's own tools and rooms, as the manifest names them |
 | `ask` | out | `trade` or `connect` |
 
 Adding a message means adding a row here, and a decision. It has no clock and no randomness unless the runtime passes them in.
 
-A panel with no logic lists its resources in the manifest and shows them directly. That covers a live order book. Logic is only for work that needs no trip to the host, such as sorting, checking typed input, or showing order value as you type.
+A panel with no logic names the `rooms` it listens to and the `tools` it calls in the manifest, and shows them directly. That covers a live order book. Logic is only for work that needs no trip to the host, such as sorting, checking typed input, or showing order value as you type.
 
 ### What a panel can ask
 
 | Ask | Goes to | Allowed when | Never |
 |---|---|---|---|
-| `read`, `subscribe` | the thread, as an MCP resource | the panel's manifest entry lists the resource | reads another thread or orb |
+| `call`, `subscribe` | the thread, through [the gateway](/reference/threads/gateway) | the panel's manifest entry names the tool or room | reaches another thread or orb |
 | `connect` | the app, which draws its own secret field outside the panel, then the secret store | the slot is `connect` | the panel or its logic sees what you type |
 | `trade` | the scout, as [a trade you ask for](/concepts/strategies#a-trade-you-ask-for) | you clicked during this message, the thread declares `trade`, and no approval from this panel is open | reaches the door without your approval in the app |
 
@@ -289,7 +289,7 @@ These become rows on [Permutations](/reference/laws/permutations) when each is b
 
 | Ask | Orb `archived` | A `reduce` kill over the orb | A `freeze` over the orb | Sandbox `unhealthy` | Release `superseded` | Host not `open` | Attachment `detached` |
 |---|---|---|---|---|---|---|---|
-| `read`, `subscribe` | refused | allowed | refused | fails, says why | allowed: orb stays pinned | refused | refused |
+| `call`, `subscribe` | refused | allowed | refused | fails, says why | allowed: orb stays pinned | refused | refused |
 | `connect` | refused | allowed | refused | fails, says why | allowed | refused | refused |
 | `trade`, adds risk | refused | door refuses | door refuses | door refuses | door | refused | refused |
 | `trade`, close | refused | door admits | door refuses | door | door | refused | refused |
@@ -325,7 +325,7 @@ This whole phase comes last in the build plan, so 13.4's and 13.5's needs are me
 
 - **Orbs that need a key:** today every orb starts connecting at once. A thread with a `connect` panel must wait for you instead, or the job burns its retries before you have typed anything.
 - **The scan:** it runs the panel check on `ui/`. A release that fails is refused.
-- **The manifest:** `ui` becomes `{ panels: [{ id, slot, size, file, logic, reads }] }`, with `entry` gone since there is no bundle. See [the spec](/reference/threads/manifest).
+- **The manifest:** `ui` becomes `{ panels: [{ id, slot, size, file, logic, rooms, tools }] }`, with `entry` gone since there is no bundle. See [the spec](/reference/threads/manifest).
 - **Secrets are built (build plan 3.2),** encrypted, and 13.4's field writes them with `PUT /orbs/:id/secrets/:name`.
 - **The bridge routes:** the host needs one route per ask, each taking the attachment id and nothing else.
 

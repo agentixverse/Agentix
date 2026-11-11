@@ -3,7 +3,7 @@ title: "The strategy file"
 description: "How a strategy is stored: one JSON file holding its connections and its tree of blocks."
 ---
 
-<Warning>**Draft.** The shape is proposed and not yet approved. Build plan 6.1. [How to read the spec](/reference/conventions).</Warning>
+<Warning>**Draft.** A strategy is stored as JSON: that is settled. The fields on this page are proposed and wait for approval. Build plan 6.4. [How to read the spec](/reference/conventions).</Warning>
 
 A strategy is stored as one JSON file holding its connections and its tree of blocks.
 
@@ -23,20 +23,22 @@ A strategy is stored as one JSON file holding its connections and its tree of bl
 | `agentix` | the file format's number. `1` | yes |
 | `name` | lowercase letters, digits and `-` | yes |
 | `directions` | how the user trades, in their own words. The scout reads it | no |
-| `explore` | how often to check whether to start an exploration, such as `{ "every": "2s" }` ([the interface](/reference/composer/interface)) | no: once, at deploy |
+| `explore` | how often to check whether to start an exploration, such as `{ "every": "2s" }` ([the interface](/reference/composer/interface)) | no: once, at deploy. It can be changed for one deployment without a new version |
 | `connections` | a map, name → connection | yes |
 | `tree` | a group | yes |
 
 ### A connection
 
-Exactly one of `value`, `room`, `function` or `trade` says its kind.
+Exactly one of `value`, `room`, `function` or `trade` says its kind. A strategy file never spells an encoded room name: `assets` is always given as a list of lists beside a room name that holds `{assets}`.
 
 | Kind | Fields |
 |---|---|
 | `value` | `value`: a JSON Schema for it. `set_by`: `"written"`, `"open"` or `"scout"`. `is`: the value, when written |
-| `room` | `room`: the room's name. `last`: how many items it wants. `wake`: `"each"`, `{ "every": "5s" }` or `{ "all": "30s" }`. `assets`: a list of lists, when the name holds `{assets}` |
+| `room` | `room`: the room's name, with `{assets}` in place of the list of assets. `assets`: a list of lists. `last`: how many items it wants. `wake`: `"each"`, `{ "every": "5s" }` or `{ "all": "30s" }` |
 | `function` | `function`: the tool's name. `when`: the room connection it follows. `input`: a CEL formula giving the tool's input. `deadline` |
 | `trade` | `trade`: the trading thread. `mode`: a [portfolio mode](/modes/overview). `assets`, when no room connection gives them |
+
+Any connection may also give `in_test`: `"pass"` or `"block"`. It says how a block that reads the connection behaves in a test that can't supply it: it passes, or it blocks.
 
 ### A group
 
@@ -60,7 +62,7 @@ A branch of an `if` is `{ "guard": "<CEL>", "children": [...] }`. The last has n
 | `pass` | `logic`, `listen` | a CEL formula; `true` passes |
 | `on` | `listen` | the connection whose new items it reacts to |
 | `via` | `order` | a `trade` connection |
-| `fields` | `order` | the mode's own order fields ([the spot order](/reference/modes/spot/order)). Each is a JSON value, or `{ "cel": "<formula>" }` |
+| `fields` | `order` | the mode's own order fields ([the spot order](/reference/modes/spot/order)). Each is a value or a formula: a JSON value, or `{ "cel": "<formula>" }`. A quantity given as a plain number is turned into the mode's own amount, on the lot step, just before the door |
 | `ask` | any block that asks the door or the scout | `{ "deadline": "30s", "catch": … }`. A catch is `{ "retry": 3 }`, `{ "back": "<title>" }`, `"kill"` or `"up"` |
 | `directions` | all | prose for the scout, sent when this block notifies or asks |
 | `asks_scout` | `logic` | `"go"` for a go or no-go, or the name of a value connection to fill |
@@ -73,7 +75,7 @@ A branch of an `if` is `{ "guard": "<CEL>", "children": [...] }`. The last has n
 1. **One file is one strategy.** Nothing a strategy needs sits outside it.
 2. **The version is the hash of the file** as canonical JSON: keys sorted, no spaces.
 3. **The file is checked against its schema at every save,** before [the harness's own checks](/reference/composer/harness).
-4. **A field not on this page refuses the file.** A key nobody reads is a promise nobody keeps.
+4. **A field not on this page refuses the file.**
 5. **A number comes from the place in the tree.** It is never written in the file.
 6. **Every formula is a string of CEL.** Nothing else in the file is run.
 7. **A duration is a whole number and `s`, `m`, `h` or `d`,** such as `"30s"`.
@@ -89,14 +91,14 @@ A branch of an `if` is `{ "guard": "<CEL>", "children": [...] }`. The last has n
   "explore": { "every": "1h" },
 
   "connections": {
-    "sol":   { "room": "market.binance.SOL-USDT.bar.1h", "last": 200, "wake": "each" },
+    "sol":   { "room": "market.binance.{assets}.bar.1h", "assets": [["binance:SOL", "binance:USDT"]], "last": 200, "wake": "each" },
     "sma50": { "function": "indicators.sma", "when": "sol", "deadline": "2s",
                "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}" },
     "atr14": { "function": "indicators.atr", "when": "sol", "deadline": "2s",
                "input": "{'bars': sol.range.map(b, b.body), 'period': 14}" },
     "news":  { "room": "data.cryptonews.news-sol", "last": 20, "wake": "each" },
     "size":  { "value": { "type": "number", "minimum": 50, "maximum": 150 }, "set_by": "scout" },
-    "venue": { "trade": "binance", "mode": "spot", "assets": ["SOL", "USDT"] }
+    "venue": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] }
   },
 
   "tree": {

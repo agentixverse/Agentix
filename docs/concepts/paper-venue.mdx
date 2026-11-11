@@ -7,9 +7,7 @@ A paper orb uses the real thread with its real prices and rules, and replaces on
 
 ## Why a paper order can't reach the venue
 
-**The thread's `trade` is never called.** Every call to a tool that moves money on a paper orb stops at the entry, before the thread, so a bug in the door can't pass it.
-
-**The thread isn't told it is on paper,** since nothing here needs it to know. A key given to a paper orb should have trading rights off. What this doesn't stop is a thread that starts a real order by itself: with no key the venue refuses it, and with one you are trusting what you installed, as you do live.
+Money calls stop at the paper venue, in front of the thread, so a bug in the door can't pass one. The thread isn't told it is on paper, since nothing here needs it to know. What the stop can't cover is a thread that starts a real order by itself: with a key, you are trusting what you installed, as you do live. That is why a key given to a paper orb should have trading rights off.
 
 ## Why it trades only what it can simulate
 
@@ -17,13 +15,15 @@ A test and a paper orb trade the modes that are built, and refuse the rest with 
 
 ## Why it is harsh
 
-**The fee can come out of the coin you receive.** Buy 1 ETH and you may hold 0.999. This is the default, because it is the harsher case and it is the one that breaks closes.
+The fee comes out of the coin you receive by default, because it is the harsher case and it is the one that breaks closes. Every fill shows its evidence so you can check it against the market, and fills are checked against your price source so a thread can't flatter its own results unseen. Paper fills teach nothing about costs: the defaults measured from your own fills read live fills only, or they would measure this simulator.
 
-**Every fill shows its evidence:** the quote or bar it used and when that was read, so you can check it against the market.
+## Why a paper orb has no default wallet
 
-**Fills are checked against your price source,** so a thread can't flatter its own results unseen.
+A default would hide how much a result depended on it. So the starting money is always stated.
 
-**Paper fills teach nothing about costs.** The defaults measured from your own fills read live fills only, or they would measure this simulator.
+## Why a paper fill can land later than a test's
+
+An order reaches the venue a moment after the close, and a bar's open that has passed can't be filled at. So on a thread that serves only bars, a paper fill lands up to one of the thread's finest bars after a test's with no delay.
 
 ## Why it wakes and replays
 

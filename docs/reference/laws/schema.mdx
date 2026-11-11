@@ -1,28 +1,28 @@
 ---
 title: "Schema"
-description: "The tables, and what each replaces in the previous app."
+description: "The tables of the sector's database, and what each holds."
 ---
 
-<Note>**Target.** Until build plan 6.9, a deployment has one orb. Missions keep `display`, the name they were shown with, and missions from before M2a keep their old name there. Until 6.9, a deployment's `trade` is one trade, with its list in it.</Note>
+<Note>**Settled, partly built.** Until build plan 6.9, a deployment has one orb. Missions keep `display`, the name they were shown with, and missions from before M2a keep their old name there. Until 6.9, a deployment's `trade` is one trade, with its list in it.</Note>
 
 A retried command finds what it already made, by its `command_id`, compared with what it first asked for rather than what the row says now. What is fixed for life is enforced in the database too.
 
-| Table | Holds | Replaces |
-|---|---|---|
-| `boots` | each run of the host: how it ended and why | new |
-| `users` | the tradespace, plus its policy | `users` |
-| `sectors` | name, mode (`live` or `paper`, which limits which orbs it may hold, fixed for life), scout on or off, policy | `sectors` |
-| `orbs` | sector and network (both fixed for life), name, the user's context, address, key reference, policy | `orbs` |
-| `thread_registry`, `threads` | releases installed in the tradespace; which orb each network thread made and which extensions are on it | the same two tables |
-| `thread_storage` | private thread state, per thread and orb, versioned so writers can't overwrite each other, never money truth | the isolated and network storage tables |
-| `deployments` | sector, template version, each cluster's lane and values (its trade, as its mode's JSON, and interval) and where each came from, state | `strategies.deployed_compilation_id` |
-| `missions` | deployment and cluster (empty until Flow 07), orb, the thread it trades through, its assets, state, started_by. What it opened with is its entry's trade, never copied | `trade_actions` |
-| `journal` | typed entries, fills among them, stored per sector, each with the `mission_id` it belongs to, or none. The database refuses updates and deletes | `journal_entries`, `fills` |
-| `actions` | the door's record: one row per action, its trade as [its mode's JSON](/modes/overview#a-trade), kept whole, and its state | the execution half of `trade_actions`; `intents` (armed state now lives in the block) |
-| `templates`, `template_versions` | a template and its versions, each with its blocks and its own values; a version never changes | the strategy tables |
-| `tests` | studio runs: setup, state and report. A test writes nothing else: its trades are calculated, and appear only in the report | the legacy backtest tables |
-| `scouts` | one per mission: its state, and the journal `seq` it has read to. Built today as `managers` | new |
-| `briefs` | what the scout saw for a decision, kept under its hash. A brief never changes | new |
+| Table | Holds |
+|---|---|
+| `boots` | each run of the host: how it ended and why |
+| `users` | the tradespace, plus its policy |
+| `sectors` | name, mode (`live` or `paper`, which limits which orbs it may hold, fixed for life), policy. Built today, and going in 6.7: the sector's switch for the scout |
+| `orbs` | sector and network (both fixed for life), name, the user's context, address, key reference, policy |
+| `thread_registry`, `threads` | releases installed in the tradespace; which orb each network thread made and which extensions are on it |
+| `thread_storage` | private thread state, per thread and orb, versioned so writers can't overwrite each other, never money truth |
+| `deployments` | sector, template version, each lane's values (its trade, as its mode's JSON, and interval) and where each came from, state |
+| `missions` | deployment, orb, the thread it trades through, its assets, state, started_by. A position is what one mission holds of one list of assets, summed over its trades. What it opened with is its entry's trade, never copied |
+| `journal` | typed entries, fills among them, stored per sector, each with the `mission_id` it belongs to, or none. The database refuses updates and deletes |
+| `actions` | the door's record: one row per action, its trade as [its mode's JSON](/modes/overview#an-order), kept whole, and its state |
+| `templates`, `template_versions` | a template and its versions, each with its blocks and its own values; a version never changes |
+| `tests` | studio runs: setup, state and report. A test writes nothing else: its trades are calculated, and appear only in the report |
+| `scouts` | one per mission: its state, and the journal `seq` it has read to |
+| `briefs` | built today, and going: what a block asked the scout is a journal entry |
 
 ## Files
 
@@ -31,7 +31,7 @@ A retried command finds what it already made, by its `command_id`, compared with
 | `releases/<hash>/` in the data folder | a release's files, checked against the hash before they run |
 | `sandboxes/` | a running sandbox's files. Removed when it stops or at the next boot |
 | `jobs.db` | background jobs, owned by [bunqueue](https://bunqueue.dev), with no Redis. Every job is written with `durable: true` |
-| `memory.db` | built today, and going: agent memory kept by the model framework. An agent's memory is the journal, in the sector's own database |
+| `memory.db` | built today, and going: the scout's memory kept by the model framework. The scout's memory is the journal, in the sector's database |
 
 ## Rules
 

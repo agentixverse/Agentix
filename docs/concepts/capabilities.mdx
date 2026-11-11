@@ -7,46 +7,34 @@ A thread is a **conduit for one venue**. This page gives the reasons behind [the
 
 ## Why each capability must go with another
 
-| The rule | Why |
-|---|---|
-| `trade` needs `instruments` | the door can't round a size it knows nothing about |
-| `order_types` includes `market` | a kill has to be able to close at any moment, whatever the price |
-| A mode under `trade` needs its kind in `instruments.kinds` | a mode trades one kind of instrument |
-| `brackets` needs a stop in `order_types` | a bracket is an order with a stop attached |
-| `sized_quotes` needs `quotes` | it is a kind of quote |
-| `kinds` with `pool` needs `sized_quotes`, and refuses `depth` when `pool` is the only kind | a pool's price depends on the size, and it has no book |
-| `marks` needs `perp`, `future` or `option`; `funding` needs `perp` | nothing else has them |
-| `market_data` declares at least one of `intervals` or `quotes` | otherwise it serves nothing |
-| `simulated: true` refuses `transfer` | a transfer is checked by limits and cooling-off that made-up money wouldn't prove |
-| `credentials` needs the `secrets` permission, and `sign` the `wallet` permission | a capability can't work without its binding |
-| `custody: "thread"` on a network that isn't simulated needs `credentials` | it holds your venue account, so it needs a login |
-| A room or tool of its own can't take a name a capability owns | a capability has its own rules and its own line at install |
-| `statement`, `trade`, `transfer` or `sign` needs `account` | you are told in plain words what it does with your account |
-| At attach: an extension's `simulated` matches its network's | a paper extension on a live orb would report fills that never happened |
-| At attach: an extension declaring `sign` needs a network with `custody: "wallet"` | otherwise there is no wallet for this orb |
+The rules are on [capabilities](/reference/threads/capabilities/overview#rules). The reasons:
+
+- **A trade needs instruments** (rules 1 and 3), because the door can't round a size it knows nothing about, and a mode trades one kind of instrument.
+- **`market` is always an order type** (rule 2), because a kill has to be able to close at any moment, whatever the price.
+- **`brackets` needs a stop** (rule 4), because a bracket is an order with a stop attached.
+- **`sized_quotes` needs `quotes`** (rule 5), because it is a kind of quote.
+- **A pool needs `sized_quotes` and has no `depth`** (rule 6), because a pool's price depends on the size, and it has no book.
+- **`marks` and `funding` are tied to kinds** (rule 7), because nothing else has them.
+- **`market_data` serves something** (rule 8), because otherwise it serves nothing.
+- **A simulated thread has no `transfer`** (rule 9), because a transfer is checked by limits and cooling-off that made-up money wouldn't prove.
+- **`credentials` and `sign` need their permission** (rule 10), because a capability can't work without its binding.
+- **A thread that holds the account needs a login** (rule 11), because it holds your venue account.
+- **A room or tool of its own can't take a capability's name** (rule 12), because a capability has its own rules and its own line at install.
+- **Money capabilities need `account`** (rule 13), so you are told in plain words what the thread does with your account.
+- **An extension must match its network** (rules 14 and 15), because a paper extension on a live orb would report fills that never happened, and without a wallet network there is no wallet for the orb.
 
 ## Why a manifest is refused
 
-| The manifest says | Refused because |
-|---|---|
-| `trade: { spot: { order_types: ["limit"] } }` | no `market`, so a kill couldn't always close |
-| `trade` with no `instruments` | sizes can't be checked |
-| `trade: { spot: { sides: ["long", "short"] } }` | `spot` only opens long: shorting is a mode of its own |
-| `network` with no `statement`, and not `simulated` | nothing to reconcile against |
-| `custody: "thread"` with `sign` | it holds its own keys, so it never asks the wallet |
-| `custody: "wallet"` with no `sign` | it could never act |
-| `simulated: true` with `transfer` | made-up money proves nothing about a transfer |
-| `transfer: { assets: ["*"] }` | every asset must be named |
-| `credentials` with no `secrets` permission | nowhere to keep the login |
-| `trade` with no `account` | you wouldn't be told what it does with your account |
-| `intervals: ["1M"]` | a month has no one length |
-| `rooms: { "market.other.x": { … } }` | a thread publishes only under its own name |
-| a room with `max` and no `body` | a room's items are checked against its schema, so it needs one |
-| a tool named `trade` | a tool of its own can't take a name a capability owns |
-| `calls: ["binance.trade"]` | only the door calls a tool that moves money |
-| `hosts: ["api.example.com"]` | an address needs its scheme, so you can see whether it is encrypted |
-| `hosts: ["https://api.example.com/v3"]` | an origin has no path: nothing checks a path, so it would promise too much |
-| `hosts: ["ftp://api.example.com"]` | `http` and `https` only. A WebSocket counts as its origin: `wss://` is `https://` |
+The cases are on [capabilities](/reference/threads/capabilities/overview#refused-when), [the manifest](/reference/threads/manifest#refused-when) and [hosts](/reference/threads/hosts#refused-when). The reasons behind the ones that aren't rules above:
+
+- **A network with no `statement`** has nothing to reconcile against, unless it is simulated.
+- **`custody: "thread"` with `sign`** is refused because a thread that holds its own keys never asks the wallet. **`custody: "wallet"` with no `sign`** is refused because it could never act.
+- **`transfer: { assets: ["*"] }`** is refused because every asset must be named.
+- **`spot` with `short` sides** is refused because `spot` only opens long: shorting is a mode of its own.
+- **`intervals: ["1M"]`** is refused because a month has no one length.
+- **A room outside a thread's own name** is refused because a thread publishes only under its own name. **A room with `max` and no `body`** is refused because a room's items are checked against its schema.
+- **A call to `binance.trade`** is refused because only the door calls a tool that moves money.
+- **A host with no scheme** is refused so you can see whether it is encrypted. **A host with a path** is refused because nothing checks a path, so it would promise too much. **A host that isn't `http` or `https`** is refused, and a WebSocket counts as its origin.
 
 ## Why the shape is what it is
 
@@ -54,8 +42,8 @@ A thread is a **conduit for one venue**. This page gives the reasons behind [the
 - **`simulated` sits alone** because it describes the whole thread, and a paper network with no market data still needs it.
 - **The statement is the network thread's** because an orb has one account, however many extensions trade on it. That is why an extension such as `uniswap` can trade without a statement of its own.
 - **Shorting is two keys, held by two people.** The thread declares a mode that *can* short, under `trade`. Your policy says whether you *allow* it, long-only by default, like a fund's mandate. The door needs both.
-- **An update that asks for more waits for you,** like a browser extension asking for new permissions. The test: could this do something to your money or your account that the old release couldn't? Anything taken away doesn't wait, since a mission that relied on it is told, and its needs may no longer match.
-- **A strategy's `needs` are matched against these same fields.** So a strategy that needs stop orders can only run where `trade.order_types` includes a stop.
+- **An update that asks for more waits for you,** like a browser extension asking for new permissions. The test: could this do something to your money or your account that the old release couldn't? Anything taken away doesn't wait, since a mission that relied on it is told, and what it asks for may no longer match.
+- **A deploy matches what a strategy's connections ask for against these same fields.** So a strategy with a stop order can only run where `trade.order_types` includes `stop_loss`.
 - **A thread declares its capabilities once.** Nothing else declares the same thing again.
 
 ## Why `hosts` is a declaration, not a wall
