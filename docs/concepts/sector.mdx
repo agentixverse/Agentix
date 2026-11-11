@@ -7,7 +7,7 @@ A sector is the file that every participant writes to or reads from, the way man
 
 | Part | What it holds | Who writes it |
 |---|---|---|
-| **Journal** | Append-only, typed entries: signals, decisions, policy hits, fills, notes | each entry type has one owner: the composer, the scout, managers, the door, the host |
+| **Journal** | Append-only, typed entries. Each belongs to a [mission](/concepts/agents#missions), and a mission's entries are its journal: what the scout was told, thought and answered, what you said, fills, refusals. Entries with no mission belong to the sector | each entry type has one owner: the composer, the scout, managers, the door, the host, you |
 | **Actions** | One row per thing done to the outside world, with its state | only the [door](/concepts/door) |
 | **Positions** | One per mission, read from the record: its own [double-entry postings](/reference/laws/reconciliation#double-entry) | nobody: they are computed |
 
@@ -18,6 +18,7 @@ A sector is the file that every participant writes to or reads from, the way man
 ```js
 {
   id: "ent_…", sector_id: "sec_7",
+  mission_id: "mis_31",      // the mission it belongs to, or null for the sector's own
   seq: 48219,                // order in this sector
   type: "fill",              // one schema per type, checked on write
   at: 1793109605204,         // epoch ms UTC: when it happened
@@ -33,6 +34,9 @@ A sector is the file that every participant writes to or reads from, the way man
 <Steps>
   <Step title="Entries are append-only">
     Nobody edits or deletes an entry. Each type has its own schema, checked when the entry is written.
+  </Step>
+  <Step title="An entry names its mission">
+    Every entry carries `mission_id` as a field of its own, so a mission's journal is read without opening any entry. The record is still kept once, per sector, so nothing is written twice.
   </Step>
   <Step title="Fills live in the journal">
     A fill is a journal entry of type `fill` whose `cause` is the action id. There is no second copy that could disagree with it.

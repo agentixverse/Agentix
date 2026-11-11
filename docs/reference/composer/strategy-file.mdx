@@ -60,8 +60,6 @@ A branch of an `if` is `{ "guard": "<CEL>", "children": [...] }`. The last has n
 | `pass` | `logic`, `listen` | a CEL formula; `true` passes |
 | `on` | `listen` | the connection whose new items it reacts to |
 | `via` | `order` | a `trade` connection |
-| `effect` | `order` | `"open"` or `"close"`. Left out, it is `"open"` |
-| `closes` | `order` | on a close: the title of the order block whose trade it closes |
 | `fields` | `order` | the mode's own order fields ([the spot order](/reference/modes/spot/order)). Each is a JSON value, or `{ "cel": "<formula>" }` |
 | `ask` | any block that asks the door or the scout | `{ "deadline": "30s", "catch": … }`. A catch is `{ "retry": 3 }`, `{ "back": "<title>" }`, `"kill"` or `"up"` |
 | `directions` | all | prose for the scout, sent when this block notifies or asks |
@@ -118,7 +116,7 @@ A branch of an `if` is `{ "guard": "<CEL>", "children": [...] }`. The last has n
 
       { "type": "all", "title": "guard",
         "children": [
-          { "type": "order", "title": "2 atr", "via": "venue", "effect": "close", "closes": "buy",
+          { "type": "order", "title": "2 atr", "via": "venue",
             "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "size" },
                         "trigger_price": { "cel": "sol.latest.body.close - 2 * atr14.latest" } },
             "ask": { "deadline": "30s", "catch": { "retry": 3 } } },
@@ -126,7 +124,7 @@ A branch of an `if` is `{ "guard": "<CEL>", "children": [...] }`. The last has n
           { "type": "line", "children": [
             { "type": "logic", "title": "lost trend",
               "pass": "sol.latest.body.close < sma50.latest" },
-            { "type": "order", "title": "sell", "via": "venue", "effect": "close", "closes": "buy",
+            { "type": "order", "title": "sell", "via": "venue",
               "fields": { "side": "sell", "type": "market", "qty": { "cel": "size" } },
               "ask": { "deadline": "30s", "catch": { "retry": 3 } } } ] },
 
@@ -134,7 +132,7 @@ A branch of an `if` is `{ "guard": "<CEL>", "children": [...] }`. The last has n
             { "type": "listen", "title": "bad news", "on": "news", "notify": true,
               "pass": "news.latest.body.score < -0.5",
               "directions": "Tell me what the news was." },
-            { "type": "order", "title": "sell on news", "via": "venue", "effect": "close", "closes": "buy",
+            { "type": "order", "title": "sell on news", "via": "venue",
               "fields": { "side": "sell", "type": "market", "qty": { "cel": "size" } },
               "ask": { "deadline": "30s", "catch": { "retry": 3 } } } ] }
         ] }

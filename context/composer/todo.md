@@ -90,6 +90,14 @@
 
 [The interface](../../docs/reference/composer/interface.mdx)
 
+- [ ] **Do.** The journal belongs to a mission, decided 2026-11-11 ([the journal room](../../docs/reference/threads/rooms/journal.mdx)). Put `mission_id` on every entry as a column of its own; today it sits inside `content` or `cause` (`host-old/src/infrastructure/migrations.ts:154`).
+- [ ] **Do.** A mission is one pass of a strategy: `exploring`, `live`, `closing`, `closed`, on one id, and it can hold several trades. Today a mission is one trade.
+- [ ] **Do.** The narrative entry types: `mission.live`, `block.notified`, `block.asked`, `block.failed`, `scout.said`, `scout.answered`, `user.feedback`, each with its schema.
+- [ ] **Do.** The rooms `journal.<sector>.<mission>` and `journal.<sector>`.
+- [ ] **Do.** The mission's journal as a transcript in the app, read-only once closed, as the old Action Room was (`agentix-retarded/app/src/routes/_main/actions/$actionId.tsx`).
+- [ ] **Do.** `GET /missions/:id/journal`, beside the chat routes.
+- [ ] **Decide.** Does a manager still exist per mission, now that the scout writes in the mission's journal? The pages keep both.
+- [ ] **Do.** `docs/reference/laws/state-machine.mdx` and `permutations.mdx` still describe a mission as one trade with `opening`.
 - [ ] **Do.** The schedule rule: start an exploration only when none of the strategy's is still exploring.
 - [ ] **Do.** A policy rule, max trades per run, enforced by the door.
 - [ ] **Do.** The sidebar's three signs, decided by the sign of the realized result.
@@ -100,6 +108,7 @@
 
 Work the composer needs outside itself. The rules behind it are on [the composer](../../docs/concepts/composer.mdx) page.
 
+- [ ] **Do.** `effect` goes, decided 2026-11-11: no order is marked open, close or stop. The door works out from the fills and the order's side whether it adds to what is held. The old host still carries `effect` on every action (`trading/trading.ts:368`); it goes with the old host, and the new door is built without it.
 - [ ] **Do.** Lift one trade per coin: the index `one_open_mission_per_position` (`infrastructure/migrations.ts:567`) and the door's busy check (`trading/engine.ts:135`).
 - [ ] **Do.** Reconciliation adds up every trade on a coin before comparing with the venue. Today it replaces (`reflex/reconcile.ts:75`), which would raise false "foreign position" kills.
 - [ ] **Do.** A close never sells more than its own trade holds; several stops on a coin never lock more than is held.

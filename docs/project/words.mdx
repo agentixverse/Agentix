@@ -23,13 +23,13 @@ description: "Agentix uses its original words. A new word has to prove no existi
 | **tool** | Something a thread answers: input in, one output back | MCP's word |
 | **connection** | A named, typed source a strategy's blocks read: a value, a room or a function | the connection pane; your direction, 2026-11-10 |
 | **cycle** | One event handled start to finish by the composer: gather, run once, commit, send | a PLC's scan cycle |
-| **exploration** | One pass of a strategy looking for a trade, with no money at stake | your direction, 2026-11-10 |
-| **run** | An exploration that has opened a trade | your direction, 2026-11-10 |
+| **exploration** | A mission while it is still looking for a trade, with no money at stake | your direction, 2026-11-10 |
+| **run** | A mission once its first trade has opened | your direction, 2026-11-10 |
 | **policy** | Blocks that belong to a place: tradespace, sector, orb | "Sector Policy" |
 | **scout** | A strategy's agent: it answers when a block asks | the agents page |
-| **mission** | The life of one trade on one orb | `trade_actions` |
+| **mission** | One pass of a strategy, from exploring to out of the market. It can hold several trades | `trade_actions`, with its `scouting`, `live` and `closed` |
 | **manager** | The mission's agent, with its own memory | the agents page |
-| **journal** | The sector's append-only record | `journal_entries` |
+| **journal** | A mission's own record, from the moment it starts exploring: narrative and facts in one transcript. Stored once per sector, with the mission on every entry | `journal_entries`, the Action Room |
 | **action** | Anything done to the outside world: a trade, a transfer or a signature | `trade_actions` |
 | **fill** | What a thread reports back for an action, kept in the journal | `fills` |
 | **door** | The only place an action is created | "one door" |

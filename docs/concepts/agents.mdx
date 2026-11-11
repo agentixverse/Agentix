@@ -9,7 +9,7 @@ Three agents with narrow jobs, as in a trading firm: the scout answers what a st
 
 | | Scope | Memory | Job |
 |---|---|---|---|
-| **Scout** | one per deployment | its conversation with the composer | answer when a block asks: a go or no-go, a value inside your bounds; fit a deployment, including a trade you ask for |
+| **Scout** | one per deployment | each mission's journal | answer when a block asks: a go or no-go, a value inside your bounds; fit a deployment, including a trade you ask for |
 | **Manager** | one per mission | its own, keyed by ids | watch the mission, flag problems, talk with you |
 | **Compliance officer** | one per sector | the issue it is on | explain a difference between the record and the venue |
 
@@ -30,7 +30,7 @@ One runner and a definition: **what it listens to, the tools it has, and its sco
 **The scout belongs to the strategy, and speaks only when a block asks.** Nothing sends every opening past it. A block that wants a judgement says so, carries `directions` in your words, and sets a deadline.
 
 <Steps>
-  <Step title="A block asks">The composer drops an ask into the scout's conversation: the block's number and title, its `directions`, the values the block read, and a deadline.</Step>
+  <Step title="A block asks">The composer writes an ask into the mission's journal, and the scout sees it on its next turn: the block's number and title, its `directions`, the values the block read, and a deadline.</Step>
   <Step title="The scout answers with a tool">`fill` for a value, `set` for a property. It can look first, with `select` and `read`, and at any thread with the two verbs.</Step>
   <Step title="The composer checks the answer">A value outside your bounds is refused, never clamped. The answer lists what changed and what was refused.</Step>
   <Step title="The block decides">The scout's tools change a block. The block's own logic asks the door, and the door checks the trade.</Step>
@@ -47,24 +47,27 @@ One runner and a definition: **what it listens to, the tools it has, and its sco
 
 ## Missions
 
-The life of one trade on one orb. **A coin can have more than one mission at a time:** each trade has its own id, a close never sells more than its own trade holds, and [the policy](/concepts/policy) caps how many may open.
+**A mission is one pass of a strategy, from the moment it starts looking to the moment it is out of the market.** It begins as an [exploration](/reference/composer/interface), with no money at stake. When its first trade opens it is a run. It can hold more than one trade, each with its own id, and [the policy](/concepts/policy) caps how many.
 
 ```mermaid
 stateDiagram-v2
-  [*] --> opening
-  opening --> live: first fill
-  opening --> closed: entry refused or failed, no fills
-  opening --> closing: close asked before a fill
+  [*] --> exploring
+  exploring --> live: first fill
+  exploring --> closed: stopped before any trade
   live --> closing
   closing --> closed
   closed --> [*]
 ```
 
-A mission closes only when its fills show its trade is flat **and nothing is in flight**, never on an agent's word. `opening` is what lets a mission end when its entry never fills: it has nothing to close.
+A mission closes only when its fills show it holds nothing **and nothing is in flight**, never on an agent's word.
+
+**Every mission has a journal, and the journal is what you read.** It starts with the mission, while it is still exploring, and holds everything in the order it happened: what the composer told the scout, what the scout thought and answered, what you said, each fill and refusal, and any kill over it. You see it as a transcript, and once the mission closes it stays as a read-only record. [The journal room](/reference/threads/rooms/journal) lists every entry type.
+
+This is how the previous app worked: its Action Room showed one mission's journal as a chat, from scouting through live to closed.
 
 Asks in flight and missions that never tried their entry are dropped at a restart. Their moment has passed.
 
-Built today: one mission per orb and list of assets. Lifting that is build plan 6.8.
+Built today: a mission is one trade, one per orb and list of assets, and the journal is kept per sector with no mission on the entry. A mission as a pass of a strategy, with its own journal, is build plan 6.7 and 6.8.
 
 ## Managers
 

@@ -20,8 +20,6 @@ An `order` block asks the door to place one order. Its fields are exactly the mo
 |---|---|
 | `type` | `"order"` |
 | `title`, `tags`, `bound`, `directions`, `on_pass`, `no_return` | as on [`logic`](/reference/composer/blocks/logic#fields) |
-| `effect` | `"open"` or `"close"`. Left out, it is `"open"` |
-| `closes` | on a `close`: the title of the order block whose trade it closes. Left out, it closes every trade its instance holds through `via` |
 | `via` | a `trade` connection ([connections](/reference/composer/connections)). The order's mode and assets come from it |
 | `fields` | the mode's order fields. Each is a JSON value, or `{ "cel": "<formula>" }` |
 | `ask` | `{ "deadline": "30s", "catch": … }`. A catch is `{ "retry": 3 }`, `{ "back": "<title>" }`, `"kill"` or `"up"` |
@@ -31,7 +29,7 @@ An `order` block asks the door to place one order. Its fields are exactly the mo
 1. The block offers only the order types the connected thread declares.
 2. Every field may be a JSON value or `{ "cel": "<formula>" }`. The schema is checked on the values the formulas give, each time the block asks.
 3. A stop or a take profit is the venue's own order. It is either attached to the entry, with the `stop_loss` and `take_profit` fields, or its own order block of that type.
-4. A close is an order block with `effect: "close"`. In `spot` it is a sell: at `market` to close now, or as a `stop_loss` or `take_profit` resting at the venue.
+4. Getting out is an order block like any other. In `spot` it is a sell: at `market` to get out now, or as a `stop_loss` or `take_profit` resting at the venue. Nothing marks an order as an entry or an exit: what is held, from the fills, says whether the trade is in the market.
 5. Where a venue has no resting orders, as on most chains, a `logic` block watches the price, and then an order block sends a `market` order. That stop is Agentix's own, and it works only while Agentix runs.
 6. An attached stop or take profit needs a thread that declares `brackets`.
 7. The block asks the door. The door checks the order and the kill switch. The block never acts on its own.
@@ -52,11 +50,11 @@ An entry with a stop the venue places when it fills:
 A stop as its own order block, and a close:
 
 ```json
-{ "type": "order", "title": "2 atr", "via": "venue", "effect": "close", "closes": "buy",
+{ "type": "order", "title": "2 atr", "via": "venue",
   "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "size" },
               "trigger_price": { "cel": "sol.latest.body.close - 2 * atr14.latest" } } }
 
-{ "type": "order", "title": "sell", "via": "venue", "effect": "close", "closes": "buy",
+{ "type": "order", "title": "sell", "via": "venue",
   "fields": { "side": "sell", "type": "market", "qty": { "cel": "size" } } }
 ```
 

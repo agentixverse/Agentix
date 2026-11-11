@@ -11,7 +11,7 @@ description: "Tool: place an order. Only the door calls it."
 
 ```js
 call("binance.trade", …)        // only the door
-{ action_id, effect: "open" | "close",
+{ action_id,
   spot: { …the mode's order… } }
 ```
 
@@ -28,7 +28,6 @@ The answer is a report. Each new report is also an item in [`orders.{orb}.report
 | | Field | Is |
 |---|---|---|
 | Input | `action_id` | the idempotency key, and the venue's own order id. 32 characters or fewer |
-| | `effect` | `open` adds to what is held. `close` only makes a trade smaller. A stop is an order type, never an effect |
 | | the mode's name | the mode's own order, under the mode's name. For `spot`: [the spot order](/reference/modes/spot/order) |
 | Output | `action_id` | the same |
 | | `state` | `filled`, `cancelled`, `rejected`, `resting` or `not_found` |
@@ -48,14 +47,14 @@ The answer is a report. Each new report is also an item in [`orders.{orb}.report
 9. Amounts are whole numbers in strings. `1e21` is refused.
 10. A report that names the wrong assets, or doesn't [match](/modes/overview#a-trade) the trade as its mode reads it, is not applied. Examples: the wrong side, the wrong asset, or more than was asked.
 11. A venue's own refusal is not an error. It is a report with `state: "rejected"`.
-12. `effect` says what the order is for, since `side` alone can't: in a mode that can short, a sell may open. The door sets it, and a thread never guesses it.
-13. A `close` is never measured against a USD limit, and a kill that stops new risk still lets it through.
-14. A `close` is for no more than its own trade holds, less what is already closing. An attached stop or take profit is a `close`.
+12. An order carries no mark saying it gets in or gets out. The door works out whether it adds to what is held or takes from it, from the fills so far and the order's side.
+13. An order that only takes from what is held is never measured against a USD limit, and a kill that stops new risk still lets it through.
+14. An order never takes more than is held, less what is already on its way out.
 
 ## Example
 
 ```js
-{ action_id: "a1b2c3", effect: "open",
+{ action_id: "a1b2c3",
   spot: { assets: ["binance:SOL", "binance:USDT"], side: "buy", type: "market",
           qty: { amount: "2000000000", asset: "binance:SOL", decimals: 9 } } }
 ```

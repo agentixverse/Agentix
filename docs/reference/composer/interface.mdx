@@ -1,6 +1,6 @@
 ---
 title: "The interface"
-description: "What is shown of a strategy: explorations that wander, runs that are live, and the scout's conversation."
+description: "What is shown of a strategy: missions that explore, missions that are live, and each mission's journal."
 ---
 
 <Note>**Settled, not built.** Build plan phase 6. [How to read the spec](/reference/conventions).</Note>
@@ -13,7 +13,8 @@ description: "What is shown of a strategy: explorations that wander, runs that a
 | Run | an exploration that has opened a trade: a live exploration |
 | Schedule | how often the strategy checks whether to start a new exploration |
 | Sidebar | the list of explorations and runs, each with its sign |
-| The scout's conversation | where the composer's messages and the scout's answers are shown |
+| Mission | one exploration and the run it becomes. One id, from exploring to closed |
+| The mission's journal | the transcript of one mission: the composer's messages, the scout's thoughts and answers, the user's words, fills and refusals ([the journal room](/reference/threads/rooms/journal)) |
 
 ### The three signs
 
@@ -32,8 +33,10 @@ description: "What is shown of a strategy: explorations that wander, runs that a
 5. **The policy is what stops it.** The user sets how many trades may open per run and per day, and how much money may go out. Past a cap the door refuses, and no new exploration starts.
 6. **An arrow is decided by the sign of the realized profit or loss,** never by how the run ended. A losing trade that closed normally is an arrow down.
 7. **An arrow is never faked.** With no result yet, the sign is the chart glyph.
-8. **The composer's messages appear in the scout's conversation between its turns,** the way a coding harness shows "the background task finished" ([the agent channel](/reference/composer/agent-channel)).
-9. **The scout's answer is shown with its result:** which blocks it changed, and which refused it and why.
+8. **The composer's messages are entries in the mission's journal,** written between the scout's turns, the way a coding harness shows "the background task finished" ([the agent channel](/reference/composer/agent-channel)).
+9. **The scout's answer is an entry too, with its result:** which blocks it changed, and which refused it and why.
+10. **Opening a mission in the sidebar shows its journal,** as a transcript. A closed mission's journal is read-only.
+11. **An exploration and the run it becomes are one mission,** with one id and one journal.
 
 ## Example
 
@@ -59,5 +62,5 @@ A strategy set to every 2 seconds.
 | The day's trades are used up | the door refuses the next open, and the schedule starts no exploration: rule 5 |
 | An exploration looks for an hour and finds nothing | it keeps looking, and nothing new starts: rules 2 and 4 |
 | A run closes and the venue hasn't said what it made | the chart glyph, until it does: rule 7 |
-| A block asks the scout for a size | the ask appears in the scout's conversation, then its `fill`, then "changed: 1.3b.1" |
+| A block asks the scout for a size | the journal shows `block.asked`, then the scout's `scout.said`, then `scout.answered` with "changed: 1.3b.1" |
 

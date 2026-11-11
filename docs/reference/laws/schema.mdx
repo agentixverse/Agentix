@@ -17,7 +17,7 @@ A retried command finds what it already made, by its `command_id`, compared with
 | `thread_storage` | private thread state, per thread and orb, versioned so writers can't overwrite each other, never money truth | the isolated and network storage tables |
 | `deployments` | sector, template version, each cluster's lane and values (its trade, as its mode's JSON, and interval) and where each came from, state | `strategies.deployed_compilation_id` |
 | `missions` | deployment and cluster (empty until Flow 07), orb, the thread it trades through, its assets, state, started_by. What it opened with is its entry's trade, never copied | `trade_actions` |
-| `journal` | typed entries, fills among them, owned by a sector. The database refuses updates and deletes | `journal_entries`, `fills` |
+| `journal` | typed entries, fills among them, stored per sector, each with the `mission_id` it belongs to, or none. The database refuses updates and deletes | `journal_entries`, `fills` |
 | `actions` | the door's record: one row per action, its trade as [its mode's JSON](/modes/overview#a-trade), kept whole, and its state | the execution half of `trade_actions`; `intents` (armed state now lives in the block) |
 | `templates`, `template_versions` | a template and its versions, each with its blocks and its own values; a version never changes | the strategy tables |
 | `tests` | studio runs: setup, state and report. A test writes nothing else: its trades are calculated, and appear only in the report | the legacy backtest tables |

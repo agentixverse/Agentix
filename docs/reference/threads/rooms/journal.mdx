@@ -1,20 +1,23 @@
 ---
 title: "journal room"
-description: "journal.<sector>.<type>: the host announces each journal entry after it is written."
+description: "journal.<sector>.<mission>: one mission's journal, entry by entry."
 ---
 
-<Note>**Settled, not built.** Build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** Built today: one journal per sector, with the mission inside each entry's content, and no room. The mission on every entry, the narrative entry types and the room are build plan 6.2 and 6.7. [How to read the spec](/reference/conventions).</Note>
 
-The journal room carries each entry of a sector's journal, after the entry is written.
+A journal room carries the entries of one mission, in the order they were written. A second room carries the entries that belong to no mission.
 
 ## Schema
 
-Room: `journal.<sector>.<type>`
+| Room | Carries |
+|---|---|
+| `journal.<sector>.<mission>` | every entry whose `mission_id` is that mission |
+| `journal.<sector>` | every entry with no `mission_id` |
 
 Item body, the entry as written:
 
 ```js
-{ id, sector_id, seq, type, at, visible_at, by, cause, content }
+{ id, sector_id, mission_id, seq, type, at, visible_at, by, cause, content }
 ```
 
 ## Fields
@@ -22,50 +25,89 @@ Item body, the entry as written:
 | Field | Is |
 |---|---|
 | `<sector>` | the sector's id |
-| `<type>` | the entry's type, with each `.` written as `-`, so one type is one word: `mission-started` |
+| `<mission>` | the mission's id |
 | `id` (the item's) | the entry's `id` |
 | `time` | the entry's `at` |
 | `visible_at` | the entry's `visible_at` |
+| `body.mission_id` | the mission the entry belongs to, or `null` |
 | `body.seq` | the entry's order in its sector |
-| `body.type` | the entry's type, as written |
+| `body.type` | the entry's type |
 | `body.by` | who wrote it: a thread, the composer, the scout, a manager, the user or the host |
 | `body.cause` | the id of what led to it, or `null` |
 | `body.content` | the type's own fields. Money is always `{ amount, asset, decimals }` |
 
-### Entry types
+### Entry types in a mission's journal
+
+| About | Types | Written by |
+|---|---|---|
+| The mission's life | `mission.started`, `mission.live`, `mission.closed` | the host |
+| What the composer told the scout | `block.notified`, `block.asked`, `block.failed` | the composer |
+| What the scout did | `scout.said`, `scout.answered`, `agent.read` | the scout |
+| What the user said | `chat`, `user.feedback` | the user |
+| What a manager said | `manager.said`, `manager.failed` | the manager |
+| The strategy | `signal`, `no_go`, `block.unknown` | the composer |
+| The door | `blocked`, `refused`, `entry.levels`, `action.written_off` | the door |
+| Fills | `fill`, `fill.not_applied`, `position.dust` | the door |
+| A kill over this mission | `kill`, `kill.lifted` | whoever raised or lifted it |
+
+### Entry types with no mission
 
 | About | Types |
 |---|---|
-| Missions | `mission.started`, `mission.closed` |
-| The door | `blocked`, `refused`, `action.written_off`, `entry.levels` |
-| Fills | `fill`, `fill.not_applied`, `position.dust` |
-| Kills and policy | `kill`, `kill.lifted`, `policy.changed`, `drill` |
-| The strategy and the scout | `signal`, `no_go`, `scout.decided`, `block.unknown`, `agent.read` |
-| Managers and chat | `chat`, `manager.said`, `manager.failed` |
+| Kills on a sector, an orb, a strategy or a release, and policy | `kill`, `kill.lifted`, `policy.changed`, `drill` |
 | Issues | `issue.opened`, `issue.resolved`, `issue.chat`, `issue.said`, `issue.failed`, `review.done` |
 | Adjustments | `adjustment.proposed`, `adjustment.refused`, `adjustment.posted`, `adjustment.rejected` |
 | Reconciliation | `reconcile.baseline`, `reconcile.posted`, `reconcile.position`, `reconcile.dust`, `reconcile.unexplained`, `reconcile.disputed`, `reconcile.accepted`, `reconcile.day_closed` |
 | Secrets | `secret.stored` |
 
-A thread's own types, from `contributes.journal_types` in its manifest, are published the same way.
+A thread's own types, from `contributes.journal_types` in its manifest, are published in the mission's room when they name a mission, and in the sector's room otherwise.
+
+### The narrative types
+
+| Type | Content |
+|---|---|
+| `mission.started` | the deployment, the strategy's version, and the lane. The mission is exploring |
+| `mission.live` | the first trade that opened. The mission is a run |
+| `mission.closed` | the realized profit or loss, in the quote, or `null` when the venue hasn't said |
+| `block.notified` | the block's number and title, its `directions`, and the values it read |
+| `block.asked` | the same, plus the deadline |
+| `block.failed` | the block, and the error that reached the top |
+| `scout.said` | `kind`: `analysis`, `confidence` or `reflection`; the text; a confidence from 0 to 1, when the scout gives one |
+| `scout.answered` | the tool it called, its input, each block it changed, and each that refused it with the reason |
+| `user.feedback` | the entry it is about, and the user's rating or comment |
 
 ## Rules
 
-1. The host publishes it, after each entry is written.
-2. A thread listens by naming it in `listens`.
-3. The room is private to its sector. Only that sector's listeners may join.
-4. An entry is published once it is written, never before. An entry that failed its type's schema is never published.
-5. An entry never changes, so an item's body never changes.
-6. A gap is filled from the journal itself, by `seq`, with the `agentix.journal` tool.
+1. A journal belongs to a mission. It begins with `mission.started`, when the mission starts exploring, and its last entry of the mission's life is `mission.closed`.
+2. Every entry carries `mission_id` as a field of its own. It is never read out of `content`.
+3. An entry with no `mission_id` belongs to the sector.
+4. The record is stored once, per sector, in `seq` order. A mission's journal is the entries with its `mission_id`.
+5. An entry is published once it is written, never before. An entry that failed its type's schema is never published.
+6. An entry never changes, so an item's body never changes.
+7. A closed mission's journal stays readable, and takes no new entry except `chat`, `manager.said` and `user.feedback`.
+8. The room is private to its sector. Only that sector's listeners may join.
+9. A kill over a mission is written in that mission's journal. A kill on anything wider is written once, with no `mission_id`.
+10. A gap is filled from the journal itself, by `seq`, with the `agentix.journal` tool.
 
 ## Example
 
+One mission, from exploring to closed:
+
 ```js
-{ id: "ent_9f2", time: 1793109605204, visible_at: 1793109605390,
-  body: { id: "ent_9f2", sector_id: 7, seq: 48219, type: "fill", at: 1793109605204, visible_at: 1793109605390,
-          by: { kind: "thread", id: "binance" }, cause: "act_41c", content: { … } } }
+{ seq: 48210, type: "mission.started", mission_id: "mis_31", by: { kind: "host" } }
+{ seq: 48214, type: "block.asked",     mission_id: "mis_31", by: { kind: "composer" },
+  content: { block: "1.2", title: "pick size", directions: "Pick a size between 50 and 150.", deadline_ms: 20000 } }
+{ seq: 48215, type: "scout.said",      mission_id: "mis_31", by: { kind: "scout" },
+  content: { kind: "analysis", text: "News is mixed, so I'm staying small.", confidence: 0.6 } }
+{ seq: 48216, type: "scout.answered",  mission_id: "mis_31", by: { kind: "scout" },
+  content: { tool: "fill", input: { selector: "#pick-size", field: "size", value: 80 }, changed: ["1.2"], refused: [] } }
+{ seq: 48219, type: "fill",            mission_id: "mis_31", by: { kind: "thread", id: "binance" }, cause: "act_41c" }
+{ seq: 48220, type: "mission.live",    mission_id: "mis_31", by: { kind: "host" } }
+{ seq: 48302, type: "mission.closed",  mission_id: "mis_31", by: { kind: "host" } }
 ```
 
 ## See also
 
 - [Rooms](/reference/threads/rooms/overview)
+- [The interface](/reference/composer/interface)
+- [The agent channel](/reference/composer/agent-channel)

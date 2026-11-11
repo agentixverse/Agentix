@@ -76,7 +76,7 @@ The attached order takes the other side, for the quantity that filled. With both
 3. **A thread serves only the types it declares.** The door refuses any other before anything is sent.
 4. **Spot opens only with a buy.** A sell is of what is held, and selling more is refused, so a sell can never open a short.
 5. **A resting order is the venue's.** It fires while Agentix is off, and its action is `resting` until it fills or is cancelled.
-6. **A close is an order like any other:** a sell of what the trade holds, sent with `effect: "close"` ([`trade`](/reference/threads/tools/trade)).
+6. **Getting out is an order like any other:** a sell of what is held. Nothing marks it. Agentix knows it is out when the fills show nothing is held.
 7. **An attachment is placed by the venue, not by Agentix.** It needs a thread that declares `brackets`. Without it, the order is refused, and the stop is a second order placed after the fill.
 8. **Sizes go on the lot step and prices on the tick,** from the thread's instruments. The door rounds a size down, and refuses a price off the tick.
 9. **A field of an order block may be a value or a formula.** The schema is checked on the values the formulas give, each time the block asks.
