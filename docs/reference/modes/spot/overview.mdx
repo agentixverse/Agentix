@@ -1,0 +1,33 @@
+---
+title: "spot"
+description: "The spot mode: its list, what is held, the worst case, what a thread declares and serves, and what a USD limit measures."
+---
+
+<Note>**Built.** Every thread that trades today trades `spot`. [How to read the spec](/reference/conventions).</Note>
+
+`spot` buys a coin or a share, holds it, and sells it later. It only opens with a buy. Shorting is [`spot::isolated` or `spot::cross`](/modes/borrowed).
+
+## Fields
+
+| | |
+|---|---|
+| **Its list** | `[base, quote]`: what is held and what pays. `[ETH, USDC]` |
+| **Its order** | [the spot order](/reference/modes/spot/order): `{ spot: { assets, side, type, qty, … } }`. It opens only with a buy. A close is a sell of what is held |
+| **You hold** | the coin itself |
+| **Worst case** | what was paid, if the price goes to zero |
+| **A thread declares** | `trade: { spot: { order_types: […], brackets } }`, with `spot` in `instruments.kinds`. See [the order](/reference/modes/spot/order#a-thread-declares). `market` is required |
+| **A thread serves** | [`instruments`](/reference/threads/tools/instruments), and [`trade`](/reference/threads/tools/trade), [`cancel`](/reference/threads/tools/cancel) and [`status`](/reference/threads/tools/status). A price from [`quote`](/reference/threads/tools/quote) or [`bars`](/reference/threads/tools/bars) to rehearse on |
+| **A USD limit measures** | quantity × price |
+| **Money in the books** | a buy moves the quote out and the coin in, and a fee comes out of either. A sell is the reverse |
+| **Rehearsal** | [fills from real data](/reference/threads/paper-venue#how-an-order-fills), with the same sums in a unit test and a simulation. It can't show the order's own market impact or its place in a queue |
+| **`agx test` proves** | everything it lists is `spot`, sizes follow the lot step, an order fills or is refused as declared, and asking twice with one id acts once |
+
+## Rules
+
+1. A stock a venue quotes against a currency, such as `GOOG/USD`, can also be `spot`. The thread chooses, by how its venue works.
+2. A close never needs `reduce_only`. Selling more than is held is refused, so a spot close can't flip into a short.
+
+## See also
+
+- [The spot order](/reference/modes/spot/order)
+- [About portfolio modes](/modes/outright#spot)

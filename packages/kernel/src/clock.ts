@@ -5,7 +5,7 @@
  * Offers:  Clock
  * Asks:    —
  * Spec:    docs/concepts/strategies.mdx#one-engine
- * Spec:    context/build-plan.md (step 5.1, the simulator: the whole host on a fake clock)
+ * Spec:    context/build-plan.md (step 11.1, the simulator: the whole host on a fake clock)
  * Status:  to build with the simulator
  * Note:    a studio test is a calculation, so its clock is the bar it is on, and live reads the wall clock; the only clock to hand in is the simulator's
  */

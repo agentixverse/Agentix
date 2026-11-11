@@ -11,7 +11,7 @@ import { liftKill, raiseKill, standingKills } from "../trading/kills";
 import { ActionRow, type Mission, MissionRow, openingOf, positionOf, settleMission, tradeOf } from "../trading/positions";
 import { setOutsideCare, statementRead } from "../tradespace/orbs";
 
-// Reconciliation's code half (docs/threads/reconciliation.mdx#the-process): the record against the
+// Reconciliation's code half (docs/reference/laws/reconciliation.mdx#the-process): the record against the
 // venue's statement, in double entry. What a line explains is posted, and what nothing explains
 // goes to suspense, with the orb taking no new risk until it clears. The verdict compares two
 // readings, so they must be of one moment: nothing unanswered before the read, and no action
@@ -173,7 +173,7 @@ const lastMoved = (d: Database, orbId: number) =>
 const ErrorSaid = z.object({ error: z.object({ kind: z.string(), retry_after_ms: z.number().optional(), message: z.string().optional() }) });
 
 /**
- * A thread broadcast its statement (docs/threads/reconciliation.mdx#the-process). Anything unanswered
+ * A thread broadcast its statement (docs/reference/laws/reconciliation.mdx#the-process). Anything unanswered
  * means the two readings aren't of one moment, so this one is skipped and the next one decides.
  */
 export async function statementHeard(d: Database, sandboxes: Pick<Sandboxes, "statementSaid" | "read">, orb: { id: number; sector_id: number }, body: unknown, askAbout?: (actionId: string) => Promise<void>) {

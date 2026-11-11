@@ -3,7 +3,7 @@ title: "Assets in a list"
 description: "What you trade is a bounded list of assets, and a spec says what each place in it means."
 ---
 
-<Note>**Built (build plan M2a):** lists, `readAssets` and its helpers, for `spot`, everywhere a `pair` used to be: reads, orders, statements, subjects, missions and the API. **Not built:** many lists in one cluster (M3a), and a nested list, since no built mode has one. **Built (M2b):** a trade is the mode's own JSON, with its list in it.</Note>
+<Note>**Built (build plan M2a):** lists, `readAssets` and its helpers, for `spot`, everywhere a `pair` used to be: reads, orders, statements, subjects, missions and the API. **Not built:** many lists on one connection (phase 6), and a nested list, since no built mode has one. **Built (M2b):** a trade is the mode's own JSON, with its list in it.</Note>
 
 **A list on its own means nothing. Its spec gives it meaning.** `[ETH, USDC]` is a spot position under `spot`, and two coins you supply under `pool::liquidity`. Everything that can trade fits this one rule, so a new mode never needs a new way of naming what it trades.
 
@@ -13,66 +13,22 @@ A strategy takes a nested list of assets. A spec says what each place in the lis
 
 ## Two levels, two owners
 
-| Level | Owner | Example | What it says |
-|---|---|---|---|
-| **One position** | the [mode](/modes/overview) | `[ETH, USDC]` | what's held, and what pays for it |
-| **Several positions** | the [strategy](/concepts/strategies#clusters-and-lanes): a cluster's lists, and the [`select`](/concepts/composer) nodes over them | `[[ETH, USDC], [SOL, USDC]]` | whether they run alone, get ranked, or go together |
+The owners and examples are in [assets](/reference/threads/assets#who-owns-a-level).
 
 So a mode never says how positions combine, and a strategy never says what a place in a position means.
-
-## The shape of a list
-
-A mode declares its shape, and a place is either a name or a list of them.
-
-```js
-spot:             { assets: ["base", "quote"] }
-stock:            { assets: ["share"] }
-"pool::liquidity": { assets: ["first", "second"] }
-"lend::supply":   { assets: ["coin"] }
-"lend::borrow":   { assets: [{ list: "collateral", min: 1, max: 10 }, { list: "owes", min: 1, max: 1 }] }
-```
-
-- **A name is one asset,** in the `type:address` form of [the spec](/threads/spec#assets), such as `binance:ETH`. Short names are used on these pages to keep them readable.
-- **A list has a minimum and a maximum.** Every level is bounded, so nothing is open-ended.
-- **The depth is whatever the shape says,** and a list that goes deeper is refused.
-
-## Reading a list
-
-**`readAssets` is the only way to read one.** It checks the list against its spec and hands back the names, so code can't read a list without checking it, and never counts places.
-
-```js
-readAssets("spot", ["ETH", "USDC"])         // { base: "ETH", quote: "USDC" }
-readAssets("spot", ["X", "Y", "Z"])         // refused: spot takes 2 assets: base, quote. Got 3
-readAssets("lend::borrow", [["ETH"], []])   // refused: owes needs at least 1. Got 0
-```
-
-The same few helpers run wherever a list arrives: at install, at deploy, at the door and in [`agx test`](/threads/spec#conformance). Each mode has a table of good and bad lists, and its tests come from that table.
 
 ## Groups
 
 How lists work together is said by [the composer](/concepts/composer)'s tree, not by a field of its own.
 
-| What you want | How it's said | Status |
-|---|---|---|
-| The same rule on each list | a cluster's `lists`: every block in it runs once per list | M3a |
-| One decision over them all, such as holding the strongest three | a [`select`](/concepts/composer#selectors-and-cel-two-jobs-joined-by-select) with `by` and `max` | M3a |
-| Lists that open and close as one, such as a basis trade | `together`, a node of its own, since a fill on one side and not the other needs rules of its own | C2 |
-| Each inner list moving as one basket, `[[s1, s2, s3], [s4]]` | `together`, once per basket | C2 |
+The ways to combine lists are in [assets](/reference/threads/assets#combining-lists).
 
 A new way to combine lists is one new node type. It changes nothing in any mode.
 
-**Stocks in a list:** `[s1, s2, s3]` as a cluster's lists under `stock` is three separate stocks, each a one-place list written short.
+**Stocks in a list:** `[s1, s2, s3]` as a connection's lists under `stock` is three separate stocks, each a one-place list written short.
 
-## What stays out of a list
+The shape a mode declares, how a list is read, and what stays out of a list are in [assets](/reference/threads/assets#the-shape-of-a-list).
 
-| Not in the list | Where it goes |
-|---|---|
-| How much, which side, leverage, a price range | the rest of [the mode's trade](/modes/overview#a-trade), beside the list |
-| How an account is funded | [the orb's funding](/modes/funding) |
-| Which account | the cluster's [lane](/concepts/strategies#clusters-and-lanes) |
-| What a block reads, beyond the list | the block |
-| A name to show you | the thread's `display` in `instruments://`, such as `ETH/USDC`. Nothing reads it |
+## Why a list is bounded and read through a spec
 
-## In a read
-
-A read's address is the list, with each asset as one part of the path: `market://ETH/USDC/ohlc`. Only a position's own flat list goes in an address. **Open question:** how a thread serves reads on a nested list such as `lend::borrow`. Probably one read per part, decided with the first one built.
+Every level of a list is bounded, so nothing is open-ended. `readAssets` checks the list against its spec and hands back the names, so code can't read a list without checking it, and never counts places.

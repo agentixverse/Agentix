@@ -5,7 +5,7 @@
  * Offers:  —
  * Asks:    —
  * Today:   host-old/src/sandbox/secrets.ts
- * Spec:    docs/threads/spec.mdx#secrets
+ * Spec:    docs/reference/threads/bindings/secrets.mdx
  * Status:  built, moving
  * Note:    a table in our database rather than a file of its own, measured fast enough; one master key per data folder, in the OS keychain
  */

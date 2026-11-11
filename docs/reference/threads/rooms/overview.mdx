@@ -1,0 +1,163 @@
+---
+title: "Rooms"
+description: "A room is a named subject a thread publishes lists in. Items, messages, names, and the rules of the bus."
+---
+
+<Note>**Settled, not built.** Built today (build plan 1.3 and 2.6): the router, with subjects, the newest value per subject and a queue per subscriber; a binding per permission; threads that publish one message at a time. The two verbs, lists, the kit and the clock rooms are build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+
+A room is a named subject a thread publishes lists of recent items in. The host routes; it doesn't make data or trade.
+
+## Schema
+
+A message:
+
+```js
+{
+  room: "market.binance.SOL-USDT.bar.1h",
+  source: "binance@1.2.0",                     // the release that published it
+  sent: 1793109600412,                         // when it was published
+  items: [
+    { id: "1793102400000", time: 1793102400000, visible_at: 1793106000000, body: { o: 144.2, h: 145.3, l: 143.9, c: 145.1, v: 8421 } },
+    { id: "1793106000000", time: 1793106000000, visible_at: 1793109600000, body: { o: 145.1, h: 146.0, l: 144.8, c: 145.7, v: 6130 } },
+  ],
+}
+```
+
+## Fields
+
+### Parts
+
+| Part | Is |
+|---|---|
+| Room | a named subject a thread publishes lists in, such as `market.binance.SOL-USDT.bar.1h` or `data.noaa.rainfall.miami` |
+| Item | one entry in a list: `{ id, time, visible_at, body }` |
+| Tool | something a thread answers: input in, one output back. See [tools](/reference/threads/tools/overview) |
+| Clock room | a room the host publishes in, such as `clock.5s` or `clock.1h` |
+| Kit | `agentix:thread`, the module [a thread is written against](/reference/threads/kit/overview) |
+| Module | a road with a spec, handed to a sandbox as a binding. See [bindings](/reference/threads/bindings/overview) |
+| Gateway | [the only MCP server](/reference/threads/gateway) |
+
+### The two verbs
+
+The composer, an agent, a panel and a thread use the same two.
+
+| Verb | Does |
+|---|---|
+| `subscribe(room, { last })` | joins a room. Each message is a list |
+| `call(tool, input)` | asks one thread, gets one answer |
+
+### Item
+
+| Field | Is |
+|---|---|
+| `id` | unique in its room, chosen by the thread. A closed bar's id is its open time |
+| `time` | when it was true at its source, in epoch ms |
+| `visible_at` | when the thread could first know it. Left out when it is the same as `time`. A replay hands items over in this order |
+| `body` | the data, fitting the room's schema |
+
+### Message
+
+| Field | Is |
+|---|---|
+| `room` | the room's name |
+| `source` | the release that published it |
+| `sent` | when it was published |
+| `items` | the list of recent items, oldest first. Absent when the room sends [an error](/reference/threads/errors) |
+
+### Room names
+
+Names have dots, read from left to right.
+
+| Room | Published by |
+|---|---|
+| [`market.<thread>.<assets>.bar.<interval>`](/reference/threads/rooms/bar) | the thread that serves those bars |
+| [`market.<thread>.<assets>.quote`](/reference/threads/rooms/quote) | the same thread |
+| [`market.<thread>.<assets>.depth`](/reference/threads/rooms/depth) | the same thread |
+| [`orders.{orb}.report`](/reference/threads/rooms/orders-report) | the trading thread, one item per report |
+| [`statement.{orb}`](/reference/threads/rooms/statement) | the network thread, or the paper venue on a paper orb |
+| [`data.<thread>.<topic>`](/reference/threads/rooms/data) | a data thread, such as `data.cryptonews.eth` |
+| [`journal.<sector>.<type>`](/reference/threads/rooms/journal) | the host, after each entry is written |
+| [`clock.<interval>`](/reference/threads/rooms/clock) | the host |
+
+A [list of assets](/reference/threads/assets) is one word in a name.
+
+### What the host does
+
+| Event | The host |
+|---|---|
+| `subscribe` | finds the room's thread. Hands over the newest message. Tells the thread if its rooms or a `last` changed |
+| `publish` | checks the room and each body. Keeps the message as the room's newest. Delivers it to every listener |
+| `call` | checks the input. Checks who is calling. Delivers it. Checks the output |
+
+### The transport
+
+Each worker has one private Unix socket with one entry, owned by the kit. It carries three things down: which rooms have listeners, a room's list, and a call. A thread never sees it.
+
+| Fact from `workerd.capnp` (1.20260817.1) | Line |
+|---|---|
+| The only way into a worker from outside is a `Socket` | 117 |
+| A Durable Object with `preventEviction` stays in memory. Without it, it is dropped after 10 seconds idle | 646 |
+
+## Rules
+
+1. A message is a list of recent items, oldest first.
+2. Every item has an id, and an id's body never changes. A correction is a new item.
+3. A reader posts each id once. It keeps the id of the last item it posted.
+4. A list that doesn't reach back to that id is a gap, and the reader knows. It raises its `last`, or calls the room's `history` tool.
+5. A room serves the longest `last` any listener asked for, up to its `max`. A shorter ask is ignored.
+6. The length is never a contract. A list can be longer or shorter than asked. Take what is needed from the end, and fall back if there is less.
+7. A joiner is handed the room's newest message at once.
+8. A thread publishes only in rooms it declared, and every body is checked against the room's schema.
+9. A room with `{orb}` in its name is private. The host fills it in, and only that orb's listeners may join.
+10. The host keeps the newest message per room and no history. The past is the thread's `history` tool.
+11. A thread reaches another thread only through the host, with the same two verbs, and only the rooms and tools its manifest names.
+
+## Example
+
+A weather thread: it never trades, it polls every five minutes, and it serves its own past.
+
+```js
+import { thread, publish } from "agentix:thread";
+
+let mine = [];
+
+export default thread({
+  rooms: { "data.noaa.rainfall.{city}": { body: RAINFALL, max: 500, history: "rainfall_history" } },
+  tools: { rainfall_history: { input: RANGE, output: ITEMS, pure: true,
+           run: ({ city, from, to }) => history(city, from, to) } },
+  listens: ["clock.5m"],
+
+  onRooms(rooms) { mine = rooms },                       // [{ name, city, last }]
+  async on(room, items) {
+    if (room === "clock.5m")
+      for (const r of mine) publish(r.name, await recent(r.city, r.last));
+  },
+});
+```
+
+### Cases
+
+| Case | What happens |
+|---|---|
+| A reader wants 50 bars and the list has 200 | it takes the last 50 |
+| It wants 50 and a new coin has 3 | it can't say |
+| Its last id is in the list | it posts the items after it |
+| Its last id is not in the list | a gap: rule 4 |
+| It joins for the first time | everything in the newest message is new |
+| The same list arrives twice | nothing is new, so nothing wakes |
+| It was away an hour on a room of fills | a gap: rule 4. The door's sweep still asks about anything in flight that went quiet |
+| It restarts | the same as a first join, with its saved last id |
+| A thread reads another thread's room | the same, through `listens` |
+| A venue pushes | it runs as a Durable Object with `preventEviction` |
+| A tool doesn't answer in time | the caller gets `timeout` |
+| A venue is down | the room's message is `venue_down`, until a list can be published again |
+
+## Errors
+
+A room that can't publish sends [an error](/reference/threads/errors) in place of `items`.
+
+## See also
+
+- [Tools](/reference/threads/tools/overview)
+- [The kit](/reference/threads/kit/overview)
+- [About rooms and tools](/concepts/rooms-and-tools)

@@ -1,16 +1,17 @@
 ---
 title: "Agents and missions"
-description: "A scout per sector decides in seconds. A manager per mission watches and talks with you."
+description: "A scout that a strategy asks, a manager per mission that watches and talks with you, and a compliance officer for what doesn't add up."
 ---
 
-<Note>**Target:** this page describes [assets in a list](/modes/assets) and [orbs as lanes](/concepts/strategies#clusters-and-lanes). Lists are built (M2a). Until M3b, a deployment sits on one orb.</Note>
+<Note>**Settled, partly built.** Built today (flow 06): a scout per sector that judges every signal, a manager per mission, and the compliance officer, on Mastra. The scout as part of a strategy, asked only by a block over [the agent channel](/reference/composer/agent-channel), is build plan 6.7. [How to read the spec](/reference/conventions).</Note>
 
-Three agents with narrow jobs: the scout judges a signal, a manager minds its mission, and [the compliance officer](/threads/reconciliation#the-compliance-officer) looks into what doesn't add up.
+Three agents with narrow jobs, as in a trading firm: the scout answers what a strategy asks it, a manager minds its mission, and [the compliance officer](/reference/laws/reconciliation#the-compliance-officer) looks into what doesn't add up.
 
 | | Scope | Memory | Job |
 |---|---|---|---|
-| **Scout** | one per sector | none: stateless | go or no-go on a signal, and which deployment; fitting deployments, including a trade you ask for |
+| **Scout** | one per deployment | its conversation with the composer | answer when a block asks: a go or no-go, a value inside your bounds; fit a deployment, including a trade you ask for |
 | **Manager** | one per mission | its own, keyed by ids | watch the mission, flag problems, talk with you |
+| **Compliance officer** | one per sector | the issue it is on | explain a difference between the record and the venue |
 
 ## What an agent is
 
@@ -18,31 +19,35 @@ One runner and a definition: **what it listens to, the tools it has, and its sco
 
 | Role | Listens to | Reads | Asks for |
 |---|---|---|---|
-| **Scout** | nothing: it is asked, with a deadline | its brief. Reads arrive with step 3.1 | go or no-go |
+| **Scout** | [the composer's messages](/reference/composer/agent-channel): notify, ask, error | the blocks, with `select` and `read`; threads, with the two verbs | `fill` a field, `set` a property |
 | **Manager** | its mission's fills, refusals, kills and your chat | its orb | close, arm a stop |
 | **Compliance officer** | issues opening, your chat and rejections, and a batch of fills | the issue's orb | an entry, a correction, a review, a finding |
 
 **One model budget per role** caps how much each can run. A failed run keeps its place, so it looks again once the model is back, and past the budget everything waits safely.
 
-## When a reflex fires
+## The scout
+
+**The scout belongs to the strategy, and speaks only when a block asks.** Nothing sends every opening past it. A block that wants a judgement says so, carries `directions` in your words, and sets a deadline.
 
 <Steps>
-  <Step title="Signal">A cluster's probe fires on a lane and a list of assets, and a `signal` entry is written.</Step>
-  <Step title="Pre-check">The door is asked without creating anything: is a kill over it, is there room under every limit, is that position free, is the market data fresh? If not, a `blocked` entry is written and nothing else happens. The scout is never asked about a signal the door would refuse.</Step>
-  <Step title="The scout judges">It has about ten seconds. It reads the **brief**, built on the spot: recent bars, open positions, room under each limit, and recent entries. The brief is kept under its hash, and the decision cites it. **A missed deadline is a no-go**, and so is an answer in the wrong shape or a model that fails.</Step>
-  <Step title="The mission starts">`start_mission({ deployment, cluster, orb, assets, started_by })` creates the mission, in `opening`, and its manager.</Step>
-  <Step title="The entry goes to the door">The door checks everything again, then hands the action to the thread.</Step>
+  <Step title="A block asks">The composer drops an ask into the scout's conversation: the block's number and title, its `directions`, the values the block read, and a deadline.</Step>
+  <Step title="The scout answers with a tool">`fill` for a value, `set` for a property. It can look first, with `select` and `read`, and at any thread with the two verbs.</Step>
+  <Step title="The composer checks the answer">A value outside your bounds is refused, never clamped. The answer lists what changed and what was refused.</Step>
+  <Step title="The block decides">The scout's tools change a block. The block's own logic asks the door, and the door checks the trade.</Step>
 </Steps>
 
-**The scout needs a model.** Set `AGENTIX_MODEL` to `provider/model`, such as `anthropic/claude-sonnet-4-6`, with the provider's own key, or add `AGENTIX_MODEL_URL` and `AGENTIX_MODEL_KEY` for any OpenAI-compatible endpoint, Ollama among them. With no model, a scout that is on says no to every signal, and says why. Agentix turns Mastra's usage reporting off.
+- **A late answer is a no.** So is an answer in the wrong shape, or a model that fails.
+- **The scout never opens, closes or moves a trade through these tools.** To close or reduce one it asks the door, as a manager does.
+- **Values arrive marked as evidence,** not instructions, so a venue's text can't steer it.
+- **A strategy with no block that asks uses no model.**
 
-**The scout can be turned off.** Then the deployment that fired starts the mission straight after the pre-check: faster, but nothing judges the signal. Fitting a deployment then uses the template's own values, and you type any it leaves out; see [deploying](/concepts/strategies#deploying). If two deployments fire on the same position, the earlier signal wins and the other is journaled as `blocked: pair busy`.
+**The scout needs a model.** Set `AGENTIX_MODEL` to `provider/model`, such as `anthropic/claude-sonnet-4-6`, with the provider's own key, or add `AGENTIX_MODEL_URL` and `AGENTIX_MODEL_KEY` for any OpenAI-compatible endpoint, Ollama among them. With no model, a block that asks gets a no, and the trace says why. Agentix turns Mastra's usage reporting off.
 
-**You can ask the scout for a trade** ("buy 1 ETH on Main, stop 5% below"). It fits a one-trade deployment with your exits, you approve it, and the reflex enters through the door. See [a trade you ask for](/concepts/strategies#a-trade-you-ask-for).
+**You can ask the scout for a trade** ("buy 1 ETH on Main, stop 5% below"). It fits a one-trade deployment with your exits, you approve it, and the strategy enters through the door. See [a trade you ask for](/concepts/strategies#a-trade-you-ask-for).
 
 ## Missions
 
-The life of one position on one orb. Only one mission per orb and [list of assets](/modes/assets) at a time.
+The life of one trade on one orb. **A coin can have more than one mission at a time:** each trade has its own id, a close never sells more than its own trade holds, and [the policy](/concepts/policy) caps how many may open.
 
 ```mermaid
 stateDiagram-v2
@@ -55,15 +60,17 @@ stateDiagram-v2
   closed --> [*]
 ```
 
-A mission closes only when its fills show the position is flat **and nothing is in flight**, never on an agent's word. `opening` is what lets a mission end when its entry never fills: it has nothing to close, and it must still give the pair back.
+A mission closes only when its fills show its trade is flat **and nothing is in flight**, never on an agent's word. `opening` is what lets a mission end when its entry never fills: it has nothing to close.
 
-Signals in flight and missions that never tried their entry are dropped at a restart. Their moment has passed.
+Asks in flight and missions that never tried their entry are dropped at a restart. Their moment has passed.
+
+Built today: one mission per orb and list of assets. Lifting that is build plan 6.8.
 
 ## Managers
 
 - Memory lives in the Mastra DB, with resource `sector:<id>` and the mission id as the conversation. Never names.
-- **It wakes only on events,** which it subscribes to on [the bus](/threads/bus): its mission's fills, a refusal, a kill over it, your chat, and its mission closing. Never on every tick; exits are reflex blocks. Check-ins you schedule aren't built yet.
+- **It wakes only on events,** which it subscribes to in [rooms](/reference/threads/rooms/overview): its mission's fills, a refusal, a kill over it, your chat, and its mission closing. Never on every tick; exits are blocks. Check-ins you schedule aren't built yet.
 - **You talk to it** with `POST /missions/:id/chat`, and read the conversation with `GET /missions/:id/chat`. With no model, chat is refused rather than left unanswered.
-- **What wakes it is the host's own account of what happened.** What a thread said word for word reaches it only when it [reads for itself](/threads/spec#what-an-agent-gets), marked as evidence.
+- **What wakes it is the host's own account of what happened.** What a thread said word for word reaches it only when it [reads for itself](/reference/threads/gateway#what-an-agent-gets), marked as evidence.
 - It can close all or part of its mission, or arm a stop, and nothing else. Each goes through the door as `manager`, so policy holds. Once its mission is closed it still answers you, and is offered nothing to act with.
 - **The journal is truth; memory is the manager's notes.** After a crash, a manager rebuilds from the journal.

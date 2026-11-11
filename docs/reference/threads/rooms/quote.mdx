@@ -1,0 +1,45 @@
+---
+title: "quote room"
+description: "market.<thread>.<assets>.quote: the best bid and ask of one list."
+---
+
+<Note>**Settled, not built.** Built today: quotes as URLs on an MCP server inside the thread. The room is build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+
+The quote room carries a quote for one [list of assets](/reference/threads/assets): one unit of the base is worth this much of its `price_asset`, according to the thread, at this moment.
+
+## Schema
+
+Room: `market.<thread>.<assets>.quote`
+
+Item body: [a quote](/reference/threads/tools/quote#fields).
+
+```js
+{ bid: "3117.20", bid_size: "1.5", ask: "3117.30", ask_size: "0.8", as_of: 1793106000000, simulated: true }
+```
+
+## Fields
+
+The fields are those of the quote the [`quote`](/reference/threads/tools/quote) tool answers with.
+
+## Rules
+
+1. Prices and sizes are decimal strings.
+2. `as_of` is required.
+3. An empty side is `null`, never `0`.
+4. `bid` is never above `ask`. A crossed quote is refused.
+5. The rules of [`quote`](/reference/threads/tools/quote#rules) apply to each item.
+
+## Example
+
+```js
+{ id: "1793106000000", time: 1793106000000, body: { bid: "3117.20", bid_size: "1.5", ask: "3117.30", ask_size: "0.8", as_of: 1793106000000 } }
+```
+
+## A thread declares
+
+`market_data.quotes`. See [market_data](/reference/threads/capabilities/market-data).
+
+## See also
+
+- [Rooms](/reference/threads/rooms/overview)
+- [`quote`](/reference/threads/tools/quote)

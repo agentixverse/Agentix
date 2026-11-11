@@ -22,7 +22,7 @@ import { workerdConfig } from "./config";
 
 export class ThreadUnavailable extends Error {}
 
-// Why a thread couldn't answer, in its own words (docs/threads/spec.mdx#when-it-cant-answer).
+// Why a thread couldn't answer, in its own words (docs/reference/threads/errors.mdx).
 const ErrorKind = z.enum(["rate_limited", "unauthorized", "venue_down", "refused"]);
 export type ErrorKind = z.infer<typeof ErrorKind>;
 const ThreadSaid = z.object({ kind: ErrorKind, retry_after_ms: z.number().int().positive().optional() });
@@ -40,7 +40,7 @@ const LONGEST_GUESS_MS = 60_000;
 
 export type Scope = { release_hash: string; thread: string; orb_id: number; sector_id: number };
 
-/** What a venue says an account holds, at one moment (docs/threads/reconciliation.mdx#what-a-thread-provides). */
+/** What a venue says an account holds, at one moment (docs/reference/laws/reconciliation.mdx#what-a-thread-provides). */
 export const Statement = z.object({
   address: z.string().nullable().optional(),
   simulated: z.boolean().optional(),
@@ -563,7 +563,7 @@ export function createSandboxes(deps: {
   }
 
   /**
-   * The one way any part of Agentix reads a thread (docs/threads/spec.mdx#the-gateway). It answers
+   * The one way any part of Agentix reads a thread (docs/reference/threads/gateway.mdx). It answers
    * plain data, and refuses what the thread's manifest doesn't declare, whatever the thread lists.
    */
   async function read(scope: Scope, uri: string, o: { timeoutMs?: number; urgent?: boolean } = {}): Promise<unknown> {

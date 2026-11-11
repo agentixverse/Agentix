@@ -21,11 +21,7 @@ perp::cross        // a perpetual contract, drawing on the account's shared pool
 
 The second word, when it's about margin, means the same in every family:
 
-| Word | The margin behind a position | What a loss can reach |
-|---|---|---|
-| none | you paid in full | what you paid |
-| `isolated` | set aside for that position alone | that position's margin |
-| `cross` | the account's shared pool, measured as [its funding](/modes/funding) says | the whole pool |
+The words and what they mean are in [the mode spec](/reference/modes/mode-spec#the-second-word).
 
 **What you hold and how the account is funded are two things.** A mode is about one position. [Funding](/modes/funding) is a setting on the orb, such as `cash`, `cross` or `portfolio`, and it says which modes that orb allows.
 
@@ -76,17 +72,7 @@ The second word, when it's about margin, means the same in every family:
 
 The same nine things, so any two can be compared, and a new one has a list to fill in.
 
-| | |
-|---|---|
-| **Its list** | its [shape](/modes/assets), and what each place means |
-| **You hold** | what's in your account while the position is open |
-| **Worst case** | the most you can lose, and how |
-| **A thread declares** | what goes under `trade` in its manifest |
-| **A thread serves** | the reads the mode can't work without. Lending has rates, not bars |
-| **A USD limit measures** | what [the door](/concepts/door) counts against your limits |
-| **Money in the books** | what moves, and when, in [the books](/threads/reconciliation#double-entry) |
-| **Rehearsal** | how a [unit test](/concepts/strategies#a-test) and a [simulation](/concepts/strategies#three-ways-to-try-a-strategy) treat it, and what they can't tell you |
-| **`agx test` proves** | what [conformance](/threads/spec#conformance) checks of a thread that declares it |
+The nine items are listed in [the mode spec](/reference/modes/mode-spec#the-nine-items).
 
 ## A trade
 
@@ -102,21 +88,12 @@ The same nine things, so any two can be compared, and a new one has a list to fi
 - **The mode's schema checks it, and its type comes from that schema,** so a trade that doesn't fit is refused by name before anything is written.
 - **The host asks a mode only what its own work needs:**
 
-| The host's concern | What it asks the mode | `spot` answers |
-|---|---|---|
-| Can this trade open a position? | `openProblem` | only a buy, at market |
-| Does it fit the venue? | `fit` | the lot step, the minimum, the tick, the minimum value |
-| A USD limit | `atRisk` | quantity × price |
-| How much the position moves, for the books | `moves` | its `qty` |
-| The kill switch, and every close | `close` | a sell of what is held, at market or resting at a trigger |
-| Did the venue do what was asked? | `matches` | the side it reports is the side asked |
-| A statement's positions | `heldAs` | `long` |
-| Which price an order meets | `meets` | a buy, the ask |
+The questions and `spot`'s answers are in [the mode spec](/reference/modes/mode-spec#what-the-host-asks-a-mode).
 
 ## What isn't a mode
 
 - **Paper and live.** That's a [sector's mode](/concepts/sector), which says whether money is real. Any portfolio mode could run in either.
-- **A strategy.** Grid, DCA, pairs, basis and delta-neutral trading are all things you do with modes. Mixing modes or orbs is what [a strategy's clusters and lanes](/concepts/strategies#clusters-and-lanes) are for, so a combination is never a mode of its own.
+- **A strategy.** Grid, DCA, pairs, basis and delta-neutral trading are all things you do with modes. Mixing modes or orbs is what [a strategy's connections and lanes](/concepts/strategies#lanes) are for, so a combination is never a mode of its own.
 - **Funding.** How the account backs what it holds is [a setting on the orb](/modes/funding).
 - **An order type.** Market, limit and stop are how an order is placed, and each mode says which it allows.
 - **A venue.** One venue can support many modes, and one mode spans many venues.

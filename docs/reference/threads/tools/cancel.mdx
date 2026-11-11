@@ -1,0 +1,51 @@
+---
+title: "cancel"
+description: "Tool: cancel a resting order. Only the door calls it."
+---
+
+<Note>**Built, as a URL** (build plan 2.1b). As a tool: build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+
+`cancel` cancels an order resting at the venue. Only the door calls it. It moves money.
+
+## Schema
+
+```js
+call("binance.cancel", { action_id, target })   // only the door
+```
+
+The answer is [a report](/reference/threads/tools/trade#schema).
+
+## Fields
+
+| | Field | Is |
+|---|---|---|
+| Input | `action_id` | this cancel's own id: the idempotency key. 32 characters or fewer |
+| | `target` | the `action_id` of the resting order to cancel |
+| Output | | a report, as for [`trade`](/reference/threads/tools/trade#fields) |
+
+## Rules
+
+1. Only the door calls it.
+2. A thread that answers "not found" burns the id.
+3. The report is about the target. Its `action_id` is the target's, and its `state` is `cancelled`, `filled` if it filled first, or `not_found`.
+4. Asking again with the same `action_id` never acts twice.
+5. A cancel asks for nothing to be bought or sold. A fill reported on the cancel's own id is not applied.
+6. Each new report is also an item in [`orders.{orb}.report`](/reference/threads/rooms/orders-report).
+
+## Example
+
+```js
+{ action_id: "c7d8e9", target: "a1b2c3" }
+```
+
+## Errors
+
+An error with one of the thread's four kinds is a promise that nothing reached the venue. See [errors](/reference/threads/errors#what-agentix-does).
+
+## A thread declares
+
+`trade`. See [trade](/reference/threads/capabilities/trade).
+
+## See also
+
+- [`trade`](/reference/threads/tools/trade)

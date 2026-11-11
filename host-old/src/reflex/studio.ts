@@ -118,7 +118,7 @@ const median = (xs: number[]) => {
 /**
  * Slippage and delay from your own live entries on this thread and list, each against the bar it was
  * placed at. Simulated fills never count: they would measure the simulator
- * (docs/threads/paper.mdx#what-it-cant-tell-you). Null until there are enough to mean something.
+ * (docs/reference/threads/paper-venue.mdx#what-it-cant-show). Null until there are enough to mean something.
  */
 export function measuredCosts(db: Database, thread: string, assets: AssetList): { slippage_bps: number; delay_ms: number; fills: number } | null {
   const found = rows(

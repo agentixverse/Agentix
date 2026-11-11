@@ -1,5 +1,5 @@
 /**
- * The endpoint for an outside assistant, such as a desktop app (docs/threads/spec.mdx#outside-assistants).
+ * The endpoint for an outside assistant, such as a desktop app (docs/reference/threads/gateway.mdx#outside-assistants).
  * The official server speaks MCP, both eras and the listen stream's rules; here is only what is
  * Agentix's: who may connect, what they see, what they may spend, and what the bus feeds them.
  * The list is the agents' own (agents/reads.ts), so an agent and a client can't see different things.

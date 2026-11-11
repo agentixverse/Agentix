@@ -1,0 +1,32 @@
+---
+title: "spot::cross"
+description: "The cross borrowed spot mode: positions draw on the account's shared pool."
+---
+
+<Note>**Spec, not built.** [How to read the spec](/reference/conventions).</Note>
+
+`spot::cross` is `spot::isolated` drawing on the account's shared pool. It needs [funding](/reference/modes/funding) of `cross` or `portfolio`.
+
+## Fields
+
+| | |
+|---|---|
+| **Its list** | `[base, quote]`, as `spot::isolated` |
+| **You hold** | every coin and every loan in one pool |
+| **Worst case** | the whole pool |
+| **A thread declares** | `trade: { "spot::cross": { order_types: ["market", "stop"], sides: ["long", "short"], max_leverage: 3 } }` |
+| **A thread serves** | all of `spot::isolated`'s reads, plus how the venue values each coin as collateral |
+| **A USD limit measures** | the whole position, as in `spot::isolated` |
+| **Money in the books** | as in `spot::isolated`. A liquidation can touch every position |
+| **Rehearsal** | must value the whole pool at every step, with a price for every coin held. A test can't stand behind it alone |
+| **`agx test` proves** | as in `spot::isolated`, and the statement shows one pool |
+
+## Rules
+
+1. Agentix refuses the mode everywhere until it is built.
+2. It needs an orb funded `cross` or `portfolio`.
+
+## See also
+
+- [spot::isolated](/reference/modes/spot-isolated/overview)
+- [Funding](/reference/modes/funding)

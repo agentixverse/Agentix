@@ -1,0 +1,50 @@
+---
+title: "status"
+description: "Tool: what became of one action the thread was sent."
+---
+
+<Note>**Built, as a URL** (build plan 2.1b). As a tool: build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+
+`status` answers what became of one action the thread was sent, by its id. It only reads.
+
+## Schema
+
+```js
+call("binance.status", { action_id })
+```
+
+The answer is [a report](/reference/threads/tools/trade#schema).
+
+## Fields
+
+| | Field | Is |
+|---|---|---|
+| Input | `action_id` | the action asked about: a trade, a cancel or a transfer |
+| Output | | a report, as for [`trade`](/reference/threads/tools/trade#fields) |
+
+## Rules
+
+1. The door asks about an action in flight that has gone quiet, and about an action left `unknown`.
+2. Each new report is also an item in [`orders.{orb}.report`](/reference/threads/rooms/orders-report).
+3. On a paper orb, the paper venue answers.
+4. An id the thread never received answers a report with `state: "not_found"`, and the thread refuses that id from then on.
+5. It is not `pure`: the answer changes as the order fills.
+6. `filled` is the running total, so two answers are compared by it and never added.
+
+## Example
+
+```js
+{ action_id: "a1b2c3" }
+```
+
+## Errors
+
+See [errors](/reference/threads/errors).
+
+## A thread declares
+
+`trade`, and `transfer`. See [trade](/reference/threads/capabilities/trade).
+
+## See also
+
+- [`trade`](/reference/threads/tools/trade)

@@ -1,0 +1,175 @@
+---
+title: "Blocks"
+description: "What a strategy is made of: a tree of three kinds of block, held in three kinds of group."
+---
+
+<Note>**Settled, not built.** Build plan phase 6. [How to read the spec](/reference/conventions).</Note>
+
+A strategy is a tree. Its leaves are blocks. Its other nodes are groups. Each block can be found by a selector.
+
+## Fields
+
+### Parts
+
+| Part | Is |
+|---|---|
+| Block | a leaf of the tree: [`logic`](/reference/composer/blocks/logic), [`listen`](/reference/composer/blocks/listen) or [`order`](/reference/composer/blocks/order) |
+| Group | a node that holds blocks and groups: [`line`](/reference/composer/groups/line), [`if`](/reference/composer/groups/if) or [`all`](/reference/composer/groups/all) |
+| Field | what a block is set up with. Each has a binding |
+| Property | what a block shows while it runs |
+| State | where a block is in its life |
+| Store | a small map of values a block keeps |
+| Tag | a label given to a block, like a CSS class, so blocks of one purpose can be found together |
+| Selector | how a block is found |
+| `set` | how a property is changed, on every block a selector finds |
+| Side pane | what opens when a block is clicked |
+
+### The three blocks
+
+| Block | Does | Its fields come from |
+|---|---|---|
+| [`logic`](/reference/composer/blocks/logic) | runs a CEL formula. `true` passes. Can keep values in its store, and carry directions for the agent | Agentix |
+| [`listen`](/reference/composer/blocks/listen) | sits beside the line and reacts when its event arrives: notifies the agent, wakes a block, or both | Agentix |
+| [`order`](/reference/composer/blocks/order) | asks the door to place an order | the mode's order ([the spot order](/reference/modes/spot/order)) |
+
+### The three groups
+
+| Group | Its children | Use |
+|---|---|---|
+| [`line`](/reference/composer/groups/line) | run in order. When one passes, the next listens | watch, then confirm, then order |
+| [`if`](/reference/composer/groups/if) | are branches, each with a CEL guard, read top to bottom | a trend regime or a range regime |
+| [`all`](/reference/composer/groups/all) | listen at the same time | a stop, a time exit and a news listener over one open trade |
+
+### Bindings
+
+Fixed, open and range values are value connections ([connections](/reference/composer/connections)). A formula is CEL.
+
+| Binding | Means | While the strategy runs |
+|---|---|---|
+| fixed | a value someone wrote: `qty: 100` | can't change. A change is a new version and needs the user's approval |
+| formula | CEL, run each time: `stop: sol.latest.body.close - 2 * atr14.latest` | the same |
+| open | empty, to be filled by the user or the agent | the strategy can't deploy until none is left |
+| range | bounds, and who picks inside them: `qty: 50..150, picked by the agent` | the agent picks inside the bounds. Each pick is journaled |
+
+### Properties
+
+| Property | Is | Set by |
+|---|---|---|
+| `number`, `title`, `type` | where and what it is | the tree |
+| `state` | see [States](#states) | the harness |
+| `tags` | the labels it carries | the strategy |
+| `active` | whether it may run at all | the user, the scout or a block, through `set` |
+| `runs` | how many times it has passed | the harness |
+| `passed_at` | the event that last passed it | the harness |
+| `bound` | `once`, `max n`, `ttl n`, `cooldown n` | the strategy |
+| `directions` | prose for the agent | the strategy |
+
+### States
+
+| State | Means | Leaves when |
+|---|---|---|
+| `idle` | its turn hasn't come | the block before it passes |
+| `listening` | it reads events | its formula passes, or its `ttl` runs out |
+| `waiting` | it asked the door or the scout | the answer or the deadline arrives |
+| `passed` | done for this run | the line starts again |
+| `spent` | its bound is used up | it is redeployed |
+| `locked` | a point of no return was passed after it | the trade closes |
+| `failed` | an error it couldn't handle | its catch decides |
+
+### Selectors
+
+| Selector | Finds |
+|---|---|
+| `order` | every order block |
+| `#buy-full` | the block with that title |
+| `line > logic` | logic blocks directly in a line |
+| `.buys` | every block tagged `buys` |
+| `order[state=waiting]` | orders waiting on the door |
+| `all > order` | orders inside an `all` |
+
+Selectors are used in three places: inside CEL as `$("…")` ([CEL](/reference/composer/cel)), in the scout's tools ([the agent channel](/reference/composer/agent-channel)), and in a block's own `set`.
+
+### Store and properties
+
+| | Who writes it | How |
+|---|---|---|
+| Store | only its own block | its own logic |
+| Properties, such as `active` | anyone allowed: the user, the scout, another block | `set(selector, property, value)` |
+
+A block makes a `set` as an effect when it passes: "when I pass, `set(".buys", "active", false)`". It is the same call the scout has ([`set`](/reference/composer/scout-tools/set)), checked the same way.
+
+### What is bounded
+
+| Part | Bounded by |
+|---|---|
+| Which blocks are in which state | the tree: a fixed set |
+| How often a block may pass | its `bound` |
+| A store | its declared shape and size |
+| The trades in one run | the policy's cap ([the interface](/reference/composer/interface)) |
+
+### How it is stored
+
+A strategy is one JSON file: its connections and its tree of blocks. Its version is the hash of that file. [The strategy file](/reference/composer/strategy-file) gives every field.
+
+### The side pane
+
+Clicking a block shows its fields and bindings, its properties, its store, its directions, and the last lines of its trace ([the harness](/reference/composer/harness)).
+
+## Rules
+
+1. A number comes from the place in the tree. Nobody types it.
+2. A title is the user's. The card shows a mark of at most two letters. The side pane shows it in full.
+3. `if` is one group, usable at any depth. At the top it picks a regime. Inside a `line` it is the same group.
+4. A group can be collapsed to one card with its title.
+5. Only a block writes its own store. Any block may read any store.
+6. To change other blocks, set a property on them by selector. `set` reaches every block the selector finds.
+7. A store holds trade ids, never whether a trade is open. That truth is the door's and the thread's.
+8. No return. Once a marked block passes, every block before it is `locked`.
+9. Replay. `bound` says which blocks may run again, and how often.
+10. Drain. A branch holding a trade closes it before another branch wakes.
+11. The user approves exactly what runs. Only a range binding lets the agent change a running strategy.
+12. Everything that can grow declares a max: a block's passes and a store's size. The trades in one run are capped by the policy.
+
+## Example
+
+```text
+1      line "trend trade"
+1.1      logic  "breakout"
+1.2      logic  "volume"
+1.3      if
+1.3a       branch "calm"      guard: vol.latest < 2
+1.3a.1       order "buy full"     type: market
+1.3b       else
+1.3b.1       order "buy half"     type: market
+1.4      all
+1.4·1      order  "2 atr"       type: stop_loss
+1.4·2      logic  "lost trend"  → order "sell"   type: market, side: sell
+1.4·3      listen "bad news"    → notify agent, → order "sell"
+```
+
+### Cases
+
+Each thing a strategy needs to say, and the block that says it.
+
+| To say | Use |
+|---|---|
+| Scan for an entry | `logic` |
+| Gate an entry on a condition | `logic` |
+| An entry | an `order` block |
+| A stop or a take profit on an entry | the entry's `stop_loss` or `take_profit` field, or an `order` block of that type |
+| A close | an `order` block with `type: "market"` and `side: "sell"` |
+| Exit logic that watches all the time | `logic` feeding an `order` close, inside an `all` |
+| A line never to cross | `logic` feeding an `order` close. A halt is the kill switch's job |
+| A stop on a venue with no resting orders | a `logic` block watches the price, then an `order` block sends a `market` order |
+| Which coins | the connection ([connections](/reference/composer/connections)) |
+| Guidance for the agent | a block's `directions` |
+| Items the agent must confirm | a `logic` block that asks the agent |
+| After an entry, earlier blocks must not fire again | rule 8 |
+| When any buy fills, switch every other buy off | tag them `buys`. The order's effect is `set(".buys", "active", false)` |
+| Shut down every order block at once | `set("order", "active", false)` |
+
+## See also
+
+- [The order block](/reference/composer/blocks/order)
+- [The strategy file](/reference/composer/strategy-file)
+- [About the composer](/concepts/composer)

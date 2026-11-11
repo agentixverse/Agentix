@@ -8,7 +8,7 @@
  * Today:   the ping and call in host-old/src/sandbox/sandboxes.ts that use it
  * Was:     services/system/threads/thread-service.ts (a TCP port per worker)
  * Was:     interfaces/neural/index.ts (an MCP server per thread for the agent)
- * Spec:    docs/threads/spec.mdx#the-mcp-surface
+ * Spec:    docs/reference/threads/gateway.mdx
  * Status:  built, moving
  */
 export {};

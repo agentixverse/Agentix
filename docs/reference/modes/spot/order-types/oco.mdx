@@ -1,0 +1,66 @@
+---
+title: "oco"
+description: "A stop and a take profit on something already held. When one fills, the venue cancels the other."
+---
+
+<Note>**Settled, not built.** On Binance: an OCO order list. [How to read the spec](/reference/conventions).</Note>
+
+A `spot` [order](/reference/modes/spot/order) with `type: "oco"`.
+
+## Fields
+
+| Field | Type | Required | Is |
+|---|---|---|---|
+| `assets` | list | yes | `[base, quote]`, each by its full name |
+| `side` | `"buy"` or `"sell"` | yes | a sell is only of what is held |
+| `type` | `"oco"` | yes | this order type |
+| `qty` | amount | yes | how much of the base: `{ amount, asset, decimals }`, with `amount` a whole number in a string |
+| `stop_loss` | `{ trigger_price, price? }` | yes | the side that limits a loss. With `price`, it fires as a limit |
+| `take_profit` | `{ trigger_price, price? }` | yes | the side that takes a gain |
+
+Any other field refuses the order.
+
+## Rules
+
+1. Both rest at the venue, and the venue does the cancelling, so it holds while Agentix is off.
+2. Together they never lock more than is held.
+3. It is for a holding that is already there. To place both with an entry, attach them to the entry's own order.
+
+## Example
+
+```json
+{
+  "spot": {
+    "assets": [
+      "binance:SOL",
+      "binance:USDT"
+    ],
+    "side": "sell",
+    "type": "oco",
+    "qty": {
+      "amount": "2000000000",
+      "asset": "binance:SOL",
+      "decimals": 9
+    },
+    "stop_loss": {
+      "trigger_price": "138.00"
+    },
+    "take_profit": {
+      "trigger_price": "160.00"
+    }
+  }
+}
+```
+
+## Refused when
+
+Every order is also refused for the reasons on [the order](/reference/modes/spot/order#refused-when).
+
+| The order has | Because |
+|---|---|
+| either side missing | one side alone is a `stop_loss` or a `take_profit` |
+| the stop's trigger on the wrong side of the price now | it would fire at once |
+
+## A thread declares
+
+`"oco"` in `trade.spot.order_types`. A thread that doesn't declare it is never sent one, and the order block doesn't offer it.

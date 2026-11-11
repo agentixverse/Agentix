@@ -1,0 +1,85 @@
+---
+title: "UI panels"
+description: "A thread's own screens, in HTML and CSS with no JavaScript: slots, bindings, logic and limits."
+---
+
+<Warning>**Not built.** [The plan](/project/thread-ui-plan) says how it gets built, and what a hostile panel will try. [How to read the spec](/reference/conventions).</Warning>
+
+A thread can ship a UI beside its logic: `logic/` and `ui/`. It is part of the [release](/reference/threads/release), pinned by the same hash and checked with it. The same files run in the web app and the GPUI app.
+
+## Schema
+
+A panel is HTML and CSS. JavaScript can't be added on any interface. A panel declares what data it shows and what its controls send:
+
+```html
+<section class="book">
+  <h2 data-bind="pair"></h2>
+  <div class="row" data-each="bids"><span data-bind="price"></span><span data-bind="size"></span></div>
+  <p data-if="stale">Prices are old</p>
+  <input type="number" data-on-input="size">
+  <p>Total <span data-bind="total"></span></p>
+  <button data-on-click="buy">Buy</button>
+</section>
+```
+
+The structure is fixed at release. Only data changes. A panel that only shows data lists the resources it reads in the manifest, and needs nothing else.
+
+## Fields
+
+### Slots
+
+| Slot | Where it shows |
+|---|---|
+| `orb` | on the orb's page, e.g. an order book |
+| `dashboard` | a card on the dashboard, sized `sm`, `md` or `lg` |
+| `connect` | during setup: whatever the thread needs from the user, such as an API key or a login. How it connects is the thread's business |
+
+### Logic
+
+A panel can ship one WebAssembly file, written in any language that compiles to it. The same file runs on both interfaces.
+
+```text
+Exports: memory, alloc(len), receive(ptr, len)
+Imports: agx.send(ptr, len), and nothing else
+
+in:  {"data":{"price":"3000"}}
+in:  {"event":"size","value":"2","trusted":true}
+out: {"set_data":{"total":"6000"}}
+in:  {"event":"buy","trusted":true}
+out: {"ask":"trade","side":"long","size":"2"}
+```
+
+| Limit | Is |
+|---|---|
+| Network, clock, page, panel structure | none available to the logic |
+| Messages | it receives one message and can send messages back |
+| Time and memory | limited. A panel that breaks a limit is marked unwell, without harming anything else |
+| Real data | comes from the thread, through `read` and `subscribe` |
+
+## Rules
+
+### What is allowed
+
+The host checks each panel against an allow-list at release, and refuses a release that fails. [The plan](/project/thread-ui-plan#what-a-panel-may-contain) has the full list. In short:
+
+1. No loading anything: no `url()`, images, remote or custom fonts, links or frames.
+2. No leaving the slot: no `position: fixed`, and no navigation.
+3. No code: no scripts, `on*` attributes or `javascript:` addresses.
+
+### The sandbox
+
+1. On the web, each panel runs in a frame with no same-origin, no top navigation and no network. The only script in it is Agentix's. The app launches it, and only the app.
+2. In the GPUI app, Blitz draws the panel with no networking linked in at all.
+3. The only way out is the bridge: messages over a channel made for that one panel. Through it a panel can read its own thread's resources on its own orb, [through the gateway](/reference/threads/gateway), subscribe to them for live updates, and ask for a trade or a connection. A read about another orb is refused.
+4. The app passes theme tokens and the slot size.
+
+### Secrets and clicks
+
+1. A secret never enters a panel. A `connect` panel asks, and the app draws its own field outside the panel, naming the thread. What is typed goes into Agentix's [secret store](/reference/threads/bindings/secrets), for its thread to use. Nothing can read it back out, and the journal only records that the orb connected.
+2. A button only asks. A Buy click becomes a trade the user asks for, with the panel's values filled in. It needs a real click. The scout fits a one-trade deployment, or with the scout off the app's order ticket opens, and the user approves it in the app's own screen, never the panel's, before anything is sent. See [a trade the user asks for](/concepts/strategies#a-trade-you-ask-for).
+
+## See also
+
+- [A release](/reference/threads/release)
+- [The thread UI plan](/project/thread-ui-plan)
+- [About trust and panels](/concepts/trust-and-panels)

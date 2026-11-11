@@ -368,7 +368,7 @@ describe("blocks reading what threads broadcast, live", () => {
       "`schedule.recheck`": /^schedule\.recheck$/,
       "`wanted.<thread>`": /^wanted\.quote-dex$/,
     };
-    const page = readFileSync(join(import.meta.dir, "../../docs/threads/bus.mdx"), "utf8");
+    const page = readFileSync(join(import.meta.dir, "spec-as-built/bus.mdx"), "utf8");
     const lines = page.slice(page.indexOf("| Subject | Published by |")).split("\n").slice(2);
     const rows = lines.slice(0, lines.findIndex((l) => !l.startsWith("|"))).map((l) => l.split("|")[1]!.trim());
     expect(rows.length).toBeGreaterThan(8);

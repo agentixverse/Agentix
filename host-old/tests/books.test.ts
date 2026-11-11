@@ -1,4 +1,4 @@
-// Build plan 1.2: the books, against docs/threads/reconciliation.mdx#double-entry.
+// Build plan 1.2: the books, against docs/reference/laws/reconciliation.mdx#double-entry.
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { migrate } from "../src/infrastructure/database";

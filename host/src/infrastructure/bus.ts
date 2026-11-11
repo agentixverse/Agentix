@@ -5,7 +5,7 @@
  * Offers:  createBus, subjectMatches, deliveryOf
  * Asks:    —
  * Today:   host-old/src/infrastructure/bus.ts
- * Spec:    docs/threads/bus.mdx#the-bus
+ * Spec:    docs/reference/threads/rooms/overview.mdx
  * Spec:    context/build-plan.md (S3: the router pushes far faster than bars need)
  * Status:  built (1.3), moving
  * Gap:     the log is never trimmed

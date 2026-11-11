@@ -3,7 +3,7 @@ import { heard } from "agentix:broadcast";
 const SAYS = {"name": "paper-dex", "bars": true, "quotes": true};
 /**
  * Paper DEX: made-up prices, for working offline and for tests. It serves market data only: the
- * paper venue fills orders over these prices (docs/threads/paper.mdx#simulated-threads).
+ * paper venue fills orders over these prices (docs/reference/threads/paper-venue.mdx#simulated-threads).
  *
  */
 

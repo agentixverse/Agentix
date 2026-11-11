@@ -1,6 +1,6 @@
 import type { Bus } from "./bus";
 
-// The host's clock (docs/threads/bus.mdx#delivery): it reads no bars and decides nothing. At each
+// The host's clock (docs/reference/threads/rooms/overview.mdx): it reads no bars and decides nothing. At each
 // bar's close it publishes `bar.<interval>`, for venues that don't push; on a slower schedule it
 // publishes `schedule.recheck`, for what can change with no event, such as a statement or a
 // threshold's window. It only looks at the time.

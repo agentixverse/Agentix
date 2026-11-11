@@ -1,0 +1,97 @@
+---
+title: "Connections"
+description: "How a strategy plugs in: a connection is a named, typed source that blocks read."
+---
+
+<Note>**Settled, not built.** Build plan phase 6. [How to read the spec](/reference/conventions).</Note>
+
+## Fields
+
+| Part | Is |
+|---|---|
+| Value connection | a named value: text, a number, true or false, or a list |
+| Room connection | a name for `subscribe(room, { last })` |
+| Function connection | a name for `call(tool, input)`. The harness makes the call, and waits for it, each time the room it depends on has a new item |
+| The four names | what a room or function connection gives a block: `latest`, `range`, `as_of`, `age` |
+| Wake rule | when a connection's messages wake a block |
+| `each` | a group's way to run one copy of itself per coin on a connection |
+
+### The three kinds
+
+Every connection has a JSON Schema, whatever its kind.
+
+| Kind | Its type | Example |
+|---|---|---|
+| Value | text, number, bool or list, with any limits | `size = 100`; a number from 25 to 75 that the scout picks; `venue = "binance"` |
+| Room | the room's `body` schema | SOL's hourly bars |
+| Function | the tool's `input` and `output` schemas, and a deadline | `sma`, within 2 seconds |
+
+A value connection also says who sets it:
+
+| Set by | Means |
+|---|---|
+| written | fixed when the strategy is saved |
+| open | the user or the scout fills it before deploy |
+| a range, picked by the scout | the scout picks inside the user's bounds, when a block asks |
+
+So a field on a block reads a value connection or a formula, and the same size can feed three blocks.
+
+### The four names
+
+| Name | Is |
+|---|---|
+| `latest` | the newest item. On a tool connection, the tool's newest answer |
+| `range` | the list, oldest first, ending in `latest` |
+| `as_of` | the `time` of `latest` |
+| `age` | how long ago that was, measured at this event |
+
+### The wake rules
+
+| Rule | Means | Use |
+|---|---|---|
+| `each` | every new item | one coin's bars |
+| `every 5s` | on each message from `clock.5s`, with the lists as they stand | fast quotes not acted on one by one |
+| `all, or 30s` | when every coin on the connection has an item for the same time, or the deadline passes | ranking 50 coins fairly |
+
+## Rules
+
+1. **Blocks read connections by name,** and nothing else about a thread.
+2. **CEL passes JSON between connections.** A formula takes typed values in and gives a typed value out.
+3. **Every name's type is known at save.** A formula that reads `size` as text, or sends a list where a number is expected, is refused.
+4. **CEL shapes a function's input.** The call is declared on the connection and never made from a block's formula. The harness gathers it before the tree runs ([the harness](/reference/composer/harness), rule 1).
+5. **Shapes are checked when the connection is drawn.** A room's `body` and a tool's `input` and `output` are JSON Schema, and an input that doesn't fit is refused.
+6. **A function is gathered before the tree runs.** So a block that reads a room and a function sees an answer computed from that same item. If the answer misses its deadline, or is [an error](/reference/threads/errors), the block can't say.
+7. **A list's length is never a contract.** A formula takes what it needs from the end of `range`. With too few items, the block can't say.
+8. **The coins are written on the connection.** A group with `each: <connection>` runs one copy per coin, each with its own state. A block outside such a group sees every coin together.
+9. **A coin that misses an `all` deadline sits the round out,** and that is journaled.
+10. **An `order` block connects to a trading thread through the door, with `via`.** Its mode and coins come from that connection.
+
+## Example
+
+```text
+connection "size"     value: number, 25..75, picked by the scout
+connection "majors"   rooms: market.binance.{assets}.bar.1h   lists: [SOL,USDT], [ETH,USDT], … 50   last: 200
+connection "sma50"    function: indicators.sma   deadline: 2s
+                      when:  majors
+                      input: { values: majors.range.map(b, b.body.close), period: 50 }
+
+1   line   each: majors          ← 50 copies; SOL and ETH each at their own step
+1.1   logic "breakout"           majors.latest.body.close > sma50.latest
+1.2   order "buy"               type: market, qty: size
+2   logic "best two"             ← no `each`: sees all 50 at once, ranks them
+```
+
+### Cases
+
+| Case | What happens |
+|---|---|
+| A formula needs 50 bars and `range` has 3 | the block can't say: an entry is blocked, an exit is held |
+| The next bar arrives before `sma50` answers | it waits in the mailbox until this cycle ends |
+| `sma50` doesn't answer within its deadline | rule 6: the block can't say for this bar |
+| A room's thread publishes an error in place of a list | blocks reading that connection can't say until a list arrives |
+| A news item arrives with `score < -0.5` | a `listen` block on the `news` connection, with that guard, reacts to it |
+| 47 of 50 coins have this hour's bar at the deadline | the block ranks 47; the other 3 sit out, journaled |
+| A function's output is a list where a number is expected | refused when the connection is drawn: rule 3 |
+| Three blocks should use the same size | one value connection, read by all three |
+| A backtest | a mock trading thread that follows the spec answers, and the strategy can't tell |
+

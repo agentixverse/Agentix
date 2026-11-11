@@ -1,0 +1,33 @@
+---
+title: "spot::isolated"
+description: "The isolated borrowed spot mode: each position has its own margin and its own loan."
+---
+
+<Note>**Spec, not built.** [How to read the spec](/reference/conventions).</Note>
+
+`spot::isolated` holds more than was paid for, or shorts a coin, with money or coins borrowed from the venue. Each position has its own margin and its own loan.
+
+## Fields
+
+| | |
+|---|---|
+| **Its list** | `[base, quote]`: what is held or shorted, and what backs it |
+| **You hold** | the coin and a loan, with margin set aside. Shorting holds the sale's proceeds and owes the coin |
+| **Worst case** | that position's margin |
+| **A thread declares** | `trade: { "spot::isolated": { order_types: ["market", "stop"], sides: ["long", "short"], max_leverage: 5 } }` |
+| **A thread serves** | which lists can be borrowed, a borrow rate per coin, and the level at which the venue liquidates |
+| **A USD limit measures** | the whole position: quantity × price, not just the margin |
+| **Money in the books** | a loan in, and the coin bought with it. Interest as `lines`. On closing, the loan is repaid |
+| **Rehearsal** | margin and interest over time, with liquidation as a stop the venue placed. It needs past borrow rates. Without them it's refused |
+| **`agx test` proves** | a list that can't be borrowed refuses a short, closes are `reduce_only`, and interest reaches the statement |
+
+## Rules
+
+1. Agentix refuses the mode everywhere until it is built.
+2. A short needs two keys: a thread declaring the mode, and the policy's `modes` allowing it.
+3. Closes are `reduce_only`.
+
+## See also
+
+- [About borrowed modes](/modes/borrowed)
+- [Funding](/reference/modes/funding)

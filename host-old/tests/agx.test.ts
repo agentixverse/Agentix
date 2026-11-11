@@ -1,4 +1,4 @@
-// `agx test` (docs/threads/spec.mdx#conformance). The kit is tested as everything is: a thread built
+// `agx test` (docs/reference/threads/conformance.mdx). The kit is tested as everything is: a thread built
 // to break each check must fail that check, and a good one must pass them all.
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";

@@ -1,0 +1,50 @@
+---
+title: "instruments"
+description: "Capability: the thread lists what can be traded, and the rules of each list."
+---
+
+<Note>**Settled, partly built.** Built today, for `spot`: the `instruments` read. [How to read the spec](/reference/conventions).</Note>
+
+`instruments` declares the kinds of instrument a thread lists. A network thread, an extension or a data thread may declare it. A data thread declares it with `market_data`.
+
+## Schema
+
+```js
+instruments: { kinds: ["spot", "perp"] }
+```
+
+## Fields
+
+| Field | Allowed values | If left out |
+|---|---|---|
+| `kinds` | at least one of `spot`, `perp`, `future`, `option`, `pool`, `outcome` | none |
+
+## Rules
+
+1. `trade` needs `instruments`.
+2. A mode under `trade` needs its kind in `kinds`.
+3. `kinds` with `pool` needs `market_data.sized_quotes`, and refuses `depth` when `pool` is the only kind.
+
+## Refused when
+
+| The manifest says | Refused |
+|---|---|
+| `trade` with no `instruments` | rule 1 |
+| `trade: { spot: { … } }` with `kinds: ["perp"]` | rule 2 |
+
+## What the user sees at install
+
+"Trades *its kinds*".
+
+## What the door enforces
+
+Only declared kinds. Sizes rounded to the lot step and refused below the minimum. Prices on the tick. Nothing new past an expiry.
+
+## Rooms and tools it owes
+
+No room. Tool: [`instruments`](/reference/threads/tools/instruments).
+
+## See also
+
+- [Capabilities](/reference/threads/capabilities/overview)
+- [Trade](/reference/threads/capabilities/trade)

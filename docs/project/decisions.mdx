@@ -1,0 +1,28 @@
+---
+title: "State machine decisions"
+description: "Choices about the product that the state machine could not settle, each with its recommended default."
+---
+
+The [state machine](/reference/laws/state-machine) draws the moves. These choices are about the product, so the model could not settle them.
+
+
+| # | Question | Why it's open | Recommendation |
+|---|---|---|---|
+| A | **Decided:** what ends an `unknown` action if its thread never comes back? | It "is resolved only by asking the thread", so a deleted thread or a closed venue account would leave it stuck forever | You can write it off by hand, as a journaled entry naming you. Built in Flow 04 |
+| B | **Decided:** where do fills the venue made on its own go? Liquidation, a position closed by hand on the venue, a delisting | "A fill is accepted only if it names this action", but these have no action, so the mission keeps a position that no longer exists | Reconciliation finds them in the venue's statement. Explained, such as a liquidation, they post and the trade closes; unexplained, the trade is disputed until you decide. See [what each case becomes](/reference/laws/reconciliation#what-each-case-becomes) |
+| C | **Decided:** which balance changes count as explained? | Deposits, funding, interest and rebases have no action, so as written each one kills new risk on the orb | Fees, funding, interest and deposits that the statement explains are posted; anything unexplained goes to suspense and to you. See [what each case becomes](/reference/laws/reconciliation#what-each-case-becomes) |
+| D | **Decided:** do transfers and signatures need a mission? | The door's second check requires one, but they have none. A panel's Buy click has the same problem | Mission check applies to `trade` kinds only. A trade you ask for starts its mission through a one-trade deployment, with `started_by: user` |
+| E | **Decided:** which deployment does a Buy click use? | `start_mission` needs one, and it supplies the exits. A manual trade has neither | Its own: the scout fits a one-trade deployment from your request, with your exits, and you approve it. There is no way to start a trade without a deployment. See [a trade you ask for](/concepts/strategies#a-trade-you-ask-for) |
+| F | **Decided:** how does an extension sign on-chain? | Only a network thread may use the key store, and threads can't call each other, so Uniswap on Ethereum can't get its swap signed | The wallet signs for the admitted action's thread, after checking it is that action, and owns the nonce, so two extensions can't race. See [the wallet](/reference/threads/bindings/wallet). Built with the first chain thread |
+| G | **Decided:** what pins a live mission's rules? | "Changing values edits the deployment", and `missions` stores only the deployment id. Editing would change a running mission's exits. This is 06 F03 again | A mission records the deployment version it started under. Build plan step 2.3 |
+| H | **Decided:** where do a test's missions and actions live? | The journal can belong to a test, the other tables can't, and "tests never touch a sector" | Nowhere: a test is a calculation that saves only its report, and makes no mission or action. See [three ways to try a strategy](/concepts/strategies#three-ways-to-try-a-strategy) |
+| I | **Decided:** when several deployments fire together, does the scout pick or does the earlier signal win? | The agents page says both: one for the scout's job, one under scout off | Scout on: signals from the same bar go to it as one batch. Scout off: the earlier signal wins. Build plan step 2.3 |
+| J | **Decided:** who fits a template with the scout off? | Fitting is the scout's job, and it isn't a ten-second call | Nobody needs to: a template is a recipe that states its own values, assets, interval and size. With the scout off, those are used and you type any it leaves out, then approve. No model is needed. The old studio's compile did the same, listing what it filled in. See [deploying](/concepts/strategies#deploying) |
+| K | **Decided:** can you revoke trust in a release that holds a position? | Trust has no reverse move, and removing a thread could strand a close | Yes: its orbs hold at once, its sandbox stays up only to close, and it stops when the last position closes. See [revoking trust](/reference/laws/kill-switch#revoking-trust) |
+| L | **Decided:** how many times is a mismatched fill asked about? | "Asked again" has no end if the thread keeps sending the wrong one | After three, a `keeps_lying` kill on the orb, and you are told. The action stays `unknown`. Built in Flow 04 |
+| M | **Decided:** does a threshold crash in the reflex raise its kill? | The door refuses on a crash, but nothing says what the reflex does when it can't evaluate | Yes: treat it as `violated`, and name the block. Built in Flow 05 |
+| N | **Decided:** does a limit in one asset bind a trade sized in another? | "Every limit names its asset", and the door checks a limit only against trades in that asset. A per-trade limit in USDC never binds a trade sized in ETH, and nothing tells you | A limit the door can't measure refuses the trade, the way a crash does. Built in step 0.1. Built in step 2.1: a limit in USD measures any trade through your price source |
+| O | **Decided:** how does an orb with a resting stop get reconciled? | Reconciliation waits for actions to settle, and a resting stop hasn't. A stop resting for a week leaves its orb unreconciled for a week | The statement lists open orders, so a waiting stop is read, not skipped. See [what each case becomes](/reference/laws/reconciliation#what-each-case-becomes) |
+
+The [roadmap](/project/roadmap#open) lists the questions still open.
+

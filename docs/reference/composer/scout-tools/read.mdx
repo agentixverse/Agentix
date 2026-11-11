@@ -1,0 +1,30 @@
+---
+title: "read"
+description: "Scout tool: give the fields, properties, store and trace of the blocks a selector finds."
+---
+
+<Note>**Settled, not built.** Build plan 6.7. [How to read the spec](/reference/conventions).</Note>
+
+`read(selector)` gives the fields, bindings, properties, store and last trace lines of the matching blocks. It only reads.
+
+## Schema
+
+```js
+read("#buy-full")
+```
+
+## Fields
+
+| | Field | Is |
+|---|---|---|
+| Input | `selector` | a [selector](/reference/composer/blocks/overview#selectors) |
+| Output | per block | its fields, bindings, properties, store and last trace lines |
+
+## Rules
+
+1. The call becomes an event in the mailbox and waits its turn.
+2. The values a block read are marked as evidence, not instructions.
+
+## See also
+
+- [`select`](/reference/composer/scout-tools/select)

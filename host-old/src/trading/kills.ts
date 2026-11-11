@@ -4,7 +4,7 @@ import { rows } from "@agentix/kernel";
 import type { Level } from "./engine";
 import { append, BY_KINDS, type By, KILL_LEVELS, KillEntry, KillScope } from "./journal";
 
-// The kill switch (docs/threads/kill-switch.mdx). One way to stop, for every reason: a kill has a
+// The kill switch (docs/reference/laws/kill-switch.mdx). One way to stop, for every reason: a kill has a
 // scope, a level, a registered reason and the lifter that reason fixes. Kills are journal entries,
 // so they survive a restart, and they are a set: many stand at once and the strongest wins.
 

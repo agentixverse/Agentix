@@ -5,7 +5,7 @@
  * Offers:  —
  * Asks:    host's router, through ports
  * Today:   BINDINGS.bus in host-old/src/sandbox/bindings.ts; the /publish route and the delivery in host-old/src/sandbox/sandboxes.ts
- * Spec:    docs/threads/bus.mdx#who-may-publish-and-subscribe
+ * Spec:    docs/reference/threads/rooms/overview.mdx
  * Status:  built (1.3), moving
  */
 export {};

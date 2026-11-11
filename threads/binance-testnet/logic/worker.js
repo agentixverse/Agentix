@@ -1,6 +1,6 @@
 /**
  * Binance Spot, on its testnet: fake money and a real venue. It signs for itself, with the key you
- * gave it in `env.secrets`, and answers as the spec says (docs/threads/spec.mdx).
+ * gave it in `env.secrets`, and answers as the spec says (docs/reference/threads/manifest.mdx).
  */
 import { heard } from "agentix:broadcast";
 import { Says, assetsFrom, serve } from "agentix:mcp";

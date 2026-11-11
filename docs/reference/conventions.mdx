@@ -1,0 +1,85 @@
+---
+title: "How to read the spec"
+description: "How every reference page is laid out, how a rule is cited, and how far along each page is."
+---
+
+**The docs are the spec, and the tests are written against them.** A reference page states its rules as numbered sentences, a test names the rule it proves, and a page is only called proven when every rule on it has a passing test.
+
+## The kinds of page
+
+| Kind | Tab | Answers | Reads like |
+|---|---|---|---|
+| Tutorial | Tutorials | how to learn it | a lesson |
+| How-to guide | How-to guides | how to get one job done | steps |
+| Explanation | Explanation, Portfolio modes | why it works this way | an essay |
+| Reference | Reference | exactly what is there and what must hold | facts, tables and rules |
+| Project | Project | where the build stands | a record |
+
+## How a reference page is laid out
+
+Every reference page uses these sections, in this order. A section that doesn't apply is left out.
+
+| Section | Holds |
+|---|---|
+| Note at the top | the page's maturity, and what of it is built |
+| One sentence | what the thing is |
+| Schema | the shape, as code |
+| Fields | each field, with its allowed values |
+| Rules | numbered, each one a sentence that can be checked |
+| Example | one, concrete. Cases of what happens in each situation sit under it |
+| Refused when, or Errors | what is refused, or what goes wrong |
+| A thread declares | what a thread says about it in its manifest |
+| See also | links |
+
+Capability pages, room pages and tool pages each follow one fixed form. A page for a thing has the same sections as every other page for that kind of thing.
+
+## Rules
+
+1. A rule is cited by its page's path under the reference, and its number: `composer/harness.7` is rule 7 on [the harness](/reference/composer/harness), and `threads/rooms/overview.3` is rule 3 on [rooms](/reference/threads/rooms/overview).
+2. A rule's number never changes. A new rule goes at the end. A withdrawn rule keeps its number and says "withdrawn", as a repealed section of a law does.
+3. A test names the rules it proves, in a comment: `// proves: composer/harness.7, composer/harness.8`. A case file names them in its `proves` list.
+4. A test that names a rule which doesn't exist fails. `packages/spec/tests/rules.test.ts` checks it, and prints how many rules a test names.
+5. A case is data: an input, and what is expected of it. The page shows it, and the test runs it. Every JSON example on a page whose schema is a file is checked against that schema.
+6. A schema is a file, in `packages/spec/schemas`. The page names it, and the code imports the same file.
+7. A page says what it is, never what it hopes to be. What is built and what is not are both said in the note at the top.
+
+## Maturity
+
+| Mark | Means |
+|---|---|
+| **Draft** | proposed; not yet approved |
+| **Settled** | decided, and not built |
+| **Built** | it runs, and the note names the build step |
+| **Proven** | built, and every rule on the page is named by a passing test |
+
+A page can be settled and partly built. Its note then says which part runs.
+
+### Each group of pages
+
+| Pages | Mark | Note |
+|---|---|---|
+| [The sector](/concepts/sector) | Built | |
+| [Threads](/concepts/threads) | Built | as MCP servers; rooms and tools are settled |
+| [Strategies](/concepts/strategies) | Settled, partly built | flat blocks and tests run; the tree is phase 6 |
+| [The composer](/concepts/composer) | Settled | phase 6 |
+| [Agents and missions](/concepts/agents) | Settled, partly built | a scout per sector runs; a scout per strategy is 6.7 |
+| [The door](/concepts/door) | Built | for trades, on one orb |
+| [Policy](/concepts/policy) | Built | caps on trades per run and per day are 6.7 |
+| [Failures](/concepts/failures) | Built | |
+| [Portfolio modes](/modes/overview) | Built for `spot` | every other mode is settled |
+| [Assets](/modes/assets) | Built | for `spot` |
+| [Manifest](/reference/threads/manifest) and [capabilities](/reference/threads/capabilities/overview) | Settled, partly built | capabilities, trading and the statement run; the kit is 6.2 |
+| [Rooms](/reference/threads/rooms/overview), [tools](/reference/threads/tools/overview) and [the kit](/reference/threads/kit/overview) | Settled | the router runs; the two verbs are 6.2 |
+| [Trust](/reference/threads/trust) | Built | |
+| [Panels](/reference/threads/panels) | Settled | phase 13 |
+| [The wallet](/reference/threads/bindings/wallet) | Settled | |
+| [The paper venue](/reference/threads/paper-venue) | Built | |
+| [The composer reference](/reference/composer/connections) | Settled | connections 6.3, blocks 6.4, CEL 6.5, harness 6.6, agent channel and interface 6.7 |
+| [The strategy file](/reference/composer/strategy-file) | Draft | waits for approval |
+| [The kill switch](/reference/laws/kill-switch) | Built | |
+| [Reconciliation](/reference/laws/reconciliation) | Built | all but the screen |
+| [State machine](/reference/laws/state-machine) | Built | |
+| [Permutations](/reference/laws/permutations) | Proven | a test runs every cell |
+| [Schema](/reference/laws/schema) | Settled, partly built | |
+
+No composer page is proven yet: nothing of the composer is built.

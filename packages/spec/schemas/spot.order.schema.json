@@ -1,0 +1,643 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "spot.order.schema.json",
+  "title": "The spot order",
+  "description": "docs/reference/modes/spot/order.mdx. One shape; its type says which fields it needs.",
+  "type": "object",
+  "properties": {
+    "spot": {
+      "oneOf": [
+        {
+          "title": "market, by quantity",
+          "type": "object",
+          "properties": {
+            "assets": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "side": {
+              "enum": [
+                "buy",
+                "sell"
+              ]
+            },
+            "type": {
+              "const": "market"
+            },
+            "qty": {
+              "type": "object",
+              "properties": {
+                "amount": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$"
+                },
+                "asset": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "decimals": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "amount",
+                "asset",
+                "decimals"
+              ],
+              "additionalProperties": false
+            },
+            "stop_loss": {
+              "type": "object",
+              "properties": {
+                "trigger_price": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                },
+                "price": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                }
+              },
+              "required": [
+                "trigger_price"
+              ],
+              "additionalProperties": false
+            },
+            "take_profit": {
+              "type": "object",
+              "properties": {
+                "trigger_price": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                },
+                "price": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                }
+              },
+              "required": [
+                "trigger_price"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "assets",
+            "side",
+            "type",
+            "qty"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "market, by what to spend",
+          "type": "object",
+          "properties": {
+            "assets": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "side": {
+              "const": "buy"
+            },
+            "type": {
+              "const": "market"
+            },
+            "quote_qty": {
+              "type": "object",
+              "properties": {
+                "amount": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$"
+                },
+                "asset": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "decimals": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "amount",
+                "asset",
+                "decimals"
+              ],
+              "additionalProperties": false
+            },
+            "stop_loss": {
+              "type": "object",
+              "properties": {
+                "trigger_price": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                },
+                "price": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                }
+              },
+              "required": [
+                "trigger_price"
+              ],
+              "additionalProperties": false
+            },
+            "take_profit": {
+              "type": "object",
+              "properties": {
+                "trigger_price": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                },
+                "price": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                }
+              },
+              "required": [
+                "trigger_price"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "assets",
+            "side",
+            "type",
+            "quote_qty"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "limit",
+          "type": "object",
+          "properties": {
+            "assets": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "side": {
+              "enum": [
+                "buy",
+                "sell"
+              ]
+            },
+            "type": {
+              "const": "limit"
+            },
+            "qty": {
+              "type": "object",
+              "properties": {
+                "amount": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$"
+                },
+                "asset": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "decimals": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "amount",
+                "asset",
+                "decimals"
+              ],
+              "additionalProperties": false
+            },
+            "price": {
+              "type": "string",
+              "pattern": "^[0-9]+(\\.[0-9]+)?$"
+            },
+            "time_in_force": {
+              "enum": [
+                "gtc",
+                "ioc",
+                "fok"
+              ]
+            },
+            "post_only": {
+              "type": "boolean"
+            },
+            "stop_loss": {
+              "type": "object",
+              "properties": {
+                "trigger_price": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                },
+                "price": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                }
+              },
+              "required": [
+                "trigger_price"
+              ],
+              "additionalProperties": false
+            },
+            "take_profit": {
+              "type": "object",
+              "properties": {
+                "trigger_price": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                },
+                "price": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                }
+              },
+              "required": [
+                "trigger_price"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "assets",
+            "side",
+            "type",
+            "qty",
+            "price"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "stop_loss",
+          "type": "object",
+          "properties": {
+            "assets": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "side": {
+              "enum": [
+                "buy",
+                "sell"
+              ]
+            },
+            "type": {
+              "const": "stop_loss"
+            },
+            "qty": {
+              "type": "object",
+              "properties": {
+                "amount": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$"
+                },
+                "asset": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "decimals": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "amount",
+                "asset",
+                "decimals"
+              ],
+              "additionalProperties": false
+            },
+            "trigger_price": {
+              "type": "string",
+              "pattern": "^[0-9]+(\\.[0-9]+)?$"
+            }
+          },
+          "required": [
+            "assets",
+            "side",
+            "type",
+            "qty",
+            "trigger_price"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "stop_loss_limit",
+          "type": "object",
+          "properties": {
+            "assets": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "side": {
+              "enum": [
+                "buy",
+                "sell"
+              ]
+            },
+            "type": {
+              "const": "stop_loss_limit"
+            },
+            "qty": {
+              "type": "object",
+              "properties": {
+                "amount": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$"
+                },
+                "asset": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "decimals": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "amount",
+                "asset",
+                "decimals"
+              ],
+              "additionalProperties": false
+            },
+            "trigger_price": {
+              "type": "string",
+              "pattern": "^[0-9]+(\\.[0-9]+)?$"
+            },
+            "price": {
+              "type": "string",
+              "pattern": "^[0-9]+(\\.[0-9]+)?$"
+            },
+            "time_in_force": {
+              "enum": [
+                "gtc",
+                "ioc",
+                "fok"
+              ]
+            }
+          },
+          "required": [
+            "assets",
+            "side",
+            "type",
+            "qty",
+            "trigger_price",
+            "price"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "take_profit",
+          "type": "object",
+          "properties": {
+            "assets": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "side": {
+              "enum": [
+                "buy",
+                "sell"
+              ]
+            },
+            "type": {
+              "const": "take_profit"
+            },
+            "qty": {
+              "type": "object",
+              "properties": {
+                "amount": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$"
+                },
+                "asset": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "decimals": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "amount",
+                "asset",
+                "decimals"
+              ],
+              "additionalProperties": false
+            },
+            "trigger_price": {
+              "type": "string",
+              "pattern": "^[0-9]+(\\.[0-9]+)?$"
+            }
+          },
+          "required": [
+            "assets",
+            "side",
+            "type",
+            "qty",
+            "trigger_price"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "take_profit_limit",
+          "type": "object",
+          "properties": {
+            "assets": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "side": {
+              "enum": [
+                "buy",
+                "sell"
+              ]
+            },
+            "type": {
+              "const": "take_profit_limit"
+            },
+            "qty": {
+              "type": "object",
+              "properties": {
+                "amount": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$"
+                },
+                "asset": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "decimals": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "amount",
+                "asset",
+                "decimals"
+              ],
+              "additionalProperties": false
+            },
+            "trigger_price": {
+              "type": "string",
+              "pattern": "^[0-9]+(\\.[0-9]+)?$"
+            },
+            "price": {
+              "type": "string",
+              "pattern": "^[0-9]+(\\.[0-9]+)?$"
+            },
+            "time_in_force": {
+              "enum": [
+                "gtc",
+                "ioc",
+                "fok"
+              ]
+            }
+          },
+          "required": [
+            "assets",
+            "side",
+            "type",
+            "qty",
+            "trigger_price",
+            "price"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "title": "oco",
+          "type": "object",
+          "properties": {
+            "assets": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "side": {
+              "enum": [
+                "buy",
+                "sell"
+              ]
+            },
+            "type": {
+              "const": "oco"
+            },
+            "qty": {
+              "type": "object",
+              "properties": {
+                "amount": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$"
+                },
+                "asset": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "decimals": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "amount",
+                "asset",
+                "decimals"
+              ],
+              "additionalProperties": false
+            },
+            "stop_loss": {
+              "type": "object",
+              "properties": {
+                "trigger_price": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                },
+                "price": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                }
+              },
+              "required": [
+                "trigger_price"
+              ],
+              "additionalProperties": false
+            },
+            "take_profit": {
+              "type": "object",
+              "properties": {
+                "trigger_price": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                },
+                "price": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                }
+              },
+              "required": [
+                "trigger_price"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "assets",
+            "side",
+            "type",
+            "qty",
+            "stop_loss",
+            "take_profit"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "required": [
+    "spot"
+  ],
+  "additionalProperties": false
+}

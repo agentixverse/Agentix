@@ -1,0 +1,54 @@
+---
+title: "sign"
+description: "Capability: the thread signs with the wallet, on the chains it names."
+---
+
+<Note>**Settled, not built.** [How to read the spec](/reference/conventions).</Note>
+
+`sign` declares the chains and signing standards a thread asks [the wallet](/reference/threads/bindings/wallet) for. A network thread with `custody: "wallet"` declares it. An extension may declare it only on such a network. A data thread may not.
+
+## Schema
+
+```js
+sign: { chains: ["eip155:1"], standards: ["eip1559", "eip712"] }
+```
+
+## Fields
+
+| Field | Allowed values | If left out |
+|---|---|---|
+| `chains` | at least one [CAIP-2](https://chainagnostic.org/CAIPs/caip-2) id, such as `eip155:1` | none |
+| `standards` | at least one of `eip1559`, `eip712`, `eip191`, `solana` | none |
+
+## Rules
+
+1. `custody: "wallet"` requires `sign`.
+2. `custody: "thread"` refuses `sign`.
+3. `sign` needs the `wallet` permission.
+4. **At attach:** an extension declaring `sign` needs a network with `custody: "wallet"`.
+5. `sign` needs `account`.
+
+## Refused when
+
+| The manifest says | Refused |
+|---|---|
+| `custody: "thread"` with `sign` | rule 2 |
+| `custody: "wallet"` with no `sign` | rule 1 |
+| `sign` with no `wallet` permission | rule 3 |
+
+## What the user sees at install
+
+"Signs with your wallet on *its chains*".
+
+## What the door enforces
+
+Only what the door admitted, shown to the user in plain words.
+
+## Rooms and tools it owes
+
+None. The thread asks the wallet.
+
+## See also
+
+- [The wallet](/reference/threads/bindings/wallet)
+- [Capabilities](/reference/threads/capabilities/overview)

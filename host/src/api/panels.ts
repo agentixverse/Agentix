@@ -4,7 +4,7 @@
  * Owns:    —
  * Offers:  —
  * Asks:    —
- * Spec:    docs/threads/ui.mdx
+ * Spec:    docs/reference/threads/panels.mdx
  * Spec:    docs/project/thread-ui-plan.mdx
  * Status:  to build (thread UI)
  */

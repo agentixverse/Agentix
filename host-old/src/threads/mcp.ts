@@ -1,5 +1,5 @@
 /**
- * The host as an MCP client of a thread (docs/threads/spec.mdx#the-mcp-surface), from MCP's
+ * The host as an MCP client of a thread (docs/reference/threads/gateway.mdx), from MCP's
  * specification 2026-07-28: requests carry their version and client in `_meta`, with headers that
  * mirror the body, and a read answers `contents`. Every other part of the host sees plain data.
  */

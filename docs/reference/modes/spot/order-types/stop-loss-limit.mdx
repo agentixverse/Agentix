@@ -1,0 +1,63 @@
+---
+title: "stop_loss_limit"
+description: "Rest at the venue, and become a limit order when the price moves against the order to the trigger."
+---
+
+<Note>**Settled, not built.** On Binance: STOP_LOSS_LIMIT. [How to read the spec](/reference/conventions).</Note>
+
+A `spot` [order](/reference/modes/spot/order) with `type: "stop_loss_limit"`.
+
+## Fields
+
+| Field | Type | Required | Is |
+|---|---|---|---|
+| `assets` | list | yes | `[base, quote]`, each by its full name |
+| `side` | `"buy"` or `"sell"` | yes | a sell is only of what is held |
+| `type` | `"stop_loss_limit"` | yes | this order type |
+| `qty` | amount | yes | how much of the base: `{ amount, asset, decimals }`, with `amount` a whole number in a string |
+| `trigger_price` | decimal string | yes | the price that wakes the order, on the tick |
+| `price` | decimal string | yes | the limit price, in the quote, on the tick |
+| `time_in_force` | `"gtc"`, `"ioc"` or `"fok"` | no: `"gtc"` | how long it rests: until cancelled, fill what it can now, or fill all now or nothing |
+
+Any other field refuses the order.
+
+## Rules
+
+1. As `stop_loss`, but once fired it is a limit order at `price`.
+2. It caps the price, and so it may not fill if the market jumps past `price`.
+3. A kill never relies on it: a kill closes at market.
+
+## Example
+
+```json
+{
+  "spot": {
+    "assets": [
+      "binance:SOL",
+      "binance:USDT"
+    ],
+    "side": "sell",
+    "type": "stop_loss_limit",
+    "qty": {
+      "amount": "2000000000",
+      "asset": "binance:SOL",
+      "decimals": 9
+    },
+    "trigger_price": "138.00",
+    "price": "137.50"
+  }
+}
+```
+
+## Refused when
+
+Every order is also refused for the reasons on [the order](/reference/modes/spot/order#refused-when).
+
+| The order has | Because |
+|---|---|
+| a sell trigger at or above the price now, or a buy trigger at or below it | it would fire at once |
+| a price or trigger off the tick | the venue would refuse it |
+
+## A thread declares
+
+`"stop_loss_limit"` in `trade.spot.order_types`. A thread that doesn't declare it is never sent one, and the order block doesn't offer it.

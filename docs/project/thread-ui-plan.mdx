@@ -3,7 +3,7 @@ title: "Thread UI plan"
 description: "How one thread panel, with no author JavaScript, runs on the web and in the GPUI app without reaching anything else."
 ---
 
-<Warning>**This is a plan. Nothing here is built in the app or host; U0's test run is the only part that has run.** [UI panels](/threads/ui) says what thread authors will get. This page says how it gets built, what a hostile panel will try, and what is still unknown. It is the last phase of the build plan, after 5.2. The evidence behind it is in `context/thread-ui-research.md`.</Warning>
+<Warning>**This is a plan. Nothing here is built in the app or host; U0's test run is the only part that has run.** [UI panels](/reference/threads/panels) says what thread authors will get. This page says how it gets built, what a hostile panel will try, and what is still unknown. It is the last phase of the build plan, after 11.2. The evidence behind it is in `context/thread-ui-research.md`.</Warning>
 
 ## The decision
 
@@ -234,11 +234,11 @@ The rest of the table is the check's refusals, which passed, or the real approva
 | Slow CSS: `:has`, big blurs and shadows, endless animation | the check refuses them, and limits shadows to 64 px. **The limits don't solve it:** see below | refused panel: Firefox 191 ms, Chrome 26 ms. Blitz untested |
 | Slow layout using only what the check allows | **Nothing in the check.** A panel at the limits froze the app in Firefox for up to 1,095 ms; removing shadows didn't help; 1,000 nodes still took 221 ms. Its [own host name](#how-the-frame-is-hosted) fixed it | 19 ms when hosted separately. Chrome stayed at 17 ms or less either way |
 | A huge list | `data-each` shows the first rows and says it clipped | 2,000 rows. Passed with 5,000 sent |
-| Slow layout in Blitz, in the app's own process | Blitz draws off the UI thread with a time budget. If that can't be interrupted, it moves to its own process | U0b measures it |
+| Slow layout in Blitz, in the app's own process | Blitz draws off the UI thread with a time budget. If that can't be interrupted, it moves to its own process | 13.1 measures it |
 
 ### Bad logic
 
-U0 ran every row in both browsers, with hand-assembled hostile modules and a throwaway runtime, with its limit removed as the control. The Rust runtime is U6.
+U0 ran every row in both browsers, with hand-assembled hostile modules and a throwaway runtime, with its limit removed as the control. The Rust runtime is 13.6.
 
 | A module tries | Stopped by | Starting limit | U0 |
 |---|---|---|---|
@@ -250,7 +250,7 @@ U0 ran every row in both browsers, with hand-assembled hostile modules and a thr
 | Flooding `set_data` | the runtime keeps only the latest value, once per frame | 256 KB a message | **Passed.** 20,000 sends applied 5 times |
 | Flooding asks | a per-frame limit; repeats are refused and counted | 60 a second | **Passed.** 60 of 10,000 got through |
 | Malformed messages | closed message types, and the runtime parses them as data | refused, with a reason | **Passed:** too large, not JSON, out of bounds, unknown type |
-| Reading another orb, by naming it | the bridge takes no ids | — | **Passed** in the runtime. The real route is U2 |
+| Reading another orb, by naming it | the bridge takes no ids | — | **Passed** in the runtime. The real route is 13.2 |
 | Crashing again and again | reload with a delay, then stop | 3 times, then unwell | **Passed,** without the delay yet |
 
 ### Reach other panels
@@ -266,7 +266,7 @@ U0 ran every row in both browsers, with hand-assembled hostile modules and a thr
 | A panel tries | Stopped by |
 |---|---|
 | Any network, in any form | `blitz-net` isn't linked, so Blitz has nothing to fetch with |
-| Crashing the app through a bug in Blitz or Stylo | only checked panels reach it. U0b decides whether Blitz needs its own process, and fuzzes it |
+| Crashing the app through a bug in Blitz or Stylo | only checked panels reach it. 13.1 decides whether Blitz needs its own process, and fuzzes it |
 | Behaving differently from the web | one fixture set: the same panel and messages must produce the same events and asks on every runtime |
 
 ### What a thread can still do
@@ -275,7 +275,7 @@ A panel's check doesn't make the thread honest. A thread can show false prices i
 
 ## Permutations
 
-These become rows on [Permutations](/project/permutations) when each is built, so a test runs every cell.
+These become rows on [Permutations](/reference/laws/permutations) when each is built, so a test runs every cell.
 
 **Slot against orb state.** What you see for each slot.
 
@@ -309,34 +309,34 @@ Each step ends with something you can see.
 
 | Step | You can see | Needs |
 |---|---|---|
-| **U0 Web hostile panels** | **Ran 2026-11-06 in Chrome and Firefox.** The check and script are throwaway code, kept in the research file; U2 builds them for real. Open: decisions J and K | nothing |
-| **U0b Blitz inside GPUI** | one checked panel drawn in a GPUI window, taking a real click to the same `logic.wasm`, with the same messages as the web; layout time and crash behaviour measured | nothing. Rust only, in scratch |
-| **U1 Port the app shell** (runs early, before build plan step 4.4, which builds on it) | the UI running against the real host, with `frame-src 'none'` on its pages | free disk space for the port session |
-| **U2 Show a panel** | a paper-dex panel on an orb page, showing live prices with no logic | U0, U1 |
-| **U3 Dashboard cards** | a thread's card beside native ones, in `sm`, `md`, `lg` | U2 |
-| **U4 Connect** | ask to connect, type a key into the app's field; the orb goes `connected`; the key never comes back | U2, 3.2 |
-| **U5 Buttons** | a Buy button that becomes a request to the scout, approved on the app's screen | U2, 4.1 |
-| **U6 Panel logic** | the same panel showing order value as you type, using `logic.wasm`; hostile modules hit each limit | U2 |
-| **U7 GPUI app** | those same panels, unchanged, in the GPUI app | U0b, U6 |
+| **U0 Web hostile panels** | **Ran 2026-11-06 in Chrome and Firefox.** The check and script are throwaway code, kept in the research file; 13.2 builds them for real. Open: decisions J and K | nothing |
+| **13.1 Blitz inside GPUI** | one checked panel drawn in a GPUI window, taking a real click to the same `logic.wasm`, with the same messages as the web; layout time and crash behaviour measured | nothing. Rust only, in scratch |
+| **9.1 Port the app shell** (runs early, before build plan step 9.2, which builds on it) | the UI running against the real host, with `frame-src 'none'` on its pages | free disk space for the port session |
+| **13.2 Show a panel** | a paper-dex panel on an orb page, showing live prices with no logic | U0, 9.1 |
+| **13.3 Dashboard cards** | a thread's card beside native ones, in `sm`, `md`, `lg` | 13.2 |
+| **13.4 Connect** | ask to connect, type a key into the app's field; the orb goes `connected`; the key never comes back | 13.2, 3.2 |
+| **13.5 Buttons** | a Buy button that becomes a request to the scout, approved on the app's screen | 13.2, phase 7 |
+| **13.6 Panel logic** | the same panel showing order value as you type, using `logic.wasm`; hostile modules hit each limit | 13.2 |
+| **13.7 GPUI app** | those same panels, unchanged, in the GPUI app | 13.1, 13.6 |
 
-This whole phase comes last in the build plan, so U4's and U5's needs are met by then. U0 and U0b open it because they are the only steps that can change this design, and neither depends on the other.
+This whole phase comes last in the build plan, so 13.4's and 13.5's needs are met by then. U0 and 13.1 open it because they are the only steps that can change this design, and neither depends on the other.
 
 ## What has to change first
 
 - **Orbs that need a key:** today every orb starts connecting at once. A thread with a `connect` panel must wait for you instead, or the job burns its retries before you have typed anything.
 - **The scan:** it runs the panel check on `ui/`. A release that fails is refused.
-- **The manifest:** `ui` becomes `{ panels: [{ id, slot, size, file, logic, reads }] }`, with `entry` gone since there is no bundle. See [the spec](/threads/spec).
-- **Secrets are built (build plan 3.2),** encrypted, and U4's field writes them with `PUT /orbs/:id/secrets/:name`.
+- **The manifest:** `ui` becomes `{ panels: [{ id, slot, size, file, logic, reads }] }`, with `entry` gone since there is no bundle. See [the spec](/reference/threads/manifest).
+- **Secrets are built (build plan 3.2),** encrypted, and 13.4's field writes them with `PUT /orbs/:id/secrets/:name`.
 - **The bridge routes:** the host needs one route per ask, each taking the attachment id and nothing else.
 
 ## What we don't know yet
 
 | Question | Answered by | If it goes badly |
 |---|---|---|
-| Do Blitz and GPUI work together with real input, at an acceptable cost? | U0b | Paint Blitz to an image for GPUI's `paint_image`; failing that, translate the allowed tags into GPUI elements |
-| Can slow layout in Blitz be interrupted? | U0b | Give Blitz its own process |
+| Do Blitz and GPUI work together with real input, at an acceptable cost? | 13.1 | Paint Blitz to an image for GPUI's `paint_image`; failing that, translate the allowed tags into GPUI elements |
+| Can slow layout in Blitz be interrupted? | 13.1 | Give Blitz its own process |
 | Does the frame hold in WebKit? | **Left out of U0 by your decision.** Unproven, so see decision K | Don't show panels on WebKit |
-| Are the starting limits sensible? | U2 and U6 | Change the numbers |
+| Are the starting limits sensible? | 13.2 and 13.6 | Change the numbers |
 
 ## Yours to decide
 

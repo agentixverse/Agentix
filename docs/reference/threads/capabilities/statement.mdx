@@ -1,0 +1,54 @@
+---
+title: "statement"
+description: "Capability: the thread says what the venue says the account holds."
+---
+
+<Note>**Settled, partly built.** Built today: a statement, met with one real venue, the Binance Spot testnet (build plan 3.4). [How to read the spec](/reference/conventions).</Note>
+
+`statement` declares which optional parts of a statement a thread sends. Only a network thread may declare it.
+
+## Schema
+
+```js
+statement: { lines: true, positions: true, fees: true }
+```
+
+## Fields
+
+| Field | Allowed values | If left out |
+|---|---|---|
+| `lines` | `true` or `false` | `false` |
+| `positions` | `true` or `false` | `false` |
+| `fees` | `true` or `false` | `false` |
+
+## Rules
+
+1. A network thread declares `statement`, unless it is `simulated`.
+2. An extension and a data thread don't declare it.
+3. `statement` needs `account`.
+
+## Refused when
+
+| The manifest says | Refused |
+|---|---|
+| `network` with no `statement`, and not `simulated` | rule 1 |
+| `statement` on an extension or a data thread | rule 2 |
+
+## What the user sees at install
+
+"Reads your balances".
+
+## What the door enforces
+
+Nothing.
+
+## Rooms and tools it owes
+
+| Room | Tool |
+|---|---|
+| [`statement.{orb}`](/reference/threads/rooms/statement) | [`statement`](/reference/threads/tools/statement) |
+
+## See also
+
+- [Reconciliation](/reference/laws/reconciliation)
+- [Capabilities](/reference/threads/capabilities/overview)

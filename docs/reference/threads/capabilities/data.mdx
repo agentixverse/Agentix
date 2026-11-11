@@ -1,0 +1,43 @@
+---
+title: "data"
+description: "Capability: the thread serves its own items, each with the time it became known."
+---
+
+<Note>**Settled, partly built.** Rooms and tools are build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+
+`data` declares the topics a data thread serves. A network thread, an extension or a data thread may declare it.
+
+## Schema
+
+```js
+data: { topics: [{ name: "news-eth", history_days: 90 }] }
+```
+
+## Fields
+
+| Field | Allowed values | If left out |
+|---|---|---|
+| `topics` | at least one `{ name, history_days }`. A name is lowercase letters, digits and `-`. `history_days: 0` means it only exists live | none |
+
+## Rules
+
+1. Each topic has a room, `data.<thread>.<topic>`, and a history in `items`.
+2. Each item carries `visible_at`, the time it became known.
+
+## What the user sees at install
+
+"Serves data: *its topics*".
+
+## What the door enforces
+
+History with `from` and `to` only.
+
+## Rooms and tools it owes
+
+| Room | Tool |
+|---|---|
+| [`data.<thread>.<topic>`](/reference/threads/rooms/data) | [`items`](/reference/threads/tools/items), each topic's history |
+
+## See also
+
+- [Capabilities](/reference/threads/capabilities/overview)

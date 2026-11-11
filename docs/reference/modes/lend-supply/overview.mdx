@@ -1,0 +1,30 @@
+---
+title: "lend::supply"
+description: "Lending: supply a coin to a protocol and earn interest."
+---
+
+<Note>**Spec, not built.** Most need new kinds in `instruments.kinds`. Each has its own trade, and a thread may need tools beyond `trade`. [How to read the spec](/reference/conventions).</Note>
+
+`lend::supply` lends a coin to a protocol, and earns interest.
+
+## Fields
+
+| | |
+|---|---|
+| **Its list** | `[coin]`: what is lent |
+| **You hold** | a claim on what was supplied, which grows |
+| **Worst case** | the protocol failing, or being unable to pay out on request |
+| **A thread declares** | `trade: { "lend::supply": { … } }`, with `sign` |
+| **A thread serves** | the supply rate, and the balance |
+| **A USD limit measures** | what was supplied |
+| **Money in the books** | the coin out, the claim in, and interest as it accrues |
+| **Rehearsal** | interest from past rates. It can't show a protocol failing |
+| **`agx test` proves** | the balance grows as the rate says, and a withdrawal reaches the statement |
+
+## Rules
+
+1. Agentix refuses the mode everywhere until it is built.
+
+## See also
+
+- [About on-chain modes](/modes/on-chain)

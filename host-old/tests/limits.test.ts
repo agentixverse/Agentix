@@ -1,5 +1,5 @@
 // Build plan 2.1: the door's checks before a trade, in USD, against docs/concepts/policy.mdx and
-// docs/threads/spec.mdx#what-a-usd-limit-measures. Real host, real workerd, real paper prices.
+// docs/reference/threads/tools/instruments.mdx#what-a-usd-limit-measures. Real host, real workerd, real paper prices.
 import { afterEach, describe, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,7 +9,7 @@ import { atRisk, checkVenue, withBuffer } from "../src/trading/instruments";
 import { spot as spotMode } from "../src/modes/spot";
 
 const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
-const PAGE = readFileSync(join(import.meta.dir, "../../docs/threads/spec.mdx"), "utf8");
+const PAGE = readFileSync(join(import.meta.dir, "spec-as-built/spec.mdx"), "utf8");
 
 const spot = Instrument.parse({ assets: ["paper:eth", "paper:usdc"], display: "eth/usdc", kind: "spot", base: "eth", quote: "usdc", settle: "usdc", price_asset: "usdc", qty_asset: "eth", contract_size: "1", contract_asset: "eth", lot_step: "1", min_qty: "1", tick_size: "1"});
 const perp = Instrument.parse({ ...spot, assets: ["x:ETH", "x:USD-ETH-perp"], kind: "perp", quote: "usd", settle: "eth", price_asset: "usd", qty_asset: "c", contract_size: "10", contract_asset: "usd" });

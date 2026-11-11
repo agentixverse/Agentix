@@ -9,7 +9,7 @@
  * Was:     services/trading/mission-population.ts (the desired schedules, as pure maths)
  * Was:     infrastructure/cron/system/thread-discovery.ts
  * Was:     infrastructure/cron/system/thread-cleanup.ts
- * Spec:    docs/threads/trust.mdx
+ * Spec:    docs/reference/threads/trust.mdx
  * Status:  built as the clock (1.3); to rebuild as queue schedules
  * Note:    that bunqueue keeps schedules across a kill -9 is to be proved by a test, as durable adds were
  */

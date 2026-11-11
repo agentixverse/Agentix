@@ -8,7 +8,7 @@
  * Today:   the boots rows in host-old/src/composition/host.ts (record, recover)
  * Today:   host-old/src/lifecycle/machines.ts (STORED)
  * Was:     server.ts
- * Spec:    docs/project/state-machine.mdx
+ * Spec:    docs/reference/laws/state-machine.mdx
  * Status:  built, moving
  */
 export {};

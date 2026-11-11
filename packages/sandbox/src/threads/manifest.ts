@@ -7,7 +7,7 @@
  * Today:   host-old/src/threads/manifest.ts
  * Was:     types/threads.ts (ThreadProvider, ThreadType)
  * Was:     types/thread-configs.ts
- * Spec:    docs/threads/spec.mdx#the-manifest
+ * Spec:    docs/reference/threads/manifest.mdx
  * Status:  built, moving (1.5)
  */
 export {};

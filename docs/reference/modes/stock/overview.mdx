@@ -1,0 +1,31 @@
+---
+title: "stock"
+description: "The stock mode: a share, in the account's currency."
+---
+
+<Note>**Spec, not built.** [How to read the spec](/reference/conventions).</Note>
+
+`stock` buys a share in the account's currency. A strategy's list reads as `[s1, s2, s3]`.
+
+## Fields
+
+| | |
+|---|---|
+| **Its list** | `[share]`: the share. What pays for it is the account's currency |
+| **You hold** | the share |
+| **Worst case** | what was paid |
+| **A thread declares** | `trade: { stock: { order_types: ["market", "stop"] } }`. It needs a new kind in `instruments.kinds` |
+| **A thread serves** | as `spot`, plus the hours its market is open |
+| **A USD limit measures** | quantity × price, in the account's currency |
+| **Money in the books** | as `spot`, with dividends and splits as statement `lines` |
+| **Rehearsal** | fills from real data, with a closed market refusing new entries. A split in the history must be adjusted, or a test sees a crash that never happened |
+| **`agx test` proves** | a closed market answers `closed`, and a dividend reaches the statement |
+
+## Rules
+
+1. A split in the history must be adjusted before a test reads it.
+
+## See also
+
+- [About portfolio modes](/modes/outright#stock)
+- [spot](/reference/modes/spot/overview)

@@ -7,7 +7,7 @@
  * Today:   host-old/src/reflex/reconcile.ts (the code half)
  * Today:   host-old/src/reflex/adjustments.ts (issues, adjusting entries, dust, fill review, the day's close)
  * Was:     services/trading/reconciliation-service.ts
- * Spec:    docs/threads/reconciliation.mdx#the-process
+ * Spec:    docs/reference/laws/reconciliation.mdx#the-process
  * Status:  built, moving
  */
 export {};

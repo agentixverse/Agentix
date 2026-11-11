@@ -1,4 +1,4 @@
-// Build plan 2.2b: when a thread can't answer (docs/threads/spec.mdx#when-it-cant-answer) and what
+// Build plan 2.2b: when a thread can't answer (docs/reference/threads/errors.mdx) and what
 // may stop the host (docs/concepts/failures.mdx#what-may-stop-the-host), through a real host.
 import { afterAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";

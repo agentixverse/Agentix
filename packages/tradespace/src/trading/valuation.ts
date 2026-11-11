@@ -5,7 +5,7 @@
  * Offers:  valueInUsd, createValuation, setPriceSource, priceSource, NoValue
  * Asks:    —
  * Today:   host-old/src/trading/valuation.ts
- * Spec:    docs/threads/spec.mdx#market-data
+ * Spec:    docs/reference/threads/capabilities/market-data.mdx
  * Spec:    docs/concepts/policy.mdx
  * Status:  built (1.4): the door and the views use it from 2.1
  */

@@ -10,7 +10,7 @@ import type { Valuation } from "../trading/valuation";
 import { readTools } from "./reads";
 import type { Runner } from "./runner";
 
-// The compliance officer (docs/threads/reconciliation.mdx#the-compliance-officer). It listens: an
+// The compliance officer (docs/reference/laws/reconciliation.mdx#the-compliance-officer). It listens: an
 // issue opening, your chat, your rejection, and a batch of fills. It decides what looks wrong, and it
 // explains and proposes. Code verifies and enforces, and you approve what matters. If it is down,
 // slow or wrong, items stay in suspense and frozen. Each issue is its own conversation, so old venue

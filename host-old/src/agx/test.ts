@@ -1,5 +1,5 @@
 /**
- * `agx test`: does a thread do what it declares (docs/threads/spec.mdx#conformance)? It starts the
+ * `agx test`: does a thread do what it declares (docs/reference/threads/conformance.mdx)? It starts the
  * thread in the real sandbox, in a throwaway world, and asks it what anything would. It never sends
  * an order unless told to, and a check it can't run is reported as that, never as a pass.
  */

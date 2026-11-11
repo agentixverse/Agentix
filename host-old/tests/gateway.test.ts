@@ -1,4 +1,4 @@
-// The gateway (docs/threads/spec.mdx#the-gateway): the declared surface is the whole surface, and
+// The gateway (docs/reference/threads/gateway.mdx): the declared surface is the whole surface, and
 // an agent's tools are generated from it. Real workerd, real manifests, no model needed.
 import type { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
@@ -34,7 +34,7 @@ const INTERVALS = { publishes: ["market.t.*", "data.t.*"], subscribes: ["bar.*",
 
 describe("what a manifest declares", () => {
   // Each row of the spec's table: a read, and what declares it.
-  const every = readFileSync(join(ROOT, "../docs/threads/spec.mdx"), "utf8").split("### Every URL")[1]!.split("### Assets")[0]!;
+  const every = readFileSync(join(import.meta.dir, "spec-as-built/spec.mdx"), "utf8").split("### Every URL")[1]!.split("### Assets")[0]!;
   const CAPS: Record<string, [object, string]> = {
     "`market_data`": [{ market_data: { intervals: ["1m"], history_days: 1 } }, "market://ETH/USDC/ohlc?interval=1m&from=1&to=2"],
     "`market_data.quotes`": [{ market_data: { quotes: true } }, "market://ETH/USDC/quote?at=1&size=2"],

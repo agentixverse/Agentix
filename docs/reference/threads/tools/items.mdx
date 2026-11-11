@@ -1,0 +1,43 @@
+---
+title: "items"
+description: "Tool: the items of one data topic over a time range."
+---
+
+<Note>**Settled, not built.** Build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+
+`items` answers the items of one topic of a data thread, between `from` and `to`. It is `pure`.
+
+## Schema
+
+```js
+call("cryptonews.items", { topic: "news-eth", from, to })
+{ items: [{ id, time, visible_at, body }], next, simulated }
+```
+
+## Fields
+
+| | Field | Is |
+|---|---|---|
+| Input | `topic` | one of the thread's topics |
+| | `from`, `to` | the range. Required. They apply to `visible_at` |
+| Output | `items` | a list of `{ id, time, visible_at, body }` |
+| | `next` | when present, the `from` of the next page |
+| | `simulated` | marks made-up data |
+
+## Rules
+
+1. `from` and `to` are required.
+2. The shape of `body` is the thread's to document.
+3. Nothing is visible before its `visible_at`.
+
+## Errors
+
+See [errors](/reference/threads/errors).
+
+## A thread declares
+
+`data`. See [data](/reference/threads/capabilities/data).
+
+## See also
+
+- [Data room](/reference/threads/rooms/data)

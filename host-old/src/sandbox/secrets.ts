@@ -1,5 +1,5 @@
 /**
- * A thread's secure storage (docs/threads/spec.mdx#secrets): a private, encrypted key-value store
+ * A thread's secure storage (docs/reference/threads/bindings/secrets.mdx): a private, encrypted key-value store
  * for one thread on one orb. What a thread does with a value is its own business. The master key is
  * in the OS keychain, by `Bun.secrets`, so the host can restart with nobody there.
  */

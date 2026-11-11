@@ -1,5 +1,5 @@
 /**
- * The tools an agent reads with (docs/threads/spec.mdx#the-gateway), generated from the manifests of
+ * The tools an agent reads with (docs/reference/threads/gateway.mdx), generated from the manifests of
  * what is on its orb, so a new thread gives agents its reads with no code. One list per orb: nothing
  * here moves money, so the orb is the boundary, and an agent's role only says whose read it was.
  * Tools that move money are never here. An agent acts by asking the door.

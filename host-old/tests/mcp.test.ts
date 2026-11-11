@@ -1,4 +1,4 @@
-// A thread is a real MCP server (docs/threads/spec.mdx#the-mcp-surface): the official client, not
+// A thread is a real MCP server (docs/reference/threads/gateway.mdx): the official client, not
 // ours, talks to shipped threads over their real socket, and the host refuses what isn't the shape.
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterEach, describe, expect, test } from "bun:test";

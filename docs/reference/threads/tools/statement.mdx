@@ -1,0 +1,64 @@
+---
+title: "statement"
+description: "Tool: what the venue says the account holds, at one moment."
+---
+
+<Note>**Built, as a URL** (build plans 2.2, 3.4). As a tool: build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+
+`statement` answers what the venue says the account holds, at one moment. [Reconciliation](/reference/laws/reconciliation) checks Agentix's record against it.
+
+## Schema
+
+```js
+call("binance.statement", { after })
+{
+  as_of: 1793598637714,
+  next: "…",                   // where the next statement starts
+  balances: [{ amount, asset, decimals }],
+  positions: [{ assets, side, qty: { amount, asset, decimals } }],   // if the platform has positions
+  open_orders: [{ client_id, assets, side, qty, trigger_price }],
+  fees: { maker_bps, taker_bps },                                    // optional
+  lines: [                     // optional: the platform's own record since `after`
+    { id, at, client_id, kind, moved: [{ amount, asset, decimals }], note },
+  ],
+}
+```
+
+## Fields
+
+| | Field | Is |
+|---|---|---|
+| Input | `after` | the `next` of the last statement |
+| Output | `as_of` | the moment it is of |
+| | `next` | where the next statement starts |
+| | `balances`, `positions`, `open_orders` | what the account holds |
+| | `fees` | the account's rate, as `{ maker_bps, taker_bps }`, when the venue says it. Optional |
+| | `lines` | the venue's own record since `after`: trades, fees, funding, liquidations, transfers. Optional |
+
+### A line
+
+| Field | Is |
+|---|---|
+| `client_id` | the Agentix action id, sent with every order as the platform's own order id. It matches a line to an action. 32 characters or fewer |
+| `kind` | the platform's own word, such as `trade`, `funding` or `liquidation`. Agentix keeps no list of kinds |
+| `moved` | the amounts the line moved |
+
+## Rules
+
+1. The newest statement is also the one item in [`statement.{orb}`](/reference/threads/rooms/statement), with `as_of` as its id.
+2. `lines` are optional. Without them, every difference comes to the user.
+3. `fees` is optional. A [test](/concepts/strategies#a-test) takes it as its default fee.
+4. A line explains its own money.
+
+## Errors
+
+See [errors](/reference/threads/errors).
+
+## A thread declares
+
+`statement`. See [statement](/reference/threads/capabilities/statement). On a paper orb, the paper venue answers.
+
+## See also
+
+- [Reconciliation](/reference/laws/reconciliation)
+- [Statement room](/reference/threads/rooms/statement)

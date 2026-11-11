@@ -5,7 +5,7 @@
  * Offers:  —
  * Asks:    —
  * Was:     interfaces/mcp/ (an empty folder)
- * Spec:    docs/threads/spec.mdx#the-gateway
+ * Spec:    docs/reference/threads/gateway.mdx
  * Status:  to build (3.1)
  */
 export {};

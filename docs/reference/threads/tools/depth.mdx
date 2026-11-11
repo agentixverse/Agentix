@@ -1,0 +1,42 @@
+---
+title: "depth"
+description: "Tool: the order book of one list, now."
+---
+
+<Note>**Settled, not built.** Build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+
+`depth` answers the order book of one [list of assets](/reference/threads/assets), now.
+
+## Schema
+
+```js
+call("binance.depth", { assets })   // the order book, now
+```
+
+```js
+{ bids: [["3117.20", "1.5"], …], asks: [["3117.30", "0.8"], …], as_of, simulated }
+```
+
+## Fields
+
+| | Field | Is |
+|---|---|---|
+| Input | `assets` | the list |
+| Output | `bids`, `asks`, `as_of`, `simulated` | as in the [depth room](/reference/threads/rooms/depth) |
+
+## Rules
+
+1. Best price first on each side.
+2. Prices and sizes are the same strings as a quote.
+
+## Errors
+
+See [errors](/reference/threads/errors).
+
+## A thread declares
+
+`market_data.depth`. See [market_data](/reference/threads/capabilities/market-data).
+
+## See also
+
+- [Depth room](/reference/threads/rooms/depth)

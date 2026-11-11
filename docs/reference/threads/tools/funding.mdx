@@ -1,0 +1,45 @@
+---
+title: "funding"
+description: "Tool: what longs and shorts pay each other on a perpetual."
+---
+
+<Note>**Settled, not built.** Build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+
+`funding` answers the funding rate of a perpetual: what longs and shorts pay each other.
+
+## Schema
+
+```js
+call("binance.funding", { assets, from, to })
+```
+
+```js
+{ next: { rate: "0.0001", at, interval_ms }, past: [{ rate, at }] }
+```
+
+## Fields
+
+| | Field | Is |
+|---|---|---|
+| Input | `assets` | the list |
+| | `from`, `to` | the range |
+| Output | `next` | the next rate: `rate`, `at`, `interval_ms` |
+| | `past` | a list of `{ rate, at }` |
+
+## Rules
+
+1. A `rate` is a fraction of the position's value over `interval_ms`, paid by longs to shorts when positive.
+2. `at` is `null` where funding accrues all the time, as on Deribit.
+3. What funding cost the account arrives in the [statement](/reference/threads/tools/statement), as `lines`.
+
+## Errors
+
+See [errors](/reference/threads/errors).
+
+## A thread declares
+
+`market_data.funding`, with `perp` in `instruments.kinds`.
+
+## See also
+
+- [`mark`](/reference/threads/tools/mark)

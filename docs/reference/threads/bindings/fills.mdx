@@ -1,0 +1,23 @@
+---
+title: "fills"
+description: "Binding: journal:fills, what this orb's fills moved."
+---
+
+<Note>**Built.** `env.fills`. [How to read the spec](/reference/conventions).</Note>
+
+`journal:fills` gives read-only access to what this orb's fills moved. It is for a simulated network whose extension answers its orders, such as a test fixture, and for a network that can't see its venue's balances.
+
+## Schema
+
+```js
+permissions: ["journal:fills"]
+```
+
+## Rules
+
+1. Read only.
+2. Live, it reads the journal. In a test, it reads the test's own fills.
+
+## See also
+
+- [Bindings](/reference/threads/bindings/overview)

@@ -1,0 +1,31 @@
+---
+title: "call"
+description: "Kit: call(tool, input), ask a tool of another thread."
+---
+
+<Note>**Settled, not built.** Build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+
+`call(tool, input)` asks a tool named in the thread's `calls`, and gives its answer.
+
+## Schema
+
+```js
+await call("oracle.quote", { assets })
+```
+
+## Fields
+
+| Argument | Is |
+|---|---|
+| `tool` | `<thread>.<tool>`, named in `calls` |
+| `input` | the tool's input |
+
+## Rules
+
+1. Only a tool named in `calls` can be called.
+2. A tool that moves money is not callable by a thread. Only the door calls it.
+3. The host checks the input and the output.
+
+## See also
+
+- [Tools](/reference/threads/tools/overview)

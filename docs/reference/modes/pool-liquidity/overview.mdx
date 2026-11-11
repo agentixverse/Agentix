@@ -1,0 +1,32 @@
+---
+title: "pool::liquidity"
+description: "Liquidity provision: supply two coins to a pool."
+---
+
+<Note>**Spec, not built.** Most need new kinds in `instruments.kinds`. Each has its own trade, and a thread may need tools beyond `trade`. [How to read the spec](/reference/conventions).</Note>
+
+`pool::liquidity` supplies two coins to a pool, and earns a share of its fees. It needs a chain thread first (build plan 12.3).
+
+## Fields
+
+| | |
+|---|---|
+| **Its list** | `[first, second]`: the two coins supplied. The range goes in its trade, beside the list |
+| **You hold** | a position in the pool, which may be an NFT, in a chosen price range |
+| **Worst case** | ending up holding more of the coin that fell. Outside the range, one coin is held and nothing is earned |
+| **A thread declares** | `trade: { "pool::liquidity": { … } }`, with `sign` |
+| **A thread serves** | the pool's price, its fees earned, and the range |
+| **A USD limit measures** | the value put in |
+| **Money in the books** | two coins out, the position in. Fees as `lines`. On leaving, whatever mix comes back |
+| **Rehearsal** | fees and price over time, from a pool's history, with gas. A [fork](/reference/threads/paper-venue#simulated-threads) shows approvals and reverts |
+| **`agx test` proves** | the range and fees read back as declared, and leaving returns what the statement said |
+
+## Rules
+
+1. Agentix refuses the mode everywhere until it is built.
+2. It needs the `sign` capability.
+
+## See also
+
+- [About on-chain modes](/modes/on-chain)
+- [sign](/reference/threads/capabilities/sign)

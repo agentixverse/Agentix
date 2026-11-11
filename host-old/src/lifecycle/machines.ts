@@ -1,6 +1,6 @@
 import { machine } from "@agentix/kernel";
 
-// The machines as drawn on docs/project/state-machine.mdx. A test holds each one equal to its
+// The machines as drawn on docs/reference/laws/state-machine.mdx. A test holds each one equal to its
 // diagram. Moves to `down` from `recovering` and `open` are crashes: they are written by the
 // next boot, which is the first to know.
 export const hostMachine = machine("host", {

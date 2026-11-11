@@ -5,7 +5,7 @@
  * Offers:  —
  * Asks:    —
  * Today:   host-old/src/infrastructure/migrations.ts (0010-books)
- * Spec:    docs/threads/reconciliation.mdx#double-entry
+ * Spec:    docs/reference/laws/reconciliation.mdx#double-entry
  * Status:  built, moving
  */
 export {};

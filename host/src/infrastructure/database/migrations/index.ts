@@ -8,7 +8,7 @@
  * Today:   host-old/src/infrastructure/migrations.ts (the Migration type and hasColumns)
  * Was:     infrastructure/database/migrations/index.ts
  * Was:     infrastructure/database/schema.ts
- * Spec:    docs/project/schema.mdx
+ * Spec:    docs/reference/laws/schema.mdx
  * Status:  built, moving
  * Note:    one database, agentix.db: tables reference across packages both ways (threads → thread_registry, thread_storage → orbs, managers → missions), so no package's tables can be created on their own
  * Note:    one file per step, as the old migrations/ folder had, so the list never becomes one file thousands of lines long

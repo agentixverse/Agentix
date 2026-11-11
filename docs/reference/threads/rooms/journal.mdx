@@ -1,0 +1,71 @@
+---
+title: "journal room"
+description: "journal.<sector>.<type>: the host announces each journal entry after it is written."
+---
+
+<Note>**Settled, not built.** Build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+
+The journal room carries each entry of a sector's journal, after the entry is written.
+
+## Schema
+
+Room: `journal.<sector>.<type>`
+
+Item body, the entry as written:
+
+```js
+{ id, sector_id, seq, type, at, visible_at, by, cause, content }
+```
+
+## Fields
+
+| Field | Is |
+|---|---|
+| `<sector>` | the sector's id |
+| `<type>` | the entry's type, with each `.` written as `-`, so one type is one word: `mission-started` |
+| `id` (the item's) | the entry's `id` |
+| `time` | the entry's `at` |
+| `visible_at` | the entry's `visible_at` |
+| `body.seq` | the entry's order in its sector |
+| `body.type` | the entry's type, as written |
+| `body.by` | who wrote it: a thread, the composer, the scout, a manager, the user or the host |
+| `body.cause` | the id of what led to it, or `null` |
+| `body.content` | the type's own fields. Money is always `{ amount, asset, decimals }` |
+
+### Entry types
+
+| About | Types |
+|---|---|
+| Missions | `mission.started`, `mission.closed` |
+| The door | `blocked`, `refused`, `action.written_off`, `entry.levels` |
+| Fills | `fill`, `fill.not_applied`, `position.dust` |
+| Kills and policy | `kill`, `kill.lifted`, `policy.changed`, `drill` |
+| The strategy and the scout | `signal`, `no_go`, `scout.decided`, `block.unknown`, `agent.read` |
+| Managers and chat | `chat`, `manager.said`, `manager.failed` |
+| Issues | `issue.opened`, `issue.resolved`, `issue.chat`, `issue.said`, `issue.failed`, `review.done` |
+| Adjustments | `adjustment.proposed`, `adjustment.refused`, `adjustment.posted`, `adjustment.rejected` |
+| Reconciliation | `reconcile.baseline`, `reconcile.posted`, `reconcile.position`, `reconcile.dust`, `reconcile.unexplained`, `reconcile.disputed`, `reconcile.accepted`, `reconcile.day_closed` |
+| Secrets | `secret.stored` |
+
+A thread's own types, from `contributes.journal_types` in its manifest, are published the same way.
+
+## Rules
+
+1. The host publishes it, after each entry is written.
+2. A thread listens by naming it in `listens`.
+3. The room is private to its sector. Only that sector's listeners may join.
+4. An entry is published once it is written, never before. An entry that failed its type's schema is never published.
+5. An entry never changes, so an item's body never changes.
+6. A gap is filled from the journal itself, by `seq`, with the `agentix.journal` tool.
+
+## Example
+
+```js
+{ id: "ent_9f2", time: 1793109605204, visible_at: 1793109605390,
+  body: { id: "ent_9f2", sector_id: 7, seq: 48219, type: "fill", at: 1793109605204, visible_at: 1793109605390,
+          by: { kind: "thread", id: "binance" }, cause: "act_41c", content: { … } } }
+```
+
+## See also
+
+- [Rooms](/reference/threads/rooms/overview)

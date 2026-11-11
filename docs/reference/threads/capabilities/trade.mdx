@@ -1,0 +1,64 @@
+---
+title: "trade"
+description: "Capability: the thread places and cancels orders in the portfolio modes it declares."
+---
+
+<Note>**Settled, partly built.** Built today, for `spot`: `market`, and `stop_loss` as a sell, on one real venue, the Binance Spot testnet (build plan 3.4). The other order types and attachments are not built. [How to read the spec](/reference/conventions).</Note>
+
+`trade` declares, per [portfolio mode](/modes/overview), the order types a thread serves. A network thread or an extension may declare it. A data thread may not: it has no orb.
+
+## Schema
+
+```js
+trade: { spot: { order_types: ["market", "limit", "stop_loss"], brackets: false } }
+```
+
+## Fields
+
+| Field | Allowed values | If left out |
+|---|---|---|
+| one key per mode | at least one built mode. Built today: `spot` | none |
+| `order_types`, under a mode | `market`, and any other type the mode's order lists. For `spot`: [the seven types](/reference/modes/spot/order#what-each-type-needs) | none |
+| `brackets`, under a mode | `true` or `false` | `false` |
+| anything else under a mode | what [that mode's spec](/modes/overview) says | none |
+
+## Rules
+
+1. `trade` needs `instruments`, and each mode needs its kind in `instruments.kinds`.
+2. `order_types` includes `market`.
+3. `brackets` needs a stop in `order_types`.
+4. `trade` needs `account`.
+5. Shorting needs two keys. The thread declares a mode that can short, under `trade`. The user's policy allows it, long-only by default. The door needs both.
+6. Only the door calls `trade` and `cancel`.
+
+## Refused when
+
+| The manifest says | Refused |
+|---|---|
+| `order_types: ["market", "iceberg"]` | no such order type |
+| `order_types: ["limit"]` | rule 2 |
+| `trade: { swing: { … } }` | no such mode |
+| `trade: { "perp::isolated": { … } }` | a mode with a spec, but not built |
+| `trade: { spot: { sides: ["long", "short"] } }` | `spot` only opens long |
+| `trade` with no `instruments` | rule 1 |
+| `trade` with no `account` | rule 4 |
+| `trade` on a thread with neither `network` nor `requires` | it has no orb |
+
+## What the user sees at install
+
+"Places orders", in plain words for each mode it trades.
+
+## What the door enforces
+
+Only declared modes and order types. Shorts only where a mode allows them and the policy does.
+
+## Rooms and tools it owes
+
+| Room | Tools |
+|---|---|
+| [`orders.{orb}.report`](/reference/threads/rooms/orders-report) | [`trade`](/reference/threads/tools/trade), [`cancel`](/reference/threads/tools/cancel), [`status`](/reference/threads/tools/status) |
+
+## See also
+
+- [The spot order](/reference/modes/spot/order)
+- [Capabilities](/reference/threads/capabilities/overview)

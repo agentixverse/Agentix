@@ -7,7 +7,7 @@
  * Today:   host-old/src/threads/paper.ts
  * Today:   threads/paper-venue (the account, the fills, wake and replay)
  * Was:     threads/paper-dex (idempotent ids, burned ids, resting orders)
- * Spec:    docs/threads/paper.mdx
+ * Spec:    docs/reference/threads/paper-venue.mdx
  * Status:  built, moving
  */
 export {};

@@ -1,0 +1,38 @@
+---
+title: "About the paper venue"
+description: "Why a paper orb is built the way it is: what it stops, what it refuses to guess, and what it can't tell you."
+---
+
+A paper orb uses the real thread with its real prices and rules, and replaces only the money routes. The facts are in [the paper venue](/reference/threads/paper-venue).
+
+## Why a paper order can't reach the venue
+
+**The thread's `trade` is never called.** Every call to a tool that moves money on a paper orb stops at the entry, before the thread, so a bug in the door can't pass it.
+
+**The thread isn't told it is on paper,** since nothing here needs it to know. A key given to a paper orb should have trading rights off. What this doesn't stop is a thread that starts a real order by itself: with no key the venue refuses it, and with one you are trusting what you installed, as you do live.
+
+## Why it trades only what it can simulate
+
+A test and a paper orb trade the modes that are built, and refuse the rest with a plain reason, because a wrong simulation is worse than none: a perp that should have been liquidated looks like a winner.
+
+## Why it is harsh
+
+**The fee can come out of the coin you receive.** Buy 1 ETH and you may hold 0.999. This is the default, because it is the harsher case and it is the one that breaks closes.
+
+**Every fill shows its evidence:** the quote or bar it used and when that was read, so you can check it against the market.
+
+**Fills are checked against your price source,** so a thread can't flatter its own results unseen.
+
+**Paper fills teach nothing about costs.** The defaults measured from your own fills read live fills only, or they would measure this simulator.
+
+## Why it wakes and replays
+
+A real venue fires your stop while your laptop sleeps. The paper venue can't, so it **wakes and replays**. Where the thread serves quotes, a wake checks the current quote too, since the latest bar hasn't closed.
+
+## Why there are drills
+
+On their own, the two records would nearly always agree, and the failure paths would never run. So you can run a drill, the way a firm runs a fire drill.
+
+## Why it refuses extras
+
+A thread's own lending, staking or other extras aren't available on a paper orb, since only the thread knows what they do.

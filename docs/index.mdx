@@ -11,7 +11,7 @@ Agentix runs on your machine. You connect accounts on exchanges, brokers and cha
 
 ## The host builds roads; threads build on them
 
-The host is like a government. It builds the roads ([the bus and its modules](/threads/bus), each thread's store, the sandbox) and keeps the laws ([the door](/concepts/door) and the record). Everything else is a thread or a strategy: venues, chains, data and paper markets all come in through threads, and their data travels on the bus. A strategy is a client of a venue, so the same folder runs against the engine in a test and against the real venue live.
+The host is like a government. It builds the roads ([the bus and its modules](/reference/threads/rooms/overview), each thread's store, the sandbox) and keeps the laws ([the door](/concepts/door) and the record). Everything else is a thread or a strategy: venues, chains, data and paper markets all come in through threads, and their data travels on the bus. A strategy is a client of a venue, so the same folder runs against the engine in a test and against the real venue live.
 
 ## Think of VS Code
 
@@ -28,21 +28,21 @@ The host is like a government. It builds the roads ([the bus and its modules](/t
 ## The loop in one line
 
 ```text
-venue → thread → bus → reflex → signal → door (early check) → scout → mission
+venue → thread → room → composer → block passes → scout, if a block asks → door → mission
   → door → thread → venue → fill → journal → manager → you
 ```
 
 <CardGroup cols={2}>
-  <Card title="How it fits together" icon="sitemap" href="/concepts/how-it-fits">
-    Tradespace, sectors, orbs and what sits outside the box.
+  <Card title="Tutorials" icon="graduation-cap" href="/tutorials/overview">
+    Lessons that end with something working.
   </Card>
-  <Card title="Threads" icon="plug" href="/concepts/threads">
-    How liquidity and data come into Agentix.
+  <Card title="How-to guides" icon="list-check" href="/how-to/overview">
+    Steps for one job at a time.
   </Card>
-  <Card title="The door" icon="door-open" href="/concepts/door">
-    The only place an action is created.
+  <Card title="Explanation" icon="lightbulb" href="/concepts/how-it-fits">
+    Why Agentix works the way it does.
   </Card>
-  <Card title="Build a thread" icon="code" href="/threads/overview">
-    Bring your own venue, chain or data source.
+  <Card title="Reference" icon="book" href="/reference/threads/manifest">
+    The facts: manifests, rooms, tools, blocks, modes and laws.
   </Card>
 </CardGroup>

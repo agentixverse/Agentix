@@ -1,0 +1,65 @@
+---
+title: "transfer"
+description: "Tool: move money out. Only the door calls it."
+---
+
+<Note>**Settled, not built** (build plan 12.3). [How to read the spec](/reference/conventions).</Note>
+
+`transfer` moves money out of the account, in the assets the thread declared. Only the door calls it. It moves money.
+
+## Schema
+
+```js
+call("binance.transfer", { action_id, amount: { amount, asset, decimals }, to })   // only the door
+```
+
+The answer is a transfer report:
+
+```js
+{ action_id, state: "done" | "pending" | "rejected" | "not_found",
+  moved: { amount, asset, decimals }, fee: { amount, asset, decimals },
+  reference, simulated, at }
+```
+
+## Fields
+
+| | Field | Is |
+|---|---|---|
+| Input | `action_id` | the idempotency key. 32 characters or fewer |
+| | `amount` | what to move: `{ amount, asset, decimals }`, with `amount` a whole number in a string. The asset is one the thread declared under `transfer.assets` |
+| | `to` | the name of a destination the user has allowed. Never a raw address |
+| Output | `action_id` | the same |
+| | `state` | `done`, `pending` while the venue or chain is still working, `rejected` or `not_found` |
+| | `moved` | what left the account |
+| | `fee` | what the venue or network charged, or `null` |
+| | `reference` | the venue's own id for it, or the transaction's hash |
+| | `simulated`, `at` | whether it is made up, and when |
+
+## Rules
+
+1. Only the door calls it.
+2. A paper orb refuses it.
+3. The door checks the destination against those the user has allowed, and the amount against the USD limits.
+4. The door turns `to` into the destination's address before the thread is called. The thread never chooses where money goes.
+5. Asking again with the same `action_id` never acts twice.
+6. Answering "not found" burns the id.
+7. A `pending` transfer is asked about with [`status`](/reference/threads/tools/status) until it is `done` or `rejected`.
+8. A thread that never declared the asset is never sent the transfer.
+
+## Example
+
+```js
+{ action_id: "t4u5v6", amount: { amount: "250000000", asset: "binance:USDT", decimals: 6 }, to: "my-ledger" }
+```
+
+## Errors
+
+See [errors](/reference/threads/errors).
+
+## A thread declares
+
+`transfer`. See [transfer](/reference/threads/capabilities/transfer).
+
+## See also
+
+- [`status`](/reference/threads/tools/status)

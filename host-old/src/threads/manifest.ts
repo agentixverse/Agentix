@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { modeProblem, OrderType, type Trade } from "../modes";
 
-// The one declaration, per docs/threads/spec.mdx#capabilities. A closed list: a name or a field not
+// The one declaration, per docs/reference/threads/capabilities/overview.mdx. A closed list: a name or a field not
 // on that page refuses the release.
 const INTERVAL = /^[1-9]\d*[smhdw]$/;
 const Kind = z.enum(["spot", "perp", "future", "option", "pool", "outcome"]);
@@ -109,7 +109,7 @@ function broken(m: Manifest): string[] {
     [(m.reads ?? []).some((r) => !/^[a-z][a-z0-9+.-]*:\/\//.test(r.uri_template)), "a read's uri_template must start with a scheme"],
     [(m.reads ?? []).some((r) => RESERVED_SCHEMES.includes(r.uri_template.split("://")[0]!)), `a read can't use ${RESERVED_SCHEMES.join(", ")}: those come from capabilities`],
     [new Set((m.reads ?? []).map((r) => r.name)).size !== (m.reads ?? []).length, "two reads have the same name"],
-    // What it declares, it broadcasts (docs/threads/bus.mdx#a-thread-broadcasts-and-listeners-consume).
+    // What it declares, it broadcasts (docs/concepts/rooms-and-tools.mdx#a-thread-broadcasts-and-listeners-consume).
     [!!c.statement && !((m.publishes ?? []).includes("statement.{orb}") && (m.subscribes ?? []).includes("schedule.recheck")), "statement must publish statement.{orb} and hear schedule.recheck"],
     [!!md?.intervals?.length && !((m.publishes ?? []).includes(`market.${m.name}.*`) && (m.subscribes ?? []).includes("bar.*") && (m.subscribes ?? []).includes(`wanted.${m.name}`)), `intervals must publish market.${m.name}.* and hear bar.* and wanted.${m.name}`],
     [!!(c.statement || c.trade || c.transfer || c.sign) && !m.account, "it touches your account, so it must say how in account"],
@@ -121,7 +121,7 @@ function broken(m: Manifest): string[] {
   return wrong.filter(([bad]) => bad).map(([, why]) => why);
 }
 
-// agx.json, per docs/threads/spec.mdx#the-manifest. Unknown keys are refused, because a key this code
+// agx.json, per docs/reference/threads/manifest.mdx. Unknown keys are refused, because a key this code
 // silently ignores is a promise nobody is keeping.
 export const Manifest = Shape.superRefine((m, ctx) => {
   for (const message of broken(m)) ctx.addIssue({ code: "custom", message });

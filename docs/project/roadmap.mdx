@@ -14,7 +14,7 @@ Each flow ends with something you can run and see, and each stands on the one be
 | **03 Sandbox** | threads run in workerd with scope fixed at start; no outbound unless a thread declares `hosts`, and then public addresses only | Done |
 | **04 Door and actions** | open and close through the door, with action ids, `unknown`, and boot recovery | Done, for trades. Transfers and signatures aren't built, and a manual mission has no deployment until Flow 07 |
 | **05 Reflex** | one block runs over history, then live, unchanged | Done. A deployment is created already deployed; fitting, pause and wind-down come in Flow 07 |
-| **06 Scout and managers** | a signal wakes the scout, a mission starts, its manager watches | Done, on Mastra. The scout judges each signal alone; batching one bar's signals is build plan 4.6, and today the earlier signal wins; asking the scout for a trade comes in Flow 07, and scheduled check-ins are build plan 4.6 |
+| **06 Scout and managers** | a signal wakes the scout, a mission starts, its manager watches | Done, on Mastra. The scout judges each signal alone; batching one bar's signals is build plan 9.5, and today the earlier signal wins; asking the scout for a trade comes in Flow 07, and scheduled check-ins are build plan 9.5 |
 | **07 Deployments** | fit, approve, deploy, pause, wind down, undeploy; and a trade you ask the scout for, as a one-trade deployment | Started: templates state their values, a deployment waits for your approval of exactly what you saw, you can pause, resume and undeploy it, and the studio fills the way its thread says |
 | **08 Truthful views** | portfolio and P&L with units, `as_of` and coverage | Planned |
 
@@ -36,4 +36,5 @@ Live network threads, thread-contributed UI on the web and in a GPUI app ([the p
 4. **Closed (build plan 2.3):** whole numbers next to prices. The reflex reads a whole number written next to anything that isn't whole as a decimal, so `2 * atr(14)` and `close(0) > 3000` both work. A whole-number name mixed with a price, such as `bars_held * close(0)`, is still refused.
 5. Indicators you write yourself: how they are written and checked.
 6. How a test fills orders that a fee and slippage can't describe, such as a pool's price curve or a loan's interest. [Each mode](/modes/overview) brings its own answer, or says `test: null`.
-7. A `together` group: positions across [lanes](/concepts/strategies#clusters-and-lanes), such as an arbitrage, that open and close as one. What happens when one side fills and the other doesn't?
+7. A `together` group: positions across [lanes](/concepts/strategies#lanes), such as an arbitrage, that open and close as one. What happens when one side fills and the other doesn't?
+8. The paper venue: whether the door should also try the venue's own order check, such as Binance's test-order endpoint, on a thread with a read-only key. For now, no: it needs a login, and it breaks the third wall.

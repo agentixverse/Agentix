@@ -6,8 +6,8 @@
  * Asks:    —
  * Was:     interfaces/neural/tool-authorization.ts
  * Was:     interfaces/neural/declared-surfaces.ts
- * Spec:    docs/threads/spec.mdx#the-gateway
- * Spec:    docs/threads/reconciliation.mdx#the-compliance-officer
+ * Spec:    docs/reference/threads/gateway.mdx
+ * Spec:    docs/reference/laws/reconciliation.mdx#the-compliance-officer
  * Status:  to build (2.4)
  */
 export {};

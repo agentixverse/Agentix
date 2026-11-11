@@ -1,0 +1,40 @@
+---
+title: "pool"
+description: "The pool mode: a swap of one coin for another against a pool."
+---
+
+<Note>**Spec, not built.** [How to read the spec](/reference/conventions).</Note>
+
+`pool` swaps one coin for another against a pool, such as `ETH/USDC@500`, signed by the wallet.
+
+## Fields
+
+| | |
+|---|---|
+| **Its list** | `[from, to]`: what is swapped out of and into. Which pool is in their names or the thread's rules |
+| **You hold** | the coin swapped into |
+| **Worst case** | what was paid, plus gas, even when a swap reverts |
+| **A thread declares** | `trade: { pool: { order_types: ["market"] } }`, with `pool` in `instruments.kinds` and `sign`. Its network has `custody: "wallet"` |
+| **A thread serves** | `sized_quotes`; a pool has no book, so no `depth` |
+| **A USD limit measures** | quantity × price at that size |
+| **Money in the books** | one coin out, the other in, and gas in the chain's coin |
+| **Rehearsal** | gas, reverts and approvals are real behaviour here. A [fork of the chain](/reference/threads/paper-venue#simulated-threads) rehearses it |
+| **`agx test` proves** | quotes change with size, a reverted swap reports as failed, and gas reaches the statement |
+
+### An example thread
+
+```js
+{ name: "uniswap", requires: { network: "ethereum@^1" }, permissions: ["wallet", "store"],
+  account: "Swaps tokens on Uniswap, each swap signed by your wallet.",
+  capabilities: { market_data: { quotes: true, sized_quotes: true }, instruments: { kinds: ["pool"] },
+    trade: { pool: { order_types: ["market"] } }, sign: { chains: ["eip155:1"], standards: ["eip1559"] } } }
+```
+
+## Rules
+
+1. A thread declaring `pool` declares `sized_quotes` and does not declare `depth`.
+
+## See also
+
+- [About portfolio modes](/modes/outright#pool)
+- [sign](/reference/threads/capabilities/sign)

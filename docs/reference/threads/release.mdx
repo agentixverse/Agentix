@@ -1,0 +1,47 @@
+---
+title: "A release"
+description: "What a thread ships: its files, and how they are pinned."
+---
+
+<Note>**Settled, partly built.** The manifest, `logic/` and the content hash run today. `ui/dist/` is not built. [How to read the spec](/reference/conventions).</Note>
+
+A thread is shipped as a release: logic, an optional UI and a manifest, pinned together by one content hash. A thread is a small program that runs in a workerd sandbox.
+
+## Schema
+
+```text
+my-thread/
+  agx.json      the manifest
+  logic/        runs in workerd, starting from logic/worker.js
+  ui/dist/      optional panels, shown in sandboxed frames
+```
+
+## Fields
+
+| Path | Is |
+|---|---|
+| `agx.json` | [the manifest](/reference/threads/manifest) |
+| `logic/` | the code. It runs in workerd, starting from `logic/worker.js`, and is written against [the kit](/reference/threads/kit/overview) |
+| `ui/dist/` | optional [panels](/reference/threads/panels), shown in sandboxed frames |
+
+## Rules
+
+1. A release is recorded under its content hash. A new hash is a new release.
+2. A thread declares its capabilities once, in `agx.json`.
+3. A thread publishes its rooms and answers its tools through the kit, and uses only the bindings its `permissions` ask for.
+
+## A thread declares
+
+One of three shapes, by its manifest:
+
+| Shape | Manifest | Does |
+|---|---|---|
+| Network thread | `network` | Bridges liquidity: a broker or exchange connection, or a chain. Creates orbs |
+| Extension thread | `requires` | Adds to an orb on a network: a DEX, a lending market, futures |
+| Data thread | neither | Supplies data: news, sentiment, research. Moves no money |
+
+## See also
+
+- [The manifest](/reference/threads/manifest)
+- [Trust and scan](/reference/threads/trust)
+- [About threads](/concepts/threads)

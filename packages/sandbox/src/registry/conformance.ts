@@ -5,7 +5,7 @@
  * Offers:  conform(release)
  * Asks:    —
  * Was:     services/system/threads/trade-execute-conformance.ts
- * Spec:    docs/threads/spec.mdx#conformance
+ * Spec:    docs/reference/threads/conformance.mdx
  * Status:  to build (3.3)
  */
 export {};

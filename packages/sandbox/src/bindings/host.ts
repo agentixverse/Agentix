@@ -9,7 +9,7 @@
  * Was:     interfaces/rpc/middleware/localhost-only.ts
  * Was:     interfaces/rpc/middleware/auth.ts (empty)
  * Was:     interfaces/rpc/targets/log-target.ts
- * Spec:    docs/threads/spec.mdx#what-the-host-gives-a-thread
+ * Spec:    docs/reference/threads/bindings/overview.mdx
  * Status:  built, moving
  */
 export {};

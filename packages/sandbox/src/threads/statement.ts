@@ -5,8 +5,8 @@
  * Offers:  Statement
  * Asks:    —
  * Today:   Statement and statementOf in host-old/src/sandbox/sandboxes.ts
- * Spec:    docs/threads/spec.mdx#the-statement
- * Spec:    docs/threads/reconciliation.mdx#what-a-thread-provides
+ * Spec:    docs/reference/threads/tools/statement.mdx
+ * Spec:    docs/reference/laws/reconciliation.mdx#what-a-thread-provides
  * Status:  built, moving
  */
 export {};

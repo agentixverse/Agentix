@@ -1,0 +1,57 @@
+---
+title: "thread"
+description: "Kit: thread(definition), the default export of a thread."
+---
+
+<Note>**Settled, not built.** Build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+
+`thread(definition)` is the default export. It holds what the thread serves and its handlers.
+
+## Schema
+
+```js
+export default thread({ rooms, tools, serves, onRooms, on })
+```
+
+## Fields
+
+| Field | Is |
+|---|---|
+| `rooms` | rooms of its own |
+| `tools` | tools of its own, each with `run` |
+| `serves` | what its capabilities owe: one handler per tool, such as `instruments`, `quote`, `trade` |
+| `onRooms(rooms, env)` | which of its rooms have listeners now, each with its `last` |
+| `on(room, items, env)` | a list arrived in a room it listens to |
+| `env` | its bindings: `env.storage`, `env.secrets` and the rest, as its `permissions` ask |
+
+## Rules
+
+1. A venue with thousands of pairs publishes only the rooms somebody joined, each as long as its longest `last`.
+2. A thread whose venue pushes publishes at once. Any other listens to a clock room, reads its venue, and publishes.
+3. A thread answers quickly when a clock message arrives, and reads afterwards.
+
+## Example
+
+```js
+import { thread, publish } from "agentix:thread";
+
+let mine = [];
+
+export default thread({
+  rooms: { "data.noaa.rainfall.{city}": { body: RAINFALL, max: 500, history: "rainfall_history" } },
+  tools: { rainfall_history: { input: RANGE, output: ITEMS, pure: true,
+           run: ({ city, from, to }) => history(city, from, to) } },
+  listens: ["clock.5m"],
+
+  onRooms(rooms) { mine = rooms },
+  async on(room, items) {
+    if (room === "clock.5m")
+      for (const r of mine) publish(r.name, await recent(r.city, r.last));
+  },
+});
+```
+
+## See also
+
+- [The kit](/reference/threads/kit/overview)
+- [Bindings](/reference/threads/bindings/overview)

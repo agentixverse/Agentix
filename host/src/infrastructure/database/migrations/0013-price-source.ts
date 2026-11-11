@@ -5,7 +5,7 @@
  * Offers:  —
  * Asks:    —
  * Today:   host-old/src/infrastructure/migrations.ts (0013-price-source)
- * Spec:    docs/threads/spec.mdx#market-data
+ * Spec:    docs/reference/threads/capabilities/market-data.mdx
  * Status:  built, moving
  */
 export {};

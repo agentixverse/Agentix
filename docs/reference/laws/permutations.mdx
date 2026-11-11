@@ -1,0 +1,231 @@
+---
+title: "Permutations"
+description: "Every command against every state. A test runs each cell on a real host, so this page can't drift."
+---
+
+The [state machine](/reference/laws/state-machine) draws the moves that should happen. This page covers the rest: every command tried in every state, including the ones that should be refused.
+
+`bun run test` reads these tables and runs each cell against a real host, with real migrations and real workerd. A number is the HTTP status the cell must return. `—` means the combination can't exist.
+
+## Orb
+
+Each cell uses a fresh orb in that state.
+
+{/* table: orb */}
+| Command | `created` | `connected` | `archived` |
+|---|---|---|---|
+| read it | 200 | 200 | 200 |
+| read it, no token | 401 | 401 | 401 |
+| read balances | 200 | 200 | 409 |
+| change name and context | 200 | 200 | 409 |
+| send `sector_id` | 400 | 400 | 400 |
+| send `state` | 400 | 400 | 400 |
+| ask to connect | 200 | 200 | 409 |
+| attach an extension | 200 | 200 | 409 |
+| attach one already there | 200 | 200 | 409 |
+| attach one for another network | 400 | 400 | 409 |
+| attach a network thread | 400 | 400 | 409 |
+| attach an unknown thread | 400 | 400 | 409 |
+| detach an extension | 200 | 200 | 409 |
+| detach the network thread | 409 | 409 | 409 |
+| archive | 200 | 200 | 200 |
+| delete | 404 | 404 | 404 |
+| retry the create | 200 | 200 | 200 |
+| retry the create after a rename | 200 | 200 | 200 |
+| retry the create after attaching more | 200 | 200 | 200 |
+| same command id, different content | 409 | 409 | 409 |
+
+## Sector
+
+{/* table: sector */}
+| Command | `active` | `archived` |
+|---|---|---|
+| read it | 200 | 200 |
+| list its orbs | 200 | 200 |
+| rename | 200 | 409 |
+| turn the scout off | 200 | 409 |
+| send `mode` | 400 | 400 |
+| create an orb in it | 201 | 409 |
+| archive, no orbs | 200 | 200 |
+| archive, an orb still there | 409 | — |
+| archive, its orbs archived | 200 | — |
+| delete | 404 | 404 |
+| retry the create | 200 | 200 |
+| retry the create after a rename | 200 | — |
+| same command id, different mode | 409 | 409 |
+
+## Network thread against sector
+
+{/* table: network */}
+| Network thread | `paper` | `live` |
+|---|---|---|
+| simulated network | 201 | 400 |
+| real network | 201 | 201 |
+| extension thread | 400 | 400 |
+| data thread | 400 | 400 |
+
+## Release
+
+Each cell starts from a fresh host holding a release in that state. A release in `scanned` is an update that asks for a new host, which is the one way a shipped thread waits for the user.
+
+{/* table: release */}
+| Command | `scanned` | `installed` | `superseded` | `declined` | `revoked` |
+|---|---|---|---|---|---|
+| trust it | 200 | 409 | 409 | 409 | 409 |
+| decline it | 200 | 409 | 409 | 409 | 409 |
+| revoke it, with nothing open | 409 | 200 | 200 | 409 | 200 |
+| trust an unknown hash | 404 | 404 | 404 | 404 | 404 |
+| trust it, no token | 401 | 401 | 401 | 401 | 401 |
+| make an orb from its name, nothing else installed | 400 | 201 | 400 | 400 | 400 |
+| run it on an orb already pinned to it | — | 200 | 200 | — | — |
+
+## Mission
+
+Each cell uses a fresh mission in that state, on a venue set up to hold it there.
+
+{/* table: mission */}
+| Command | `opening` | `live` | `closing` | `closed` |
+|---|---|---|---|---|
+| read it | 200 | 200 | 200 | 200 |
+| read it, no token | 401 | 401 | 401 | 401 |
+| close all of it | 200 | 200 | 200 | 409 |
+| close part of it | 409 | 200 | 409 | 409 |
+| close more than it holds | 409 | 409 | 409 | 409 |
+| arm a stop | 409 | 200 | 409 | 409 |
+| start another on its assets | 409 | 409 | 409 | 201 |
+| retry the start | 200 | 200 | 200 | 200 |
+| same command id, different content | 409 | 409 | 409 | 409 |
+| detach its thread | 409 | 409 | 409 | 200 |
+| archive its orb | 409 | 409 | 409 | 200 |
+
+## Kills
+
+Each column has a kill the user presses: `reduce` on the orb or on its sector, `flatten` on the sector, `freeze` on the orb. Under `flatten` the sweep sends the close, so the mission is only read. See [the kill switch](/reference/laws/kill-switch#every-level-against-every-action).
+
+{/* table: kills */}
+| Command | no kill | orb reduce | sector reduce | flatten | freeze |
+|---|---|---|---|---|---|
+| start a mission | 201 | 409 | 409 | 409 | 409 |
+| close a mission | 200 | 200 | 200 | 200 | 409 |
+| arm a stop | 200 | 200 | 200 | 409 | 409 |
+| read a mission | 200 | 200 | 200 | 200 | 200 |
+
+## Host
+
+Each column catches the host in that state: `recovering` with slow recovery, `draining` with a job still running.
+
+{/* table: host */}
+| Route | `recovering` | `open` | `draining` |
+|---|---|---|---|
+| `GET /health` | 200 | 200 | 200 |
+| `GET /ready` | 503 | 200 | 503 |
+| `GET /sectors` | 200 | 200 | 200 |
+| `GET /sectors`, no token | 401 | 401 | 401 |
+| `POST /sectors` | 503 | 201 | 503 |
+| read balances | 503 | 200 | 503 |
+
+## Things that happen at the same time
+
+These can't fit a table of statuses, so each is a named test.
+
+| Permutation | Must end with |
+|---|---|
+| 20 retries of one create at once | one orb |
+| Archive an orb while its connect is in flight | `archived`, with no address |
+| Archive an orb with a running sandbox | the worker stopped |
+| Detach an extension with a running sandbox | its worker stopped; the network thread's still running |
+| Detach, then attach again right away | a fresh worker, and its storage still there |
+| 20 trades at once on one sandbox | all 20 trades in its storage, none lost |
+| 2 writes racing on one thread's storage | one refused, not silently overwritten |
+| A call while its worker is stopping | a fresh worker answers |
+| Downgrade in the threads folder | stays `scanned`; the installed release stays |
+| Trust an update older than what's installed | refused |
+
+## Properties of the whole
+
+The tables above try each command in each state. These hold across every part at once. A cell that breaks one is a bug wherever it sits. Each row is a test in `host/tests/findings.test.ts`, except the two marked.
+
+### A fault stays in its own scope
+
+One deployment, one sector's thresholds, one orb's reconciliation and one action are each a unit. A fault reaches its unit and what that unit owns, and nothing else.
+
+| Fault | Reaches |
+|---|---|
+| A venue's market data read hangs | its own deployment, which waits for its call. Every other unit runs on its own |
+| A threshold's code fails the scan | nothing: it is refused when it is set. One stored anyway raises a `reduce` kill on its own sector, named |
+| A thread reports money the journal can't hold, such as a fee with no asset | that action: a mismatch, `unknown`, and after three its orb gets a `reduce` kill. Nothing a thread reports can stop the sweep or the boot |
+| A thread reports a price that isn't a number | that action: a mismatch |
+| A thread reports less filled than the record holds | that action: a mismatch |
+
+### A crash can't lose a promise
+
+Everything the host commits to is a row, or follows from rows, so the next boot carries it on.
+
+| Promise | Written as | After a crash |
+|---|---|---|
+| The user closes a mission | the mission moves to `closing` as the close is admitted | the sweep keeps closing it |
+| The user presses `flatten` | the kill. It is a **standing order**: while it stands, the sweep closes everything in its scope | carried on. A frozen orb only delays it |
+| A threshold with effect `flatten` | one kill, on the record before anything closes. A test kills the host after the kill and before the closes: the kill stands, and the next boot closes | carried on |
+| A signal fires | the signal entry | dropped as too old (rule 11) |
+| An action goes out | `sent`, before it is sent | asked about (rules 1 and 2) |
+| A test is queued | a durable job | runs. One that was running fails |
+
+### Every kill has a lifter
+
+Each reason fixes who ends it: see [the registry](/reference/laws/kill-switch#the-registry). A kill that ends on its own condition can't be lifted by hand: an unexplained balance ends when the user accepts it, since lifting it would leave the drift unexplained and that orb could never be killed for it again.
+
+### Every key holds every part of what it names
+
+A key that leaves out a part makes two things look like one, and the second goes unrecorded.
+
+| Key | Names, and holds |
+|---|---|
+| A signal | deployment, cluster, assets, bar |
+| An entry block that can't say | deployment, block, bar |
+| An exit block that can't say | mission, block, bar |
+| An unexplained balance | orb, baseline, asset |
+| A sandbox | release, thread, orb, sector |
+
+### Amounts meet only within one asset
+
+| Comparison | Counts |
+|---|---|
+| A position limit against what's committed | positions in the limit's asset only |
+| An entry still out, in what's committed | what it could still add: its size less what has filled |
+| A per-trade or position limit against a trade | only when both are in one asset. A limit in another asset refuses the trade: the door can't measure it, so it never waves it through |
+
+### Every runner hears the lifecycle
+
+The API isn't the only way thread code runs.
+
+| Runner | Orb archived | Host draining |
+|---|---|---|
+| The API | refused | refused |
+| A deployment | stopped with its orb, and its calls refused | finishes its step |
+| A reflex entry | — | ends `no_go`: "the host is stopping" |
+| The door | — | opens nothing new; closes still go |
+| Workers for no orb: blocks, and a test's reads | — | end after a minute unused |
+| Detaching a thread | refused while a deployment trades through it | — |
+
+### A verdict reads one moment
+
+A verdict that compares two readings is only true if nothing moved between them.
+
+| Verdict | Readings | Holds because |
+|---|---|---|
+| Reconciliation | the record, and the thread's balance | it rules only if nothing was in flight before the read and no action started during it |
+| A test's fill | the order, and the bar it fills on | it is stamped at that bar's open, the moment its price is from |
+| A test's range | the bars, and now | the range must end before now |
+
+## Crash points
+
+Kill the host at each of these, then boot.
+
+| Killed | Must end with |
+|---|---|
+| Between writing the token file and filling it | a new token, never an empty one that matches anything |
+| Between creating the lock and filling it | the next boot takes over |
+| While copying a release's files | a whole release, under its hash |
+| With a worker running | the worker reaped, found by its command line, so nothing has to have recorded it |
+| After committing an orb, before adding its job | connects at the next boot |
+| While adding a job fails, with the orb committed | the orb comes back, not an error |

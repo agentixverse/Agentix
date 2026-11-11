@@ -1,0 +1,75 @@
+---
+title: "trade"
+description: "Tool: place an order. Only the door calls it."
+---
+
+<Note>**Built, as a URL** (build plans 2.1b, 3.4). As a tool: build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+
+`trade` places one order, in the mode the thread declared under `trade`. Only the door calls it. It moves money.
+
+## Schema
+
+```js
+call("binance.trade", …)        // only the door
+{ action_id, effect: "open" | "close",
+  spot: { …the mode's order… } }
+```
+
+The answer is a report. Each new report is also an item in [`orders.{orb}.report`](/reference/threads/rooms/orders-report).
+
+```js
+{ action_id, state: "filled" | "cancelled" | "rejected" | "resting" | "not_found",
+  filled: { amount, asset, decimals },        // the running total
+  price, fee, pnl, moved: [ … ], simulated, at }
+```
+
+## Fields
+
+| | Field | Is |
+|---|---|---|
+| Input | `action_id` | the idempotency key, and the venue's own order id. 32 characters or fewer |
+| | `effect` | `open` adds to what is held. `close` only makes a trade smaller. A stop is an order type, never an effect |
+| | the mode's name | the mode's own order, under the mode's name. For `spot`: [the spot order](/reference/modes/spot/order) |
+| Output | `action_id` | the same |
+| | `state` | `filled`, `cancelled`, `rejected`, `resting` or `not_found` |
+| | `filled` | the running total: `{ amount, asset, decimals }` |
+| | `price`, `fee`, `pnl`, `moved`, `simulated`, `at` | the fill's price, fee and profit, what it moved, whether it is made up, and when |
+
+## Rules
+
+1. The order is the mode's own JSON, under the mode's name, as the manifest declared it under `trade`.
+2. An order under a mode the thread didn't declare is refused, with the reason. Nothing reaches the venue.
+3. `action_id` is sent as the venue's client order id, such as Binance's `newClientOrderId`.
+4. Asking again with the same id never acts twice.
+5. Answering "not found" burns the id. The thread refuses it from then on, even if the order arrives later.
+6. A thread says when an order is `resting` at the venue, and reports its fill when it fills.
+7. A `reduce_only` order may only make a position smaller, never flip it. A mode that can flip says so. A `spot` close can't flip: selling more than is held is refused.
+8. A bracket opens a position with its stop and target attached, if the venue supports it.
+9. Amounts are whole numbers in strings. `1e21` is refused.
+10. A report that names the wrong assets, or doesn't [match](/modes/overview#a-trade) the trade as its mode reads it, is not applied. Examples: the wrong side, the wrong asset, or more than was asked.
+11. A venue's own refusal is not an error. It is a report with `state: "rejected"`.
+12. `effect` says what the order is for, since `side` alone can't: in a mode that can short, a sell may open. The door sets it, and a thread never guesses it.
+13. A `close` is never measured against a USD limit, and a kill that stops new risk still lets it through.
+14. A `close` is for no more than its own trade holds, less what is already closing. An attached stop or take profit is a `close`.
+
+## Example
+
+```js
+{ action_id: "a1b2c3", effect: "open",
+  spot: { assets: ["binance:SOL", "binance:USDT"], side: "buy", type: "market",
+          qty: { amount: "2000000000", asset: "binance:SOL", decimals: 9 } } }
+```
+
+## Errors
+
+An error with one of the thread's four kinds is a promise that nothing reached the venue. The action ends `failed` with the reason, and the thread refuses that id from then on. A `timeout`, or any other failure, leaves the action `unknown`. See [errors](/reference/threads/errors#what-agentix-does).
+
+## A thread declares
+
+`trade`. See [trade](/reference/threads/capabilities/trade).
+
+## See also
+
+- [The spot order](/reference/modes/spot/order)
+- [`cancel`](/reference/threads/tools/cancel)
+- [`status`](/reference/threads/tools/status)

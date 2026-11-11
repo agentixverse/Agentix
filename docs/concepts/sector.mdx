@@ -7,11 +7,11 @@ A sector is the file that every participant writes to or reads from, the way man
 
 | Part | What it holds | Who writes it |
 |---|---|---|
-| **Journal** | Append-only, typed entries: signals, decisions, policy hits, fills, notes | each entry type has one owner: the reflex, the scout, managers, the door, the host |
+| **Journal** | Append-only, typed entries: signals, decisions, policy hits, fills, notes | each entry type has one owner: the composer, the scout, managers, the door, the host |
 | **Actions** | One row per thing done to the outside world, with its state | only the [door](/concepts/door) |
-| **Positions** | One per mission, read from the record: its own [double-entry postings](/threads/reconciliation#double-entry) | nobody: they are computed |
+| **Positions** | One per mission, read from the record: its own [double-entry postings](/reference/laws/reconciliation#double-entry) | nobody: they are computed |
 
-**Orbs are the sector's lanes.** Each is one account, and a [strategy](/concepts/strategies#clusters-and-lanes) running here can work one or several.
+**Orbs are the sector's lanes.** Each is one account, and a [strategy](/concepts/strategies#lanes) running here can work one or several.
 
 ## A journal entry
 
@@ -22,7 +22,7 @@ A sector is the file that every participant writes to or reads from, the way man
   type: "fill",              // one schema per type, checked on write
   at: 1793109605204,         // epoch ms UTC: when it happened
   visible_at: 1793109605390, // epoch ms UTC: when Agentix knew
-  by: { thread | reflex | scout | manager | user | host },
+  by: { thread | composer | scout | manager | user | host },
   cause: "act_…",            // what led to it
   content: { … }             // money is always { amount, asset, decimals }
 }
@@ -41,8 +41,16 @@ A sector is the file that every participant writes to or reads from, the way man
     A position is one mission's own postings, never written directly. If an orb already held 2 ETH and a mission buys and sells 0.25, the mission is flat and the orb still holds 2 ETH. The orb's balance is its network thread's report.
   </Step>
   <Step title="Nothing is read before it is visible">
-    An entry or a bar can be read only from its `visible_at`. That is what stops a strategy seeing the future, live or in a test. See [a message](/threads/bus#a-message).
+    An entry or a bar can be read only from its `visible_at`. That is what stops a strategy seeing the future, live or in a test. See [a message](/reference/threads/rooms/overview#message).
   </Step>
 </Steps>
 
 <Note>Money is always `{ amount, asset, decimals }` with a string amount. Time is always epoch milliseconds in UTC. USDC is never added to USDT.</Note>
+
+## Why the tables are what they are
+
+Each table arrives with the flow that needs it, so the database only holds what runs. Each run of the host is recorded with how it ended and why, so the next boot knows if the last one crashed. A release's files are kept by hash and checked before they run, so an orb pinned to an old release can still run it. Every background job is written with `durable: true`, because without it a crash loses jobs that were already accepted. The tables are listed in [the schema](/reference/laws/schema).
+
+These tables replace the previous app's 18. Each one arrives with the flow that needs it. What is fixed for life is enforced in the database too, and a retried command finds what it already made, by its `command_id`, compared with what it first asked for rather than what the row says now.
+
+Agent memory is the managers' notes. What you wrote and what a manager said are journal entries too, so the record never depends on it.

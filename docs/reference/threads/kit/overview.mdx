@@ -1,0 +1,50 @@
+---
+title: "The kit"
+description: "agentix:thread, the one module a thread is written against."
+---
+
+<Note>**Settled, not built.** Build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+
+A thread is a server with handlers. It is written against one module, `agentix:thread`, and declares what it serves as plain data.
+
+## Schema
+
+```js
+import { thread, publish, subscribe, call, Says } from "agentix:thread";
+
+export default thread({
+  rooms: { … },          // rooms of its own
+  tools: { … },          // tools of its own, each with `run`
+  serves: {              // what its capabilities owe
+    instruments: ({ assets }, env) => INSTRUMENTS,
+    quote: async ({ assets, at, size }, env) => quote,
+    trade: async (order, env) => report,
+  },
+  onRooms(rooms, env) { … },        // which of its rooms have listeners now, each with its `last`
+  async on(room, items, env) { … }, // a list arrived in a room it listens to
+});
+```
+
+## Fields
+
+| Name | Page | Is |
+|---|---|---|
+| `thread(definition)` | [thread](/reference/threads/kit/thread) | the default export: what the thread serves and its handlers |
+| `publish(room, items)` | [publish](/reference/threads/kit/publish) | sends a list in one of its own rooms |
+| `subscribe(room, { last })` | [subscribe](/reference/threads/kit/subscribe) | joins a room named in `listens` |
+| `call(tool, input)` | [call](/reference/threads/kit/call) | asks a tool named in `calls`, and gives its answer |
+| `Says` | [says](/reference/threads/kit/says) | thrown to say why it can't answer |
+| `env` | [thread](/reference/threads/kit/thread#fields) | its bindings, as its `permissions` ask |
+
+## Rules
+
+1. The declared surface is the whole surface. A room or tool the manifest doesn't declare, by a capability or by name, doesn't exist. The host refuses a publish in it and never delivers a call to it.
+2. A thread is not an MCP server. [The gateway](/reference/threads/gateway) is the only one.
+3. Tools that move money are never handed to an agent. An agent reads, and acts by asking the door. The door is the only caller of `trade`, `cancel` and `transfer`.
+4. Every input and output is checked against its schema by the host, on the way in and on the way out.
+
+## See also
+
+- [The manifest](/reference/threads/manifest)
+- [Rooms](/reference/threads/rooms/overview)
+- [Tools](/reference/threads/tools/overview)

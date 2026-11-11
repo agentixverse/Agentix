@@ -1,7 +1,7 @@
 /**
  * What an order fills at, as plain functions: no storage, no clock, no reads. Money is whole
  * numbers and prices are whole numbers at 18 places, so nothing rounds by accident. A test's
- * engine uses these same functions (build plan 2.4). The rules are docs/threads/paper.mdx#how-an-order-fills.
+ * engine uses these same functions (build plan 2.4). The rules are docs/reference/threads/paper-venue.mdx#how-an-order-fills.
  */
 const PLACES = 18;
 const SCALE = 10n ** BigInt(PLACES);

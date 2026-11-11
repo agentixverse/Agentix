@@ -12,12 +12,44 @@
   "navigation": {
     "tabs": [
       {
-        "tab": "Guide",
+        "tab": "Home",
+        "groups": [
+          {
+            "group": "Agentix",
+            "pages": [
+              "index"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Tutorials",
+        "groups": [
+          {
+            "group": "Tutorials",
+            "pages": [
+              "tutorials/overview"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "How-to guides",
+        "groups": [
+          {
+            "group": "How-to guides",
+            "pages": [
+              "how-to/overview"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Explanation",
         "groups": [
           {
             "group": "Start here",
             "pages": [
-              "index",
               "concepts/how-it-fits"
             ]
           },
@@ -26,19 +58,20 @@
             "pages": [
               "concepts/sector",
               "concepts/threads",
+              "concepts/trust-and-panels",
+              "concepts/rooms-and-tools",
               "concepts/strategies",
               "concepts/composer",
               "concepts/agents",
               "concepts/door",
               "concepts/policy",
-              "concepts/failures"
+              "concepts/failures",
+              "concepts/capabilities",
+              "concepts/paper-venue",
+              "concepts/kill-switch",
+              "concepts/reconciliation"
             ]
-          }
-        ]
-      },
-      {
-        "tab": "Portfolio modes",
-        "groups": [
+          },
           {
             "group": "Portfolio modes",
             "pages": [
@@ -54,28 +87,205 @@
         ]
       },
       {
-        "tab": "The spec",
+        "tab": "Reference",
         "groups": [
           {
-            "group": "Threads",
+            "group": "Reading the spec",
             "pages": [
-              "threads/overview",
-              "threads/spec",
-              "threads/bus",
-              "threads/trust",
-              "threads/ui",
-              "threads/wallet",
-              "threads/paper"
+              "reference/conventions"
             ]
           },
           {
-            "group": "The laws",
+            "group": "Threads",
             "pages": [
-              "threads/kill-switch",
-              "threads/reconciliation",
-              "project/state-machine",
-              "project/permutations",
-              "project/schema"
+              "reference/threads/manifest",
+              "reference/threads/release",
+              {
+                "group": "Capabilities",
+                "pages": [
+                  "reference/threads/capabilities/overview",
+                  "reference/threads/capabilities/market-data",
+                  "reference/threads/capabilities/data",
+                  "reference/threads/capabilities/instruments",
+                  "reference/threads/capabilities/trade",
+                  "reference/threads/capabilities/statement",
+                  "reference/threads/capabilities/transfer",
+                  "reference/threads/capabilities/sign",
+                  "reference/threads/capabilities/credentials",
+                  "reference/threads/capabilities/simulated"
+                ]
+              },
+              {
+                "group": "Rooms",
+                "pages": [
+                  "reference/threads/rooms/overview",
+                  "reference/threads/rooms/bar",
+                  "reference/threads/rooms/quote",
+                  "reference/threads/rooms/depth",
+                  "reference/threads/rooms/orders-report",
+                  "reference/threads/rooms/statement",
+                  "reference/threads/rooms/data",
+                  "reference/threads/rooms/clock",
+                  "reference/threads/rooms/journal"
+                ]
+              },
+              {
+                "group": "Tools",
+                "pages": [
+                  "reference/threads/tools/overview",
+                  "reference/threads/tools/bars",
+                  "reference/threads/tools/quote",
+                  "reference/threads/tools/depth",
+                  "reference/threads/tools/mark",
+                  "reference/threads/tools/funding",
+                  "reference/threads/tools/items",
+                  "reference/threads/tools/instruments",
+                  "reference/threads/tools/trade",
+                  "reference/threads/tools/cancel",
+                  "reference/threads/tools/status",
+                  "reference/threads/tools/statement",
+                  "reference/threads/tools/transfer"
+                ]
+              },
+              {
+                "group": "Kit",
+                "pages": [
+                  "reference/threads/kit/overview",
+                  "reference/threads/kit/thread",
+                  "reference/threads/kit/publish",
+                  "reference/threads/kit/subscribe",
+                  "reference/threads/kit/call",
+                  "reference/threads/kit/says"
+                ]
+              },
+              {
+                "group": "Bindings",
+                "pages": [
+                  "reference/threads/bindings/overview",
+                  "reference/threads/bindings/storage",
+                  "reference/threads/bindings/store",
+                  "reference/threads/bindings/secrets",
+                  "reference/threads/bindings/wallet",
+                  "reference/threads/bindings/fills"
+                ]
+              },
+              "reference/threads/assets",
+              "reference/threads/errors",
+              "reference/threads/hosts",
+              "reference/threads/trust",
+              "reference/threads/panels",
+              "reference/threads/paper-venue",
+              "reference/threads/gateway",
+              "reference/threads/conformance"
+            ]
+          },
+          {
+            "group": "Modes",
+            "pages": [
+              "reference/modes/mode-spec",
+              {
+                "group": "Own it",
+                "pages": [
+                  {
+                    "group": "spot",
+                    "pages": [
+                      "reference/modes/spot/overview",
+                      "reference/modes/spot/order",
+                      {
+                        "group": "Order types",
+                        "pages": [
+                          "reference/modes/spot/order-types/market",
+                          "reference/modes/spot/order-types/limit",
+                          "reference/modes/spot/order-types/stop-loss",
+                          "reference/modes/spot/order-types/stop-loss-limit",
+                          "reference/modes/spot/order-types/take-profit",
+                          "reference/modes/spot/order-types/take-profit-limit",
+                          "reference/modes/spot/order-types/oco"
+                        ]
+                      }
+                    ]
+                  },
+                  "reference/modes/stock/overview",
+                  "reference/modes/option/overview",
+                  "reference/modes/outcome/overview",
+                  "reference/modes/pool/overview"
+                ]
+              },
+              {
+                "group": "Borrowed",
+                "pages": [
+                  "reference/modes/spot-isolated/overview",
+                  "reference/modes/spot-cross/overview"
+                ]
+              },
+              {
+                "group": "Contracts",
+                "pages": [
+                  "reference/modes/contracts/overview",
+                  "reference/modes/perp-isolated/overview",
+                  "reference/modes/perp-cross/overview",
+                  "reference/modes/future/overview",
+                  "reference/modes/option-written/overview",
+                  "reference/modes/cfd/overview"
+                ]
+              },
+              {
+                "group": "On-chain",
+                "pages": [
+                  "reference/modes/pool-liquidity/overview",
+                  "reference/modes/lend-supply/overview",
+                  "reference/modes/lend-borrow/overview",
+                  "reference/modes/stake/overview"
+                ]
+              },
+              "reference/modes/funding"
+            ]
+          },
+          {
+            "group": "Composer",
+            "pages": [
+              "reference/composer/strategy-file",
+              "reference/composer/connections",
+              {
+                "group": "Blocks",
+                "pages": [
+                  "reference/composer/blocks/overview",
+                  "reference/composer/blocks/logic",
+                  "reference/composer/blocks/listen",
+                  "reference/composer/blocks/order"
+                ]
+              },
+              {
+                "group": "Groups",
+                "pages": [
+                  "reference/composer/groups/line",
+                  "reference/composer/groups/if",
+                  "reference/composer/groups/all"
+                ]
+              },
+              "reference/composer/cel",
+              "reference/composer/harness",
+              "reference/composer/agent-channel",
+              {
+                "group": "Scout tools",
+                "pages": [
+                  "reference/composer/scout-tools/select",
+                  "reference/composer/scout-tools/read",
+                  "reference/composer/scout-tools/fill",
+                  "reference/composer/scout-tools/set"
+                ]
+              },
+              "reference/composer/interface"
+            ]
+          },
+          {
+            "group": "Laws",
+            "pages": [
+              "reference/laws/kill-switch",
+              "reference/laws/reconciliation",
+              "reference/laws/state-machine",
+              "reference/laws/permutations",
+              "reference/laws/schema"
             ]
           }
         ]
@@ -89,7 +299,9 @@
               "project/roadmap",
               "project/app-ui",
               "project/thread-ui-plan",
-              "project/words"
+              "project/words",
+              "project/decisions",
+              "project/state-machine-checks"
             ]
           }
         ]

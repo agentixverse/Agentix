@@ -1,0 +1,82 @@
+---
+title: "Tools"
+description: "A tool is something a thread answers: input in, one output back. How a call works, and which tools exist."
+---
+
+<Note>**Settled, partly built.** Built today, for `spot`: instruments, trading, cancel, an action's status, bars, quotes and the statement, served as URLs on an MCP server inside each thread. Tools as described here are build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+
+A tool is something a thread answers: one input in, one output back. It is called with `call(tool, input)`.
+
+## Schema
+
+```js
+call("binance.bars",  { assets, interval: "1m", from, to })
+call("indicators.sma", { values, period })
+```
+
+## Fields
+
+### Naming
+
+A tool is named `<thread>.<tool>`, such as `binance.bars` or `indicators.sma`. The orb is never in the name: the binding already holds it.
+
+### The tools
+
+| Tool | Moves money | Pure | Owed by |
+|---|---|---|---|
+| [`bars`](/reference/threads/tools/bars) | no | yes | `market_data.intervals` |
+| [`quote`](/reference/threads/tools/quote) | no | no | `market_data.quotes` |
+| [`depth`](/reference/threads/tools/depth) | no | no | `market_data.depth` |
+| [`mark`](/reference/threads/tools/mark) | no | no | `market_data.marks` |
+| [`funding`](/reference/threads/tools/funding) | no | no | `market_data.funding` |
+| [`items`](/reference/threads/tools/items) | no | yes | `data` |
+| [`instruments`](/reference/threads/tools/instruments) | no | no | `instruments` |
+| [`trade`](/reference/threads/tools/trade) | yes | no | `trade` |
+| [`cancel`](/reference/threads/tools/cancel) | yes | no | `trade` |
+| [`status`](/reference/threads/tools/status) | no | no | `trade`, `transfer` |
+| [`statement`](/reference/threads/tools/statement) | no | no | `statement` |
+| [`transfer`](/reference/threads/tools/transfer) | yes | no | `transfer` |
+
+A thread may declare tools of its own in [the manifest](/reference/threads/manifest#fields): each one's `input` and `output` schema, and whether it is `pure`. A tool of its own only reads.
+
+### A call
+
+| Step | The host |
+|---|---|
+| 1 | checks the input against the tool's schema |
+| 2 | checks who is calling |
+| 3 | delivers the call to the thread |
+| 4 | checks the output against the tool's schema |
+
+### Many jobs in one call
+
+A tool may take many jobs in one call, as `{ jobs: [...] }`, and answers in the same order.
+
+## Rules
+
+1. Only the door calls a tool that moves money. Those are `trade`, `cancel` and `transfer`. Every other tool only reads.
+2. A tool marked `pure` gives the same output for the same input. A replay computes it again. Any other tool's answer is replayed from the journal.
+3. A tool may take many jobs in one call.
+4. Data flows. Money asks. A message can say a trade happened. Only the door can make one happen.
+5. A thread calls a tool of another thread only if its manifest names it in `calls`.
+6. A tool that doesn't answer before its deadline gives the caller `timeout`.
+7. A tool that can't answer says why in [the one error shape](/reference/threads/errors).
+
+## Example
+
+```js
+call("indicators.sma", { jobs: [
+  { values: [1, 2, 3, 4], period: 2 },
+  { values: [5, 6, 7, 8], period: 3 },
+] })
+```
+
+## Errors
+
+See [errors](/reference/threads/errors).
+
+## See also
+
+- [Rooms](/reference/threads/rooms/overview)
+- [The kit](/reference/threads/kit/overview)
+- [About rooms and tools](/concepts/rooms-and-tools)

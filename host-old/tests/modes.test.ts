@@ -34,7 +34,9 @@ describe("the page and the registry", () => {
   });
 
   test("every mode has its section, with all nine items", () => {
-    const pages = [...new Glob("*.mdx").scanSync(DOCS)].filter((f) => f !== "overview.mdx").map((f) => readFileSync(join(DOCS, f), "utf8")).join("\n");
+    const pages = [...new Glob("*.mdx").scanSync(DOCS)].filter((f) => f !== "overview.mdx").map((f) => readFileSync(join(DOCS, f), "utf8")).join("\n")
+      // Every mode's table lives in the reference.
+      + "\n" + [...new Glob("modes/**/overview.mdx").scanSync(join(DOCS, "../reference"))].map((f) => readFileSync(join(DOCS, "../reference", f), "utf8")).join("\n");
     const headed = (name: string) => pages.includes(`## \`${name}\``) || pages.includes(`\`${name}\` and`) || pages.includes(`and \`${name}\``);
     expect(rows.map((r) => r.name).filter((n) => !headed(n))).toEqual([]);
     // Every table that opens with its list carries the rest.

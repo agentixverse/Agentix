@@ -1,4 +1,4 @@
-// A thread's way out (docs/threads/spec.mdx#hosts). Real workerd, against servers on this machine.
+// A thread's way out (docs/reference/threads/hosts.mdx). Real workerd, against servers on this machine.
 // It is workerd's own rule that decides: these tests hold us to handing it the right one.
 import type { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";

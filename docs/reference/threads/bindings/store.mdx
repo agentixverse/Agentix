@@ -1,0 +1,26 @@
+---
+title: "store"
+description: "Binding: store, durable files of a thread's own."
+---
+
+<Note>**Built.** [How to read the spec](/reference/conventions).</Note>
+
+`store` gives a thread durable files of its own, such as a market thread's history.
+
+## Schema
+
+```js
+permissions: ["store"]
+```
+
+## Rules
+
+1. The format is the thread's choice.
+2. Space has a quota.
+3. Never the truth about money.
+4. In a test, it is read-only.
+
+## See also
+
+- [Bindings](/reference/threads/bindings/overview)
+- [`bars`](/reference/threads/tools/bars)

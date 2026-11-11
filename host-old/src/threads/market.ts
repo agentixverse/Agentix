@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { AssetList } from "../modes/assets";
 
-// What a thread answers for market data and instruments, per docs/threads/spec.mdx#market-data.
+// What a thread answers for market data and instruments, per docs/reference/threads/capabilities/market-data.mdx.
 // Prices and sizes are decimal strings, so nothing is lost to rounding.
 
 export const DECIMAL = /^\d+(\.\d{1,18})?$/;

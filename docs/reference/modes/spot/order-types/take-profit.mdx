@@ -1,0 +1,60 @@
+---
+title: "take_profit"
+description: "Rest at the venue, and become a market order when the price moves in the order's favour to the trigger."
+---
+
+<Note>**Settled, not built.** On Binance: TAKE_PROFIT. [How to read the spec](/reference/conventions).</Note>
+
+A `spot` [order](/reference/modes/spot/order) with `type: "take_profit"`.
+
+## Fields
+
+| Field | Type | Required | Is |
+|---|---|---|---|
+| `assets` | list | yes | `[base, quote]`, each by its full name |
+| `side` | `"buy"` or `"sell"` | yes | a sell is only of what is held |
+| `type` | `"take_profit"` | yes | this order type |
+| `qty` | amount | yes | how much of the base: `{ amount, asset, decimals }`, with `amount` a whole number in a string |
+| `trigger_price` | decimal string | yes | the price that wakes the order, on the tick |
+
+Any other field refuses the order.
+
+## Rules
+
+1. The venue watches the trigger, so it fires while Agentix is off.
+2. A sell fires when the price rises to `trigger_price`. A buy fires when it falls to it.
+3. Once fired it is a market order.
+
+## Example
+
+```json
+{
+  "spot": {
+    "assets": [
+      "binance:SOL",
+      "binance:USDT"
+    ],
+    "side": "sell",
+    "type": "take_profit",
+    "qty": {
+      "amount": "2000000000",
+      "asset": "binance:SOL",
+      "decimals": 9
+    },
+    "trigger_price": "160.00"
+  }
+}
+```
+
+## Refused when
+
+Every order is also refused for the reasons on [the order](/reference/modes/spot/order#refused-when).
+
+| The order has | Because |
+|---|---|
+| a sell trigger at or below the price now, or a buy trigger at or above it | it would fire at once |
+| a trigger off the tick | the venue would refuse it |
+
+## A thread declares
+
+`"take_profit"` in `trade.spot.order_types`. A thread that doesn't declare it is never sent one, and the order block doesn't offer it.

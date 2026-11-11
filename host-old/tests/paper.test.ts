@@ -1,4 +1,4 @@
-// Build plan 2.1b: the paper venue, against docs/threads/paper.mdx. A real-shaped thread on a paper
+// Build plan 2.1b: the paper venue, against docs/reference/threads/paper-venue.mdx. A real-shaped thread on a paper
 // orb, through a real host and real workerd, with prices the test writes in the thread's storage.
 import { afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";

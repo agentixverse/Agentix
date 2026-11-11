@@ -1,4 +1,4 @@
-// An outside assistant (docs/threads/spec.mdx#outside-assistants): the official client, on a real
+// An outside assistant (docs/reference/threads/gateway.mdx#outside-assistants): the official client, on a real
 // host, over its real port. Nothing here is faked but the assistant's reasons.
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterEach, describe, expect, test } from "bun:test";

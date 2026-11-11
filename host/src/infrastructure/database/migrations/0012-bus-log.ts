@@ -5,7 +5,7 @@
  * Offers:  —
  * Asks:    —
  * Today:   host-old/src/infrastructure/migrations.ts (0012-bus-log)
- * Spec:    docs/threads/bus.mdx#delivery
+ * Spec:    docs/reference/threads/rooms/overview.mdx
  * Status:  built, moving
  */
 export {};

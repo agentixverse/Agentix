@@ -1,0 +1,65 @@
+---
+title: "quote"
+description: "Tool: the best bid and ask of one list, now or at a past time."
+---
+
+<Note>**Built, as a URL** (build plan 2.4). As a tool: build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+
+`quote` answers what one unit of the list's base is worth, in its `price_asset`, according to the thread, at one moment.
+
+## Schema
+
+```js
+call("binance.quote", { assets, at, size })   // best bid and ask; no `at` means now
+```
+
+```js
+{ bid: "3117.20", bid_size: "1.5", ask: "3117.30", ask_size: "0.8", as_of: 1793106000000, simulated: true }
+```
+
+## Fields
+
+| | Field | Is |
+|---|---|---|
+| Input | `assets` | the list |
+| | `at` | a past time, in epoch ms. Left out, it means now |
+| | `size` | the quantity to price, for a venue where the price depends on it |
+| Output | `bid`, `ask` | decimal strings. `null` for an empty side |
+| | `bid_size`, `ask_size` | decimal strings. `null` if unknown |
+| | `as_of` | required. The time this was true at the venue, in epoch ms |
+| | `size` | echoed when asked |
+| | `closed` | `true` when the market isn't trading |
+| | `simulated` | marks made-up data |
+
+## Rules
+
+1. Prices and sizes are decimal strings.
+2. `as_of` is required. Where a venue gives none, such as Binance's spot book, it is when the thread received the quote.
+3. An empty side is `null`, never `0`. So is a size the thread doesn't know.
+4. One number is a quote whose sides agree: an oracle or a paper venue answers `bid` equal to `ask`, with sizes `null`.
+5. `bid` is never above `ask`. A crossed quote is refused.
+6. `at` asks about a past time. A thread that can't answer says so. It never answers with now.
+7. `size` asks what that quantity would get. Without it, the thread answers for the smallest trade. A side it can't give for that size is `null`. A thread declares this with `sized_quotes`.
+8. `closed: true` means the market isn't trading. The thread answers with the last price and its time. It can value what is held, shown as closed. The door takes no new entry on it.
+9. A mark price is a quote, asked when needed and never stored.
+
+### The price source
+
+One thread that declares `quotes` is chosen as the price source.
+
+1. Agentix values any amount in USD by calling the source's `quote` with the asset and `fiat:usd`, at the middle of the quote: `{ assets: ["erc20:0xA0b8…", "fiat:usd"] }`.
+2. It answers for every asset it can price in USD, and an error for the rest. It never answers 1 for a stablecoin unless it is 1.
+3. No price, an old price, a source that is down, or a one-sided or crossed quote: the value is refused, never guessed.
+4. An orb on a real thread uses the user's source, even on paper. An orb on a [simulated thread](/reference/threads/paper-venue#simulated-threads) uses its own thread if that thread declares `quotes`. Otherwise it uses the simulated thread that does.
+
+## Errors
+
+See [errors](/reference/threads/errors).
+
+## A thread declares
+
+`market_data.quotes`, and `sized_quotes` for `size`. See [market_data](/reference/threads/capabilities/market-data).
+
+## See also
+
+- [Quote room](/reference/threads/rooms/quote)

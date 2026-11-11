@@ -1,0 +1,71 @@
+---
+title: "Errors"
+description: "The one error shape, each kind, what Agentix does about it, and the gate."
+---
+
+<Note>**Settled, not built.** The error shape is build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+
+One shape, wherever something can't answer: as a call's answer, or as a room's message in place of its list.
+
+## Schema
+
+```js
+{ error: { kind: "rate_limited", message: "Binance said 429", retry_after_ms: 30000 } }
+```
+
+## Fields
+
+`kind` is a closed list.
+
+| `kind` | Said by | Means |
+|---|---|---|
+| `rate_limited` | a thread | the venue says wait. `retry_after_ms` says how long, if the venue said |
+| `unauthorized` | a thread | the login is missing, wrong or expired |
+| `venue_down` | a thread | the venue itself isn't answering |
+| `refused` | a thread | this request can't be answered, such as a list it doesn't have |
+| `invalid` | the host | the input or the output didn't fit its schema |
+| `timeout` | the host | no answer before the deadline |
+
+### What Agentix does
+
+| `kind` | Agentix |
+|---|---|
+| `rate_limited` | Routine calls to this thread wait, behind [the gate](#the-gate). No kill. It doesn't count as a missed statement |
+| `unauthorized` | That orb gets `reduce`, with this as the reason, until a call succeeds. The user is told. Closes are still tried |
+| `venue_down` | That orb gets `reduce`, as a thread not answering does, until it answers |
+| `refused` | That request fails with the reason. No kill, and it isn't retried |
+| `invalid` | A bad input fails that request. A bad output counts as a thread failing |
+| `timeout` | It counts as a thread failing |
+
+Anything else, or no `kind` at all, counts as a thread failing.
+
+## Rules
+
+1. A thread translates its venue's own answer into one of its four kinds. The host adds `invalid` and `timeout`.
+2. On `trade` or `cancel`, an error with one of the thread's four kinds is a promise that nothing reached the venue. The action ends `failed` with the reason, not `unknown`. The thread must refuse that id from then on.
+3. A `timeout`, or any other failure, leaves the action `unknown`.
+4. An order the venue itself turned down is not an error. It is a report with `state: "rejected"`.
+5. A thread that breaks the promise in rule 2 is caught by [reconciliation](/reference/laws/reconciliation): the money moves with no fill, and goes to suspense.
+6. A block reading a connection that holds an error can't say. An entry is blocked and an exit is held.
+
+## The gate
+
+One gate per thread, across every orb using it. While it is shut:
+
+| Call | Waiting? |
+|---|---|
+| A close, a cancel, a stop | Never. They go first and are always tried. If the venue refuses, the action fails and the mission retries |
+| A new entry | Refused by the door with the time left. Nothing is sent |
+| A statement or a question about an action | Skipped until it opens. Not counted as missed |
+| Any other call | Answered at once with `rate_limited`, without reaching the thread |
+
+1. The wait is the venue's, at most 5 minutes. A close going through doesn't shorten it.
+2. If the venue gave none, the wait starts at 1 second and doubles to at most 60.
+3. A gate shut for more than 5 minutes stops being a wait. The orb goes [unverified](/reference/laws/reconciliation#what-each-case-becomes).
+4. On a paper orb, a thread's gate is that orb's alone, and the entry's reads share it.
+
+## See also
+
+- [Tools](/reference/threads/tools/overview)
+- [`Says`](/reference/threads/kit/says)
+- [When things break](/concepts/failures)

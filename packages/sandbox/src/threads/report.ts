@@ -5,7 +5,7 @@
  * Offers:  Report
  * Asks:    —
  * Today:   the Report schema in host-old/src/trading/trading.ts
- * Spec:    docs/threads/spec.mdx#trading
+ * Spec:    docs/reference/threads/tools/trade.mdx
  * Status:  built, moving
  */
 export {};

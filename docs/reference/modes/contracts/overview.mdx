@@ -1,0 +1,26 @@
+---
+title: "Contracts: shared rules"
+description: "The rules every contract mode shares: the USD limit, liquidation, margin tiers and closes."
+---
+
+<Note>**Spec, not built.** Agentix refuses these modes everywhere for now, including a real thread trading one live. [How to read the spec](/reference/conventions).</Note>
+
+The contract modes are `perp::isolated`, `perp::cross`, `future::isolated`, `future::cross`, `option::written` and `cfd`. A contract is held with margin put up against it.
+
+## Rules
+
+1. A USD limit measures the whole position: quantity × `contract_size` × `contract_asset` in USD, whatever the leverage.
+2. Liquidation is a stop the venue placed. The price is worked out from the margin and the venue's tiers. If it fires, the position and its margin are gone.
+3. A venue's tiers are a read: `market://{pair}/margin`, as `[{ up_to, maintenance_rate, deduction, max_leverage }]`. Bybit, OKX and Hyperliquid publish theirs without a login. Binance asks for a key.
+4. Closes are `reduce_only`.
+5. Each contract mode needs a liquidation modelled before it can be rehearsed.
+
+## Example
+
+For a linear contract with isolated margin, margin = notional ÷ leverage. A long liquidates at `(entry × qty − margin − deduction) ÷ (qty × (1 − rate))`, and a short at `(entry × qty + margin + deduction) ÷ (qty × (1 + rate))`, with the rate from the tier the notional falls in.
+
+## See also
+
+- [perp::isolated](/reference/modes/perp-isolated/overview)
+- [future::isolated and future::cross](/reference/modes/future/overview)
+- [About contracts](/modes/contracts)

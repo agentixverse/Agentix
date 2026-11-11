@@ -1,4 +1,4 @@
-// Revoking trust in a release (docs/threads/kill-switch.mdx#revoking-trust). Nothing new opens
+// Revoking trust in a release (docs/reference/laws/kill-switch.mdx#revoking-trust). Nothing new opens
 // through it, it stays up only to close, and it is done when nothing is open on any orb it's on.
 import type { Database } from "bun:sqlite";
 import { z } from "zod";

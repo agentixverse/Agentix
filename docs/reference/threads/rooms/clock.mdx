@@ -1,0 +1,67 @@
+---
+title: "clock room"
+description: "clock.<interval>: the host's clock, as a room."
+---
+
+<Note>**Settled, not built.** Build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+
+A clock room carries the passing of an interval. The host publishes it.
+
+## Schema
+
+Room: `clock.<interval>`
+
+Examples: `clock.5s`, `clock.1m`, `clock.5m`, `clock.1h`.
+
+Item body:
+
+```js
+{ interval: "5s" }
+```
+
+## Fields
+
+| Field | Is |
+|---|---|
+| `<interval>` | a whole number and `s`, `m`, `h`, `d` or `w`, such as `5s` or `15m`. No months |
+| `id` | the tick's time, in epoch ms |
+| `time` | the same: the boundary the interval ended on, never when the message was sent |
+| `body.interval` | the interval, as in the room's name |
+
+The host publishes a clock room for every interval a listener names. An interval nobody listens to is not published.
+
+## Rules
+
+1. A thread listens to a clock room by naming it in `listens`.
+2. A thread that doesn't get a venue's push reads its venue when a clock message arrives, and publishes.
+3. A thread answers quickly when a clock message arrives and does the reading afterwards.
+4. The composer never reads the wall clock. The clock is a room.
+5. A deadline is checked on each `clock` event.
+6. A tick falls on a whole multiple of its interval since the epoch, in UTC. `clock.1h` ticks on the hour.
+7. The shortest interval is `1s`.
+8. A message holds the room's recent ticks, as any room's does. A listener that was away sees which ticks it missed.
+9. A late tick keeps its own boundary as its `time`.
+
+## Example
+
+```js
+listens: ["clock.1m", "clock.1h"]
+```
+
+One message in `clock.1h`:
+
+```js
+{ room: "clock.1h", source: "host", sent: 1793109600012,
+  items: [
+    { id: "1793106000000", time: 1793106000000, body: { interval: "1h" } },
+    { id: "1793109600000", time: 1793109600000, body: { interval: "1h" } },
+  ] }
+```
+
+## A thread declares
+
+`listens`. See [the manifest](/reference/threads/manifest#fields).
+
+## See also
+
+- [The harness](/reference/composer/harness)

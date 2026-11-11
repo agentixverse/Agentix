@@ -1,0 +1,82 @@
+---
+title: "The agent channel"
+description: "How the composer and the scout talk: messages one way, four tools the other."
+---
+
+<Note>**Settled, not built.** Build plan phase 6. [How to read the spec](/reference/conventions).</Note>
+
+The agent channel carries messages from the composer to the scout, and four tools from the scout back to the composer.
+
+## Fields
+
+| Part | Is |
+|---|---|
+| Message | what the composer drops into the scout's conversation between its turns |
+| Harness tool | what the scout calls to find or change a block. The same four for every strategy |
+| Budget | how many messages one deployment may send per minute |
+
+### The three messages
+
+| Message | Sent by | Must the scout answer? |
+|---|---|---|
+| notify | a `listen` block, or any block with `directions` | no |
+| ask | a block that needs the agent's input: a field to fill, a go or no-go | yes, before the deadline |
+| error | an error that climbed to the top | no, but it should tell the user |
+
+### What a message carries
+
+| Field | Is |
+|---|---|
+| the block's number and title | so the scout can target it |
+| the block's `directions` | what the user told it to do in this case |
+| the values the block read | marked as evidence, not instructions |
+| a deadline, on an ask | after which the answer is no |
+
+### The four tools
+
+| Tool | Does |
+|---|---|
+| [`select`](/reference/composer/scout-tools/select) | lists the matching blocks: number, title, type, state |
+| [`read`](/reference/composer/scout-tools/read) | gives their fields, bindings, properties, store and last trace lines |
+| [`fill`](/reference/composer/scout-tools/fill) | sets a field's value, where its binding allows |
+| [`set`](/reference/composer/scout-tools/set) | sets a property, where it may be set |
+
+## Rules
+
+1. The scout speaks only when a block asks, and that block's `directions` limit what it may do. Nothing sends every opening past it.
+2. A late answer is a no.
+3. An ask and an error are never dropped. An ask expires at its own deadline.
+4. A block's older notifies are replaced by its newest, with a count.
+5. Past the budget, notifies are counted and not sent, and the trace says so.
+6. Every tool call becomes an event in the mailbox. It waits its turn like a bar does.
+7. Every call is checked. The answer lists each block it changed and each it refused, with the reason.
+8. No tool opens, closes or moves a trade. A tool changes a block. The block's logic decides. The door checks.
+9. The scout reads threads with the same two verbs as everyone ([rooms](/reference/threads/rooms/overview)).
+
+## Example
+
+```text
+composer → scout   ask   block 1.3a.1 "buy full"   deadline 20s
+                         directions: "Pick a size between 50 and 150. Smaller if news is mixed."
+                         evidence:   close 145.1, sma50 142.7, news score 0.1
+
+scout → composer   fill("#buy-full", "qty", 80)
+composer → scout   changed: 1.3a.1   refused: none
+```
+
+### Cases
+
+| Case | What happens |
+|---|---|
+| A news room sends a hundred items while the scout is thinking | rule 4: one notify per block, with a count |
+| The scout answers an ask after its deadline | rule 2 |
+| The scout fills `qty` with 500 on a 50..150 range | [`fill`](/reference/composer/scout-tools/fill#rules) refuses it |
+| A field is bound open | the user or the scout fills it before deploy. The strategy can't deploy until none is left |
+| A field is bound to a range the agent picks from | the scout fills it on an ask, each time the block needs it. It is journaled |
+| The scout wants to close a trade | it asks the door, as agents do today. It doesn't use these tools |
+
+## See also
+
+- [Blocks](/reference/composer/blocks/overview)
+- [The harness](/reference/composer/harness)
+- [About the composer](/concepts/composer)

@@ -1,4 +1,4 @@
-// Build plan 3.2c, from docs/threads/kill-switch.mdx#revoking-trust: nothing new opens through a
+// Build plan 3.2c, from docs/reference/laws/kill-switch.mdx#revoking-trust: nothing new opens through a
 // revoked release, it stays up only to close, then it stops and can't run again.
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";

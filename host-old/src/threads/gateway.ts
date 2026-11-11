@@ -1,5 +1,5 @@
 /**
- * What a thread may be read for (docs/threads/spec.mdx#the-gateway). The declared surface is the
+ * What a thread may be read for (docs/reference/threads/gateway.mdx). The declared surface is the
  * whole surface: a read comes from a capability, by the spec's table, or from the manifest's
  * `reads`, and what a thread lists at runtime changes nothing (from the old app's
  * `authorizeThreadTools`). Its manifest is pinned by hash, so it can't change after install.

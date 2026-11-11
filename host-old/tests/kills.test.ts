@@ -1,4 +1,4 @@
-// Build plan 1.1: the kill switch, against docs/threads/kill-switch.mdx. Each rule on the page, and
+// Build plan 1.1: the kill switch, against docs/reference/laws/kill-switch.mdx. Each rule on the page, and
 // every level against every action, on real rows through the door's own functions.
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";

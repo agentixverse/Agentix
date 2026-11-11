@@ -1,0 +1,67 @@
+---
+title: "limit"
+description: "Rest at the venue until the market reaches the limit price, or better."
+---
+
+<Note>**Settled, not built.** On Binance: LIMIT, and LIMIT_MAKER with `post_only`. [How to read the spec](/reference/conventions).</Note>
+
+A `spot` [order](/reference/modes/spot/order) with `type: "limit"`.
+
+## Fields
+
+| Field | Type | Required | Is |
+|---|---|---|---|
+| `assets` | list | yes | `[base, quote]`, each by its full name |
+| `side` | `"buy"` or `"sell"` | yes | a sell is only of what is held |
+| `type` | `"limit"` | yes | this order type |
+| `qty` | amount | yes | how much of the base: `{ amount, asset, decimals }`, with `amount` a whole number in a string |
+| `price` | decimal string | yes | the limit price, in the quote, on the tick |
+| `time_in_force` | `"gtc"`, `"ioc"` or `"fok"` | no: `"gtc"` | how long it rests: until cancelled, fill what it can now, or fill all now or nothing |
+| `post_only` | true or false | no: false | refuse it if it would fill at once |
+| `stop_loss` | attachment | no | placed when this order fills: `{ trigger_price, price? }`. Needs `brackets` |
+| `take_profit` | attachment | no | the same, on the other side. With both, one filling cancels the other |
+
+Any other field refuses the order.
+
+## Rules
+
+1. It rests at the venue, so it can fill while Agentix is off.
+2. A buy never fills above `price`, and a sell never below it.
+3. A price that would fill at once fills at once, unless `post_only`.
+4. While it rests, its action is `resting` and counts as spent against the limits.
+
+## Example
+
+```json
+{
+  "spot": {
+    "assets": [
+      "binance:SOL",
+      "binance:USDT"
+    ],
+    "side": "buy",
+    "type": "limit",
+    "qty": {
+      "amount": "2000000000",
+      "asset": "binance:SOL",
+      "decimals": 9
+    },
+    "price": "142.50",
+    "time_in_force": "gtc"
+  }
+}
+```
+
+## Refused when
+
+Every order is also refused for the reasons on [the order](/reference/modes/spot/order#refused-when).
+
+| The order has | Because |
+|---|---|
+| a price off the tick | the venue would refuse it |
+| `post_only` with `ioc` or `fok` | those must fill now, and `post_only` must not |
+| `post_only` and it would fill at once | that is what `post_only` asks for |
+
+## A thread declares
+
+`"limit"` in `trade.spot.order_types`. A thread that doesn't declare it is never sent one, and the order block doesn't offer it.

@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { row, rows, stopIfBroken } from "@agentix/kernel";
 
-// The bus (docs/threads/bus.mdx): one primitive, a message on a subject. It runs inside the host,
+// The bus (docs/reference/threads/rooms/overview.mdx): one primitive, a message on a subject. It runs inside the host,
 // in memory for speed, with a SQLite log for what must arrive. Each subscriber has its own bounded
 // queue, so a slow one never slows the publisher or anyone else.
 

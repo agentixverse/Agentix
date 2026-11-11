@@ -1,4 +1,4 @@
-// One binding per permission (docs/threads/bus.mdx#modules-the-roads-each-with-a-spec). Each is a
+// One binding per permission (docs/reference/threads/bindings/overview.mdx#modules). Each is a
 // workerd extension module with a written shape, wrapping the one way back to the host, which
 // stays inside it: a thread holds `env.storage`, never a socket it could point anywhere. The
 // server on the other end is bound to this one thread on this one orb, so no call carries an id.

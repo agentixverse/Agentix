@@ -1,6 +1,6 @@
 # Porting expectations: moving `host-old` into `packages/` and `host/`
 
-We keep building in `host-old/` until the move, which is build plan step R1. This file is what R1 must
+We keep building in `host-old/` until the move, which is build plan step 10.1. This file is what 10.1 must
 do, so nothing about it is decided in a hurry. Add to it whenever a step shows something the move should
 fix. Nothing here runs yet.
 
@@ -33,7 +33,7 @@ Adding one of these should be one new file or folder, one spec page, and one lin
 | Kill reasons | `REASONS` in `trading/kills.ts` | stays a registry |
 | Agents and their tools | `agents/` | one folder per agent; tools come from manifests |
 | Studio blocks | `reflex/` | core blocks and thread blocks through one palette |
-| Asset and chain support | `C1` | thread-side, behind `sign` |
+| Asset and chain support | `12.3` | thread-side, behind `sign` |
 | Panels | `threads/ui` | no host change for a new panel |
 | Journal entry types | `trading/journal.ts` | each with one owner |
 | Migrations | one file, `migrations.ts` | one file per step |
@@ -49,7 +49,7 @@ Check this table against the code when the move starts. It will have grown.
 - [ ] **Packages never import each other.** `kernel` sits under them, and `host` wires them, as `packages/README.md` says.
 - [ ] **Imports go through `index.ts`,** and each package's surface stays small enough to read.
 - [ ] **Plain functions for sums,** with no storage, clock or reads, so a test and a paper orb run the same ones.
-- [ ] **Decide where the runner lands:** M4's engine, in a worker, and each mode's test part.
+- [ ] **Decide where the runner lands:** 6.10's engine, in a worker, and each mode's test part.
 - [ ] **Decide where modes land.** `sandbox` and `tradespace` both need them, and neither may import the other, so `packages/modes` under both, like `kernel`, is the first candidate.
 
 ## How files move
@@ -77,7 +77,7 @@ Check this table against the code when the move starts. It will have grown.
 - [ ] Journal entries from before M2a say `pair`, and readers accept it as well as `assets`. Keep that as long as old journals exist.
 - [ ] `agx test`'s 8 s per check is close to what a large venue takes to list everything: measure, and give it its own budget.
 - [ ] Journal fills and missions from before M2b say `side`, and stored templates and tests say `qty`: readers upgrade them as spot (`StoredDefaults`, `readSetup`, `measuredCosts`). Keep that as long as old rows exist.
-- [ ] The test engine (`reflex/backtest-impl.ts`), the paper venue and `fill.js` still simulate spot's fields: they become each mode's test part in M4. The rules test lists every file outside `modes/` that names a side, and that list only shrinks.
+- [ ] The test engine (`reflex/backtest-impl.ts`), the paper venue and `fill.js` still simulate spot's fields: they become each mode's test part in 6.10. The rules test lists every file outside `modes/` that names a side, and that list only shrinks.
 - [ ] `fault-dex` quotes every asset at $1, so its tests can write a policy limit in USD as units. Keep the fixture's prices that plain.
 
 ## When it is done

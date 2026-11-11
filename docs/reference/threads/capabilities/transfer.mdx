@@ -1,0 +1,50 @@
+---
+title: "transfer"
+description: "Capability: the thread can move money out, in the assets it names."
+---
+
+<Note>**Settled, not built** (build plan 12.3). [How to read the spec](/reference/conventions).</Note>
+
+`transfer` declares the assets a thread can move out. A network thread or an extension may declare it. A data thread may not.
+
+## Schema
+
+```js
+transfer: { assets: ["erc20:0xA0b8…"] }
+```
+
+## Fields
+
+| Field | Allowed values | If left out |
+|---|---|---|
+| `assets` | at least one asset by its full name. No wildcard | none |
+
+## Rules
+
+1. `simulated: true` refuses `transfer`.
+2. `transfer` needs `account`.
+
+## Refused when
+
+| The manifest says | Refused |
+|---|---|
+| `simulated: true` with `transfer` | rule 1 |
+| `transfer: { assets: ["*"] }` | every asset must be named |
+| `transfer` with no `account` | rule 2 |
+
+## What the user sees at install
+
+"Can move money out: *its assets*".
+
+## What the door enforces
+
+Only to destinations the user has allowed. USD limits.
+
+## Rooms and tools it owes
+
+No room. Tools: [`transfer`](/reference/threads/tools/transfer), [`status`](/reference/threads/tools/status).
+
+## See also
+
+- [Capabilities](/reference/threads/capabilities/overview)
+- [The wallet](/reference/threads/bindings/wallet)

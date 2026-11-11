@@ -1,0 +1,40 @@
+---
+title: "data room"
+description: "data.<thread>.<topic>: the recent items of one topic of a data thread."
+---
+
+<Note>**Settled, not built.** Build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+
+The data room carries the recent items of one topic a thread declares.
+
+## Schema
+
+Room: `data.<thread>.<topic>`
+
+Item body: the shape is the thread's to document.
+
+## Fields
+
+| Field | Is |
+|---|---|
+| `id`, `time` | as in an [item](/reference/threads/rooms/overview#item) |
+| `visible_at` | the time the item became known |
+| `body` | the shape is the thread's to document |
+
+## Rules
+
+1. Each item carries the time it became known.
+2. The thread publishes its recent items in the room.
+3. History is served by [`items`](/reference/threads/tools/items).
+
+## Example
+
+`data.cryptonews.news-eth`
+
+## A thread declares
+
+`data.topics`. See [data](/reference/threads/capabilities/data).
+
+## See also
+
+- [`items`](/reference/threads/tools/items)

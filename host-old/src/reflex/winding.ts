@@ -1,4 +1,4 @@
-// How a deployment ends (docs/project/state-machine.mdx#deployment). Apart from commands.ts, since the
+// How a deployment ends (docs/reference/laws/state-machine.mdx#deployment). Apart from commands.ts, since the
 // last close stops it, and that happens inside the mission's own commit.
 import type { Database } from "bun:sqlite";
 import { z } from "zod";

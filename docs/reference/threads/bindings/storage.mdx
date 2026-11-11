@@ -1,0 +1,32 @@
+---
+title: "storage"
+description: "Binding: storage::isolated and storage::network, a thread's private state."
+---
+
+<Note>**Built.** `env.storage`. [How to read the spec](/reference/conventions).</Note>
+
+Storage is private state for a thread on one orb. It is never the truth about money.
+
+## Schema
+
+```js
+permissions: ["storage::isolated"]   // or "storage::network"
+```
+
+## Fields
+
+| Permission | Gives |
+|---|---|
+| `storage::isolated` | private storage for this thread on this orb |
+| `storage::network` | the network thread's storage on this orb. It writes. An extension that asks for this reads |
+
+## Rules
+
+1. `storage::isolated` is versioned: a write sends the version it read.
+2. `storage::network` has one writer. It is one orb's, never another's.
+3. At most 16 MiB each.
+4. Never the truth about money.
+
+## See also
+
+- [Bindings](/reference/threads/bindings/overview)

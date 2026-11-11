@@ -1,0 +1,32 @@
+---
+title: "subscribe"
+description: "Kit: subscribe(room, { last }), join a room."
+---
+
+<Note>**Settled, not built.** Build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+
+`subscribe(room, { last })` joins a room named in the thread's `listens`. Lists arrive at `on`.
+
+## Schema
+
+```js
+subscribe("clock.1m", { last: 1 })
+```
+
+## Fields
+
+| Argument | Is |
+|---|---|
+| `room` | a room named in `listens` |
+| `last` | how many recent items the listener wants |
+
+## Rules
+
+1. A joiner is handed the room's newest message at once.
+2. A room serves the longest `last` any listener asked for, up to its `max`.
+3. A list arrives at `on(room, items, env)`.
+
+## See also
+
+- [Rooms](/reference/threads/rooms/overview#rules)
+- [thread](/reference/threads/kit/thread)

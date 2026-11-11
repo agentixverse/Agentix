@@ -11,7 +11,7 @@
  * Was:     interfaces/rpc/targets/wallet-target.ts
  * Was:     interfaces/api/routes/internal/wallet-rpc.ts
  * Was:     types/wallet.ts
- * Spec:    docs/threads/wallet.mdx
+ * Spec:    docs/reference/threads/bindings/wallet.mdx
  * Status:  to build, with the first chain thread
  */
 export {};

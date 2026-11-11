@@ -1,0 +1,31 @@
+---
+title: "select"
+description: "Scout tool: list the blocks a selector finds."
+---
+
+<Note>**Settled, not built.** Build plan 6.7. [How to read the spec](/reference/conventions).</Note>
+
+`select(selector)` lists the matching blocks: number, title, type and state. It only reads.
+
+## Schema
+
+```js
+select("order[state=listening]")
+```
+
+## Fields
+
+| | Field | Is |
+|---|---|---|
+| Input | `selector` | a [selector](/reference/composer/blocks/overview#selectors) |
+| Output | a list | one entry per block: number, title, type, state |
+
+## Rules
+
+1. The call becomes an event in the mailbox and waits its turn.
+2. It is checked, and journaled.
+
+## See also
+
+- [The agent channel](/reference/composer/agent-channel)
+- [`read`](/reference/composer/scout-tools/read)

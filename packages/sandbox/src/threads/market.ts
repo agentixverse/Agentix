@@ -6,8 +6,8 @@
  * Asks:    —
  * Today:   Bar in host-old/src/reflex/bars.ts
  * Today:   the rest in host-old/src/threads/market.ts
- * Spec:    docs/threads/spec.mdx#market-data
- * Spec:    docs/threads/spec.mdx#instruments
+ * Spec:    docs/reference/threads/capabilities/market-data.mdx
+ * Spec:    docs/reference/threads/tools/instruments.mdx
  * Status:  part built (1.4d): valuation reads Quote; the rest are held to real venue answers by tests, and read from 1.5
  */
 export {};

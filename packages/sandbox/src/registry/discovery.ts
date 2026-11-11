@@ -8,7 +8,7 @@
  * Was:     services/system/threads/thread-discovery-service.ts
  * Was:     services/system/threads/thread-initializer.ts
  * Was:     infrastructure/cron/system/thread-discovery.ts
- * Spec:    docs/threads/trust.mdx
+ * Spec:    docs/reference/threads/trust.mdx
  * Status:  built, moving
  */
 export {};

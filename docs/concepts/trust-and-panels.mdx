@@ -1,0 +1,20 @@
+---
+title: "About trust and panels"
+description: "Why a thread is scanned but not sandboxed by its manifest, and why a panel is HTML and CSS with no JavaScript."
+---
+
+## Trust
+
+**Trust works like VS Code extensions: the store scans, you decide.** The scan informs your judgement. It doesn't replace it. A scan can always be fooled, so its report says what it can't see.
+
+The steps, and the rules of revoking and updating, are in [scan and trust](/reference/threads/trust).
+
+## Panels
+
+**A thread can ship its own screens, and they are data.** A panel is HTML and CSS with no JavaScript on any interface, so nothing a thread author ships can run as a program in the app. What the panel shows and what its controls send are declared, and only the data changes. Small visual differences between interfaces are the author's to look at and fix.
+
+For work that shouldn't wait for the host, such as sorting or showing order value as you type, a panel can ship one small WebAssembly file. It has no network, no clock, no page to touch and no way to change the panel's structure. That keeps the same file running on both interfaces, and keeps a hostile panel inside its slot.
+
+**A secret never enters a panel, and a button only asks.** The app draws its own field for a secret and its own screen for approving a trade, so a panel can't imitate either. The app passes theme tokens and the slot size, so panels look native.
+
+The slots, limits and rules are in [UI panels](/reference/threads/panels). [The plan](/project/thread-ui-plan) says how it gets built and what a hostile panel will try.

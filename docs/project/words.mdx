@@ -11,41 +11,46 @@ description: "Agentix uses its original words. A new word has to prove no existi
 | **thread** | An installed extension that brings a facility into Agentix | `thread_registry`, `threads` |
 | **asset** | One thing that can be held, by id, such as `erc20:0x…` or `native:eth`. What you trade is [a list of them](/modes/assets), which a mode's spec reads | the agentixverse thread spec |
 | **pair** | Only a name to show you now, such as `ETH/USDC`: the thread's `display`. Nothing reads it | the agentixverse thread spec |
-| **lane** | An orb, as a strategy sees it: where one cluster's trades go | your direction, 2026-11-07 |
-| **cluster** | Blocks that belong together, on one lane, in one mode: what a test tests | your direction, 2026-11-07 |
-| **simulation** | A whole strategy, on a paper sector, on the clock. A test covers one cluster | your direction, 2026-11-07 |
+| **lane** | An orb, as a strategy sees it: where a `trade` connection's orders go | your direction, 2026-11-07 |
+| **simulation** | A whole strategy, on a paper sector, on the clock. A test replays the past | your direction, 2026-11-07 |
 | **portfolio mode** | What one position holds, what names it and how you can lose it: `spot`, `perp::isolated`. A thread declares the ones it trades | your direction, 2026-11-07, named in the form of `storage::isolated` |
 | **trade** | What a position opens or closes: its mode's own JSON, keyed by the mode's name, such as `{ spot: { assets, side, qty } }`, stored and sent whole. Also the tool a thread serves to take one | the order ticket a broker keeps; your direction, 2026-11-07 |
-| **template** | A strategy as written: a folder of files, tested in the studio | the studio's strategy folders |
+| **template** | A strategy as written: [one JSON file](/reference/composer/strategy-file), tested in the studio | the studio's strategy folders |
 | **deployment** | A template version fitted to one sector | deployment cards, `deployed_compilation_id` |
-| **block** | One unit of a strategy or policy, written as an expression: probe, condition, entry, auto exit, threshold; or prose: context, checklist | the strategy model |
-| **reflex** | The one program that runs every strategy's blocks, with no model | `how-things-move.md` |
+| **block** | One step of a strategy: `logic`, `listen` or `order`, held in a `line`, an `if` or an `all`. A policy's blocks are thresholds and context | the strategy model; your direction, 2026-11-10 |
+| **composer** | The one program that runs every strategy's tree of blocks, with no model. It replaces the reflex, which is what runs today | your direction, 2026-11-10 |
+| **room** | A named subject a thread publishes lists of recent items in | your direction, 2026-11-10 |
+| **tool** | Something a thread answers: input in, one output back | MCP's word |
+| **connection** | A named, typed source a strategy's blocks read: a value, a room or a function | the connection pane; your direction, 2026-11-10 |
+| **cycle** | One event handled start to finish by the composer: gather, run once, commit, send | a PLC's scan cycle |
+| **exploration** | One pass of a strategy looking for a trade, with no money at stake | your direction, 2026-11-10 |
+| **run** | An exploration that has opened a trade | your direction, 2026-11-10 |
 | **policy** | Blocks that belong to a place: tradespace, sector, orb | "Sector Policy" |
-| **scout** | The sector's agent: go or no-go, and which deployment | the agents page |
-| **mission** | The life of one position on one orb | `trade_actions` |
+| **scout** | A strategy's agent: it answers when a block asks | the agents page |
+| **mission** | The life of one trade on one orb | `trade_actions` |
 | **manager** | The mission's agent, with its own memory | the agents page |
 | **journal** | The sector's append-only record | `journal_entries` |
 | **action** | Anything done to the outside world: a trade, a transfer or a signature | `trade_actions` |
 | **fill** | What a thread reports back for an action, kept in the journal | `fills` |
 | **door** | The only place an action is created | "one door" |
-| **bus** | Where data travels: messages, each a header and a body, on named subjects | pub/sub; [the bus](/threads/bus) |
+| **bus** | Where data travels: messages, each a header and a body, on named subjects | pub/sub; [the bus](/reference/threads/rooms/overview) |
 | **subject** | A named stream on the bus, such as `market.binance.binance:ETH-binance:USDC.bar.1h` | NATS and MQTT |
 | **module** | A road with a written spec that a thread or strategy imports, such as `agentix:trade` | workerd |
 | **impl** | The file behind a module, chosen by the host: `trade-impl` live, `backtest-impl` in a test | workerd extensions; the previous app's `storage-impl` |
-| **paper venue** | What answers orders and statements on a paper orb, in front of the real thread, over its prices, with a simulated account | [the paper venue](/threads/paper) |
+| **paper venue** | What answers orders and statements on a paper orb, in front of the real thread, over its prices, with a simulated account | [the paper venue](/reference/threads/paper-venue) |
 | **engine** | The venue a test trades against, and the judge of every run | [one engine](/concepts/strategies#one-engine) |
 | **expression** | A block written as a formula that always finishes | CEL |
 | **indicator** | A pure function over a series, such as `atr(14)` | trading |
 | **store** | A thread's own durable files, such as a market thread's history | new |
-| **kill** | One reason to stop, with a scope, a level (`reduce`, `flatten`, `freeze`) and who lifts it | the [kill switch](/threads/kill-switch) |
+| **kill** | One reason to stop, with a scope, a level (`reduce`, `flatten`, `freeze`) and who lifts it | the [kill switch](/reference/laws/kill-switch) |
 | **shadow** | A live deployment's own test, over the bars live saw, compared trade by trade | QuantConnect's live reconciliation |
 
-**Retired:** Book, books, log, ledger, views, cursor, envelope, Vault, supervisor, operation, receipt, intent (now a block's armed state), probe as a separate noun (now a block kind), attempt, workload, invocation, continuation, watcher (now the reflex), tape (now market data, the thread's), the clock as a thing, beat, fenced (now `freeze`), halt and force_exit as levels (now `reduce` and `flatten`), highway (now the bus), lanes (MCP rides the bus).
+**Retired:** cluster, Book, books, log, ledger, views, cursor, envelope, Vault, supervisor, operation, receipt, intent (now a block's armed state), probe as a separate noun (now a block kind), attempt, workload, invocation, continuation, watcher (now the reflex), tape (now market data, the thread's), the clock as a thing, beat, fenced (now `freeze`), halt and force_exit as levels (now `reduce` and `flatten`), highway (now the bus), lanes (MCP rides the bus).
 
 <Note>Mastra calls a conversation a "thread". That word stays inside the agent memory store; everywhere else, a thread is an Agentix thread.</Note>
 
 ## Sources
 
-- `context/deep-validation.md`: the root causes RC1–RC11.
+- `context/build-history.md`: the root causes RC1–RC11, and every step built since.
 - `agentix-retarded`: the previous app's schema, UI and host, especially `trade-door.ts`, `invariant-evaluator.ts`, `mission-population.ts`, `thread-tape-service.ts`, `threads/paper-net` and `threads/paper-dex`.
 - `agentixverse/threads`: the original thread spec and sample threads.

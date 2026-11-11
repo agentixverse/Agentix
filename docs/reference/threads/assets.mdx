@@ -1,0 +1,117 @@
+---
+title: "Assets"
+description: "How assets are named, how a list of them is written, and how it appears in a room's name."
+---
+
+<Note>**Built, for `spot`.** [How to read the spec](/reference/conventions).</Note>
+
+What is traded is [a list of assets](/modes/assets), and each mode's spec says what its list means. Rooms, tools, orders, positions and missions key on it. Nothing reads a list except through its spec, and nothing parses a name.
+
+## Schema
+
+An asset is named `type:address`, from the agentixverse standard. Amounts always carry their asset and decimals.
+
+```js
+{ amount: "2000000000", asset: "binance:SOL", decimals: 9 }
+```
+
+A tool takes the list as it is:
+
+```js
+{ assets: ["binance:ETH", "binance:USDT"] }
+```
+
+## Fields
+
+### Asset names
+
+`native:eth`, `erc20:0xA0b8…`, `equity:GOOG`, `fiat:usd`, `contract:ETH/USDC:USDC`, `paper:usdc`.
+
+### A list, by mode
+
+| Mode | Its list | Shown as |
+|---|---|---|
+| `spot` | `[ETH, USDC]` | `ETH/USDC` |
+| `perp::isolated` | `[ETH, USDC]` | `ETH/USDC:USDC` |
+| `future::isolated` | `[ETH-USDC-261225]` | `ETH/USDC:USDC-261225` |
+| `option` | `[ETH-USDC-261225-3000-C]` | `ETH/USDC:USDC-261225-3000-C` |
+| `pool` | `[ETH, USDC]` | `ETH/USDC@500`, with the pool in its rules |
+| `outcome` | `[FED-CUT-DEC-YES, USDC]` | `FED-CUT-DEC-YES/USDC` |
+
+### In a room's name
+
+The parts of a list join with `-`. A `-`, `.`, `%` or `*` inside a part is percent-encoded. No two lists share a room, and one list is one word:
+
+```text
+market.binance.binance:ETH-binance:USDT.quote
+```
+
+### The shape of a list
+
+A mode declares its shape, and a place is either a name or a list of them.
+
+```js
+spot:             { assets: ["base", "quote"] }
+stock:            { assets: ["share"] }
+"pool::liquidity": { assets: ["first", "second"] }
+"lend::supply":   { assets: ["coin"] }
+"lend::borrow":   { assets: [{ list: "collateral", min: 1, max: 10 }, { list: "owes", min: 1, max: 1 }] }
+```
+
+- **A name is one asset,** in the `type:address` form of [the spec](/reference/threads/assets), such as `binance:ETH`. Short names are used on these pages to keep them readable.
+- **A list has a minimum and a maximum.** Every level is bounded.
+- **The depth is whatever the shape says,** and a list that goes deeper is refused.
+
+### Reading a list
+
+**`readAssets` is the only way to read one.** It checks the list against its spec and hands back the names. Code never counts places.
+
+```js
+readAssets("spot", ["ETH", "USDC"])         // { base: "ETH", quote: "USDC" }
+readAssets("spot", ["X", "Y", "Z"])         // refused: spot takes 2 assets: base, quote. Got 3
+readAssets("lend::borrow", [["ETH"], []])   // refused: owes needs at least 1. Got 0
+```
+
+The same few helpers run wherever a list arrives: at install, at deploy, at the door and in [`agx test`](/reference/threads/conformance). Each mode has a table of good and bad lists, and its tests come from that table.
+
+### What stays out of a list
+
+| Not in the list | Where it goes |
+|---|---|
+| How much, which side, leverage, a price range | the rest of [the mode's trade](/modes/overview#a-trade), beside the list |
+| How an account is funded | [the orb's funding](/modes/funding) |
+| Which account | the `trade` connection's [lane](/concepts/strategies#lanes) |
+| What a block reads, beyond the list | the block |
+| A name to show the user | the thread's `display` in `instruments://`, such as `ETH/USDC`. Nothing reads it |
+
+### In a read
+
+A read's address is the list, with each asset as one part of the path: `market://ETH/USDC/ohlc`. Only a position's own flat list goes in an address. **Open question:** how a thread serves reads on a nested list such as `lend::borrow`. Probably one read per part, decided with the first one built.
+
+### Who owns a level
+
+| Level | Owner | Example | What it says |
+|---|---|---|---|
+| **One position** | the [mode](/modes/overview) | `[ETH, USDC]` | what's held, and what pays for it |
+| **Several positions** | the [strategy](/concepts/strategies): the lists on a [connection](/reference/composer/connections), and a group with `each` over them | `[[ETH, USDC], [SOL, USDC]]` | whether they run alone, get ranked, or go together |
+
+### Combining lists
+
+| What is wanted | How it's said | Status |
+|---|---|---|
+| The same rule on each list | a connection's lists: a group with `each` runs one copy per list | phase 6 |
+| One decision over them all, such as holding the strongest three | a block outside the `each` group: it sees every list together, and the harness ranks them ([connections](/reference/composer/connections)) | phase 6 |
+| Lists that open and close as one, such as a basis trade | `together`, a node of its own, since a fill on one side and not the other needs rules of its own | 12.4 |
+| Each inner list moving as one basket, `[[s1, s2, s3], [s4]]` | `together`, once per basket | 12.4 |
+
+## Rules
+
+1. Nothing reads a list except through its mode's spec.
+2. Nothing parses a name.
+3. The name shown is the thread's `display`, in [CCXT's unified form](https://github.com/ccxt/ccxt/wiki/Manual#contract-naming-conventions) where it can be, extended for pools and outcomes. Nothing reads it.
+4. Amounts are whole numbers in strings, with their asset and decimals.
+
+## See also
+
+- [Rooms](/reference/threads/rooms/overview#room-names)
+- [About assets](/modes/assets)

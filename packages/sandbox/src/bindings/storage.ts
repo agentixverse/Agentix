@@ -9,7 +9,7 @@
  * Was:     services/system/threads/extensions/storage-binding.ts
  * Was:     services/system/threads/extensions/agentix-internal-storage-impl.d.ts
  * Was:     interfaces/rpc/targets/storage-target.ts
- * Spec:    docs/threads/spec.mdx#what-the-host-gives-a-thread
+ * Spec:    docs/reference/threads/bindings/overview.mdx
  * Status:  built, moving
  */
 export {};

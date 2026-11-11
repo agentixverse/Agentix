@@ -1,0 +1,52 @@
+---
+title: "Hosts"
+description: "hosts: the origins a thread says it talks to, and what each kind of entry tells the user."
+---
+
+<Note>**Built so far:** the scan checks the code's addresses against `hosts`. [How to read the spec](/reference/conventions).</Note>
+
+`hosts` in [the manifest](/reference/threads/manifest) is a declaration the user can read. It is not a wall. A thread with `hosts` uses plain `fetch` and reaches any public address, whatever its manifest lists. workerd's own rule refuses the user's machine and network, even through a name that points there. A thread with none reaches nothing.
+
+## Schema
+
+```js
+hosts: ["https://api.binance.com", "https://fapi.binance.com"]
+```
+
+## Fields
+
+| Part | Is |
+|---|---|
+| an entry | an origin: scheme, host and port, with no path. `http` and `https` only |
+| a WebSocket | counts as its origin: `wss://` is `https://` |
+
+## Rules
+
+1. Addresses in the sandbox aren't checked.
+2. The user sees every address a thread lists. An update that adds one waits for the user.
+3. The overview says a thread "says it talks to these addresses", never "can only".
+4. The scan checks the code against `hosts`. An address in the code that isn't listed is reported, by origin.
+5. These make a release wait for the user. None refuses it:
+
+| It lists, or does | The user is told |
+|---|---|
+| `http://` to a public address | data to it isn't encrypted, and can be read or changed on the way |
+| `http://` on a thread with `credentials` | the login could travel unencrypted |
+| A local address, such as `http://127.0.0.1:8545` | it reaches something on the machine or network, and only works in dev mode |
+| A raw IP address | its owner can't be checked |
+| An address in its code that it doesn't list | that address, by origin |
+
+6. **Dev mode** is `AGENTIX_DEV_MODE=1` on the host, for a local node. Every thread with `hosts` can then reach the machine and network, not only those that listed a local address. It isn't part of any release. Never use it with real keys.
+
+## Refused when
+
+| The manifest says | Refused |
+|---|---|
+| `hosts: ["api.example.com"]` | an address needs its scheme |
+| `hosts: ["https://api.example.com/v3"]` | an origin has no path |
+| `hosts: ["ftp://api.example.com"]` | `http` and `https` only |
+
+## See also
+
+- [Trust and scan](/reference/threads/trust)
+- [Secrets](/reference/threads/bindings/secrets)

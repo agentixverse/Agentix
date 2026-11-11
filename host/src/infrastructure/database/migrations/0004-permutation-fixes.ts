@@ -5,7 +5,7 @@
  * Offers:  —
  * Asks:    —
  * Today:   host-old/src/infrastructure/migrations.ts (0004-permutation-fixes)
- * Spec:    docs/project/schema.mdx
+ * Spec:    docs/reference/laws/schema.mdx
  * Status:  built, moving
  */
 export {};

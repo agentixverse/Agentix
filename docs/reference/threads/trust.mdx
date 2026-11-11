@@ -1,0 +1,32 @@
+---
+title: "Scan and trust"
+description: "How a release gets from the store onto the machine: the steps, and the rules of revoking and updating."
+---
+
+<Note>**Built.** [How to read the spec](/reference/conventions).</Note>
+
+A release gets from the store onto the machine in five steps. The store scans, the user decides.
+
+## Fields
+
+<Steps>
+  <Step title="Store">Threads are found in a local folder first, then a remote registry. If the remote fails, local threads still work.</Step>
+  <Step title="Scan">Every release is scanned before the trust prompt, and again on every update. Addresses in the code must be ones the manifest declares, and each declared one is [explained](/reference/threads/hosts). Eval, dynamic imports and obfuscated code are flagged. Dependencies are checked against known-bad lists, and the UI must load no remote scripts. The report says what it didn't check. **Built so far:** eval, `new Function`, dynamic imports and addresses.</Step>
+  <Step title="Trust">The user sees the scan, the addresses the thread says it talks to, the permissions, the custody and the contributions, then decides.</Step>
+  <Step title="Install">The release is recorded under its content hash, for the whole tradespace. A new hash is a new release.</Step>
+  <Step title="Use">A network thread creates an orb. An extension is attached to an orb its network made. A data thread runs where a deployment uses its block. Each gets its own sandbox, with its scope fixed when it starts.</Step>
+</Steps>
+
+## Rules
+
+1. Revoking trust in a release is final. With anything open it is a [kill](/reference/laws/kill-switch#revoking-trust): nothing new opens on its orbs, and the release stays up only until what is open is closed. Its next version asks for trust again.
+2. An update that asks for more (a new host, a new permission, [more capability](/reference/threads/capabilities/overview#what-counts-as-asking-for-more)) stays paused until it is trusted, and the old release keeps running.
+3. The same release is never asked about twice. Declining is final.
+4. A release older than the one installed can't be trusted. A pin only moves forward.
+
+## See also
+
+- [Hosts](/reference/threads/hosts)
+- [Capabilities: what counts as asking for more](/reference/threads/capabilities/overview#what-counts-as-asking-for-more)
+- [Kill switch: revoking trust](/reference/laws/kill-switch#revoking-trust)
+- [About trust and panels](/concepts/trust-and-panels)

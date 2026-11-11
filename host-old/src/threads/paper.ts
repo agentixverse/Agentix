@@ -4,7 +4,7 @@ import { row } from "@agentix/kernel";
 import { isOwnVenue, type Manifest } from "./manifest";
 import { byHash } from "./releases";
 
-// Which orbs trade on paper (docs/threads/paper.mdx#who-answers-what). The one question the host
+// Which orbs trade on paper (docs/reference/threads/paper-venue.mdx#who-answers-what). The one question the host
 // asks: everything else about paper is in the entry a sandbox starts with.
 
 /** On paper, unless its network is a venue of its own, such as a testnet. */

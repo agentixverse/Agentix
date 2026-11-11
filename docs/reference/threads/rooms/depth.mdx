@@ -1,0 +1,39 @@
+---
+title: "depth room"
+description: "market.<thread>.<assets>.depth: the order book of one list."
+---
+
+<Note>**Settled, not built.** Build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+
+The depth room carries the order book of one [list of assets](/reference/threads/assets), best price first on each side.
+
+## Schema
+
+Room: `market.<thread>.<assets>.depth`
+
+Item body:
+
+```js
+{ bids: [["3117.20", "1.5"], …], asks: [["3117.30", "0.8"], …], as_of, simulated }
+```
+
+## Fields
+
+| Field | Is |
+|---|---|
+| `bids`, `asks` | lists of `[price, size]`, best price first. Decimal strings, as in a quote |
+| `as_of` | the time this was true at the venue, in epoch ms |
+| `simulated` | marks made-up data |
+
+## Rules
+
+1. Prices and sizes are the same strings as a quote.
+2. A venue with no book, such as a pool, doesn't declare `depth`.
+
+## A thread declares
+
+`market_data.depth`. See [market_data](/reference/threads/capabilities/market-data).
+
+## See also
+
+- [`depth`](/reference/threads/tools/depth)

@@ -1,0 +1,33 @@
+---
+title: "About reconciliation"
+description: "Where reconciliation comes from, why it works the way it does, and what the user sees of it."
+---
+
+## Where it comes from
+
+Reconciliation follows the oldest standard there is for this: **double-entry bookkeeping**, reconciled against a statement the way an accountant reconciles a bank account, with differences held in a **suspense account** until someone explains them.
+
+## Why it works the way it does
+
+- **If anything is still on its way, that statement is skipped,** since the two wouldn't be of one moment, and the next one decides.
+- **The first statement opens the books:** whatever the account holds then posts to `external`, since there is nothing yet to compare it with.
+- **While a trade's position is in suspense, its automatic actions are frozen.** A sell sized to a position that's gone could open a short.
+- **Each issue is its own conversation,** so what one venue said can't reach the next case.
+- **The officer reviews fills in batches, and differences at once,** as a firm reviews trades after the fact and handles exceptions right away.
+
+## What the user sees
+
+Reconciliation runs out of sight. **You hear about it only when something needs you,** as an **issue**: an entry that sits above your running and past trades, and leaves when it is resolved.
+
+**An issue is a kill that stands.** Code opens it, whatever raised the kill, so a block reaches you with or without an agent, and with no model set it still says what is stopped and why. A kill you pressed yourself opens none. The officer can open a **review** itself when something looks wrong: it blocks nothing, and you look and wave it away.
+
+| Where | What is there |
+|---|---|
+| **The Actions list in the sidebar,** pinned above the trades | Open issues. They never fold into "more", and show on the sidebar's icon when it is collapsed, and on the sector switcher when they are in another sector |
+| **The issue's screen,** the same chat screen as a trade | What happened, what it stops in plain words, the proposed entry with **Approve** and **Reject**, and a chat with the officer |
+| **A trade's row** | A mark when it is frozen, linking to the issue |
+| **Observatory → Agents** | A third card beside Scouts and Managers: on or off, `auto_approve_usd`, `dust_usd`, past issues, and the daily closes |
+
+**Approving is a button, not a chat.** You can ask the officer anything, and it can look further and propose again, but typing "yes, post it" moves nothing. Only the button reaches code, which checks everything again. It offers no tool that posts, approves or lifts.
+
+The facts are in [reconciliation](/reference/laws/reconciliation).

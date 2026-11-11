@@ -7,8 +7,8 @@
  * Today:   readBars in host-old/src/reflex/bars.ts
  * Today:   the readBars closure in host-old/src/composition/host.ts
  * Was:     services/strategy/thread-tape-service.ts
- * Spec:    docs/threads/spec.mdx#the-gateway
- * Spec:    docs/threads/spec.mdx#market-data
+ * Spec:    docs/reference/threads/gateway.mdx
+ * Spec:    docs/reference/threads/capabilities/market-data.mdx
  * Status:  part built (1.3)
  */
 export {};

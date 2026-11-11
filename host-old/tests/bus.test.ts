@@ -1,4 +1,4 @@
-// Build plan 1.3: the bus, against docs/threads/bus.mdx.
+// Build plan 1.3: the bus, against docs/reference/threads/rooms/overview.mdx.
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { createBus, type Message, NoAnswer, subjectMatches } from "../src/infrastructure/bus";

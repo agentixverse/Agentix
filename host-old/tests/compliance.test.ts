@@ -1,4 +1,4 @@
-// Build plan 2.5: what needs you, and the compliance officer, against docs/threads/reconciliation.mdx.
+// Build plan 2.5: what needs you, and the compliance officer, against docs/reference/laws/reconciliation.mdx.
 // A real host and real workerd, with a venue whose statement the test writes and a model that scripts
 // what a clerk might try.
 import { Database } from "bun:sqlite";

@@ -1,4 +1,4 @@
-// Build plan 4.1a: a strategy's life, against docs/project/state-machine.mdx#deployment. Pause, resume
+// Build plan 4.1a: a strategy's life, against docs/reference/laws/state-machine.mdx#deployment. Pause, resume
 // and undeploy, on a real host with real workerd, and what each does to entries, exits and kills.
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";

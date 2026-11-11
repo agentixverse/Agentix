@@ -1,6 +1,6 @@
 /**
  * What makes a thread an MCP server, so its author writes only what it reads and does
- * (docs/threads/spec.mdx#the-mcp-surface). The official server speaks MCP: this is only the shape an
+ * (docs/reference/threads/gateway.mdx). The official server speaks MCP: this is only the shape an
  * author writes in. Threads import it as `agentix:mcp`, a module the sandbox supplies, so a thread
  * carries no copy of it and no bundler is needed.
  *

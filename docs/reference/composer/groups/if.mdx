@@ -1,0 +1,40 @@
+---
+title: "if"
+description: "Group: branches, each with a CEL guard. The first that passes is alive."
+---
+
+<Note>**Settled, not built.** Build plan 6.4. [How to read the spec](/reference/conventions).</Note>
+
+An `if` holds branches, each with a CEL guard, read top to bottom. The first branch whose guard passes is alive. The last is `else`. Each branch is a `line`.
+
+## Schema
+
+```json
+{ "type": "if", "children": [
+  { "guard": "vol.latest < 2", "children": [ … ] },
+  { "children": [ … ] } ] }
+```
+
+## Fields
+
+| Field | Is |
+|---|---|
+| `type` | `"if"` |
+| `title`, `each` | as on [`line`](/reference/composer/groups/line#fields) |
+| `children` | branches. Each is `{ "guard": "<CEL>", "children": [...] }`. The last has no `guard`: it is the `else` |
+
+## Rules
+
+1. `if` is usable at any depth. At the top it picks a regime. Inside a `line` it is the same group.
+2. Every `if` ends in an `else`. A strategy with an `if` that doesn't is refused.
+3. A guard must give `true` or `false`.
+4. A branch holding a trade closes it before another branch wakes.
+
+## Use
+
+A trend regime or a range regime.
+
+## See also
+
+- [Blocks](/reference/composer/blocks/overview)
+- [CEL](/reference/composer/cel)

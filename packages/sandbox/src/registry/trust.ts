@@ -7,7 +7,7 @@
  * Today:   host-old/src/threads/releases.ts
  * Was:     services/system/threads/registry-adoption.ts
  * Was:     services/system/threads/resolve-registry-row.ts
- * Spec:    docs/threads/kill-switch.mdx#revoking-trust
+ * Spec:    docs/reference/laws/kill-switch.mdx#revoking-trust
  * Status:  trust and decline built; revoke to build
  */
 export {};

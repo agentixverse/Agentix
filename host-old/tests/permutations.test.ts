@@ -1,4 +1,4 @@
-// Reads docs/project/permutations.mdx and runs every cell against a real host. If the page and
+// Reads docs/reference/laws/permutations.mdx and runs every cell against a real host. If the page and
 // the behaviour disagree, this fails, whichever one is wrong.
 import { afterAll, describe, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -7,7 +7,7 @@ import { join } from "node:path";
 
 const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
 const THREADS = join(import.meta.dir, "../../threads");
-const PAGE = readFileSync(join(import.meta.dir, "../../docs/project/permutations.mdx"), "utf8");
+const PAGE = readFileSync(join(import.meta.dir, "../../docs/reference/laws/permutations.mdx"), "utf8");
 const hosts: ReturnType<typeof Bun.spawn>[] = [];
 afterAll(async () => {
   for (const h of hosts) {

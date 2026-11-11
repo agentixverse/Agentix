@@ -6,7 +6,7 @@
  * Asks:    mcp/client
  * Today:   call in host-old/src/sandbox/sandboxes.ts, used by host-old/src/trading/trading.ts
  * Today:   host-old/src/sandbox/caller.ts
- * Spec:    docs/threads/spec.mdx#trading
+ * Spec:    docs/reference/threads/tools/trade.mdx
  * Status:  to separate
  */
 export {};

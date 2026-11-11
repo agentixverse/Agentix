@@ -1,5 +1,5 @@
 // What permuting flows 01–05 found. Each test failed on the code as it stood, and each names the
-// rule it proves. docs/project/permutations.mdx has the tables they came from.
+// rule it proves. docs/reference/laws/permutations.mdx has the tables they came from.
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import { cpSync, mkdtempSync, readFileSync } from "node:fs";

@@ -1,4 +1,4 @@
-// A thread's secure storage (docs/threads/spec.mdx#secrets). Real workerd, a real host, and one
+// A thread's secure storage (docs/reference/threads/bindings/secrets.mdx). Real workerd, a real host, and one
 // real keychain test, which cleans up after itself: everything else is given a key.
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";

@@ -1,0 +1,147 @@
+---
+title: "The harness"
+description: "The part of the composer that isn't a block: it takes one event, gathers what the blocks read, runs the tree once, and sends out what they ask for."
+---
+
+<Note>**Settled, not built.** Build plan phase 6. [How to read the spec](/reference/conventions).</Note>
+
+## Fields
+
+| Part | Is | Holds |
+|---|---|---|
+| Mailbox | a `VecDeque` | events, in the order they arrived |
+| Cycle | one event, handled start to finish | nothing of its own: it is the seven steps below |
+| Instance | one exploration or run of the strategy ([the interface](/reference/composer/interface)) | its own block states and stores. A deployment holds many, as a coding harness holds many chats |
+| Snapshot table | a map, one row per connection | the newest message, and the id of the last item posted from it |
+| Tree | the strategy, shared by every instance | every block and its fields |
+| Programs | a map, block field → compiled CEL | each formula, parsed once |
+| Listeners | a map, connection → blocks | which blocks read which connection |
+| Open asks | a table | each ask to the door or the scout that is waiting for its answer, with its id and deadline |
+| Outbox | a list | effects made in this cycle, not yet sent |
+| Trace | a log | one line per block per cycle, which the side pane and a test report read |
+
+### Events
+
+Everything that can change the strategy arrives as one of these.
+
+| Kind | From | Example |
+|---|---|---|
+| `data` | a room | a list ending in a bar that just closed |
+| `door` | the door | accepted, refused, filled |
+| `clock` | a clock room, such as `clock.5s` | "5 seconds passed" |
+| `agent` | the scout, through a tool | "fill field `qty` on block 3" |
+| `edit` | the user, in the app | the same, by hand |
+
+A tool's answer is not an event. It is gathered inside the cycle that asked for it.
+
+### Effects
+
+A block never acts. It asks, and the harness sends.
+
+| Effect | Goes to | Answer comes back as |
+|---|---|---|
+| open, close or set a stop | the door | a `door` event |
+| a message | the scout | an `agent` event, if an answer is wanted |
+| `set(selector, property, value)` | the blocks the selector finds ([blocks](/reference/composer/blocks/overview)) | none: it is applied in the same cycle |
+
+### Where it runs
+
+One wasm instance per deployment, in workerd.
+
+| Binding | For |
+|---|---|
+| `agentix:bus` | `subscribe` and `call` |
+| `agentix:trade` | asking the door |
+| `agentix:storage` | the commit |
+| the agent channel | messages to and from the scout |
+
+### Crates
+
+| Job | Crate |
+|---|---|
+| CEL | `cel` 0.15.0 |
+| Selectors | `selectors` + `cssparser`; our tree implements its `Element` trait |
+| JSON Schema | to be chosen |
+
+## Rules
+
+1. **One cycle at a time, through seven steps.** The next event waits in the mailbox until the cycle ends.
+
+   | # | Step | What happens |
+   |---|---|---|
+   | 1 | Take | pop one event from the mailbox |
+   | 2 | Store | a `data` event replaces its row. Items after the last id posted are new |
+   | 3 | Gather | call every function connection that depends on what is new, and wait for each answer up to its deadline |
+   | 4 | Route | in each instance, find the blocks that read what changed and are `listening` or `waiting` |
+   | 5 | Run | run the tree once, in tree order, on the whole snapshot. Each block builds its values, runs its CEL, moves to its next state, and adds its effects to the outbox |
+   | 6 | Commit | in one write: every changed store and state, the last id posted per connection, the outbox |
+   | 7 | Send | send the outbox |
+
+2. **The cycle ends at Store** if nothing is new, or if the connection's wake rule isn't met yet.
+3. **A run sees one snapshot.** Nothing a block reads changes between the first block and the last.
+4. **A run goes as far as it can.** In a `line`, when a block passes, the next one runs in the same cycle, on the same snapshot. It stops at a block that doesn't pass, or one that must ask the door or the scout.
+5. **A function that misses its deadline is can't say for this cycle.** Its late answer is dropped.
+6. **Gathering only reads.** A gathered call moves no money.
+7. **Commit before send.** This is the door's own rule: [written before anything leaves the box](/concepts/door#what-the-door-checks-in-order).
+8. **Every effect's id is a hash of the instance, the block's address and the event's id.** The same event, replayed, makes the same effect, and the door drops the copy.
+9. **The harness waits for nothing outside a cycle.** A block that asked the door or the scout moves to `waiting`. The answer, or the deadline, arrives later as an event of its own.
+10. **The clock is a room.** The composer never reads the wall clock.
+11. **A deadline is checked on each `clock` event.** Every open ask holds a time; one past its time fails with [`timeout`](/reference/threads/errors).
+12. **A gap means can't say.** If a list doesn't reach back to the last id posted, blocks reading that connection can't say until it is filled.
+13. **Waiting events of one room merge.** The newest message stands for the older ones still in the mailbox. `clock` events of one room merge the same way. A `door`, `agent` or `edit` event is never merged or dropped.
+14. **Who an event wakes is known at save.** `Program::references()` lists the names each formula reads, and the listeners map is built from that.
+15. **The strategy is checked at every edit,** and refused with the block's number and the reason. Deploy runs the same checks again, plus those that need a live thread.
+
+    | Check | Catches |
+    |---|---|
+    | Every formula parses | a typo |
+    | Every name a formula uses exists | a connection or block that isn't there |
+    | Every `$("…")` is a literal and matches a block | a selector that matches nothing |
+    | No block reads itself, through any path | a loop |
+    | Every connection's shape fits the input it feeds | a number sent where a list is expected |
+    | Every order that opens a trade can reach an order that closes it, or carries a stop | a trade with no way out |
+    | Every `if` ends in an `else` | no branch alive |
+    | Every ask has a deadline and a catch | a block stuck in `waiting` |
+    | Each formula is under its cost limit | an expression that would stall the mailbox |
+
+## Example
+
+One hourly bar for SOL, in one cycle.
+
+```text
+1 Take     data  sol  [… , bar 14:00]
+2 Store    row "sol" replaced; bar 14:00 is new
+3 Gather   call indicators.sma for bar 14:00 → 142.7, inside its 2s deadline
+4 Route    block 1.1 "breakout" reads sol and sma50, and is listening
+5 Run      1.1: close 145.1 > 142.7 → passed
+           1.2 "volume": passed
+           1.3 "buy": asks the door to open → waiting
+6 Commit   states, stores, last id for sol = 14:00, outbox = [the open]
+7 Send     the open goes to the door
+
+1 Take     door  filled, for 1.3's open
+2 Store    nothing to store
+3 Gather   nothing to gather
+4 Route    block 1.3, waiting
+5 Run      1.3 → passed; it keeps the trade's id; 1.4, the `all` with the stop, starts listening
+6 Commit   states, stores
+7 Send     nothing
+```
+
+### Cases
+
+| Case | What happens |
+|---|---|
+| A bar arrives with one exploration and two runs alive | all three are run on it, in the order they started, inside the one cycle |
+| The next bar arrives while a cycle is gathering | it waits in the mailbox: rule 1 |
+| Three messages of one room pile up behind a slow cycle | the newest is taken, and its list holds what the others carried: rule 13 |
+| A function answers after its deadline | rule 5: the blocks reading it can't say, so an entry is blocked and an exit is held |
+| The composer dies between Commit and Send | it restarts, finds the outbox and sends it |
+| It dies before Commit | the event is taken again, gathered again, and gives the same effects with the same ids |
+| It restarts | stores and states come from the last commit; each room is joined again and hands over its newest message; CEL is parsed again; open trades are asked from the door and the thread |
+| The door never answers | rule 11 |
+| A test replays a room's list | from the thread's `history` tool, in the order each item became known |
+| A test replays a tool's answer | computed again, when the tool is `pure`; otherwise read from the journal |
+| A test replays an agent's tool call | read from the journal |
+| A test replays the clock | the test's clock publishes in the same room, at the recorded times |
+

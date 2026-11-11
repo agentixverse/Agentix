@@ -1,0 +1,31 @@
+---
+title: "option"
+description: "The option mode: the right, not the duty, to buy or sell at a set price by a set date."
+---
+
+<Note>**Spec, not built.** [How to read the spec](/reference/conventions).</Note>
+
+`option` buys the right, not the duty, to buy or sell at a set price by a set date.
+
+## Fields
+
+| | |
+|---|---|
+| **Its list** | `[option]`: one asset, since a contract is its own asset, named with its strike, right and expiry |
+| **You hold** | the option, which is its own asset |
+| **Worst case** | the premium, if it expires worthless |
+| **A thread declares** | `trade: { option: { order_types: ["market"] } }`, with `option` in `instruments.kinds` |
+| **A thread serves** | `expiry`, `strike` and `right` in the [`instruments`](/reference/threads/tools/instruments) tool, and [`quote`](/reference/threads/tools/quote), since the premium is only known from the venue. [`mark`](/reference/threads/tools/mark) is useful |
+| **A USD limit measures** | the premium: quantity × price × `price_asset` in USD |
+| **Money in the books** | the premium out, the option in. At expiry, its value comes back as a statement `line`, or it goes to nothing |
+| **Rehearsal** | needs settlement at expiry, and an option's price history, which few venues keep. Without one, it stays refused rather than guessed |
+| **`agx test` proves** | nothing lacks a strike, right or expiry, and one past its expiry refuses new entries |
+
+## Rules
+
+1. A contract is its own asset.
+
+## See also
+
+- [About portfolio modes](/modes/outright#option)
+- [option::written](/reference/modes/option-written/overview)

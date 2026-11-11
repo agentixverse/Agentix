@@ -1,0 +1,36 @@
+---
+title: "listen"
+description: "Block: sits beside the line and reacts when its event arrives."
+---
+
+<Note>**Settled, not built.** Build plan 6.4. [How to read the spec](/reference/conventions).</Note>
+
+A `listen` block sits beside the line and reacts when its event arrives: it notifies the agent, wakes a block, or both.
+
+## Schema
+
+```json
+{ "type": "listen", "title": "bad news", "on": "news", "notify": true,
+  "pass": "news.latest.body.score < -0.5",
+  "directions": "Tell me what the news was." }
+```
+
+## Fields
+
+| Field | Is |
+|---|---|
+| `type` | `"listen"` |
+| `title`, `tags`, `bound`, `directions`, `on_pass`, `no_return` | as on [`logic`](/reference/composer/blocks/logic#fields) |
+| `on` | the connection whose new items it reacts to |
+| `pass` | a CEL formula. `true` passes |
+| `notify` | `true`: tell the scout when it passes |
+
+## Rules
+
+1. A notify is sent over [the agent channel](/reference/composer/agent-channel).
+2. A block's older notifies are replaced by its newest, with a count.
+3. The common rules of [blocks](/reference/composer/blocks/overview#rules) apply.
+
+## See also
+
+- [Connections](/reference/composer/connections)

@@ -1,0 +1,158 @@
+---
+title: "The strategy file"
+description: "How a strategy is stored: one JSON file holding its connections and its tree of blocks."
+---
+
+<Warning>**Draft.** The shape is proposed and not yet approved. Build plan 6.1. [How to read the spec](/reference/conventions).</Warning>
+
+A strategy is stored as one JSON file holding its connections and its tree of blocks.
+
+## Fields
+
+| Part | Is |
+|---|---|
+| `connections` | every named source the blocks read ([connections](/reference/composer/connections)) |
+| `tree` | one group, holding blocks and groups ([blocks](/reference/composer/blocks/overview)) |
+| Version | the hash of the file. Changing anything makes a new version |
+| Schema | `strategy.schema.json`, a JSON Schema the file is checked against at every save |
+
+### The top
+
+| Field | Is | Required |
+|---|---|---|
+| `agentix` | the file format's number. `1` | yes |
+| `name` | lowercase letters, digits and `-` | yes |
+| `directions` | how the user trades, in their own words. The scout reads it | no |
+| `explore` | how often to check whether to start an exploration, such as `{ "every": "2s" }` ([the interface](/reference/composer/interface)) | no: once, at deploy |
+| `connections` | a map, name → connection | yes |
+| `tree` | a group | yes |
+
+### A connection
+
+Exactly one of `value`, `room`, `function` or `trade` says its kind.
+
+| Kind | Fields |
+|---|---|
+| `value` | `value`: a JSON Schema for it. `set_by`: `"written"`, `"open"` or `"scout"`. `is`: the value, when written |
+| `room` | `room`: the room's name. `last`: how many items it wants. `wake`: `"each"`, `{ "every": "5s" }` or `{ "all": "30s" }`. `assets`: a list of lists, when the name holds `{assets}` |
+| `function` | `function`: the tool's name. `when`: the room connection it follows. `input`: a CEL formula giving the tool's input. `deadline` |
+| `trade` | `trade`: the trading thread. `mode`: a [portfolio mode](/modes/overview). `assets`, when no room connection gives them |
+
+### A group
+
+| Field | Is |
+|---|---|
+| `type` | `"line"`, `"if"` or `"all"` |
+| `title` | yours; optional |
+| `each` | a room connection: run one copy of this group per list of assets on it |
+| `children` | blocks and groups, in order. In an `if`, each child is a branch |
+
+A branch of an `if` is `{ "guard": "<CEL>", "children": [...] }`. The last has no `guard`: it is the `else`.
+
+### A block
+
+| Field | On | Is |
+|---|---|---|
+| `type` | all | `"logic"`, `"listen"` or `"order"` |
+| `title` | all | yours. A selector finds it as `#the-title`, lowercased, with `-` for spaces |
+| `tags` | all | labels, found as `.tag` |
+| `bound` | all | `"once"`, `{ "max": 3 }`, `{ "ttl": "4h" }` or `{ "cooldown": "1h" }`. Required on a block that can pass more than once |
+| `pass` | `logic`, `listen` | a CEL formula; `true` passes |
+| `on` | `listen` | the connection whose new items it reacts to |
+| `via` | `order` | a `trade` connection |
+| `effect` | `order` | `"open"` or `"close"`. Left out, it is `"open"` |
+| `closes` | `order` | on a close: the title of the order block whose trade it closes |
+| `fields` | `order` | the mode's own order fields ([the spot order](/reference/modes/spot/order)). Each is a JSON value, or `{ "cel": "<formula>" }` |
+| `ask` | any block that asks the door or the scout | `{ "deadline": "30s", "catch": … }`. A catch is `{ "retry": 3 }`, `{ "back": "<title>" }`, `"kill"` or `"up"` |
+| `directions` | all | prose for the scout, sent when this block notifies or asks |
+| `asks_scout` | `logic` | `"go"` for a go or no-go, or the name of a value connection to fill |
+| `notify` | `listen` | `true`: tell the scout when it passes |
+| `on_pass` | all | a list of sets, each `[selector, property, value]` |
+| `no_return` | all | `true`: once it passes, every block before it is `locked` |
+
+## Rules
+
+1. **One file is one strategy.** Nothing a strategy needs sits outside it.
+2. **The version is the hash of the file** as canonical JSON: keys sorted, no spaces.
+3. **The file is checked against its schema at every save,** before [the harness's own checks](/reference/composer/harness).
+4. **A field not on this page refuses the file.** A key nobody reads is a promise nobody keeps.
+5. **A number comes from the place in the tree.** It is never written in the file.
+6. **Every formula is a string of CEL.** Nothing else in the file is run.
+7. **A duration is a whole number and `s`, `m`, `h` or `d`,** such as `"30s"`.
+8. **A title is unique among the blocks of one strategy,** so `#title` finds one block.
+
+## Example
+
+```json
+{
+  "agentix": 1,
+  "name": "trend-trade",
+  "directions": "Buy strength on SOL. Stay small when the news is mixed.",
+  "explore": { "every": "1h" },
+
+  "connections": {
+    "sol":   { "room": "market.binance.SOL-USDT.bar.1h", "last": 200, "wake": "each" },
+    "sma50": { "function": "indicators.sma", "when": "sol", "deadline": "2s",
+               "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}" },
+    "atr14": { "function": "indicators.atr", "when": "sol", "deadline": "2s",
+               "input": "{'bars': sol.range.map(b, b.body), 'period': 14}" },
+    "news":  { "room": "data.cryptonews.news-sol", "last": 20, "wake": "each" },
+    "size":  { "value": { "type": "number", "minimum": 50, "maximum": 150 }, "set_by": "scout" },
+    "venue": { "trade": "binance", "mode": "spot", "assets": ["SOL", "USDT"] }
+  },
+
+  "tree": {
+    "type": "line", "title": "trend trade",
+    "children": [
+      { "type": "logic", "title": "breakout",
+        "pass": "sol.latest.body.close > sma50.latest" },
+
+      { "type": "logic", "title": "pick size", "asks_scout": "size",
+        "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
+        "ask": { "deadline": "20s", "catch": "up" } },
+
+      { "type": "order", "title": "buy", "tags": ["buys"], "bound": "once", "via": "venue",
+        "fields": { "side": "buy", "type": "market", "qty": { "cel": "size" } },
+        "ask": { "deadline": "30s", "catch": { "retry": 3 } },
+        "no_return": true },
+
+      { "type": "all", "title": "guard",
+        "children": [
+          { "type": "order", "title": "2 atr", "via": "venue", "effect": "close", "closes": "buy",
+            "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "size" },
+                        "trigger_price": { "cel": "sol.latest.body.close - 2 * atr14.latest" } },
+            "ask": { "deadline": "30s", "catch": { "retry": 3 } } },
+
+          { "type": "line", "children": [
+            { "type": "logic", "title": "lost trend",
+              "pass": "sol.latest.body.close < sma50.latest" },
+            { "type": "order", "title": "sell", "via": "venue", "effect": "close", "closes": "buy",
+              "fields": { "side": "sell", "type": "market", "qty": { "cel": "size" } },
+              "ask": { "deadline": "30s", "catch": { "retry": 3 } } } ] },
+
+          { "type": "line", "children": [
+            { "type": "listen", "title": "bad news", "on": "news", "notify": true,
+              "pass": "news.latest.body.score < -0.5",
+              "directions": "Tell me what the news was." },
+            { "type": "order", "title": "sell on news", "via": "venue", "effect": "close", "closes": "buy",
+              "fields": { "side": "sell", "type": "market", "qty": { "cel": "size" } },
+              "ask": { "deadline": "30s", "catch": { "retry": 3 } } } ] }
+        ] }
+    ]
+  }
+}
+```
+
+### Cases
+
+| Case | What happens |
+|---|---|
+| A block has a field the schema doesn't know | the file is refused: rule 4 |
+| Two blocks are titled "buy" | refused: rule 8 |
+| `size` is changed from `50..150` to `50..200` | a new version, which needs the user's approval |
+| The scout picks 80 for `size` on a running strategy | the file doesn't change. The pick is journaled, inside the bounds the user approved |
+| "When X passes, close" | a `line` of the `logic` and an `order` of `type: "market"`, `side: "sell"`. No block points at another |
+| "When any buy fills, switch the other buys off" | `"on_pass": [[".buys", "active", false]]` on each buy |
+| The same strategy on another venue | deploying points `venue` and `sol` at another thread that serves the same rooms and tools |
+| 50 coins | one room connection with 50 lists in `assets`, and a group with `"each": "majors"` |
+

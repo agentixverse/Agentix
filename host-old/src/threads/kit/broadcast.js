@@ -1,5 +1,5 @@
 /**
- * How a thread broadcasts (docs/threads/bus.mdx#a-thread-broadcasts-and-listeners-consume). The
+ * How a thread broadcasts (docs/concepts/rooms-and-tools.mdx#a-thread-broadcasts-and-listeners-consume). The
  * router delivers what it hears here. It answers at once and does the reading afterwards, so a slow
  * venue never delays its next message. `app` is what `serve` made: it reads what it would
  * tell anyone who asked, and says it to everyone. Threads import this as `agentix:broadcast`.

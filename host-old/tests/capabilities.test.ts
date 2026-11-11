@@ -1,4 +1,4 @@
-// Build plan 1.5: capabilities, against docs/threads/spec.mdx#capabilities. The valid threads, the
+// Build plan 1.5: capabilities, against docs/reference/threads/capabilities/overview.mdx. The valid threads, the
 // refused threads and the updates are read from the page, so the page and the code can't drift.
 import { afterEach, describe, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -8,7 +8,7 @@ import { asksForNothingNew, Manifest, parseStored } from "../src/threads/manifes
 import { spot } from "../src/modes/spot";
 import { Instrument } from "../src/threads/market";
 
-const PAGE = readFileSync(join(import.meta.dir, "../../docs/threads/spec.mdx"), "utf8");
+const PAGE = readFileSync(join(import.meta.dir, "spec-as-built/spec.mdx"), "utf8");
 const section = (title: string) => {
   const start = PAGE.indexOf(`### ${title}\n`);
   if (start < 0) throw new Error(`no section ${title}`);

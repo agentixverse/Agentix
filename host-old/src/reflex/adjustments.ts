@@ -13,7 +13,7 @@ import { getMission, positionOf } from "../trading/positions";
 import { NoValue, type Valuation } from "../trading/valuation";
 import { correctPosition, liftIfClear, negate, stated, suspenseOf } from "./reconcile";
 
-// What needs you, and what clears money (docs/threads/reconciliation.mdx#the-compliance-officer).
+// What needs you, and what clears money (docs/reference/laws/reconciliation.mdx#the-compliance-officer).
 // An issue is a kill that stands, so anything that blocks trading reaches you the same way, with or
 // without an agent. An adjustment is a clerk's proposal: code checks it, and you or your size limit
 // post it. The agent writes nothing here except by asking these functions.

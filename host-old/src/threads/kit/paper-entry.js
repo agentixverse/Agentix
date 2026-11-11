@@ -1,5 +1,5 @@
 /**
- * What a paper orb adds (docs/threads/paper.mdx): an entry in front of the real thread that answers
+ * What a paper orb adds (docs/reference/threads/paper-venue.mdx): an entry in front of the real thread that answers
  * the spec's money routes, and passes everything else to the thread, which is unchanged and isn't
  * told. A simulated account over that thread's prices, one per orb, apart from Agentix's books, so
  * the two can disagree. It doesn't run between wakes: every call first replays what it missed.
@@ -285,7 +285,7 @@ function deposit(blob, id, starting, now) {
   }
 }
 
-/** A failure on purpose, so what it sets off can be rehearsed (docs/threads/paper.mdx#statements-and-drills). */
+/** A failure on purpose, so what it sets off can be rehearsed (docs/reference/threads/paper-venue.mdx#statements-and-drills). */
 function drill(blob, d, now) {
   blob.drills ??= {};
   if (d.kind === "lose_reply") blob.drills.lose_reply = true;

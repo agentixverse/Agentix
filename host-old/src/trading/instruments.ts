@@ -5,7 +5,7 @@ import type { Instrument, Quote } from "../threads/market";
 import { Refused } from "./engine";
 
 // A venue's rules for one list of assets, applied before a refusal could reach the venue
-// (docs/threads/spec.mdx#instruments). What fits a trade to lots and ticks is its mode's; what is
+// (docs/reference/threads/tools/instruments.mdx). What fits a trade to lots and ticks is its mode's; what is
 // true of any instrument, such as an expiry or a closed market, is here.
 
 

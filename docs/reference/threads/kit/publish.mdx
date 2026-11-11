@@ -1,0 +1,38 @@
+---
+title: "publish"
+description: "Kit: publish(room, items), send a list in one of the thread's own rooms."
+---
+
+<Note>**Settled, not built.** Build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+
+`publish(room, items)` sends a list in one of the thread's own rooms.
+
+## Schema
+
+```js
+publish("data.noaa.rainfall.miami", items)
+```
+
+## Fields
+
+| Argument | Is |
+|---|---|
+| `room` | the room's name |
+| `items` | a list of [items](/reference/threads/rooms/overview#item), oldest first |
+
+## Rules
+
+1. A thread publishes only in rooms it declared. The host refuses any other.
+2. Each body is checked against the room's schema.
+3. The host delivers the message to every listener, and keeps it as the room's newest.
+
+## Refused when
+
+| The thread | Refused |
+|---|---|
+| publishes in a room it didn't declare | the host refuses it |
+| publishes a body that doesn't fit the room's schema | the host refuses it |
+
+## See also
+
+- [Rooms](/reference/threads/rooms/overview)

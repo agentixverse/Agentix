@@ -1,0 +1,31 @@
+---
+title: "Says"
+description: "Kit: Says, thrown to say why a thread can't answer."
+---
+
+<Note>**Settled, not built.** Build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+
+`Says` is thrown to say why a thread can't answer. The kit sends [the one error shape](/reference/threads/errors).
+
+## Schema
+
+```js
+throw new Says("Binance said 429", { kind: "rate_limited", retry_after_ms: 30000 })
+```
+
+## Fields
+
+| Argument | Is |
+|---|---|
+| message | what happened, in words |
+| `kind` | one of the thread's four kinds: `rate_limited`, `unauthorized`, `venue_down`, `refused` |
+| `retry_after_ms` | how long to wait, if the venue said |
+
+## Rules
+
+1. A thread translates its venue's own answer into one of four kinds.
+2. Anything else, or no `kind` at all, counts as a thread failing.
+
+## See also
+
+- [Errors](/reference/threads/errors)

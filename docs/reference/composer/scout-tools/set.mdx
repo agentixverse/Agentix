@@ -1,0 +1,33 @@
+---
+title: "set"
+description: "Scout tool: set a property on the blocks a selector finds."
+---
+
+<Note>**Settled, not built.** Build plan 6.7. [How to read the spec](/reference/conventions).</Note>
+
+`set(selector, property, value)` sets a property on every block the selector finds, where it may be set.
+
+## Schema
+
+```js
+set("#bad-news", "active", false)
+```
+
+## Fields
+
+| | Field | Is |
+|---|---|---|
+| Input | `selector` | a [selector](/reference/composer/blocks/overview#selectors) |
+| | `property` | one the caller may set, such as `active` |
+| | `value` | the value to set |
+| Output | | each block changed, and each refused with the reason |
+
+## Rules
+
+1. It reaches every block the selector finds. Nothing is targeted one by one.
+2. A block makes a `set` as an effect when it passes. It is the same call the scout has, checked the same way.
+3. The call becomes an event in the mailbox and waits its turn.
+
+## See also
+
+- [Properties](/reference/composer/blocks/overview#properties)

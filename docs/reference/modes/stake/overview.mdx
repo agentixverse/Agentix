@@ -1,0 +1,31 @@
+---
+title: "stake"
+description: "Staking: lock a coin to help run a network."
+---
+
+<Note>**Spec, not built.** Most need new kinds in `instruments.kinds`. Each has its own trade, and a thread may need tools beyond `trade`. [How to read the spec](/reference/conventions).</Note>
+
+`stake` locks a coin to help run a network, and earns rewards.
+
+## Fields
+
+| | |
+|---|---|
+| **Its list** | `[coin]`: what is locked |
+| **You hold** | staked coins, or a token standing for them |
+| **Worst case** | slashing, plus being unable to leave for the length of the lock |
+| **A thread declares** | `trade: { stake: { … } }`, with `sign` |
+| **A thread serves** | the reward rate, how long leaving takes, and the balance |
+| **A USD limit measures** | what was staked |
+| **Money in the books** | the coin out, the claim in, and rewards as `lines` |
+| **Rehearsal** | rewards from past rates, with the wait to leave. A kill can't close this at once, and a unit test must say so |
+| **`agx test` proves** | the wait to leave is declared, and rewards reach the statement |
+
+## Rules
+
+1. Agentix refuses the mode everywhere until it is built.
+2. A kill's `flatten` can't close a locked position at once. The [kill switch](/reference/laws/kill-switch) needs an answer before `stake` can be built.
+
+## See also
+
+- [About on-chain modes](/modes/on-chain)

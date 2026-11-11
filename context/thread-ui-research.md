@@ -8,7 +8,7 @@ on when the last phase of [the build plan](build-plan.md) starts.
 |---|---|
 | This file | what we researched, what we tried, what happened, what we got wrong |
 | [Thread UI plan](../docs/project/thread-ui-plan.mdx) | the design, the allow-list, every hostile row and the steps U0 to U7 |
-| [UI panels](../docs/threads/ui.mdx) | what thread authors will get |
+| [UI panels](../docs/reference/threads/panels.mdx) | what thread authors will get |
 | [Build plan](build-plan.md) | when: the last phase, after 5.2 |
 
 ## 1. What we set out to do
@@ -53,7 +53,7 @@ structure.
 
 ### Agentix before this
 
-- `docs/threads/ui.mdx` described panels as frames running the author's JavaScript, like VS Code webviews.
+- `docs/reference/threads/panels.mdx` described panels as frames running the author's JavaScript, like VS Code webviews.
   A GPUI app has no browser, so that design would need a webview embedded in it.
 - agentixverse's `gecko-paper-dex` `ui/` is the untouched Vite starter. The previous app's dashboard only
   had a placeholder, with `native` and `thread` widget kinds and sizes `sm`, `md`, `lg`.

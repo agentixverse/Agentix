@@ -5,7 +5,7 @@
  * Offers:  —
  * Asks:    —
  * Today:   host-old/src/infrastructure/migrations.ts (0009-kill-switch)
- * Spec:    docs/threads/kill-switch.mdx
+ * Spec:    docs/reference/laws/kill-switch.mdx
  * Status:  built, moving
  */
 export {};

@@ -1,0 +1,63 @@
+---
+title: "market"
+description: "Buy or sell now, at the best price the venue has."
+---
+
+<Note>**Built** (build plan 2.1b, 3.4). On Binance: MARKET. [How to read the spec](/reference/conventions).</Note>
+
+A `spot` [order](/reference/modes/spot/order) with `type: "market"`.
+
+## Fields
+
+| Field | Type | Required | Is |
+|---|---|---|---|
+| `assets` | list | yes | `[base, quote]`, each by its full name |
+| `side` | `"buy"` or `"sell"` | yes | a sell is only of what is held |
+| `type` | `"market"` | yes | this order type |
+| `qty` | amount | one of the two | how much of the base: `{ amount, asset, decimals }` |
+| `quote_qty` | amount | one of the two | how much of the quote to spend, on a buy. The venue works out the quantity |
+| `stop_loss` | attachment | no | placed when this order fills: `{ trigger_price, price? }`. Needs `brackets` |
+| `take_profit` | attachment | no | the same, on the other side. With both, one filling cancels the other |
+
+Any other field refuses the order.
+
+## Rules
+
+1. It fills at once, in whole or in part, and never rests.
+2. Exactly one of `qty` and `quote_qty` is given. `quote_qty` is for a buy only.
+3. Every thread that trades `spot` serves it.
+4. The price isn't known until it fills. A USD limit measures it at the ask, 1% high.
+
+## Example
+
+```json
+{
+  "spot": {
+    "assets": [
+      "binance:SOL",
+      "binance:USDT"
+    ],
+    "side": "buy",
+    "type": "market",
+    "qty": {
+      "amount": "2000000000",
+      "asset": "binance:SOL",
+      "decimals": 9
+    }
+  }
+}
+```
+
+## Refused when
+
+Every order is also refused for the reasons on [the order](/reference/modes/spot/order#refused-when).
+
+| The order has | Because |
+|---|---|
+| both `qty` and `quote_qty`, or neither | the size is unclear |
+| `quote_qty` on a sell | a sell is sized in what is held |
+| a sell of more than is held | spot can't go short |
+
+## A thread declares
+
+`"market"` in `trade.spot.order_types`. A thread that doesn't declare it is never sent one, and the order block doesn't offer it.

@@ -5,7 +5,7 @@ const shown = (assets) => assets.map((a) => a.replace(/^x:/, "")).join("/");
 const SAYS = {"name": "real-net", "statement": true, "bars": true, "quotes": true};
 // Shaped like a real exchange thread: it declares trade and a login, and doesn't know it is on
 // paper. Its prices are what a test writes in its storage. Anything that reaches its order tools
-// is recorded there, which is what the walls in docs/threads/paper.mdx must prevent.
+// is recorded there, which is what the walls in docs/reference/threads/paper-venue.mdx must prevent.
 const spot = (assets) => ({ assets, display: shown(assets), kind: assets.some((a) => a.endsWith("-perp")) ? "perp" : "spot", base: "erc20:eth", quote: "erc20:usdc", settle: "erc20:usdc", price_asset: "erc20:usdc", qty_asset: "erc20:eth", contract_size: "1", contract_asset: "erc20:eth", lot_step: assets[0] === "x:LOT" ? "0.01" : "0.000001", min_qty: "0.000001", tick_size: "0.01"});
 
 // Anything that reaches an order tool is written down.

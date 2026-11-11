@@ -5,7 +5,7 @@
  * Offers:  storeFiles, loadRelease
  * Asks:    —
  * Today:   host-old/src/threads/releases.ts
- * Spec:    docs/threads/trust.mdx
+ * Spec:    docs/reference/threads/trust.mdx
  * Status:  built, moving
  */
 export {};

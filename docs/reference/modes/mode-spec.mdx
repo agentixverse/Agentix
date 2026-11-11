@@ -1,0 +1,58 @@
+---
+title: "The mode spec"
+description: "How a mode is named, the nine items every mode's page fills in, and what the host asks a mode."
+---
+
+<Note>**Built for `spot`** (build plan M2b). Every other mode is settled, not built. [How to read the spec](/reference/conventions).</Note>
+
+A portfolio mode says what one position holds, what it is named by, and how it can be lost. The modes are listed in [portfolio modes](/modes/overview).
+
+## Fields
+
+### The second word
+
+A mode is a family, then how it is held, in the same form as `storage::isolated`. A second word that is about margin means the same in every family:
+
+| Word | The margin behind a position | What a loss can reach |
+|---|---|---|
+| none | what was paid in full | what was paid |
+| `isolated` | set aside for that position alone | that position's margin |
+| `cross` | the account's shared pool, measured as [its funding](/modes/funding) says | the whole pool |
+
+### The nine items
+
+| | |
+|---|---|
+| **Its list** | its [shape](/modes/assets), and what each place means |
+| **You hold** | what's in the account while the position is open |
+| **Worst case** | the most that can be lost, and how |
+| **A thread declares** | what goes under `trade` in its manifest |
+| **A thread serves** | the reads the mode can't work without. Lending has rates, not bars |
+| **A USD limit measures** | what [the door](/concepts/door) counts against the limits |
+| **Money in the books** | what moves, and when, in [the books](/reference/laws/reconciliation#double-entry) |
+| **Rehearsal** | how a [unit test](/concepts/strategies#a-test) and a [simulation](/concepts/strategies#three-ways-to-try-a-strategy) treat it, and what they can't show |
+| **`agx test` proves** | what [conformance](/reference/threads/conformance) checks of a thread that declares it |
+
+### What the host asks a mode
+
+| The host's concern | What it asks the mode | `spot` answers |
+|---|---|---|
+| Can this trade open a position? | `openProblem` | only a buy, at market |
+| Does it fit the venue? | `fit` | the lot step, the minimum, the tick, the minimum value |
+| A USD limit | `atRisk` | quantity × price |
+| How much the position moves, for the books | `moves` | its `qty` |
+| The kill switch, and every close | `close` | a sell of what is held, at market or resting at a trigger |
+| Did the venue do what was asked? | `matches` | the side it reports is the side asked |
+| A statement's positions | `heldAs` | `long` |
+| Which price an order meets | `meets` | a buy, the ask |
+
+## Rules
+
+1. A family with one obvious way of holding needs no second word.
+2. A mode with no finished spec and code is refused.
+3. Funding is a setting on the orb, and it says which modes that orb allows. See [funding](/reference/modes/funding).
+
+## See also
+
+- [Portfolio modes](/modes/overview)
+- [The spot order](/reference/modes/spot/order)

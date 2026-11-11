@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { Amounts, Money, type MoneyWire, rows } from "@agentix/kernel";
 
-// The books (docs/threads/reconciliation.mdx#double-entry). Every orb keeps its own accounts, and
+// The books (docs/reference/laws/reconciliation.mdx#double-entry). Every orb keeps its own accounts, and
 // every movement is one entry whose legs cancel out coin by coin, with a trading account per coin
 // carrying an exchange. Postings are never changed or deleted: a correction is a new entry.
 

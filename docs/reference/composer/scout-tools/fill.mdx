@@ -1,0 +1,47 @@
+---
+title: "fill"
+description: "Scout tool: set a field's value on the blocks a selector finds."
+---
+
+<Note>**Settled, not built.** Build plan 6.7. [How to read the spec](/reference/conventions).</Note>
+
+`fill(selector, field, value)` sets a field's value on the matching blocks, where the field's binding allows.
+
+## Schema
+
+```js
+fill("order", "qty", 100)
+```
+
+## Fields
+
+| | Field | Is |
+|---|---|---|
+| Input | `selector` | a [selector](/reference/composer/blocks/overview#selectors) |
+| | `field` | the field's name |
+| | `value` | the value to set |
+| Output | | each block changed, and each refused with the reason |
+
+## Rules
+
+1. A field is filled only where its [binding](/reference/composer/blocks/overview#bindings) allows: `open`, or a `range` the agent picks from.
+2. A `fill` outside a range's bounds is refused, never clamped.
+3. The call becomes an event in the mailbox and waits its turn.
+4. Each pick is journaled.
+
+## Example
+
+```js
+fill("#buy-full", "qty", 80)   // changed: 1.3a.1   refused: none
+```
+
+## Refused when
+
+| The call | Refused |
+|---|---|
+| fills `qty` with 500 on a `50..150` range | rule 2 |
+| fills a field whose binding is fixed or a formula | rule 1 |
+
+## See also
+
+- [Bindings](/reference/composer/blocks/overview#bindings)

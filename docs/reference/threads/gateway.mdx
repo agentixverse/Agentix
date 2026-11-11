@@ -1,0 +1,51 @@
+---
+title: "The gateway"
+description: "The one MCP server of the tradespace: it turns an outside client's MCP into the two verbs."
+---
+
+<Note>**Built (build plan 3.1b and 3.1c):** one read function for the whole host, the declared surface checked on every read, a tool per declared read for every agent, and the endpoint for an outside assistant. **Not built:** the gateway over the two verbs (6.2), and a panel's reads (13.2). [How to read the spec](/reference/conventions).</Note>
+
+Agentix runs one MCP server for the tradespace, and it is the only one. An MCP client the user connects, such as a desktop assistant, speaks MCP to it. The gateway turns each request into one of [the two verbs](/reference/threads/rooms/overview#the-two-verbs).
+
+## Schema
+
+| The client's MCP | Becomes |
+|---|---|
+| `tools/list` | every tool it may call, each named for its thread and taking an `orb` |
+| `tools/call` | `call(tool, input)` |
+| `subscriptions/listen` | `subscribe(room, { last })`, with each list delivered as an update |
+
+## Rules
+
+1. It never serves a tool that moves money. Acting always goes through the door.
+
+## What an agent gets
+
+Each tool that only reads is handed to every agent on the orb under its thread's name, such as `paper_dex.quote`. Agents inside Agentix use the two verbs directly. They don't go through MCP.
+
+| Comes from | Tools |
+|---|---|
+| Each thread on the orb | what it declares. On a paper orb the network thread answers `statement` and `status`, simulated |
+| Each data thread installed | its tools, wherever the agent is. In a live sector, not a simulated one |
+| Agentix itself | `agentix.journal`, the sector's record |
+
+1. Tools that move money are never among them. Only the door calls them, and the host setting up and drilling a paper orb's account.
+2. A venue's answer arrives marked as evidence, not instructions, and is cut at 64 KB, saying so.
+3. Every call an agent makes goes in the journal as `agent.read`: who, which tool, the input, a hash of the answer and its size. Never the answer. The composer's and the door's calls aren't logged.
+4. The scout reads under its deadline. See [the agent channel](/reference/composer/agent-channel).
+
+## Outside assistants
+
+Any MCP client connects at `POST /mcp` on the host's port, with the token in `mcp.token` in the data folder. It is on the machine only.
+
+1. Its token is its own. REST refuses it, and this endpoint refuses REST's.
+2. A web page can't reach it. An `Origin` that isn't this machine gets a `403`, whatever token it holds.
+3. It sees what an agent sees, from the same list, plus `agentix.orbs`. Every tool takes an `orb`.
+4. `raise_kill` stops, and never starts. It raises reduce or freeze, on an orb or its sector. It is a `finding`, so an issue opens. Only the user lifts it. Flatten is refused.
+5. Calls have a budget: 60 a minute per thread, spent before the thread is touched. Past it, the answer is `rate_limited`. Nothing else is affected.
+6. Listening is a subscription. It tells the thread what is wanted, and it stops when the last listener leaves. At most 8 rooms. A client too far behind is dropped, and can reconnect.
+
+## See also
+
+- [Rooms](/reference/threads/rooms/overview)
+- [Kill switch](/reference/laws/kill-switch)

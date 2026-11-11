@@ -1,0 +1,44 @@
+---
+title: "mark"
+description: "Tool: the price a venue marks a contract's positions at."
+---
+
+<Note>**Settled, not built.** Build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+
+`mark` answers what the venue marks positions at, for a contract. A venue values positions and liquidates at its own mark.
+
+## Schema
+
+```js
+call("binance.mark", { assets, at })
+```
+
+```js
+{ mark: "3117.25", index: "3116.90", as_of }
+```
+
+## Fields
+
+| | Field | Is |
+|---|---|---|
+| Input | `assets` | the list |
+| | `at` | a time, in epoch ms |
+| Output | `mark` | the mark price, a decimal string |
+| | `index` | the index price. `null` if the venue has none |
+| | `as_of` | the time this was true |
+
+## Rules
+
+1. A mark price is a quote: asked when needed, never stored.
+
+## Errors
+
+See [errors](/reference/threads/errors).
+
+## A thread declares
+
+`market_data.marks`, with `perp`, `future` or `option` in `instruments.kinds`.
+
+## See also
+
+- [`quote`](/reference/threads/tools/quote)

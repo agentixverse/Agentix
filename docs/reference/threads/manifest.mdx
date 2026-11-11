@@ -1,0 +1,77 @@
+---
+title: "The manifest"
+description: "agx.json, field by field: what a thread declares about itself."
+---
+
+<Note>**Settled, partly built.** Built today, for `spot`: the manifest's `capabilities` and `account`, checked at install and at attach. Rooms, tools and [the kit](/reference/threads/kit/overview) are build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+
+`agx.json` is at the root of a [release](/reference/threads/release). It extends the agentixverse `AGX.json`.
+
+## Schema
+
+```js
+{
+  name: "binance", version: "1.2.0", author: "…",
+  group: "binance",                       // installs with its siblings
+
+  network: { id: "binance", custody: "thread" },   // a network thread…
+  // requires: { network: "binance@^1" },          // …or an extension
+  //                                               // …or neither: a data thread
+
+  capabilities: { … },                    // what it can do
+  account: "Reads your balances and orders, and places and cancels spot and futures orders. It can't withdraw.",
+
+  hosts: ["https://api.binance.com", "https://fapi.binance.com"],
+  permissions: ["storage::isolated", "store", "secrets"],
+  rooms: { … },                           // what it publishes, beyond what its capabilities imply
+  tools: { … },                           // what it answers, beyond the same
+  listens: ["clock.1m", "clock.1h"],      // rooms it reads, from the host or another thread
+  calls: ["oracle.quote"],                // tools it uses from another thread
+  contributes: { panels, journal_types },
+  ui: { panels: [{ id, slot, size, file, logic, reads }] },   // planned
+}
+```
+
+## Fields
+
+| Field | Meaning |
+|---|---|
+| `name`, `version`, `author` | the thread's name, version and author |
+| `group` | the group it installs with: its siblings |
+| `network` | A network thread: it makes orbs. `custody: "thread"` means it holds the venue's credentials itself. `"wallet"` means it signs with [the wallet](/reference/threads/bindings/wallet) |
+| `requires` | An extension: it only goes on orbs that network made |
+| neither | A data thread: no orb, no money. It supplies data, in rooms and tools |
+| `capabilities` | The one declaration. It drives the install screen, the door's checks, the agents' tools and the app's buttons. See [capabilities](/reference/threads/capabilities/overview) |
+| `account` | One plain sentence, shown at install, saying what it does with the user's account. It must agree with `capabilities`; [`agx test`](/reference/threads/conformance) checks |
+| `hosts` | The origins it says it talks to, shown at install. See [hosts](/reference/threads/hosts). A thread with none reaches nothing |
+| `permissions` | Which modules it gets, each one a binding. See [bindings](/reference/threads/bindings/overview) |
+| `rooms` | [Rooms](/reference/threads/rooms/overview) of its own: each one's `body` schema, its `max` length, and the `history` tool that serves its past. The rooms a capability implies need no entry |
+| `tools` | [Tools](/reference/threads/tools/overview) of its own: each one's `input` and `output` schema, and whether it is `pure`. They only read: a tool of its own can't move money |
+| `listens`, `calls` | The rooms and tools it uses from the host and from other threads, shown at install like any permission. `{orb}` is filled in when its sandbox starts |
+| `contributes` | Panels, and journal entry types of its own. Not blocks. A strategy connects to a thread through [a connection](/reference/composer/connections) |
+| `ui` | Panels, by slot. See [panels](/reference/threads/panels). Planned |
+
+## Rules
+
+1. One network thread per orb, fixed for life. An extension only goes on orbs its network made.
+2. A thread reaches another only through the host: a room named in its `listens`, or a tool named in its `calls`. Money moves only through the door.
+3. Units are always explicit. Time is epoch ms. Amounts are whole numbers in strings, with their asset and decimals.
+4. Simulated is always marked. A simulated thread answers this same spec, and declares `simulated: true`.
+5. A thread reports its own P&L in each fill. Agentix works it out too, and flags a difference.
+
+## Refused when
+
+A manifest is refused when it breaks a rule on [capabilities](/reference/threads/capabilities/overview#refused-when) or [hosts](/reference/threads/hosts#refused-when), or when one of these holds:
+
+| The manifest says | Refused |
+|---|---|
+| `rooms: { "market.other.x": { … } }` | a thread publishes only under its own name |
+| `rooms: { "data.me.x": { max: 500 } }` with no `body` | a room needs a `body` schema |
+| `tools: { trade: { … } }` | a tool of its own can't take a name a capability owns |
+| `calls: ["binance.trade"]` | only the door calls a tool that moves money |
+
+## See also
+
+- [Release layout](/reference/threads/release)
+- [Capabilities](/reference/threads/capabilities/overview)
+- [Trust and scan](/reference/threads/trust)

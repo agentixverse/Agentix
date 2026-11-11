@@ -4,7 +4,7 @@
  * Owns:    —
  * Offers:  Money, Amounts, MoneyWire, AssetId, MixedAssets
  * Asks:    —
- * Spec:    docs/threads/spec.mdx#assets
+ * Spec:    docs/reference/threads/assets.mdx
  * Status:  built
  */
 import { z } from "zod";

@@ -4,7 +4,7 @@
  * Owns:    —
  * Offers:  —
  * Asks:    —
- * Spec:    docs/threads/kill-switch.mdx#revoking-trust
+ * Spec:    docs/reference/laws/kill-switch.mdx#revoking-trust
  * Status:  to build
  */
 export {};

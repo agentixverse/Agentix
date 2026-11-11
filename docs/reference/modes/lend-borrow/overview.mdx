@@ -1,0 +1,35 @@
+---
+title: "lend::borrow"
+description: "Borrowing against what was supplied."
+---
+
+<Note>**Spec, not built.** Most need new kinds in `instruments.kinds`. Each has its own trade, and a thread may need tools beyond `trade`. [How to read the spec](/reference/conventions).</Note>
+
+`lend::borrow` borrows against what was supplied. If the collateral falls too far, anyone can liquidate it.
+
+## Fields
+
+| | |
+|---|---|
+| **Its list** | `[[collateral], [owes]]`: what backs the loan, up to 10, and what is owed, one |
+| **You hold** | a loan and the collateral behind it |
+| **Worst case** | the collateral, sold to repay the loan at a penalty |
+| **A thread declares** | `trade: { "lend::borrow": { … } }`, with `sign` |
+| **A thread serves** | the borrow rate, each coin's threshold, and the health factor. Thresholds are set by governance and change over time |
+| **A USD limit measures** | what was borrowed |
+| **Money in the books** | the loan in, interest as it accrues, and a liquidation as a `line` |
+| **Rehearsal** | past rates and prices, with liquidation when health falls below 1. It needs a threshold's history, or it says what it assumed |
+| **`agx test` proves** | health answers and moves with prices, and a liquidation reaches the statement |
+
+### Health factor
+
+On Aave, health factor is the collateral's value, weighted by each coin's liquidation threshold, divided by what is owed. With $10,000 of ETH at an 80% threshold and $6,000 borrowed, it is 1.33.
+
+## Rules
+
+1. Agentix refuses the mode everywhere until it is built.
+2. Below a health factor of 1, the position can be liquidated.
+
+## See also
+
+- [About on-chain modes](/modes/on-chain)

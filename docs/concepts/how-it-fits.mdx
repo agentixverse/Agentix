@@ -11,7 +11,7 @@ description: "The tradespace, its sectors and orbs, and what sits outside the bo
 │ Tradespace: studio (templates, tests) · threads · tradespace policy   │
 │ └ Sector: journal · actions · positions · policy · scout              │
 │    ├ Orbs, the lanes: one network thread each · extensions · policy   │
-│    ├ Deployments: a strategy live, its clusters across the lanes      │
+│    ├ Deployments: a strategy live, its trades across the lanes        │
 │    └ Missions: one per orb and asset list · each with a manager       │
 └───────────────────────────────────────────────────────────────────────┘
   Outside: venues & chains · extra data · the model · you
@@ -19,7 +19,7 @@ description: "The tradespace, its sectors and orbs, and what sits outside the bo
 
 ## The host
 
-The host builds infrastructure and serves no one directly, like a government. Its roads: [the modules](/threads/bus), each with a written spec and an impl the host picks, and the bus under them, where every piece of data travels as a message; each thread's store, for its own durable files; and the workerd sandbox every thread and strategy runs in. Network threads are the only threads the host calls into. Its laws: [the door](/concepts/door), the only way money moves, with its [kill switch](/threads/kill-switch); and the record, the journal. Threads build everything else on top.
+The host builds infrastructure and serves no one directly, like a government. Its roads: [the modules](/reference/threads/rooms/overview), each with a written spec and an impl the host picks, and the bus under them, where every piece of data travels as a message; each thread's store, for its own durable files; and the workerd sandbox every thread and strategy runs in. Network threads are the only threads the host calls into. Its laws: [the door](/concepts/door), the only way money moves, with its [kill switch](/reference/laws/kill-switch); and the record, the journal. Threads build everything else on top.
 
 ## Tradespace
 
@@ -27,7 +27,7 @@ Everything one user has: every template, every installed thread, and the tradesp
 
 ## Sector
 
-**One shared file that many cooks work on.** A sector holds a journal, actions and positions, plus its orbs, deployments and missions. It is not a strategy and never a backtest. A sector is either **paper** or **live**: a paper sector's orders go to [the paper venue](/threads/paper), with real prices and a simulated account, so a forward test can never reach real money. A live sector holds no simulated thread. See [The sector](/concepts/sector).
+**One shared file that many cooks work on.** A sector holds a journal, actions and positions, plus its orbs, deployments and missions. It is not a strategy and never a backtest. A sector is either **paper** or **live**: a paper sector's orders go to [the paper venue](/reference/threads/paper-venue), with real prices and a simulated account, so a forward test can never reach real money. A live sector holds no simulated thread. See [The sector](/concepts/sector).
 
 ## Orb
 
