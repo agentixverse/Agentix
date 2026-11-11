@@ -5,7 +5,7 @@ description: "The only place an action is created, and how it moves to done."
 
 <Note>**Built,** for trades, on one orb per deployment. Not built: more than one trade per coin (build plan 6.8), transfers and signatures. [How to read the spec](/reference/conventions).</Note>
 
-**An action is anything done to the outside world:** a trade, a transfer or a signature. Only the door creates one, whoever asks: [the composer](/concepts/composer), the scout, a manager, you, or policy itself.
+**An action is anything done to the outside world:** a trade, a transfer or a signature. Only the door creates one, whoever asks: [the composer](/concepts/composer), the scout, you, or policy itself.
 
 ## What the door checks, in order
 
@@ -54,7 +54,7 @@ stateDiagram-v2
 - `done` and `failed` are final. A fill that arrives for a final action isn't applied: it is journaled and the orb gets a `reduce` kill, because money may have moved.
 - **If a thread never answers again,** you can write off an `unknown` action by hand. It is journaled under your name, and it is the only other way out of `unknown`.
 - A fill is accepted only if it names this action, its assets and side. It is written as a journal entry citing the action.
-- Who started each action is recorded: `composer`, `scout`, `manager`, `user` or `policy`. Built today it is `reflex`.
+- Who started each action is recorded: `composer`, `scout`, `user` or `policy`. Built today there are also `reflex` and `manager`.
 
 <Note>On-chain, Agentix's key store signs only for an action the door has admitted. That stops a buggy thread from moving money outside the record.</Note>
 

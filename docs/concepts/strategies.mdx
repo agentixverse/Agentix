@@ -88,7 +88,7 @@ A test over a range where live ran replays those recorded answers. Everywhere el
 | Where | the studio | a deployment in a paper sector | a deployment in a live sector |
 | Its bars come from | the threads' stores, in the order each became visible | the bus, as bars close | the bus, as bars close |
 | Orders are answered by | the engine, with [the costs you set](#a-test) | the paper venue, through the door | the venue, through the door |
-| Agents | none, and their recorded answers where live ran | the scout and managers | the scout and managers |
+| Agents | none, and their recorded answers where live ran | each mission's scout | each mission's scout |
 | What is kept | only its report | the journal | the journal |
 | Can't tell you | what the agents would have said | what would have happened last year | — |
 
@@ -199,7 +199,7 @@ Built: values from you and the template, matching needs, the refusal that names 
 
 | | Route | What happens |
 |---|---|---|
-| **Pause** | `POST /deployments/:id/pause` | no new entries. Exits and managers keep running. Bars it misses aren't replayed when it resumes |
+| **Pause** | `POST /deployments/:id/pause` | no new entries. Exits and each live mission's scout keep running. Bars it misses aren't replayed when it resumes |
 | **Resume** | `POST /deployments/:id/resume` | entries open again, from the next bar |
 | **Undeploy** | `POST /deployments/:id/undeploy` | ends it, for good. With nothing open, it stops at once. With something open and no choice made, it's refused, naming what's open, so you choose: |
 | | `{ "close": false }` | keep what it holds: it winds down, exits keep running, and the last close stops it |
@@ -223,4 +223,4 @@ Every trade comes from a deployment, so every position has an exit. A trade you 
 
 **With no model set,** the app's order ticket opens instead, with what you asked for filled in. You pick a template for its exits, and its values arrive prefilled; you complete the rest and approve. Everything after that is the same.
 
-Only new risk goes this way. Closing all or part of a mission and arming a stop stay instant: you, or the mission's manager, ask the door directly. There is no way to start a trade without a deployment.
+Only new risk goes this way. Closing all or part of a mission and arming a stop stay instant: you, or the mission's scout, ask the door directly. There is no way to start a trade without a deployment.

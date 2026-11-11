@@ -32,7 +32,7 @@ Each name says what is still allowed. Under `reduce`, only what takes risk off g
 
 ## The rules
 
-1. **One way in.** Everything that sends anything asks the door, and the door asks the kill switch: the composer, the scout, every manager, the API, and later transfers. A trade the user asks for, even from a panel's Buy button, enters through a strategy. Nothing has a path around it.
+1. **One way in.** Everything that sends anything asks the door, and the door asks the kill switch: the composer, every scout, the API, and later transfers. A trade the user asks for, even from a panel's Buy button, enters through a strategy. Nothing has a path around it.
 2. **A set, not a flag.** Many kills can stand at once. The strongest level over a thing wins: `freeze` over `flatten` over `reduce`. A thing is covered by its own kills and by every scope above it.
 3. **Lifting ends one kill only.** It never ends another.
 4. **Only the declared lifter can lift.** The user can't lift a kill that ends on its own condition.
@@ -89,7 +89,7 @@ If it was the price source, it stops being the source at once. USD reads refuse,
 | Close part of it | allowed | allowed | the whole is closed | refused |
 | Arm a stop | allowed | allowed | refused: it is closing anyway | refused |
 | Cancel a stop | allowed | allowed | only to close | refused |
-| A manager's tools | allowed | closes and stops only | none: it is closing | none |
+| A scout's tools on a live mission | allowed | closes and stops only | none: it is closing | none |
 | A trade the user asks for | allowed | refused | refused | refused |
 | A transfer out | per policy | refused | refused | refused |
 | Read balances, ask about an action | allowed | allowed | allowed | allowed |

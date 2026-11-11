@@ -5,7 +5,7 @@ description: "How a paper sector trades on a real thread's real data, without an
 
 <Note>**Built (build plans 2.1b, 2.2, 3.1e):** the entry in front of a real thread, starting money, balance checks and holds, fills, wake and replay, the statement and drills. Limit orders come with build plan 9.4; until then the door sends only market and stop orders. A paper orb's reports don't list [the gaps below](#what-it-cant-show) until build plan 8.1.</Note>
 
-A paper orb uses the real thread, such as Binance, with its real prices and its real rules. Everything above the thread runs as it does live: the composer, the scout, the managers, the door, the kill switch, the journal and the books. **Only the spec's money routes are replaced,** by a venue that keeps a simulated account. The thread and its author have nothing to do for this.
+A paper orb uses the real thread, such as Binance, with its real prices and its real rules. Everything above the thread runs as it does live: the composer, the scouts, the door, the kill switch, the journal and the books. **Only the spec's money routes are replaced,** by a venue that keeps a simulated account. The thread and its author have nothing to do for this.
 
 ## Who answers what
 
@@ -115,7 +115,7 @@ A **drill** is run with `POST /orbs/:id/drills`. Each is journaled as a drill.
 | Drill | What it rehearses |
 |---|---|
 | Lose the next reply | `unknown`, and asking about the same action id |
-| Reject the next order | a refusal the manager has to handle |
+| Reject the next order | a refusal the scout has to handle |
 | Change a balance on the statement | suspense, the freeze, and the compliance officer |
 | Close a position on the statement | a position gone or disputed, and its frozen exits |
 | Show a position nobody opened | never adopted, and no new risk |

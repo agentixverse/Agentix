@@ -32,7 +32,7 @@ Item body, the entry as written:
 | `body.mission_id` | the mission the entry belongs to, or `null` |
 | `body.seq` | the entry's order in its sector |
 | `body.type` | the entry's type |
-| `body.by` | who wrote it: a thread, the composer, the scout, a manager, the user or the host |
+| `body.by` | who wrote it: a thread, the composer, the scout, the user or the host |
 | `body.cause` | the id of what led to it, or `null` |
 | `body.content` | the type's own fields. Money is always `{ amount, asset, decimals }` |
 
@@ -42,9 +42,8 @@ Item body, the entry as written:
 |---|---|---|
 | The mission's life | `mission.started`, `mission.live`, `mission.closed` | the host |
 | What the composer told the scout | `block.notified`, `block.asked`, `block.failed` | the composer |
-| What the scout did | `scout.said`, `scout.answered`, `agent.read` | the scout |
+| What the scout did | `scout.said`, `scout.answered`, `scout.failed`, `agent.read` | the scout |
 | What the user said | `chat`, `user.feedback` | the user |
-| What a manager said | `manager.said`, `manager.failed` | the manager |
 | The strategy | `signal`, `no_go`, `block.unknown` | the composer |
 | The door | `blocked`, `refused`, `entry.levels`, `action.written_off` | the door |
 | Fills | `fill`, `fill.not_applied`, `position.dust` | the door |
@@ -72,7 +71,7 @@ A thread's own types, from `contributes.journal_types` in its manifest, are publ
 | `block.notified` | the block's number and title, its `directions`, and the values it read |
 | `block.asked` | the same, plus the deadline |
 | `block.failed` | the block, and the error that reached the top |
-| `scout.said` | `kind`: `analysis`, `confidence` or `reflection`; the text; a confidence from 0 to 1, when the scout gives one |
+| `scout.said` | `kind`: `analysis`, `confidence`, `reflection` or `reply`, a reply being its answer to the user; the text; a confidence from 0 to 1, when the scout gives one |
 | `scout.answered` | the tool it called, its input, each block it changed, and each that refused it with the reason |
 | `user.feedback` | the entry it is about, and the user's rating or comment |
 
@@ -84,7 +83,7 @@ A thread's own types, from `contributes.journal_types` in its manifest, are publ
 4. The record is stored once, per sector, in `seq` order. A mission's journal is the entries with its `mission_id`.
 5. An entry is published once it is written, never before. An entry that failed its type's schema is never published.
 6. An entry never changes, so an item's body never changes.
-7. A closed mission's journal stays readable, and takes no new entry except `chat`, `manager.said` and `user.feedback`.
+7. A closed mission's journal stays readable, and takes no new entry except `chat`, `scout.said` and `user.feedback`.
 8. The room is private to its sector. Only that sector's listeners may join.
 9. A kill over a mission is written in that mission's journal. A kill on anything wider is written once, with no `mission_id`.
 10. A gap is filled from the journal itself, by `seq`, with the `agentix.journal` tool.

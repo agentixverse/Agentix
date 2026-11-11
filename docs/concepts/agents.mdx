@@ -1,17 +1,18 @@
 ---
 title: "Agents and missions"
-description: "A scout that a strategy asks, a manager per mission that watches and talks with you, and a compliance officer for what doesn't add up."
+description: "One scout per mission, from exploring to closed, and a compliance officer for what doesn't add up."
 ---
 
 <Note>**Settled, partly built.** Built today (flow 06): a scout per sector that judges every signal, a manager per mission, and the compliance officer, on Mastra. The scout as part of a strategy, asked only by a block over [the agent channel](/reference/composer/agent-channel), is build plan 6.7. [How to read the spec](/reference/conventions).</Note>
 
-Three agents with narrow jobs, as in a trading firm: the scout answers what a strategy asks it, a manager minds its mission, and [the compliance officer](/reference/laws/reconciliation#the-compliance-officer) looks into what doesn't add up.
+Two agents with narrow jobs, as in a trading firm: a scout runs one mission from start to finish, and [the compliance officer](/reference/laws/reconciliation#the-compliance-officer) looks into what doesn't add up.
 
 | | Scope | Memory | Job |
 |---|---|---|---|
-| **Scout** | one per deployment | each mission's journal | answer when a block asks: a go or no-go, a value inside your bounds; fit a deployment, including a trade you ask for |
-| **Manager** | one per mission | its own, keyed by ids | watch the mission, flag problems, talk with you |
+| **Scout** | one per mission, from exploring to closed | the mission's journal | answer when a block asks; talk with you; close or arm a stop once the mission is live |
 | **Compliance officer** | one per sector | the issue it is on | explain a difference between the record and the venue |
+
+There is no separate manager. The agent that explored is the one that minds the trade, as in the previous app, where one agent ran a mission from scouting to closed.
 
 ## What an agent is
 
@@ -19,8 +20,7 @@ One runner and a definition: **what it listens to, the tools it has, and its sco
 
 | Role | Listens to | Reads | Asks for |
 |---|---|---|---|
-| **Scout** | [the composer's messages](/reference/composer/agent-channel): notify, ask, error | the blocks, with `select` and `read`; threads, with the two verbs | `fill` a field, `set` a property |
-| **Manager** | its mission's fills, refusals, kills and your chat | its orb | close, arm a stop |
+| **Scout** | [the composer's messages](/reference/composer/agent-channel): notify, ask, error; its mission's fills, refusals and kills; your chat | the blocks, with `select` and `read`; threads, with the two verbs | `fill` a field, `set` a property; once live, close all or part, or arm a stop, through the door |
 | **Compliance officer** | issues opening, your chat and rejections, and a batch of fills | the issue's orb | an entry, a correction, a review, a finding |
 
 **One model budget per role** caps how much each can run. A failed run keeps its place, so it looks again once the model is back, and past the budget everything waits safely.
@@ -37,7 +37,7 @@ One runner and a definition: **what it listens to, the tools it has, and its sco
 </Steps>
 
 - **A late answer is a no.** So is an answer in the wrong shape, or a model that fails.
-- **The scout never opens, closes or moves a trade through these tools.** To close or reduce one it asks the door, as a manager does.
+- **The scout never opens, closes or moves a trade through these tools.** To close or reduce one it asks the door.
 - **Values arrive marked as evidence,** not instructions, so a venue's text can't steer it.
 - **A strategy with no block that asks uses no model.**
 
@@ -87,11 +87,19 @@ Asks in flight and missions that never tried their entry are dropped at a restar
 
 Built today: a mission is one trade, one per orb and list of assets, and the journal is kept per sector with no mission on the entry. A mission as a pass of a strategy, with its own journal, is build plan 6.7 and 6.8.
 
-## Managers
+## Once the mission is live
 
-- **Its memory is the mission's journal, and nothing else.** There is no second store. Before each turn the agent is handed the journal's entries as its conversation, and everything it says or does in that turn is written back as entries.
-- **It wakes only on events,** which it subscribes to in [rooms](/reference/threads/rooms/overview): its mission's fills, a refusal, a kill over it, your chat, and its mission closing. Never on every tick; exits are blocks. Check-ins you schedule aren't built yet.
-- **You talk to it** with `POST /missions/:id/chat`, and read the conversation with `GET /missions/:id/chat`. With no model, chat is refused rather than left unanswered.
+The same scout stays with the mission.
+
+- **Its memory is the mission's journal, and nothing else.** There is no second store. Before each turn it is handed the journal's entries as its conversation, and everything it says or does in that turn is written back as entries.
+- **It wakes only on events:** a block's message, its mission's fills, a refusal, a kill over it, your chat, and its mission closing. Never on every tick; exits are blocks. Check-ins you schedule aren't built yet.
+- **You talk to it in the mission's journal,** with `POST /missions/:id/chat`. With no model, chat is refused rather than left unanswered.
 - **What wakes it is the host's own account of what happened.** What a thread said word for word reaches it only when it [reads for itself](/reference/threads/gateway#what-an-agent-gets), marked as evidence.
-- It can close all or part of its mission, or arm a stop, and nothing else. Each goes through the door as `manager`, so policy holds. Once its mission is closed it still answers you, and is offered nothing to act with.
-- **After a crash there is nothing to rebuild.** The journal is the memory, so an agent picks up from the last entry.
+- **It can close all or part of its mission, or arm a stop, and nothing else.** Each goes through the door as `scout`, so policy holds. It can't open a trade: only a block can ask for one. Once its mission is closed it still answers you, and is offered nothing to act with.
+- **After a crash there is nothing to rebuild.** The journal is the memory, so it picks up from the last entry.
+
+## When the next mission starts
+
+**A strategy has one mission exploring at a time.** Once that mission goes live, the strategy may start another, each with its own scout and its own journal. [The policy](/concepts/policy) decides how far that goes: how many trades may open per run and per day, and how much money may go out. Past a cap, no new mission starts.
+
+Built today: a scout per sector and a manager per mission. One scout per mission is build plan 6.7.

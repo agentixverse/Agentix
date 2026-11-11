@@ -21,7 +21,7 @@ A retried command finds what it already made, by its `command_id`, compared with
 | `actions` | the door's record: one row per action, its trade as [its mode's JSON](/modes/overview#a-trade), kept whole, and its state | the execution half of `trade_actions`; `intents` (armed state now lives in the block) |
 | `templates`, `template_versions` | a template and its versions, each with its blocks and its own values; a version never changes | the strategy tables |
 | `tests` | studio runs: setup, state and report. A test writes nothing else: its trades are calculated, and appear only in the report | the legacy backtest tables |
-| `managers` | one per mission: its state, and the journal `seq` it has read to | new |
+| `scouts` | one per mission: its state, and the journal `seq` it has read to. Built today as `managers` | new |
 | `briefs` | what the scout saw for a decision, kept under its hash. A brief never changes | new |
 
 ## Files
@@ -37,7 +37,7 @@ A retried command finds what it already made, by its `command_id`, compared with
 
 1. Delivery of a job is at least once, so a job must be safe to run twice.
 2. Money never moves from a job on its own.
-3. What the user wrote and what a manager said are journal entries.
+3. What the user wrote and what a scout said are journal entries.
 4. Portfolio snapshots are not a table: they are worked out from fills, or written as a daily journal entry.
 
 ## See also
