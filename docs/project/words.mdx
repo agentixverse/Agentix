@@ -28,7 +28,7 @@ description: "Agentix uses its original words. A new word has to prove no existi
 | **policy** | Blocks that belong to a place: tradespace, sector, orb | "Sector Policy" |
 | **scout** | A strategy's agent: it answers when a block asks | the agents page |
 | **mission** | One pass of a strategy, from exploring to out of the market. It can hold several trades | `trade_actions`, with its `scouting`, `live` and `closed` |
-| **manager** | The mission's agent, with its own memory | the agents page |
+| **manager** | The mission's agent. Its memory is the mission's journal | the agents page |
 | **journal** | A mission's own record, from the moment it starts exploring: narrative and facts in one transcript. Stored once per sector, with the mission on every entry | `journal_entries`, the Action Room |
 | **action** | Anything done to the outside world: a trade, a transfer or a signature | `trade_actions` |
 | **fill** | What a thread reports back for an action, kept in the journal | `fills` |
@@ -47,7 +47,7 @@ description: "Agentix uses its original words. A new word has to prove no existi
 
 **Retired:** cluster, Book, books, log, ledger, views, cursor, envelope, Vault, supervisor, operation, receipt, intent (now a block's armed state), probe as a separate noun (now a block kind), attempt, workload, invocation, continuation, watcher (now the reflex), tape (now market data, the thread's), the clock as a thing, beat, fenced (now `freeze`), halt and force_exit as levels (now `reduce` and `flatten`), highway (now the bus), lanes (MCP rides the bus).
 
-<Note>Mastra calls a conversation a "thread". That word stays inside the agent memory store; everywhere else, a thread is an Agentix thread.</Note>
+<Note>Mastra calls a conversation a "thread". Agentix doesn't use it: an agent's conversation is its mission's journal, and a thread is always an Agentix thread.</Note>
 
 ## Sources
 

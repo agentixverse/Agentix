@@ -96,6 +96,9 @@
 - [ ] **Do.** The rooms `journal.<sector>.<mission>` and `journal.<sector>`.
 - [ ] **Do.** The mission's journal as a transcript in the app, read-only once closed, as the old Action Room was (`agentix-retarded/app/src/routes/_main/actions/$actionId.tsx`).
 - [ ] **Do.** `GET /missions/:id/journal`, beside the chat routes.
+- [ ] **Do.** One store, decided 2026-11-11: the journal is the agents' memory. Remove the framework's `Memory` and its `memory.db` (`host-old/src/agents/runner.ts:18`); hand the model its conversation built from the mission's journal on each call; write the model's text, each tool call and each result as entries from the harness. No log tool.
+- [ ] **Check.** That Mastra runs with no memory and no storage of its own when the messages are passed in on each call. If it can't, give it a storage adapter that reads and writes the journal.
+- [ ] **Check.** How long a mission's journal may get before the conversation built from it needs cutting or summarising, and where the summary is kept: as an entry.
 - [ ] **Decide.** Does a manager still exist per mission, now that the scout writes in the mission's journal? The pages keep both.
 - [ ] **Do.** `docs/reference/laws/state-machine.mdx` and `permutations.mdx` still describe a mission as one trade with `opening`.
 - [ ] **Do.** The schedule rule: start an exploration only when none of the strategy's is still exploring.

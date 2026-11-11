@@ -88,6 +88,9 @@ A thread's own types, from `contributes.journal_types` in its manifest, are publ
 8. The room is private to its sector. Only that sector's listeners may join.
 9. A kill over a mission is written in that mission's journal. A kill on anything wider is written once, with no `mission_id`.
 10. A gap is filled from the journal itself, by `seq`, with the `agentix.journal` tool.
+11. The journal is the only record of what an agent said and did. No agent memory is kept anywhere else.
+12. An agent never writes its own entries with a tool. The harness writes one entry for the model's text and one for each tool call with its result, in the turn they happen.
+13. An agent's conversation for a turn is built from its mission's journal, oldest first.
 
 ## Example
 

@@ -45,6 +45,24 @@ One runner and a definition: **what it listens to, the tools it has, and its sco
 
 **You can ask the scout for a trade** ("buy 1 ETH on Main, stop 5% below"). It fits a one-trade deployment with your exits, you approve it, and the strategy enters through the door. See [a trade you ask for](/concepts/strategies#a-trade-you-ask-for).
 
+## One record for everyone
+
+**The journal is the one substrate. You, the agents, the tools and the composer all write to it, and all read from it.**
+
+| Writer | Writes |
+|---|---|
+| You | what you say, and your feedback |
+| The composer | what a block told or asked the scout, and errors |
+| An agent | what it said, and each tool it called |
+| A tool | its result, as part of the call's entry |
+| The door and the threads | fills, refusals, kills |
+
+- **An agent has no log tool.** It doesn't choose what to show you. The harness writes every turn itself: the model's text, each tool call and each result. So nothing an agent did can be missing from what you read.
+- **The store is Agentix's own.** The model framework keeps no memory and no database. It is handed the conversation, built from the journal, on each call.
+- **What the model sees and what you see are the same entries.** There is one copy, so they can't disagree.
+
+Built today: agent memory in a second database, `memory.db`, kept by the framework. Moving it into the journal is build plan 6.7.
+
 ## Missions
 
 **A mission is one pass of a strategy, from the moment it starts looking to the moment it is out of the market.** It begins as an [exploration](/reference/composer/interface), with no money at stake. When its first trade opens it is a run. It can hold more than one trade, each with its own id, and [the policy](/concepts/policy) caps how many.
@@ -71,9 +89,9 @@ Built today: a mission is one trade, one per orb and list of assets, and the jou
 
 ## Managers
 
-- Memory lives in the Mastra DB, with resource `sector:<id>` and the mission id as the conversation. Never names.
+- **Its memory is the mission's journal, and nothing else.** There is no second store. Before each turn the agent is handed the journal's entries as its conversation, and everything it says or does in that turn is written back as entries.
 - **It wakes only on events,** which it subscribes to in [rooms](/reference/threads/rooms/overview): its mission's fills, a refusal, a kill over it, your chat, and its mission closing. Never on every tick; exits are blocks. Check-ins you schedule aren't built yet.
 - **You talk to it** with `POST /missions/:id/chat`, and read the conversation with `GET /missions/:id/chat`. With no model, chat is refused rather than left unanswered.
 - **What wakes it is the host's own account of what happened.** What a thread said word for word reaches it only when it [reads for itself](/reference/threads/gateway#what-an-agent-gets), marked as evidence.
 - It can close all or part of its mission, or arm a stop, and nothing else. Each goes through the door as `manager`, so policy holds. Once its mission is closed it still answers you, and is offered nothing to act with.
-- **The journal is truth; memory is the manager's notes.** After a crash, a manager rebuilds from the journal.
+- **After a crash there is nothing to rebuild.** The journal is the memory, so an agent picks up from the last entry.

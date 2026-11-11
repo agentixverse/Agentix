@@ -21,7 +21,7 @@ description: "Every failure is caught in one place and leaves a journal entry wi
 | A venue rate limits you | [the gate](/reference/threads/errors#the-gate) | routine calls wait the venue's time; no kill; closes still go first; new entries are refused with the time left |
 | A login stops working | the thread's error | the orb gets `reduce` with that reason until a call succeeds; you are told |
 | A thread answers with garbage | the parse at the boundary | that answer is refused and journaled; nothing above it sees it |
-| A manager loses its memory | the journal | it rebuilds its view from the journal |
+| An agent restarts | the journal | it has no memory of its own to lose: it is handed the mission's journal again |
 | An update asks for more | trust | the new release stays paused until you re-trust it; the old one keeps running |
 | A balance changes with no action | reconciliation | the difference waits in suspense and the orb takes no new risk; the compliance officer investigates and proposes, and you approve what matters |
 

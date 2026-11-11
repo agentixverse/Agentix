@@ -31,7 +31,7 @@ A retried command finds what it already made, by its `command_id`, compared with
 | `releases/<hash>/` in the data folder | a release's files, checked against the hash before they run |
 | `sandboxes/` | a running sandbox's files. Removed when it stops or at the next boot |
 | `jobs.db` | background jobs, owned by [bunqueue](https://bunqueue.dev), with no Redis. Every job is written with `durable: true` |
-| `memory.db` | agent memory, in the Mastra DB, keyed by id: resource `sector:<id>`, one conversation per mission |
+| `memory.db` | built today, and going: agent memory kept by the model framework. An agent's memory is the journal, in the sector's own database |
 
 ## Rules
 
