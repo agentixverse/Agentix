@@ -35,7 +35,12 @@ function steps(): Step[] {
 }
 
 const STEPS = steps();
-const STEP_IDS = new Set(STEPS.map((s) => s.id));
+/** A finished step leaves the plan for the history ("How every step is done", 10), and is still a step
+ * the plan and the docs may name. */
+const DONE_IDS = new Set(
+  [...readFileSync(join(ROOT, "context/build-history.md"), "utf8").matchAll(/^### (\d+\.\d+[a-z]?) · /gm)].map((m) => m[1]!),
+);
+const STEP_IDS = new Set([...STEPS.map((s) => s.id), ...DONE_IDS]);
 
 /** Steps the plan may name without a heading: 12.2 was removed (decision 49); 12.6 exists only if 11.2 says yes. */
 const NAMED_WITHOUT_HEADING = new Set(["12.2", "12.6"]);

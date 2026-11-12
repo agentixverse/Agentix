@@ -1,0 +1,271 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "composer.event.schema.json",
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "data"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The event's id. An ask's id is made from it (runtime rule 8)."
+        },
+        "room": {
+          "type": "string",
+          "minLength": 1
+        },
+        "items": {
+          "description": "The room's recent items, oldest first.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "time": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "Milliseconds since the epoch."
+              },
+              "visible_at": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "Milliseconds since the epoch."
+              },
+              "body": {}
+            },
+            "required": [
+              "id",
+              "time",
+              "body"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "error": {
+          "description": "The thread's error, in place of items.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "message"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "room"
+      ],
+      "additionalProperties": false,
+      "title": "data"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "door"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The event's id. An ask's id is made from it (runtime rule 8)."
+        },
+        "ask": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The id of the ask this answers."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "refused",
+            "sent",
+            "unknown",
+            "resting",
+            "done",
+            "failed"
+          ],
+          "description": "The action's state, as the door has it."
+        },
+        "filled": {
+          "description": "How much has filled, in the base's smallest unit.",
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        "trade": {
+          "description": "The trade's id, once the door gives one.",
+          "type": "string"
+        },
+        "reason": {
+          "description": "Why, when refused or failed.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "ask",
+        "status"
+      ],
+      "additionalProperties": false,
+      "title": "door"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "clock"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The event's id. An ask's id is made from it (runtime rule 8)."
+        },
+        "room": {
+          "type": "string",
+          "pattern": "^clock\\.[0-9]+[smhdw]$"
+        },
+        "time": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Milliseconds since the epoch."
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "room",
+        "time"
+      ],
+      "additionalProperties": false,
+      "title": "clock"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "agent"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The event's id. An ask's id is made from it (runtime rule 8)."
+        },
+        "mission": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "tool": {
+          "type": "string",
+          "enum": [
+            "select",
+            "read",
+            "fill",
+            "set"
+          ],
+          "description": "One of the four block tools."
+        },
+        "input": {}
+      },
+      "required": [
+        "kind",
+        "id",
+        "mission",
+        "tool",
+        "input"
+      ],
+      "additionalProperties": false,
+      "title": "agent"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "edit"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The event's id. An ask's id is made from it (runtime rule 8)."
+        },
+        "mission": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "tool": {
+          "type": "string",
+          "enum": [
+            "select",
+            "read",
+            "fill",
+            "set"
+          ],
+          "description": "One of the four block tools."
+        },
+        "input": {}
+      },
+      "required": [
+        "kind",
+        "id",
+        "mission",
+        "tool",
+        "input"
+      ],
+      "additionalProperties": false,
+      "title": "edit"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "mission"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The event's id. An ask's id is made from it (runtime rule 8)."
+        },
+        "mission": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "The new mission's id, minted by the host."
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "mission"
+      ],
+      "additionalProperties": false,
+      "title": "mission"
+    }
+  ],
+  "title": "An event",
+  "description": "Everything that can change a strategy, one at a time."
+}

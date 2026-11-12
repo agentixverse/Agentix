@@ -35,6 +35,18 @@ Everything that can change the strategy arrives as one of these.
 | `edit` | the user, in the app | the same, by hand |
 | `mission` | the host, on the strategy's `explore` schedule | "start mission 32". The host sends one only when none of the strategy's missions is exploring and the policy's caps allow a trade. The runtime makes the mission's block states from it, with the id it carries |
 
+Every event carries `kind` and `id`; an ask's id is made from the event's (rule 8). Its schema is `composer.event.schema.json`:
+
+| Kind | Also carries |
+|---|---|
+| `data` | `room`, and either `items`, the room's recent items oldest first, or `error` |
+| `door` | `ask`, the id it answers; `status`, the action's state; and `filled`, `trade` and `reason` where they apply |
+| `clock` | `room` and `time` |
+| `agent`, `edit` | `mission`; `tool`, one of `select`, `read`, `fill`, `set`; and its `input` |
+| `mission` | `mission`, the new mission's id |
+
+What `next()` and `answer()` give back is `composer.answer.schema.json`: `idle`; `gather` with `calls`, each `{ connection, tool, input, deadline_ms }`; or `commit` with `save`, which the host stores without reading, and `outbox`, each ask `{ id, mission, block, to, body }`, sent once it is saved.
+
 A tool's answer is not an event. It is gathered inside the cycle that asked for it. The host writes each answer it gathered for a tool that isn't `pure` as a `tool.answered` entry in the mission's journal, so a replay can read it.
 
 ### Asks

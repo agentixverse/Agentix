@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "composer.threshold.schema.json",
+  "type": "object",
+  "properties": {
+    "result": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "string",
+          "const": "cant_say"
+        }
+      ],
+      "description": "`true`, `false`, or `cant_say` when a fact is missing or the formula errs."
+    },
+    "reason": {
+      "description": "Why it can't say.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "result"
+  ],
+  "additionalProperties": false,
+  "title": "What threshold gives back",
+  "description": "True, false, or can't say."
+}

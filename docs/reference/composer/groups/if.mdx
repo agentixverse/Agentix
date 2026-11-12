@@ -21,7 +21,7 @@ An `if` holds branches, each with a CEL guard, read top to bottom. The first bra
 |---|---|
 | `type` | `"if"` |
 | `title`, `each` | as on [`line`](/reference/composer/groups/line#fields) |
-| `children` | branches. Each is `{ "guard": "<CEL>", "children": [...] }`. The last has no `guard`: it is the `else` |
+| `children` | branches. Each is `{ "guard": "<CEL>", "children": [...] }`, with an optional `title`. The last has no `guard`: it is the `else` |
 
 ## Rules
 

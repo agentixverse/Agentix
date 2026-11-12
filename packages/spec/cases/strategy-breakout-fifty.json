@@ -1,0 +1,1225 @@
+[
+  {
+    "name": "fifty coins under each, ranked by an all",
+    "proves": [
+      "composer/strategy-file.3",
+      "composer/connections.8"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "breakout-fifty",
+      "explore": {
+        "every": "1h"
+      },
+      "directions": "Buy the strongest breakouts among the majors, two at most.",
+      "connections": {
+        "majors": {
+          "room": "market.binance.{assets}.bar.1h",
+          "assets": [
+            [
+              "binance:BTC",
+              "binance:USDT"
+            ],
+            [
+              "binance:ETH",
+              "binance:USDT"
+            ],
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ],
+            [
+              "binance:BNB",
+              "binance:USDT"
+            ],
+            [
+              "binance:XRP",
+              "binance:USDT"
+            ],
+            [
+              "binance:ADA",
+              "binance:USDT"
+            ],
+            [
+              "binance:DOGE",
+              "binance:USDT"
+            ],
+            [
+              "binance:AVAX",
+              "binance:USDT"
+            ],
+            [
+              "binance:DOT",
+              "binance:USDT"
+            ],
+            [
+              "binance:LINK",
+              "binance:USDT"
+            ],
+            [
+              "binance:TRX",
+              "binance:USDT"
+            ],
+            [
+              "binance:MATIC",
+              "binance:USDT"
+            ],
+            [
+              "binance:TON",
+              "binance:USDT"
+            ],
+            [
+              "binance:SHIB",
+              "binance:USDT"
+            ],
+            [
+              "binance:LTC",
+              "binance:USDT"
+            ],
+            [
+              "binance:BCH",
+              "binance:USDT"
+            ],
+            [
+              "binance:UNI",
+              "binance:USDT"
+            ],
+            [
+              "binance:ATOM",
+              "binance:USDT"
+            ],
+            [
+              "binance:XLM",
+              "binance:USDT"
+            ],
+            [
+              "binance:ETC",
+              "binance:USDT"
+            ],
+            [
+              "binance:FIL",
+              "binance:USDT"
+            ],
+            [
+              "binance:APT",
+              "binance:USDT"
+            ],
+            [
+              "binance:ARB",
+              "binance:USDT"
+            ],
+            [
+              "binance:OP",
+              "binance:USDT"
+            ],
+            [
+              "binance:NEAR",
+              "binance:USDT"
+            ],
+            [
+              "binance:ICP",
+              "binance:USDT"
+            ],
+            [
+              "binance:HBAR",
+              "binance:USDT"
+            ],
+            [
+              "binance:VET",
+              "binance:USDT"
+            ],
+            [
+              "binance:INJ",
+              "binance:USDT"
+            ],
+            [
+              "binance:SUI",
+              "binance:USDT"
+            ],
+            [
+              "binance:IMX",
+              "binance:USDT"
+            ],
+            [
+              "binance:GRT",
+              "binance:USDT"
+            ],
+            [
+              "binance:AAVE",
+              "binance:USDT"
+            ],
+            [
+              "binance:MKR",
+              "binance:USDT"
+            ],
+            [
+              "binance:RNDR",
+              "binance:USDT"
+            ],
+            [
+              "binance:STX",
+              "binance:USDT"
+            ],
+            [
+              "binance:ALGO",
+              "binance:USDT"
+            ],
+            [
+              "binance:EGLD",
+              "binance:USDT"
+            ],
+            [
+              "binance:SAND",
+              "binance:USDT"
+            ],
+            [
+              "binance:MANA",
+              "binance:USDT"
+            ],
+            [
+              "binance:AXS",
+              "binance:USDT"
+            ],
+            [
+              "binance:THETA",
+              "binance:USDT"
+            ],
+            [
+              "binance:FTM",
+              "binance:USDT"
+            ],
+            [
+              "binance:XTZ",
+              "binance:USDT"
+            ],
+            [
+              "binance:EOS",
+              "binance:USDT"
+            ],
+            [
+              "binance:FLOW",
+              "binance:USDT"
+            ],
+            [
+              "binance:CHZ",
+              "binance:USDT"
+            ],
+            [
+              "binance:KAVA",
+              "binance:USDT"
+            ],
+            [
+              "binance:RUNE",
+              "binance:USDT"
+            ],
+            [
+              "binance:SNX",
+              "binance:USDT"
+            ]
+          ],
+          "last": 200,
+          "wake": {
+            "all": "30s"
+          }
+        },
+        "sma50": {
+          "function": "indicators.sma",
+          "when": "majors",
+          "input": "{'values': majors.range.map(b, b.body.close), 'period': 50}"
+        },
+        "size": {
+          "value": {
+            "type": "number",
+            "minimum": 25,
+            "maximum": 75
+          },
+          "set_by": "scout"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot"
+        }
+      },
+      "tree": {
+        "type": "all",
+        "title": "fifty",
+        "children": [
+          {
+            "type": "line",
+            "title": "per coin",
+            "each": "majors",
+            "children": [
+              {
+                "type": "logic",
+                "title": "breakout",
+                "pass": "majors.latest.body.close > sma50.latest"
+              },
+              {
+                "type": "order",
+                "title": "buy",
+                "tags": [
+                  "buys"
+                ],
+                "bound": "once",
+                "via": "venue",
+                "fields": {
+                  "side": "buy",
+                  "type": "market",
+                  "qty": {
+                    "cel": "size"
+                  },
+                  "stop_loss": {
+                    "trigger_price": {
+                      "cel": "majors.latest.body.low"
+                    }
+                  }
+                },
+                "ask": {
+                  "deadline": "30s",
+                  "catch": {
+                    "retry": 3
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "type": "logic",
+            "title": "best two",
+            "bound": {
+              "cooldown": "1h"
+            },
+            "pass": "size($('.buys[state=passed]')) < 2",
+            "on_pass": [
+              [
+                ".buys",
+                "active",
+                true
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    "fits": true
+  },
+  {
+    "name": "a spot order under each over a room list of one asset",
+    "proves": [
+      "modes/spot/overview.11"
+    ],
+    "refused_by": "check",
+    "step": "6.3",
+    "strategy": {
+      "agentix": 1,
+      "name": "breakout-fifty",
+      "explore": {
+        "every": "1h"
+      },
+      "directions": "Buy the strongest breakouts among the majors, two at most.",
+      "connections": {
+        "majors": {
+          "room": "market.binance.{assets}.bar.1h",
+          "assets": [
+            [
+              "binance:BTC",
+              "binance:USDT"
+            ],
+            [
+              "binance:ETH",
+              "binance:USDT"
+            ],
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ],
+            [
+              "binance:BNB"
+            ],
+            [
+              "binance:XRP",
+              "binance:USDT"
+            ],
+            [
+              "binance:ADA",
+              "binance:USDT"
+            ],
+            [
+              "binance:DOGE",
+              "binance:USDT"
+            ],
+            [
+              "binance:AVAX",
+              "binance:USDT"
+            ],
+            [
+              "binance:DOT",
+              "binance:USDT"
+            ],
+            [
+              "binance:LINK",
+              "binance:USDT"
+            ],
+            [
+              "binance:TRX",
+              "binance:USDT"
+            ],
+            [
+              "binance:MATIC",
+              "binance:USDT"
+            ],
+            [
+              "binance:TON",
+              "binance:USDT"
+            ],
+            [
+              "binance:SHIB",
+              "binance:USDT"
+            ],
+            [
+              "binance:LTC",
+              "binance:USDT"
+            ],
+            [
+              "binance:BCH",
+              "binance:USDT"
+            ],
+            [
+              "binance:UNI",
+              "binance:USDT"
+            ],
+            [
+              "binance:ATOM",
+              "binance:USDT"
+            ],
+            [
+              "binance:XLM",
+              "binance:USDT"
+            ],
+            [
+              "binance:ETC",
+              "binance:USDT"
+            ],
+            [
+              "binance:FIL",
+              "binance:USDT"
+            ],
+            [
+              "binance:APT",
+              "binance:USDT"
+            ],
+            [
+              "binance:ARB",
+              "binance:USDT"
+            ],
+            [
+              "binance:OP",
+              "binance:USDT"
+            ],
+            [
+              "binance:NEAR",
+              "binance:USDT"
+            ],
+            [
+              "binance:ICP",
+              "binance:USDT"
+            ],
+            [
+              "binance:HBAR",
+              "binance:USDT"
+            ],
+            [
+              "binance:VET",
+              "binance:USDT"
+            ],
+            [
+              "binance:INJ",
+              "binance:USDT"
+            ],
+            [
+              "binance:SUI",
+              "binance:USDT"
+            ],
+            [
+              "binance:IMX",
+              "binance:USDT"
+            ],
+            [
+              "binance:GRT",
+              "binance:USDT"
+            ],
+            [
+              "binance:AAVE",
+              "binance:USDT"
+            ],
+            [
+              "binance:MKR",
+              "binance:USDT"
+            ],
+            [
+              "binance:RNDR",
+              "binance:USDT"
+            ],
+            [
+              "binance:STX",
+              "binance:USDT"
+            ],
+            [
+              "binance:ALGO",
+              "binance:USDT"
+            ],
+            [
+              "binance:EGLD",
+              "binance:USDT"
+            ],
+            [
+              "binance:SAND",
+              "binance:USDT"
+            ],
+            [
+              "binance:MANA",
+              "binance:USDT"
+            ],
+            [
+              "binance:AXS",
+              "binance:USDT"
+            ],
+            [
+              "binance:THETA",
+              "binance:USDT"
+            ],
+            [
+              "binance:FTM",
+              "binance:USDT"
+            ],
+            [
+              "binance:XTZ",
+              "binance:USDT"
+            ],
+            [
+              "binance:EOS",
+              "binance:USDT"
+            ],
+            [
+              "binance:FLOW",
+              "binance:USDT"
+            ],
+            [
+              "binance:CHZ",
+              "binance:USDT"
+            ],
+            [
+              "binance:KAVA",
+              "binance:USDT"
+            ],
+            [
+              "binance:RUNE",
+              "binance:USDT"
+            ],
+            [
+              "binance:SNX",
+              "binance:USDT"
+            ]
+          ],
+          "last": 200,
+          "wake": {
+            "all": "30s"
+          }
+        },
+        "sma50": {
+          "function": "indicators.sma",
+          "when": "majors",
+          "input": "{'values': majors.range.map(b, b.body.close), 'period': 50}"
+        },
+        "size": {
+          "value": {
+            "type": "number",
+            "minimum": 25,
+            "maximum": 75
+          },
+          "set_by": "scout"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot"
+        }
+      },
+      "tree": {
+        "type": "all",
+        "title": "fifty",
+        "children": [
+          {
+            "type": "line",
+            "title": "per coin",
+            "each": "majors",
+            "children": [
+              {
+                "type": "logic",
+                "title": "breakout",
+                "pass": "majors.latest.body.close > sma50.latest"
+              },
+              {
+                "type": "order",
+                "title": "buy",
+                "tags": [
+                  "buys"
+                ],
+                "bound": "once",
+                "via": "venue",
+                "fields": {
+                  "side": "buy",
+                  "type": "market",
+                  "qty": {
+                    "cel": "size"
+                  },
+                  "stop_loss": {
+                    "trigger_price": {
+                      "cel": "majors.latest.body.low"
+                    }
+                  }
+                },
+                "ask": {
+                  "deadline": "30s",
+                  "catch": {
+                    "retry": 3
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "type": "logic",
+            "title": "best two",
+            "bound": {
+              "cooldown": "1h"
+            },
+            "pass": "size($('.buys[state=passed]')) < 2",
+            "on_pass": [
+              [
+                ".buys",
+                "active",
+                true
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    "fits": false
+  },
+  {
+    "name": "a spot order under each over a room list of three assets",
+    "proves": [
+      "modes/spot/overview.11"
+    ],
+    "refused_by": "check",
+    "step": "6.3",
+    "strategy": {
+      "agentix": 1,
+      "name": "breakout-fifty",
+      "explore": {
+        "every": "1h"
+      },
+      "directions": "Buy the strongest breakouts among the majors, two at most.",
+      "connections": {
+        "majors": {
+          "room": "market.binance.{assets}.bar.1h",
+          "assets": [
+            [
+              "binance:BTC",
+              "binance:USDT"
+            ],
+            [
+              "binance:ETH",
+              "binance:USDT"
+            ],
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ],
+            [
+              "binance:BNB",
+              "binance:USDT",
+              "binance:ETH"
+            ],
+            [
+              "binance:XRP",
+              "binance:USDT"
+            ],
+            [
+              "binance:ADA",
+              "binance:USDT"
+            ],
+            [
+              "binance:DOGE",
+              "binance:USDT"
+            ],
+            [
+              "binance:AVAX",
+              "binance:USDT"
+            ],
+            [
+              "binance:DOT",
+              "binance:USDT"
+            ],
+            [
+              "binance:LINK",
+              "binance:USDT"
+            ],
+            [
+              "binance:TRX",
+              "binance:USDT"
+            ],
+            [
+              "binance:MATIC",
+              "binance:USDT"
+            ],
+            [
+              "binance:TON",
+              "binance:USDT"
+            ],
+            [
+              "binance:SHIB",
+              "binance:USDT"
+            ],
+            [
+              "binance:LTC",
+              "binance:USDT"
+            ],
+            [
+              "binance:BCH",
+              "binance:USDT"
+            ],
+            [
+              "binance:UNI",
+              "binance:USDT"
+            ],
+            [
+              "binance:ATOM",
+              "binance:USDT"
+            ],
+            [
+              "binance:XLM",
+              "binance:USDT"
+            ],
+            [
+              "binance:ETC",
+              "binance:USDT"
+            ],
+            [
+              "binance:FIL",
+              "binance:USDT"
+            ],
+            [
+              "binance:APT",
+              "binance:USDT"
+            ],
+            [
+              "binance:ARB",
+              "binance:USDT"
+            ],
+            [
+              "binance:OP",
+              "binance:USDT"
+            ],
+            [
+              "binance:NEAR",
+              "binance:USDT"
+            ],
+            [
+              "binance:ICP",
+              "binance:USDT"
+            ],
+            [
+              "binance:HBAR",
+              "binance:USDT"
+            ],
+            [
+              "binance:VET",
+              "binance:USDT"
+            ],
+            [
+              "binance:INJ",
+              "binance:USDT"
+            ],
+            [
+              "binance:SUI",
+              "binance:USDT"
+            ],
+            [
+              "binance:IMX",
+              "binance:USDT"
+            ],
+            [
+              "binance:GRT",
+              "binance:USDT"
+            ],
+            [
+              "binance:AAVE",
+              "binance:USDT"
+            ],
+            [
+              "binance:MKR",
+              "binance:USDT"
+            ],
+            [
+              "binance:RNDR",
+              "binance:USDT"
+            ],
+            [
+              "binance:STX",
+              "binance:USDT"
+            ],
+            [
+              "binance:ALGO",
+              "binance:USDT"
+            ],
+            [
+              "binance:EGLD",
+              "binance:USDT"
+            ],
+            [
+              "binance:SAND",
+              "binance:USDT"
+            ],
+            [
+              "binance:MANA",
+              "binance:USDT"
+            ],
+            [
+              "binance:AXS",
+              "binance:USDT"
+            ],
+            [
+              "binance:THETA",
+              "binance:USDT"
+            ],
+            [
+              "binance:FTM",
+              "binance:USDT"
+            ],
+            [
+              "binance:XTZ",
+              "binance:USDT"
+            ],
+            [
+              "binance:EOS",
+              "binance:USDT"
+            ],
+            [
+              "binance:FLOW",
+              "binance:USDT"
+            ],
+            [
+              "binance:CHZ",
+              "binance:USDT"
+            ],
+            [
+              "binance:KAVA",
+              "binance:USDT"
+            ],
+            [
+              "binance:RUNE",
+              "binance:USDT"
+            ],
+            [
+              "binance:SNX",
+              "binance:USDT"
+            ]
+          ],
+          "last": 200,
+          "wake": {
+            "all": "30s"
+          }
+        },
+        "sma50": {
+          "function": "indicators.sma",
+          "when": "majors",
+          "input": "{'values': majors.range.map(b, b.body.close), 'period': 50}"
+        },
+        "size": {
+          "value": {
+            "type": "number",
+            "minimum": 25,
+            "maximum": 75
+          },
+          "set_by": "scout"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot"
+        }
+      },
+      "tree": {
+        "type": "all",
+        "title": "fifty",
+        "children": [
+          {
+            "type": "line",
+            "title": "per coin",
+            "each": "majors",
+            "children": [
+              {
+                "type": "logic",
+                "title": "breakout",
+                "pass": "majors.latest.body.close > sma50.latest"
+              },
+              {
+                "type": "order",
+                "title": "buy",
+                "tags": [
+                  "buys"
+                ],
+                "bound": "once",
+                "via": "venue",
+                "fields": {
+                  "side": "buy",
+                  "type": "market",
+                  "qty": {
+                    "cel": "size"
+                  },
+                  "stop_loss": {
+                    "trigger_price": {
+                      "cel": "majors.latest.body.low"
+                    }
+                  }
+                },
+                "ask": {
+                  "deadline": "30s",
+                  "catch": {
+                    "retry": 3
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "type": "logic",
+            "title": "best two",
+            "bound": {
+              "cooldown": "1h"
+            },
+            "pass": "size($('.buys[state=passed]')) < 2",
+            "on_pass": [
+              [
+                ".buys",
+                "active",
+                true
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    "fits": false
+  },
+  {
+    "name": "a trade connection with assets, read inside each",
+    "proves": [
+      "composer/connections.10"
+    ],
+    "refused_by": "check",
+    "step": "6.3",
+    "strategy": {
+      "agentix": 1,
+      "name": "breakout-fifty",
+      "explore": {
+        "every": "1h"
+      },
+      "directions": "Buy the strongest breakouts among the majors, two at most.",
+      "connections": {
+        "majors": {
+          "room": "market.binance.{assets}.bar.1h",
+          "assets": [
+            [
+              "binance:BTC",
+              "binance:USDT"
+            ],
+            [
+              "binance:ETH",
+              "binance:USDT"
+            ],
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ],
+            [
+              "binance:BNB",
+              "binance:USDT"
+            ],
+            [
+              "binance:XRP",
+              "binance:USDT"
+            ],
+            [
+              "binance:ADA",
+              "binance:USDT"
+            ],
+            [
+              "binance:DOGE",
+              "binance:USDT"
+            ],
+            [
+              "binance:AVAX",
+              "binance:USDT"
+            ],
+            [
+              "binance:DOT",
+              "binance:USDT"
+            ],
+            [
+              "binance:LINK",
+              "binance:USDT"
+            ],
+            [
+              "binance:TRX",
+              "binance:USDT"
+            ],
+            [
+              "binance:MATIC",
+              "binance:USDT"
+            ],
+            [
+              "binance:TON",
+              "binance:USDT"
+            ],
+            [
+              "binance:SHIB",
+              "binance:USDT"
+            ],
+            [
+              "binance:LTC",
+              "binance:USDT"
+            ],
+            [
+              "binance:BCH",
+              "binance:USDT"
+            ],
+            [
+              "binance:UNI",
+              "binance:USDT"
+            ],
+            [
+              "binance:ATOM",
+              "binance:USDT"
+            ],
+            [
+              "binance:XLM",
+              "binance:USDT"
+            ],
+            [
+              "binance:ETC",
+              "binance:USDT"
+            ],
+            [
+              "binance:FIL",
+              "binance:USDT"
+            ],
+            [
+              "binance:APT",
+              "binance:USDT"
+            ],
+            [
+              "binance:ARB",
+              "binance:USDT"
+            ],
+            [
+              "binance:OP",
+              "binance:USDT"
+            ],
+            [
+              "binance:NEAR",
+              "binance:USDT"
+            ],
+            [
+              "binance:ICP",
+              "binance:USDT"
+            ],
+            [
+              "binance:HBAR",
+              "binance:USDT"
+            ],
+            [
+              "binance:VET",
+              "binance:USDT"
+            ],
+            [
+              "binance:INJ",
+              "binance:USDT"
+            ],
+            [
+              "binance:SUI",
+              "binance:USDT"
+            ],
+            [
+              "binance:IMX",
+              "binance:USDT"
+            ],
+            [
+              "binance:GRT",
+              "binance:USDT"
+            ],
+            [
+              "binance:AAVE",
+              "binance:USDT"
+            ],
+            [
+              "binance:MKR",
+              "binance:USDT"
+            ],
+            [
+              "binance:RNDR",
+              "binance:USDT"
+            ],
+            [
+              "binance:STX",
+              "binance:USDT"
+            ],
+            [
+              "binance:ALGO",
+              "binance:USDT"
+            ],
+            [
+              "binance:EGLD",
+              "binance:USDT"
+            ],
+            [
+              "binance:SAND",
+              "binance:USDT"
+            ],
+            [
+              "binance:MANA",
+              "binance:USDT"
+            ],
+            [
+              "binance:AXS",
+              "binance:USDT"
+            ],
+            [
+              "binance:THETA",
+              "binance:USDT"
+            ],
+            [
+              "binance:FTM",
+              "binance:USDT"
+            ],
+            [
+              "binance:XTZ",
+              "binance:USDT"
+            ],
+            [
+              "binance:EOS",
+              "binance:USDT"
+            ],
+            [
+              "binance:FLOW",
+              "binance:USDT"
+            ],
+            [
+              "binance:CHZ",
+              "binance:USDT"
+            ],
+            [
+              "binance:KAVA",
+              "binance:USDT"
+            ],
+            [
+              "binance:RUNE",
+              "binance:USDT"
+            ],
+            [
+              "binance:SNX",
+              "binance:USDT"
+            ]
+          ],
+          "last": 200,
+          "wake": {
+            "all": "30s"
+          }
+        },
+        "sma50": {
+          "function": "indicators.sma",
+          "when": "majors",
+          "input": "{'values': majors.range.map(b, b.body.close), 'period': 50}"
+        },
+        "size": {
+          "value": {
+            "type": "number",
+            "minimum": 25,
+            "maximum": 75
+          },
+          "set_by": "scout"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "all",
+        "title": "fifty",
+        "children": [
+          {
+            "type": "line",
+            "title": "per coin",
+            "each": "majors",
+            "children": [
+              {
+                "type": "logic",
+                "title": "breakout",
+                "pass": "majors.latest.body.close > sma50.latest"
+              },
+              {
+                "type": "order",
+                "title": "buy",
+                "tags": [
+                  "buys"
+                ],
+                "bound": "once",
+                "via": "venue",
+                "fields": {
+                  "side": "buy",
+                  "type": "market",
+                  "qty": {
+                    "cel": "size"
+                  },
+                  "stop_loss": {
+                    "trigger_price": {
+                      "cel": "majors.latest.body.low"
+                    }
+                  }
+                },
+                "ask": {
+                  "deadline": "30s",
+                  "catch": {
+                    "retry": 3
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "type": "logic",
+            "title": "best two",
+            "bound": {
+              "cooldown": "1h"
+            },
+            "pass": "size($('.buys[state=passed]')) < 2",
+            "on_pass": [
+              [
+                ".buys",
+                "active",
+                true
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    "fits": false
+  }
+]

@@ -1,0 +1,4050 @@
+[
+  {
+    "name": "trend-trade, the strategy file page's example",
+    "proves": [
+      "composer/strategy-file.3",
+      "composer/strategy-file.6",
+      "composer/strategy-file.7",
+      "composer/blocks/order.2"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "trend-trade",
+      "directions": "Buy strength on SOL. Stay small when the news is mixed.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "sol": {
+          "room": "market.binance.{assets}.bar.1h",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 200,
+          "wake": "each"
+        },
+        "sma50": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+        },
+        "atr14": {
+          "function": "indicators.atr",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+        },
+        "news": {
+          "room": "data.cryptonews.news-sol",
+          "last": 20,
+          "wake": "each"
+        },
+        "size": {
+          "value": {
+            "type": "number",
+            "minimum": 50,
+            "maximum": 150
+          },
+          "set_by": "scout"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend trade",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "sol.latest.body.close > sma50.latest"
+          },
+          {
+            "type": "logic",
+            "title": "pick size",
+            "asks_scout": "size",
+            "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
+            "ask": {
+              "deadline": "20s",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "tags": [
+              "buys"
+            ],
+            "bound": "once",
+            "via": "venue",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "size"
+              }
+            },
+            "ask": {
+              "deadline": "30s",
+              "catch": {
+                "retry": 3
+              }
+            },
+            "no_return": true
+          },
+          {
+            "type": "all",
+            "title": "guard",
+            "children": [
+              {
+                "type": "order",
+                "title": "stop 2 atr",
+                "via": "venue",
+                "fields": {
+                  "side": "sell",
+                  "type": "stop_loss",
+                  "qty": {
+                    "cel": "size"
+                  },
+                  "trigger_price": {
+                    "cel": "sol.latest.body.close - 2 * atr14.latest"
+                  }
+                },
+                "ask": {
+                  "deadline": "30s",
+                  "catch": {
+                    "retry": 3
+                  }
+                }
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "logic",
+                    "title": "lost trend",
+                    "pass": "sol.latest.body.close < sma50.latest"
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "listen",
+                    "title": "bad news",
+                    "on": "news",
+                    "notify": true,
+                    "pass": "news.latest.body.score < -0.5",
+                    "directions": "Tell me what the news was."
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell on news",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "fits": true
+  },
+  {
+    "name": "explore once",
+    "proves": [
+      "composer/strategy-file.3"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "trend-trade",
+      "directions": "Buy strength on SOL. Stay small when the news is mixed.",
+      "explore": "once",
+      "connections": {
+        "sol": {
+          "room": "market.binance.{assets}.bar.1h",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 200,
+          "wake": "each"
+        },
+        "sma50": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+        },
+        "atr14": {
+          "function": "indicators.atr",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+        },
+        "news": {
+          "room": "data.cryptonews.news-sol",
+          "last": 20,
+          "wake": "each"
+        },
+        "size": {
+          "value": {
+            "type": "number",
+            "minimum": 50,
+            "maximum": 150
+          },
+          "set_by": "scout"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend trade",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "sol.latest.body.close > sma50.latest"
+          },
+          {
+            "type": "logic",
+            "title": "pick size",
+            "asks_scout": "size",
+            "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
+            "ask": {
+              "deadline": "20s",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "tags": [
+              "buys"
+            ],
+            "bound": "once",
+            "via": "venue",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "size"
+              }
+            },
+            "ask": {
+              "deadline": "30s",
+              "catch": {
+                "retry": 3
+              }
+            },
+            "no_return": true
+          },
+          {
+            "type": "all",
+            "title": "guard",
+            "children": [
+              {
+                "type": "order",
+                "title": "stop 2 atr",
+                "via": "venue",
+                "fields": {
+                  "side": "sell",
+                  "type": "stop_loss",
+                  "qty": {
+                    "cel": "size"
+                  },
+                  "trigger_price": {
+                    "cel": "sol.latest.body.close - 2 * atr14.latest"
+                  }
+                },
+                "ask": {
+                  "deadline": "30s",
+                  "catch": {
+                    "retry": 3
+                  }
+                }
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "logic",
+                    "title": "lost trend",
+                    "pass": "sol.latest.body.close < sma50.latest"
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "listen",
+                    "title": "bad news",
+                    "on": "news",
+                    "notify": true,
+                    "pass": "news.latest.body.score < -0.5",
+                    "directions": "Tell me what the news was."
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell on news",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "fits": true
+  },
+  {
+    "name": "a quantity as a plain number",
+    "proves": [
+      "composer/blocks/order.9"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "trend-trade",
+      "directions": "Buy strength on SOL. Stay small when the news is mixed.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "sol": {
+          "room": "market.binance.{assets}.bar.1h",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 200,
+          "wake": "each"
+        },
+        "sma50": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+        },
+        "atr14": {
+          "function": "indicators.atr",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+        },
+        "news": {
+          "room": "data.cryptonews.news-sol",
+          "last": 20,
+          "wake": "each"
+        },
+        "size": {
+          "value": {
+            "type": "number",
+            "minimum": 50,
+            "maximum": 150
+          },
+          "set_by": "scout"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend trade",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "sol.latest.body.close > sma50.latest"
+          },
+          {
+            "type": "logic",
+            "title": "pick size",
+            "asks_scout": "size",
+            "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
+            "ask": {
+              "deadline": "20s",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "tags": [
+              "buys"
+            ],
+            "bound": "once",
+            "via": "venue",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": 2
+            },
+            "ask": {
+              "deadline": "30s",
+              "catch": {
+                "retry": 3
+              }
+            },
+            "no_return": true
+          },
+          {
+            "type": "all",
+            "title": "guard",
+            "children": [
+              {
+                "type": "order",
+                "title": "stop 2 atr",
+                "via": "venue",
+                "fields": {
+                  "side": "sell",
+                  "type": "stop_loss",
+                  "qty": {
+                    "cel": "size"
+                  },
+                  "trigger_price": {
+                    "cel": "sol.latest.body.close - 2 * atr14.latest"
+                  }
+                },
+                "ask": {
+                  "deadline": "30s",
+                  "catch": {
+                    "retry": 3
+                  }
+                }
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "logic",
+                    "title": "lost trend",
+                    "pass": "sol.latest.body.close < sma50.latest"
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "listen",
+                    "title": "bad news",
+                    "on": "news",
+                    "notify": true,
+                    "pass": "news.latest.body.score < -0.5",
+                    "directions": "Tell me what the news was."
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell on news",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "fits": true
+  },
+  {
+    "name": "a block with a field the schema doesn't know",
+    "proves": [
+      "composer/strategy-file.4"
+    ],
+    "refused_by": "schema",
+    "strategy": {
+      "agentix": 1,
+      "name": "trend-trade",
+      "directions": "Buy strength on SOL. Stay small when the news is mixed.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "sol": {
+          "room": "market.binance.{assets}.bar.1h",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 200,
+          "wake": "each"
+        },
+        "sma50": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+        },
+        "atr14": {
+          "function": "indicators.atr",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+        },
+        "news": {
+          "room": "data.cryptonews.news-sol",
+          "last": 20,
+          "wake": "each"
+        },
+        "size": {
+          "value": {
+            "type": "number",
+            "minimum": 50,
+            "maximum": 150
+          },
+          "set_by": "scout"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend trade",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "sol.latest.body.close > sma50.latest",
+            "colour": "red"
+          },
+          {
+            "type": "logic",
+            "title": "pick size",
+            "asks_scout": "size",
+            "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
+            "ask": {
+              "deadline": "20s",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "tags": [
+              "buys"
+            ],
+            "bound": "once",
+            "via": "venue",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "size"
+              }
+            },
+            "ask": {
+              "deadline": "30s",
+              "catch": {
+                "retry": 3
+              }
+            },
+            "no_return": true
+          },
+          {
+            "type": "all",
+            "title": "guard",
+            "children": [
+              {
+                "type": "order",
+                "title": "stop 2 atr",
+                "via": "venue",
+                "fields": {
+                  "side": "sell",
+                  "type": "stop_loss",
+                  "qty": {
+                    "cel": "size"
+                  },
+                  "trigger_price": {
+                    "cel": "sol.latest.body.close - 2 * atr14.latest"
+                  }
+                },
+                "ask": {
+                  "deadline": "30s",
+                  "catch": {
+                    "retry": 3
+                  }
+                }
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "logic",
+                    "title": "lost trend",
+                    "pass": "sol.latest.body.close < sma50.latest"
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "listen",
+                    "title": "bad news",
+                    "on": "news",
+                    "notify": true,
+                    "pass": "news.latest.body.score < -0.5",
+                    "directions": "Tell me what the news was."
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell on news",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "fits": false
+  },
+  {
+    "name": "two blocks titled buy",
+    "proves": [
+      "composer/strategy-file.8"
+    ],
+    "refused_by": "source",
+    "strategy": {
+      "agentix": 1,
+      "name": "trend-trade",
+      "directions": "Buy strength on SOL. Stay small when the news is mixed.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "sol": {
+          "room": "market.binance.{assets}.bar.1h",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 200,
+          "wake": "each"
+        },
+        "sma50": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+        },
+        "atr14": {
+          "function": "indicators.atr",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+        },
+        "news": {
+          "room": "data.cryptonews.news-sol",
+          "last": 20,
+          "wake": "each"
+        },
+        "size": {
+          "value": {
+            "type": "number",
+            "minimum": 50,
+            "maximum": 150
+          },
+          "set_by": "scout"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend trade",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "sol.latest.body.close > sma50.latest"
+          },
+          {
+            "type": "logic",
+            "title": "pick size",
+            "asks_scout": "size",
+            "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
+            "ask": {
+              "deadline": "20s",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "tags": [
+              "buys"
+            ],
+            "bound": "once",
+            "via": "venue",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "size"
+              }
+            },
+            "ask": {
+              "deadline": "30s",
+              "catch": {
+                "retry": 3
+              }
+            },
+            "no_return": true
+          },
+          {
+            "type": "all",
+            "title": "guard",
+            "children": [
+              {
+                "type": "order",
+                "title": "stop 2 atr",
+                "via": "venue",
+                "fields": {
+                  "side": "sell",
+                  "type": "stop_loss",
+                  "qty": {
+                    "cel": "size"
+                  },
+                  "trigger_price": {
+                    "cel": "sol.latest.body.close - 2 * atr14.latest"
+                  }
+                },
+                "ask": {
+                  "deadline": "30s",
+                  "catch": {
+                    "retry": 3
+                  }
+                }
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "logic",
+                    "title": "lost trend",
+                    "pass": "sol.latest.body.close < sma50.latest"
+                  },
+                  {
+                    "type": "order",
+                    "title": "buy",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "listen",
+                    "title": "bad news",
+                    "on": "news",
+                    "notify": true,
+                    "pass": "news.latest.body.score < -0.5",
+                    "directions": "Tell me what the news was."
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell on news",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "fits": false
+  },
+  {
+    "name": "a title that starts with a digit",
+    "proves": [
+      "composer/strategy-file.10"
+    ],
+    "refused_by": "schema",
+    "strategy": {
+      "agentix": 1,
+      "name": "trend-trade",
+      "directions": "Buy strength on SOL. Stay small when the news is mixed.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "sol": {
+          "room": "market.binance.{assets}.bar.1h",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 200,
+          "wake": "each"
+        },
+        "sma50": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+        },
+        "atr14": {
+          "function": "indicators.atr",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+        },
+        "news": {
+          "room": "data.cryptonews.news-sol",
+          "last": 20,
+          "wake": "each"
+        },
+        "size": {
+          "value": {
+            "type": "number",
+            "minimum": 50,
+            "maximum": 150
+          },
+          "set_by": "scout"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend trade",
+        "children": [
+          {
+            "type": "logic",
+            "title": "2 atr",
+            "pass": "sol.latest.body.close > sma50.latest"
+          },
+          {
+            "type": "logic",
+            "title": "pick size",
+            "asks_scout": "size",
+            "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
+            "ask": {
+              "deadline": "20s",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "tags": [
+              "buys"
+            ],
+            "bound": "once",
+            "via": "venue",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "size"
+              }
+            },
+            "ask": {
+              "deadline": "30s",
+              "catch": {
+                "retry": 3
+              }
+            },
+            "no_return": true
+          },
+          {
+            "type": "all",
+            "title": "guard",
+            "children": [
+              {
+                "type": "order",
+                "title": "stop 2 atr",
+                "via": "venue",
+                "fields": {
+                  "side": "sell",
+                  "type": "stop_loss",
+                  "qty": {
+                    "cel": "size"
+                  },
+                  "trigger_price": {
+                    "cel": "sol.latest.body.close - 2 * atr14.latest"
+                  }
+                },
+                "ask": {
+                  "deadline": "30s",
+                  "catch": {
+                    "retry": 3
+                  }
+                }
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "logic",
+                    "title": "lost trend",
+                    "pass": "sol.latest.body.close < sma50.latest"
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "listen",
+                    "title": "bad news",
+                    "on": "news",
+                    "notify": true,
+                    "pass": "news.latest.body.score < -0.5",
+                    "directions": "Tell me what the news was."
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell on news",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "fits": false
+  },
+  {
+    "name": "a connection named self",
+    "proves": [
+      "composer/strategy-file.9"
+    ],
+    "refused_by": "schema",
+    "strategy": {
+      "agentix": 1,
+      "name": "trend-trade",
+      "directions": "Buy strength on SOL. Stay small when the news is mixed.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "sol": {
+          "room": "market.binance.{assets}.bar.1h",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 200,
+          "wake": "each"
+        },
+        "sma50": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+        },
+        "atr14": {
+          "function": "indicators.atr",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+        },
+        "news": {
+          "room": "data.cryptonews.news-sol",
+          "last": 20,
+          "wake": "each"
+        },
+        "size": {
+          "value": {
+            "type": "number",
+            "minimum": 50,
+            "maximum": 150
+          },
+          "set_by": "scout"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        },
+        "self": {
+          "value": {
+            "type": "number",
+            "minimum": 50,
+            "maximum": 150
+          },
+          "set_by": "scout"
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend trade",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "sol.latest.body.close > sma50.latest"
+          },
+          {
+            "type": "logic",
+            "title": "pick size",
+            "asks_scout": "size",
+            "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
+            "ask": {
+              "deadline": "20s",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "tags": [
+              "buys"
+            ],
+            "bound": "once",
+            "via": "venue",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "size"
+              }
+            },
+            "ask": {
+              "deadline": "30s",
+              "catch": {
+                "retry": 3
+              }
+            },
+            "no_return": true
+          },
+          {
+            "type": "all",
+            "title": "guard",
+            "children": [
+              {
+                "type": "order",
+                "title": "stop 2 atr",
+                "via": "venue",
+                "fields": {
+                  "side": "sell",
+                  "type": "stop_loss",
+                  "qty": {
+                    "cel": "size"
+                  },
+                  "trigger_price": {
+                    "cel": "sol.latest.body.close - 2 * atr14.latest"
+                  }
+                },
+                "ask": {
+                  "deadline": "30s",
+                  "catch": {
+                    "retry": 3
+                  }
+                }
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "logic",
+                    "title": "lost trend",
+                    "pass": "sol.latest.body.close < sma50.latest"
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "listen",
+                    "title": "bad news",
+                    "on": "news",
+                    "notify": true,
+                    "pass": "news.latest.body.score < -0.5",
+                    "directions": "Tell me what the news was."
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell on news",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "fits": false
+  },
+  {
+    "name": "a spot trade connection of one asset",
+    "proves": [
+      "modes/spot/overview.11",
+      "composer/connections.10"
+    ],
+    "refused_by": "schema",
+    "strategy": {
+      "agentix": 1,
+      "name": "trend-trade",
+      "directions": "Buy strength on SOL. Stay small when the news is mixed.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "sol": {
+          "room": "market.binance.{assets}.bar.1h",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 200,
+          "wake": "each"
+        },
+        "sma50": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+        },
+        "atr14": {
+          "function": "indicators.atr",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+        },
+        "news": {
+          "room": "data.cryptonews.news-sol",
+          "last": 20,
+          "wake": "each"
+        },
+        "size": {
+          "value": {
+            "type": "number",
+            "minimum": 50,
+            "maximum": 150
+          },
+          "set_by": "scout"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend trade",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "sol.latest.body.close > sma50.latest"
+          },
+          {
+            "type": "logic",
+            "title": "pick size",
+            "asks_scout": "size",
+            "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
+            "ask": {
+              "deadline": "20s",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "tags": [
+              "buys"
+            ],
+            "bound": "once",
+            "via": "venue",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "size"
+              }
+            },
+            "ask": {
+              "deadline": "30s",
+              "catch": {
+                "retry": 3
+              }
+            },
+            "no_return": true
+          },
+          {
+            "type": "all",
+            "title": "guard",
+            "children": [
+              {
+                "type": "order",
+                "title": "stop 2 atr",
+                "via": "venue",
+                "fields": {
+                  "side": "sell",
+                  "type": "stop_loss",
+                  "qty": {
+                    "cel": "size"
+                  },
+                  "trigger_price": {
+                    "cel": "sol.latest.body.close - 2 * atr14.latest"
+                  }
+                },
+                "ask": {
+                  "deadline": "30s",
+                  "catch": {
+                    "retry": 3
+                  }
+                }
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "logic",
+                    "title": "lost trend",
+                    "pass": "sol.latest.body.close < sma50.latest"
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "listen",
+                    "title": "bad news",
+                    "on": "news",
+                    "notify": true,
+                    "pass": "news.latest.body.score < -0.5",
+                    "directions": "Tell me what the news was."
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell on news",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "fits": false
+  },
+  {
+    "name": "a spot trade connection of three assets",
+    "proves": [
+      "modes/spot/overview.11",
+      "composer/connections.10"
+    ],
+    "refused_by": "schema",
+    "strategy": {
+      "agentix": 1,
+      "name": "trend-trade",
+      "directions": "Buy strength on SOL. Stay small when the news is mixed.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "sol": {
+          "room": "market.binance.{assets}.bar.1h",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 200,
+          "wake": "each"
+        },
+        "sma50": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+        },
+        "atr14": {
+          "function": "indicators.atr",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+        },
+        "news": {
+          "room": "data.cryptonews.news-sol",
+          "last": 20,
+          "wake": "each"
+        },
+        "size": {
+          "value": {
+            "type": "number",
+            "minimum": 50,
+            "maximum": 150
+          },
+          "set_by": "scout"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT",
+            "binance:ETH"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend trade",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "sol.latest.body.close > sma50.latest"
+          },
+          {
+            "type": "logic",
+            "title": "pick size",
+            "asks_scout": "size",
+            "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
+            "ask": {
+              "deadline": "20s",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "tags": [
+              "buys"
+            ],
+            "bound": "once",
+            "via": "venue",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "size"
+              }
+            },
+            "ask": {
+              "deadline": "30s",
+              "catch": {
+                "retry": 3
+              }
+            },
+            "no_return": true
+          },
+          {
+            "type": "all",
+            "title": "guard",
+            "children": [
+              {
+                "type": "order",
+                "title": "stop 2 atr",
+                "via": "venue",
+                "fields": {
+                  "side": "sell",
+                  "type": "stop_loss",
+                  "qty": {
+                    "cel": "size"
+                  },
+                  "trigger_price": {
+                    "cel": "sol.latest.body.close - 2 * atr14.latest"
+                  }
+                },
+                "ask": {
+                  "deadline": "30s",
+                  "catch": {
+                    "retry": 3
+                  }
+                }
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "logic",
+                    "title": "lost trend",
+                    "pass": "sol.latest.body.close < sma50.latest"
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "listen",
+                    "title": "bad news",
+                    "on": "news",
+                    "notify": true,
+                    "pass": "news.latest.body.score < -0.5",
+                    "directions": "Tell me what the news was."
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell on news",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "fits": false
+  },
+  {
+    "name": "a block that asks both the scout and you",
+    "proves": [
+      "composer/agent-channel.10"
+    ],
+    "refused_by": "schema",
+    "strategy": {
+      "agentix": 1,
+      "name": "trend-trade",
+      "directions": "Buy strength on SOL. Stay small when the news is mixed.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "sol": {
+          "room": "market.binance.{assets}.bar.1h",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 200,
+          "wake": "each"
+        },
+        "sma50": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+        },
+        "atr14": {
+          "function": "indicators.atr",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+        },
+        "news": {
+          "room": "data.cryptonews.news-sol",
+          "last": 20,
+          "wake": "each"
+        },
+        "size": {
+          "value": {
+            "type": "number",
+            "minimum": 50,
+            "maximum": 150
+          },
+          "set_by": "scout"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend trade",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "sol.latest.body.close > sma50.latest"
+          },
+          {
+            "type": "logic",
+            "title": "pick size",
+            "asks_scout": "size",
+            "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
+            "ask": {
+              "deadline": "20s",
+              "catch": "up"
+            },
+            "asks_user": "go"
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "tags": [
+              "buys"
+            ],
+            "bound": "once",
+            "via": "venue",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "size"
+              }
+            },
+            "ask": {
+              "deadline": "30s",
+              "catch": {
+                "retry": 3
+              }
+            },
+            "no_return": true
+          },
+          {
+            "type": "all",
+            "title": "guard",
+            "children": [
+              {
+                "type": "order",
+                "title": "stop 2 atr",
+                "via": "venue",
+                "fields": {
+                  "side": "sell",
+                  "type": "stop_loss",
+                  "qty": {
+                    "cel": "size"
+                  },
+                  "trigger_price": {
+                    "cel": "sol.latest.body.close - 2 * atr14.latest"
+                  }
+                },
+                "ask": {
+                  "deadline": "30s",
+                  "catch": {
+                    "retry": 3
+                  }
+                }
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "logic",
+                    "title": "lost trend",
+                    "pass": "sol.latest.body.close < sma50.latest"
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "listen",
+                    "title": "bad news",
+                    "on": "news",
+                    "notify": true,
+                    "pass": "news.latest.body.score < -0.5",
+                    "directions": "Tell me what the news was."
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell on news",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "fits": false
+  },
+  {
+    "name": "explore every 0s",
+    "proves": [
+      "composer/strategy-file.7",
+      "threads/rooms/clock.7"
+    ],
+    "refused_by": "schema",
+    "strategy": {
+      "agentix": 1,
+      "name": "trend-trade",
+      "directions": "Buy strength on SOL. Stay small when the news is mixed.",
+      "explore": {
+        "every": "0s"
+      },
+      "connections": {
+        "sol": {
+          "room": "market.binance.{assets}.bar.1h",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 200,
+          "wake": "each"
+        },
+        "sma50": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+        },
+        "atr14": {
+          "function": "indicators.atr",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+        },
+        "news": {
+          "room": "data.cryptonews.news-sol",
+          "last": 20,
+          "wake": "each"
+        },
+        "size": {
+          "value": {
+            "type": "number",
+            "minimum": 50,
+            "maximum": 150
+          },
+          "set_by": "scout"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend trade",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "sol.latest.body.close > sma50.latest"
+          },
+          {
+            "type": "logic",
+            "title": "pick size",
+            "asks_scout": "size",
+            "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
+            "ask": {
+              "deadline": "20s",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "tags": [
+              "buys"
+            ],
+            "bound": "once",
+            "via": "venue",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "size"
+              }
+            },
+            "ask": {
+              "deadline": "30s",
+              "catch": {
+                "retry": 3
+              }
+            },
+            "no_return": true
+          },
+          {
+            "type": "all",
+            "title": "guard",
+            "children": [
+              {
+                "type": "order",
+                "title": "stop 2 atr",
+                "via": "venue",
+                "fields": {
+                  "side": "sell",
+                  "type": "stop_loss",
+                  "qty": {
+                    "cel": "size"
+                  },
+                  "trigger_price": {
+                    "cel": "sol.latest.body.close - 2 * atr14.latest"
+                  }
+                },
+                "ask": {
+                  "deadline": "30s",
+                  "catch": {
+                    "retry": 3
+                  }
+                }
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "logic",
+                    "title": "lost trend",
+                    "pass": "sol.latest.body.close < sma50.latest"
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "listen",
+                    "title": "bad news",
+                    "on": "news",
+                    "notify": true,
+                    "pass": "news.latest.body.score < -0.5",
+                    "directions": "Tell me what the news was."
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell on news",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "fits": false
+  },
+  {
+    "name": "a connection named event",
+    "proves": [
+      "composer/strategy-file.9"
+    ],
+    "refused_by": "schema",
+    "strategy": {
+      "agentix": 1,
+      "name": "trend-trade",
+      "directions": "Buy strength on SOL. Stay small when the news is mixed.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "sol": {
+          "room": "market.binance.{assets}.bar.1h",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 200,
+          "wake": "each"
+        },
+        "sma50": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+        },
+        "atr14": {
+          "function": "indicators.atr",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+        },
+        "news": {
+          "room": "data.cryptonews.news-sol",
+          "last": 20,
+          "wake": "each"
+        },
+        "size": {
+          "value": {
+            "type": "number",
+            "minimum": 50,
+            "maximum": 150
+          },
+          "set_by": "scout"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        },
+        "event": {
+          "value": {
+            "type": "number",
+            "minimum": 50,
+            "maximum": 150
+          },
+          "set_by": "scout"
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend trade",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "sol.latest.body.close > sma50.latest"
+          },
+          {
+            "type": "logic",
+            "title": "pick size",
+            "asks_scout": "size",
+            "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
+            "ask": {
+              "deadline": "20s",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "tags": [
+              "buys"
+            ],
+            "bound": "once",
+            "via": "venue",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "size"
+              }
+            },
+            "ask": {
+              "deadline": "30s",
+              "catch": {
+                "retry": 3
+              }
+            },
+            "no_return": true
+          },
+          {
+            "type": "all",
+            "title": "guard",
+            "children": [
+              {
+                "type": "order",
+                "title": "stop 2 atr",
+                "via": "venue",
+                "fields": {
+                  "side": "sell",
+                  "type": "stop_loss",
+                  "qty": {
+                    "cel": "size"
+                  },
+                  "trigger_price": {
+                    "cel": "sol.latest.body.close - 2 * atr14.latest"
+                  }
+                },
+                "ask": {
+                  "deadline": "30s",
+                  "catch": {
+                    "retry": 3
+                  }
+                }
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "logic",
+                    "title": "lost trend",
+                    "pass": "sol.latest.body.close < sma50.latest"
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "listen",
+                    "title": "bad news",
+                    "on": "news",
+                    "notify": true,
+                    "pass": "news.latest.body.score < -0.5",
+                    "directions": "Tell me what the news was."
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell on news",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "fits": false
+  },
+  {
+    "name": "a trade connection with no assets, read outside each",
+    "proves": [
+      "composer/connections.10"
+    ],
+    "refused_by": "check",
+    "step": "6.3",
+    "strategy": {
+      "agentix": 1,
+      "name": "trend-trade",
+      "directions": "Buy strength on SOL. Stay small when the news is mixed.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "sol": {
+          "room": "market.binance.{assets}.bar.1h",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 200,
+          "wake": "each"
+        },
+        "sma50": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+        },
+        "atr14": {
+          "function": "indicators.atr",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+        },
+        "news": {
+          "room": "data.cryptonews.news-sol",
+          "last": 20,
+          "wake": "each"
+        },
+        "size": {
+          "value": {
+            "type": "number",
+            "minimum": 50,
+            "maximum": 150
+          },
+          "set_by": "scout"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot"
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend trade",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "sol.latest.body.close > sma50.latest"
+          },
+          {
+            "type": "logic",
+            "title": "pick size",
+            "asks_scout": "size",
+            "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
+            "ask": {
+              "deadline": "20s",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "tags": [
+              "buys"
+            ],
+            "bound": "once",
+            "via": "venue",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "size"
+              }
+            },
+            "ask": {
+              "deadline": "30s",
+              "catch": {
+                "retry": 3
+              }
+            },
+            "no_return": true
+          },
+          {
+            "type": "all",
+            "title": "guard",
+            "children": [
+              {
+                "type": "order",
+                "title": "stop 2 atr",
+                "via": "venue",
+                "fields": {
+                  "side": "sell",
+                  "type": "stop_loss",
+                  "qty": {
+                    "cel": "size"
+                  },
+                  "trigger_price": {
+                    "cel": "sol.latest.body.close - 2 * atr14.latest"
+                  }
+                },
+                "ask": {
+                  "deadline": "30s",
+                  "catch": {
+                    "retry": 3
+                  }
+                }
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "logic",
+                    "title": "lost trend",
+                    "pass": "sol.latest.body.close < sma50.latest"
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "listen",
+                    "title": "bad news",
+                    "on": "news",
+                    "notify": true,
+                    "pass": "news.latest.body.score < -0.5",
+                    "directions": "Tell me what the news was."
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell on news",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "fits": false
+  },
+  {
+    "name": "a group and a block titled buy",
+    "proves": [
+      "composer/strategy-file.8"
+    ],
+    "refused_by": "source",
+    "strategy": {
+      "agentix": 1,
+      "name": "trend-trade",
+      "directions": "Buy strength on SOL. Stay small when the news is mixed.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "sol": {
+          "room": "market.binance.{assets}.bar.1h",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 200,
+          "wake": "each"
+        },
+        "sma50": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+        },
+        "atr14": {
+          "function": "indicators.atr",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+        },
+        "news": {
+          "room": "data.cryptonews.news-sol",
+          "last": 20,
+          "wake": "each"
+        },
+        "size": {
+          "value": {
+            "type": "number",
+            "minimum": 50,
+            "maximum": 150
+          },
+          "set_by": "scout"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend trade",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "sol.latest.body.close > sma50.latest"
+          },
+          {
+            "type": "logic",
+            "title": "pick size",
+            "asks_scout": "size",
+            "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
+            "ask": {
+              "deadline": "20s",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "tags": [
+              "buys"
+            ],
+            "bound": "once",
+            "via": "venue",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "size"
+              }
+            },
+            "ask": {
+              "deadline": "30s",
+              "catch": {
+                "retry": 3
+              }
+            },
+            "no_return": true
+          },
+          {
+            "type": "all",
+            "title": "buy",
+            "children": [
+              {
+                "type": "order",
+                "title": "stop 2 atr",
+                "via": "venue",
+                "fields": {
+                  "side": "sell",
+                  "type": "stop_loss",
+                  "qty": {
+                    "cel": "size"
+                  },
+                  "trigger_price": {
+                    "cel": "sol.latest.body.close - 2 * atr14.latest"
+                  }
+                },
+                "ask": {
+                  "deadline": "30s",
+                  "catch": {
+                    "retry": 3
+                  }
+                }
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "logic",
+                    "title": "lost trend",
+                    "pass": "sol.latest.body.close < sma50.latest"
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "listen",
+                    "title": "bad news",
+                    "on": "news",
+                    "notify": true,
+                    "pass": "news.latest.body.score < -0.5",
+                    "directions": "Tell me what the news was."
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell on news",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "fits": false
+  },
+  {
+    "name": "a room connection with no last",
+    "proves": [
+      "composer/strategy-file.3"
+    ],
+    "refused_by": "schema",
+    "strategy": {
+      "agentix": 1,
+      "name": "trend-trade",
+      "directions": "Buy strength on SOL. Stay small when the news is mixed.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "sol": {
+          "room": "market.binance.{assets}.bar.1h",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 200,
+          "wake": "each"
+        },
+        "sma50": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+        },
+        "atr14": {
+          "function": "indicators.atr",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+        },
+        "news": {
+          "room": "data.cryptonews.news-sol",
+          "wake": "each"
+        },
+        "size": {
+          "value": {
+            "type": "number",
+            "minimum": 50,
+            "maximum": 150
+          },
+          "set_by": "scout"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend trade",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "sol.latest.body.close > sma50.latest"
+          },
+          {
+            "type": "logic",
+            "title": "pick size",
+            "asks_scout": "size",
+            "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
+            "ask": {
+              "deadline": "20s",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "tags": [
+              "buys"
+            ],
+            "bound": "once",
+            "via": "venue",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "size"
+              }
+            },
+            "ask": {
+              "deadline": "30s",
+              "catch": {
+                "retry": 3
+              }
+            },
+            "no_return": true
+          },
+          {
+            "type": "all",
+            "title": "guard",
+            "children": [
+              {
+                "type": "order",
+                "title": "stop 2 atr",
+                "via": "venue",
+                "fields": {
+                  "side": "sell",
+                  "type": "stop_loss",
+                  "qty": {
+                    "cel": "size"
+                  },
+                  "trigger_price": {
+                    "cel": "sol.latest.body.close - 2 * atr14.latest"
+                  }
+                },
+                "ask": {
+                  "deadline": "30s",
+                  "catch": {
+                    "retry": 3
+                  }
+                }
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "logic",
+                    "title": "lost trend",
+                    "pass": "sol.latest.body.close < sma50.latest"
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "listen",
+                    "title": "bad news",
+                    "on": "news",
+                    "notify": true,
+                    "pass": "news.latest.body.score < -0.5",
+                    "directions": "Tell me what the news was."
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell on news",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "fits": false
+  },
+  {
+    "name": "a room connection with no wake",
+    "proves": [
+      "composer/strategy-file.3"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "trend-trade",
+      "directions": "Buy strength on SOL. Stay small when the news is mixed.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "sol": {
+          "room": "market.binance.{assets}.bar.1h",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 200,
+          "wake": "each"
+        },
+        "sma50": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+        },
+        "atr14": {
+          "function": "indicators.atr",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+        },
+        "news": {
+          "room": "data.cryptonews.news-sol",
+          "last": 20
+        },
+        "size": {
+          "value": {
+            "type": "number",
+            "minimum": 50,
+            "maximum": 150
+          },
+          "set_by": "scout"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend trade",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "sol.latest.body.close > sma50.latest"
+          },
+          {
+            "type": "logic",
+            "title": "pick size",
+            "asks_scout": "size",
+            "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
+            "ask": {
+              "deadline": "20s",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "tags": [
+              "buys"
+            ],
+            "bound": "once",
+            "via": "venue",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "size"
+              }
+            },
+            "ask": {
+              "deadline": "30s",
+              "catch": {
+                "retry": 3
+              }
+            },
+            "no_return": true
+          },
+          {
+            "type": "all",
+            "title": "guard",
+            "children": [
+              {
+                "type": "order",
+                "title": "stop 2 atr",
+                "via": "venue",
+                "fields": {
+                  "side": "sell",
+                  "type": "stop_loss",
+                  "qty": {
+                    "cel": "size"
+                  },
+                  "trigger_price": {
+                    "cel": "sol.latest.body.close - 2 * atr14.latest"
+                  }
+                },
+                "ask": {
+                  "deadline": "30s",
+                  "catch": {
+                    "retry": 3
+                  }
+                }
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "logic",
+                    "title": "lost trend",
+                    "pass": "sol.latest.body.close < sma50.latest"
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "listen",
+                    "title": "bad news",
+                    "on": "news",
+                    "notify": true,
+                    "pass": "news.latest.body.score < -0.5",
+                    "directions": "Tell me what the news was."
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell on news",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "fits": true
+  },
+  {
+    "name": "a duration in words",
+    "proves": [
+      "composer/strategy-file.7"
+    ],
+    "refused_by": "schema",
+    "strategy": {
+      "agentix": 1,
+      "name": "trend-trade",
+      "directions": "Buy strength on SOL. Stay small when the news is mixed.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "sol": {
+          "room": "market.binance.{assets}.bar.1h",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 200,
+          "wake": "each"
+        },
+        "sma50": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+        },
+        "atr14": {
+          "function": "indicators.atr",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+        },
+        "news": {
+          "room": "data.cryptonews.news-sol",
+          "last": 20,
+          "wake": "each"
+        },
+        "size": {
+          "value": {
+            "type": "number",
+            "minimum": 50,
+            "maximum": 150
+          },
+          "set_by": "scout"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend trade",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "sol.latest.body.close > sma50.latest"
+          },
+          {
+            "type": "logic",
+            "title": "pick size",
+            "asks_scout": "size",
+            "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
+            "ask": {
+              "deadline": "20 seconds",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "tags": [
+              "buys"
+            ],
+            "bound": "once",
+            "via": "venue",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "size"
+              }
+            },
+            "ask": {
+              "deadline": "30s",
+              "catch": {
+                "retry": 3
+              }
+            },
+            "no_return": true
+          },
+          {
+            "type": "all",
+            "title": "guard",
+            "children": [
+              {
+                "type": "order",
+                "title": "stop 2 atr",
+                "via": "venue",
+                "fields": {
+                  "side": "sell",
+                  "type": "stop_loss",
+                  "qty": {
+                    "cel": "size"
+                  },
+                  "trigger_price": {
+                    "cel": "sol.latest.body.close - 2 * atr14.latest"
+                  }
+                },
+                "ask": {
+                  "deadline": "30s",
+                  "catch": {
+                    "retry": 3
+                  }
+                }
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "logic",
+                    "title": "lost trend",
+                    "pass": "sol.latest.body.close < sma50.latest"
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "listen",
+                    "title": "bad news",
+                    "on": "news",
+                    "notify": true,
+                    "pass": "news.latest.body.score < -0.5",
+                    "directions": "Tell me what the news was."
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell on news",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "fits": false
+  },
+  {
+    "name": "a connection of two kinds",
+    "proves": [
+      "composer/strategy-file.4"
+    ],
+    "refused_by": "schema",
+    "strategy": {
+      "agentix": 1,
+      "name": "trend-trade",
+      "directions": "Buy strength on SOL. Stay small when the news is mixed.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "sol": {
+          "room": "market.binance.{assets}.bar.1h",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 200,
+          "wake": "each"
+        },
+        "sma50": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+        },
+        "atr14": {
+          "function": "indicators.atr",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+        },
+        "news": {
+          "room": "data.cryptonews.news-sol",
+          "last": 20,
+          "wake": "each"
+        },
+        "size": {
+          "value": {
+            "type": "number",
+            "minimum": 50,
+            "maximum": 150
+          },
+          "set_by": "scout",
+          "room": "data.x"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend trade",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "sol.latest.body.close > sma50.latest"
+          },
+          {
+            "type": "logic",
+            "title": "pick size",
+            "asks_scout": "size",
+            "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
+            "ask": {
+              "deadline": "20s",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "tags": [
+              "buys"
+            ],
+            "bound": "once",
+            "via": "venue",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "size"
+              }
+            },
+            "ask": {
+              "deadline": "30s",
+              "catch": {
+                "retry": 3
+              }
+            },
+            "no_return": true
+          },
+          {
+            "type": "all",
+            "title": "guard",
+            "children": [
+              {
+                "type": "order",
+                "title": "stop 2 atr",
+                "via": "venue",
+                "fields": {
+                  "side": "sell",
+                  "type": "stop_loss",
+                  "qty": {
+                    "cel": "size"
+                  },
+                  "trigger_price": {
+                    "cel": "sol.latest.body.close - 2 * atr14.latest"
+                  }
+                },
+                "ask": {
+                  "deadline": "30s",
+                  "catch": {
+                    "retry": 3
+                  }
+                }
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "logic",
+                    "title": "lost trend",
+                    "pass": "sol.latest.body.close < sma50.latest"
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "listen",
+                    "title": "bad news",
+                    "on": "news",
+                    "notify": true,
+                    "pass": "news.latest.body.score < -0.5",
+                    "directions": "Tell me what the news was."
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell on news",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "fits": false
+  },
+  {
+    "name": "a written value with no value",
+    "proves": [
+      "composer/strategy-file.3"
+    ],
+    "refused_by": "schema",
+    "strategy": {
+      "agentix": 1,
+      "name": "trend-trade",
+      "directions": "Buy strength on SOL. Stay small when the news is mixed.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "sol": {
+          "room": "market.binance.{assets}.bar.1h",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 200,
+          "wake": "each"
+        },
+        "sma50": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+        },
+        "atr14": {
+          "function": "indicators.atr",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+        },
+        "news": {
+          "room": "data.cryptonews.news-sol",
+          "last": 20,
+          "wake": "each"
+        },
+        "size": {
+          "value": {
+            "type": "number"
+          },
+          "set_by": "written"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend trade",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "sol.latest.body.close > sma50.latest"
+          },
+          {
+            "type": "logic",
+            "title": "pick size",
+            "asks_scout": "size",
+            "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
+            "ask": {
+              "deadline": "20s",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "tags": [
+              "buys"
+            ],
+            "bound": "once",
+            "via": "venue",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "size"
+              }
+            },
+            "ask": {
+              "deadline": "30s",
+              "catch": {
+                "retry": 3
+              }
+            },
+            "no_return": true
+          },
+          {
+            "type": "all",
+            "title": "guard",
+            "children": [
+              {
+                "type": "order",
+                "title": "stop 2 atr",
+                "via": "venue",
+                "fields": {
+                  "side": "sell",
+                  "type": "stop_loss",
+                  "qty": {
+                    "cel": "size"
+                  },
+                  "trigger_price": {
+                    "cel": "sol.latest.body.close - 2 * atr14.latest"
+                  }
+                },
+                "ask": {
+                  "deadline": "30s",
+                  "catch": {
+                    "retry": 3
+                  }
+                }
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "logic",
+                    "title": "lost trend",
+                    "pass": "sol.latest.body.close < sma50.latest"
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "listen",
+                    "title": "bad news",
+                    "on": "news",
+                    "notify": true,
+                    "pass": "news.latest.body.score < -0.5",
+                    "directions": "Tell me what the news was."
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell on news",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "fits": false
+  },
+  {
+    "name": "an order block that writes its assets",
+    "proves": [
+      "composer/connections.10"
+    ],
+    "refused_by": "schema",
+    "strategy": {
+      "agentix": 1,
+      "name": "trend-trade",
+      "directions": "Buy strength on SOL. Stay small when the news is mixed.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "sol": {
+          "room": "market.binance.{assets}.bar.1h",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 200,
+          "wake": "each"
+        },
+        "sma50": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+        },
+        "atr14": {
+          "function": "indicators.atr",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+        },
+        "news": {
+          "room": "data.cryptonews.news-sol",
+          "last": 20,
+          "wake": "each"
+        },
+        "size": {
+          "value": {
+            "type": "number",
+            "minimum": 50,
+            "maximum": 150
+          },
+          "set_by": "scout"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend trade",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "sol.latest.body.close > sma50.latest"
+          },
+          {
+            "type": "logic",
+            "title": "pick size",
+            "asks_scout": "size",
+            "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
+            "ask": {
+              "deadline": "20s",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "tags": [
+              "buys"
+            ],
+            "bound": "once",
+            "via": "venue",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "size"
+              },
+              "assets": [
+                "binance:SOL",
+                "binance:USDT"
+              ]
+            },
+            "ask": {
+              "deadline": "30s",
+              "catch": {
+                "retry": 3
+              }
+            },
+            "no_return": true
+          },
+          {
+            "type": "all",
+            "title": "guard",
+            "children": [
+              {
+                "type": "order",
+                "title": "stop 2 atr",
+                "via": "venue",
+                "fields": {
+                  "side": "sell",
+                  "type": "stop_loss",
+                  "qty": {
+                    "cel": "size"
+                  },
+                  "trigger_price": {
+                    "cel": "sol.latest.body.close - 2 * atr14.latest"
+                  }
+                },
+                "ask": {
+                  "deadline": "30s",
+                  "catch": {
+                    "retry": 3
+                  }
+                }
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "logic",
+                    "title": "lost trend",
+                    "pass": "sol.latest.body.close < sma50.latest"
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "listen",
+                    "title": "bad news",
+                    "on": "news",
+                    "notify": true,
+                    "pass": "news.latest.body.score < -0.5",
+                    "directions": "Tell me what the news was."
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell on news",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "fits": false
+  },
+  {
+    "name": "an order type given as a formula",
+    "proves": [
+      "composer/blocks/order.1"
+    ],
+    "refused_by": "schema",
+    "strategy": {
+      "agentix": 1,
+      "name": "trend-trade",
+      "directions": "Buy strength on SOL. Stay small when the news is mixed.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "sol": {
+          "room": "market.binance.{assets}.bar.1h",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 200,
+          "wake": "each"
+        },
+        "sma50": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+        },
+        "atr14": {
+          "function": "indicators.atr",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+        },
+        "news": {
+          "room": "data.cryptonews.news-sol",
+          "last": 20,
+          "wake": "each"
+        },
+        "size": {
+          "value": {
+            "type": "number",
+            "minimum": 50,
+            "maximum": 150
+          },
+          "set_by": "scout"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend trade",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "sol.latest.body.close > sma50.latest"
+          },
+          {
+            "type": "logic",
+            "title": "pick size",
+            "asks_scout": "size",
+            "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
+            "ask": {
+              "deadline": "20s",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "tags": [
+              "buys"
+            ],
+            "bound": "once",
+            "via": "venue",
+            "fields": {
+              "side": "buy",
+              "type": {
+                "cel": "'market'"
+              },
+              "qty": {
+                "cel": "size"
+              }
+            },
+            "ask": {
+              "deadline": "30s",
+              "catch": {
+                "retry": 3
+              }
+            },
+            "no_return": true
+          },
+          {
+            "type": "all",
+            "title": "guard",
+            "children": [
+              {
+                "type": "order",
+                "title": "stop 2 atr",
+                "via": "venue",
+                "fields": {
+                  "side": "sell",
+                  "type": "stop_loss",
+                  "qty": {
+                    "cel": "size"
+                  },
+                  "trigger_price": {
+                    "cel": "sol.latest.body.close - 2 * atr14.latest"
+                  }
+                },
+                "ask": {
+                  "deadline": "30s",
+                  "catch": {
+                    "retry": 3
+                  }
+                }
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "logic",
+                    "title": "lost trend",
+                    "pass": "sol.latest.body.close < sma50.latest"
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "listen",
+                    "title": "bad news",
+                    "on": "news",
+                    "notify": true,
+                    "pass": "news.latest.body.score < -0.5",
+                    "directions": "Tell me what the news was."
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell on news",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "fits": false
+  }
+]

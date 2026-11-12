@@ -1,0 +1,2821 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "strategy.schema.json",
+  "type": "object",
+  "properties": {
+    "agentix": {
+      "type": "number",
+      "const": 1,
+      "description": "The file format's number."
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]+$",
+      "description": "Lowercase letters, digits and `-`."
+    },
+    "directions": {
+      "description": "How the user trades, in their own words. The scout reads it.",
+      "type": "string"
+    },
+    "explore": {
+      "description": "How often to check whether to start an exploration, or `once` in the deployment's life.",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "every": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*[smhdw]$",
+              "description": "A whole number of at least 1 and `s`, `m`, `h`, `d` or `w`, such as `30s`. The shortest clock room is `1s`."
+            }
+          },
+          "required": [
+            "every"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "string",
+          "const": "once"
+        }
+      ]
+    },
+    "connections": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*$",
+        "not": {
+          "enum": [
+            "self",
+            "event"
+          ]
+        },
+        "description": "Lowercase letters, digits and `_`, starting with a letter, and never `self` or `event`."
+      },
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {},
+                "description": "A JSON Schema for the value."
+              },
+              "set_by": {
+                "type": "string",
+                "const": "written",
+                "description": "Fixed in the file."
+              },
+              "is": {
+                "description": "The value."
+              },
+              "in_test": {
+                "description": "How a block that reads this behaves in a test that can't supply it. Left out, such a test is refused.",
+                "type": "string",
+                "enum": [
+                  "pass",
+                  "block"
+                ]
+              }
+            },
+            "required": [
+              "value",
+              "set_by",
+              "is"
+            ],
+            "additionalProperties": false,
+            "title": "value, written"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {},
+                "description": "A JSON Schema for the value."
+              },
+              "set_by": {
+                "type": "string",
+                "const": "open",
+                "description": "Filled by the user or the scout before deploy."
+              },
+              "in_test": {
+                "description": "How a block that reads this behaves in a test that can't supply it. Left out, such a test is refused.",
+                "type": "string",
+                "enum": [
+                  "pass",
+                  "block"
+                ]
+              }
+            },
+            "required": [
+              "value",
+              "set_by"
+            ],
+            "additionalProperties": false,
+            "title": "value, open"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {},
+                "description": "A JSON Schema for the value."
+              },
+              "set_by": {
+                "type": "string",
+                "const": "scout",
+                "description": "Picked by the scout when a block asks, inside the schema's bounds."
+              },
+              "in_test": {
+                "description": "How a block that reads this behaves in a test that can't supply it. Left out, such a test is refused.",
+                "type": "string",
+                "enum": [
+                  "pass",
+                  "block"
+                ]
+              }
+            },
+            "required": [
+              "value",
+              "set_by"
+            ],
+            "additionalProperties": false,
+            "title": "value, scout"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "room": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The room's name, with `{assets}` in place of the list of assets."
+              },
+              "assets": {
+                "description": "The lists of assets, one room per list. At most 1,000.",
+                "minItems": 1,
+                "maxItems": 1000,
+                "type": "array",
+                "items": {
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "One list of assets, by full name, such as `[binance:SOL, binance:USDT]`."
+                }
+              },
+              "last": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "description": "How many items it wants. Required."
+              },
+              "wake": {
+                "description": "When its messages wake a block. `each` when left out.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "each"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "every": {
+                        "type": "string",
+                        "pattern": "^[1-9][0-9]*[smhdw]$",
+                        "description": "A whole number of at least 1 and `s`, `m`, `h`, `d` or `w`, such as `30s`. The shortest clock room is `1s`."
+                      }
+                    },
+                    "required": [
+                      "every"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "all": {
+                        "type": "string",
+                        "pattern": "^[1-9][0-9]*[smhdw]$",
+                        "description": "A whole number of at least 1 and `s`, `m`, `h`, `d` or `w`, such as `30s`. The shortest clock room is `1s`."
+                      }
+                    },
+                    "required": [
+                      "all"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "in_test": {
+                "description": "How a block that reads this behaves in a test that can't supply it. Left out, such a test is refused.",
+                "type": "string",
+                "enum": [
+                  "pass",
+                  "block"
+                ]
+              }
+            },
+            "required": [
+              "room",
+              "last"
+            ],
+            "additionalProperties": false,
+            "title": "room"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "function": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The tool's name, such as `indicators.sma`."
+              },
+              "when": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$",
+                "not": {
+                  "enum": [
+                    "self",
+                    "event"
+                  ]
+                },
+                "description": "The room connection it follows."
+              },
+              "input": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A CEL formula giving the tool's input."
+              },
+              "deadline": {
+                "description": "How long to wait for the answer. 2 seconds when left out.",
+                "type": "string",
+                "pattern": "^[1-9][0-9]*[smhdw]$"
+              },
+              "in_test": {
+                "description": "How a block that reads this behaves in a test that can't supply it. Left out, such a test is refused.",
+                "type": "string",
+                "enum": [
+                  "pass",
+                  "block"
+                ]
+              }
+            },
+            "required": [
+              "function",
+              "when",
+              "input"
+            ],
+            "additionalProperties": false,
+            "title": "function"
+          },
+          {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "trade": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The trading thread."
+                  },
+                  "mode": {
+                    "type": "string",
+                    "const": "spot",
+                    "description": "The portfolio mode."
+                  },
+                  "assets": {
+                    "description": "The spot order's list, `[base, quote]`. Refused inside a group with `each`, whose copy gives its own.",
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "in_test": {
+                    "description": "How a block that reads this behaves in a test that can't supply it. Left out, such a test is refused.",
+                    "type": "string",
+                    "enum": [
+                      "pass",
+                      "block"
+                    ]
+                  }
+                },
+                "required": [
+                  "trade",
+                  "mode"
+                ],
+                "additionalProperties": false,
+                "title": "trade, spot"
+              }
+            ]
+          }
+        ],
+        "title": "A connection",
+        "description": "A named source the blocks read: a value, a room, a tool's answer, or the thread its orders go to."
+      },
+      "description": "Name → connection."
+    },
+    "tree": {
+      "$ref": "#/$defs/group"
+    }
+  },
+  "required": [
+    "agentix",
+    "name",
+    "connections",
+    "tree"
+  ],
+  "additionalProperties": false,
+  "title": "The strategy file",
+  "description": "One strategy: its connections and its tree of blocks.",
+  "$defs": {
+    "group": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "line"
+            },
+            "title": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
+              "description": "Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`."
+            },
+            "each": {
+              "description": "A room connection: one copy of this group per list of assets on it.",
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "not": {
+                "enum": [
+                  "self",
+                  "event"
+                ]
+              }
+            },
+            "copied_from": {
+              "description": "The template version and JSON Pointer it was copied from. Never read by the runtime.",
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "version",
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            "children": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/node"
+              },
+              "description": "Blocks and groups, in order."
+            }
+          },
+          "required": [
+            "type",
+            "children"
+          ],
+          "additionalProperties": false,
+          "title": "line"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "if"
+            },
+            "title": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
+              "description": "Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`."
+            },
+            "each": {
+              "description": "A room connection: one copy of this group per list of assets on it.",
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "not": {
+                "enum": [
+                  "self",
+                  "event"
+                ]
+              }
+            },
+            "copied_from": {
+              "description": "The template version and JSON Pointer it was copied from. Never read by the runtime.",
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "version",
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            "children": {
+              "minItems": 2,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
+                    "description": "Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`."
+                  },
+                  "guard": {
+                    "description": "A CEL guard. The last branch has none: it is the `else`.",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "children": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/node"
+                    }
+                  }
+                },
+                "required": [
+                  "children"
+                ],
+                "additionalProperties": false
+              },
+              "description": "Branches, read top to bottom. The last has no guard: it is the `else`."
+            }
+          },
+          "required": [
+            "type",
+            "children"
+          ],
+          "additionalProperties": false,
+          "title": "if"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "all"
+            },
+            "title": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
+              "description": "Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`."
+            },
+            "each": {
+              "description": "A room connection: one copy of this group per list of assets on it.",
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "not": {
+                "enum": [
+                  "self",
+                  "event"
+                ]
+              }
+            },
+            "copied_from": {
+              "description": "The template version and JSON Pointer it was copied from. Never read by the runtime.",
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "version",
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            "children": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/node"
+              },
+              "description": "Blocks and groups, listening at the same time."
+            }
+          },
+          "required": [
+            "type",
+            "children"
+          ],
+          "additionalProperties": false,
+          "title": "all"
+        }
+      ],
+      "title": "A group",
+      "description": "A node of the tree: `line`, `if` or `all`."
+    },
+    "node": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/block"
+        },
+        {
+          "$ref": "#/$defs/group"
+        }
+      ]
+    },
+    "block": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "logic"
+            },
+            "title": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
+              "description": "Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`."
+            },
+            "tags": {
+              "description": "Labels, found as `.tag`.",
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$"
+              }
+            },
+            "bound": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "once"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "max": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "max"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "ttl": {
+                      "type": "string",
+                      "pattern": "^[1-9][0-9]*[smhdw]$",
+                      "description": "A whole number of at least 1 and `s`, `m`, `h`, `d` or `w`, such as `30s`. The shortest clock room is `1s`."
+                    }
+                  },
+                  "required": [
+                    "ttl"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "cooldown": {
+                      "type": "string",
+                      "pattern": "^[1-9][0-9]*[smhdw]$",
+                      "description": "A whole number of at least 1 and `s`, `m`, `h`, `d` or `w`, such as `30s`. The shortest clock room is `1s`."
+                    }
+                  },
+                  "required": [
+                    "cooldown"
+                  ],
+                  "additionalProperties": false
+                }
+              ],
+              "description": "How often it may pass. Required on a block that can pass more than once."
+            },
+            "ask": {
+              "type": "object",
+              "properties": {
+                "deadline": {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]*[smhdw]$",
+                  "description": "A whole number of at least 1 and `s`, `m`, `h`, `d` or `w`, such as `30s`. The shortest clock room is `1s`."
+                },
+                "catch": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "retry": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "retry"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "back": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
+                          "description": "Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`."
+                        }
+                      },
+                      "required": [
+                        "back"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "string",
+                      "const": "end_group"
+                    },
+                    {
+                      "type": "string",
+                      "const": "up"
+                    }
+                  ],
+                  "description": "What a failed ask does: retry, go back to an earlier block, end the group, or fail upward."
+                }
+              },
+              "required": [
+                "deadline",
+                "catch"
+              ],
+              "additionalProperties": false,
+              "description": "How long it waits for the door or the scout, and what it does when the ask fails."
+            },
+            "directions": {
+              "description": "Prose for the scout, sent when this block notifies or asks.",
+              "type": "string"
+            },
+            "on_pass": {
+              "description": "Sets made when it passes, each `[selector, property, value]`.",
+              "type": "array",
+              "items": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {}
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3,
+                "description": "`[selector, property, value]`."
+              }
+            },
+            "keep": {
+              "description": "What to keep in its store when it passes: name → CEL. At most 16 values, each at most 1 KB of JSON.",
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A CEL formula."
+              },
+              "maxProperties": 16
+            },
+            "no_return": {
+              "description": "Once it passes, every block before it is `locked`.",
+              "type": "boolean",
+              "const": true
+            },
+            "pass": {
+              "description": "`true` passes. Left out, it passes when its turn comes and its ask, if any, is answered.",
+              "type": "string",
+              "minLength": 1
+            },
+            "asks_scout": {
+              "description": "`go`, or the value connection the scout fills.",
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "go"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]*$",
+                  "not": {
+                    "enum": [
+                      "self",
+                      "event"
+                    ]
+                  },
+                  "description": "Lowercase letters, digits and `_`, starting with a letter, and never `self` or `event`."
+                }
+              ]
+            },
+            "asks_user": {
+              "description": "Asks you for a go or no-go, in place of the scout.",
+              "type": "string",
+              "const": "go"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false,
+          "title": "logic",
+          "not": {
+            "required": [
+              "asks_scout",
+              "asks_user"
+            ]
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "listen"
+            },
+            "title": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
+              "description": "Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`."
+            },
+            "tags": {
+              "description": "Labels, found as `.tag`.",
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$"
+              }
+            },
+            "bound": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "once"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "max": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "max"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "ttl": {
+                      "type": "string",
+                      "pattern": "^[1-9][0-9]*[smhdw]$",
+                      "description": "A whole number of at least 1 and `s`, `m`, `h`, `d` or `w`, such as `30s`. The shortest clock room is `1s`."
+                    }
+                  },
+                  "required": [
+                    "ttl"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "cooldown": {
+                      "type": "string",
+                      "pattern": "^[1-9][0-9]*[smhdw]$",
+                      "description": "A whole number of at least 1 and `s`, `m`, `h`, `d` or `w`, such as `30s`. The shortest clock room is `1s`."
+                    }
+                  },
+                  "required": [
+                    "cooldown"
+                  ],
+                  "additionalProperties": false
+                }
+              ],
+              "description": "How often it may pass. Required on a block that can pass more than once."
+            },
+            "ask": {
+              "type": "object",
+              "properties": {
+                "deadline": {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]*[smhdw]$",
+                  "description": "A whole number of at least 1 and `s`, `m`, `h`, `d` or `w`, such as `30s`. The shortest clock room is `1s`."
+                },
+                "catch": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "retry": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "retry"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "back": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
+                          "description": "Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`."
+                        }
+                      },
+                      "required": [
+                        "back"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "string",
+                      "const": "end_group"
+                    },
+                    {
+                      "type": "string",
+                      "const": "up"
+                    }
+                  ],
+                  "description": "What a failed ask does: retry, go back to an earlier block, end the group, or fail upward."
+                }
+              },
+              "required": [
+                "deadline",
+                "catch"
+              ],
+              "additionalProperties": false,
+              "description": "How long it waits for the door or the scout, and what it does when the ask fails."
+            },
+            "directions": {
+              "description": "Prose for the scout, sent when this block notifies or asks.",
+              "type": "string"
+            },
+            "on_pass": {
+              "description": "Sets made when it passes, each `[selector, property, value]`.",
+              "type": "array",
+              "items": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {}
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3,
+                "description": "`[selector, property, value]`."
+              }
+            },
+            "keep": {
+              "description": "What to keep in its store when it passes: name → CEL. At most 16 values, each at most 1 KB of JSON.",
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A CEL formula."
+              },
+              "maxProperties": 16
+            },
+            "no_return": {
+              "description": "Once it passes, every block before it is `locked`.",
+              "type": "boolean",
+              "const": true
+            },
+            "on": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "not": {
+                "enum": [
+                  "self",
+                  "event"
+                ]
+              },
+              "description": "The connection whose new items it reacts to."
+            },
+            "pass": {
+              "type": "string",
+              "minLength": 1,
+              "description": "`true` passes."
+            },
+            "notify": {
+              "description": "Tell the scout when it passes.",
+              "type": "boolean",
+              "const": true
+            }
+          },
+          "required": [
+            "type",
+            "on",
+            "pass"
+          ],
+          "additionalProperties": false,
+          "title": "listen"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "order"
+            },
+            "title": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
+              "description": "Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`."
+            },
+            "tags": {
+              "description": "Labels, found as `.tag`.",
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$"
+              }
+            },
+            "bound": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "once"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "max": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "max"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "ttl": {
+                      "type": "string",
+                      "pattern": "^[1-9][0-9]*[smhdw]$",
+                      "description": "A whole number of at least 1 and `s`, `m`, `h`, `d` or `w`, such as `30s`. The shortest clock room is `1s`."
+                    }
+                  },
+                  "required": [
+                    "ttl"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "cooldown": {
+                      "type": "string",
+                      "pattern": "^[1-9][0-9]*[smhdw]$",
+                      "description": "A whole number of at least 1 and `s`, `m`, `h`, `d` or `w`, such as `30s`. The shortest clock room is `1s`."
+                    }
+                  },
+                  "required": [
+                    "cooldown"
+                  ],
+                  "additionalProperties": false
+                }
+              ],
+              "description": "How often it may pass. Required on a block that can pass more than once."
+            },
+            "ask": {
+              "type": "object",
+              "properties": {
+                "deadline": {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]*[smhdw]$",
+                  "description": "A whole number of at least 1 and `s`, `m`, `h`, `d` or `w`, such as `30s`. The shortest clock room is `1s`."
+                },
+                "catch": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "retry": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "retry"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "back": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
+                          "description": "Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`."
+                        }
+                      },
+                      "required": [
+                        "back"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "string",
+                      "const": "end_group"
+                    },
+                    {
+                      "type": "string",
+                      "const": "up"
+                    }
+                  ],
+                  "description": "What a failed ask does: retry, go back to an earlier block, end the group, or fail upward."
+                }
+              },
+              "required": [
+                "deadline",
+                "catch"
+              ],
+              "additionalProperties": false,
+              "description": "How long it waits for the door or the scout, and what it does when the ask fails."
+            },
+            "directions": {
+              "description": "Prose for the scout, sent when this block notifies or asks.",
+              "type": "string"
+            },
+            "on_pass": {
+              "description": "Sets made when it passes, each `[selector, property, value]`.",
+              "type": "array",
+              "items": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {}
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3,
+                "description": "`[selector, property, value]`."
+              }
+            },
+            "keep": {
+              "description": "What to keep in its store when it passes: name → CEL. At most 16 values, each at most 1 KB of JSON.",
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A CEL formula."
+              },
+              "maxProperties": 16
+            },
+            "no_return": {
+              "description": "Once it passes, every block before it is `locked`.",
+              "type": "boolean",
+              "const": true
+            },
+            "via": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "not": {
+                "enum": [
+                  "self",
+                  "event"
+                ]
+              },
+              "description": "A `trade` connection. The order's mode and assets come from it."
+            },
+            "fields": {
+              "description": "The spot order's fields, less `assets`, which come from `via`. Each is a value or `{ cel }`; `type` and `side` are values.",
+              "$ref": "#/$defs/spot_fields"
+            },
+            "expect": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "enum": [
+                  "slippage_bps",
+                  "fill_seconds",
+                  "unfilled_pct",
+                  "stop_resting_seconds",
+                  "bar_late_seconds"
+                ]
+              },
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "normal": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "The most the measure may be and still be met."
+                  },
+                  "limit": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "The most it may be at all."
+                  },
+                  "on_miss": {
+                    "description": "What a miss does. `note` when left out.",
+                    "type": "string",
+                    "enum": [
+                      "note",
+                      "issue",
+                      "wake"
+                    ]
+                  },
+                  "runs": {
+                    "description": "When drifting too often counts as a miss.",
+                    "type": "object",
+                    "properties": {
+                      "of": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
+                      },
+                      "drifted": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "of",
+                      "drifted"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "normal",
+                  "limit"
+                ],
+                "additionalProperties": false
+              },
+              "description": "The ranges this order is measured against, by measure."
+            }
+          },
+          "required": [
+            "type",
+            "via",
+            "fields"
+          ],
+          "additionalProperties": false,
+          "title": "order"
+        }
+      ],
+      "title": "A block",
+      "description": "A leaf of the tree: `logic`, `listen` or `order`."
+    },
+    "spot_fields": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "side": {
+              "type": "string",
+              "enum": [
+                "buy",
+                "sell"
+              ],
+              "description": "`buy` or `sell`. A sell is only of what is held."
+            },
+            "type": {
+              "type": "string",
+              "const": "market",
+              "description": "Which order this is: `market`."
+            },
+            "qty": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "amount": {
+                      "type": "string",
+                      "pattern": "^[0-9]+$",
+                      "description": "A whole number in a string: the amount in the asset's smallest unit."
+                    },
+                    "asset": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The asset's full name, such as `binance:SOL`."
+                    },
+                    "decimals": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "How many decimal places the asset has."
+                    }
+                  },
+                  "required": [
+                    "amount",
+                    "asset",
+                    "decimals"
+                  ],
+                  "additionalProperties": false,
+                  "description": "An amount of one asset."
+                },
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "cel": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A CEL formula."
+                    }
+                  },
+                  "required": [
+                    "cel"
+                  ],
+                  "additionalProperties": false,
+                  "title": "a formula",
+                  "description": "A CEL formula whose answer is the field's value."
+                }
+              ],
+              "description": "How much of the base."
+            },
+            "stop_loss": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "trigger_price": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[0-9]+(\\.[0-9]+)?$",
+                          "description": "The price that fires it."
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "cel": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "A CEL formula."
+                            }
+                          },
+                          "required": [
+                            "cel"
+                          ],
+                          "additionalProperties": false,
+                          "title": "a formula",
+                          "description": "A CEL formula whose answer is the field's value."
+                        }
+                      ],
+                      "description": "The price that fires it."
+                    },
+                    "price": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "cel": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "A CEL formula."
+                            }
+                          },
+                          "required": [
+                            "cel"
+                          ],
+                          "additionalProperties": false,
+                          "title": "a formula",
+                          "description": "A CEL formula whose answer is the field's value."
+                        }
+                      ],
+                      "description": ""
+                    }
+                  },
+                  "required": [
+                    "trigger_price"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "cel": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A CEL formula."
+                    }
+                  },
+                  "required": [
+                    "cel"
+                  ],
+                  "additionalProperties": false,
+                  "title": "a formula",
+                  "description": "A CEL formula whose answer is the field's value."
+                }
+              ],
+              "description": "An order the venue places when this one fills, for the quantity that filled."
+            },
+            "take_profit": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "trigger_price": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[0-9]+(\\.[0-9]+)?$",
+                          "description": "The price that fires it."
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "cel": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "A CEL formula."
+                            }
+                          },
+                          "required": [
+                            "cel"
+                          ],
+                          "additionalProperties": false,
+                          "title": "a formula",
+                          "description": "A CEL formula whose answer is the field's value."
+                        }
+                      ],
+                      "description": "The price that fires it."
+                    },
+                    "price": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "cel": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "A CEL formula."
+                            }
+                          },
+                          "required": [
+                            "cel"
+                          ],
+                          "additionalProperties": false,
+                          "title": "a formula",
+                          "description": "A CEL formula whose answer is the field's value."
+                        }
+                      ],
+                      "description": ""
+                    }
+                  },
+                  "required": [
+                    "trigger_price"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "cel": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A CEL formula."
+                    }
+                  },
+                  "required": [
+                    "cel"
+                  ],
+                  "additionalProperties": false,
+                  "title": "a formula",
+                  "description": "A CEL formula whose answer is the field's value."
+                }
+              ],
+              "description": "An order the venue places when this one fills, for the quantity that filled."
+            }
+          },
+          "required": [
+            "side",
+            "type",
+            "qty"
+          ],
+          "additionalProperties": false,
+          "title": "market, by quantity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "side": {
+              "type": "string",
+              "const": "buy",
+              "description": "`buy`. Only a buy spends a set amount."
+            },
+            "type": {
+              "type": "string",
+              "const": "market",
+              "description": "Which order this is: `market`."
+            },
+            "quote_qty": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "amount": {
+                      "type": "string",
+                      "pattern": "^[0-9]+$",
+                      "description": "A whole number in a string: the amount in the asset's smallest unit."
+                    },
+                    "asset": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The asset's full name, such as `binance:SOL`."
+                    },
+                    "decimals": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "How many decimal places the asset has."
+                    }
+                  },
+                  "required": [
+                    "amount",
+                    "asset",
+                    "decimals"
+                  ],
+                  "additionalProperties": false,
+                  "description": "An amount of one asset."
+                },
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "cel": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A CEL formula."
+                    }
+                  },
+                  "required": [
+                    "cel"
+                  ],
+                  "additionalProperties": false,
+                  "title": "a formula",
+                  "description": "A CEL formula whose answer is the field's value."
+                }
+              ],
+              "description": "How much of the quote to spend. A market buy only."
+            },
+            "stop_loss": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "trigger_price": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[0-9]+(\\.[0-9]+)?$",
+                          "description": "The price that fires it."
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "cel": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "A CEL formula."
+                            }
+                          },
+                          "required": [
+                            "cel"
+                          ],
+                          "additionalProperties": false,
+                          "title": "a formula",
+                          "description": "A CEL formula whose answer is the field's value."
+                        }
+                      ],
+                      "description": "The price that fires it."
+                    },
+                    "price": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "cel": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "A CEL formula."
+                            }
+                          },
+                          "required": [
+                            "cel"
+                          ],
+                          "additionalProperties": false,
+                          "title": "a formula",
+                          "description": "A CEL formula whose answer is the field's value."
+                        }
+                      ],
+                      "description": ""
+                    }
+                  },
+                  "required": [
+                    "trigger_price"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "cel": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A CEL formula."
+                    }
+                  },
+                  "required": [
+                    "cel"
+                  ],
+                  "additionalProperties": false,
+                  "title": "a formula",
+                  "description": "A CEL formula whose answer is the field's value."
+                }
+              ],
+              "description": "An order the venue places when this one fills, for the quantity that filled."
+            },
+            "take_profit": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "trigger_price": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[0-9]+(\\.[0-9]+)?$",
+                          "description": "The price that fires it."
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "cel": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "A CEL formula."
+                            }
+                          },
+                          "required": [
+                            "cel"
+                          ],
+                          "additionalProperties": false,
+                          "title": "a formula",
+                          "description": "A CEL formula whose answer is the field's value."
+                        }
+                      ],
+                      "description": "The price that fires it."
+                    },
+                    "price": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "cel": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "A CEL formula."
+                            }
+                          },
+                          "required": [
+                            "cel"
+                          ],
+                          "additionalProperties": false,
+                          "title": "a formula",
+                          "description": "A CEL formula whose answer is the field's value."
+                        }
+                      ],
+                      "description": ""
+                    }
+                  },
+                  "required": [
+                    "trigger_price"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "cel": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A CEL formula."
+                    }
+                  },
+                  "required": [
+                    "cel"
+                  ],
+                  "additionalProperties": false,
+                  "title": "a formula",
+                  "description": "A CEL formula whose answer is the field's value."
+                }
+              ],
+              "description": "An order the venue places when this one fills, for the quantity that filled."
+            }
+          },
+          "required": [
+            "side",
+            "type",
+            "quote_qty"
+          ],
+          "additionalProperties": false,
+          "title": "market, by what to spend"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "side": {
+              "type": "string",
+              "enum": [
+                "buy",
+                "sell"
+              ],
+              "description": "`buy` or `sell`. A sell is only of what is held."
+            },
+            "type": {
+              "type": "string",
+              "const": "limit",
+              "description": "Which order this is: `limit`."
+            },
+            "qty": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "amount": {
+                      "type": "string",
+                      "pattern": "^[0-9]+$",
+                      "description": "A whole number in a string: the amount in the asset's smallest unit."
+                    },
+                    "asset": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The asset's full name, such as `binance:SOL`."
+                    },
+                    "decimals": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "How many decimal places the asset has."
+                    }
+                  },
+                  "required": [
+                    "amount",
+                    "asset",
+                    "decimals"
+                  ],
+                  "additionalProperties": false,
+                  "description": "An amount of one asset."
+                },
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "cel": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A CEL formula."
+                    }
+                  },
+                  "required": [
+                    "cel"
+                  ],
+                  "additionalProperties": false,
+                  "title": "a formula",
+                  "description": "A CEL formula whose answer is the field's value."
+                }
+              ],
+              "description": "How much of the base."
+            },
+            "price": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$",
+                  "description": "A limit price, in the quote."
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "cel": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A CEL formula."
+                    }
+                  },
+                  "required": [
+                    "cel"
+                  ],
+                  "additionalProperties": false,
+                  "title": "a formula",
+                  "description": "A CEL formula whose answer is the field's value."
+                }
+              ],
+              "description": "A limit price, in the quote."
+            },
+            "time_in_force": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "gtc",
+                    "ioc",
+                    "fok"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "cel": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A CEL formula."
+                    }
+                  },
+                  "required": [
+                    "cel"
+                  ],
+                  "additionalProperties": false,
+                  "title": "a formula",
+                  "description": "A CEL formula whose answer is the field's value."
+                }
+              ],
+              "description": ""
+            },
+            "post_only": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "cel": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A CEL formula."
+                    }
+                  },
+                  "required": [
+                    "cel"
+                  ],
+                  "additionalProperties": false,
+                  "title": "a formula",
+                  "description": "A CEL formula whose answer is the field's value."
+                }
+              ],
+              "description": ""
+            },
+            "stop_loss": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "trigger_price": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[0-9]+(\\.[0-9]+)?$",
+                          "description": "The price that fires it."
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "cel": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "A CEL formula."
+                            }
+                          },
+                          "required": [
+                            "cel"
+                          ],
+                          "additionalProperties": false,
+                          "title": "a formula",
+                          "description": "A CEL formula whose answer is the field's value."
+                        }
+                      ],
+                      "description": "The price that fires it."
+                    },
+                    "price": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "cel": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "A CEL formula."
+                            }
+                          },
+                          "required": [
+                            "cel"
+                          ],
+                          "additionalProperties": false,
+                          "title": "a formula",
+                          "description": "A CEL formula whose answer is the field's value."
+                        }
+                      ],
+                      "description": ""
+                    }
+                  },
+                  "required": [
+                    "trigger_price"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "cel": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A CEL formula."
+                    }
+                  },
+                  "required": [
+                    "cel"
+                  ],
+                  "additionalProperties": false,
+                  "title": "a formula",
+                  "description": "A CEL formula whose answer is the field's value."
+                }
+              ],
+              "description": "An order the venue places when this one fills, for the quantity that filled."
+            },
+            "take_profit": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "trigger_price": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[0-9]+(\\.[0-9]+)?$",
+                          "description": "The price that fires it."
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "cel": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "A CEL formula."
+                            }
+                          },
+                          "required": [
+                            "cel"
+                          ],
+                          "additionalProperties": false,
+                          "title": "a formula",
+                          "description": "A CEL formula whose answer is the field's value."
+                        }
+                      ],
+                      "description": "The price that fires it."
+                    },
+                    "price": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "cel": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "A CEL formula."
+                            }
+                          },
+                          "required": [
+                            "cel"
+                          ],
+                          "additionalProperties": false,
+                          "title": "a formula",
+                          "description": "A CEL formula whose answer is the field's value."
+                        }
+                      ],
+                      "description": ""
+                    }
+                  },
+                  "required": [
+                    "trigger_price"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "cel": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A CEL formula."
+                    }
+                  },
+                  "required": [
+                    "cel"
+                  ],
+                  "additionalProperties": false,
+                  "title": "a formula",
+                  "description": "A CEL formula whose answer is the field's value."
+                }
+              ],
+              "description": "An order the venue places when this one fills, for the quantity that filled."
+            }
+          },
+          "required": [
+            "side",
+            "type",
+            "qty",
+            "price"
+          ],
+          "additionalProperties": false,
+          "title": "limit"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "side": {
+              "type": "string",
+              "enum": [
+                "buy",
+                "sell"
+              ],
+              "description": "`buy` or `sell`. A sell is only of what is held."
+            },
+            "type": {
+              "type": "string",
+              "const": "stop_loss",
+              "description": "Which order this is: `stop_loss`."
+            },
+            "qty": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "amount": {
+                      "type": "string",
+                      "pattern": "^[0-9]+$",
+                      "description": "A whole number in a string: the amount in the asset's smallest unit."
+                    },
+                    "asset": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The asset's full name, such as `binance:SOL`."
+                    },
+                    "decimals": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "How many decimal places the asset has."
+                    }
+                  },
+                  "required": [
+                    "amount",
+                    "asset",
+                    "decimals"
+                  ],
+                  "additionalProperties": false,
+                  "description": "An amount of one asset."
+                },
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "cel": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A CEL formula."
+                    }
+                  },
+                  "required": [
+                    "cel"
+                  ],
+                  "additionalProperties": false,
+                  "title": "a formula",
+                  "description": "A CEL formula whose answer is the field's value."
+                }
+              ],
+              "description": "How much of the base."
+            },
+            "trigger_price": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$",
+                  "description": "The price that wakes a resting order."
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "cel": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A CEL formula."
+                    }
+                  },
+                  "required": [
+                    "cel"
+                  ],
+                  "additionalProperties": false,
+                  "title": "a formula",
+                  "description": "A CEL formula whose answer is the field's value."
+                }
+              ],
+              "description": "The price that wakes a resting order."
+            }
+          },
+          "required": [
+            "side",
+            "type",
+            "qty",
+            "trigger_price"
+          ],
+          "additionalProperties": false,
+          "title": "stop_loss"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "side": {
+              "type": "string",
+              "enum": [
+                "buy",
+                "sell"
+              ],
+              "description": "`buy` or `sell`. A sell is only of what is held."
+            },
+            "type": {
+              "type": "string",
+              "const": "stop_loss_limit",
+              "description": "Which order this is: `stop_loss_limit`."
+            },
+            "qty": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "amount": {
+                      "type": "string",
+                      "pattern": "^[0-9]+$",
+                      "description": "A whole number in a string: the amount in the asset's smallest unit."
+                    },
+                    "asset": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The asset's full name, such as `binance:SOL`."
+                    },
+                    "decimals": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "How many decimal places the asset has."
+                    }
+                  },
+                  "required": [
+                    "amount",
+                    "asset",
+                    "decimals"
+                  ],
+                  "additionalProperties": false,
+                  "description": "An amount of one asset."
+                },
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "cel": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A CEL formula."
+                    }
+                  },
+                  "required": [
+                    "cel"
+                  ],
+                  "additionalProperties": false,
+                  "title": "a formula",
+                  "description": "A CEL formula whose answer is the field's value."
+                }
+              ],
+              "description": "How much of the base."
+            },
+            "trigger_price": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$",
+                  "description": "The price that wakes a resting order."
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "cel": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A CEL formula."
+                    }
+                  },
+                  "required": [
+                    "cel"
+                  ],
+                  "additionalProperties": false,
+                  "title": "a formula",
+                  "description": "A CEL formula whose answer is the field's value."
+                }
+              ],
+              "description": "The price that wakes a resting order."
+            },
+            "price": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$",
+                  "description": "A limit price, in the quote."
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "cel": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A CEL formula."
+                    }
+                  },
+                  "required": [
+                    "cel"
+                  ],
+                  "additionalProperties": false,
+                  "title": "a formula",
+                  "description": "A CEL formula whose answer is the field's value."
+                }
+              ],
+              "description": "A limit price, in the quote."
+            },
+            "time_in_force": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "gtc",
+                    "ioc",
+                    "fok"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "cel": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A CEL formula."
+                    }
+                  },
+                  "required": [
+                    "cel"
+                  ],
+                  "additionalProperties": false,
+                  "title": "a formula",
+                  "description": "A CEL formula whose answer is the field's value."
+                }
+              ],
+              "description": ""
+            }
+          },
+          "required": [
+            "side",
+            "type",
+            "qty",
+            "trigger_price",
+            "price"
+          ],
+          "additionalProperties": false,
+          "title": "stop_loss_limit"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "side": {
+              "type": "string",
+              "enum": [
+                "buy",
+                "sell"
+              ],
+              "description": "`buy` or `sell`. A sell is only of what is held."
+            },
+            "type": {
+              "type": "string",
+              "const": "take_profit",
+              "description": "Which order this is: `take_profit`."
+            },
+            "qty": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "amount": {
+                      "type": "string",
+                      "pattern": "^[0-9]+$",
+                      "description": "A whole number in a string: the amount in the asset's smallest unit."
+                    },
+                    "asset": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The asset's full name, such as `binance:SOL`."
+                    },
+                    "decimals": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "How many decimal places the asset has."
+                    }
+                  },
+                  "required": [
+                    "amount",
+                    "asset",
+                    "decimals"
+                  ],
+                  "additionalProperties": false,
+                  "description": "An amount of one asset."
+                },
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "cel": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A CEL formula."
+                    }
+                  },
+                  "required": [
+                    "cel"
+                  ],
+                  "additionalProperties": false,
+                  "title": "a formula",
+                  "description": "A CEL formula whose answer is the field's value."
+                }
+              ],
+              "description": "How much of the base."
+            },
+            "trigger_price": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$",
+                  "description": "The price that wakes a resting order."
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "cel": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A CEL formula."
+                    }
+                  },
+                  "required": [
+                    "cel"
+                  ],
+                  "additionalProperties": false,
+                  "title": "a formula",
+                  "description": "A CEL formula whose answer is the field's value."
+                }
+              ],
+              "description": "The price that wakes a resting order."
+            }
+          },
+          "required": [
+            "side",
+            "type",
+            "qty",
+            "trigger_price"
+          ],
+          "additionalProperties": false,
+          "title": "take_profit"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "side": {
+              "type": "string",
+              "enum": [
+                "buy",
+                "sell"
+              ],
+              "description": "`buy` or `sell`. A sell is only of what is held."
+            },
+            "type": {
+              "type": "string",
+              "const": "take_profit_limit",
+              "description": "Which order this is: `take_profit_limit`."
+            },
+            "qty": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "amount": {
+                      "type": "string",
+                      "pattern": "^[0-9]+$",
+                      "description": "A whole number in a string: the amount in the asset's smallest unit."
+                    },
+                    "asset": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The asset's full name, such as `binance:SOL`."
+                    },
+                    "decimals": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "How many decimal places the asset has."
+                    }
+                  },
+                  "required": [
+                    "amount",
+                    "asset",
+                    "decimals"
+                  ],
+                  "additionalProperties": false,
+                  "description": "An amount of one asset."
+                },
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "cel": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A CEL formula."
+                    }
+                  },
+                  "required": [
+                    "cel"
+                  ],
+                  "additionalProperties": false,
+                  "title": "a formula",
+                  "description": "A CEL formula whose answer is the field's value."
+                }
+              ],
+              "description": "How much of the base."
+            },
+            "trigger_price": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$",
+                  "description": "The price that wakes a resting order."
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "cel": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A CEL formula."
+                    }
+                  },
+                  "required": [
+                    "cel"
+                  ],
+                  "additionalProperties": false,
+                  "title": "a formula",
+                  "description": "A CEL formula whose answer is the field's value."
+                }
+              ],
+              "description": "The price that wakes a resting order."
+            },
+            "price": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$",
+                  "description": "A limit price, in the quote."
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "cel": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A CEL formula."
+                    }
+                  },
+                  "required": [
+                    "cel"
+                  ],
+                  "additionalProperties": false,
+                  "title": "a formula",
+                  "description": "A CEL formula whose answer is the field's value."
+                }
+              ],
+              "description": "A limit price, in the quote."
+            },
+            "time_in_force": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "gtc",
+                    "ioc",
+                    "fok"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "cel": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A CEL formula."
+                    }
+                  },
+                  "required": [
+                    "cel"
+                  ],
+                  "additionalProperties": false,
+                  "title": "a formula",
+                  "description": "A CEL formula whose answer is the field's value."
+                }
+              ],
+              "description": ""
+            }
+          },
+          "required": [
+            "side",
+            "type",
+            "qty",
+            "trigger_price",
+            "price"
+          ],
+          "additionalProperties": false,
+          "title": "take_profit_limit"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "side": {
+              "type": "string",
+              "enum": [
+                "buy",
+                "sell"
+              ],
+              "description": "`buy` or `sell`. A sell is only of what is held."
+            },
+            "type": {
+              "type": "string",
+              "const": "oco",
+              "description": "Which order this is: `oco`."
+            },
+            "qty": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "amount": {
+                      "type": "string",
+                      "pattern": "^[0-9]+$",
+                      "description": "A whole number in a string: the amount in the asset's smallest unit."
+                    },
+                    "asset": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The asset's full name, such as `binance:SOL`."
+                    },
+                    "decimals": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "How many decimal places the asset has."
+                    }
+                  },
+                  "required": [
+                    "amount",
+                    "asset",
+                    "decimals"
+                  ],
+                  "additionalProperties": false,
+                  "description": "An amount of one asset."
+                },
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "cel": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A CEL formula."
+                    }
+                  },
+                  "required": [
+                    "cel"
+                  ],
+                  "additionalProperties": false,
+                  "title": "a formula",
+                  "description": "A CEL formula whose answer is the field's value."
+                }
+              ],
+              "description": "How much of the base."
+            },
+            "stop_loss": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "trigger_price": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[0-9]+(\\.[0-9]+)?$",
+                          "description": "The price that fires it."
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "cel": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "A CEL formula."
+                            }
+                          },
+                          "required": [
+                            "cel"
+                          ],
+                          "additionalProperties": false,
+                          "title": "a formula",
+                          "description": "A CEL formula whose answer is the field's value."
+                        }
+                      ],
+                      "description": "The price that fires it."
+                    },
+                    "price": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "cel": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "A CEL formula."
+                            }
+                          },
+                          "required": [
+                            "cel"
+                          ],
+                          "additionalProperties": false,
+                          "title": "a formula",
+                          "description": "A CEL formula whose answer is the field's value."
+                        }
+                      ],
+                      "description": ""
+                    }
+                  },
+                  "required": [
+                    "trigger_price"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "cel": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A CEL formula."
+                    }
+                  },
+                  "required": [
+                    "cel"
+                  ],
+                  "additionalProperties": false,
+                  "title": "a formula",
+                  "description": "A CEL formula whose answer is the field's value."
+                }
+              ],
+              "description": "An order the venue places when this one fills, for the quantity that filled."
+            },
+            "take_profit": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "trigger_price": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[0-9]+(\\.[0-9]+)?$",
+                          "description": "The price that fires it."
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "cel": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "A CEL formula."
+                            }
+                          },
+                          "required": [
+                            "cel"
+                          ],
+                          "additionalProperties": false,
+                          "title": "a formula",
+                          "description": "A CEL formula whose answer is the field's value."
+                        }
+                      ],
+                      "description": "The price that fires it."
+                    },
+                    "price": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "cel": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "A CEL formula."
+                            }
+                          },
+                          "required": [
+                            "cel"
+                          ],
+                          "additionalProperties": false,
+                          "title": "a formula",
+                          "description": "A CEL formula whose answer is the field's value."
+                        }
+                      ],
+                      "description": ""
+                    }
+                  },
+                  "required": [
+                    "trigger_price"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "cel": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A CEL formula."
+                    }
+                  },
+                  "required": [
+                    "cel"
+                  ],
+                  "additionalProperties": false,
+                  "title": "a formula",
+                  "description": "A CEL formula whose answer is the field's value."
+                }
+              ],
+              "description": "An order the venue places when this one fills, for the quantity that filled."
+            }
+          },
+          "required": [
+            "side",
+            "type",
+            "qty",
+            "stop_loss",
+            "take_profit"
+          ],
+          "additionalProperties": false,
+          "title": "oco"
+        }
+      ]
+    }
+  }
+}

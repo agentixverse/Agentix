@@ -73,6 +73,7 @@ The attached order is a sell when the entry is a buy, for the quantity that fill
 8. **A size is a whole number of lot steps, the smallest amount the venue trades in, and a price sits on the tick, the smallest price step.** Both come from the thread's instruments. The door rounds a size down, and refuses a price off the tick.
 9. **A field of an order block may be a value or a formula.** The schema is checked on the values the formulas give, each time the block asks.
 10. **A stock a venue quotes against a currency, such as `GOOG/USD`, can also be `spot`.** The thread decides, by how its venue works.
+11. **A spot list is two assets, `[base, quote]`:** what is held, then what pays. A trade connection or an order with one asset, or three, is refused when saved. Under `each`, the room's lists are checked by the composer, build plan 6.3.
 
 ## Example
 

@@ -1,0 +1,668 @@
+[
+  {
+    "name": "a news exit with a scout-picked size",
+    "proves": [
+      "composer/strategy-file.3",
+      "composer/blocks/order.2"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "news-exit",
+      "explore": {
+        "every": "4h"
+      },
+      "directions": "Hold ETH while the news is calm. Get out on bad news, and tell me why.",
+      "connections": {
+        "eth": {
+          "room": "market.binance.{assets}.quote",
+          "assets": [
+            [
+              "binance:ETH",
+              "binance:USDT"
+            ]
+          ],
+          "last": 1,
+          "wake": {
+            "every": "5s"
+          }
+        },
+        "news": {
+          "room": "data.cryptonews.news-eth",
+          "last": 20,
+          "wake": "each",
+          "in_test": "pass"
+        },
+        "size": {
+          "value": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 1
+          },
+          "set_by": "scout"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:ETH",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "children": [
+          {
+            "type": "logic",
+            "title": "pick size",
+            "asks_scout": "size",
+            "directions": "Pick a size in ETH between 0.1 and 1. Smaller if the news is mixed.",
+            "ask": {
+              "deadline": "20s",
+              "catch": "end_group"
+            }
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "bound": "once",
+            "via": "venue",
+            "no_return": true,
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "size"
+              }
+            },
+            "ask": {
+              "deadline": "30s",
+              "catch": {
+                "retry": 3
+              }
+            },
+            "keep": {
+              "entry": "eth.latest.body.ask"
+            },
+            "expect": {
+              "slippage_bps": {
+                "normal": 15,
+                "limit": 50,
+                "on_miss": "issue"
+              }
+            }
+          },
+          {
+            "type": "all",
+            "title": "exits",
+            "children": [
+              {
+                "type": "order",
+                "title": "stop",
+                "via": "venue",
+                "fields": {
+                  "side": "sell",
+                  "type": "stop_loss",
+                  "qty": {
+                    "cel": "size"
+                  },
+                  "trigger_price": {
+                    "cel": "$('#buy')[0].store.entry * 0.95"
+                  }
+                },
+                "ask": {
+                  "deadline": "30s",
+                  "catch": {
+                    "retry": 3
+                  }
+                }
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "listen",
+                    "title": "bad news",
+                    "on": "news",
+                    "notify": true,
+                    "pass": "news.latest.body.score < -0.5",
+                    "directions": "Say what the news was, and whether it is about ETH itself."
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell on news",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    },
+                    "on_pass": [
+                      [
+                        "#stop",
+                        "active",
+                        false
+                      ]
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "fits": true
+  },
+  {
+    "name": "a listen block with no on",
+    "proves": [
+      "composer/strategy-file.3"
+    ],
+    "refused_by": "schema",
+    "strategy": {
+      "agentix": 1,
+      "name": "news-exit",
+      "explore": {
+        "every": "4h"
+      },
+      "directions": "Hold ETH while the news is calm. Get out on bad news, and tell me why.",
+      "connections": {
+        "eth": {
+          "room": "market.binance.{assets}.quote",
+          "assets": [
+            [
+              "binance:ETH",
+              "binance:USDT"
+            ]
+          ],
+          "last": 1,
+          "wake": {
+            "every": "5s"
+          }
+        },
+        "news": {
+          "room": "data.cryptonews.news-eth",
+          "last": 20,
+          "wake": "each",
+          "in_test": "pass"
+        },
+        "size": {
+          "value": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 1
+          },
+          "set_by": "scout"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:ETH",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "children": [
+          {
+            "type": "logic",
+            "title": "pick size",
+            "asks_scout": "size",
+            "directions": "Pick a size in ETH between 0.1 and 1. Smaller if the news is mixed.",
+            "ask": {
+              "deadline": "20s",
+              "catch": "end_group"
+            }
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "bound": "once",
+            "via": "venue",
+            "no_return": true,
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "size"
+              }
+            },
+            "ask": {
+              "deadline": "30s",
+              "catch": {
+                "retry": 3
+              }
+            },
+            "keep": {
+              "entry": "eth.latest.body.ask"
+            },
+            "expect": {
+              "slippage_bps": {
+                "normal": 15,
+                "limit": 50,
+                "on_miss": "issue"
+              }
+            }
+          },
+          {
+            "type": "all",
+            "title": "exits",
+            "children": [
+              {
+                "type": "order",
+                "title": "stop",
+                "via": "venue",
+                "fields": {
+                  "side": "sell",
+                  "type": "stop_loss",
+                  "qty": {
+                    "cel": "size"
+                  },
+                  "trigger_price": {
+                    "cel": "$('#buy')[0].store.entry * 0.95"
+                  }
+                },
+                "ask": {
+                  "deadline": "30s",
+                  "catch": {
+                    "retry": 3
+                  }
+                }
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "listen",
+                    "title": "bad news",
+                    "notify": true,
+                    "pass": "news.latest.body.score < -0.5",
+                    "directions": "Say what the news was, and whether it is about ETH itself."
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell on news",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    },
+                    "on_pass": [
+                      [
+                        "#stop",
+                        "active",
+                        false
+                      ]
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "fits": false
+  },
+  {
+    "name": "a store of seventeen values",
+    "proves": [
+      "composer/blocks/overview.12"
+    ],
+    "refused_by": "schema",
+    "strategy": {
+      "agentix": 1,
+      "name": "news-exit",
+      "explore": {
+        "every": "4h"
+      },
+      "directions": "Hold ETH while the news is calm. Get out on bad news, and tell me why.",
+      "connections": {
+        "eth": {
+          "room": "market.binance.{assets}.quote",
+          "assets": [
+            [
+              "binance:ETH",
+              "binance:USDT"
+            ]
+          ],
+          "last": 1,
+          "wake": {
+            "every": "5s"
+          }
+        },
+        "news": {
+          "room": "data.cryptonews.news-eth",
+          "last": 20,
+          "wake": "each",
+          "in_test": "pass"
+        },
+        "size": {
+          "value": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 1
+          },
+          "set_by": "scout"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:ETH",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "children": [
+          {
+            "type": "logic",
+            "title": "pick size",
+            "asks_scout": "size",
+            "directions": "Pick a size in ETH between 0.1 and 1. Smaller if the news is mixed.",
+            "ask": {
+              "deadline": "20s",
+              "catch": "end_group"
+            }
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "bound": "once",
+            "via": "venue",
+            "no_return": true,
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "size"
+              }
+            },
+            "ask": {
+              "deadline": "30s",
+              "catch": {
+                "retry": 3
+              }
+            },
+            "keep": {
+              "k0": "1",
+              "k1": "1",
+              "k2": "1",
+              "k3": "1",
+              "k4": "1",
+              "k5": "1",
+              "k6": "1",
+              "k7": "1",
+              "k8": "1",
+              "k9": "1",
+              "k10": "1",
+              "k11": "1",
+              "k12": "1",
+              "k13": "1",
+              "k14": "1",
+              "k15": "1",
+              "k16": "1"
+            },
+            "expect": {
+              "slippage_bps": {
+                "normal": 15,
+                "limit": 50,
+                "on_miss": "issue"
+              }
+            }
+          },
+          {
+            "type": "all",
+            "title": "exits",
+            "children": [
+              {
+                "type": "order",
+                "title": "stop",
+                "via": "venue",
+                "fields": {
+                  "side": "sell",
+                  "type": "stop_loss",
+                  "qty": {
+                    "cel": "size"
+                  },
+                  "trigger_price": {
+                    "cel": "$('#buy')[0].store.entry * 0.95"
+                  }
+                },
+                "ask": {
+                  "deadline": "30s",
+                  "catch": {
+                    "retry": 3
+                  }
+                }
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "listen",
+                    "title": "bad news",
+                    "on": "news",
+                    "notify": true,
+                    "pass": "news.latest.body.score < -0.5",
+                    "directions": "Say what the news was, and whether it is about ETH itself."
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell on news",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    },
+                    "on_pass": [
+                      [
+                        "#stop",
+                        "active",
+                        false
+                      ]
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "fits": false
+  },
+  {
+    "name": "an expectation whose normal is past its limit",
+    "proves": [
+      "composer/expectations.9"
+    ],
+    "refused_by": "source",
+    "strategy": {
+      "agentix": 1,
+      "name": "news-exit",
+      "explore": {
+        "every": "4h"
+      },
+      "directions": "Hold ETH while the news is calm. Get out on bad news, and tell me why.",
+      "connections": {
+        "eth": {
+          "room": "market.binance.{assets}.quote",
+          "assets": [
+            [
+              "binance:ETH",
+              "binance:USDT"
+            ]
+          ],
+          "last": 1,
+          "wake": {
+            "every": "5s"
+          }
+        },
+        "news": {
+          "room": "data.cryptonews.news-eth",
+          "last": 20,
+          "wake": "each",
+          "in_test": "pass"
+        },
+        "size": {
+          "value": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 1
+          },
+          "set_by": "scout"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:ETH",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "children": [
+          {
+            "type": "logic",
+            "title": "pick size",
+            "asks_scout": "size",
+            "directions": "Pick a size in ETH between 0.1 and 1. Smaller if the news is mixed.",
+            "ask": {
+              "deadline": "20s",
+              "catch": "end_group"
+            }
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "bound": "once",
+            "via": "venue",
+            "no_return": true,
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "size"
+              }
+            },
+            "ask": {
+              "deadline": "30s",
+              "catch": {
+                "retry": 3
+              }
+            },
+            "keep": {
+              "entry": "eth.latest.body.ask"
+            },
+            "expect": {
+              "slippage_bps": {
+                "normal": 60,
+                "limit": 50
+              }
+            }
+          },
+          {
+            "type": "all",
+            "title": "exits",
+            "children": [
+              {
+                "type": "order",
+                "title": "stop",
+                "via": "venue",
+                "fields": {
+                  "side": "sell",
+                  "type": "stop_loss",
+                  "qty": {
+                    "cel": "size"
+                  },
+                  "trigger_price": {
+                    "cel": "$('#buy')[0].store.entry * 0.95"
+                  }
+                },
+                "ask": {
+                  "deadline": "30s",
+                  "catch": {
+                    "retry": 3
+                  }
+                }
+              },
+              {
+                "type": "line",
+                "children": [
+                  {
+                    "type": "listen",
+                    "title": "bad news",
+                    "on": "news",
+                    "notify": true,
+                    "pass": "news.latest.body.score < -0.5",
+                    "directions": "Say what the news was, and whether it is about ETH itself."
+                  },
+                  {
+                    "type": "order",
+                    "title": "sell on news",
+                    "via": "venue",
+                    "fields": {
+                      "side": "sell",
+                      "type": "market",
+                      "qty": {
+                        "cel": "size"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "30s",
+                      "catch": {
+                        "retry": 3
+                      }
+                    },
+                    "on_pass": [
+                      [
+                        "#stop",
+                        "active",
+                        false
+                      ]
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "fits": false
+  }
+]

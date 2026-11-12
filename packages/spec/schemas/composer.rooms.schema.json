@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "composer.rooms.schema.json",
+  "type": "object",
+  "properties": {
+    "rooms": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "room": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The room's full name, its assets joined in, such as `market.binance.SOL-USDT.bar.1h`."
+          },
+          "last": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "How many items to ask for: the longest any connection on it wants."
+          }
+        },
+        "required": [
+          "room",
+          "last"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Every room to join. `clock.1s` is always among them."
+    }
+  },
+  "required": [
+    "rooms"
+  ],
+  "additionalProperties": false,
+  "title": "The rooms to join",
+  "description": "What load gives back."
+}

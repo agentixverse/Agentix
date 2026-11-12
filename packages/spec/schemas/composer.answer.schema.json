@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "composer.answer.schema.json",
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "answer": {
+          "type": "string",
+          "const": "idle"
+        }
+      },
+      "required": [
+        "answer"
+      ],
+      "additionalProperties": false,
+      "title": "idle"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "answer": {
+          "type": "string",
+          "const": "gather"
+        },
+        "calls": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "connection": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The function connection asking."
+              },
+              "tool": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The tool's name, such as `indicators.sma`."
+              },
+              "input": {
+                "description": "The input, or `{ jobs }`."
+              },
+              "deadline_ms": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "connection",
+              "tool",
+              "input",
+              "deadline_ms"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "answer",
+        "calls"
+      ],
+      "additionalProperties": false,
+      "title": "gather"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "answer": {
+          "type": "string",
+          "const": "commit"
+        },
+        "save": {
+          "description": "What to save, in one write: states, stores, last ids, the outbox. The host doesn't read inside it."
+        },
+        "outbox": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A hash of the mission, the block's address, the event's id and the try."
+              },
+              "mission": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "block": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The block's number."
+              },
+              "to": {
+                "type": "string",
+                "enum": [
+                  "door",
+                  "scout",
+                  "journal"
+                ],
+                "description": "The door for an order; the scout for a note or a question; the journal for a report such as `block.failed`."
+              },
+              "body": {
+                "description": "The order, the message, or the entry."
+              }
+            },
+            "required": [
+              "id",
+              "mission",
+              "block",
+              "to",
+              "body"
+            ],
+            "additionalProperties": false
+          },
+          "description": "What to send once it is saved."
+        }
+      },
+      "required": [
+        "answer",
+        "save",
+        "outbox"
+      ],
+      "additionalProperties": false,
+      "title": "commit"
+    }
+  ],
+  "title": "An answer",
+  "description": "Idle, gather these tool answers, or save this and then send that."
+}

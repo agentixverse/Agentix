@@ -146,6 +146,7 @@ Clicking a block shows its fields, its properties, its store, its directions, an
 14. **Two sets of the same property on the same block in one pass: the later in tree order wins,** and both are traced.
 15. **A loop of sets can't run within a pass,** by rule 13. A block switched off by another, which switches it back, flips once per pass at most.
 16. **A block switched off while `waiting` keeps its ask:** what is at the door stays there. The answer is recorded, the block moves to `idle`, and its `on_pass` and `keep` don't run.
+17. **Any block may carry an `ask`.** One that can't be used, on a block that asks neither the door nor the scout, is refused at save (build plan 6.4c).
 
 ## Example
 

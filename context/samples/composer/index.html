@@ -4,531 +4,116 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Composer Sample</title>
+<!-- Build plan 6.1a. The tree is cases/strategy-trend-trade.json's first case, numbered by the blocks
+     page's "Numbers"; the cycles are the runtime page's "Example". Nothing here is invented. -->
 <style>
 :root {
   --bg: #f7f6f2; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6a64; --line: #e3e1d9;
   --live: #1f7a4d; --live-bg: #e3f3ea; --wait: #8a7a2e; --wait-bg: #f6f0d6;
-  --spent: #8b8b86; --spent-bg: #efeee9; --dead: #a8322d; --dead-bg: #f8e4e2;
-  --accent: #2f5bb7; --accent-bg: #e6edfb; --code: #f1efe8;
+  --spent-bg: #efeee9; --accent: #2f5bb7; --accent-bg: #e6edfb; --code: #f1efe8;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #161614; --panel: #1f1f1c; --ink: #ecebe5; --muted: #a09f97; --line: #34332e;
     --live: #6fd39f; --live-bg: #183325; --wait: #e2cd73; --wait-bg: #332d14;
-    --spent: #8d8c85; --spent-bg: #2a2a26; --dead: #f08a83; --dead-bg: #3a1d1b;
-    --accent: #8fb0f5; --accent-bg: #1c2742; --code: #2a2925;
+    --spent-bg: #2a2a26; --accent: #8fb0f5; --accent-bg: #1c2742; --code: #2a2925;
   }
 }
 :root[data-theme="dark"] {
   --bg: #161614; --panel: #1f1f1c; --ink: #ecebe5; --muted: #a09f97; --line: #34332e;
   --live: #6fd39f; --live-bg: #183325; --wait: #e2cd73; --wait-bg: #332d14;
-  --spent: #8d8c85; --spent-bg: #2a2a26; --dead: #f08a83; --dead-bg: #3a1d1b;
-  --accent: #8fb0f5; --accent-bg: #1c2742; --code: #2a2925;
+  --spent-bg: #2a2a26; --accent: #8fb0f5; --accent-bg: #1c2742; --code: #2a2925;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; }
 main { max-width: 1120px; margin: 0 auto; padding: 24px 16px 64px; }
 h1 { font-size: 24px; margin: 0 0 4px; }
 h2 { font-size: 17px; margin: 32px 0 10px; }
-h3 { font-size: 14px; margin: 0 0 6px; }
 p { margin: 0 0 10px; }
 .muted { color: var(--muted); }
 code { background: var(--code); padding: 1px 5px; border-radius: 4px; font: 13px ui-monospace, Menlo, monospace; }
-.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
-.layout { display: grid; grid-template-columns: 1.6fr 1fr; gap: 14px; align-items: start; }
-.tree { display: flex; flex-direction: column; gap: 10px; }
-.node { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 10px 12px; }
-.node .head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-.node .kind { font: 12px ui-monospace, Menlo, monospace; color: var(--muted); }
-.ports { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-.port { font: 12px ui-monospace, Menlo, monospace; border: 1px dashed var(--line); border-radius: 6px; padding: 2px 6px; color: var(--muted); }
-.port.key { border-color: var(--accent); color: var(--accent); }
-.indent { margin-left: 18px; border-left: 2px solid var(--line); padding-left: 12px; display: flex; flex-direction: column; gap: 10px; }
-.group { border-radius: 10px; border: 1px solid var(--line); padding: 10px; background: var(--panel); }
-.group.live { border-color: var(--live); box-shadow: 0 0 0 1px var(--live) inset; }
-.group.draining { border-color: var(--wait); box-shadow: 0 0 0 1px var(--wait) inset; }
-.group.dead { border-color: var(--dead); }
-.chain { display: flex; flex-wrap: wrap; gap: 6px; align-items: stretch; margin-top: 8px; }
-.stage { flex: 1 1 120px; min-width: 120px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font-size: 13px; background: var(--spent-bg); color: var(--muted); }
-.stage b { color: var(--ink); font-weight: 600; }
-.stage .rule { font: 12px ui-monospace, Menlo, monospace; display: block; margin-top: 2px; }
-.stage .bound { font-size: 11px; display: block; margin-top: 4px; }
-.stage.live { background: var(--live-bg); border-color: var(--live); color: var(--ink); }
-.stage.waiting { background: var(--wait-bg); border-color: var(--wait); color: var(--ink); }
-.stage.spent { opacity: .55; text-decoration-color: var(--spent); }
-.chip { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--spent-bg); color: var(--muted); }
-.chip.live { background: var(--live-bg); color: var(--live); }
-.chip.wait { background: var(--wait-bg); color: var(--wait); }
-.chip.dead { background: var(--dead-bg); color: var(--dead); }
-.chip.acc { background: var(--accent-bg); color: var(--accent); }
-.machine { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-.machine span { font-size: 12px; padding: 2px 8px; border-radius: 6px; background: var(--spent-bg); color: var(--muted); }
-.machine span.on { background: var(--accent); color: var(--panel); }
-.buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-button { font: inherit; font-size: 13px; text-align: left; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; }
-button:hover { border-color: var(--accent); }
-button.primary { background: var(--accent); color: var(--panel); border-color: var(--accent); }
-.log { margin-top: 10px; max-height: 420px; overflow: auto; font-size: 13px; display: flex; flex-direction: column-reverse; gap: 6px; }
-.log div { border-left: 3px solid var(--line); padding: 2px 8px; }
-.log div.ev { border-color: var(--accent); }
-.log div.act { border-color: var(--live); }
-.log div.bad { border-color: var(--dead); }
-.log div.why { border-color: var(--wait); }
+.layout { display: grid; grid-template-columns: 1.5fr 1fr; gap: 14px; align-items: start; }
+@media (max-width: 760px) { .layout { grid-template-columns: 1fr; } }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; overflow-x: auto; }
+.node { display: grid; grid-template-columns: 4.2em 4.2em 1fr auto; gap: 8px; align-items: baseline; padding: 6px 8px; border-radius: 8px; }
+.node + .node { margin-top: 4px; }
+.num { font: 12px ui-monospace, Menlo, monospace; color: var(--muted); }
+.kind { font: 12px ui-monospace, Menlo, monospace; color: var(--accent); }
+.what { min-width: 0; }
+.what small { display: block; color: var(--muted); font: 12px ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+.state { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--spent-bg); color: var(--muted); white-space: nowrap; }
+.state.listening { background: var(--accent-bg); color: var(--accent); }
+.state.waiting { background: var(--wait-bg); color: var(--wait); }
+.state.passed { background: var(--live-bg); color: var(--live); }
+.d1 { margin-left: 0; } .d2 { margin-left: 18px; } .d3 { margin-left: 36px; }
+.group { background: var(--code); }
 table { border-collapse: collapse; width: 100%; font-size: 13px; }
-td, th { text-align: left; border-bottom: 1px solid var(--line); padding: 6px 8px; vertical-align: top; }
+td, th { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
 th { color: var(--muted); font-weight: 500; }
-.sticky { position: sticky; top: 12px; }
-@media (max-width: 860px) { .grid3, .layout { grid-template-columns: 1fr; } .sticky { position: static; } .buttons { grid-template-columns: 1fr; } }
-.row { display: flex; align-items: baseline; gap: 8px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); cursor: pointer; flex-wrap: wrap; }
-.row:hover { border-color: var(--accent); }
-.row.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
-.row.hit { background: var(--accent-bg); }
-.row.grp { background: transparent; border-style: dashed; cursor: default; }
-.num { font: 12px ui-monospace, Menlo, monospace; color: var(--muted); min-width: 52px; }
-.mark { font: 600 11px ui-monospace, Menlo, monospace; width: 24px; height: 20px; border-radius: 5px; background: var(--code); display: inline-flex; align-items: center; justify-content: center; }
-.row .f { flex-basis: 100%; font: 12px ui-monospace, Menlo, monospace; color: var(--muted); padding-left: 60px; overflow-wrap: anywhere; }
-.row .grow { flex: 1; }
-.two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; margin-top: 14px; }
-.step { font: 12px ui-monospace, Menlo, monospace; color: var(--muted); display: inline-block; min-width: 62px; }
-.evt { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--panel); }
-.evt h4 { margin: 0 0 4px; font-size: 13px; }
-.evt div { font-size: 13px; overflow-wrap: anywhere; }
-.evt .bad { color: var(--dead); } .evt .act { color: var(--live); }
-input[type=text] { font: 13px ui-monospace, Menlo, monospace; width: 100%; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
-.chip.lock { background: var(--accent-bg); color: var(--accent); }
-@media (max-width: 860px) { .two { grid-template-columns: 1fr; } .row .f { padding-left: 0; } }
-.g { border: 1px dashed var(--line); border-radius: 10px; padding: 8px; flex: 1 1 auto; }
-.gh { font-size: 12px; color: var(--muted); margin-bottom: 6px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
-.gh b { color: var(--ink); font-size: 13px; }
-.gc.rowdir { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
-.gc.coldir > .blk, .gc.coldir > .g { flex: none; }
-.gc.coldir { display: flex; flex-direction: column; gap: 8px; }
-.blk { flex: 1 1 150px; min-width: 150px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--panel); cursor: pointer; font-size: 13px; }
-.blk:hover, .blk.sel { border-color: var(--accent); }
-.blk.sel { box-shadow: 0 0 0 1px var(--accent) inset; }
-.blk.hit { outline: 2px solid var(--accent); outline-offset: 1px; }
-.blk .top { display: flex; align-items: center; gap: 6px; }
-.blk .f { display: block; font: 12px ui-monospace, Menlo, monospace; color: var(--muted); margin-top: 4px; overflow-wrap: anywhere; }
-.blk .meta { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; gap: 6px; font: 12px ui-monospace, Menlo, monospace; color: var(--muted); }
-.blk.st-listening { background: var(--live-bg); border-color: var(--live); }
-.blk.st-waiting { background: var(--wait-bg); border-color: var(--wait); }
-.blk.st-locked { background: var(--accent-bg); }
-.blk.st-failed { background: var(--dead-bg); border-color: var(--dead); }
-.blk.st-passed { opacity: .7; }
-.inst { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; font-size: 13px; background: var(--panel); width: 100%; }
-.inst.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
-.inst svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.inst .up { color: var(--live); } .inst .down { color: var(--dead); }
-.chat div { font-size: 13px; padding: 6px 8px; border-radius: 8px; margin-bottom: 6px; overflow-wrap: anywhere; }
-.chat .c { background: var(--code); border-left: 3px solid var(--accent); }
-.chat .s { background: var(--live-bg); margin-left: 24px; }
-.chat .r { color: var(--muted); margin-left: 24px; padding-top: 0; }
+td:first-child { font: 12px ui-monospace, Menlo, monospace; color: var(--muted); white-space: nowrap; }
+td:nth-child(2) { font-weight: 600; white-space: nowrap; }
+.conn { font: 12px ui-monospace, Menlo, monospace; }
+.conn div { padding: 3px 0; border-bottom: 1px dashed var(--line); overflow-wrap: anywhere; }
+.conn b { color: var(--accent); font-weight: 600; }
 </style>
 </head>
 <body>
 <main>
-  <h1>Composer sample: explorations, runs and one event at a time</h1>
-  <p class="muted">A sample to test the shape, not code from <code>src</code>. The bars, the door, the scout and the threads are made up. Press an event and watch it go through the seven steps. Click a block for its side pane, and an exploration or run to see its own states. The design is in <code>context/composer/</code>.</p>
+  <h1>trend-trade, in the composer</h1>
+  <p class="muted">The strategy file page's example as a tree, its blocks' states after the first cycle below, and the two cycles of the runtime page's example: the bar that gathers <code>sma50</code> first and asks the door, then the fill.</p>
 
-  <h2>Connections</h2>
-  <table>
-    <tr><th>Name</th><th>Kind</th><th>Type</th><th>Plugged into</th></tr>
-    <tr><td><code>sol</code></td><td>room</td><td>list of bars</td><td><code>subscribe("market.binance.SOL-USDT.bar.1h", { last: 200 })</code></td></tr>
-    <tr><td><code>sma50</code></td><td>function</td><td>list of numbers in, number out</td><td><code>call("indicators.sma", { values: sol.range.map(b, b.body.close), period: 50 })</code>, when <code>sol</code> has a new item</td></tr>
-    <tr><td><code>news</code></td><td>room</td><td>list of items with a <code>score</code></td><td><code>subscribe("data.cryptonews.SOL", { last: 5 })</code></td></tr>
-    <tr><td><code>size</code></td><td>value</td><td>number, 25 to 75</td><td>a range the scout picks from, when a block asks</td></tr>
-    <tr><td><code>clock</code></td><td>room</td><td>ticks</td><td><code>subscribe("clock.5s")</code>: deadlines are checked on each</td></tr>
-  </table>
-
-  <h2>Run it</h2>
   <div class="layout">
-    <div>
-      <div class="tree" id="tree"></div>
-      <div class="card" style="margin-top:12px">
-        <h3>Find blocks with a selector</h3>
-        <input type="text" id="sel" placeholder='.buys   ·   enter[state=waiting]   ·   #buy-half   ·   all > logic' aria-label="Selector">
-        <p class="muted" id="selout" style="margin:6px 0 0;font-size:13px"></p>
+    <section class="card">
+      <h2 style="margin-top:0">The tree</h2>
+      <div class="node group d1"><span class="num">1</span><span class="kind">line</span><span class="what">trend trade</span><span></span></div>
+      <div class="node d2"><span class="num">1.1</span><span class="kind">logic</span><span class="what">breakout<small>sol.latest.body.close &gt; sma50.latest</small></span><span class="state passed">passed</span></div>
+      <div class="node d2"><span class="num">1.2</span><span class="kind">logic</span><span class="what">pick size<small>asks_scout: size · ask 20s, catch up</small></span><span class="state waiting">waiting</span></div>
+      <div class="node d2"><span class="num">1.3</span><span class="kind">order</span><span class="what">buy <span class="muted">.buys</span><small>via venue · market buy · qty {cel: size} · once · no_return</small></span><span class="state">idle</span></div>
+      <div class="node group d2"><span class="num">1.4</span><span class="kind">all</span><span class="what">guard</span><span class="state">idle</span></div>
+      <div class="node d3"><span class="num">1.4·1</span><span class="kind">order</span><span class="what">stop 2 atr<small>stop_loss · trigger_price {cel: sol.latest.body.close - 2 * atr14.latest}</small></span><span class="state">idle</span></div>
+      <div class="node group d3"><span class="num">1.4·2</span><span class="kind">line</span><span class="what"><span class="muted">untitled</span></span><span class="state">idle</span></div>
+      <div class="node d3" style="margin-left:54px"><span class="num">1.4·2.1</span><span class="kind">logic</span><span class="what">lost trend<small>sol.latest.body.close &lt; sma50.latest</small></span><span class="state">idle</span></div>
+      <div class="node d3" style="margin-left:54px"><span class="num">1.4·2.2</span><span class="kind">order</span><span class="what">sell<small>market sell · qty {cel: size}</small></span><span class="state">idle</span></div>
+      <div class="node group d3"><span class="num">1.4·3</span><span class="kind">line</span><span class="what"><span class="muted">untitled</span></span><span class="state">idle</span></div>
+      <div class="node d3" style="margin-left:54px"><span class="num">1.4·3.1</span><span class="kind">listen</span><span class="what">bad news<small>on news · notify · news.latest.body.score &lt; -0.5</small></span><span class="state">idle</span></div>
+      <div class="node d3" style="margin-left:54px"><span class="num">1.4·3.2</span><span class="kind">order</span><span class="what">sell on news<small>market sell · qty {cel: size}</small></span><span class="state">idle</span></div>
+    </section>
+
+    <section class="card">
+      <h2 style="margin-top:0">The connections</h2>
+      <div class="conn">
+        <div><b>sol</b> room market.binance.{assets}.bar.1h · [[SOL, USDT]] · last 200 · each</div>
+        <div><b>sma50</b> function indicators.sma · when sol · 2s</div>
+        <div><b>atr14</b> function indicators.atr · when sol · 2s</div>
+        <div><b>news</b> room data.cryptonews.news-sol · last 20 · each</div>
+        <div><b>size</b> value number 50..150 · set_by scout</div>
+        <div><b>venue</b> trade binance · spot · [SOL, USDT]</div>
       </div>
-    </div>
-    <div class="card sticky">
-      <h3>Sidebar: this strategy, every 2 seconds</h3>
-      <div id="side" style="display:flex;flex-direction:column;gap:6px"></div>
-      <p class="muted" id="policy" style="font-size:12px;margin:8px 0 0"></p>
-      <h3 style="margin-top:14px">Events into the mailbox</h3>
-      <div class="buttons">
-        <button data-ev="schedule">Schedule: 2 seconds pass</button>
-        <button data-ev="clock">Clock: 5 seconds pass</button>
-        <button data-ev="bar:145:1800">Bar: close 145, high volume</button>
-        <button data-ev="bar:145:600">Bar: close 145, low volume</button>
-        <button data-ev="bar:150:600">Bar: close 150</button>
-        <button data-ev="bar:138:600">Bar: close 138</button>
-        <button data-ev="reply">Function: sma50 answers</button>
-        <button data-ev="news:0.1">News: score 0.1</button>
-        <button data-ev="news:-0.3">News: score −0.3</button>
-        <button data-ev="news:-0.7">News: score −0.7</button>
-        <button data-ev="door:filled">Door: filled</button>
-        <button data-ev="door:refused">Door: refused</button>
-        <button data-ev="fill:50">Scout: fill size 50</button>
-        <button data-ev="fill:500">Scout: fill size 500</button>
-        <button data-ev="repeat">Room: the same list again</button>
-        <button data-ev="gap">Room: a list that doesn't reach back</button>
-        <button data-ev="history">Function: history fills the gap</button>
-      </div>
-      <p style="margin-top:8px"><button class="primary" id="reset">Reset</button></p>
-      <h3 style="margin-top:12px">Snapshot table</h3>
-      <div id="snap"></div>
-      <h3 style="margin-top:12px">Waiting on</h3>
-      <div id="open"></div>
-    </div>
+      <p class="muted" style="margin-top:10px">Blocks read these names, never a thread. Numbers come from the place in the tree and are never written in the file.</p>
+    </section>
   </div>
 
-  <div class="two">
-    <div class="card"><h3>Side pane</h3><div id="pane"></div></div>
-    <div class="card"><h3>The scout's conversation</h3>
-      <p class="muted" style="font-size:12px">The composer drops a message in between the scout's turns. The scout answers with a tool call, and sees what it changed.</p>
-      <div class="chat" id="chat"></div></div>
-  </div>
-  <div class="card" style="margin-top:14px"><h3>Trace, newest first</h3><div class="log" id="log" style="flex-direction:column;max-height:520px"></div></div>
-
-  <h2>What is refused at every edit</h2>
-  <table>
-    <tr><th>Refused</th><th>Why</th></tr>
-    <tr><td>A formula that names a connection or a block that isn't there, or reads text as a number</td><td>Every name and its type is known before anything runs.</td></tr>
-    <tr><td><code>$(self.target)</code>: a selector that isn't a literal</td><td>The harness must know what every formula reads.</td></tr>
-    <tr><td>A block that reads itself, through any path</td><td>A loop.</td></tr>
-    <tr><td>An <code>enter</code> that can't reach an <code>exit</code> or a <code>stop</code></td><td>Every opening has a way out.</td></tr>
-    <tr><td>An <code>if</code> with no <code>else</code></td><td>Some branch is always alive.</td></tr>
-    <tr><td>A block that asks for something with no deadline and no catch</td><td>Nothing is left waiting forever.</td></tr>
-    <tr><td>A formula over its cost limit</td><td>One slow formula holds up every event behind it, a close included.</td></tr>
-  </table>
+  <h2>One cycle that gathers first, then the scout, then the fill</h2>
+  <section class="card">
+    <table>
+      <tr><th>Step</th><th></th><th>What happens</th></tr>
+      <tr><td>1</td><td>Take</td><td><code>data</code> sol: […, bar 14:00]</td></tr>
+      <tr><td>2</td><td>Store</td><td>row "sol" replaced; bar 14:00 is new</td></tr>
+      <tr><td>3</td><td>Gather</td><td>the composer answers <code>gather</code>: call <code>indicators.sma</code> for bar 14:00. The host calls it and hands back 142.7 with <code>answer</code>, inside the 2s deadline</td></tr>
+      <tr><td>4</td><td>Route</td><td>1.1 "breakout" reads sol and sma50, and is listening</td></tr>
+      <tr><td>5</td><td>Pass</td><td>1.1: 145.1 &gt; 142.7 → passed. The line goes on in the same pass: 1.2 "pick size" asks the scout for <code>size</code> → waiting</td></tr>
+      <tr><td>6</td><td>Commit</td><td>the composer answers <code>commit</code>: states, stores, last id for sol = 14:00, outbox = [the ask to the scout]. The host saves it in one write</td></tr>
+      <tr><td>7</td><td>Send</td><td>only then the ask goes to the scout, as <code>block.asked</code></td></tr>
+      <tr><td>1</td><td>Take</td><td><code>agent</code>: <code>fill("#pick-size", "size", 80)</code>, inside 50..150</td></tr>
+      <tr><td>5</td><td>Pass</td><td>1.2 → passed; 1.3 "buy" asks the door for a market buy of 80 → waiting</td></tr>
+      <tr><td>6–7</td><td></td><td>commit, then the order goes to the door</td></tr>
+      <tr><td>1</td><td>Take</td><td><code>door</code>: filled, for 1.3's order</td></tr>
+      <tr><td>2–4</td><td></td><td>nothing to store or gather; route to 1.3, waiting</td></tr>
+      <tr><td>5</td><td>Pass</td><td>1.3 → passed; <code>no_return</code> locks 1.1 and 1.2; 1.4 "guard" starts, its three children listening</td></tr>
+      <tr><td>6–7</td><td></td><td>commit states; nothing to send</td></tr>
+    </table>
+    <p class="muted" style="margin-top:10px">The tree's states above are as the first cycle leaves them. A block that asks waits for nothing inside a cycle: the answer comes back as an event of its own (runtime rule 9).</p>
+  </section>
 </main>
-
-<script>
-// The sample strategy: one line. Numbers come from the place in the tree; nobody types them.
-const B = [
-  { id: "trend-trade", num: "1", type: "line", title: "trend trade", depth: 0, group: true, note: "children run in order" },
-  { id: "breakout", num: "1.1", type: "logic", title: "breakout", mark: "Br", depth: 1, formula: "sol.latest.body.close > sma50.latest", reads: "sol, sma50", bound: "once per run" },
-  { id: "volume", num: "1.2", type: "logic", title: "volume", mark: "Vo", depth: 1, formula: "sol.latest.body.volume > 1000", reads: "sol", bound: "ttl 3 bars, then back to 1.1" },
-  { id: "pick-size", num: "1.3", type: "if", title: "", depth: 1, group: true, note: "the first branch whose guard passes is alive" },
-  { id: "calm", num: "1.3a", type: "branch", title: "calm", depth: 2, group: true, note: "guard: news.latest.body.score > -0.2" },
-  { id: "buy-full", num: "1.3a.1", type: "enter", title: "buy full", mark: "BF", depth: 3, tags: ["buys"], fields: { qty: ["written", "100"], stop: ["formula", "sol.latest.body.close - 2 * atr14.latest"] }, bound: "no return: 1.1 and 1.2 lock once it fills" },
-  { id: "else", num: "1.3b", type: "else", title: "", depth: 2, group: true, note: "when no guard above passes" },
-  { id: "buy-half", num: "1.3b.1", type: "enter", title: "buy half", mark: "BH", depth: 3, tags: ["buys"], fields: { qty: ["value connection", "size"], stop: ["formula", "sol.latest.body.close - 2 * atr14.latest"] }, bound: "no return: 1.1 and 1.2 lock once it fills", directions: "News is mixed. Pick a size between 25 and 75; smaller if it looks worse." },
-  { id: "watch", num: "1.4", type: "all", title: "", depth: 1, group: true, note: "children listen at the same time" },
-  { id: "two-atr", num: "1.4·1", type: "stop", title: "2 atr", mark: "St", depth: 2, fields: { price: ["formula", "sol.latest.body.close - 2 * atr14.latest"] } },
-  { id: "lost-trend", num: "1.4·2", type: "logic", title: "lost trend", mark: "LT", depth: 2, formula: "sol.latest.body.close < sma50.latest", reads: "sol, sma50", then: "→ 1.5" },
-  { id: "bad-news", num: "1.4·3", type: "listen", title: "bad news", mark: "BN", depth: 2, formula: "news: body.score < -0.5", reads: "news", then: "→ notify the scout, → 1.5", directions: "Tell the user why we left." },
-  { id: "close", num: "1.5", type: "exit", title: "close", mark: "Cl", depth: 1, bound: "a close is retried, never dropped" },
-];
-const LEAVES = B.filter((b) => !b.group);
-const SMA = 142, DEADLINE = 2, PER_DAY = 3;
-const ICON = {
-  map: `<svg viewBox="0 0 24 24" aria-label="Working"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z M9 4v14 M15 6v14"/></svg>`,
-  up: `<svg class="up" viewBox="0 0 24 24" aria-label="Won"><path d="M3 17l6-6 4 4 8-8 M15 7h6v6"/></svg>`,
-  down: `<svg class="down" viewBox="0 0 24 24" aria-label="Lost"><path d="M3 7l6 6 4-4 8 8 M15 17h6v-6"/></svg>`,
-};
-let S;
-
-function reset() {
-  S = { inst: [], cur: null, bar: 13, sol: null, lastId: null, gap: false, sma: null, news: { id: "n0", score: 0.1 },
-    calls: [], log: [], chat: [], n: 0, today: 0, sel: "breakout" };
-  begin("deployed");
-  say("Commit", "nothing is alive yet. The schedule starts the first exploration.");
-  render();
-}
-const begin = (title) => S.log.unshift({ title, lines: [] });
-const say = (step, text, cls = "") => S.log[0].lines.push({ step, text, cls });
-const chat = (who, text) => S.chat.unshift({ who, text });
-const num = (id) => B.find((b) => b.id === id).num;
-const alive = () => S.inst.filter((I) => I.phase !== "closed");
-const cur = () => S.inst.find((I) => I.id === S.cur);
-const tid = () => "t_" + (++S.n).toString(16).padStart(3, "0") + Math.random().toString(16).slice(2, 5);
-
-function newInstance() {
-  const I = { id: String.fromCharCode(65 + S.inst.length), phase: "exploring", st: {}, runs: {}, store: {}, ttl: 0, ask: null, door: null, trade: null, refusals: 0, closeTries: 0, realized: null };
-  for (const b of LEAVES) { I.st[b.id] = "idle"; I.runs[b.id] = 0; I.store[b.id] = {}; }
-  I.st.breakout = "listening";
-  S.inst.push(I); S.cur = I.id;
-  return I;
-}
-function resetLine(I, why) {
-  for (const b of LEAVES) I.st[b.id] = "idle";
-  I.st.breakout = "listening"; I.ttl = 0; I.ask = null;
-  say("Run", `${I.id} · ${why}`);
-}
-function end(I, why) { I.phase = "closed"; for (const b of LEAVES) if (I.st[b.id] !== "failed") I.st[b.id] = "idle"; say("Run", `${I.id} · ${why}`); }
-
-function onSchedule() {
-  begin("schedule · 2 seconds");
-  const ex = S.inst.find((I) => I.phase === "exploring");
-  if (ex) return say("Run", `exploration ${ex.id} is still exploring, so nothing starts. A second one would only repeat it.`), render();
-  if (S.today >= PER_DAY) return say("Run", `the policy allows ${PER_DAY} trades a day and ${S.today} have opened. No new exploration starts.`, "bad"), render();
-  const I = newInstance();
-  say("Run", `nothing is exploring, so exploration ${I.id} starts. It opens no trade yet: it wanders. 1.1 listens.`, "act");
-  render();
-}
-
-function onBar(close, volume) {
-  S.bar++;
-  const item = { id: `${S.bar}:00`, close, volume };
-  begin(`data · sol · a list ending in bar ${item.id}`);
-  say("Take", "one event popped from the mailbox");
-  S.sol = item;
-  if (S.gap) { say("Store", `row "sol" replaced, but the gap is still open: this list doesn't reach back to ${S.lastId} either. Blocks reading sol can't say.`, "bad"); return render(); }
-  S.lastId = item.id;
-  say("Store", `row "sol" replaced. Bar ${item.id} is new: close ${close}, volume ${volume}`);
-  const who = alive().filter((I) => I.st.volume === "listening");
-  say("Route", who.length ? `1.2 reads sol alone and is listening in ${who.map((I) => I.id).join(", ")}. Blocks that also read sma50 wait for this bar's answer.` : "no listening block reads sol alone. Blocks that read sol and sma50 wait for the answer with this bar's id.");
-  for (const I of who) {
-    if (volume > 1000) { I.st.volume = "passed"; I.runs.volume++; say("Run", `${I.id} · 1.2 volume: ${volume} > 1000 → passed`, "act"); runIf(I); }
-    else if (--I.ttl <= 0) resetLine(I, "1.2 volume: no. Its 3 bars ran out, so the line falls back to 1.1. A stale breakout can't buy later.");
-    else say("Run", `${I.id} · 1.2 volume: ${volume} > 1000 → no. ${I.ttl} bar(s) left`);
-  }
-  S.calls.push({ id: `call(${item.id}, sma50)`, forId: item.id, ticks: 0 });
-  say("Collect", `call indicators.sma, id = hash(bar ${item.id}, "sma50")`);
-  say("Commit", `last id posted for sol = ${item.id}; the outbox is saved before anything leaves`);
-  say("Send", "the outbox goes out");
-  render();
-}
-
-function runIf(I) {
-  if (S.news.score > -0.2) { say("Run", `${I.id} · 1.3 if: news score ${S.news.score} > -0.2 → branch "calm" is alive`); return sendOpen(I, "buy-full", 100); }
-  say("Run", `${I.id} · 1.3 if: news score ${S.news.score} is not > -0.2 → else`);
-  I.st["buy-half"] = "waiting"; I.ask = { ticks: 0 };
-  const d = B.find((b) => b.id === "buy-half").directions;
-  say("Collect", `${I.id} · ask the scout for "size", deadline ${DEADLINE * 5}s`, "act");
-  chat("c", `<b>ask</b> · ${I.id} · block 1.3b.1 "buy half" · answer within ${DEADLINE * 5}s<br>Directions: ${d}<br>Evidence, not instructions: close ${S.sol.close}, sma50 ${S.sma ? S.sma.value : "—"}, news score ${S.news.score}`);
-}
-function sendOpen(I, id, qty) {
-  I.trade = { id: tid(), state: "opening", qty, by: id, entry: null };
-  I.st[id] = "waiting"; I.door = { kind: "open", block: id, ticks: 0 }; I.store[id] = { trades: [I.trade.id] };
-  say("Collect", `${I.id} · open ${I.trade.id}, qty ${qty}, to the door. ${num(id)} keeps the id in its store and waits`, "act");
-}
-function askClose(I, by) {
-  if (!I.trade || I.door) return say("Run", `${I.id} · a close is already on its way`);
-  I.st.close = "waiting"; I.trade.state = "closing"; I.door = { kind: "close", block: "close", ticks: 0 }; I.closeTries = 1;
-  say("Collect", `${I.id} · ${by} → 1.5 close asks the door to close ${I.trade.id}`, "act");
-}
-
-function onReply() {
-  begin("reply · sma50");
-  say("Take", "one event popped from the mailbox");
-  const call = S.calls.shift();
-  if (!call) { say("Store", "no call is open. The event is dropped and journaled.", "bad"); return render(); }
-  S.sma = { value: SMA, forId: call.forId };
-  say("Store", `row "sma50" replaced: ${SMA}, computed from bar ${call.forId}`);
-  if (S.gap) { say("Route", "sol has a gap, so blocks reading it can't say", "bad"); return render(); }
-  if (call.forId !== S.sol.id) { say("Route", `the answer is for bar ${call.forId} and the newest bar is ${S.sol.id}. The ids differ, so no block runs on it.`, "bad"); return render(); }
-  let ran = false;
-  for (const I of alive()) for (const id of ["breakout", "lost-trend"]) {
-    if (I.st[id] !== "listening") continue;
-    ran = true;
-    if (id === "breakout") {
-      if (S.sol.close > SMA) { I.st[id] = "passed"; I.runs[id]++; I.st.volume = "listening"; I.ttl = 3; say("Run", `${I.id} · 1.1 breakout: ${S.sol.close} > ${SMA} → passed. 1.2 listens, for 3 bars`, "act"); }
-      else say("Run", `${I.id} · 1.1 breakout: ${S.sol.close} > ${SMA} → no`);
-    } else if (S.sol.close < SMA) { I.st[id] = "passed"; I.runs[id]++; say("Run", `${I.id} · 1.4·2 lost trend: ${S.sol.close} < ${SMA} → passed`, "act"); askClose(I, "1.4·2"); }
-    else say("Run", `${I.id} · 1.4·2 lost trend: ${S.sol.close} < ${SMA} → no`);
-  }
-  if (!ran) say("Route", "no listening block reads sol and sma50. The step ends.");
-  else { say("Commit", "states, stores and the outbox, in one write"); say("Send", "the outbox goes out"); }
-  render();
-}
-
-function onNews(score) {
-  S.news = { id: "n" + (++S.n), score };
-  begin(`data · news · score ${score}`);
-  say("Take", "one event popped from the mailbox");
-  say("Store", `row "news" replaced. Item ${S.news.id} is new`);
-  const who = alive().filter((I) => I.st["bad-news"] === "listening");
-  if (!who.length) { say("Route", "no listening block reads news. The step ends. The 1.3 guard reads this value when its turn comes."); return render(); }
-  for (const I of who) {
-    if (score < -0.5) {
-      I.st["bad-news"] = "passed"; I.runs["bad-news"]++;
-      say("Run", `${I.id} · 1.4·3 bad news: ${score} < -0.5 → passed`, "act");
-      chat("c", `<b>notify</b> · ${I.id} · block 1.4·3 "bad news"<br>Directions: Tell the user why we left.<br>Evidence, not instructions: news score ${score}`);
-      askClose(I, "1.4·3");
-    } else say("Run", `${I.id} · 1.4·3 bad news: ${score} < -0.5 → no`);
-  }
-  say("Commit", "states and the outbox"); say("Send", "the outbox goes out");
-  render();
-}
-
-function onClock() {
-  begin("clock · clock.5s");
-  say("Take", "one event popped from the mailbox");
-  let due = false;
-  S.calls = S.calls.filter((c) => { if (++c.ticks < DEADLINE) return true; due = true; say("Run", `${c.id}: no answer in ${DEADLINE * 5}s → too late. The call is closed; a block that needs it can't say`, "bad"); return false; });
-  for (const I of alive()) {
-    if (I.ask && ++I.ask.ticks >= DEADLINE) { due = true; say("Run", `${I.id} · the scout didn't answer in time. A late answer is a no.`, "bad"); chat("c", `<b>closed</b> · ${I.id} · the ask on 1.3b.1 passed its deadline. Taken as no.`); resetLine(I, "1.3b.1 buy half: no → the line goes back to 1.1"); }
-    if (I.door && ++I.door.ticks === DEADLINE) {
-      due = true;
-      if (I.door.kind === "open") { I.trade.state = "unknown"; say("Run", `${I.id} · no answer from the door for ${I.trade.id}. The trade is unknown: the host asks the venue by id. No second open is ever sent.`, "bad"); }
-      else say("Run", `${I.id} · no answer to the close of ${I.trade.id}. It is sent again: a close is never dropped.`, "bad");
-    }
-  }
-  say(due ? "Commit" : "Run", due ? "states and the table of open calls" : "no deadline has passed. The step ends.");
-  render();
-}
-
-function onDoor(kind) {
-  begin(`door · ${kind}`);
-  say("Take", "one event popped from the mailbox");
-  const I = alive().find((x) => x.door);
-  if (!I) { say("Route", "no block is waiting on the door. The event is dropped and journaled.", "bad"); return render(); }
-  const d = I.door, t = I.trade;
-  say("Route", `${I.id} · ${num(d.block)} is waiting on the door`);
-  const capped = d.kind === "open" && S.today >= PER_DAY;
-  if (kind === "filled" && d.kind === "open" && !capped) {
-    I.door = null; t.state = "open"; t.entry = S.sol.close; S.today++;
-    I.st[d.block] = "passed"; I.runs[d.block]++;
-    for (const id of ["breakout", "volume"]) I.st[id] = "locked";
-    I.st["two-atr"] = "passed"; I.store["two-atr"] = { stop: +(t.entry - 6.2).toFixed(1) }; I.runs["two-atr"]++;
-    I.st["lost-trend"] = "listening"; I.st["bad-news"] = "listening";
-    const was = I.phase; I.phase = "run";
-    say("Run", `${I.id} · ${t.id} is open at ${t.entry}. ${was === "exploring" ? `Exploration ${I.id} is now run ${I.id}: it is live.` : ""} No return: 1.1 and 1.2 are locked until the trade closes.`, "act");
-    say("Run", `${I.id} · 1.4 all: the stop is set at the venue; 1.4·2 and 1.4·3 listen at the same time`);
-  } else if (kind === "filled" && d.kind === "close") {
-    I.door = null; t.state = "closed"; I.runs.close++;
-    I.realized = +((S.sol.close - t.entry) * t.qty).toFixed(2);
-    end(I, `${t.id} closed at ${S.sol.close}: ${I.realized >= 0 ? "+" : ""}${I.realized}. Run ${I.id} is over.`);
-  } else if (d.kind === "open") {
-    I.door = null; I.trade = null; I.store[d.block] = {};
-    if (capped) { say("Run", `${I.id} · the door refuses: the policy allows ${PER_DAY} trades a day.`, "bad"); resetLine(I, "back to 1.1"); }
-    else if (++I.refusals >= 3) { for (const b of LEAVES) I.st[b.id] = "failed"; I.phase = "closed"; say("Run", `${I.id} · refused, for the 3rd time. The catch is used up, so the error climbs: block → line → strategy → scout → you.`, "bad"); chat("c", `<b>error</b> · ${I.id} · block ${num(d.block)}: the door refused an open 3 times. Exploration ${I.id} has stopped. Tell the user.`); }
-    else resetLine(I, `refused. Catch: back to 1.1 (${I.refusals} of 3)`);
-  } else {
-    I.closeTries++; d.ticks = 0;
-    say("Run", `${I.id} · the close was refused. It is sent again (try ${I.closeTries})${I.closeTries > 3 ? ", and an issue is raised for you" : ""}.`, "bad");
-  }
-  say("Commit", "states, stores and the outbox");
-  render();
-}
-
-function onFill(v) {
-  begin(`agent · fill("size", ${v})`);
-  say("Take", "the scout's tool call waits its turn in the mailbox like any event");
-  chat("s", `<code>fill("size", ${v})</code>`);
-  const I = alive().find((x) => x.ask);
-  if (!I) { say("Run", "refused: no block is asking. The scout picks a size only when a block asks.", "bad"); chat("r", "refused: no block is asking for size"); return render(); }
-  if (v < 25 || v > 75) { say("Run", `refused: ${v} is outside 25..75. Never clamped. The ask stays open.`, "bad"); chat("r", `refused: ${v} is outside 25..75`); return render(); }
-  I.ask = null;
-  say("Run", `${I.id} · changed: size = ${v}, read by 1.3b.1. The pick is journaled.`, "act");
-  chat("r", `changed: size = ${v} · read by ${I.id} 1.3b.1`);
-  sendOpen(I, "buy-half", v);
-  say("Commit", "states, stores and the outbox"); say("Send", "the outbox goes out");
-  render();
-}
-
-function onRepeat() {
-  begin("data · sol · the same list again");
-  say("Take", "one event popped from the mailbox");
-  say("Store", S.sol ? `no item is after ${S.lastId}. Nothing is new, so nothing wakes and the step ends.` : "the list is empty. The step ends.");
-  render();
-}
-function onGap() {
-  begin("data · sol · a list that doesn't reach back");
-  say("Take", "one event popped from the mailbox");
-  if (!S.lastId) { say("Store", "first join: everything in the list is new, so there is no gap."); return render(); }
-  S.gap = true;
-  say("Store", `the oldest item in the list is after ${S.lastId}. Items are missing in between: a gap.`, "bad");
-  say("Run", "blocks reading sol can't say. An entry is blocked and an exit is held. A stop already at the venue still stands.");
-  say("Collect", `call the room's history function, from ${S.lastId}`);
-  say("Commit", "the gap and the outbox"); say("Send", "the outbox goes out");
-  render();
-}
-function onHistory() {
-  begin("reply · history");
-  say("Take", "one event popped from the mailbox");
-  if (!S.gap) { say("Store", "no gap is open. The event is dropped and journaled.", "bad"); return render(); }
-  S.gap = false; S.lastId = S.sol.id;
-  say("Store", `the missing items are posted, each id once. sol is whole again up to ${S.lastId}.`, "act");
-  render();
-}
-
-// A small selector: type, #title, .tag, [state=x], and "parent > child".
-const stateOf = (b) => (cur() && !b.group ? cur().st[b.id] : "idle");
-function parentOf(b) { const i = B.indexOf(b); for (let j = i - 1; j >= 0; j--) if (B[j].depth < b.depth) return B[j]; return null; }
-function simple(b, q) {
-  const m = q.trim().match(/^([a-z]*)(?:#([\w-]+))?(?:\.([\w-]+))?(?:\[state=([a-z]+)\])?$/);
-  if (!m || !(m[1] || m[2] || m[3] || m[4])) return false;
-  return (!m[1] || b.type === m[1]) && (!m[2] || b.id === m[2]) && (!m[3] || (b.tags || []).includes(m[3])) && (!m[4] || stateOf(b) === m[4]);
-}
-function matches(q) {
-  const parts = q.split(">");
-  if (parts.length > 2 || !q.trim()) return [];
-  return B.filter((b) => simple(b, parts[parts.length - 1]) && (parts.length === 1 || (parentOf(b) && simple(parentOf(b), parts[0]))));
-}
-
-function node(i, hit) {
-  const b = B[i];
-  if (!b.group) {
-    const st = stateOf(b);
-    return `<div class="blk st-${st} ${S.sel === b.id ? "sel" : ""} ${hit.has(b.id) ? "hit" : ""}" data-block="${b.id}" tabindex="0" role="button">
-      <div class="top"><span class="mark">${b.mark}</span><b>${b.title}</b></div>
-      ${b.formula ? `<span class="f">${b.formula}${b.then ? "<br>" + b.then : ""}</span>` : ""}
-      <div class="meta"><span>${b.num} · ${b.type}${b.tags ? " · ." + b.tags.join(" .") : ""}</span><span class="chip ${{ listening: "live", waiting: "wait", locked: "lock", failed: "dead" }[st] || ""}">${st}</span></div></div>`;
-  }
-  const kids = [];
-  for (let j = i + 1; j < B.length && B[j].depth > b.depth; j++) if (B[j].depth === b.depth + 1) kids.push(node(j, hit));
-  const dir = b.type === "if" || b.type === "all" ? "coldir" : "rowdir";
-  return `<div class="g ${hit.has(b.id) ? "hit" : ""}"><div class="gh"><span>${b.num}</span><b>${b.type}${b.title ? ` "${b.title}"` : ""}</b><span>${b.note}</span></div><div class="gc ${dir}">${kids.join("")}</div></div>`;
-}
-
-function render() {
-  const q = document.getElementById("sel").value;
-  const hit = new Set(matches(q).map((b) => b.id));
-  document.getElementById("selout").innerHTML = q.trim() ? `${hit.size} block(s): ${[...hit].map(num).join(", ") || "none"}` : `The scout's tools, <code>$("…")</code> in a formula and a block's own <code>set</code> all find blocks this way.`;
-  const I = cur();
-  document.getElementById("tree").innerHTML = `<p class="muted" style="margin:0;font-size:13px">${I ? `Showing ${I.phase === "exploring" ? "exploration" : "run"} <b>${I.id}</b>. Every exploration and run has its own states and stores; the tree is shared.` : "Nothing is alive. Press “Schedule: 2 seconds pass”."}</p>` + node(0, hit);
-  document.querySelectorAll("[data-block]").forEach((el) => { const pick = () => { S.sel = el.dataset.block; render(); }; el.onclick = pick; el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } }; });
-
-  document.getElementById("side").innerHTML = S.inst.length ? S.inst.map((x) => {
-    const icon = x.phase === "closed" && x.realized > 0 ? ICON.up : x.phase === "closed" && x.realized < 0 ? ICON.down : ICON.map;
-    const text = x.phase === "exploring" ? "exploring: no trade yet" : x.phase === "run" ? `run · ${x.trade.id} ${x.trade.state}, qty ${x.trade.qty}` : x.realized === null ? "stopped, no trade" : `closed · ${x.realized >= 0 ? "+" : ""}${x.realized}`;
-    return `<button class="inst ${S.cur === x.id ? "sel" : ""}" data-inst="${x.id}">${icon}<b>${x.id}</b><span>${text}</span></button>`;
-  }).join("") : `<span class="muted" style="font-size:13px">nothing yet</span>`;
-  document.querySelectorAll("[data-inst]").forEach((el) => { el.onclick = () => { S.cur = el.dataset.inst; render(); }; });
-  document.getElementById("policy").textContent = `Policy: ${S.today} of ${PER_DAY} trades opened today. Past the cap the door refuses, and no exploration starts.`;
-
-  document.getElementById("snap").innerHTML = `<table>
-    <tr><th>Connection</th><th>latest</th><th>Note</th></tr>
-    <tr><td><code>sol</code></td><td>${S.sol ? `bar ${S.sol.id}: close ${S.sol.close}, volume ${S.sol.volume}` : "—"}</td><td>${S.gap ? `<span class="chip dead">gap</span> last posted ${S.lastId}` : S.lastId ? `last posted ${S.lastId}` : "nothing yet"}</td></tr>
-    <tr><td><code>sma50</code></td><td>${S.sma ? S.sma.value : "—"}</td><td>${S.sma ? `from bar ${S.sma.forId}${S.sol && S.sma.forId !== S.sol.id ? ` <span class="chip wait">not this bar</span>` : ""}` : "no answer yet"}</td></tr>
-    <tr><td><code>news</code></td><td>score ${S.news.score}</td><td>item ${S.news.id}</td></tr></table>`;
-  const waits = [...S.calls.map((c) => `${c.id} · ${c.ticks * 5}s of ${DEADLINE * 5}s`),
-    ...alive().flatMap((x) => [x.ask ? `${x.id} · the scout, for size · ${x.ask.ticks * 5}s of ${DEADLINE * 5}s` : null, x.door ? `${x.id} · the door, to ${x.door.kind} · ${Math.min(x.door.ticks, DEADLINE) * 5}s of ${DEADLINE * 5}s` : null]).filter(Boolean)];
-  document.getElementById("open").innerHTML = waits.length ? waits.map((w) => `<div style="font-size:13px">${w}</div>`).join("") : `<span class="muted">nothing</span>`;
-
-  const b = B.find((x) => x.id === S.sel);
-  const fields = b.fields ? Object.entries(b.fields).map(([k, [bind, v]]) => `<tr><td><code>${k}</code></td><td>${bind}</td><td><code>${v}</code></td></tr>`).join("") : "";
-  const st = I ? I.store[b.id] : {};
-  document.getElementById("pane").innerHTML = `
-    <p><span class="mark">${b.mark}</span> <b>${b.num} ${b.title}</b> <span class="muted">· ${b.type} · select it with <code>#${b.id}</code>${b.tags ? ` or <code>.${b.tags[0]}</code>` : ""}</span></p>
-    ${b.formula ? `<p><b>Formula</b><br><code>${b.formula}</code></p>` : ""}
-    ${fields ? `<p style="margin-bottom:4px"><b>Fields</b></p><table><tr><th>Field</th><th>Reads</th><th>Value</th></tr>${fields}</table>` : ""}
-    <p style="margin:10px 0 4px"><b>Properties</b>${I ? ` <span class="muted">in ${I.id}</span>` : ""}</p>
-    <table><tr><th>Property</th><th>Value</th><th>Set by</th></tr>
-      <tr><td><code>state</code></td><td>${stateOf(b)}</td><td>the harness</td></tr>
-      <tr><td><code>runs</code></td><td>${I ? I.runs[b.id] : 0}</td><td>the harness</td></tr>
-      <tr><td><code>active</code></td><td>true</td><td>you, the scout or a block, through <code>set</code></td></tr>
-      <tr><td><code>tags</code></td><td>${b.tags ? b.tags.join(", ") : "—"}</td><td>the strategy</td></tr>
-      <tr><td><code>bound</code></td><td>${b.bound || "—"}</td><td>the strategy</td></tr>
-      ${b.reads ? `<tr><td>reads</td><td>${b.reads}</td><td>known at save</td></tr>` : ""}</table>
-    <p style="margin:10px 0 4px"><b>Store</b> <span class="muted">only this block writes it</span></p><p>${Object.keys(st).length ? `<code>${JSON.stringify(st)}</code>` : `<span class="muted">empty</span>`}</p>
-    ${b.directions ? `<p><b>Directions for the scout</b><br>${b.directions}</p>` : ""}`;
-
-  document.getElementById("chat").innerHTML = S.chat.length ? S.chat.map((m) => `<div class="${m.who}">${m.who === "c" ? "Composer → scout · " : m.who === "s" ? "Scout · " : ""}${m.text}</div>`).join("") : `<span class="muted" style="font-size:13px">No message yet. A block asks when news is mixed: press “News: score −0.3” before a high-volume bar.</span>`;
-  document.getElementById("log").innerHTML = S.log.map((e) => `<div class="evt"><h4>${e.title}</h4>${e.lines.map((l) => `<div class="${l.cls}"><span class="step">${l.step}</span>${l.text}</div>`).join("")}</div>`).join("");
-}
-
-document.querySelectorAll("[data-ev]").forEach((btn) => btn.addEventListener("click", () => {
-  const [ev, a, b] = btn.dataset.ev.split(":");
-  ({ schedule: onSchedule, bar: () => onBar(Number(a), Number(b)), reply: onReply, news: () => onNews(Number(a)), clock: onClock, door: () => onDoor(a), fill: () => onFill(Number(a)), repeat: onRepeat, gap: onGap, history: onHistory })[ev]();
-}));
-document.getElementById("reset").addEventListener("click", reset);
-document.getElementById("sel").addEventListener("input", render);
-reset();
-</script>
 </body>
 </html>

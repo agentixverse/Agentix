@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "composer.check.schema.json",
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "passed": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": [
+        "passed"
+      ],
+      "additionalProperties": false,
+      "title": "passed"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "passed": {
+          "type": "boolean",
+          "const": false
+        },
+        "refusals": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "block": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[0-9]+([.\\u00B7][0-9]+[a-z]?)*[a-z]?$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The block's or group's number, such as `1.3a`, or null for the file's top."
+              },
+              "pointer": {
+                "type": "string",
+                "description": "A JSON Pointer to the part refused, such as `/tree/children/1/fields/qty`."
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Why, in plain words."
+              }
+            },
+            "required": [
+              "block",
+              "pointer",
+              "reason"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "passed",
+        "refusals"
+      ],
+      "additionalProperties": false,
+      "title": "refused"
+    }
+  ],
+  "title": "What check gives back",
+  "description": "Passed, or every refusal with its block's number and the reason."
+}

@@ -75,7 +75,15 @@ export function variantsOf(id: string): Record<string, string> {
   return out;
 }
 
-export const snippetFiles = (id: string): Record<string, string> => ({
+/** Whether the docs' field snippets can be made from a shape today: one property wrapping its variants,
+ * as the spot order is. Field snippets for every other shape are build plan 6.1c's. */
+function hasSnippets(id: string): boolean {
+  const s = JSON.parse(schemaOf(id)) as Json;
+  const props = Object.values((s.properties ?? {}) as Json) as Json[];
+  return props.length === 1 && Array.isArray(props[0]!.anyOf ?? props[0]!.oneOf);
+}
+
+export const snippetFiles = (id: string): Record<string, string> => !hasSnippets(id) ? {} : ({
   [`${id}.mdx`]: snippetOf(id),
   ...Object.fromEntries(Object.entries(variantsOf(id)).map(([slug, text]) => [`${id}/${slug}.mdx`, text])),
 });

@@ -38,10 +38,10 @@ The sizes are guesses, measured against what already happened: the old host, eve
 | Size | Steps in phases 6 to 11 | Each | All of them |
 |---|---|---|---|
 | Small | 2 | up to an hour | about 2 hours |
-| Medium | 23 | one to two hours | about 35 hours |
+| Medium | 22 | one to two hours | about 33 hours |
 | Large | 31 | two to four hours | about 93 hours |
 
-**Phases 6 to 11, 56 steps, about 130 hours, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
+**Phases 6 to 11, 55 steps, about 128 hours, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
 
 When a step finishes, the history records how long it really took, and the guesses for the steps after it are corrected from that.
 
@@ -51,7 +51,7 @@ When a step finishes, the history records how long it really took, and the guess
 |---|---|
 | Built | sectors, orbs, threads in sandboxes, the door, the kill switch, reconciliation, the paper venue, tests in the studio, and strategies as flat blocks. `spot` is the one built mode, and it has traded on the Binance test network |
 | Written but not built | everything in phase 6: the composer, rooms and tools, the order block, missions with a journal, one scout per mission |
-| Next | step 6.1a, with your answers to the open questions, then 6.1b |
+| Next | step 6.1b |
 
 | Phase | Is | Steps | Size |
 |---|---|---|---|
@@ -135,9 +135,9 @@ The docs are already written on the answer shown, so no step waits for your answ
 
 | # | Question | The docs assume | Used by |
 |---|---|---|---|
-| 1 | Is the shape of the strategy file right? | the shape on [the strategy file](../docs/reference/composer/strategy-file.mdx) page | 6.1a, 9.2e |
-| 2 | Is the shape of the spot order right: one shape, seven types, and a stop or take profit attached to an entry? | [the spot order](../docs/reference/modes/spot/overview.mdx#the-order) | 6.1a, 6.8a, 9.4a |
-| 3 | Are the composer's files and its calls right? | [the composer's shape](#the-composers-shape), below | 6.1a |
+| 1 | Is the shape of the strategy file right? | **Decided 2026-11-12: yes,** with the fifteen changes in `context/reports/6.1a.md`, written onto [the strategy file](../docs/reference/composer/strategy-file.mdx) and the pages it names | 9.2e |
+| 2 | Is the shape of the spot order right: one shape, seven types, and a stop or take profit attached to an entry? | [the spot order](../docs/reference/modes/spot/overview.mdx#the-order) | 6.8a, 9.4a |
+| 3 | Are the composer's files and its calls right? | **Decided 2026-11-12: yes,** [the composer's shape](#the-composers-shape), below | — |
 | 4 | How long may a room's list get? | as long as the longest ask among its listeners, up to the room's own maximum | 6.2a |
 | 5 | Must every room have a tool that serves its past? Without one a gap can't be filled | not required | 6.2c |
 | 6 | Each item says when the thread could first know it. Keep that? | yes, so a replay can't see the future | 6.1b, 6.2a |
@@ -151,7 +151,7 @@ The docs are already written on the answer shown, so no step waits for your answ
 | 14 | Events arrive faster than they are handled. What is dropped? | waiting messages of one room merge into the newest. Nothing from the door, the scout or you is ever dropped | 6.6a |
 | 15 | Which data tools does the scout get? | every tool that only reads, under its thread's name, plus one tool to listen to a room | 6.2d, 6.7b |
 | 16 | The scout is down while a block sends it a note. Kept or lost? | kept: the note is a journal entry | 6.7b, 6.7d |
-| 17 | What is in the first version and what waits? | the "In v1" table on each composer page | 6.1a |
+| 17 | What is in the first version and what waits? | **Decided 2026-11-12: yes,** the "In v1" table on each composer page | — |
 | 18 | Once `POST /missions` is gone, how do tests start a trade? 39 calls in 13 test files use it | replaced by decision 34 | 7.1 |
 | 20 | How alike must a test and live be? | the same money sums and the same refusals from the door, and no more | 6.10a, 6.10b |
 | 21 | Panels: a host name per panel, WebKit, and the seven smaller choices | J, a host name per panel: yes, since the frame needs one (thread UI plan, J). K and C to I: "not at first" | 13.2 |
@@ -173,7 +173,7 @@ The docs are already written on the answer shown, so no step waits for your answ
 | 38 | Which settings does the compliance officer have, and what is a role's model budget? | its model budget only: 200 model calls a day per sector, which you change | 9.2c |
 | 39 | When an orb with no trades open is archived and strategies still run there, does the app ask first? | yes | 9.2d |
 | 40 | When does a block's state move, and what is "its group starts again"? | the moves in the blocks page's States table | 6.4b |
-| 41 | When does an order block pass, so a resting stop doesn't time out? | on the door's first answer that the order stands: filled, or resting at the venue (order rule 10) | 6.1a, 6.4b |
+| 41 | When does an order block pass, so a resting stop doesn't time out? | on the door's first answer that the order stands: filled, or resting at the venue (order rule 10) | 6.4b |
 | 42 | A price from a formula is rarely on the tick. Round it, or refuse it? | round it, toward the side that is safer (order rule 11) | 6.8a |
 | 43 | How big may a strategy grow? | 500 blocks and groups, 16 deep, 1,000 lists on one connection; a store holds 16 values of up to 1 KB each | 6.4c |
 | 44 | A formula's cost limit? | 100,000 (CEL rule 8) | 6.5 |
@@ -250,49 +250,6 @@ One file per block and per group, so a new block is one new file and nothing els
 Steps 6.1e and 6.3 to 6.6b build the composer itself, in Rust, and can be tested with no host. Steps 6.2a to 6.2d move the old host and its threads onto rooms and tools. Steps 6.7a to 6.10b join the composer to the host.
 
 **The order to build them in.** Mostly by number, with two changes: 6.4a, then 6.5, then 6.3, then 6.4b, since a connection's names are values a formula reads, so formulas come before connections, and both come before blocks run; and 6.7c before 6.7b, since the scout's journal needs the mission's states. 6.1e needs 6.1a's schemas. 6.1d and 6.2a to 6.2d need nothing from the Rust steps, so a second worker can take them side by side with 6.1e to 6.6b.
-
-#### 6.1a The strategy's shapes, approved and written as zod
-
-**What it is.** The strategy file, its connections, blocks and groups, and the values the composer's calls take and give, each get one zod source in `packages/spec/shapes/`. Four real strategies are written against them. If one can't be written, the shape is wrong and goes back to you.
-
-**Size.** medium
-
-**Read first.** `docs/reference/composer/strategy-file.mdx` · `docs/reference/modes/spot/overview.mdx` · `docs/reference/composer/connections.mdx` · `docs/reference/composer/blocks/overview.mdx` · `docs/reference/composer/runtime.mdx` "Events" · `context/build-plan.md` "The composer's shape" · `docs/concepts/composer.mdx` (its "In v1" tables) · `packages/spec/shapes/spot.order.ts` (the pattern to copy) · `packages/spec/build.ts`
-
-**Finished shape.**
-
-Exists after this step:
-- `packages/spec/shapes/strategy.ts`, exporting `Strategy`, the whole file: `agentix`, `name`, `directions`, `explore`, `connections`, `tree` (strategy-file "The top", rules 4, 6, 7). Strict objects, so an unknown field fails (strategy-file rule 4).
-- `packages/spec/shapes/connection.ts`: `Connection` as a union of exactly one of `value`, `room`, `function`, `trade`, each with `in_test` (strategy-file "A connection"; connections "The four kinds", "Who sets a value", "The wake rules", "In a test").
-- `packages/spec/shapes/block.ts`: `Block` as a union of `logic`, `listen`, `order`, with `bound`, `ask` and its catch, `keep`, `on_pass`, `no_return`, and on an order block `expect` (strategy-file "A block"; [expectations](../docs/reference/composer/expectations.mdx); logic, listen, order "Fields"). The order block's `fields` is the spot order's own shape with each field widened to "a value or `{ cel }`" (order rule 2, spot rule 9), made from `SpotOrder`, not typed twice.
-- `packages/spec/shapes/group.ts`: `Group` as `line`, `if` (branches with `guard`, the last without), `all`, each with `each` (strategy-file "A group"; line, if, all "Fields"; if rule 2).
-- The values of the composer's calls, one file each: `packages/spec/shapes/composer.check.ts`, `CheckResult` (passed, or refusals each with block number and reason); `composer.rooms.ts`, `Rooms` (what `load` returns); `composer.event.ts`, `Event` (all six kinds of runtime "Events", `mission` among them); `composer.answer.ts`, `Answer` (`idle`, `gather`, `commit`) (plan ["The composer's calls"](#the-composers-calls); runtime "Events").
-- `packages/spec/schemas/strategy.schema.json`, `connection.schema.json`, `block.schema.json`, `group.schema.json`, `composer.check.schema.json`, `composer.rooms.schema.json`, `composer.event.schema.json`, `composer.answer.schema.json`, made by `bun run build` (conventions rule 6).
-- `packages/spec/cases/strategy-*.json`: four strategies, each a real case: the "trend-trade" example from strategy-file; a 50-coin breakout under `each` with an `all` ranking (connections "Example"); a regime switch with `if` (blocks "Example"); a listen-and-notify news exit with a scout-picked size. Each lists the rules it proves.
-- `packages/spec/tests/strategies.test.ts`: each strategy file parses against `strategy.schema.json`; each refused case from strategy-file "Cases" (unknown field, two titles alike) is refused.
-- `context/samples/composer/index.html` redrawn: the tree of "trend-trade" with an `order` block, and one cycle that gathers first, as runtime "Example" shows.
-
-Gone after this step:
-- Nothing in code. The strategy file page's note changes from "Draft" to "Settled", once you have answered decisions 1, 2, 3 and 17.
-
-**Spikes.**
-1. *Can a `{ cel }`-or-value widening of `SpotOrder` be made from the one source without retyping it?* Write a zod helper `formulaOr(shape)` that maps each leaf of an object shape to `z.union([leaf, z.object({ cel: z.string() })])`, run `z.toJSONSchema` on it, and check the spot-order example blocks still parse as plain values. Decides: if it works, `block.ts` imports `SpotOrder`; if not, the order block's `fields` is `z.record(z.unknown())` at save and the spot schema is checked on the values the formulas give (spot rule 9 already says that); this step then adds that sentence to the `fields` row of [the order block](../docs/reference/composer/blocks/order.mdx).
-2. *Can every example in strategy-file and connections be written as a valid file?* Write the four strategies. A field the examples use that the tables don't list (for example `deadline` on a function connection is listed, but `title` on a branch is not) is either added to the shape or removed from the page. Decides the field list sent to you with decision 1.
-
-**Do.**
-- [ ] Spike 1, then `connection.ts`, `block.ts`, `group.ts`, `strategy.ts`, each with a one-line header naming the spec section it answers.
-- [ ] `composer.check.ts`, `composer.rooms.ts`, `composer.event.ts` and `composer.answer.ts`.
-- [ ] Add each to `shapes/index.ts` and run `bun run build`.
-- [ ] Once decisions 1, 2, 3 and 17 are answered, change the strategy file page's note to "Settled".
-- [ ] Spike 2: the four strategy files as case files, and `strategies.test.ts`.
-- [ ] Check the four strategies against the rules now on the strategy file and connections pages. A rule that doesn't fit goes back to you as a decision.
-- [ ] Redraw the sample page.
-
-**Waits on you.** Decisions 1, 2, 3, 17 and 41. `check` takes the surface (the composer's calls), and an order block passes on the door's first answer (decision 41).
-
-**Done when.**
-- `cd packages/spec && bun test tests/strategies.test.ts` passes: four strategy files fit, and each refused case is refused.
-- `cd packages/spec && bun test tests/shapes.test.ts` passes for every new shape: each committed schema matches its source.
 
 #### 6.1b The bus's shapes, as zod
 
@@ -656,6 +613,7 @@ Exists after this step:
   - "can't say" when a formula takes more of `range` than there is, when a connection holds an error, or when a list doesn't reach back (connections rules 6 and 7; errors rule 6; runtime rule 12).
 - The surface a check needs: `check(file, surface)` where `surface` holds each room pattern's body schema, each tool's input, output and `pure`, and each trading thread's modes, order types and `brackets`, handed in by the host from installed manifests (needed by connections rules 3, 5 and 11, and order rule 1). It carries no tick or lot step: the host puts a quantity on the lot step and a price on the tick just before the door (6.8a), so the composer passes numbers through.
 - `each` on a group: one copy per list on its room connection, each with its own state; a function connection whose `when` is that room is called once per list, as one call with `{ jobs }` (connections rules 8 and 12; tools rule 3).
+  - Three checks at save that JSON Schema can't make, since it can't follow `each` to a room's lists: an order under `each` whose room list isn't the mode's own list, such as a spot list of one asset or three (spot rule 11); a trade connection with no `assets` when an order reads it outside any `each` group; and a trade connection with `assets` when an order reads it inside one (strategy-file "A connection", the `trade` row). Each is refused with the block's number.
 - A block may read any connection, so one coin can gate another (connections rule 8, last sentence).
 - `in_test` read and kept for 6.10a (connections "In a test").
 - Connections rule 13, a deployment keeping the shapes it was checked against, is 6.8b's: it stores the surface's hash per deployment and compares it on each update.
@@ -675,12 +633,13 @@ Gone after this step:
 - [ ] The four names, with "can't say" for a short list, an error and a gap.
 - [ ] The three wake rules and the `all` deadline.
 - [ ] `each`: copies, and jobs in one call.
+- [ ] The three `each` checks on a trade connection's list, as cases in `packages/spec/cases/connections.json`: the 6.1a strategy cases marked `refused_by: "check"`, step 6.3, moved there.
 - [ ] Reading another coin's connection, and keeping `in_test` for 6.10a.
 
 **Waits on you.** Decision 8 (coins written on the connection, `each` runs a copy per coin). Decision 9 (a thread update changes a room's shape under a running strategy): the deployment keeps the shapes it was checked against, and the update waits for you (connections rule 13).
 
 **Done when.**
-- `cd packages/composer && cargo test` runs `packages/spec/cases/connections.json`: a function connection whose output is a list where a number is expected is refused at save; a formula needing 50 bars with 3 in `range` answers "can't say"; a block on one coin reads another coin's connection.
+- `cd packages/composer && cargo test` runs `packages/spec/cases/connections.json`: a function connection whose output is a list where a number is expected is refused at save; a formula needing 50 bars with 3 in `range` answers "can't say"; a block on one coin reads another coin's connection; a spot order under `each` over a room list of one asset is refused; a trade connection with no `assets` outside `each`, and one with `assets` inside it, are each refused.
 
 ---
 
@@ -2949,6 +2908,7 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | Values and balances | `POST /sectors/:id/value`, `GET /orbs/:id/balances` | views in USD with `as_of` and coverage (8.1a), and the same sums at the door (8.1b) | 8.1a, 8.1b |
 | The journal | `GET /sectors/:id/journal`, `GET /sectors/:id/stream` | the mission on every entry, the story entries, a room per mission, and the journal as the scout's only memory. Truthful views over it | 6.7a, 6.7b, 8.1a |
 | Strategies | `POST /templates`, `POST /deployments`, `GET /deployments/:id`, `POST /deployments/:id/approve`, `POST /deployments/:id/decline`, `POST /deployments/:id/pause`, `POST /deployments/:id/resume`, `POST /deployments/:id/undeploy` | the composer: a tree of blocks, connections, selectors, the chart, and missions that explore and go live. No longer under one orb. A trade you ask for. Fitting. An exit that reads a room whose only publisher was revoked holds (composer rule 11). Screens, drawing undeploy's question from its refusal | 6.1a to 6.10b, 7.1, 7.2a, 7.2b, 7.3, 9.2e |
+| The strategy's shapes | `packages/spec/shapes/` and `packages/spec/schemas/`: the strategy file, connections, blocks, groups and the composer's call values, held by `bun test` in `packages/spec` | read by the composer (6.1e) and drawn by the studio (9.2e). Three rules only the zod source refuses, which `check` must say again (6.4a, 6.6b, 8.2a). The strategy file page "Settled" once decisions 1, 2, 3 and 17 are answered | 6.1e, 6.4a, 6.6b, 8.2a, 9.2e |
 | Tests in the studio | `POST /tests`, `GET /tests/:id`, `POST /tests/:id/cancel` | a test is the whole deployment, on one pair, in a sandbox: it becomes a replay through the composer. A screen | 6.10a, 9.2e |
 | A host's insides | `GET /bus`, `GET /sandboxes`, `POST /orbs/:id/drills` | nothing: for authors and tests, so no screen | — |
 | Outside assistants | `POST /mcp`, with the token in `mcp.token` | nothing: removed by decision 46 | 6.2d |

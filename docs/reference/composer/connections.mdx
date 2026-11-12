@@ -59,7 +59,7 @@ Any connection may say `in_test`: `"pass"` or `"block"`. It decides what a block
 
 | Rule | Means | Use |
 |---|---|---|
-| `"each"` | every new item | one coin's bars |
+| `"each"` | every new item. A room connection with no `wake` wakes `each` | one coin's bars |
 | `{ "every": "5s" }` | every 5 seconds, from `clock.5s`, with the lists as they stand then | fast-moving quotes that shouldn't each wake a block |
 | `{ "all": "30s" }` | when every coin on the connection has an item for the same `time`, or 30 seconds after the first coin's item for that `time` arrived | ranking 50 coins fairly |
 

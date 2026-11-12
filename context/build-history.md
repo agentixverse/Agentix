@@ -550,6 +550,17 @@ Assets in a list, and a trade as its mode's own JSON.
 - **What it found:** the review batch and the garbage fixture still required a side on fills, and a USD limit under twenty concurrent entries refuses more than a coin limit did, never fewer, since a position opened meanwhile can't be priced.
 - **Changed from the plan:** a test of a trade its mode can't open with is refused in its report, as the door refuses it, not when it's created; fault-dex quotes every asset at $1 so its policy-limit tests are in USD; the test engine, the paper venue and `agx test` still speak spot, listed in the rules test's shrinking list until 6.10. 955 tests pass; a mode written only in a test, with no side and no qty, is opened and closed by the door; 5 rules broken on purpose, each caught. `agx test` passes 18 checks on the real testnet with orders
 
+## The composer, phase 6
+
+### 6.1a · The strategy's shapes, as zod
+
+*Done 2026-11-12, in about two hours of the worker's time, with one round back from the master.*
+
+**What was built.** One zod source and one JSON Schema each for the strategy file, a connection, a block, a group, and the composer's call values: `CheckResult`, `Rooms`, `Event` (six kinds), `Answer` and `ThresholdResult`, in `packages/spec/shapes/`. The order block's fields are made from `SpotOrder` by `formulaOr`, never typed twice; a spot trade connection takes its `[base, quote]` from `SpotOrder` too, as a union on the mode. Four strategies (trend-trade from the page, fifty coins under `each`, a regime switch, a news exit) and 21 refused cases, checked against the committed schema by ajv and against the source by `strategies.test.ts`.
+
+- **What it found:** the master found a spot trade connection of one or three assets saved, since the list's length was typed again rather than taken from the order. Four rules JSON Schema can't say (two titles alike anywhere in the tree, an `if` with no `else`, `normal` past `limit`) are the source's and `check`'s only.
+- **Changed from the plan:** `type` and `side` of an order block stay values, not formulas, so the save checks can read them; a duration is at least `1`; the connection name's pattern has no lookahead, for Rust's `regex`. Decision 1 was answered the same day, and its fifteen changes are on the pages (`context/reports/6.1a.md`), titles unique across the whole tree among them. Rules named rose from 7 to 25
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.

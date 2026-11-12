@@ -1,0 +1,279 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "connection.schema.json",
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {},
+          "description": "A JSON Schema for the value."
+        },
+        "set_by": {
+          "type": "string",
+          "const": "written",
+          "description": "Fixed in the file."
+        },
+        "is": {
+          "description": "The value."
+        },
+        "in_test": {
+          "description": "How a block that reads this behaves in a test that can't supply it. Left out, such a test is refused.",
+          "type": "string",
+          "enum": [
+            "pass",
+            "block"
+          ]
+        }
+      },
+      "required": [
+        "value",
+        "set_by",
+        "is"
+      ],
+      "additionalProperties": false,
+      "title": "value, written"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {},
+          "description": "A JSON Schema for the value."
+        },
+        "set_by": {
+          "type": "string",
+          "const": "open",
+          "description": "Filled by the user or the scout before deploy."
+        },
+        "in_test": {
+          "description": "How a block that reads this behaves in a test that can't supply it. Left out, such a test is refused.",
+          "type": "string",
+          "enum": [
+            "pass",
+            "block"
+          ]
+        }
+      },
+      "required": [
+        "value",
+        "set_by"
+      ],
+      "additionalProperties": false,
+      "title": "value, open"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {},
+          "description": "A JSON Schema for the value."
+        },
+        "set_by": {
+          "type": "string",
+          "const": "scout",
+          "description": "Picked by the scout when a block asks, inside the schema's bounds."
+        },
+        "in_test": {
+          "description": "How a block that reads this behaves in a test that can't supply it. Left out, such a test is refused.",
+          "type": "string",
+          "enum": [
+            "pass",
+            "block"
+          ]
+        }
+      },
+      "required": [
+        "value",
+        "set_by"
+      ],
+      "additionalProperties": false,
+      "title": "value, scout"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "room": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The room's name, with `{assets}` in place of the list of assets."
+        },
+        "assets": {
+          "description": "The lists of assets, one room per list. At most 1,000.",
+          "minItems": 1,
+          "maxItems": 1000,
+          "type": "array",
+          "items": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "One list of assets, by full name, such as `[binance:SOL, binance:USDT]`."
+          }
+        },
+        "last": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "How many items it wants. Required."
+        },
+        "wake": {
+          "description": "When its messages wake a block. `each` when left out.",
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "each"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "every": {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]*[smhdw]$",
+                  "description": "A whole number of at least 1 and `s`, `m`, `h`, `d` or `w`, such as `30s`. The shortest clock room is `1s`."
+                }
+              },
+              "required": [
+                "every"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "all": {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]*[smhdw]$",
+                  "description": "A whole number of at least 1 and `s`, `m`, `h`, `d` or `w`, such as `30s`. The shortest clock room is `1s`."
+                }
+              },
+              "required": [
+                "all"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "in_test": {
+          "description": "How a block that reads this behaves in a test that can't supply it. Left out, such a test is refused.",
+          "type": "string",
+          "enum": [
+            "pass",
+            "block"
+          ]
+        }
+      },
+      "required": [
+        "room",
+        "last"
+      ],
+      "additionalProperties": false,
+      "title": "room"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "function": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The tool's name, such as `indicators.sma`."
+        },
+        "when": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "not": {
+            "enum": [
+              "self",
+              "event"
+            ]
+          },
+          "description": "The room connection it follows."
+        },
+        "input": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A CEL formula giving the tool's input."
+        },
+        "deadline": {
+          "description": "How long to wait for the answer. 2 seconds when left out.",
+          "type": "string",
+          "pattern": "^[1-9][0-9]*[smhdw]$"
+        },
+        "in_test": {
+          "description": "How a block that reads this behaves in a test that can't supply it. Left out, such a test is refused.",
+          "type": "string",
+          "enum": [
+            "pass",
+            "block"
+          ]
+        }
+      },
+      "required": [
+        "function",
+        "when",
+        "input"
+      ],
+      "additionalProperties": false,
+      "title": "function"
+    },
+    {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "trade": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The trading thread."
+            },
+            "mode": {
+              "type": "string",
+              "const": "spot",
+              "description": "The portfolio mode."
+            },
+            "assets": {
+              "description": "The spot order's list, `[base, quote]`. Refused inside a group with `each`, whose copy gives its own.",
+              "minItems": 2,
+              "maxItems": 2,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "in_test": {
+              "description": "How a block that reads this behaves in a test that can't supply it. Left out, such a test is refused.",
+              "type": "string",
+              "enum": [
+                "pass",
+                "block"
+              ]
+            }
+          },
+          "required": [
+            "trade",
+            "mode"
+          ],
+          "additionalProperties": false,
+          "title": "trade, spot"
+        }
+      ]
+    }
+  ],
+  "title": "A connection",
+  "description": "A named source the blocks read: a value, a room, a tool's answer, or the thread its orders go to."
+}

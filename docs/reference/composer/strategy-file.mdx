@@ -34,9 +34,9 @@ Exactly one of `value`, `room`, `function` or `trade` says its kind. A strategy 
 | Kind | Fields |
 |---|---|
 | `value` | `value`: a JSON Schema for it. `set_by`: `"written"`, `"open"` or `"scout"`. `is`: the value, when written |
-| `room` | `room`: the room's name, with `{assets}` in place of the list of assets. `assets`: a list of lists. `last`: how many items it wants. `wake`: `"each"`, `{ "every": "5s" }` or `{ "all": "30s" }` |
+| `room` | `room`: the room's name, with `{assets}` in place of the list of assets. `assets`: a list of lists. `last`: how many items it wants, required. `wake`: `"each"`, `{ "every": "5s" }` or `{ "all": "30s" }`; `"each"` when left out |
 | `function` | `function`: the tool's name. `when`: the room connection it follows. `input`: a CEL formula giving the tool's input. `deadline`, which is 2 seconds when left out |
-| `trade` | `trade`: the trading thread. `mode`: a [portfolio mode](/modes/overview). `assets`: the list it trades, when the order block isn't inside a group with `each`. Inside such a group, an order trades the copy's own list, and a trade connection's `assets` is refused |
+| `trade` | `trade`: the trading thread. `mode`: a [portfolio mode](/modes/overview). `assets`: the one list it trades, the mode's own (in spot, `[base, quote]`), where a room's `assets` is a list of lists. Given when the order block isn't inside a group with `each`. Inside such a group, an order trades the copy's own list, and a trade connection's `assets` is refused. Build plan 6.3 checks both |
 
 Any connection may also give `in_test`: `"pass"` or `"block"`. It says how a block that reads the connection behaves in a test that can't supply it: it passes, or it blocks.
 
@@ -50,15 +50,15 @@ Any connection may also give `in_test`: `"pass"` or `"block"`. It says how a blo
 | `children` | blocks and groups, in order. In an `if`, each child is a branch |
 | `copied_from` | `{ "version", "path" }`: the template version and the JSON Pointer it was copied from. Optional, and never read by the runtime |
 
-A branch of an `if` is `{ "guard": "<CEL>", "children": [...] }`. The last has no `guard`: it is the `else`.
+A branch of an `if` is `{ "guard": "<CEL>", "children": [...] }`, with an optional `title`. The last has no `guard`: it is the `else`.
 
 ### A block
 
 | Field | On | Is |
 |---|---|---|
 | `type` | all | `"logic"`, `"listen"` or `"order"` |
-| `title` | all | yours. A selector finds it as `#the-title`, lowercased, with `-` for spaces |
-| `tags` | all | labels, found as `.tag` |
+| `title` | all | yours; optional. A selector finds it as `#the-title`, lowercased, with `-` for spaces |
+| `tags` | all | labels, found as `.tag`. Each is lowercase letters, digits, `_` and `-`, starting with a letter: `^[a-z][a-z0-9_-]*$` |
 | `bound` | all | `"once"`, `{ "max": 3 }`, `{ "ttl": "4h" }` or `{ "cooldown": "1h" }`. Required on a block that can pass more than once |
 | `pass` | `logic`, `listen` | a CEL formula; `true` passes. Left out on a `logic` block, the block passes when its turn comes and its `asks_scout`, if any, is answered yes or filled. Required on `listen` |
 | `on` | `listen` | the connection whose new items it reacts to |
@@ -69,7 +69,7 @@ A branch of an `if` is `{ "guard": "<CEL>", "children": [...] }`. The last has n
 | `asks_scout` | `logic` | `"go"` for a go or no-go, or the name of a value connection to fill |
 | `asks_user` | `logic` | `"go"`: asks you for a go or no-go, in place of the scout |
 | `notify` | `listen` | `true`: tell the scout when it passes |
-| `on_pass` | all | a list of sets, each `[selector, property, value]` |
+| `on_pass` | all | a list of sets, each `[selector, property, value]`. The file takes any property; the checks at save allow only `active` (build plan 6.4c) |
 | `keep` | all | what to keep in its store when it passes: `{ "name": "<CEL>" }`. At most 16 values, each at most 1 KB of JSON |
 | `no_return` | all | `true`: once it passes, every block before it is `locked` |
 | `expect` | `order` | the ranges the order is measured against once sent. See [expectations](/reference/composer/expectations) |
@@ -82,8 +82,8 @@ A branch of an `if` is `{ "guard": "<CEL>", "children": [...] }`. The last has n
 4. **A field not on this page refuses the file.**
 5. **A number comes from the place in the tree.** It is never written in the file.
 6. **Every formula is a string of CEL.** Nothing else in the file is run.
-7. **A duration is a whole number and `s`, `m`, `h`, `d` or `w`,** such as `"30s"`, as [a clock room's interval](/reference/threads/rooms/clock) is.
-8. **A title is unique among the blocks of one strategy,** so `#title` finds one block.
+7. **A duration is a whole number of at least 1 and `s`, `m`, `h`, `d` or `w`,** such as `"30s"`, as [a clock room's interval](/reference/threads/rooms/clock) is.
+8. **A title is unique across the whole tree, among blocks, groups and branches together,** so `#title` finds one.
 9. **A connection's name is lowercase letters, digits and `_`, starting with a letter,** so a formula can read it, and it is never `self` or `event`.
 10. **A title is letters, digits, spaces and `-`, and starts with a letter,** so `#title` is a selector that parses.
 11. **A change the scout writes is a proposal, never a save.** It is a JSON Patch against one version, journaled as `template.proposed` with `check`'s answer. Nothing is saved until the user approves it. The host enforces it. Build plan 7.2b.
