@@ -3,7 +3,7 @@ title: "Reconciliation"
 description: "How Agentix keeps its record in agreement with the platform's, and who settles a difference."
 ---
 
-<Note>**Built (build plans 2.2, 2.5):** everything on this page but the screen. [Routes](#routes) are specified, and the API behind it is built; the app has no trade screens yet (9.2).</Note>
+<Note>**Built (build plans 2.2, 2.5):** everything on this page but two things. Adding up several trades on one coin before comparing is build plan 6.8; today a second trade would look like a stranger's position. The screen is 9.2; the [routes](#routes) behind it are built. [How to read the spec](/reference/conventions).</Note>
 
 A thread speaks for a platform: an exchange, a chain, [the paper venue](/reference/threads/paper-venue). How it gets its data is its own business. What this page specifies is **the agreement between Agentix's record and the platform's statement**, and what happens when they disagree.
 
@@ -35,7 +35,7 @@ Entries are never changed or deleted. A correction is a new entry, naming who ap
 
 ## What a thread provides
 
-One tool: [`statement`](/reference/threads/tools/statement), a statement as of a moment.
+Its statement: what the platform says the account holds at one moment. The thread publishes it in [the statement room](/reference/threads/rooms/statement), and answers [the `statement` tool](/reference/threads/tools/statement) when asked for one.
 
 ## The process
 
@@ -95,7 +95,7 @@ A second agent, one per sector, beside the [scouts](/concepts/agents).
 
 ## See also
 
-- [About reconciliation](/concepts/reconciliation)
+- [Reconciliation](/concepts/reconciliation)
 - [Kill switch](/reference/laws/kill-switch)
 - [Statement tool](/reference/threads/tools/statement)
 - [Statement room](/reference/threads/rooms/statement)

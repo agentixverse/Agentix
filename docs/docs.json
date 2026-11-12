@@ -9,46 +9,23 @@
     "dark": "#2C7A72"
   },
   "favicon": "/favicon.svg",
+  "redirects": [
+    {
+      "source": "/",
+      "destination": "/concepts/how-it-fits"
+    },
+    {
+      "source": "/index",
+      "destination": "/concepts/how-it-fits"
+    }
+  ],
   "navigation": {
     "tabs": [
-      {
-        "tab": "Home",
-        "groups": [
-          {
-            "group": "Agentix",
-            "pages": [
-              "index"
-            ]
-          }
-        ]
-      },
-      {
-        "tab": "Tutorials",
-        "groups": [
-          {
-            "group": "Tutorials",
-            "pages": [
-              "tutorials/overview"
-            ]
-          }
-        ]
-      },
-      {
-        "tab": "How-to guides",
-        "groups": [
-          {
-            "group": "How-to guides",
-            "pages": [
-              "how-to/overview"
-            ]
-          }
-        ]
-      },
       {
         "tab": "Explanation",
         "groups": [
           {
-            "group": "Start here",
+            "group": "Agentix",
             "pages": [
               "concepts/how-it-fits"
             ]
@@ -56,20 +33,46 @@
           {
             "group": "How Agentix works",
             "pages": [
-              "concepts/sector",
-              "concepts/threads",
-              "concepts/trust-and-panels",
-              "concepts/rooms-and-tools",
-              "concepts/strategies",
-              "concepts/composer",
-              "concepts/agents",
-              "concepts/door",
-              "concepts/policy",
-              "concepts/failures",
-              "concepts/capabilities",
-              "concepts/paper-venue",
-              "concepts/kill-switch",
-              "concepts/reconciliation"
+              {
+                "group": "Sectors",
+                "root": "concepts/sector",
+                "pages": [
+                  "concepts/orb",
+                  "concepts/policy"
+                ]
+              },
+              {
+                "group": "Threads",
+                "root": "concepts/threads",
+                "pages": [
+                  "concepts/capabilities",
+                  "concepts/rooms-and-tools",
+                  "concepts/trust-and-panels",
+                  "concepts/paper-venue"
+                ]
+              },
+              {
+                "group": "Strategies",
+                "root": "concepts/strategies",
+                "pages": [
+                  "concepts/composer"
+                ]
+              },
+              {
+                "group": "Agents and missions",
+                "root": "concepts/agents",
+                "pages": [
+                  "concepts/reconciliation"
+                ]
+              },
+              {
+                "group": "The door",
+                "root": "concepts/door",
+                "pages": [
+                  "concepts/kill-switch"
+                ]
+              },
+              "concepts/failures"
             ]
           },
           {
@@ -84,7 +87,32 @@
               "modes/funding"
             ]
           }
-        ]
+        ],
+        "pages": []
+      },
+      {
+        "tab": "Tutorials",
+        "groups": [
+          {
+            "group": "Tutorials",
+            "pages": [
+              "tutorials/overview"
+            ]
+          }
+        ],
+        "pages": []
+      },
+      {
+        "tab": "How-to guides",
+        "groups": [
+          {
+            "group": "How-to guides",
+            "pages": [
+              "how-to/overview"
+            ]
+          }
+        ],
+        "pages": []
       },
       {
         "tab": "Reference",
@@ -96,29 +124,56 @@
             ]
           },
           {
-            "group": "Threads",
+            "group": "Laws",
             "pages": [
-              "reference/threads/manifest",
-              "reference/threads/release",
+              "reference/laws/schema",
               {
-                "group": "Capabilities",
+                "group": "State machine",
+                "root": "reference/laws/state-machine",
                 "pages": [
-                  "reference/threads/capabilities/overview",
-                  "reference/threads/capabilities/market-data",
-                  "reference/threads/capabilities/data",
-                  "reference/threads/capabilities/instruments",
-                  "reference/threads/capabilities/trade",
-                  "reference/threads/capabilities/statement",
-                  "reference/threads/capabilities/transfer",
-                  "reference/threads/capabilities/sign",
-                  "reference/threads/capabilities/credentials",
-                  "reference/threads/capabilities/simulated"
+                  "reference/laws/permutations"
                 ]
               },
               {
-                "group": "Rooms",
+                "group": "The door",
+                "root": "reference/laws/door",
                 "pages": [
-                  "reference/threads/rooms/overview",
+                  "reference/laws/kill-switch"
+                ]
+              },
+              "reference/laws/reconciliation"
+            ]
+          },
+          {
+            "group": "Threads",
+            "pages": [
+              {
+                "group": "The manifest",
+                "root": "reference/threads/manifest",
+                "pages": [
+                  {
+                    "group": "Capabilities",
+                    "root": "reference/threads/capabilities/overview",
+                    "pages": [
+                      "reference/threads/capabilities/market-data",
+                      "reference/threads/capabilities/data",
+                      "reference/threads/capabilities/instruments",
+                      "reference/threads/capabilities/trade",
+                      "reference/threads/capabilities/statement",
+                      "reference/threads/capabilities/transfer",
+                      "reference/threads/capabilities/sign",
+                      "reference/threads/capabilities/credentials",
+                      "reference/threads/capabilities/simulated"
+                    ]
+                  },
+                  "reference/threads/hosts"
+                ]
+              },
+              "reference/threads/assets",
+              {
+                "group": "Rooms",
+                "root": "reference/threads/rooms/overview",
+                "pages": [
                   "reference/threads/rooms/bar",
                   "reference/threads/rooms/quote",
                   "reference/threads/rooms/depth",
@@ -131,8 +186,8 @@
               },
               {
                 "group": "Tools",
+                "root": "reference/threads/tools/overview",
                 "pages": [
-                  "reference/threads/tools/overview",
                   "reference/threads/tools/bars",
                   "reference/threads/tools/quote",
                   "reference/threads/tools/depth",
@@ -147,10 +202,11 @@
                   "reference/threads/tools/transfer"
                 ]
               },
+              "reference/threads/errors",
               {
-                "group": "Kit",
+                "group": "The kit",
+                "root": "reference/threads/kit/overview",
                 "pages": [
-                  "reference/threads/kit/overview",
                   "reference/threads/kit/thread",
                   "reference/threads/kit/publish",
                   "reference/threads/kit/subscribe",
@@ -160,8 +216,8 @@
               },
               {
                 "group": "Bindings",
+                "root": "reference/threads/bindings/overview",
                 "pages": [
-                  "reference/threads/bindings/overview",
                   "reference/threads/bindings/storage",
                   "reference/threads/bindings/store",
                   "reference/threads/bindings/secrets",
@@ -169,40 +225,38 @@
                   "reference/threads/bindings/fills"
                 ]
               },
-              "reference/threads/assets",
-              "reference/threads/errors",
-              "reference/threads/hosts",
-              "reference/threads/trust",
+              {
+                "group": "Releases",
+                "root": "reference/threads/release",
+                "pages": [
+                  "reference/threads/trust",
+                  "reference/threads/conformance"
+                ]
+              },
               "reference/threads/panels",
               "reference/threads/paper-venue",
-              "reference/threads/gateway",
-              "reference/threads/conformance"
+              "reference/threads/gateway"
             ]
           },
           {
             "group": "Modes",
             "pages": [
               "reference/modes/mode-spec",
+              "reference/modes/funding",
               {
                 "group": "Own it",
                 "pages": [
                   {
                     "group": "spot",
+                    "root": "reference/modes/spot/overview",
                     "pages": [
-                      "reference/modes/spot/overview",
-                      "reference/modes/spot/order",
-                      {
-                        "group": "Order types",
-                        "pages": [
-                          "reference/modes/spot/order-types/market",
-                          "reference/modes/spot/order-types/limit",
-                          "reference/modes/spot/order-types/stop-loss",
-                          "reference/modes/spot/order-types/stop-loss-limit",
-                          "reference/modes/spot/order-types/take-profit",
-                          "reference/modes/spot/order-types/take-profit-limit",
-                          "reference/modes/spot/order-types/oco"
-                        ]
-                      }
+                      "reference/modes/spot/order-types/market",
+                      "reference/modes/spot/order-types/limit",
+                      "reference/modes/spot/order-types/stop-loss",
+                      "reference/modes/spot/order-types/stop-loss-limit",
+                      "reference/modes/spot/order-types/take-profit",
+                      "reference/modes/spot/order-types/take-profit-limit",
+                      "reference/modes/spot/order-types/oco"
                     ]
                   },
                   "reference/modes/stock/overview",
@@ -220,8 +274,8 @@
               },
               {
                 "group": "Contracts",
+                "root": "reference/modes/contracts/overview",
                 "pages": [
-                  "reference/modes/contracts/overview",
                   "reference/modes/perp-isolated/overview",
                   "reference/modes/perp-cross/overview",
                   "reference/modes/future/overview",
@@ -237,8 +291,7 @@
                   "reference/modes/lend-borrow/overview",
                   "reference/modes/stake/overview"
                 ]
-              },
-              "reference/modes/funding"
+              }
             ]
           },
           {
@@ -248,15 +301,6 @@
               "reference/composer/strategy-file",
               "reference/composer/connections",
               {
-                "group": "Blocks",
-                "pages": [
-                  "reference/composer/blocks/overview",
-                  "reference/composer/blocks/logic",
-                  "reference/composer/blocks/listen",
-                  "reference/composer/blocks/order"
-                ]
-              },
-              {
                 "group": "Groups",
                 "pages": [
                   "reference/composer/groups/line",
@@ -264,33 +308,38 @@
                   "reference/composer/groups/all"
                 ]
               },
-              "reference/composer/cel",
-              "reference/composer/harness",
-              "reference/composer/agent-channel",
               {
-                "group": "Scout tools",
+                "group": "Blocks",
+                "root": "reference/composer/blocks/overview",
+                "pages": [
+                  "reference/composer/blocks/logic",
+                  "reference/composer/blocks/listen",
+                  "reference/composer/blocks/order"
+                ]
+              },
+              "reference/composer/cel",
+              "reference/composer/runtime",
+              "reference/composer/missions",
+              {
+                "group": "The agent channel",
+                "root": "reference/composer/agent-channel",
                 "pages": [
                   "reference/composer/scout-tools/select",
                   "reference/composer/scout-tools/read",
                   "reference/composer/scout-tools/fill",
                   "reference/composer/scout-tools/set"
                 ]
-              },
-              "reference/composer/interface"
+              }
             ]
           },
           {
-            "group": "Laws",
+            "group": "The app",
             "pages": [
-              "reference/laws/door",
-              "reference/laws/kill-switch",
-              "reference/laws/reconciliation",
-              "reference/laws/state-machine",
-              "reference/laws/permutations",
-              "reference/laws/schema"
+              "reference/app/screens"
             ]
           }
-        ]
+        ],
+        "pages": []
       },
       {
         "tab": "Project",
@@ -307,7 +356,8 @@
               "project/replaced-tables"
             ]
           }
-        ]
+        ],
+        "pages": []
       }
     ]
   }

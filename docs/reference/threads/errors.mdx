@@ -39,18 +39,9 @@ One shape, wherever something can't answer: as a call's answer, or as a room's m
 
 Anything else, or no `kind` at all, counts as a thread failing.
 
-## Rules
+### The gate
 
-1. A thread translates its venue's own answer into one of its four kinds. The host adds `invalid` and `timeout`.
-2. On `trade` or `cancel`, an error with one of the thread's four kinds is a promise that nothing reached the venue. The action ends `failed` with the reason, not `unknown`. The thread must refuse that id from then on.
-3. A `timeout`, or any other failure, leaves the action `unknown`.
-4. An order the venue itself turned down is not an error. It is a report with `state: "rejected"`.
-5. A thread that breaks the promise in rule 2 is caught by [reconciliation](/reference/laws/reconciliation): the money moves with no fill, and goes to suspense.
-6. A block reading a connection that holds an error can't say. An entry is blocked and an exit is held.
-
-## The gate
-
-One gate per thread, across every orb using it. While it is shut:
+When a thread says `rate_limited`, its gate shuts for the wait the venue gave. There is one gate per thread, across every orb using it. While it is shut:
 
 | Call | Waiting? |
 |---|---|
@@ -59,13 +50,23 @@ One gate per thread, across every orb using it. While it is shut:
 | A statement or a question about an action | Skipped until it opens. Not counted as missed |
 | Any other call | Answered at once with `rate_limited`, without reaching the thread |
 
-1. The wait is the venue's, at most 5 minutes. A close going through doesn't shorten it.
-2. If the venue gave none, the wait starts at 1 second and doubles to at most 60.
-3. A gate shut for more than 5 minutes stops being a wait. The orb goes [unverified](/reference/laws/reconciliation#what-each-case-becomes).
-4. On a paper orb, a thread's gate is that orb's alone, and the paper venue's calls to the thread share it.
+Its rules are 7 to 10 below.
+
+## Rules
+
+1. A thread translates its venue's own answer into one of its four kinds. The host adds `invalid` and `timeout`.
+2. On `trade` or `cancel`, an error with one of the thread's four kinds is a promise that nothing reached the venue. The action ends `failed` with the reason, not `unknown`. The thread must refuse that id from then on.
+3. A `timeout`, or any other failure, leaves the action `unknown`.
+4. An order the venue itself turned down is not an error. It is a report with `state: "rejected"`.
+5. A thread that breaks the promise in rule 2 is caught by [reconciliation](/reference/laws/reconciliation): the money moves with no fill, and goes to suspense.
+6. A block reading a connection that holds an error can't say. An entry is blocked and an exit is held.
+7. The wait is the venue's, at most 5 minutes. A close going through doesn't shorten it.
+8. If the venue gave none, the wait starts at 1 second and doubles to at most 60.
+9. A gate shut for more than 5 minutes stops being a wait. The orb goes [unverified](/reference/laws/reconciliation#what-each-case-becomes).
+10. On a paper orb, a thread's gate is that orb's alone, and the paper venue's calls to the thread share it.
 
 ## See also
 
 - [Tools](/reference/threads/tools/overview)
 - [`Says`](/reference/threads/kit/says)
-- [When things break](/concepts/failures)
+- [Failures](/concepts/failures)

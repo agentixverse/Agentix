@@ -1,6 +1,6 @@
 ---
 title: "Blocks"
-description: "What a strategy is made of: a tree of three kinds of block, held in three kinds of group."
+description: "What a strategy is made of. A tree of three kinds of block, held in three kinds of group."
 ---
 
 <Note>**Settled, not built.** Build plan 6.4. [How to read the spec](/reference/conventions).</Note>
@@ -30,7 +30,7 @@ A strategy is a tree. Its leaves are blocks. Its other nodes are groups. Each bl
 |---|---|---|
 | [`logic`](/reference/composer/blocks/logic) | runs a CEL formula. `true` passes. Can keep values in its store, and carry directions for the scout | Agentix |
 | [`listen`](/reference/composer/blocks/listen) | sits beside the line and reacts when its event arrives: notifies the scout, wakes a block, or both | Agentix |
-| [`order`](/reference/composer/blocks/order) | asks the door to place an order | the mode's order ([the spot order](/reference/modes/spot/order)) |
+| [`order`](/reference/composer/blocks/order) | asks the door to place an order | the mode's order ([the spot order](/reference/modes/spot/overview#the-order)) |
 
 ### The three groups
 
@@ -56,11 +56,11 @@ A field of a block is a value or a formula. A value connection is `written`, `op
 | Property | Is | Set by |
 |---|---|---|
 | `number`, `title`, `type` | where and what it is | the tree |
-| `state` | see [States](#states) | the harness |
+| `state` | see [States](#states) | the runtime |
 | `tags` | the labels it carries | the strategy |
 | `active` | whether it may run at all | the user, the scout or a block, through `set` |
-| `runs` | how many times it has passed | the harness |
-| `passed_at` | the event that last passed it | the harness |
+| `runs` | how many times it has passed | the runtime |
+| `passed_at` | the event that last passed it | the runtime |
 | `bound` | `once`, `max n`, `ttl n`, `cooldown n` | the strategy |
 | `directions` | prose for the scout | the strategy |
 
@@ -75,6 +75,16 @@ A field of a block is a value or a formula. A value connection is `written`, `op
 | `spent` | its bound is used up | it is redeployed |
 | `locked` | a point of no return was passed after it | the mission is out of the market |
 | `failed` | an error it couldn't handle | its catch decides |
+
+### Numbers
+
+Every block and group has a number from its place in the tree, like the sections of a contract.
+
+| Number | Is |
+|---|---|
+| `1.2` | the second child of group `1` |
+| `1.3a`, `1.3b` | the first and second branch of the `if` at `1.3` |
+| `1.4·1` | the first child of the `all` at `1.4`. The dot in the middle says its children run side by side |
 
 ### Selectors
 
@@ -105,7 +115,7 @@ A block makes a `set` when it passes: "when I pass, `set(".buys", "active", fals
 | Which blocks are in which state | the tree: a fixed set |
 | How often a block may pass | its `bound` |
 | A store | its declared shape and size |
-| The trades in one run | the policy's cap ([the interface](/reference/composer/interface)) |
+| The trades in one run | the policy's cap ([missions](/reference/composer/missions)) |
 
 ### How it is stored
 
@@ -113,20 +123,20 @@ A strategy is one JSON file: its connections and its tree of blocks. Its version
 
 ### The side pane
 
-Clicking a block shows its fields, its properties, its store, its directions, and the last lines of its trace ([the harness](/reference/composer/harness)).
+Clicking a block shows its fields, its properties, its store, its directions, and the last lines of its trace ([the runtime](/reference/composer/runtime)).
 
 ## Rules
 
-1. A number comes from the place in the tree. Nobody types it.
+1. A number comes from the place in the tree, as in [Numbers](#numbers). Nobody types it.
 2. A title is the user's. The card shows a mark of at most two letters. The side pane shows it in full.
 3. `if` is one group, usable at any depth. At the top it picks a regime. Inside a `line` it is the same group.
 4. A group can be collapsed to one card with its title.
 5. Only a block writes its own store. Any block may read any store.
 6. To change other blocks, set a property on them by selector. `set` reaches every block the selector finds.
 7. A store holds trade ids, never whether a trade is open. That truth is the door's and the thread's.
-8. No return. Once a marked block passes, every block before it is `locked`.
-9. Replay. `bound` says which blocks may run again, and how often.
-10. Drain. A branch holding a trade closes it before another branch wakes.
+8. Once a block with `no_return` passes, every block before it is `locked`.
+9. A block's `bound` says whether it may run again, and how often.
+10. An `if` branch that holds a trade closes it before another branch wakes.
 11. The user approves exactly what runs. Only a `scout` value lets the scout change a running strategy.
 12. Everything that can grow declares a max: a block's passes and a store's size. The trades in one run are capped by the policy.
 
@@ -172,4 +182,4 @@ Each thing a strategy needs to say, and the block that says it.
 
 - [The order block](/reference/composer/blocks/order)
 - [The strategy file](/reference/composer/strategy-file)
-- [About the composer](/concepts/composer)
+- [The composer](/concepts/composer)

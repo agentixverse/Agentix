@@ -1,9 +1,9 @@
 ---
 title: "trade"
-description: "Tool: place an order. Only the door calls it."
+description: "Places an order. Only the door calls it."
 ---
 
-<Note>**Built, as a URL** (build plans 2.1b, 3.4). As a tool: build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Today the old host answers this at a web address (build plans 2.1b, 3.4). As a tool, it is build plan 6.2. [How to read the spec](/reference/conventions).</Note>
 
 `trade` places one order, in the mode the thread declared under `trade`. Only the door calls it. It moves money.
 
@@ -28,7 +28,7 @@ The answer is a report. Each new report is also an item in [`orders.{orb}.report
 | | Field | Is |
 |---|---|---|
 | Input | `action_id` | the idempotency key, and the venue's own order id. 32 characters or fewer |
-| | the mode's name | the mode's own order, under the mode's name. For `spot`: [the spot order](/reference/modes/spot/order) |
+| | the mode's name | the mode's own order, under the mode's name. For `spot`: [the spot order](/reference/modes/spot/overview#the-order) |
 | Output | `action_id` | the same |
 | | `state` | `filled`, `cancelled`, `rejected`, `resting` or `not_found` |
 | | `filled` | the running total: `{ amount, asset, decimals }` |
@@ -69,6 +69,6 @@ An error with one of the thread's four kinds is a promise that nothing reached t
 
 ## See also
 
-- [The spot order](/reference/modes/spot/order)
+- [The spot order](/reference/modes/spot/overview#the-order)
 - [`cancel`](/reference/threads/tools/cancel)
 - [`status`](/reference/threads/tools/status)

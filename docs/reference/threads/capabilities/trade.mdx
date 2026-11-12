@@ -1,6 +1,6 @@
 ---
 title: "trade"
-description: "Capability: the thread places and cancels orders in the portfolio modes it declares."
+description: "The thread places and cancels orders in the portfolio modes it declares."
 ---
 
 <Note>**Settled, partly built.** Built today, for `spot`: `market`, and `stop_loss` as a sell, on one real venue, the Binance Spot testnet (build plan 3.4). The other order types and attachments are not built. [How to read the spec](/reference/conventions).</Note>
@@ -18,7 +18,7 @@ trade: { spot: { order_types: ["market", "limit", "stop_loss"], brackets: false 
 | Field | Allowed values | If left out |
 |---|---|---|
 | one key per mode | at least one built mode. Built today: `spot` | none |
-| `order_types`, under a mode | `market`, and any other type the mode's order lists. For `spot`: [the seven types](/reference/modes/spot/order#what-each-type-needs) | none |
+| `order_types`, under a mode | `market`, and any other type the mode's order lists. For `spot`: [the seven types](/reference/modes/spot/overview#what-each-type-needs) | none |
 | `brackets`, under a mode | `true` or `false` | `false` |
 | anything else under a mode | what [that mode's spec](/modes/overview) says | none |
 
@@ -60,5 +60,5 @@ Only declared modes and order types. Shorts only where a mode allows them and th
 
 ## See also
 
-- [The spot order](/reference/modes/spot/order)
+- [The spot order](/reference/modes/spot/overview#the-order)
 - [Capabilities](/reference/threads/capabilities/overview)

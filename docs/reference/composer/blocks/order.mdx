@@ -1,11 +1,11 @@
 ---
 title: "order"
-description: "Block: asks the door to place an order. Its fields are the mode's order."
+description: "A block that asks the door to place an order. Its fields are the mode's order."
 ---
 
 <Note>**Settled, not built.** Build plan 6.4. [How to read the spec](/reference/conventions).</Note>
 
-An `order` block asks the door to place one order. Its fields are exactly the mode's order spec, such as [the spot order](/reference/modes/spot/order). It names a `trade` connection with `via`.
+An `order` block asks the door to place one order. Its fields are exactly the mode's order spec, such as [the spot order](/reference/modes/spot/overview#the-order). It names a `trade` connection with `via`.
 
 ## Schema
 
@@ -63,13 +63,13 @@ A stop as its own order block, and a close:
 
 | The block | Refused |
 |---|---|
-| has a field its type doesn't take | [the order](/reference/modes/spot/order#refused-when) |
+| has a field its type doesn't take | [the order](/reference/modes/spot/overview#refused-when) |
 | has a type its thread didn't declare | rule 1 |
 | attaches a stop to a thread without `brackets` | rule 6 |
 | names a `via` that isn't a `trade` connection | the block has no thread to ask |
 
 ## See also
 
-- [The spot order](/reference/modes/spot/order)
+- [The spot order](/reference/modes/spot/overview#the-order)
 - [Connections](/reference/composer/connections)
-- [About the composer](/concepts/composer)
+- [The composer](/concepts/composer)

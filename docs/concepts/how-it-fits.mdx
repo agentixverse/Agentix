@@ -1,7 +1,20 @@
 ---
-title: "How it fits together"
-description: "The tradespace, its sectors and orbs, and what sits outside the box."
+title: "The Tradespace"
+sidebarTitle: "The Tradespace"
+description: "A local-first tradespace where agents trade for you across venues, under rules you set."
 ---
+
+<Info>
+**These docs come first.** They describe Agentix as it is being built, so they lead the code. Every page says what it promises; the [roadmap](/project/roadmap) says what runs today.
+</Info>
+
+**You describe how you trade, and an agent trades that way for you, across as many markets as you like.** It is for people who trade by the day or by the swing.
+
+Agentix runs on your machine. You connect accounts on exchanges, brokers and chains, write strategies, set the rules, and let agents trade within them. When something goes wrong, Agentix says what it knows, what it doesn't, and does nothing new until it can prove what happened.
+
+## How it fits together
+
+That machine is one box on your computer. The host builds the roads and keeps the laws. A tradespace holds everything you have. A sector is a place of its own to trade in, paper or live, and each of its orbs is one account. A deployment is a strategy running there. A mission is one pass of that strategy.
 
 ```text
 ┌ YOUR MACHINE ─────────────────────────────────────────────────────────┐
@@ -9,7 +22,7 @@ description: "The tradespace, its sectors and orbs, and what sits outside the bo
 │                  the sandbox                                          │
 │           laws:  the door and its kill switch · the record            │
 │ Tradespace: studio (templates, tests) · threads · tradespace policy   │
-│ └ Sector: journal · actions · positions · policy                      │
+│ └ Sector, paper or live: journal · actions · positions · policy       │
 │    ├ Orbs, the lanes: one network thread each · extensions · policy   │
 │    ├ Deployments: a strategy live, its trades across the lanes        │
 │    └ Missions: one pass of a strategy each · a scout and a journal    │
@@ -17,9 +30,23 @@ description: "The tradespace, its sectors and orbs, and what sits outside the bo
   Outside: venues & chains · extra data · the model · you
 ```
 
-## The host
+## The host builds roads; threads build on them
 
-The host builds infrastructure and serves no one directly, like a government. Its roads: [the modules](/reference/threads/rooms/overview), each with a written spec and an impl the host picks, and the bus under them, where every piece of data travels as a message; each thread's store, for its own durable files; and the workerd sandbox every thread and strategy runs in. Network threads are the only threads the host calls into. Its laws: [the door](/concepts/door), the only way money moves, with its [kill switch](/reference/laws/kill-switch); and the record, the journal. Threads build everything else on top.
+The host is like a government. It builds the roads and keeps the laws, and it serves no one directly. Its roads: [the modules](/reference/threads/bindings/overview), each with a written spec and an impl the host picks, and the bus under them, where every piece of data travels as a message; each thread's store, for its own durable files; and the workerd sandbox every thread and strategy runs in. Network threads are the only threads the host calls into. Its laws: [the door](/concepts/door), the only way money moves, with its [kill switch](/reference/laws/kill-switch); and the record, the journal. Threads build everything else on top.
+
+Everything else is a thread or a strategy. Venues, chains, data and paper markets all come in through threads, and their data travels on the bus. A strategy is a client of a venue, so the same file runs against the engine in a test and against the real venue live.
+
+## Think of VS Code
+
+| VS Code | Agentix |
+|---|---|
+| The app | The **tradespace** |
+| An open workspace | A **sector** |
+| Extensions | **Threads** |
+| Extension packs | **Groups** |
+| User snippets | **Templates** (strategies) |
+| Workspace settings | **Deployments** |
+| Chat panels | **Agents** |
 
 ## Tradespace
 
@@ -27,17 +54,39 @@ Everything one user has: every template, every installed thread, and the tradesp
 
 ## Sector
 
-**One shared file that many cooks work on.** A sector holds a journal, actions and positions, plus its orbs, deployments and missions. It is not a strategy and never a backtest. A sector is either **paper** or **live**: a paper sector's orders go to [the paper venue](/reference/threads/paper-venue), with real prices and a simulated account, so a forward test can never reach real money. A live sector holds no simulated thread. See [The sector](/concepts/sector).
+**A place of its own to trade in.** A sector holds its orbs, its deployments and their missions, its policy, and its record: the journal, the actions and the positions. It is either **paper** or **live**, for life: a paper sector's orders go to [the paper venue](/concepts/paper-venue), with real prices and a made-up account, so a simulation can never reach real money. See [sectors](/concepts/sector).
 
 ## Orb
 
-**One account where money sits:** a Binance account, a wallet on a chain, a paper account. Every orb is made by exactly one [network thread](/concepts/threads), fixed for life, so it is always clear where its balances and data come from.
+**One account where money sits:** a Binance account, a wallet on a chain, a paper account. Every orb is made by exactly one [network thread](/concepts/threads), fixed for life, so it is always clear where its balances and data come from. See [orbs](/concepts/orb).
 
 ## Inside and outside the box
 
 - **Inside:** everything that holds state or makes a decision. Threads run here too, each in its own workerd sandbox, and they are the only things that talk to venues.
 - **Outside:** places that hold money or data (venues, chains, news sources), the model the agents think with, and you.
 
+## The loop in one line
+
+```text
+venue → thread → room → composer → blocks pass (the scout answers, if a block asks)
+  → order block → door → thread → venue → fill → the mission's journal → you and the scout
+```
+
 ## The local API
 
 The UI is one client of a local API, on `127.0.0.1` only. Being local isn't permission, because any program or web page on your machine can reach it. So everything about your tradespace needs the token in `api.token`, in the data folder, which only you can read. Only `/health` and `/ready` are open; `/ready` also lists which parts of the host work right now, and why not. Nothing can be changed until the door is open, and a command that makes something carries a `command_id`, so retrying it gives back what it made.
+
+<CardGroup cols={2}>
+  <Card title="Tutorials" icon="graduation-cap" href="/tutorials/overview">
+    Lessons that end with something working.
+  </Card>
+  <Card title="How-to guides" icon="list-check" href="/how-to/overview">
+    Steps for one job at a time.
+  </Card>
+  <Card title="Explanation" icon="lightbulb" href="/concepts/how-it-fits">
+    Why Agentix works the way it does.
+  </Card>
+  <Card title="Reference" icon="book" href="/reference/threads/manifest">
+    The facts: manifests, rooms, tools, blocks, modes and laws.
+  </Card>
+</CardGroup>

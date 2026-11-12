@@ -1,60 +1,68 @@
 ---
-title: "The sector"
-description: "One shared file: a journal, actions and positions."
+title: "Sectors"
+description: "A place of its own to trade in, paper or live, with its orbs, strategies, missions, rules and record."
 ---
 
-A sector is the file that every participant writes to or reads from, the way many VS Code extensions work on one open file.
+<Note>**Settled, partly built.** Built: sectors, paper or live, with their orbs, deployments, policy and journal. The mission on every journal entry is build plan 6.7. [How to read the spec](/reference/conventions).</Note>
+
+**A sector is a place of its own to trade in.** It holds everything it needs to trade, and nothing in it reaches another sector. You can have as many as you like: one on paper to rehearse, one live, one only for a chain.
+
+| A sector holds | What it is |
+|---|---|
+| **Its mode** | `paper` or `live`, fixed for life. It says whether the money is real |
+| **[Orbs](/concepts/orb)** | its accounts: one per venue account or wallet |
+| **Deployments** | the [strategies](/concepts/strategies) running in it, each on one or more of its orbs |
+| **Missions** | one pass of a deployment each, with its own scout and its own journal |
+| **[Policy](/concepts/policy)** | its rules, over everything in it |
+| **The record** | its journal, its actions and its positions |
+| **Kills and issues** | what is stopped in it, and what needs you |
+
+**Threads and templates are not in a sector.** They belong to the tradespace, so every sector can use them without installing anything twice. A sector uses a thread when one of its orbs is made by it, or one of its deployments connects to it.
+
+## Paper or live
+
+**The mode says whether the money is real, and nothing else changes.**
+
+- **A paper sector** uses the real threads, with their real prices and rules. Only the money routes are replaced: [the paper venue](/concepts/paper-venue) answers its orders and statements from a made-up account, so nothing it sends can reach the venue. A strategy deployed here runs whole, with its scout, the door and the record. That is a simulation.
+- **A live sector** sends real orders. It holds no thread that makes up its money.
+- **The mode is fixed for life,** so one record never mixes made-up money with real money.
+- **Going live is deploying the same strategy version in a live sector.** Nothing is rewritten. Positions don't carry over, because a simulated position isn't money.
+
+## Why a sector is the boundary
+
+Everything that has to agree is kept inside one sector, so it can agree.
+
+- **One record.** Every entry is stored once, in the sector's own order. A mission's journal is the entries that name that mission.
+- **One policy over all of it.** A reserve floor, the trades allowed a day and the [modes](/modes/overview) it may open cover every orb in it. Each orb and each deployment can only tighten them.
+- **One kill can stop all of it.** A kill on the sector stops every orb and deployment in it.
+- **One compliance officer.** It looks into what doesn't add up between the sector's record and its venues, and an issue it works on shows in this sector. See [reconciliation](/concepts/reconciliation).
+- **Archiving keeps everything.** A sector is archived only once its orbs are, because money may still sit in them. Nothing is deleted, so its record stays readable.
+
+## The record
+
+**Three parts, and each has one writer.**
 
 | Part | What it holds | Who writes it |
 |---|---|---|
-| **Journal** | Append-only, typed entries. Each belongs to a [mission](/concepts/agents#missions), and a mission's entries are its journal: what the scout was told, thought and answered, what you said, fills, refusals. Entries with no mission belong to the sector | each entry type has one owner: the composer, the scout, the door, the host, you |
-| **Actions** | One row per thing done to the outside world, with its state | only the [door](/concepts/door) |
-| **Positions** | One per mission and list of assets, read from the record: its own [double-entry postings](/reference/laws/reconciliation#double-entry) | nobody: they are computed |
+| **Journal** | typed entries that are only ever added. Each belongs to a [mission](/concepts/agents#missions), or to the sector itself | each entry type has one writer: the composer, the scout, the door, the host or you |
+| **Actions** | one row for each thing done to the outside world, with its state | only [the door](/concepts/door) |
+| **Positions** | what each mission holds of each list of assets | nobody: they are worked out from the journal |
 
-**Orbs are the sector's lanes.** Each is one account, and a [strategy](/concepts/strategies#lanes) running here can work one or several.
+- **Nobody edits or deletes an entry.** Each type has its own schema, checked when the entry is written.
+- **A fill is a journal entry,** whose cause is its action. There is no second copy that could disagree.
+- **A position belongs to a mission, and an orb's balance belongs to its venue.** If an orb already held 2 ETH and a mission buys and sells 0.25, the mission holds nothing and the orb still holds 2 ETH.
+- **Nothing is read before it was known.** Every entry and every bar carries the time Agentix could first see it, and nothing reads it before then. That stops a strategy seeing the future, live or in a test.
+- **The journal is also the agents' memory.** What you wrote, what an agent said and each tool it called are entries, so there is no second record that could disagree.
 
-## A journal entry
+Every entry type is listed in [the journal room](/reference/threads/rooms/journal), and every table in [the schema](/reference/laws/schema).
 
-```js
-{
-  id: "ent_…", sector_id: "sec_7",
-  mission_id: "mis_31",      // the mission it belongs to, or null for the sector's own
-  seq: 48219,                // order in this sector
-  type: "fill",              // one schema per type, checked on write
-  at: 1793109605204,         // epoch ms UTC: when it happened
-  visible_at: 1793109605390, // epoch ms UTC: when Agentix knew
-  by: { thread | composer | scout | user | host },   // the entry's `by`: who wrote it
-  cause: "act_…",            // what led to it
-  content: { … }             // money is always { amount, asset, decimals }
-}
-```
-
-## Rules
-
-<Steps>
-  <Step title="Entries are append-only">
-    Nobody edits or deletes an entry. Each type has its own schema, checked when the entry is written.
-  </Step>
-  <Step title="An entry names its mission">
-    Every entry carries `mission_id` as a field of its own, so a mission's journal is read without opening any entry. The record is still kept once, per sector, so nothing is written twice.
-  </Step>
-  <Step title="Fills live in the journal">
-    A fill is a journal entry of type `fill` whose `cause` is the action id. There is no second copy that could disagree with it.
-  </Step>
-  <Step title="Positions belong to missions">
-    A position is one mission's own postings, never written directly. If an orb already held 2 ETH and a mission buys and sells 0.25, the mission is flat and the orb still holds 2 ETH. The orb's balance is its network thread's report.
-  </Step>
-  <Step title="Nothing is read before it is visible">
-    An entry or a bar can be read only from its `visible_at`. That is what stops a strategy seeing the future, live or in a test. See [a message](/reference/threads/rooms/overview#message).
-  </Step>
-</Steps>
-
-<Note>Money is always `{ amount, asset, decimals }` with a string amount. Time is always epoch milliseconds in UTC. USDC is never added to USDT.</Note>
+<Note>Money is always `{ amount, asset, decimals }`, with a whole-number amount in a string. Time is always epoch milliseconds in UTC. USDC is never added to USDT.</Note>
 
 ## Why the tables are what they are
 
-Each table arrives with the flow that needs it, so the database only holds what runs. Each run of the host is recorded with how it ended and why, so the next boot knows if the last one crashed. A release's files are kept by hash and checked before they run, so an orb pinned to an old release can still run it. Every background job is written with `durable: true`, because without it a crash loses jobs that were already accepted. The tables are listed in [the schema](/reference/laws/schema).
-
-These tables replace the previous app's 18. Each one arrives with the flow that needs it. What is fixed for life is enforced in the database too, and a retried command finds what it already made, by its `command_id`, compared with what it first asked for rather than what the row says now.
-
-Agent memory is the journal itself. What you wrote, what an agent said and each tool it called are entries, so there is no second record that could disagree.
+- **Each table arrives with the flow that needs it,** so the database only holds what runs.
+- **What is fixed for life is enforced in the database too,** such as a sector's mode and an orb's network thread.
+- **A retried command finds what it already made,** by its `command_id`, and is checked against what it first asked for, not against what the row says now.
+- **Each run of the host is recorded with how it ended,** so the next start knows if the last one crashed.
+- **A release's files are kept by their hash** and checked before they run, so an orb pinned to an old release can still run it.
+- **Every background job is written to disk,** because a crash would otherwise lose jobs that were already accepted.

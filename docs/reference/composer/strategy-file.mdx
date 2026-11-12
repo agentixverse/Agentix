@@ -1,9 +1,9 @@
 ---
 title: "The strategy file"
-description: "How a strategy is stored: one JSON file holding its connections and its tree of blocks."
+description: "How a strategy is stored, as one JSON file holding its connections and its tree of blocks."
 ---
 
-<Warning>**Draft.** A strategy is stored as JSON: that is settled. The fields on this page are proposed and wait for approval. Build plan 6.4. [How to read the spec](/reference/conventions).</Warning>
+<Note>**Draft.** A strategy is stored as JSON: that is settled. The fields on this page are proposed and wait for approval. Build plan 6.4. [How to read the spec](/reference/conventions).</Note>
 
 A strategy is stored as one JSON file holding its connections and its tree of blocks.
 
@@ -23,7 +23,7 @@ A strategy is stored as one JSON file holding its connections and its tree of bl
 | `agentix` | the file format's number. `1` | yes |
 | `name` | lowercase letters, digits and `-` | yes |
 | `directions` | how the user trades, in their own words. The scout reads it | no |
-| `explore` | how often to check whether to start an exploration, such as `{ "every": "2s" }` ([the interface](/reference/composer/interface)) | no: once, at deploy. It can be changed for one deployment without a new version |
+| `explore` | how often to check whether to start an exploration, such as `{ "every": "2s" }` ([missions](/reference/composer/missions)) | no: once, at deploy. It can be changed for one deployment without a new version |
 | `connections` | a map, name → connection | yes |
 | `tree` | a group | yes |
 
@@ -62,7 +62,7 @@ A branch of an `if` is `{ "guard": "<CEL>", "children": [...] }`. The last has n
 | `pass` | `logic`, `listen` | a CEL formula; `true` passes |
 | `on` | `listen` | the connection whose new items it reacts to |
 | `via` | `order` | a `trade` connection |
-| `fields` | `order` | the mode's own order fields ([the spot order](/reference/modes/spot/order)). Each is a value or a formula: a JSON value, or `{ "cel": "<formula>" }`. A quantity given as a plain number is turned into the mode's own amount, on the lot step, just before the door |
+| `fields` | `order` | the mode's own order fields ([the spot order](/reference/modes/spot/overview#the-order)). Each is a value or a formula: a JSON value, or `{ "cel": "<formula>" }`. A quantity given as a plain number is turned into the mode's own amount, on the lot step, just before the door |
 | `ask` | any block that asks the door or the scout | `{ "deadline": "30s", "catch": … }`. A catch is `{ "retry": 3 }`, `{ "back": "<title>" }`, `"kill"` or `"up"` |
 | `directions` | all | prose for the scout, sent when this block notifies or asks |
 | `asks_scout` | `logic` | `"go"` for a go or no-go, or the name of a value connection to fill |
@@ -74,7 +74,7 @@ A branch of an `if` is `{ "guard": "<CEL>", "children": [...] }`. The last has n
 
 1. **One file is one strategy.** Nothing a strategy needs sits outside it.
 2. **The version is the hash of the file** as canonical JSON: keys sorted, no spaces.
-3. **The file is checked against its schema at every save,** before [the harness's own checks](/reference/composer/harness).
+3. **The file is checked against its schema at every save,** before [the runtime's own checks](/reference/composer/runtime).
 4. **A field not on this page refuses the file.**
 5. **A number comes from the place in the tree.** It is never written in the file.
 6. **Every formula is a string of CEL.** Nothing else in the file is run.

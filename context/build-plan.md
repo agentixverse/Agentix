@@ -1,6 +1,6 @@
 # Build plan
 
-**Everything left to build, in the order to build it.** One file. The design is in [the docs](../docs/index.mdx). What is already built is in [the build history](build-history.md).
+**Everything left to build, in the order to build it.** One file. The design is in [the docs](../docs/concepts/how-it-fits.mdx). What is already built is in [the build history](build-history.md).
 
 ## How to read this plan
 
@@ -52,7 +52,7 @@ The sizes are guesses. When a step finishes, the history records how long it rea
 
 1. **Write the failing test first.** Each rule a step adds gets a test that fails before the code exists.
 2. **Prove the test guards the rule.** Take the rule out, and the test must fail.
-3. **Name the rule the test proves.** Each test says which spec rule it proves, in a comment such as `// proves: composer/harness.7`. [How to read the spec](../docs/reference/conventions.mdx) explains this.
+3. **Name the rule the test proves.** Each test says which spec rule it proves, in a comment such as `// proves: composer/runtime.7`. [How to read the spec](../docs/reference/conventions.mdx) explains this.
 4. **New things are built in their final place.** The composer goes in `packages/composer`, schemas in `packages/spec`, the thread kit in `packages/sandbox`. Changes to code that already runs stay in `host-old/` until step 10.1 moves it.
 5. **Keep old code working while its insides change.** Old functions keep their names until what replaces them passes the same tests.
 6. **Everything passes before a step ends:** the tests, the type check, the state machine check, and the docs check.
@@ -68,7 +68,7 @@ The docs are already written on the answer shown, so nothing is blocked. Say so 
 | # | Question | The docs assume | Blocks |
 |---|---|---|---|
 | 1 | Is the shape of the strategy file right? | the shape on [the strategy file](../docs/reference/composer/strategy-file.mdx) page | 6.1 |
-| 2 | Is the shape of the spot order right: one shape, seven types, and a stop or take profit attached to an entry? | [the spot order](../docs/reference/modes/spot/order.mdx) | 6.1 |
+| 2 | Is the shape of the spot order right: one shape, seven types, and a stop or take profit attached to an entry? | [the spot order](../docs/reference/modes/spot/overview.mdx#the-order) | 6.1 |
 | 3 | Are the composer's files and its five calls right? | [the composer's shape](#the-composers-shape), below | 6.1 |
 | 4 | How long may a room's list get? | as long as the longest ask among its listeners, up to the room's own maximum | 6.2 |
 | 5 | Must every room have a tool that serves its past? Without one a gap can't be filled | not required | 6.2 |
@@ -79,7 +79,7 @@ The docs are already written on the answer shown, so nothing is blocked. Say so 
 | 10 | Two blocks set the same property in one cycle. Which wins? A block is switched off while it waits. What then? A switches B and B switches A. What then? | nothing is written yet | 6.4 |
 | 11 | "No return" and "drain" both mean "when this passes, switch those off". Do they become plain `set`? | they are separate fields today | 6.4 |
 | 12 | May the scout change a running strategy? | only a value you bound to a range | 6.4 |
-| 13 | How long does the harness wait for a tool before going on without it? | 2 seconds | 6.6 |
+| 13 | How long does the runtime wait for a tool before going on without it? | 2 seconds | 6.6 |
 | 14 | Events arrive faster than they are handled. What is dropped? | waiting messages of one room merge into the newest. Nothing from the door, the scout or you is ever dropped | 6.6 |
 | 15 | Which data tools does the scout get? | every tool that only reads, under its thread's name, plus one tool to listen to a room | 6.7 |
 | 16 | The scout is down while a block sends it a note. Kept or lost? | kept: the note is a journal entry | 6.7 |
@@ -95,6 +95,7 @@ The docs are already written on the answer shown, so nothing is blocked. Say so 
 | 26 | The old app said a live strategy always has an agent. The new design lets a strategy with no question for the scout run with no model. Keep the new rule? | yes | 6.7 |
 | 27 | How many notes may one deployment send its scouts in a minute? A question to the scout is never counted or dropped | 10 | 6.7 |
 | 28 | A plain number given as an order's quantity: is it in the coin you buy, or in the money you spend? | in the coin you buy. To spend a set amount, a market buy has its own field | 6.4 |
+| 29 | Keep Mastra, now that its memory is gone? Without memory it only runs the tool loop and picks the model, and the AI SDK it is built on does both | drop it, and call models through the AI SDK directly | 6.7 |
 
 ## The composer's shape
 
@@ -165,7 +166,7 @@ Steps 6.2 to 6.6 build the composer itself, and can be tested with no host. Step
 
 **Size.** small
 
-**Read first.** [The strategy file](../docs/reference/composer/strategy-file.mdx) · [the spot order](../docs/reference/modes/spot/order.mdx) · [the composer's shape](#the-composers-shape)
+**Read first.** [The strategy file](../docs/reference/composer/strategy-file.mdx) · [the spot order](../docs/reference/modes/spot/overview.mdx#the-order) · [the composer's shape](#the-composers-shape)
 
 **Do.**
 - [ ] Write three or four real strategies as strategy files. If one can't be written, the shape is wrong.
@@ -174,10 +175,11 @@ Steps 6.2 to 6.6 build the composer itself, and can be tested with no host. Step
 - [ ] Choose the JSON Schema library the composer uses, and show it builds to WebAssembly.
 - [ ] Redraw the sample page, `context/samples/composer/index.html`, with the order block and one cycle that gathers first.
 - [ ] Bring two law pages up to the new design: [the state machine](../docs/reference/laws/state-machine.mdx) and [permutations](../docs/reference/laws/permutations.mdx). They still describe a mission as one trade, a manager, and signals. The old host's tests read them, so give those tests a frozen copy first, as was done for the thread spec in `host-old/tests/spec-as-built/`.
+- [ ] Bring the two sections of [Failures](../docs/concepts/failures.mdx) that explain the state machine up with it: "Why the twelve state rules exist" and "New words". They name `asleep` and `thinking`, which were a manager's states.
 
 **Waits on you.** Decisions 1, 2, 3 and 17.
 
-**Done when.** Each strategy file passes its schema in a test, and the two law pages no longer name a manager, a signal or `opening`.
+**Done when.** Each strategy file passes its schema in a test, and the two law pages and Failures no longer name a manager, a signal or `opening`.
 
 #### 6.2 Rooms and tools
 
@@ -280,13 +282,13 @@ Steps 6.2 to 6.6 build the composer itself, and can be tested with no host. Step
 
 **Done when.** A guard that answers with a number is refused when saved. A formula over its cost is refused, with the number.
 
-#### 6.6 The harness
+#### 6.6 The runtime
 
 **What it is.** The part that runs the tree. It takes one event, gathers every answer the blocks need, runs the tree once, saves, then sends. One cycle at a time.
 
 **Size.** large
 
-**Read first.** [The harness](../docs/reference/composer/harness.mdx) · [the composer's shape](#the-composers-shape)
+**Read first.** [The runtime](../docs/reference/composer/runtime.mdx) · [the composer's shape](#the-composers-shape)
 
 **Do.**
 - [ ] The queue of waiting events, where waiting messages of one room merge into the newest.
@@ -298,6 +300,8 @@ Steps 6.2 to 6.6 build the composer itself, and can be tested with no host. Step
 - [ ] One set of block states and stores per mission, all sharing one queue.
 - [ ] The checks made at every edit, each refusal naming the block and the reason.
 - [ ] One trace line per block per cycle.
+- [ ] The guards: data that is too old blocks an entry and lets exits run; a formula that can't give an answer holds an exit and blocks an entry; no entry goes out without a stop whose price can be worked out; a stop that has gone missing is put back; a paused or winding-down deployment runs exits only. These are rules 10 to 14 of [the composer's rules](../docs/reference/composer/overview.mdx).
+- [ ] When an ask fails, the block's catch decides: try again up to a limit, go back to an earlier block, kill its group, or pass the error up. Errors climb from the block to its group, the strategy, the scout and then you. A close is tried again and never dropped, and after 3 failed tries an issue opens.
 - [ ] The five calls, as the WebAssembly program's only way in.
 
 **Waits on you.** Decisions 13 and 14.
@@ -310,7 +314,7 @@ Steps 6.2 to 6.6 build the composer itself, and can be tested with no host. Step
 
 **Size.** large
 
-**Read first.** [Agents and missions](../docs/concepts/agents.mdx) · [the journal room](../docs/reference/threads/rooms/journal.mdx) · [the agent channel](../docs/reference/composer/agent-channel.mdx) · [the scout's tools](../docs/reference/composer/scout-tools/select.mdx) · [the interface](../docs/reference/composer/interface.mdx) · [policy](../docs/concepts/policy.mdx)
+**Read first.** [Agents and missions](../docs/concepts/agents.mdx) · [the journal room](../docs/reference/threads/rooms/journal.mdx) · [the agent channel](../docs/reference/composer/agent-channel.mdx) · [the scout's tools](../docs/reference/composer/scout-tools/select.mdx) · [missions](../docs/reference/composer/missions.mdx) · [screens](../docs/reference/app/screens.mdx) · [policy](../docs/concepts/policy.mdx)
 
 **Do: missions.**
 - [ ] A mission has four states on one id: exploring, live, closing, closed. It can hold several trades. Today a mission is one trade.
@@ -322,12 +326,14 @@ Steps 6.2 to 6.6 build the composer itself, and can be tested with no host. Step
 - [ ] The new entry types for the story of a mission: it went live; a block told, asked or failed; the scout said or answered; you gave feedback.
 - [ ] The two kinds of journal room: one per mission, and one for entries that belong to no mission.
 - [ ] A route to read one mission's journal.
-- [ ] The journal is the scout's only memory. Remove the agent framework's own database. Hand the model its conversation, built from the mission's journal, on every call.
-- [ ] The harness writes every turn itself: the model's words, each tool it called, each result. The scout has no tool for writing to the journal.
+- [ ] The journal is the scout's only memory. Remove Mastra's memory and its database, `memory.db`. On every call, hand the model the mission's latest entries that fit a window, oldest first.
+- [ ] Give the scout the `agentix.journal` tool, so it can read entries older than its window when it needs them.
+- [ ] The agent harness writes every turn itself: the model's words, each tool it called, each result. The scout has no tool for writing to the journal.
 
 **Do: the scout.**
 - [ ] One scout per mission. The agent that explored stays once the mission is live. Remove the manager.
-- [ ] The three messages a block can send the scout: a note, a question with a time limit, an error.
+- [ ] The three messages a block can send the scout: a note, a question with a time limit, an error. Each carries the block's `directions` and the values it read, marked as evidence.
+- [ ] At most 10 notes a minute for one deployment. Past that, notes are counted and not sent. A question is never counted or dropped. A block's older notes are replaced by its newest, with a count.
 - [ ] The scout's four tools: find blocks, read them, fill a value, set a property. Each call waits its turn in the queue like any event.
 - [ ] A late answer is a no. A value outside your bounds is refused, never trimmed to fit.
 - [ ] Once its mission is live, the scout can close all or part of it, or set a stop, through the door. It can never open a trade.
@@ -338,11 +344,10 @@ Steps 6.2 to 6.6 build the composer itself, and can be tested with no host. Step
 - [ ] Opening a mission shows its journal as a conversation. A closed mission's journal can be read but not added to, apart from your chat and feedback.
 - [ ] When a mission closes, the scout writes one reflection on it into the journal.
 
-**Waits on you.** Decisions 15 and 16.
+**Waits on you.** Decisions 15, 16 and 29.
 
 **Check along the way.**
-- That the agent framework runs with no memory and no database of its own. If it can't, give it a storage layer that reads and writes the journal.
-- How long a journal may get before the conversation built from it must be shortened, with the summary kept as an entry.
+- How many entries fit the window before the model gets slow or costly. Start with the last 200, and measure.
 
 **Done when.** A mission's whole story can be read from its journal alone. A restart loses nothing the scout said. The schedule starts nothing while a mission is still exploring. A trade past a limit is refused by the door.
 
@@ -404,7 +409,7 @@ Steps 6.2 to 6.6 build the composer itself, and can be tested with no host. Step
 
 **Size.** large
 
-**Read first.** [Strategies, "Three ways to try a strategy"](../docs/concepts/strategies.mdx#three-ways-to-try-a-strategy) · [the harness, "Cases"](../docs/reference/composer/harness.mdx#cases)
+**Read first.** [Strategies, "Three ways to try a strategy"](../docs/concepts/strategies.mdx#three-ways-to-try-a-strategy) · [the runtime, "Cases"](../docs/reference/composer/runtime.mdx#cases)
 
 **Do.**
 - [ ] Write this step's own plan first: where a long replay runs, since the composer is WebAssembly inside a sandbox.
@@ -526,6 +531,8 @@ Steps 6.2 to 6.6 build the composer itself, and can be tested with no host. Step
 
 **Size.** large
 
+**Read first.** [Screens](../docs/reference/app/screens.mdx) · [app UI notes](../docs/project/app-ui.mdx)
+
 **Do.**
 - [ ] The missions list, with open issues pinned above trades and never folded away.
 - [ ] A mark on the collapsed sidebar and on the sector switcher when an issue is open in another sector.
@@ -534,6 +541,7 @@ Steps 6.2 to 6.6 build the composer itself, and can be tested with no host. Step
 - [ ] On each journal entry: who or what wrote it, the scout's confidence where it gave one, and a way for you to rate it.
 - [ ] A closed mission says what closed it: a block, the venue's stop, you, or a kill.
 - [ ] The history page: every mission across sectors, filtered by state and date, each opening its journal.
+- [ ] Clicking a block opens its side pane: its fields, properties, store, directions and last trace lines.
 - [ ] An orb's page: its name, its network thread, what it holds, and what it can't do yet and why.
 - [ ] An issue's screen, with Approve and Reject. Typing in the chat approves nothing.
 - [ ] Each issue says how long it has been open, and grows more prominent after a set time.
@@ -570,6 +578,7 @@ Steps 6.2 to 6.6 build the composer itself, and can be tested with no host. Step
 **Do.**
 - [ ] Move a resting stop, only ever in your favour.
 - [ ] A take profit resting at the venue, attached to its entry where the thread says its venue supports it.
+- [ ] The Binance thread places every type of the spot order: `limit`, `stop_loss_limit`, `take_profit`, `take_profit_limit` and `oco`. Each passes `agx test` on the Binance Spot testnet, and the paper venue fills each one.
 - [ ] Limit orders on a paper orb.
 - [ ] A test reads smaller bars when two resting orders could both fire inside one bar. Today the stop is always assumed to go first.
 - [ ] Take a position Agentix never opened into a mission, with your approval.
@@ -694,7 +703,7 @@ No order is set inside this phase. Each waits for a need.
 
 **Do.**
 - [ ] Finish the mode's spec from a real venue.
-- [ ] Its order, as its own reference pages, like [the spot order](../docs/reference/modes/spot/order.mdx).
+- [ ] Its order, as a section of its reference page, with a page per order type, like [the spot order](../docs/reference/modes/spot/overview.mdx#the-order).
 - [ ] A running thread, the mode's one file, its money sums, and its part of a test, or a plain "this can't be tested".
 - [ ] `agx test`, then a real test network.
 - [ ] Funding on an orb, built with the first mode that needs it.
@@ -768,6 +777,7 @@ Kept so they aren't lost. None has a step yet.
 | A private room per deployment | held off on 2026-11-10 |
 | Handing a trade from one branch of a strategy to another | the 2026-11-08 plan |
 | Splitting one deployment's queue if hundreds of coins make it slow | the 2026-11-08 plan |
+| A better agent harness than a window and a read tool: durable turns that survive a crash midway, and memory that is summarized rather than cut off. Look at pi for ideas | you, 2026-11-12 |
 
 ## Every feature, and what it still owes
 

@@ -1,9 +1,11 @@
 ---
-title: "The harness"
-description: "The part of the composer that isn't a block: it takes one event, gathers what the blocks read, runs the tree once, and sends out what they ask for."
+title: "The runtime"
+description: "The part of the composer that isn't a block. It takes one event, gathers what the blocks read, runs the tree once, and sends out what they ask for."
 ---
 
 <Note>**Settled, not built.** Build plan 6.6. [How to read the spec](/reference/conventions).</Note>
+
+The runtime is the loop that runs a strategy. It takes one event at a time, gathers what the blocks read, runs the tree once, saves the result, and only then sends what the blocks asked for.
 
 ## Fields
 
@@ -11,7 +13,7 @@ description: "The part of the composer that isn't a block: it takes one event, g
 |---|---|---|
 | Mailbox | a `VecDeque` | events, in the order they arrived |
 | Cycle | one event, handled start to finish | nothing of its own: it is the seven steps below |
-| Mission state | one mission of the strategy ([the interface](/reference/composer/interface)) | its own block states and stores. One program holds many, as a coding harness holds many chats |
+| Mission state | one mission of the strategy ([missions](/reference/composer/missions)) | its own block states and stores. One program holds many |
 | Snapshot table | a map, one row per connection | the newest message, and the id of the last item posted from it |
 | Tree | the strategy, shared by every mission | every block and its fields |
 | Programs | a map, block field → compiled CEL | each formula, parsed once |
@@ -36,7 +38,7 @@ A tool's answer is not an event. It is gathered inside the cycle that asked for 
 
 ### Effects
 
-A block never acts. It asks, and the harness sends.
+A block never acts. It asks, and the runtime sends.
 
 | Effect | Goes to | Answer comes back as |
 |---|---|---|
@@ -80,11 +82,11 @@ One WebAssembly program runs per deployment, in workerd. Inside it, each mission
 2. **The cycle ends at Store** if nothing is new, or if the connection's wake rule isn't met yet.
 3. **A run sees one snapshot.** Nothing a block reads changes between the first block and the last.
 4. **A run goes as far as it can.** In a `line`, when a block passes, the next one runs in the same cycle, on the same snapshot. It stops at a block that doesn't pass, or one that must ask the door or the scout.
-5. **A function that misses its deadline is can't say for this cycle.** Its late answer is dropped.
+5. **A function that misses its deadline gives no answer this cycle,** so the blocks reading it can't say. Its late answer is dropped.
 6. **Gathering only reads.** A gathered call moves no money.
 7. **Commit before send.** This is the door's own rule: [written before anything leaves the box](/reference/laws/door#rules).
 8. **Every effect's id is a hash of the mission, the block's address and the event's id.** The same event, replayed, makes the same effect, and the door drops the copy.
-9. **The harness waits for nothing outside a cycle.** A block that asked the door or the scout moves to `waiting`. The answer, or the deadline, arrives later as an event of its own.
+9. **The runtime waits for nothing outside a cycle.** A block that asked the door or the scout moves to `waiting`. The answer, or the deadline, arrives later as an event of its own.
 10. **The clock is a room.** The composer never reads the wall clock.
 11. **A deadline is checked on each `clock` event.** Every open ask holds a time; one past its time fails with [`timeout`](/reference/threads/errors).
 12. **A gap means can't say.** If a list doesn't reach back to the last id posted, blocks reading that connection can't say until it is filled.

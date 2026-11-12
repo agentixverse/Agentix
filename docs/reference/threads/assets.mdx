@@ -100,7 +100,7 @@ A tool takes the list as its `assets` input: `call("binance.bars", { assets: ["b
 | What is wanted | How it's said | Status |
 |---|---|---|
 | The same rule on each list | a connection's lists: a group with `each` runs one copy per list | 6.4 |
-| One decision over them all, such as holding the strongest three | a block outside the `each` group: it sees every list together, and the harness ranks them ([connections](/reference/composer/connections)) | 6.4 |
+| One decision over them all, such as holding the strongest three | a block outside the `each` group: it sees every list together, and the runtime ranks them ([connections](/reference/composer/connections)) | 6.4 |
 | Lists that open and close as one, such as a basis trade | `together`, a group of its own, not built (build plan 12.4) | 12.4 |
 | Each inner list moving as one basket, `[[s1, s2, s3], [s4]]` | `together`, once per basket | 12.4 |
 

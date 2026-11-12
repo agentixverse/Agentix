@@ -1,9 +1,9 @@
 ---
 title: "The wallet"
-description: "Agentix's key store: how a non-custodial thread gets a signature."
+description: "Agentix's key store, and how a thread that holds no keys gets a signature."
 ---
 
-<Warning>**Settled, not built.** Trades on paper need no signature. [How to read the spec](/reference/conventions).</Warning>
+<Note>**Settled, not built.** Build plan 12.3, with the first chain thread. Trades on paper need no signature. [How to read the spec](/reference/conventions).</Note>
 
 A network thread with `custody: "wallet"` never holds a key. The keys live in **the wallet**, Agentix's key store on the user's machine. The thread builds what needs signing; the wallet decides whether to sign it. Chains like Ethereum and Solana work this way. A thread with `custody: "thread"`, like an exchange that uses an API key, never touches the wallet.
 
@@ -55,4 +55,4 @@ A network thread with `custody: "wallet"` never holds a key. The keys live in **
 
 - [sign](/reference/threads/capabilities/sign)
 - [Kill switch](/reference/laws/kill-switch)
-- [About the door](/concepts/door)
+- [The door](/concepts/door)

@@ -1,0 +1,64 @@
+---
+title: "Screens"
+description: "What the app shows of missions, from the sidebar and each mission's journal to its one-click actions and the history page."
+---
+
+<Note>**Settled, not built.** Build plan 6.7 for the sidebar and the journal, 9.2 for the rest. [How to read the spec](/reference/conventions).</Note>
+
+The app shows missions the way a chat app shows chats: a list down the side, and one conversation open at a time. How missions run is in [missions](/reference/composer/missions).
+
+## Fields
+
+| Part | Is |
+|---|---|
+| Sidebar | the list of missions, explorations and runs alike, each with its sign |
+| Mission screen | one mission's journal, shown as a conversation, with its actions |
+| History page | every mission across every sector |
+
+### The three signs
+
+| Sign | Means |
+|---|---|
+| The chart glyph | still working: exploring, or a run with a trade open |
+| Arrow up | closed, and it made money |
+| Arrow down | closed, and it lost money |
+
+These are the old app's three signs (`agentix-retarded/app/src/components/molecules/mission-icon.tsx`).
+
+## Rules
+
+1. **An arrow is decided by the sign of the realized profit or loss,** never by how the run ended. A losing trade that closed normally is an arrow down.
+2. **An arrow is never faked.** With no result yet, the sign is the chart glyph.
+3. **Opening a mission in the sidebar shows its journal,** as a conversation. A closed mission's journal is read-only, apart from your chat and feedback.
+4. **The composer's messages show in the conversation,** between the scout's turns, as journal entries ([the agent channel](/reference/composer/agent-channel)).
+5. **The scout's answer shows with its result:** which blocks it changed, and which refused it and why.
+6. **A journal entry shows who wrote it,** the scout's confidence where it gave one, and a way to rate it.
+7. **A mission's screen has four one-click actions:** close all or part, tighten the stop, stop new entries for this mission, and ask the scout to look now. Each goes through the door or the kill switch, as the same request typed in chat would.
+8. **A closed mission says what closed it:** a block, the venue's own stop, you, or a kill.
+9. **The history page lists every mission across sectors,** filtered by state and date. Each opens its journal.
+
+## Example
+
+The sidebar of a strategy that explores every 2 seconds, as the missions' example runs.
+
+```text
+00:00  A  chart
+00:05  A  chart              A went live
+00:06  A  chart · B  chart   B started exploring
+00:31  A  up    · B  chart   A closed, +12.40
+```
+
+### Cases
+
+| Case | What the screen shows |
+|---|---|
+| A run closes at a loss, with nothing going wrong | arrow down: rule 1 |
+| A run closes and the venue hasn't said what it made | the chart glyph, until it does: rule 2 |
+| A block asks the scout for a size | the conversation shows `block.asked`, then the scout's `scout.said`, then `scout.answered` with "changed: 1.3b.1" |
+| You press "close all" | the same request as typing it: it goes through the door, and the journal shows it |
+
+## See also
+
+- [Missions](/reference/composer/missions)
+- [The journal room](/reference/threads/rooms/journal)
+- [App UI notes](/project/app-ui)

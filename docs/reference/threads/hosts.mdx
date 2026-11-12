@@ -1,9 +1,9 @@
 ---
 title: "Hosts"
-description: "hosts: the origins a thread says it talks to, and what each kind of entry tells the user."
+description: "The origins a thread says it talks to, and what each kind of entry tells you."
 ---
 
-<Note>**Built so far:** the scan checks the code's addresses against `hosts`. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built: the scan checks the code's addresses against `hosts`. Showing them at install is build plan 9.2. [How to read the spec](/reference/conventions).</Note>
 
 `hosts` in [the manifest](/reference/threads/manifest) is a declaration the user can read. It is not a wall. A thread with `hosts` uses plain `fetch` and reaches any public address, whatever its manifest lists. workerd's own rule refuses the user's machine and network, even through a name that points there. A thread with none reaches nothing.
 

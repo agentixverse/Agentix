@@ -3,9 +3,9 @@ title: "stop_loss"
 description: "Rest at the venue, and become a market order when the price moves against the order to the trigger."
 ---
 
-<Note>**Built,** as a sell, under the name `stop` (build plan 2.1b). On Binance: STOP_LOSS. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built as a sell, named `stop` in today's code (build plan 2.1b). On Binance: STOP_LOSS. [How to read the spec](/reference/conventions).</Note>
 
-A `spot` [order](/reference/modes/spot/order) with `type: "stop_loss"`.
+A `spot` [order](/reference/modes/spot/overview#the-order) with `type: "stop_loss"`.
 
 ## Fields
 
@@ -49,7 +49,7 @@ Any other field refuses the order.
 
 ## Refused when
 
-Every order is also refused for the reasons on [the order](/reference/modes/spot/order#refused-when).
+Every order is also refused for the reasons on [the order](/reference/modes/spot/overview#refused-when).
 
 | The order has | Because |
 |---|---|

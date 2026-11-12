@@ -1,6 +1,6 @@
 ---
 title: "Strategies"
-description: "A strategy is one file of blocks. It is a client of its threads: the same file runs against a test's threads and against a real venue."
+description: "A strategy is one file of blocks. It is a client of its threads, so the same file runs against a test's threads and against a real venue."
 ---
 
 <Note>**Settled, partly built.** Built today: a strategy as flat blocks on one orb, run by the reflex on each closed bar; tests; deploying with approval; pause, resume and undeploy. The tree of blocks, run by [the composer](/concepts/composer), is build plan 6.4 to 6.7. Each section below says what of it runs. [How to read the spec](/reference/conventions).</Note>
@@ -14,7 +14,7 @@ A strategy is written once, as a **template**: [one JSON file](/reference/compos
 - **Its version is the hash of the file.** Changing anything makes a new version. A deployment keeps the version it started with, and is offered the upgrade.
 - **You, an agent, your editor or git can work on it,** because it is a file.
 - **It holds two things:** its [connections](/reference/composer/connections), which name what it takes from each thread, and its [tree of blocks](/reference/composer/blocks/overview).
-- **Every opening has a way out,** or the strategy is refused. [The harness](/reference/composer/harness#rules) states the check.
+- **Every opening has a way out,** or the strategy is refused. [The runtime](/reference/composer/runtime#rules) states the check.
 - Templates belong to the tradespace, so every sector can deploy any of them. The studio lists templates made in the current sector first, with a toggle for all.
 
 ## A block
@@ -39,7 +39,7 @@ A strategy is written once, as a **template**: [one JSON file](/reference/compos
 
 ## Lanes
 
-**An orb is a lane: one account, where money sits.** A strategy's `trade` connection says which thread its orders go to, and deploying says which orb.
+**An [orb](/concepts/orb) is a lane: one account, where money sits.** A strategy's `trade` connection says which thread its orders go to, and deploying says which orb.
 
 - **Mode and coins come from the connection.** A strategy that trades spot on one venue and a perp on another has two `trade` connections, and each trading block names the one it goes through.
 - **A combination is a strategy, never a mode.** A basis trade is a `spot` connection and a `perp::isolated` connection in one strategy. An arbitrage is the same mode on two lanes.
@@ -50,7 +50,7 @@ Built today: one lane per deployment. More than one is build plan 6.9.
 
 ## Explorations and runs
 
-**A deployment wanders before it trades.** Each pass of the strategy is a mission. While it is `exploring` it has no money at stake: an exploration. On its first fill it goes `live`: a run. A mission can hold several trades. One deployment can have many runs alive, and [the interface](/reference/composer/interface) says how the schedule and the policy bound them.
+**A deployment wanders before it trades.** Each pass of the strategy is a mission. While it is `exploring` it has no money at stake: an exploration. On its first fill it goes `live`: a run. A mission can hold several trades. One deployment can have many runs alive, and [missions](/reference/composer/missions) says how the schedule and the policy bound them.
 
 ## What a block needs, and what a test can give
 
@@ -111,7 +111,7 @@ Going live is deploying the same version in a live sector. Positions don't carry
 
 **The engine is a venue.** It answers a strategy's orders the way the real venue would, and it judges: fills, costs, the door's checks, P&L, the report. It knows nothing about how a decision was made.
 
-**One [cycle](/reference/composer/harness) runs live and in a test.** What answers its asks is one of two impls, the roles [`agentix:trade`](/reference/threads/bindings/overview#modules) names:
+**One [cycle](/reference/composer/runtime) runs live and in a test.** What answers its asks is one of two impls, the roles [`agentix:trade`](/reference/threads/bindings/overview#modules) names:
 
 | The step asks | `backtest-impl`, in a test | `trade-impl`, paper and live |
 |---|---|---|

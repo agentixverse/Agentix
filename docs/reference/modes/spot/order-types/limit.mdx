@@ -3,9 +3,9 @@ title: "limit"
 description: "Rest at the venue until the market reaches the limit price, or better."
 ---
 
-<Note>**Settled, not built.** On Binance: LIMIT, and LIMIT_MAKER with `post_only`. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** On Binance: LIMIT, and LIMIT_MAKER with `post_only`. The door accepts it in build plan 6.8, and the Binance thread places it in 9.4. [How to read the spec](/reference/conventions).</Note>
 
-A `spot` [order](/reference/modes/spot/order) with `type: "limit"`.
+A `spot` [order](/reference/modes/spot/overview#the-order) with `type: "limit"`.
 
 ## Fields
 
@@ -54,7 +54,7 @@ Any other field refuses the order.
 
 ## Refused when
 
-Every order is also refused for the reasons on [the order](/reference/modes/spot/order#refused-when).
+Every order is also refused for the reasons on [the order](/reference/modes/spot/overview#refused-when).
 
 | The order has | Because |
 |---|---|

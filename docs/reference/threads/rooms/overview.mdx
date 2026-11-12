@@ -3,7 +3,7 @@ title: "Rooms"
 description: "A room is a named place a thread publishes lists in. Items, messages, names, and the rules of the bus."
 ---
 
-<Note>**Settled, not built.** Built today (build plan 1.3 and 2.6): the router, with the newest value per room and a queue per listener; a binding per permission; threads that publish one message at a time. The two verbs, lists, the kit and the clock rooms are build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built today (build plan 1.3 and 2.6): the router, with the newest value per room and a queue per listener; a binding per permission; threads that publish one message at a time. The two verbs, lists, the kit and the clock rooms are build plan 6.2. [How to read the spec](/reference/conventions).</Note>
 
 A room is a named place a thread publishes lists of recent items in. The host routes; it doesn't make data or trade.
 
@@ -66,7 +66,7 @@ The composer, an agent, a panel and a thread use the same two.
 
 ### Room names
 
-Names have dots, read from left to right.
+Names have dots, read from left to right. `<thread>` stands for a value the listener chooses. `{orb}` is filled in by the host, never by the listener.
 
 | Room | Published by |
 |---|---|
@@ -109,7 +109,7 @@ Each worker has one private Unix socket with one entry, owned by the kit. It car
 6. The length is never a contract. A list can be longer or shorter than asked. Take what is needed from the end, and fall back if there is less.
 7. A new listener is handed the room's newest message at once.
 8. A thread publishes only in rooms it declared, and every body is checked against the room's schema.
-9. A room with `{orb}` in its name is private. The host fills it in, and only that orb's listeners may join.
+9. A room with `{orb}` in its name is private. The host fills it in, and only that orb's listeners may join. A journal room is private to its sector in the same way.
 10. The host keeps the newest message per room and no history. The past is the thread's `history` tool.
 11. A thread reaches another thread only through the host, with the same two verbs, and only the rooms and tools its manifest names.
 
@@ -141,7 +141,7 @@ export default thread({
 | Case | What happens |
 |---|---|
 | A listener wants 50 bars and the list has 200 | it takes the last 50 |
-| It wants 50 and a new coin has 3 | it can't say |
+| It wants 50 and a new coin has 3 | a formula that needs 50 can't give an answer, so an entry is blocked |
 | Its last id is in the list | it posts the items after it |
 | Its last id is not in the list | a gap: rule 4 |
 | A listener joins for the first time | everything in the newest message is new |
@@ -161,4 +161,4 @@ A room that can't publish sends [an error](/reference/threads/errors) in place o
 
 - [Tools](/reference/threads/tools/overview)
 - [The kit](/reference/threads/kit/overview)
-- [About rooms and tools](/concepts/rooms-and-tools)
+- [Rooms and tools](/concepts/rooms-and-tools)

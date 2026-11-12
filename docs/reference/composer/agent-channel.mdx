@@ -1,6 +1,6 @@
 ---
 title: "The agent channel"
-description: "How the composer and the scout talk: messages one way, four tools the other."
+description: "How the composer and the scout talk. Messages go one way, and four tools come back the other."
 ---
 
 <Note>**Settled, not built.** Build plan 6.7. [How to read the spec](/reference/conventions).</Note>
@@ -12,7 +12,7 @@ The agent channel carries messages from the composer to the scout, and four tool
 | Part | Is |
 |---|---|
 | Message | an entry the composer writes in the mission's journal between the scout's turns: `block.notified`, `block.asked` or `block.failed` |
-| Harness tool | what the scout calls to find or change a block. The same four for every strategy |
+| Scout tool | what the scout calls to find or change a block. The same four for every strategy |
 | Budget | 10 notes a minute for one deployment. A question to the scout is never counted or dropped |
 
 ### The three messages
@@ -43,7 +43,7 @@ The agent channel carries messages from the composer to the scout, and four tool
 
 ## Rules
 
-1. The scout speaks only when a block asks, and that block's `directions` limit what it may do. Nothing sends every opening past it.
+1. The scout speaks only when a block asks, and that block's `directions` limit what it may do. No setting sends every trade past the scout.
 2. A late answer is a no.
 3. An ask and an error are never dropped. An ask expires at its own deadline.
 4. A block's older notifies are replaced by its newest, with a count.
@@ -56,12 +56,12 @@ The agent channel carries messages from the composer to the scout, and four tool
 ## Example
 
 ```text
-composer → scout   ask   block 1.3a.1 "buy full"   deadline 20s
+composer → scout   ask   block 1.2 "pick size"   deadline 20s
                          directions: "Pick a size between 50 and 150. Smaller if news is mixed."
                          evidence:   close 145.1, sma50 142.7, news score 0.1
 
-scout → composer   fill("#buy-full", "qty", 80)
-composer → scout   changed: 1.3a.1   refused: none
+scout → composer   fill("#pick-size", "size", 80)
+composer → scout   changed: 1.2   refused: none
 ```
 
 ### Cases
@@ -70,7 +70,7 @@ composer → scout   changed: 1.3a.1   refused: none
 |---|---|
 | A news room sends a hundred items while the scout is thinking | rule 4: one notify per block, with a count |
 | The scout answers an ask after its deadline | rule 2 |
-| The scout fills `qty` with 500 on a 50..150 range | [`fill`](/reference/composer/scout-tools/fill#rules) refuses it |
+| The scout fills `size` with 500 on a 50..150 range | [`fill`](/reference/composer/scout-tools/fill#rules) refuses it |
 | A field is a value connection set `open` | the user or the scout fills it before deploy. The strategy can't deploy until none is left |
 | A field is a `scout` value with a range | the scout fills it on an ask, each time the block needs it. It is journaled |
 | The scout wants to close a trade | it asks the door. It doesn't use these tools |
@@ -78,5 +78,5 @@ composer → scout   changed: 1.3a.1   refused: none
 ## See also
 
 - [Blocks](/reference/composer/blocks/overview)
-- [The harness](/reference/composer/harness)
-- [About the composer](/concepts/composer)
+- [The runtime](/reference/composer/runtime)
+- [The composer](/concepts/composer)

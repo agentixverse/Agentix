@@ -6,7 +6,7 @@
  * Asks:    —
  * Today:   host-old/src/tradespace/orbs.ts
  * Was:     services/user/tradespace-service.ts (orbs)
- * Spec:    docs/concepts/how-it-fits.mdx#orb
+ * Spec:    docs/concepts/orb.mdx
  * Status:  built, moving
  */
 export {};

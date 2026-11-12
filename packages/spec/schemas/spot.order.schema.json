@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "spot.order.schema.json",
   "title": "The spot order",
-  "description": "docs/reference/modes/spot/order.mdx. One shape; its type says which fields it needs.",
+  "description": "docs/reference/modes/spot/overview.mdx. One shape; its type says which fields it needs.",
   "type": "object",
   "properties": {
     "spot": {

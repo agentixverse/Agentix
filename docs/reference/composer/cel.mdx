@@ -1,6 +1,6 @@
 ---
 title: "CEL"
-description: "The traffic warden: a formula gives an answer, and the block decides what to do with it."
+description: "The formulas that decide what may pass. A formula gives an answer, and the block decides what to do with it."
 ---
 
 <Note>**Settled, not built.** Build plan 6.5. [How to read the spec](/reference/conventions).</Note>
@@ -57,5 +57,5 @@ $("#breakout").runs > 0 && sol.latest.body.close > sma50.latest && !$("order").e
 | A formula names a connection that isn't plugged in | refused at save |
 | The untaken side of `a \|\| b` returns a number | found when that side first runs: can't say |
 | `bars.range.map(a, bars.range.filter(b, b.body.close > a.body.close).size())` on a list of 1,000 | a million steps; refused at save if over the limit |
-| A formula needs "the best 2 of 50" | CEL gives each coin a number; the harness ranks. CEL has no sort |
+| A formula needs "the best 2 of 50" | CEL gives each coin a number; the runtime ranks. CEL has no sort |
 

@@ -1,9 +1,11 @@
 ---
 title: "Connections"
-description: "How a strategy plugs in: a connection is a named, typed source that blocks read."
+description: "How a strategy plugs in. A connection is a named, typed source that blocks read."
 ---
 
 <Note>**Settled, not built.** Build plan 6.3. [How to read the spec](/reference/conventions).</Note>
+
+A connection is a name a strategy gives to something it takes from outside: a value, a room, a tool's answer, or the thread its orders go to. Blocks read the names, never the threads.
 
 ## Fields
 
@@ -11,20 +13,22 @@ description: "How a strategy plugs in: a connection is a named, typed source tha
 |---|---|
 | Value connection | a named value: text, a number, true or false, or a list |
 | Room connection | a name for `subscribe(room, { last })` |
-| Function connection | a name for `call(tool, input)`. The harness makes the call, and waits for it, each time the room it depends on has a new item |
+| Function connection | a name for `call(tool, input)`. The runtime makes the call, and waits for it, each time the room it depends on has a new item |
+| Trade connection | the trading thread an `order` block sends through, by way of the door, and the mode it trades |
 | The four names | what a room or function connection gives a block: `latest`, `range`, `as_of`, `age` |
 | Wake rule | when a connection's messages wake a block |
 | `each` | a group's way to run one copy of itself per coin on a connection |
 
-### The three kinds
+### The four kinds
 
-Every connection has a JSON Schema, whatever its kind.
+Every connection has a JSON Schema, whatever its kind. How each is written is on [the strategy file](/reference/composer/strategy-file#a-connection).
 
 | Kind | Its type | Example |
 |---|---|---|
 | Value | text, number, bool or list, with any limits | `size = 100`; a number from 25 to 75 that the scout picks; `venue = "binance"` |
 | Room | the room's `body` schema | SOL's hourly bars |
 | Function | the tool's `input` and `output` schemas, and a deadline | `sma`, within 2 seconds |
+| Trade | the mode's order | `spot` on Binance |
 
 ### Who sets a value
 
@@ -47,6 +51,10 @@ A field of a block is a value or a formula. A value connection can feed it, and 
 | `as_of` | the `time` of `latest` |
 | `age` | how long ago that was, measured at this event |
 
+### In a test
+
+Any connection may say `in_test`: `"pass"` or `"block"`. It decides what a block that reads it does in a test that can't supply it. Left out, such a test is refused, by name.
+
 ### The wake rules
 
 | Rule | Means | Use |
@@ -60,8 +68,8 @@ A field of a block is a value or a formula. A value connection can feed it, and 
 1. **Blocks read connections by name,** and nothing else about a thread.
 2. **CEL passes JSON between connections.** A formula takes typed values in and gives a typed value out.
 3. **Every name's type is known at save.** A formula that reads `size` as text, or sends a list where a number is expected, is refused.
-4. **CEL shapes a function's input.** The call is declared on the connection and never made from a block's formula. The harness gathers it before the tree runs ([the harness](/reference/composer/harness), rule 1).
-5. **Shapes are checked when the connection is drawn.** A room's `body` and a tool's `input` and `output` are JSON Schema, and an input that doesn't fit is refused.
+4. **CEL shapes a function's input.** The call is declared on the connection and never made from a block's formula. The runtime gathers it before the tree runs ([the runtime](/reference/composer/runtime), rule 1).
+5. **Shapes are checked when the connection is added.** A room's `body` and a tool's `input` and `output` are JSON Schema, and an input that doesn't fit is refused.
 6. **A function is gathered before the tree runs.** So a block that reads a room and a function sees an answer computed from that same item. If the answer misses its deadline, or is [an error](/reference/threads/errors), the block can't say.
 7. **A list's length is never a contract.** A formula takes what it needs from the end of `range`. With too few items, the block can't say.
 8. **The coins are written on the connection.** A group with `each: <connection>` runs one copy per coin, each with its own state. A block outside such a group sees every coin together.
@@ -93,7 +101,7 @@ connection "sma50"    function: indicators.sma   deadline: 2s
 | A room's thread publishes an error in place of a list | blocks reading that connection can't say until a list arrives |
 | A news item arrives with `score < -0.5` | a `listen` block on the `news` connection, with that guard, reacts to it |
 | 47 of 50 coins have this hour's bar at the deadline | the block ranks 47; the other 3 sit out, journaled |
-| A function's output is a list where a number is expected | refused when the connection is drawn: rule 3 |
+| A function's output is a list where a number is expected | refused when the connection is added: rules 3 and 5 |
 | Three blocks should use the same size | one value connection, read by all three |
 | A backtest | a mock trading thread that follows the spec answers, and the strategy can't tell |
 

@@ -1,9 +1,9 @@
 ---
 title: "journal room"
-description: "journal.<sector>.<mission>: one mission's journal, entry by entry."
+description: "The room journal.<sector>.<mission> carries one mission's journal, entry by entry."
 ---
 
-<Note>**Settled, not built.** Built today: one journal per sector, with the mission inside each entry's content or cause, and no room. The mission on every entry, the narrative entry types and the room are build plan 6.7. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built today: one journal per sector, with the mission inside each entry's content or cause, and no room. The mission on every entry, the narrative entry types and the room are build plan 6.7. [How to read the spec](/reference/conventions).</Note>
 
 A journal room carries the entries of one mission, in the order they were written. A second room carries the entries that belong to no mission.
 
@@ -42,7 +42,7 @@ Item body, the entry as written:
 |---|---|---|
 | The mission's life | `mission.started`, `mission.live`, `mission.closed` | the host |
 | What the composer told the scout | `block.notified`, `block.asked`, `block.failed` | the composer |
-| What the scout did | `scout.said`, `scout.answered`, `scout.failed`, `agent.read` | the scout |
+| What the scout did | `scout.said`, `scout.answered`, `scout.failed`, `agent.read` | the agent harness, for the scout |
 | What the user said | `chat`, `user.feedback` | the user |
 | The strategy | `block.unknown` | the composer |
 | The door | `blocked`, `refused`, `entry.levels`, `action.written_off` | the door |
@@ -73,6 +73,7 @@ A thread's own types, from `contributes.journal_types` in its manifest, are publ
 | `block.failed` | the block, and the error that reached the top |
 | `scout.said` | `kind`: `analysis`, `confidence`, `reflection` or `reply`, a reply being its answer to the user; the text; a confidence from 0 to 1, when the scout gives one |
 | `scout.answered` | the tool it called, its input, each block it changed, and each that refused it with the reason |
+| `agent.read` | a read the scout made: the tool, its input, and the answer it got, cut at 64 KB |
 | `user.feedback` | the entry it is about, and the user's rating or comment |
 
 ## Rules
@@ -88,8 +89,8 @@ A thread's own types, from `contributes.journal_types` in its manifest, are publ
 9. A kill over a mission is written in that mission's journal. A kill on anything wider is written once, with no `mission_id`.
 10. A gap is filled from the journal itself, by `seq`, with the `agentix.journal` tool.
 11. The journal is the only record of what an agent said and did. No agent memory is kept anywhere else.
-12. An agent never writes its own entries with a tool. The harness writes one entry for the model's text and one for each tool call with its result, in the turn they happen.
-13. An agent's conversation for a turn is built from its mission's journal, oldest first.
+12. An agent never writes its own entries with a tool. The agent harness writes one entry for the model's text and one for each tool call with its result, in the turn they happen.
+13. An agent's conversation for a turn is built from its mission's journal: the latest entries that fit its window, oldest first. It reads anything older with the `agentix.journal` tool.
 
 ## Example
 
@@ -111,5 +112,6 @@ One mission, from exploring to closed:
 ## See also
 
 - [Rooms](/reference/threads/rooms/overview)
-- [The interface](/reference/composer/interface)
+- [Missions](/reference/composer/missions)
+- [Screens](/reference/app/screens)
 - [The agent channel](/reference/composer/agent-channel)

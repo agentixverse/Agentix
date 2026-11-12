@@ -1,6 +1,6 @@
 // Spec: docs/reference/conventions.mdx, "Rules". Every reference page states its rules as a numbered
 // list under "## Rules" (or "## The rules"). A rule's id is its page's path under docs/reference and
-// its number: `composer/harness.7`.
+// its number: `composer/runtime.7`.
 import { Glob } from "bun";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

@@ -2,7 +2,7 @@
   {
     "name": "a market buy",
     "proves": [
-      "modes/spot/order.1"
+      "modes/spot/overview.1"
     ],
     "order": {
       "spot": {
@@ -24,7 +24,7 @@
   {
     "name": "a limit with no price",
     "proves": [
-      "modes/spot/order.1"
+      "modes/spot/overview.1"
     ],
     "order": {
       "spot": {
@@ -46,7 +46,7 @@
   {
     "name": "a market order with a price",
     "proves": [
-      "modes/spot/order.1"
+      "modes/spot/overview.1"
     ],
     "order": {
       "spot": {
@@ -118,7 +118,7 @@
   {
     "name": "an unknown type",
     "proves": [
-      "modes/spot/order.1"
+      "modes/spot/overview.1"
     ],
     "order": {
       "spot": {
@@ -140,7 +140,7 @@
   {
     "name": "a stop with an attachment",
     "proves": [
-      "modes/spot/order.1"
+      "modes/spot/overview.1"
     ],
     "order": {
       "spot": {
@@ -166,7 +166,7 @@
   {
     "name": "an oco with one side",
     "proves": [
-      "modes/spot/order.1"
+      "modes/spot/overview.1"
     ],
     "order": {
       "spot": {
@@ -191,7 +191,7 @@
   {
     "name": "an amount that is not a whole number",
     "proves": [
-      "modes/spot/order.1"
+      "modes/spot/overview.1"
     ],
     "order": {
       "spot": {
@@ -213,7 +213,7 @@
   {
     "name": "a limit with a stop and a take profit attached",
     "proves": [
-      "modes/spot/order.7"
+      "modes/spot/overview.7"
     ],
     "order": {
       "spot": {

@@ -3,9 +3,9 @@ title: "take_profit"
 description: "Rest at the venue, and become a market order when the price moves in the order's favour to the trigger."
 ---
 
-<Note>**Settled, not built.** On Binance: TAKE_PROFIT. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** On Binance: TAKE_PROFIT. The door accepts it in build plan 6.8, and the Binance thread places it in 9.4. [How to read the spec](/reference/conventions).</Note>
 
-A `spot` [order](/reference/modes/spot/order) with `type: "take_profit"`.
+A `spot` [order](/reference/modes/spot/overview#the-order) with `type: "take_profit"`.
 
 ## Fields
 
@@ -48,7 +48,7 @@ Any other field refuses the order.
 
 ## Refused when
 
-Every order is also refused for the reasons on [the order](/reference/modes/spot/order#refused-when).
+Every order is also refused for the reasons on [the order](/reference/modes/spot/overview#refused-when).
 
 | The order has | Because |
 |---|---|

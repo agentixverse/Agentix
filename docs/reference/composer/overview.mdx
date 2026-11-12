@@ -5,14 +5,14 @@ description: "The rules that hold across every part of the composer."
 
 <Note>**Settled, not built.** Build plan 6.4 to 6.7. [How to read the spec](/reference/conventions).</Note>
 
-The composer runs strategies: a tree of three blocks in three groups, held in one JSON file. These rules hold across every part. Each part's own rules are on its page.
+The composer runs strategies. A strategy is a tree of blocks of three kinds, in groups of three kinds, held in one JSON file. These rules hold across every part. Each part's own rules are on its page.
 
 ## Rules
 
 ### The composer and the host
 
 1. **A strategy is data, and one engine runs it.** No strategy is ever compiled or turned into code.
-2. **The composer is threadlike:** one release with a manifest. One WebAssembly program runs per deployment, as a thread gets one sandbox per orb. Inside it, each mission has its own block states and stores.
+2. **The composer is packaged like a thread:** one release with a manifest. One WebAssembly program runs per deployment, as a thread gets one sandbox per orb. Inside it, each mission has its own block states and stores.
 3. **The host does two jobs: the door and the record.** It runs no strategy logic.
 4. **The door is a permission:** a binding the manifest grants. Without it the ask can't be made, and the door still checks every trade.
 5. **The user approves exactly what runs.** Approval is of the strategy file's hash, and a mission keeps the version it started under.
@@ -20,15 +20,15 @@ The composer runs strategies: a tree of three blocks in three groups, held in on
 ### Trades
 
 6. **Many trades in one run.** The composer holds nothing back and records each trade with its own id. [The policy](/concepts/policy) caps how many may open, and the door enforces it.
-7. **A strategy whose orders can't all get out is refused.** [The harness](/reference/composer/harness#rules) states the check.
+7. **A strategy whose orders can't all get out is refused.** [The runtime](/reference/composer/runtime#rules) states the check.
 8. **A close never sells more than its own trade holds,** and several stops on one coin together never lock more than is held.
 9. **An order whose reply never arrived is `unknown`.** The host asks the venue by id, and no second open is sent.
 
 ### Guards
 
 10. **Stale data blocks entries.** Exits still run.
-11. **Can't say holds an exit and blocks an entry.**
-12. **No trade without a readable stop,** checked before the trade takes a place.
+11. **A formula that can't give an answer holds an exit and blocks an entry.** This is called "can't say", and it is journaled.
+12. **No entry without a stop whose price can be worked out,** checked before the entry is sent.
 13. **A missing stop is put back,** for every open trade.
 14. **Paused or winding down means exits only.**
 15. **A late scout answer is a no.**
@@ -49,5 +49,5 @@ The composer runs strategies: a tree of three blocks in three groups, held in on
 
 - [Connections](/reference/composer/connections)
 - [Blocks](/reference/composer/blocks/overview)
-- [The harness](/reference/composer/harness)
-- [About the composer](/concepts/composer)
+- [The runtime](/reference/composer/runtime)
+- [The composer](/concepts/composer)

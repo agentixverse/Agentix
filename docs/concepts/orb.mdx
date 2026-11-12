@@ -1,0 +1,53 @@
+---
+title: "Orbs"
+description: "One account where money sits, made by one network thread for its whole life."
+---
+
+<Note>**Settled, partly built.** Built: an orb made by one network thread, with its extensions, its policy, and on paper its starting money. One strategy across several orbs is build plan 6.9. [How to read the spec](/reference/conventions).</Note>
+
+**An orb is one account where money sits:** a Binance account, a wallet on a chain, a paper account. A [sector](/concepts/sector) holds as many as you like, and every trade happens in one of them.
+
+## Made by one network thread
+
+**Every orb is made by exactly one [network thread](/concepts/threads#network-threads-bridge-liquidity), fixed for life.** So it is always clear where its balances and its data come from.
+
+- **The network thread holds the account.** It keeps its own login, such as a Binance API key, or uses Agentix's key store for a wallet on a chain.
+- **Extensions add what the orb can do, inside that network:** futures on Binance, Uniswap or Aave on Ethereum. An extension goes only on orbs its network made.
+- **An orb can do what its threads declare, and nothing more.** A strategy with a stop order can run only on an orb whose thread declares stop orders.
+
+## What the orb holds, and what a mission holds
+
+**The orb's balance is what its venue says.** It comes from its network thread's statement.
+
+**A mission's position is what that mission's own fills add up to.** The two are kept apart on purpose. If an orb already held 2 ETH and a mission buys and sells 0.25, the mission holds nothing and the orb still holds 2 ETH. So a mission never sells coins it didn't buy.
+
+## A lane for strategies
+
+**A strategy trades on orbs, and each one it trades on is a lane.** The strategy says which thread its orders go to, and deploying it says which orb. One strategy can work several lanes, such as spot on one venue and a perpetual on another.
+
+- **A kill on an orb stops what trades through that lane,** and leaves the strategy's other lanes running.
+- **Archiving an orb stops that lane.** A strategy whose last lane goes is stopped.
+
+## Its own settings
+
+- **[Policy](/concepts/policy).** An orb can have rules of its own: only ETH/USDC, at most $100 a trade, no trading at weekends. The sector's and the tradespace's rules still apply over it.
+- **[Funding](/modes/funding).** How the whole account backs its positions, such as `cash` or `cross`. It is fixed for the orb's life at first, because venues often won't change it while anything is open. Every orb is `cash` today; the others come with the first mode that needs them, build plan 12.1.
+
+## Checked against its venue
+
+**Agentix keeps its own record of every orb, and checks it against the venue's statement.**
+
+- **A difference nobody can explain waits in suspense, and the orb takes no new risk** until it is explained. See [reconciliation](/concepts/reconciliation).
+- **An orb whose thread sends no statement for a while is unverified:** no new risk, and only the closes you start.
+- **An orb whose thread stops answering takes no new trades,** and closes still go.
+
+## A paper orb
+
+**A paper orb lives in a paper sector.** It uses the real thread with its real prices, and [the paper venue](/concepts/paper-venue) answers its orders from a made-up account.
+
+- **Its starting money is always stated.** There is no default wallet, because a default would hide how much a result depended on it.
+- **A reset is a new orb.** Nothing in the record is deleted.
+
+## Its life
+
+An orb is **created**, then **connected** once its thread has answered, then **archived** when you are done with it. It is never deleted, because its record has to stay readable.

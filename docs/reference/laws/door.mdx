@@ -3,7 +3,7 @@ title: "The door"
 description: "The checks every action passes, in order, and the states an action moves through."
 ---
 
-<Note>**Built,** for trades, on one orb per deployment. Not built: more than one trade per list of assets (build plan 6.8), transfers and signatures. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built: the checks and the action states, for trades, on one orb per deployment. Not built: more than one trade per list of assets, every type of the spot order, and telling an entry from a close by the fills, all build plan 6.8; transfers and signatures, 12.3. [How to read the spec](/reference/conventions).</Note>
 
 An action is anything done to the outside world: a trade, a transfer or a signature. Only the door creates one.
 
@@ -31,6 +31,7 @@ stateDiagram-v2
 | Field | Is |
 |---|---|
 | `started_by` | who asked for the action: `composer`, `scout`, `user` or `policy` |
+| entry or close | worked out by the door, never written on the order. An order that adds to what the mission holds is an entry. A sell of what it holds is a close |
 | state | `requested`, `sent`, `unknown`, `resting`, `done` or `failed` |
 
 | State | Means | Moves to |
@@ -81,6 +82,6 @@ stateDiagram-v2
 
 ## See also
 
-- [About the door](/concepts/door)
+- [The door](/concepts/door)
 - [Kill switch](/reference/laws/kill-switch)
 - [The paper venue](/reference/threads/paper-venue)

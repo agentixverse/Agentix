@@ -25,7 +25,7 @@ A network thread is whatever connects an orb to the outside: a Binance, cTrader 
 - Every orb has **exactly one network thread, fixed for life.**
 - It holds the orb's custody: its own credentials (a Binance API key, a cTrader login) or Agentix's key store for on-chain wallets.
 - It gives a statement of balances, positions and orders, which [reconciliation](/reference/laws/reconciliation) checks Agentix's record against.
-- **It is the only kind of thread the host calls into:** for the statement, the balances and signing. Every other thread you install is a record of what you have, until an orb or a deployment uses it. A network thread is what makes an orb, one of the lanes a [strategy](/concepts/strategies#lanes) runs on.
+- **It is the only kind of thread the host calls into:** for the statement, the balances and signing. Every other thread you install is a record of what you have, until an orb or a deployment uses it. A network thread is what makes an [orb](/concepts/orb), one of the lanes a [strategy](/concepts/strategies#lanes) runs on.
 
 ## Extension threads
 
@@ -71,4 +71,4 @@ What you do, and which part of the reference makes it work.
 
 ## Why the thread reference is one declaration
 
-A thread follows [the reference](/reference/threads/manifest) end to end, so you, or the model writing your thread, can follow it from the manifest to the kit. The reasons behind each rule are in [about capabilities and hosts](/concepts/capabilities).
+A thread follows [the reference](/reference/threads/manifest) end to end, so you, or the model writing your thread, can follow it from the manifest to the kit. The reasons behind each rule are in [capabilities and hosts](/concepts/capabilities).

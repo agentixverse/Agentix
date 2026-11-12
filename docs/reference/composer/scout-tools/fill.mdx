@@ -1,6 +1,6 @@
 ---
 title: "fill"
-description: "Scout tool: set a field's value on the blocks a selector finds."
+description: "The scout's tool for setting a field's value on the blocks a selector finds."
 ---
 
 <Note>**Settled, not built.** Build plan 6.7. [How to read the spec](/reference/conventions).</Note>
@@ -10,7 +10,7 @@ description: "Scout tool: set a field's value on the blocks a selector finds."
 ## Schema
 
 ```js
-fill("order", "qty", 100)
+fill("#pick-size", "size", 100)
 ```
 
 ## Fields
@@ -24,7 +24,7 @@ fill("order", "qty", 100)
 
 ## Rules
 
-1. A field is filled only where it is [`open`, or `scout`](/reference/composer/blocks/overview#a-fields-value): a value connection left open, or one the scout picks inside its range.
+1. A field is filled only where it is [`open`, or `scout`](/reference/composer/blocks/overview#a-fields-value): a value connection left open, or one the scout picks inside its range. On a block that asks the scout, the field is the value its `asks_scout` names, and every formula that reads that value sees the pick.
 2. A `fill` outside a range's bounds is refused, never clamped.
 3. The call becomes an event in the mailbox and waits its turn.
 4. Each pick is journaled.
@@ -32,14 +32,14 @@ fill("order", "qty", 100)
 ## Example
 
 ```js
-fill("#buy-full", "qty", 80)   // changed: 1.3a.1   refused: none
+fill("#pick-size", "size", 80)   // changed: 1.2   refused: none
 ```
 
 ## Refused when
 
 | The call | Refused |
 |---|---|
-| fills `qty` with 500 on a `50..150` range | rule 2 |
+| fills `size` with 500 on a `50..150` range | rule 2 |
 | fills a field that is a written value or a formula | rule 1 |
 
 ## See also

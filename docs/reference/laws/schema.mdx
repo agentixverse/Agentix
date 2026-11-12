@@ -1,9 +1,11 @@
 ---
 title: "Schema"
-description: "The tables of the sector's database, and what each holds."
+description: "The tables of Agentix's database, the files beside it, and what each holds."
 ---
 
-<Note>**Settled, partly built.** Until build plan 6.9, a deployment has one orb. Missions keep `display`, the name they were shown with, and missions from before M2a keep their old name there. Until 6.9, a deployment's `trade` is one trade, with its list in it.</Note>
+<Note>**Settled, partly built.** Until build plan 6.9, a deployment has one orb. Missions keep `display`, the name they were shown with, and missions from before M2a keep their old name there. Until 6.9, a deployment's `trade` is one trade, with its list in it. [How to read the spec](/reference/conventions).</Note>
+
+Agentix keeps one database for the whole tradespace. Every row that belongs to a sector names its sector.
 
 A retried command finds what it already made, by its `command_id`, compared with what it first asked for rather than what the row says now. What is fixed for life is enforced in the database too.
 
@@ -22,7 +24,7 @@ A retried command finds what it already made, by its `command_id`, compared with
 | `templates`, `template_versions` | a template and its versions, each with its blocks and its own values; a version never changes |
 | `tests` | studio runs: setup, state and report. A test writes nothing else: its trades are calculated, and appear only in the report |
 | `scouts` | one per mission: its state, and the journal `seq` it has read to |
-| `briefs` | built today, and going: what a block asked the scout is a journal entry |
+| `briefs` | built today, and going in 6.7: what a block asked the scout is a journal entry |
 
 ## Files
 
@@ -31,7 +33,7 @@ A retried command finds what it already made, by its `command_id`, compared with
 | `releases/<hash>/` in the data folder | a release's files, checked against the hash before they run |
 | `sandboxes/` | a running sandbox's files. Removed when it stops or at the next boot |
 | `jobs.db` | background jobs, owned by [bunqueue](https://bunqueue.dev), with no Redis. Every job is written with `durable: true` |
-| `memory.db` | built today, and going: the scout's memory kept by the model framework. The scout's memory is the journal, in the sector's database |
+| `memory.db` | built today, and going in 6.7: the scout's memory, kept by Mastra. The scout's memory is the journal |
 
 ## Rules
 
@@ -42,4 +44,4 @@ A retried command finds what it already made, by its `command_id`, compared with
 
 ## See also
 
-- [About the tables](/concepts/sector#why-the-tables-are-what-they-are)
+- [Why the tables are what they are](/concepts/sector#why-the-tables-are-what-they-are)

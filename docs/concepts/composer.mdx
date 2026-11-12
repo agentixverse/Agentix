@@ -1,6 +1,6 @@
 ---
 title: "The composer"
-description: "One Rust program, built to WebAssembly, that runs a strategy: a tree of blocks kept as data. Threads carry data in and orders out, CEL decides what may pass, and money moves only through the door."
+description: "One Rust program, built to WebAssembly, that runs a strategy as a tree of blocks kept as data. Threads carry data in and orders out, CEL decides what may pass, and money moves only through the door."
 ---
 
 <Note>**Settled, not built.** Build plan 6.4 to 6.7. Built today is the reflex it replaces: blocks as CEL formulas run on each closed bar ([roadmap](/project/roadmap)). [How to read the spec](/reference/conventions).</Note>
@@ -33,9 +33,9 @@ Read them in order: each builds on the one before.
 | 2 | [Connections](/reference/composer/connections) | how a strategy plugs into a room or a tool |
 | 3 | [Blocks](/reference/composer/blocks/overview) | what a strategy is made of |
 | 4 | [CEL](/reference/composer/cel) | the formulas that decide what may pass |
-| 5 | [The harness](/reference/composer/harness) | how one event travels through the composer |
+| 5 | [The runtime](/reference/composer/runtime) | how one event travels through the composer |
 | 6 | [The agent channel](/reference/composer/agent-channel) | how the composer and the scout talk |
-| 7 | [The interface](/reference/composer/interface) | what you see: explorations, runs, and the scout's conversation |
+| 7 | [Missions](/reference/composer/missions) | how a strategy runs: explorations and runs |
 | 8 | [The strategy file](/reference/composer/strategy-file) | how a strategy is stored |
 | 9 | [The composer's rules](/reference/composer/overview) | what holds across every part |
 
@@ -87,7 +87,7 @@ All of it, for one mode: `spot`.
 Two old ideas give the whole set.
 
 - **The groups are structured programming** (Böhm and Jacopini, 1966): do things in order, or choose a branch. `all` is the third, for things that watch at the same time.
-- **The order block is the mode's own order.** Its fields are exactly the mode's order spec ([the spot order](/reference/modes/spot/order)), so a new mode adds fields and never a block. A spec that is a standard order becomes a block. A spec that is data stays a connection, and a `logic` block references it.
+- **The order block is the mode's own order.** Its fields are exactly the mode's order spec ([the spot order](/reference/modes/spot/overview#the-order)), so a new mode adds fields and never a block. A spec that is a standard order becomes a block. A spec that is data stays a connection, and a `logic` block references it.
 
 - **The tree is a statechart** (Harel, 1987). A `line` is states in sequence, an `if` is a choice, an `all` is regions running side by side, and a block has seven states. So which blocks can be in which state is fixed when the strategy is saved.
 
@@ -140,7 +140,7 @@ The composer is Rust, so it uses the Rust crate.
 | No type checker in the crate | our three checks |
 | No cost limit in the crate (issue #56, open since 2024-06-25) | rule 8 |
 | A parser panic on bad input, CVE-2025-62162, fixed in 0.11.4 | a current version; a panic restarts the program from its last commit |
-| No sort in CEL | the harness ranks |
+| No sort in CEL | the runtime ranks |
 | A slow formula holds up every event behind it, a close included | rule 8 |
 | The dry run misses the side of `a \|\| b` it didn't take | ⚠️ Open. It is caught only when it runs. A real checker is the fix |
 | "Behaviour still differs subtly from other CEL implementations" (maintainer, issue #260) | ⚠️ Open. No list of the differences exists |
@@ -156,7 +156,7 @@ The composer is Rust, so it uses the Rust crate.
 | No open pull request adds a checker | `gh pr list --search` |
 | `ponix-dev/cel-core` has a checker and looks abandoned: 5 stars, one author, last push 2026-02-16. Its licence, MIT and Apache-2.0, lets us take it | GitHub |
 
-### The harness
+### The runtime
 
 #### Why
 
@@ -204,13 +204,11 @@ The composer is always on. The scout is a model in a conversation. A coding harn
 | A venue's text could try to trick the scout | values arrive marked as evidence; rule 9 |
 | A tool call waits its turn in the mailbox | by design: rule 6, and a test can replay it |
 | The scout is down while notifies are sent | ⚠️ Open. No rule says whether they are kept or lost |
-| What the scout's data tools look like under two verbs | ⚠️ Open. As written here: each tool passed through under its thread's name, plus one `listen(room, last)` |
+| What the scout's data tools look like under two verbs | ⚠️ Open. As written here: each tool passed through under its thread's name, plus `subscribe(room, { last })` |
 
-### The interface
+### Missions
 
 #### Why
-
-The composer is only as good as what you can read off it. The old app's sidebar already had the right three signs: an arrow up for a trade that went well, an arrow down for one that didn't, and the chart glyph for one still working (`agentix-retarded/app/src/components/molecules/mission-icon.tsx`).
 
 A strategy that starts a fresh look every 2 seconds, whatever the last one is doing, fills the screen with explorers and no trade. So the schedule is read against what is already alive.
 
@@ -226,8 +224,7 @@ All of it.
 | One run opens thousands of trades | rule 5: the policy's caps |
 | Runs pile up, one per exploration that went live | rule 5: trades per day and money out cap them |
 | An exploration that finds nothing holds back every new one | rule 4: a second one would find nothing either |
-| A green arrow on a loss | rule 6 |
-| Many missions of one strategy alive at once | the harness holds each one's block states and stores apart ([the harness](/reference/composer/harness)) |
+| Many missions of one strategy alive at once | rule 8: each keeps its own block states and stores |
 
 ### The strategy file
 
@@ -254,11 +251,11 @@ A web page is one document: a tree of elements, each with a type and attributes.
 ### Reasons given in the rules
 
 - **The agent channel:** every tool call becomes an event in the mailbox and waits its turn like a bar does, so nothing changes in the middle of a cycle.
-- **CEL:** a selector is a literal string, so the harness knows what every formula reads before anything runs.
+- **CEL:** a selector is a literal string, so the runtime knows what every formula reads before anything runs.
 - **Connections:** CEL passes JSON between connections, so a room's list can be shaped into a function's input. CEL shapes a function's input but never makes the call, because the answer takes time.
-- **The harness:** gathering only reads, so making a gathered call again after a crash is harmless. The composer never reads the wall clock, so a replay gives the same result. A room's message is a list that repeats recent items, so the newest message stands for the older ones still in the mailbox.
+- **The runtime:** gathering only reads, so making a gathered call again after a crash is harmless. The composer never reads the wall clock, so a replay gives the same result. A room's message is a list that repeats recent items, so the newest message stands for the older ones still in the mailbox.
 - **The strategy file:** a field the schema doesn't know refuses the file, because a key nobody reads is a promise nobody keeps.
-- **The interface:** a second explorer would only repeat the first. The same strategy on the same data does the same thing, so one is enough.
+- **Missions:** a second explorer would only repeat the first. The same strategy on the same data does the same thing, so one is enough.
 
 ## Settled
 

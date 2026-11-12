@@ -1,7 +1,7 @@
-// Spec: docs/reference/modes/spot/order.mdx and its order types. The examples on those pages are the
+// Spec: docs/reference/modes/spot/overview.mdx and its order types. The examples on those pages are the
 // tests, as CommonMark's spec examples are its test suite: every JSON example must fit the schema the
 // page names, and every case in cases/spot-order.json must fit or be refused as it says.
-// proves: modes/spot/order.1, conventions.5, conventions.6
+// proves: modes/spot/overview.1, conventions.5, conventions.6
 import { Glob } from "bun";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";

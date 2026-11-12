@@ -11,7 +11,7 @@ description: "How every reference page is laid out, how a rule is cited, and how
 |---|---|---|---|
 | Tutorial | Tutorials | how to learn it | a lesson |
 | How-to guide | How-to guides | how to get one job done | steps |
-| Explanation | Explanation, Portfolio modes | why it works this way | an essay |
+| Explanation | Explanation | why it works this way | an essay |
 | Reference | Reference | exactly what is there and what must hold | facts, tables and rules |
 | Project | Project | where the build stands | a record |
 
@@ -35,9 +35,9 @@ Capability pages, room pages and tool pages each follow one fixed form. A page f
 
 ## Rules
 
-1. A rule is cited by its page's path under the reference, and its number: `composer/harness.7` is rule 7 on [the harness](/reference/composer/harness), and `threads/rooms/overview.3` is rule 3 on [rooms](/reference/threads/rooms/overview).
+1. A rule is cited by its page's path under the reference, and its number: `composer/runtime.7` is rule 7 on [the runtime](/reference/composer/runtime), and `threads/rooms/overview.3` is rule 3 on [rooms](/reference/threads/rooms/overview).
 2. A rule's number never changes. A new rule goes at the end. A withdrawn rule keeps its number and says "withdrawn", as a repealed section of a law does.
-3. A test names the rules it proves, in a comment: `// proves: composer/harness.7, composer/harness.8`. A case file names them in its `proves` list.
+3. A test names the rules it proves, in a comment: `// proves: composer/runtime.7, composer/runtime.8`. A case file names them in its `proves` list.
 4. A test that names a rule which doesn't exist fails. `packages/spec/tests/rules.test.ts` checks it, and prints how many rules a test names.
 5. A case is data: an input, and what is expected of it. The page shows it, and the test runs it. Every JSON example on a page whose schema is a file is checked against that schema.
 6. A schema is a file, in `packages/spec/schemas`. The page names it, and the code imports the same file.
@@ -54,11 +54,14 @@ Capability pages, room pages and tool pages each follow one fixed form. A page f
 
 A page can be settled and partly built. Its note then says which part runs.
 
+**A step number tells you where to look.** A step from 6 on, such as 6.7, is still to do, in the build plan, `context/build-plan.md`. A step below 6, such as 2.1b, is already done, in the build history, `context/build-history.md`.
+
 ### Each group of pages
 
 | Pages | Mark | Note |
 |---|---|---|
-| [The sector](/concepts/sector) | Settled, partly built | the mission on every entry is 6.7 |
+| [Sectors](/concepts/sector) | Settled, partly built | the mission on every entry is 6.7 |
+| [Orbs](/concepts/orb) | Settled, partly built | one strategy across several orbs is 6.9 |
 | [Threads](/concepts/threads) | Built | as servers with addresses; rooms and tools are settled |
 | [Strategies](/concepts/strategies) | Settled, partly built | flat blocks and tests run; the tree is 6.4 to 6.7 |
 | [The composer](/concepts/composer) | Settled | 6.4 to 6.7 |
@@ -74,7 +77,8 @@ A page can be settled and partly built. Its note then says which part runs.
 | [Panels](/reference/threads/panels) | Settled | phase 13 |
 | [The wallet](/reference/threads/bindings/wallet) | Settled | |
 | [The paper venue](/reference/threads/paper-venue) | Built | |
-| [The composer reference](/reference/composer/overview) | Settled | connections 6.3, blocks 6.4, CEL 6.5, harness 6.6, agent channel and interface 6.7 |
+| [The composer reference](/reference/composer/overview) | Settled | connections 6.3, blocks 6.4, CEL 6.5, runtime 6.6, agent channel and missions 6.7 |
+| [Screens](/reference/app/screens) | Settled | the sidebar and journal 6.7, the rest 9.2 |
 | [The strategy file](/reference/composer/strategy-file) | Draft | the fields wait for approval. Build plan 6.4 |
 | [The kill switch](/reference/laws/kill-switch) | Built | |
 | [Reconciliation](/reference/laws/reconciliation) | Built | all but the screen |

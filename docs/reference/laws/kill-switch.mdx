@@ -50,8 +50,8 @@ Every reason is declared once, in one table in the code. A reason that isn't in 
 | Reason | Raised by | Scope | Level | Lifted by |
 |---|---|---|---|---|
 | The user presses it | the user | any | the user chooses | the user |
-| A threshold with effect `reduce` | the host | where the threshold sits: the tradespace, a sector, an orb or a deployment | `reduce` | the threshold clearing |
-| A threshold with effect `flatten` | the host | where the threshold sits | `flatten` | the user |
+| A threshold whose level is `reduce` | the host | where the threshold sits: the tradespace, a sector, an orb or a deployment | `reduce` | the threshold clearing |
+| A threshold whose level is `flatten` | the host | where the threshold sits | `flatten` | the user |
 | Money nobody has explained | [reconciliation](/reference/laws/reconciliation) | orb | `reduce` | the suspense clearing |
 | A position nobody here opened | reconciliation | orb | `reduce` | it going away, or the user marking it outside Agentix's care |
 | A position in dispute | reconciliation | mission | `freeze` | the venue agreeing, or the user accepting its size |
@@ -110,7 +110,7 @@ If it was the price source, it stops being the source at once. USD reads refuse,
 
 ## See also
 
-- [About the kill switch](/concepts/kill-switch)
+- [The kill switch](/concepts/kill-switch)
 - [Reconciliation](/reference/laws/reconciliation)
 - [The door](/reference/laws/door)
-- [When things break](/concepts/failures)
+- [Failures](/concepts/failures)
