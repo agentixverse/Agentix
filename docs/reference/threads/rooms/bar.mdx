@@ -3,7 +3,7 @@ title: "bar room"
 description: "The room market.<thread>.<assets>.bar.<interval> carries the closed bars of one list at one interval."
 ---
 
-<Note>**Settled, partly built.** Built today: bars as URLs on an MCP server inside the thread. The room is build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Today a thread answers bars at a web address on its own server. The router is build plan 6.2a, and threads publishing the room is 6.2c. [How to read the spec](/reference/conventions).</Note>
 
 The bar room carries the closed bars of one [list of assets](/reference/threads/assets) at one interval.
 
@@ -33,9 +33,9 @@ A bar is one candle over one interval, such as one minute.
 1. Only a bar that has closed is published. A bar still forming is not history.
 2. A thread publishes when a bar closes: when the venue pushes it, or when the host's [`clock.<interval>`](/reference/threads/rooms/clock) arrives and the thread reads it.
 3. The message is the list of recent bars, as long as the room's longest listener asked for.
-4. A thread keeps its history in its store, every bar it publishes included, and serves [`bars`](/reference/threads/tools/bars) from it, filling gaps from the venue.
-5. Simulated data is marked `simulated: true`, with a `provenance` note.
-6. Agentix doesn't keep a thread's bars. A decision keeps the fingerprint of what it read.
+4. A thread keeps its history in [its store](/reference/threads/bindings/store), every bar it publishes included, and serves [`bars`](/reference/threads/tools/bars) from it, filling gaps from the venue.
+5. Bars from a simulated thread are made up. Its manifest says so with `simulated: true`, and the item carries nothing more: a listener knows from the room's thread.
+6. Agentix doesn't keep a thread's bars. A decision keeps a fingerprint of what it read: a short hash, so the same bars can be checked later.
 
 ## Example
 

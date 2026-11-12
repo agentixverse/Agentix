@@ -1,5 +1,5 @@
 /**
- * The toolsets, by agent: a manager's execution tools while its mission is open, the compliance officer's research and proposal tools.
+ * The toolsets, by agent: the scout's `close` and `arm_stop` while its mission is live, the compliance officer's research and proposal tools.
  *
  * Owns:    —
  * Offers:  —

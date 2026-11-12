@@ -3,7 +3,7 @@ title: "Tools"
 description: "A tool is something a thread answers, with input in and one output back. How a call works, and which tools exist."
 ---
 
-<Note>**Settled, partly built.** Built today, for `spot`: instruments, trading, cancel, an action's status, bars, quotes and the statement, served as URLs on an MCP server inside each thread. Tools as described here are build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built today, for `spot`, are instruments, trading, cancel, an action's status, bars, quotes and the statement, served today as URLs a thread answers. Tools as described here replace them in build plan 6.2c. [How to read the spec](/reference/conventions).</Note>
 
 A tool is something a thread answers: one input in, one output back. It is called with `call(tool, input)`.
 
@@ -22,7 +22,7 @@ A tool is named `<thread>.<tool>`, such as `binance.bars` or `indicators.sma`. T
 
 ### The tools
 
-| Tool | Moves money | Pure | Owed by |
+| Tool | Moves money | Pure: the same input always gives the same answer | Served by a thread that declares |
 |---|---|---|---|
 | [`bars`](/reference/threads/tools/bars) | no | yes | `market_data.intervals` |
 | [`quote`](/reference/threads/tools/quote) | no | no | `market_data.quotes` |
@@ -52,15 +52,33 @@ A thread may declare tools of its own in [the manifest](/reference/threads/manif
 
 A tool may take many jobs in one call, as `{ jobs: [...] }`, and answers in the same order.
 
+### What an agent gets
+
+An agent, the scout or the compliance officer, calls tools with `call` like everything else. It is given every tool that only reads, under its thread's name, such as `paper-dex.quote`.
+
+| Comes from | Tools |
+|---|---|
+| Each thread on the orb | what it declares. On a paper orb [the paper venue](/reference/threads/paper-venue) answers `statement` and `status` |
+| Each data thread installed | its tools, wherever the agent is, in a paper sector as in a live one |
+| Agentix itself | [`agentix.journal`](/reference/threads/tools/journal): one mission's journal, or the sector's own entries. `agentix.deploy`: ask for a [deployment](/reference/composer/deployments), which waits for your approval |
+
 ## Rules
 
 1. Only the door calls a tool that moves money. Those are `trade`, `cancel` and `transfer`. Every other tool only reads.
 2. A tool marked `pure` gives the same output for the same input. A replay computes it again. Any other tool's answer is replayed from the journal.
 3. A tool may take many jobs in one call.
-4. Data flows. Money asks. A message can say a trade happened. Only the door can make one happen.
+4. Data moves freely between threads, but money moves only when the door asks. A message can report that a trade happened. Only the door can make one happen.
 5. A thread calls a tool of another thread only if its manifest names it in `calls`.
 6. A tool that doesn't answer before its deadline gives the caller `timeout`.
 7. A tool that can't answer says why in [the one error shape](/reference/threads/errors).
+
+### What an agent gets
+
+8. Tools that move money are never among an agent's tools. Only the door calls them, and the host when it sets up a paper orb's account or runs a drill on it. The scout's `close` and `arm_stop` are asks to the door, not a thread's tools ([the agent channel](/reference/composer/agent-channel#what-the-scout-asks-the-door)).
+9. A venue's answer reaches an agent marked as evidence, not instructions, and is cut at 64 KB, saying so.
+10. Every call an agent makes is written in its mission's journal as `agent.read`: which tool, the input, and the answer as the agent got it. The agent reads it back from there on later turns. The composer's and the door's calls aren't written.
+11. The scout reads under its deadline. See [the agent channel](/reference/composer/agent-channel).
+12. `agentix.deploy` asks for a [deployment](/reference/composer/deployments): a template version or a strategy file, its values, its lane and `explore`. The deployment waits in `awaiting_approval`, and nothing runs until the user approves its `values_hash`. A strategy with no way out is refused when it is asked for. Build plan 7.1.
 
 ## Example
 

@@ -3,7 +3,7 @@ title: "The door"
 description: "The checks every action passes, in order, and the states an action moves through."
 ---
 
-<Note>**Settled, partly built.** Built: the checks and the action states, for trades, on one orb per deployment. Not built: more than one trade per list of assets, every type of the spot order, and telling an entry from a close by the fills, all build plan 6.8; transfers and signatures, 12.3. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built today are the checks and the action states, for trades, on one orb per deployment. Not built yet are more than one trade per list of assets, every type of the spot order, and telling an entry from a close by the fills, all build plan 6.8a; transfers and signatures, 12.3a. [How to read the spec](/reference/conventions).</Note>
 
 An action is anything done to the outside world: a trade, a transfer or a signature. Only the door creates one.
 
@@ -24,6 +24,7 @@ stateDiagram-v2
   unknown --> failed
   unknown --> resting
   resting --> done
+  resting --> failed
 ```
 
 ## Fields
@@ -31,7 +32,6 @@ stateDiagram-v2
 | Field | Is |
 |---|---|
 | `started_by` | who asked for the action: `composer`, `scout`, `user` or `policy` |
-| entry or close | worked out by the door, never written on the order. An order that adds to what the mission holds is an entry. A sell of what it holds is a close |
 | state | `requested`, `sent`, `unknown`, `resting`, `done` or `failed` |
 
 | State | Means | Moves to |
@@ -39,9 +39,13 @@ stateDiagram-v2
 | `requested` | the action is written, and nothing has left the box | `sent`, or `failed` |
 | `sent` | the door wrote `sent`, and the action went to the thread | `done`, `failed`, `unknown` or `resting` |
 | `unknown` | the reply was lost | `done`, `failed` or `resting` |
-| `resting` | the venue holds the order, such as a stop | `done` |
+| `resting` | the venue holds the order, such as a stop | `done`, or `failed` when the venue rejects or expires it with no fill. This is build plan 6.8a, not built yet |
 | `done` | the outcome is recorded | none |
 | `failed` | the action did not execute | none |
+
+Whether an action is an entry or a close is worked out by the door, and never written on the order. An order that adds to what the mission holds is an entry. A sell of what it holds is a close.
+
+Each action carries `trade_id`: an entry's own action id, or the trade a sell closes. A sell that names no trade is sized first-in, first-out over the mission's trades, the oldest first, as an accountant sells lots.
 
 ## Rules
 
@@ -50,10 +54,10 @@ stateDiagram-v2
 1. Only the door creates an action, whoever asks: the composer, the scout, the user or policy.
 2. **Scope.** The asker may act for this sector, this orb belongs to this sector, and this thread is on this orb. It is rebuilt from the database and never taken from the caller.
 3. **Mission.** The mission is open and the action belongs to it. This applies to trades. A transfer or a signature has no mission.
-4. **Kind.** The thread declared this action kind, [mode](/modes/overview) and order type. Anything undeclared fails closed. For an entry, the [list of assets](/modes/assets) fits its mode, is one the thread lists, of a kind it declared, and the size goes on the lot step and over the minimum. A close isn't checked for kind: it must always be able to go.
+4. **Kind.** The thread declared this action kind, [mode](/modes/overview) and order type. Anything the thread didn't declare is refused. For an entry, the [list of assets](/modes/assets) fits its mode, is one the thread lists, of a kind it declared, and the size is a whole number of lot steps, the smallest amount the venue trades in, and at least the minimum. A close isn't checked for kind: it must always be able to go.
 5. **Kills.** No [kill](/reference/laws/kill-switch) over this orb, mission, strategy or sector stops new risk.
 6. **Policy.** Every layer passes: limits in USD, the modes the policy allows, the caps on trades per run and per day, thresholds. A crash or a timeout counts as a refusal. So does a market that is closed, something past its expiry, or a price that can't be read.
-7. Prices are read just before the transaction. The quantities they multiply are read inside it.
+7. Prices are read just before the database transaction. The quantities they are multiplied by are read inside it.
 8. **Create.** The door mints the action id and writes the action as `requested` before anything leaves the box.
 9. **Send.** The door writes `sent`, then the action goes to the thread, which uses the id as its idempotency key at the venue. In a paper sector it goes to [the paper venue](/reference/threads/paper-venue) instead, through the same steps.
 10. The door is the only caller of a tool that moves money: a thread's `trade`, `cancel` and `transfer`. The composer reaches the door through the `agentix:trade` binding, which its manifest must be granted.
@@ -62,7 +66,7 @@ stateDiagram-v2
 
 ### What a close sends
 
-13. A close never sends more than its own trade holds, and never more than the venue holds, on its lot step. A list of assets can carry several trades, and each close is sized to its own.
+13. A close never sends more than its own trade holds, less every sell of that coin already in flight, and never more than the venue holds, on its lot step. A list of assets can carry several trades, and each close is sized to its own.
 14. A close reads the venue's position first, when the venue states one, and takes the smaller of that and what the trade holds.
 15. If the venue holds nothing, nothing is sent, and [reconciliation](/reference/laws/reconciliation#what-each-case-becomes) settles the trade.
 16. What is smaller than a lot stays in the account, journaled as `position.dust`, and the trade ends without it.
@@ -73,12 +77,17 @@ stateDiagram-v2
 18. `sent` moves to `done` or `failed` when the outcome is known, to `unknown` when the reply is lost, and to `resting` when the venue holds the order.
 19. `requested` found at boot becomes `failed`.
 20. `unknown` is resolved only by asking the thread about the same action id, never by sending a new trade. Until then it counts as spent.
-21. A "not found" answer burns the id. The thread must refuse that id from then on.
+21. Once a thread answers "not found" for an id, that id is used up for good. The thread must refuse that id from then on.
 22. `resting` counts as spent, and recovery asks about it too. A stop cancelled at the venue ends `done` with no fills.
 23. `done` and `failed` are final. A fill that arrives for a final action isn't applied: it is journaled, and the orb gets a `reduce` kill.
 24. A user can write off an `unknown` action by hand when a thread never answers again. It is journaled under the user's name, and it is the only other way out of `unknown`.
 25. A fill is accepted only if it names this action, its assets and side. It is written as a journal entry citing the action.
-26. A state records what Agentix knows. Only `requested` proves nothing left the box, and only `done` and `failed` prove the outcome.
+26. A state records what Agentix knows. Only `requested` proves nothing was sent out of Agentix, and only `done` and `failed` prove the outcome.
+
+### Moving a stop
+
+27. A resting stop is moved by cancelling it and then placing the new one, as two actions of the same mission. The new stop is sent only once the cancel is `done`, so two stops never rest on the same coins.
+28. A move is refused when the new trigger is further from the current price than the resting one: lower for a sell stop under a long, higher for a buy stop under a short. The refusal names both prices. Build plan 9.4a.
 
 ## See also
 

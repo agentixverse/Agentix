@@ -3,7 +3,7 @@ title: "statement room"
 description: "The room statement.{orb} carries the newest statement of the orb's account."
 ---
 
-<Note>**Settled, not built.** Build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** Build plan 6.2c. [How to read the spec](/reference/conventions).</Note>
 
 The statement room carries the newest [statement](/reference/threads/tools/statement) of one orb's account. It is private to that orb.
 
@@ -23,9 +23,9 @@ Item body: [a statement](/reference/threads/tools/statement#schema).
 ## Rules
 
 1. The newest statement is the one item in the room.
-2. A statement's `lines` repeat from one statement to the next. Agentix posts each once.
+2. A statement's `lines` can repeat from one statement to the next. Agentix records each line once.
 3. A statement's `as_of` is no later than when the read began.
-4. A thread that declares `statement` and publishes none for three clock messages leaves its orb [unverified](/reference/laws/reconciliation#what-each-case-becomes).
+4. A thread that declares `statement` and publishes none for 3 minutes leaves its orb [unverified](/reference/laws/reconciliation#what-each-case-becomes).
 
 ## A thread declares
 

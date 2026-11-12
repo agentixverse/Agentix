@@ -3,6 +3,8 @@ title: "Policy"
 description: "Rules that belong to a place. Change them, never skip them."
 ---
 
+<Note>**Settled, partly built.** Caps on trades per run and per day are build plan 6.7c. The reserve floor and the tradespace's own layer are 8.1b; their fields are on [the policy reference](/reference/laws/policy). [How to read the spec](/reference/conventions).</Note>
+
 A policy is a file that belongs to a place: the tradespace, a [sector](/concepts/sector), an [orb](/concepts/orb) or a deployment. It never belongs to a strategy. It holds **thresholds**, each a formula with a kill level, and **context**, prose the scout reads. Thresholds are enforced. Context advises.
 
 ## Layers
@@ -11,16 +13,16 @@ Every layer must pass.
 
 | Layer | Example |
 |---|---|
-| Tradespace | at most 20% of USDC holdings at risk |
-| Sector | reserve floor 1,000 USDC; at most 3 open missions; at most 20 trades a day; the modes it may open |
+| Tradespace | at most 20% of the live sectors' value at risk, in USD |
+| Sector | reserve floor $1,000; `max_open_missions` 3, counting runs only; `max_trades_per_day` 20; the modes it may open |
 | Orb | only ETH/USDC; at most $100 per trade; at most $1,000 in positions; no weekend trading |
-| Deployment | the strategy's own thresholds; at most 5 trades in one run |
+| Deployment | the strategy's own thresholds; `max_trades_per_run` 5 |
 
 - A strategy can tighten a policy, never loosen it.
 - **Every limit is in USD, so one limit measures every trade,** whatever it trades, at [what it can lose](/reference/threads/tools/instruments#what-a-usd-limit-measures), valued at [your price source](/reference/threads/tools/quote#the-price-source). Its amount is a whole number at 8 places: $100 is `10000000000`. A limit in any other asset is refused when you save it. This was decided on 2026-11-02, after a limit of 100 USDC let a trade of 5 ETH through, and kept on 2026-11-07.
-- **Trades are capped, not held back.** A strategy may open many trades in one [run](/reference/composer/missions), on one coin or several. You set how many may open per run and per day, and how much money may go out. Past a cap the door refuses the open, and no new exploration starts. Not built: 6.7.
-- **A price that can't be read refuses the trade.** No source, a source that is down, an old price: nothing opens. The same limit never stops a close.
-- **An entry is measured 1% high,** since the price can move before it fills. A position that grows in USD as the price rises blocks new entries, and never force-sells. A threshold can do that if you want it.
+- **Trades are capped, not held back.** A strategy may open many trades in one [run](/reference/composer/missions), on one coin or several. You set `max_trades_per_run`, `max_trades_per_day` and `max_out_per_day`, the last in USD like every limit. A day is the UTC calendar day. Past a cap the door refuses the open, and no new exploration starts. These caps are build plan 6.7c.
+- **A price that can't be read refuses the trade.** With no source, a source that is down, or an old price, nothing opens. A price that can't be read never stops a close.
+- **An entry is valued 1% above the current price,** since the price can move before it fills. A position that grows in USD as the price rises blocks new entries, and never force-sells. A threshold can do that if you want it.
 - **Your mandate is the modes you allow.** `modes` on the sector lists the [modes](/modes/overview) it may open, such as `["spot"]`. Shorting, leverage and lending are each a mode, so this is where you allow them, and a thread must also declare the mode. Left out, any built mode a thread declares may open. `spot` can't open with a sell: a short is [a mode of its own](/modes/borrowed).
 - You can change a policy. You can't bypass it, even for your own trades.
 
@@ -36,8 +38,8 @@ Policy is not a gate in front of the door. A second gate could be walked around,
 | **The host** | on every bar close and every fill | a violated threshold raises a [kill](/reference/laws/kill-switch): `reduce` stops new trades in its scope; `flatten` also closes everything in it through the door, so nothing new opens behind it. It stands until it clears or you lift it, so a crash or a `freeze` only delays the closes |
 | **Venue** | where the thread supports it | stops rest at the venue, so they hold while Agentix is offline |
 
-- **Pre-check:** the door is asked the same question first without creating anything, so an order that would be refused costs no model call. Only the real check counts.
+- **The door is asked first in a pre-check,** the same question without creating anything, so an order that would be refused costs no model call. Only the real check counts.
 - **[Reconciliation](/reference/laws/reconciliation)** checks Agentix's record against the venue's statement, in double entry. A difference nobody has explained waits in suspense, and the orb takes no new risk until it clears.
-- **A threshold** is an [expression](/concepts/strategies#a-block) over the sector's facts: open missions, fills, and realized P&L per asset. The host evaluates it on every bar close and every fill, and the door evaluates the same one before a trade opens, reading the facts as if it had. So a limit on open missions refuses the trade that would break it, rather than raising a kill after. It is checked when it is saved, so it always finishes. It is stored when it changes. **If it fails to evaluate, it counts as violated**, and the kill names it.
+- **A threshold** is an [expression](/concepts/strategies#a-block) over the sector's facts: open missions, fills, and realized P&L per asset. The host evaluates it on every bar close and every fill, and the door evaluates the same one before a trade opens, reading the facts as they would be once that trade had opened. So a limit on open missions refuses the trade that would break it, rather than raising a kill after. It is checked when it is saved, so it always finishes. It is stored when it changes. **If it fails to evaluate, it counts as violated**, and the kill names it.
 - **Getting out is never refused by risk limits.** A sell of what a mission holds always goes, for no more than it holds **minus sells already on their way**. A resting stop is cancelled before anything else sells the same coins; otherwise both would fire, and the second would sell what is gone.
 - The UI says which limits hold offline and which only hold while Agentix runs.

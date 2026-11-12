@@ -3,7 +3,7 @@ title: "all"
 description: "A group whose children listen at the same time."
 ---
 
-<Note>**Settled, not built.** Build plan 6.4. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** Build plan 6.4b. [How to read the spec](/reference/conventions).</Note>
 
 An `all` holds blocks and groups that listen at the same time.
 
@@ -23,7 +23,14 @@ An `all` holds blocks and groups that listen at the same time.
 
 ## Use
 
-A stop, a time exit and a news listener over one open trade.
+Use an `all` to guard one open trade with a stop, a time exit and a news listener at the same time.
+
+## Rules
+
+1. Every child starts listening when the `all` starts.
+2. The `all` ends when the trade it guards is out: the mission's fills show it holds nothing of the assets it traded, and nothing is in flight. Its children still listening then stop. An `all` whose mission holds nothing and has nothing in flight when it starts never ends this way: it passes when any one of its children passes.
+3. When one child sells everything, the others keep listening until the fill lands. A sell of theirs for what is already gone is refused by the door ([the door](/reference/laws/door), rule 13).
+4. When the `all` ends, it passes, and the block after it in its `line` runs.
 
 ## See also
 

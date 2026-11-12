@@ -1,0 +1,48 @@
+---
+title: "Valuation"
+description: "How every money number you see is valued in US dollars, with when it was true and what it covers."
+---
+
+<Note>**Settled, partly built.** Valuing any amount in USD from your price source is built (build history 1.4). The views below are build plan 8.1a. [How to read the spec](/reference/conventions).</Note>
+
+A money view is a sum in US dollars from the books, with the time it was true and the holdings it covers.
+
+## Schema
+
+```json
+{ "usd": { "amount": "123400000000", "asset": "fiat:usd", "decimals": 8 },
+  "as_of": 1793106000000,
+  "source": "binance",
+  "coverage": { "priced": ["binance:ETH", "binance:USDC"],
+                "unpriced": [{ "asset": "binance:PEPE", "why": "the source has no price for it" }] } }
+```
+
+## Rules
+
+1. **A view's `usd` sums only what was priced.** Nothing unpriced is counted as zero or guessed.
+2. **Every holding is in `coverage`,** either priced or unpriced with the reason, so a reader can see what the sum leaves out.
+3. **A view's `as_of` is the oldest price it used.**
+4. **Prices come from your price source,** by [the price source's rules](/reference/threads/tools/quote#the-price-source). A price older than 60 seconds is unpriced, unless the market is closed, when the view says `closed`.
+5. **A view of a sector or an orb is read from the books:** positions and postings, never a thread's own numbers.
+6. **A fill is valued at its own price and time.** Where the source can't say what a price was then, the fill is unpriced, with that reason.
+7. **A figure that can't be worked out says why,** and is never shown as zero.
+
+## Figures
+
+| Figure | Is | Counted over |
+|---|---|---|
+| Against inflation | your result in USD over the window, beside a configured yearly rate shown with its source, pro-rated by days | 30 and 90 days |
+| Win rate | wins over wins and losses, with both counts; a trade that broke even counts in neither and is shown | every closed mission in the window |
+| Deepest loss from a peak | the largest fall of the sector's value from a high, in percent | 7 and 30 days |
+| Results per coin | realized result in USD, per list of assets | the window |
+| Money at risk from stops | for each open trade with a stop, what it would lose if the stop filled at its price, in USD | now |
+| Deployed | the USD value of what each deployment holds | now |
+
+## Routes
+
+| Route | Gives |
+|---|---|
+| `GET /sectors/:id/value` | the sector's value, as a money view |
+| `GET /orbs/:id/value` | the orb's value, as a money view |
+| `GET /orbs/:id/balances` | each asset held, with its `usd` and `as_of`, or `unpriced` with the reason |
+| `GET /sectors/:id/figures` | the figures above, each a money view or a count, each saying its window |

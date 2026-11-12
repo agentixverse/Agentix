@@ -5,7 +5,7 @@ description: "A thread's private state, as storage::isolated and storage::networ
 
 <Note>**Built.** `env.storage`. [How to read the spec](/reference/conventions).</Note>
 
-Storage is private state for a thread on one orb. It is never the truth about money.
+Storage is private state for a thread on one orb. It never holds the record of money.
 
 ## Schema
 
@@ -24,8 +24,8 @@ permissions: ["storage::isolated"]   // or "storage::network"
 
 1. `storage::isolated` is versioned: a write sends the version it read.
 2. `storage::network` has one writer. It is one orb's, never another's.
-3. At most 16 MiB each.
-4. Never the truth about money.
+3. Each thread's storage on each orb holds at most 16 MiB.
+4. It never holds the record of money.
 
 ## See also
 

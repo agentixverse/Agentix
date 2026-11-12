@@ -3,7 +3,7 @@ title: "Orbs"
 description: "One account where money sits, made by one network thread for its whole life."
 ---
 
-<Note>**Settled, partly built.** Built: an orb made by one network thread, with its extensions, its policy, and on paper its starting money. One strategy across several orbs is build plan 6.9. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built today is an orb made by one network thread, with its extensions, its policy, and on paper its starting money. One strategy across several orbs is build plan 6.9. [How to read the spec](/reference/conventions).</Note>
 
 **An orb is one account where money sits:** a Binance account, a wallet on a chain, a paper account. A [sector](/concepts/sector) holds as many as you like, and every trade happens in one of them.
 
@@ -17,7 +17,7 @@ description: "One account where money sits, made by one network thread for its w
 
 ## What the orb holds, and what a mission holds
 
-**The orb's balance is what its venue says.** It comes from its network thread's statement.
+**The orb's balance is what its venue says.** It comes from its network thread's statement: the balances, positions and open orders the venue reports.
 
 **A mission's position is what that mission's own fills add up to.** The two are kept apart on purpose. If an orb already held 2 ETH and a mission buys and sells 0.25, the mission holds nothing and the orb still holds 2 ETH. So a mission never sells coins it didn't buy.
 
@@ -31,21 +31,21 @@ description: "One account where money sits, made by one network thread for its w
 ## Its own settings
 
 - **[Policy](/concepts/policy).** An orb can have rules of its own: only ETH/USDC, at most $100 a trade, no trading at weekends. The sector's and the tradespace's rules still apply over it.
-- **[Funding](/modes/funding).** How the whole account backs its positions, such as `cash` or `cross`. It is fixed for the orb's life at first, because venues often won't change it while anything is open. Every orb is `cash` today; the others come with the first mode that needs them, build plan 12.1.
+- **[Where its money came from](/reference/laws/reconciliation#where-the-money-came-from).** Every amount on it is contributed, moved, borrowed or earned, so a loan is never mistaken for your money.
 
 ## Checked against its venue
 
 **Agentix keeps its own record of every orb, and checks it against the venue's statement.**
 
 - **A difference nobody can explain waits in suspense, and the orb takes no new risk** until it is explained. See [reconciliation](/concepts/reconciliation).
-- **An orb whose thread sends no statement for a while is unverified:** no new risk, and only the closes you start.
+- **An orb whose thread sends no statement for 3 minutes is unverified:** no new risk, and only the closes you start.
 - **An orb whose thread stops answering takes no new trades,** and closes still go.
 
 ## A paper orb
 
 **A paper orb lives in a paper sector.** It uses the real thread with its real prices, and [the paper venue](/concepts/paper-venue) answers its orders from a made-up account.
 
-- **Its starting money is always stated.** There is no default wallet, because a default would hide how much a result depended on it.
+- **Its starting money is always stated.** There is no default starting balance, because a default would hide how much a result depended on it.
 - **A reset is a new orb.** Nothing in the record is deleted.
 
 ## Its life

@@ -13,10 +13,10 @@ description: "Sell an option and collect the premium."
 |---|---|
 | **Its list** | `[option]`, as [`option`](/reference/modes/option/overview) |
 | **You hold** | a short option, with margin against it |
-| **Worst case** | can pass the margin. A sold call has no ceiling |
+| **Worst case** | the loss can be larger than the margin. A sold call's loss has no ceiling |
 | **A thread declares** | `trade: { "option::written": { order_types: ["market"], sides: ["short"] } }` |
 | **A thread serves** | as [`option`](/reference/modes/option/overview), plus how the venue works out margin |
-| **A USD limit measures** | notional: today's size of the position stands in for a loss with no ceiling |
+| **A USD limit measures** | the notional, the position's size at today's price, since a loss with no ceiling can't be measured |
 | **Money in the books** | the premium in, margin set aside, and settlement at expiry as a `line` |
 | **Rehearsal** | refused until a venue's margin sum for options can be followed. It moves with the option's price, not only the coin's |
 | **`agx test` proves** | policy must allow it, and settlement reaches the statement |

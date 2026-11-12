@@ -40,7 +40,7 @@ A tool takes the list as it is:
 
 ### In a room's name
 
-The parts of a list join with `-`. A `-`, `.`, `%` or `*` inside a part is percent-encoded. No two lists share a room, and one list is one word:
+The parts of a list join with `-`. A `-`, `.`, `%` or `*` inside a part is percent-encoded. Two lists never share a room, and a list is written as one word in the room's name:
 
 ```text
 market.binance.binance:ETH-binance:USDT.quote
@@ -48,7 +48,7 @@ market.binance.binance:ETH-binance:USDT.quote
 
 ### The shape of a list
 
-A mode declares its shape, and a place is either a name or a list of them.
+A mode declares its shape. Each place in the shape holds either one name or a list of names.
 
 ```js
 spot:             { assets: ["base", "quote"] }
@@ -58,7 +58,7 @@ stock:            { assets: ["share"] }
 "lend::borrow":   { assets: [{ list: "collateral", min: 1, max: 10 }, { list: "owes", min: 1, max: 1 }] }
 ```
 
-- **A name is one asset,** in the `type:address` form of [the spec](/reference/threads/assets), such as `binance:ETH`. Short names are used on these pages to keep them readable.
+- **A name is one asset,** in the `type:address` form of [the spec](/reference/threads/assets), such as `binance:ETH`. Some examples shorten names, so `ETH` stands for `binance:ETH`.
 - **A list has a minimum and a maximum.** Every level is bounded.
 - **The depth is whatever the shape says,** and a list that goes deeper is refused.
 
@@ -79,7 +79,7 @@ The same few helpers run wherever a list arrives: at install, at deploy, at the 
 | Not in the list | Where it goes |
 |---|---|
 | How much, which side, leverage, a price range | the rest of [the mode's order](/modes/overview#an-order), beside the list |
-| How an account is funded | [the orb's funding](/modes/funding) |
+| Where an account's money came from | [the sources in the books](/reference/laws/reconciliation#where-the-money-came-from) |
 | Which account | the `trade` connection's [lane](/concepts/strategies#lanes) |
 | What a block reads, beyond the list | the block |
 | A name to show the user | the thread's `display` in the `instruments` tool, such as `ETH/USDC`. Nothing reads it |
@@ -99,10 +99,10 @@ A tool takes the list as its `assets` input: `call("binance.bars", { assets: ["b
 
 | What is wanted | How it's said | Status |
 |---|---|---|
-| The same rule on each list | a connection's lists: a group with `each` runs one copy per list | 6.4 |
-| One decision over them all, such as holding the strongest three | a block outside the `each` group: it sees every list together, and the runtime ranks them ([connections](/reference/composer/connections)) | 6.4 |
-| Lists that open and close as one, such as a basis trade | `together`, a group of its own, not built (build plan 12.4) | 12.4 |
-| Each inner list moving as one basket, `[[s1, s2, s3], [s4]]` | `together`, once per basket | 12.4 |
+| The same rule on each list | a connection's lists: a group with `each` runs one copy per list | 6.3 |
+| One decision over them all, such as holding the strongest three | a block outside the `each` group: it sees every list together, and the runtime ranks them ([connections](/reference/composer/connections)) | 6.4a to 6.4c |
+| Lists that open and close as one, such as a basis trade | `together`, a group of its own, not built (build plan 12.4a) | 12.4a |
+| Each inner list moving as one basket, `[[s1, s2, s3], [s4]]` | `together`, once per basket | 12.4a |
 
 ## Rules
 

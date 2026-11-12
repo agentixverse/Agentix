@@ -3,9 +3,9 @@ title: "The paper venue"
 description: "How a paper sector trades on a real thread's real data, without an order ever reaching the venue."
 ---
 
-<Note>**Built (build plans 2.1b, 2.2, 3.1e):** the paper venue in front of a real thread, starting money, balance checks and holds, fills, wake and replay, the statement and drills. Limit orders come with build plan 9.4; until then the door sends only market and `stop_loss` orders. A paper orb's reports don't list [the gaps below](#what-it-cant-show) until build plan 8.1.</Note>
+<Note>**Built** (build plans 2.1b, 2.2, 3.1e). Built today are the paper venue in front of a real thread, starting money, balance checks and holds, fills, wake and replay, the statement and drills. Not built yet are the composer and its scouts running on it (6.8a and 6.8b), and fills published in the orders room (6.2a to 6.2d). Limit orders come with build plan 9.4b; until then the door sends only market and `stop_loss` orders. A paper orb's reports don't list [the gaps below](#what-it-cant-show) until build plan 8.1a and 8.1b.</Note>
 
-A paper orb uses the real thread, such as Binance, with its real prices and its real rules. Everything above the thread runs as it does live: the composer, the scouts, the door, the kill switch, the journal and the books. **Only the spec's money routes are replaced,** by a venue that keeps a simulated account. The thread and its author have nothing to do for this.
+A paper orb uses the real thread, such as Binance, with its real prices and its real rules. Everything above the thread runs as it does live: the composer, the scouts, the door, the kill switch, the journal and the books. **Only the calls that move money are replaced,** by a venue that keeps a simulated account. The thread and its author have nothing to do for this.
 
 ## Who answers what
 
@@ -24,7 +24,7 @@ The paper venue isn't a thread that is installed or attached. On a paper orb eac
 
 **The thread's `trade` is never called.** Every call to a tool that moves money on a paper orb stops at the paper venue, before the thread.
 
-**What this doesn't stop:** a thread that starts a real order by itself, from a call or on the clock. With no key the venue refuses it, and with one the user is trusting what was installed, as live. A key given to a paper orb must have trading rights off.
+This doesn't stop a thread that starts a real order by itself, from a call or on the clock. With no key, the venue refuses that order. With a key, the user is trusting what was installed, exactly as on a live orb. A key given to a paper orb must have trading rights off.
 
 The thread isn't told it is on paper. Paper doesn't exercise a thread's order code.
 
@@ -46,7 +46,7 @@ A venue that needs a login for its data needs one here too, through [secrets](/r
 
 ## What it trades
 
-**[`spot`](/modes/outright#spot), which only opens long.** A test and a paper orb trade the modes that are built, and refuse the rest with a plain reason. A mode's [own spec](/modes/overview) says how it would be rehearsed, and what that can't show.
+**The paper venue trades [`spot`](/modes/outright#spot),** where a position starts with a buy and never with a sell. A test and a paper orb trade the modes that are built, and refuse the rest with a plain reason. A mode's [own spec](/modes/overview) says how it would be rehearsed, and what that can't show.
 
 ## Its account
 
@@ -54,7 +54,7 @@ The venue refuses what a real venue would refuse. **An order that can't be paid 
 
 - **A market buy** needs its cost and fee, at the price it would fill, out of what is free.
 - **A limit buy** holds its cost and fee while it rests. **A resting sell or stop** holds its coins.
-- **A sell for more than is held is rejected,** close or not, and so is a size off the lot step. The door sizes a close from what the venue holds, as it must live. [What is too small to sell](/reference/laws/door#what-a-close-sends) stays in the account.
+- **A sell for more than is held is rejected,** close or not, and so is a size off the lot step. The door sizes a close from what the venue holds, as it does on a live orb. [What is too small to sell](/reference/laws/door#what-a-close-sends) stays in the account.
 - **The fee can come out of the coin received.** Buy 1 ETH and 0.999 may be held. This is the default.
 - **Every action id acts once.** The same id gets the same answer, and an id answered as not found is burned, as [the door](/reference/laws/door#what-moves-an-action) requires of every venue.
 
@@ -70,7 +70,7 @@ Each order reads the price after the configured delay, then takes the first of t
 | bars only | at the next bar's open, plus the configured slippage, capped to the configured share of the bar's volume |
 
 - **A stop** fires when the price reaches it, then fills as a market order. When the price gaps past it, it fills at the gap, not at the trigger.
-- **It refuses to guess.** A quote that is old, one-sided or crossed rejects the order. So does a closed market or something the thread no longer lists. Resting orders wait.
+- **It refuses to guess.** A quote that is old, has a price on one side only, or has its bid above its ask rejects the order. So does a closed market or something the thread no longer lists. Resting orders wait.
 
 **The costs are the [same settings as a test's](/concepts/strategies#a-test):** fee, slippage, delay and share of volume, plus which coin pays the fee, given as `costs` when the orb is made. If one is left out: a 10 basis point fee, 5 of slippage, no delay, all of a bar's volume, and the fee from the coin received.
 
@@ -84,12 +84,12 @@ Each order reads the price after the configured delay, then takes the first of t
 
 The paper venue **wakes and replays**. It doesn't run between wakes. All its state is in the orb's account, including `checked_to`, the time it has replayed up to.
 
-**What wakes it:**
+Two things wake it.
 
-- **A call:** an order, a cancel, or a call for its statement.
-- **The clock:** it listens to a clock room, as any thread with a statement does, then replays and broadcasts its statement and any fills. Each wake with an order resting reads from the thread, and those reads share a rate limit with any live orb on the same machine.
+- **A call wakes it:** an order, a cancel, or a call for its statement.
+- **The clock wakes it.** It listens to a clock room, as any thread with a statement does, then replays and broadcasts its statement and any fills. Each wake with an order resting reads from the thread, and those reads share a rate limit with any live orb on the same machine.
 
-**Each wake does the same thing:**
+Each wake does the same thing.
 
 <Steps>
   <Step title="Replay">It reads the bars since `checked_to` at the thread's finest interval, oldest first, and checks each resting order against each bar.</Step>
@@ -126,7 +126,7 @@ A **drill** is run with `POST /orbs/:id/drills`. Each is journaled as a drill.
 
 | Asked for | Answer |
 |---|---|
-| `transfer`, a bridge | refused: a real transfer is checked by limits and cooling-off that a simulation wouldn't prove |
+| `transfer`, a bridge | refused. A real transfer is checked against limits and a waiting period for new addresses, and a simulation wouldn't prove either |
 | A signature | refused: the wallet impl signs nothing on a paper orb |
 | A thread's own lending, staking or other extras | not available |
 
@@ -136,18 +136,18 @@ A **drill** is run with `POST /orbs/:id/drills`. Each is journaled as a drill.
 
 `simulated: true` still means what it says: everything this thread says about money is made up. Such a thread runs only in a paper sector, keeps its bindings, and comes in two shapes.
 
-- **A venue of its own:** a network with a `statement`, whose thread or extension declares `trade`. No paper venue sits in front of it, and the thread answers its own orders. This is a **testnet, a demo account or a chain fork**, and it is the only kind that runs a thread's real order code. It is also what `fault-dex` and `binance-testnet` are. Keys and logins here belong to that test account. **It prices its own orb:** an orb on such a thread values its money from that thread, so another simulated thread installed beside it changes nothing.
-- **Prices only:** a network with no `statement`. The paper venue answers its orders, over made-up prices. This is `paper-net` and `paper-dex`, for working offline and for tests. Only a simulated thread can price them, so an orb on one is valued from the simulated thread that declares `quotes`, and the one its own sector holds comes first. Two that could both answer refuse, rather than pick.
+- **A thread with a venue of its own** is a network with a `statement`, whose thread or extension declares `trade`. No paper venue sits in front of it, and the thread answers its own orders. This is a **testnet, a demo account or a chain fork**, and it is the only kind that runs a thread's real order code. It is also what `fault-dex` and `binance-testnet` are. Keys and logins here belong to that test account. **It prices its own orb:** an orb on such a thread values its money from that thread, so another simulated thread installed beside it changes nothing.
+- **A thread with prices only** is a network with no `statement`. The paper venue answers its orders, over made-up prices. This is `paper-net` and `paper-dex`, for working offline and for tests. Only a simulated thread can price them, so an orb on one is valued from the simulated thread that declares `quotes`, and the one an orb in its own sector is made by comes first. Two that could both answer refuse, rather than pick.
 
 ## What it can't show
 
-Every paper report lists these, as a test's report lists its fidelity gaps.
+Every view of a paper orb lists these in `cant_show`, as a test's report lists its fidelity gaps ([valuation](/reference/laws/valuation)). Build plan 8.1a.
 
 - **The thread's order code never ran.** Placing, cancelling and reading the statement are untested until a testnet or a small live trade.
 - **Orders move nothing.** No market impact, and no queue.
 - **The fee is a default.** The account's real rate needs a login.
-- **The venue's other rejections don't happen:** rate limits, price bands, an account restriction.
-- **Stops are known late,** by up to one wake, and between wakes they are judged from bars, not ticks. Any decided across a gap are counted.
+- **The venue's other rejections don't happen,** such as rate limits, price bands or an account restriction.
+- **Stops are known late,** by up to one wake, and between wakes they are judged from bars, not ticks. Stops decided across a gap in the data are counted in the report.
 
 **Paper fills teach nothing about costs.** The [defaults measured from the user's own fills](/concepts/strategies#a-test) read live fills only.
 

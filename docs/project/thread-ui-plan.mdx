@@ -3,7 +3,7 @@ title: "Thread UI plan"
 description: "How one thread panel, with no author JavaScript, runs on the web and in the GPUI app without reaching anything else."
 ---
 
-<Warning>**This is a plan. Nothing here is built in the app or host; U0's test run is the only part that has run.** [UI panels](/reference/threads/panels) says what thread authors will get. This page says how it gets built, what a hostile panel will try, and what is still unknown. It is the last phase of the build plan, after 11.2. The evidence behind it is in `context/thread-ui-research.md`.</Warning>
+<Warning>**This is a plan. Nothing here is built in the app or host; U0's test run is the only part that has run.** [UI panels](/reference/threads/panels) says what thread authors will get. This page says how it gets built, what a hostile panel will try, and what is still unknown. It is phase 13 of the build plan. The evidence behind it is in `context/thread-ui-research.md`.</Warning>
 
 ## The decision
 
@@ -86,7 +86,7 @@ A panel with no logic names the `rooms` it listens to and the `tools` it calls i
 
 | Ask | Goes to | Allowed when | Never |
 |---|---|---|---|
-| `call`, `subscribe` | the thread, through [the gateway](/reference/threads/gateway) | the panel's manifest entry names the tool or room | reaches another thread or orb |
+| `call`, `subscribe` | the thread, through [`call` and `subscribe`](/reference/threads/rooms/overview#the-two-verbs) | the panel's manifest entry names the tool or room | reaches another thread or orb |
 | `connect` | the app, which draws its own secret field outside the panel, then the secret store | the slot is `connect` | the panel or its logic sees what you type |
 | `trade` | the scout, as [a trade you ask for](/concepts/strategies#a-trade-you-ask-for) | you clicked during this message, the thread declares `trade`, and no approval from this panel is open | reaches the door without your approval in the app |
 
@@ -238,7 +238,7 @@ The rest of the table is the check's refusals, which passed, or the real approva
 
 ### Bad logic
 
-U0 ran every row in both browsers, with hand-assembled hostile modules and a throwaway runtime, with its limit removed as the control. The Rust runtime is 13.6.
+U0 ran every row in both browsers, with hand-assembled hostile modules and a throwaway runtime, with its limit removed as the control. The Rust runtime is 13.7.
 
 | A module tries | Stopped by | Starting limit | U0 |
 |---|---|---|---|

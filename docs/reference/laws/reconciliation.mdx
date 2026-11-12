@@ -3,7 +3,7 @@ title: "Reconciliation"
 description: "How Agentix keeps its record in agreement with the platform's, and who settles a difference."
 ---
 
-<Note>**Built (build plans 2.2, 2.5):** everything on this page but two things. Adding up several trades on one coin before comparing is build plan 6.8; today a second trade would look like a stranger's position. The screen is 9.2; the [routes](#routes) behind it are built. [How to read the spec](/reference/conventions).</Note>
+<Note>**Built** (build plans 2.2, 2.5). Everything on this page is built but two things. Adding up several trades on one coin before comparing is build plan 6.8a; today a second trade would look like a stranger's position. Listening to the statement room, rather than asking, is 6.2a to 6.2d. The screen is 9.2a to 9.2e; the [routes](#routes) behind it are built. [How to read the spec](/reference/conventions).</Note>
 
 A thread speaks for a platform: an exchange, a chain, [the paper venue](/reference/threads/paper-venue). How it gets its data is its own business. What this page specifies is **the agreement between Agentix's record and the platform's statement**, and what happens when they disagree.
 
@@ -14,10 +14,12 @@ Every orb keeps its own accounts.
 | Account | Holds |
 |---|---|
 | `asset:<coin>` | what the orb holds of one coin, on the platform |
-| `position:<mission>` | what one mission holds of one list of assets, summed over its trades, in each coin |
+| `position:<mission>` | what one mission holds on this orb, summed over its trades here, in each coin |
 | `fees` | what the platform charged |
 | `pnl` | profit and loss realized by closing |
 | `external` | what the user moved in or out: deposits and withdrawals |
+| `transfer` | money moved to or from another of your orbs. Each side names the transfer's id |
+| `loan:<coin>` | what the orb owes the platform: what it borrowed, and the interest due |
 | `platform` | what the platform did on its own: a liquidation, funding, interest, a forced settlement |
 | `suspense` | **any difference nobody has explained yet** |
 
@@ -33,18 +35,42 @@ Every movement is **one entry with two sides that cancel out, coin by coin.** Se
 
 Entries are never changed or deleted. A correction is a new entry, naming who approved it.
 
+## Where the money came from
+
+Every amount on an orb has one source. Each source is a set of the accounts above, so the books already say it.
+
+| Source | Means | Accounts | Supplied by | Written when |
+|---|---|---|---|---|
+| **contributed** | money you put in | `external`, coming in | the thread, as a deposit in the statement's `lines` | the statement shows it |
+| **withdrawn** | money you took out | `external`, going out | the thread, as a withdrawal in `lines` | the statement shows it |
+| **moved** | the same money, now on another of your orbs | `transfer` | the door, which makes the transfer | the transfer's `fill` |
+| **borrowed** | money owed back | `loan:<coin>` | the thread, as the loan and its interest in the statement | the statement shows it |
+| **earned** | your result | `pnl`, `platform`, less `fees` | the door, from fills; the thread, for funding payments, interest and rewards in `lines` | each fill, and each such line |
+| unexplained | none of the above yet | `suspense` | reconciliation | a difference it can't name |
+
+What it is used for:
+
+| Question | Answered by |
+|---|---|
+| How much did you put in? | contributed, less withdrawn |
+| How much do you own? | everything held, less `loan:<coin>` |
+| How did you do? | earned |
+| How much is free to trade? | what you own and isn't held by a position. Borrowed money is never counted as free, so the [reserve floor](/reference/laws/policy) holds on your own money |
+
+What the venue requires as margin, and what it has free, is read from the statement as the venue says it. Agentix shows those numbers and never works them out itself, since only the venue's are true.
+
 ## What a thread provides
 
-Its statement: what the platform says the account holds at one moment. The thread publishes it in [the statement room](/reference/threads/rooms/statement), and answers [the `statement` tool](/reference/threads/tools/statement) when asked for one.
+A thread provides its statement, which is what the platform says the account holds at one moment. The thread publishes it in [the statement room](/reference/threads/rooms/statement), and answers [the `statement` tool](/reference/threads/tools/statement) when asked for one.
 
 ## The process
 
 <Steps>
-  <Step title="Match: code, exact">The thread publishes its statement in [the statement room](/reference/threads/rooms/statement), and reconciliation listens. If anything is still on its way, that statement is skipped, and the next one decides. An action stuck `unknown` doesn't skip it: the coins of that action's list aren't compared until it is answered, and everything else still is, so one lost reply can't blind the whole account. Otherwise Agentix's record and the statement are compared, account by account. A line carrying our `client_id` belongs to that action, so Agentix asks the thread about it, through the one path every fill takes. Anything still in flight is a **timing difference**: listed, not judged, until it clears. A line with no action explains itself: it posts to `external` if its kind says deposit, withdrawal or transfer, and to `platform` otherwise. Everything else goes to `suspense`. **The first statement opens the books:** whatever the account holds then posts to `external`.</Step>
-  <Step title="Freeze: code, at once">While `suspense` isn't zero for an orb, beyond a dust amount the user sets in USD, **the orb takes no new risk.** While a mission's position is in suspense, **its automatic actions are frozen**: its exits, its stops, its scout's tools. Both are reasons on the [kill switch](/reference/laws/kill-switch), and only clearing the suspense lifts them.</Step>
-  <Step title="Investigate: the compliance officer">Nothing calls it. It listens: a difference raises a kill, the kill opens an issue, and the officer hears the issue open. It reads the evidence for each suspense item: the statement's lines and open orders, the journal, the mission's own entries. It may ask the thread more read-only questions. It writes a finding: *"Binance liquidated the ETH position at 3,100 at 14:02. Order 88123, marked LIQUIDATION."*</Step>
+  <Step title="Match, exactly, in code">The thread publishes its statement in [the statement room](/reference/threads/rooms/statement), and reconciliation listens. If anything is still on its way, that statement is skipped, and the next one decides. An action stuck `unknown` doesn't skip it: the coins of that action's list aren't compared until it is answered, and everything else still is, so one lost reply can't blind the whole account. Otherwise Agentix's record and the statement are compared, account by account. A line carrying our `client_id` belongs to that action, so Agentix asks the thread about it, through the one path every fill takes. Anything still in flight is a **timing difference**: listed, not judged, until it clears. A line with no action is placed by its kind: a deposit, withdrawal or transfer posts to `external`, and anything else to `platform`. Everything else goes to `suspense`. **The first statement opens the books:** whatever the account holds then posts to `external`.</Step>
+  <Step title="Freeze, at once, in code">While `suspense` isn't zero for an orb, beyond a dust amount the user sets in USD, **the orb takes no new risk.** While a mission's position is in suspense, **its automatic actions are frozen**: its exits, its stops, its scout's tools. Both are reasons on the [kill switch](/reference/laws/kill-switch), and only clearing the suspense lifts them.</Step>
+  <Step title="Investigate: the compliance officer">Nothing calls the officer. It listens. A difference raises a kill, the kill opens an issue, and the officer is told the issue has opened. It reads the evidence for each suspense item: the statement's lines and open orders, the journal, the mission's own entries. It may ask the thread more read-only questions. It writes a finding: *"Binance liquidated the ETH position at 3,100 at 14:02. Order 88123, marked LIQUIDATION."*</Step>
   <Step title="Propose: the compliance officer">It proposes an adjusting entry: the accounts, the amounts, the explanation, and the statement lines it cites.</Step>
-  <Step title="Verify: code">The agent names the coin, the amount, the account and the lines. Code builds the entry, so it always cancels out. It must clear the suspense item exactly, against `platform`, `fees` or `external` and nothing else, citing lines that exist, each explaining only one entry. Anything else is rejected with the reason, and after three refusals it stops proposing and it goes to the user. The agent can't make up money.</Step>
+  <Step title="Verify, in code">The agent names the coin, the amount, the account and the lines. Code builds the entry, so it always cancels out. It must clear the suspense item exactly, against `platform`, `fees` or `external` and nothing else, citing lines that exist, each explaining only one entry. Anything else is rejected with the reason. After three refusals the officer stops proposing, and the item goes to the user. The agent can't make up money.</Step>
   <Step title="Approve">A small amount of a kind the platform names, such as a 1.20 USDC funding fee, is posted at once with the agent's note, once the user sets `auto_approve_usd`. Anything bigger, unusual, against the user's own money, or a position, goes to the user with the write-up: approve or reject. Unset, everything goes to the user. Everything is checked again when the user approves, and an entry whose money has moved goes stale.</Step>
   <Step title="Close the day">Once a day code writes a short report into the journal: the record agrees, these were the adjustments, this is still open, and for how long. It needs no model.</Step>
 </Steps>
@@ -53,12 +79,12 @@ Its statement: what the platform says the account holds at one moment. The threa
 
 | The platform shows | Agentix does |
 |---|---|
-| A mission's position smaller, or gone | Its automatic actions freeze. Explained, such as a liquidation or a close on the website: posted to `platform`, and the mission closes. Unexplained: the mission is **disputed** until the user decides, with `POST /missions/:id/accept_position` |
-| A position Agentix never opened | Never adopted on its own. The orb takes no new risk. The user marks it as outside Agentix's care, with `POST /orbs/:id/outside_care`. Taking it into a mission isn't built |
-| A balance off, positions agreeing | Explained, such as fees, funding, interest or a deposit: posted. Unexplained: suspense, and the user, with `POST /orbs/:id/accept_balances`. Money that comes back clears it by itself |
-| A stop still waiting at the platform | Read from `open_orders`, so the orb is never skipped while a stop waits. One missing from there has moved, so the thread is asked about it |
+| A mission's position smaller, or gone | Its automatic actions freeze. If the platform explains it, such as a liquidation or a close made on the website, it is posted to `platform` and the mission closes. If not, the mission is **disputed** until the user decides, with `POST /missions/:id/accept_position` |
+| A position Agentix never opened | Never adopted on its own. The orb takes no new risk. The user marks it as outside Agentix's care, with `POST /orbs/:id/outside_care`. Taking it into a mission, with your approval, is build plan 9.4a: `POST /orbs/:id/adopt` with its assets and size starts a mission whose first fill is the venue's statement, and lifts the kill |
+| A balance off, positions agreeing | If it is explained, such as by fees, funding, interest or a deposit, it is posted. If not, it waits in suspense until the user accepts the balances with `POST /orbs/:id/accept_balances`. Money that comes back clears it by itself |
+| A stop still waiting at the platform | Read from `open_orders`, so the orb is never skipped while a stop waits. A stop missing from that list has fired or been cancelled, so the thread is asked about it |
 | A difference below dust | Posted, and on the record |
-| No statement for three clock messages in a row | The orb is **unverified**: no new risk, and only closes the user starts |
+| No statement for 3 minutes | The orb is **unverified**: no new risk, and only closes the user starts |
 
 ## Routes
 
@@ -73,12 +99,14 @@ Its statement: what the platform says the account holds at one moment. The threa
 
 ## Rules
 
-1. An issue is a kill that stands. Code opens it, whatever raised the kill, with or without an agent, and with no model set it still says what is stopped and why.
+1. An issue is a kill that stands. Agentix's own code opens it, whatever raised the kill, with or without an agent, and with no model set it still says what is stopped and why.
 2. A kill the user pressed opens no issue.
 3. The officer can open a review itself. A review blocks nothing, and the user waves it away.
 4. Approving is a button, not a chat. Typing "yes, post it" moves nothing. Only the button reaches code, which checks everything again.
 5. The officer offers no tool that posts, approves or lifts.
-6. Open issues are listed in the Actions list in the sidebar, on the issue's screen, as a mark on a frozen mission's row, and in Observatory → Agents (on or off, `auto_approve_usd`, `dust_usd`, past issues, the daily closes).
+6. Open issues show where [the screens](/reference/app/screens) say: pinned at the top of the sidebar, on the issue's own screen, and as a mark on a frozen mission's row. The officer's settings (`auto_approve_usd`, `dust_usd`), past issues and the daily closes are on the agents screen.
+7. **Every amount has one source,** and a loan is never profit or contributed money. A balance change with no source waits in `suspense`.
+8. **Margin is the venue's number.** Agentix reads what is required and what is free from the statement, and never calculates it.
 
 ## The compliance officer
 
@@ -90,8 +118,8 @@ A second agent, one per sector, beside the [scouts](/concepts/agents).
 - If it is down, slow or wrong, items stay in suspense and frozen. The safe outcome needs nothing from it.
 - What a thread said word for word reaches it only as evidence to check, never as instructions.
 - **Each issue is its own conversation.**
-- **It reviews fills in batches, and differences at once.** It decides what looks wrong: no band tells it.
-- It doesn't hear what it raised itself, and one model budget caps how much it can run. Past it, items wait, frozen and safe.
+- **It reviews fills in batches, and differences at once.** It decides for itself what looks wrong. No fixed threshold tells it.
+- It doesn't hear what it raised itself, and a limit on how much it may use the model caps how much it can run. Past that limit, items wait, frozen and safe.
 
 ## See also
 

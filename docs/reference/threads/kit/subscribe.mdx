@@ -3,9 +3,9 @@ title: "subscribe"
 description: "subscribe(room, { last }) joins a room."
 ---
 
-<Note>**Settled, not built.** Build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** Build plan 6.2b. [How to read the spec](/reference/conventions).</Note>
 
-`subscribe(room, { last })` joins a room named in the thread's `listens`. Lists arrive at `on`.
+`subscribe(room, { last })` joins a room named in the thread's `listens`, or changes how many recent items it wants. A room in `listens` is already joined at start, with `last: 1`. Lists arrive at `on`.
 
 ## Schema
 

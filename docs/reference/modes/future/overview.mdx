@@ -5,7 +5,7 @@ description: "A contract with a date and no funding, like a perpetual that expir
 
 <Note>**Settled, not built.** Build plan 12.1, when a strategy needs it. [How to read the spec](/reference/conventions).</Note>
 
-`future::isolated` and `future::cross` are as their perp, with a date and no funding. At expiry the contract settles, and what happens reaches the books as a statement `line`.
+`future::isolated` and `future::cross` work like their perpetual, but with an expiry date and no funding payments. At expiry the contract settles, and the result reaches the books as a line on the venue's statement.
 
 ## Fields
 

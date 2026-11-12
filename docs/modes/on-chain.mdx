@@ -3,7 +3,7 @@ title: "On-chain"
 description: "Your money works inside a protocol, by providing liquidity, lending, borrowing or staking."
 ---
 
-In these modes you don't really hold a position against a price. You hold a claim on a protocol, signed by your [wallet](/reference/threads/bindings/wallet), and what can go wrong includes the protocol itself. Each needs a chain thread first, which is build plan 12.3.
+In these modes you don't really hold a position against a price. You hold a claim on a protocol, signed by your [wallet](/reference/threads/bindings/wallet), and what can go wrong includes the protocol itself. Each needs a chain thread first, which is build plan 12.3a.
 
 <Info>**Settled, not built.** Most need new kinds in `instruments.kinds`. Each has its own order, since a deposit isn't a buy or a sell, and a thread may need tools beyond `trade`. Working that out comes with the first one built.</Info>
 
@@ -21,7 +21,7 @@ Borrow against what you supplied. If your collateral falls too far, anyone can l
 
 ## `stake`
 
-Lock a coin to help run a network, and earn rewards. **This one tests a rule:** a kill's `flatten` assumes a position can always be closed. A lock breaks that, so the [kill switch](/reference/laws/kill-switch) needs an answer before `stake` can be built. The facts are in [`stake`](/reference/modes/stake/overview).
+Lock a coin to help run a network, and earn rewards. **This one breaks a rule the kill switch relies on.** A `flatten` kill assumes a position can always be closed. A lock breaks that, so the [kill switch](/reference/laws/kill-switch) needs an answer before `stake` can be built. The facts are in [`stake`](/reference/modes/stake/overview).
 
 ## Sources
 
@@ -31,4 +31,4 @@ Lock a coin to help run a network, and earn rewards. **This one tests a rule:** 
 
 ## Why some reads are not kept
 
-Thresholds are set by governance and change over time, so they're read rather than kept. A USD limit on `lend::borrow` measures what you borrowed, since your loss follows it.
+A protocol's thresholds are set by a vote of its holders and change over time, so Agentix reads them when needed rather than keeping them. A USD limit on `lend::borrow` measures what you borrowed, since your loss follows it.

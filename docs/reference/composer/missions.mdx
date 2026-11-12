@@ -3,7 +3,7 @@ title: "Missions"
 description: "A mission is one pass of a strategy, from the moment it starts looking to the moment it is out of the market."
 ---
 
-<Note>**Settled, not built.** Build plan 6.7. Today a mission is one trade. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** Build plan 6.7c for the states and the caps, 6.8b for the schedule. Today a mission is one trade. [How to read the spec](/reference/conventions).</Note>
 
 A strategy runs as missions. Each one starts by looking for a trade, goes live on its first fill, and ends when it holds nothing. What you see of them is on [the app's screens](/reference/app/screens).
 
@@ -11,10 +11,11 @@ A strategy runs as missions. Each one starts by looking for a trade, goes live o
 
 | Part | Is |
 |---|---|
-| Mission | one pass of a strategy, with the states `exploring`, `live`, `closing` and `closed`. One id, from exploring to closed. It can hold several trades |
+| Mission | one pass of a strategy, with the states `exploring`, `live`, `closing` and `closed`. It keeps one id from exploring to closed, and can hold several trades |
 | Exploration | a mission that is `exploring`. It has no money at stake |
 | Run | a mission that is `live`: it has had its first fill |
-| Schedule | how often the strategy checks whether to start a new exploration. The strategy file's `explore` field |
+| `started_by` | who started the mission: `user` for a deployment made from a request (you, the scout, or a test), `composer` for every other |
+| Schedule, a setting | how often the strategy checks whether to start a new exploration. The strategy file's `explore` field |
 | The mission's journal | every entry that names the mission, from the first to the last ([the journal room](/reference/threads/rooms/journal)) |
 
 ## States
@@ -23,22 +24,29 @@ A strategy runs as missions. Each one starts by looking for a trade, goes live o
 stateDiagram-v2
   [*] --> exploring
   exploring --> live: first fill
-  exploring --> closed: stopped before any trade
-  live --> closing
-  closing --> closed
+  exploring --> closed: stopped, killed or restarted before any fill
+  live --> closing: a sell of everything it holds is sent to fill now
+  live --> closed: a resting order fills for everything held, with nothing in flight
+  closing --> live: that sell fills only in part
+  closing --> closed: nothing held, nothing in flight
   closed --> [*]
 ```
 
 ## Rules
 
-1. **An exploration has no fill yet. It wanders.** It becomes a run the moment its first fill arrives.
-2. **One exploration per strategy at a time.** "Every 2 seconds" means: every 2 seconds, if none of this strategy's missions is still exploring, start one.
+1. **An exploration has no fill yet. It is still looking for a trade.** It becomes a run the moment its first fill arrives.
+2. **One exploration per strategy at a time.** The host enforces it: "every 2 seconds" means every 2 seconds, if none of this strategy's missions is still exploring, the host starts one and hands the composer a `mission` event.
 3. **A run doesn't hold back the next exploration.** Once an exploration has gone live, the schedule may start another. One strategy can have many runs alive at once.
 4. **A second explorer would only repeat the first.** The same strategy on the same data does the same thing. To make explorations differ, set a value to `scout` with a range ([connections](/reference/composer/connections)).
-5. **The policy is what stops it.** The user sets how many trades may open per run and per day, and how much money may go out. Past a cap the door refuses, and no new exploration starts.
+5. **The policy is what stops it.** The user sets `max_trades_per_run`, `max_trades_per_day` and `max_out_per_day`, in [the policy](/concepts/policy). A day is the UTC calendar day. Past a cap the door refuses the open, and the host starts no new exploration.
 6. **An exploration and the run it becomes are one mission,** with one id and one journal.
 7. **A mission closes only when its fills show it holds nothing and nothing is in flight,** never on an agent's word.
 8. **Each mission keeps its own block states and stores.** One runtime holds many missions of one strategy, and none reads another's ([the runtime](/reference/composer/runtime)).
+9. **An exploration ends only when it is stopped:** its deployment is paused or undeployed, a [kill](/reference/laws/kill-switch) covers it, or the host restarts. One that never finds a trade keeps looking.
+10. **A mission is `closing` once a sell of everything it holds is sent to fill now,** by a block, the scout, you, or a `flatten` kill. A resting stop or take profit doesn't make it `closing`. When a resting order fills for everything held, the mission goes from `live` to `closed` in the same commit as the fill. If a sell fills only in part, the mission is `live`.
+11. **A mission's id is minted by the host when it sends the `mission` event,** and a replay takes the ids from the journal's `mission.started` entries.
+12. **With `explore: "once"`, the schedule starts one exploration in the deployment's life, and no other.** When that mission closes, the deployment moves to `winding_down` and then `stopped`. The host's schedule enforces it.
+13. **A mission's `started_by` is set once, when it starts,** from the deployment it belongs to. The host writes it, and nothing changes it.
 
 ## Example
 

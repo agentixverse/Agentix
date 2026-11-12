@@ -3,7 +3,7 @@ title: "statement"
 description: "What the venue says the account holds, at one moment."
 ---
 
-<Note>**Settled, partly built.** Today the old host answers this at a web address (build plans 2.2, 3.4). As a tool, it is build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Today the old host answers this at a web address (build plans 2.2, 3.4). As a tool, it is build plan 6.2c. [How to read the spec](/reference/conventions).</Note>
 
 `statement` answers what the venue says the account holds, at one moment. [Reconciliation](/reference/laws/reconciliation) checks Agentix's record against it.
 
@@ -32,7 +32,7 @@ call("binance.statement", { after })
 | Output | `as_of` | the moment it is of |
 | | `next` | where the next statement starts |
 | | `balances`, `positions`, `open_orders` | what the account holds |
-| | `fees` | the account's rate, as `{ maker_bps, taker_bps }`, when the venue says it. Optional |
+| | `fees` | the account's fee rates, as `{ maker_bps, taker_bps }`, in basis points (100 is 1%), when the venue says them. A maker order waits in the book; a taker order fills against one already there. Optional |
 | | `lines` | the venue's own record since `after`: trades, fees, funding, liquidations, transfers. Optional |
 
 ### A line
@@ -48,7 +48,7 @@ call("binance.statement", { after })
 1. The newest statement is also the one item in [`statement.{orb}`](/reference/threads/rooms/statement), with `as_of` as its id.
 2. `lines` are optional. Without them, every difference comes to the user.
 3. `fees` is optional. A [test](/concepts/strategies#a-test) takes it as its default fee.
-4. A line explains its own money.
+4. Each line says what it moved, so a line needs nothing else to explain its money.
 
 ## Errors
 

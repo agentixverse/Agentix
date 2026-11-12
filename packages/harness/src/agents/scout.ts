@@ -7,7 +7,7 @@
  * Today:   host-old/src/agents/scout.ts
  * Was:     infrastructure/queues/trading/trade-analyser/processor.ts
  * Was:     infrastructure/queues/trading/trade-analyser/worker.ts
- * Spec:    docs/concepts/agents.mdx#when-a-reflex-fires
+ * Spec:    docs/concepts/agents.mdx#the-scout
  * Spec:    docs/concepts/strategies.mdx#a-trade-you-ask-for
  * Status:  judging built, moving; fitting, and a trade you ask for, to build (Flow 07)
  */

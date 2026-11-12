@@ -3,7 +3,7 @@ title: "Kill switch"
 description: "One feature for every reason to stop. Everything that sends anything asks it first."
 ---
 
-<Note>**Built (build plan 1.1, and 3.2c for revoking):** kills as journal entries, the three levels, all six scopes, the registry, the rules on raising and lifting, and the door asking one function for every action in the table below. **Not built yet:** the reason whose raiser isn't built: the host stopping as a kill (10.1; today the host refuses new work while it drains); and a transfer out, which isn't built at all (12.3).</Note>
+<Note>**Built** (build plan 1.1, and 3.2c for revoking). Built today are kills as journal entries, the three levels, all six scopes, the registry, the rules on raising and lifting, and the door asking one function for every action in the table below. **Not built yet** are the host stopping as a kill (10.1b), since nothing raises it yet. Today the host refuses new work while it finishes what it has. Also not built: and a transfer out, which isn't built at all (12.3a).</Note>
 
 A kill is one action that stops new orders at once, scoped to an account or a firm.
 
@@ -22,18 +22,18 @@ Every kill has the same four parts.
 
 | Level | New risk | Closes and stops | Use it when |
 |---|---|---|---|
-| `reduce` | refused | go | something is wrong, but taking risk off is safe |
+| `reduce` | refused | allowed | something is wrong, but taking risk off is safe |
 | `flatten` | refused | go, **and everything in scope is closed** | the user wants out |
 | `freeze` | refused | **refused too** | sending anything could be wrong: the thread can't answer, or a position is in dispute |
 
 Under `reduce`, only what takes risk off goes. Under `flatten`, everything in scope is closed until it is flat. Under `freeze`, nothing is sent at all.
 
-`flatten` is a standing order. While it stands, every sweep closes whatever is still open in its scope. A crash or a freeze only delays it.
+`flatten` is a standing order. While it stands, the door's regular sweep, which checks everything in flight, closes whatever is still open in its scope on each pass. A crash or a freeze only delays it.
 
 ## The rules
 
 1. **One way in.** Everything that sends anything asks the door, and the door asks the kill switch: the composer, every scout, the API, and later transfers. A trade the user asks for, even from a panel's Buy button, enters through a strategy. Nothing has a path around it.
-2. **A set, not a flag.** Many kills can stand at once. The strongest level over a thing wins: `freeze` over `flatten` over `reduce`. A thing is covered by its own kills and by every scope above it.
+2. **Several kills can stand at once.** The strongest level over a thing wins: `freeze` over `flatten` over `reduce`. A thing is covered by its own kills and by every scope above it.
 3. **Lifting ends one kill only.** It never ends another.
 4. **Only the declared lifter can lift.** The user can't lift a kill that ends on its own condition.
 5. **Never on a timer.** A kill ends when its lifter acts, or its condition is met.
@@ -62,21 +62,22 @@ Every reason is declared once, in one table in the code. A reason that isn't in 
 | A thread that keeps reporting wrongly | the door | orb | `reduce` | a correct answer |
 | A fill for an action already final | the door | orb | `reduce` | the user: money may have moved |
 | Trust revoked | the user | thread release | `reduce`, or `flatten` if the user chooses | nothing open on any orb running it |
-| A finding | the compliance officer, or [an outside assistant](/reference/threads/gateway#outside-assistants) the user connected | orb or sector | `reduce` or `freeze` | the user |
+| A finding | the compliance officer | orb or sector | `reduce` or `freeze` | the user |
 | A strategy wound down | the user | strategy | `reduce`: no new entries, exits keep running. `flatten` if the user chose to close what it holds | it stopping, with nothing left open |
+| A close failed 3 times (`close_failed`) | the host, when the composer reports it | mission | `reduce` | the user |
 | The host stopping | the host | tradespace | `reduce` | the next boot |
 
 ## Revoking trust
 
-The user revokes a release, with `POST /threads/:id/revoke`. No agent or assistant has this route. It is final, and a fixed version comes as a new release the user trusts.
+The user revokes a release, with `POST /threads/:id/revoke`. No agent has this route. It is final, and a fixed version comes as a new release the user trusts.
 
 <Steps>
-  <Step title="Stop new trades at once">Every orb running it gets `reduce`, whichever role it has there. It is no longer installed, so no new orb can use it. Nothing is open? It goes straight to the last step.</Step>
+  <Step title="Stop new trades at once">Every orb running the release gets `reduce`, whatever part the thread plays there. The release is no longer installed, so no new orb can use it. If nothing is open, it goes straight to the last step.</Step>
   <Step title="Keep it alive to leave">Its sandbox stays up only to close, to answer about actions it was sent, and to give statements. Send `{ "flatten": true }` to close everything on those orbs now, or send it later; otherwise trades close as their exits fire, or as the user closes them. A thread that won't close doesn't block this: closing on the venue lets reconciliation see the position gone, and the trade closes.</Step>
   <Step title="Stop it">Once an orb has nothing open and every action resolved, the release leaves it. An extension is detached, and the deployments trading through it stop. A network thread can't be swapped, so its orb is archived, with its history kept and any money at the venue untouched. Once it has left every orb, its sandboxes stop and the release can't run again.</Step>
 </Steps>
 
-If it was the price source, it stops being the source at once. USD reads refuse, so new risk waits until another is chosen. A newer version of the same name waits for the user's trust, even a bundled one.
+If it was the price source, it stops being the source at once. Nothing can be valued in USD, so new risk waits until the user chooses another source. A newer version of the same name waits for the user's trust, even a bundled one.
 
 ## Every level against every action
 

@@ -3,23 +3,15 @@ title: "limit"
 description: "Rest at the venue until the market reaches the limit price, or better."
 ---
 
-<Note>**Settled, not built.** On Binance: LIMIT, and LIMIT_MAKER with `post_only`. The door accepts it in build plan 6.8, and the Binance thread places it in 9.4. [How to read the spec](/reference/conventions).</Note>
+import Fields from "/snippets/schema/spot.order/limit.mdx";
+
+<Note>**Settled, not built.** On Binance: LIMIT, and LIMIT_MAKER with `post_only`. The door accepts it in build plan 6.8a, and the Binance thread places it in 9.4a and 9.4b. [How to read the spec](/reference/conventions).</Note>
 
 A `spot` [order](/reference/modes/spot/overview#the-order) with `type: "limit"`.
 
 ## Fields
 
-| Field | Type | Required | Is |
-|---|---|---|---|
-| `assets` | list | yes | `[base, quote]`, each by its full name |
-| `side` | `"buy"` or `"sell"` | yes | a sell is only of what is held |
-| `type` | `"limit"` | yes | this order type |
-| `qty` | amount | yes | how much of the base: `{ amount, asset, decimals }`, with `amount` a whole number in a string |
-| `price` | decimal string | yes | the limit price, in the quote, on the tick |
-| `time_in_force` | `"gtc"`, `"ioc"` or `"fok"` | no: `"gtc"` | how long it rests: until cancelled, fill what it can now, or fill all now or nothing |
-| `post_only` | true or false | no: false | refuse it if it would fill at once |
-| `stop_loss` | attachment | no | placed when this order fills: `{ trigger_price, price? }`. Needs `brackets` |
-| `take_profit` | attachment | no | the same, on the other side. With both, one filling cancels the other |
+<Fields />
 
 Any other field refuses the order.
 
@@ -32,13 +24,10 @@ Any other field refuses the order.
 
 ## Example
 
-```json
-{
-  "spot": {
-    "assets": [
-      "binance:SOL",
-      "binance:USDT"
-    ],
+{/* schema: spot.order.json */}
+```json Buy 2 SOL at 142.50 or better
+{ "spot": {
+    "assets": ["binance:SOL", "binance:USDT"],
     "side": "buy",
     "type": "limit",
     "qty": {
@@ -48,8 +37,7 @@ Any other field refuses the order.
     },
     "price": "142.50",
     "time_in_force": "gtc"
-  }
-}
+} }
 ```
 
 ## Refused when
@@ -59,8 +47,8 @@ Every order is also refused for the reasons on [the order](/reference/modes/spot
 | The order has | Because |
 |---|---|
 | a price off the tick | the venue would refuse it |
-| `post_only` with `ioc` or `fok` | those must fill now, and `post_only` must not |
-| `post_only` and it would fill at once | that is what `post_only` asks for |
+| `post_only` with `ioc` or `fok` | `ioc` (fill now or cancel) and `fok` (fill all now or cancel) must fill at once, and `post_only` must not |
+| `post_only` and it would fill at once | a `post_only` order must wait in the book, so one that would fill at once is refused |
 
 ## A thread declares
 

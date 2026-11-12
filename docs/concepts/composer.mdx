@@ -3,7 +3,7 @@ title: "The composer"
 description: "One Rust program, built to WebAssembly, that runs a strategy as a tree of blocks kept as data. Threads carry data in and orders out, CEL decides what may pass, and money moves only through the door."
 ---
 
-<Note>**Settled, not built.** Build plan 6.4 to 6.7. Built today is the reflex it replaces: blocks as CEL formulas run on each closed bar ([roadmap](/project/roadmap)). [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** Build plan 6.3 to 6.10b. What runs today is the simpler engine it replaces, the reflex: blocks written as CEL formulas, run on each closed bar ([roadmap](/project/roadmap)). [How to read the spec](/reference/conventions).</Note>
 
 **A strategy is a tree of blocks, the way a web page is a tree of elements.** Each block has a type, fields and a place in the tree, and any block can be found, read or changed by a selector. The composer is the one program that runs every strategy. Nobody writes a strategy as a program: you, or an agent, fill in blocks.
 
@@ -16,7 +16,7 @@ connection "size"     value: number, 50..150, set_by: scout
 1.1      logic  "breakout"      sol.latest.body.close > sma50.latest
 1.2      order  "buy"           type: market, qty: size
 1.3      all
-1.3·1      order  "2 atr"       type: stop_loss
+1.3·1      order  "stop 2 atr"       type: stop_loss
 1.3·2      logic  "lost trend"  → order "sell"
 1.3·3      listen "bad news"    → notify the scout, → order "sell"
 ```
@@ -62,7 +62,7 @@ One section per part of the composer. Rule numbers in a Costs table refer to tha
 
 #### Why
 
-A block should say `sol.latest.close`, and never name a thread, a room or a schema. You plug in the threads a strategy uses, name what you take from each, and blocks read those names. This is the connection pane. Swapping a venue, or a real thread for a mock one in a test, changes a connection and no block.
+A block should say `sol.latest.body.close`, and never name a thread, a room or a schema. You plug in the threads a strategy uses, name what you take from each, and blocks read those names. This is the connection pane. Swapping a venue, or a real thread for a mock one in a test, changes a connection and no block.
 
 #### What is in v1
 
@@ -77,7 +77,7 @@ All of it, for one mode: `spot`.
 | A list can be shorter than a formula needs | rule 7 |
 | `{ "all": "30s" }` makes a ranking wait up to 30 seconds | the deadline caps it; without waiting, the first coins to arrive would win |
 | An indicator is someone else's code | `agx test` sends the same input twice; a replay reads the recorded answers |
-| A thread update changes a room's body under a running strategy | ⚠️ Open. No rule says what happens to the deployment |
+| A thread update changes a room's body under a running strategy | the deployment keeps the shapes it was checked against ([connections](/reference/composer/connections), rule 13) |
 | One call per bar to an indicator thread | ⚠️ Open. Not measured |
 
 ### Blocks
@@ -87,7 +87,7 @@ All of it, for one mode: `spot`.
 Two old ideas give the whole set.
 
 - **The groups are structured programming** (Böhm and Jacopini, 1966): do things in order, or choose a branch. `all` is the third, for things that watch at the same time.
-- **The order block is the mode's own order.** Its fields are exactly the mode's order spec ([the spot order](/reference/modes/spot/overview#the-order)), so a new mode adds fields and never a block. A spec that is a standard order becomes a block. A spec that is data stays a connection, and a `logic` block references it.
+- **The order block is the mode's own order.** Its fields are exactly the mode's order spec ([the spot order](/reference/modes/spot/overview#the-order)), so a new mode adds fields and never a block. A spec that is a standard order becomes a block. A spec that is data, rather than an order, stays a connection, and a `logic` block references it.
 
 - **The tree is a statechart** (Harel, 1987). A `line` is states in sequence, an `if` is a choice, an `all` is regions running side by side, and a block has seven states. So which blocks can be in which state is fixed when the strategy is saved.
 
@@ -99,7 +99,7 @@ Each block is a node you can find with a selector, the way a web page's elements
 |---|---|
 | `logic`, `listen`, `order` | blocks for ladders, scaling in, two trades together |
 | `line`, `if`, `all` | handing a trade from one branch to another |
-| a field is a value or a formula; a value is `written`, `open` or `scout` with a range | the scout changing a running strategy more widely than a range |
+| a field is a value or a formula. A value is `written` in the file, left `open` for you to fill before deploy, or picked by the `scout` within a range | the scout changing a running strategy more widely than a range |
 | stored as JSON | editing a strategy as text |
 | one mode: `spot` | other modes |
 
@@ -111,9 +111,9 @@ Each block is a node you can find with a selector, the way a web page's elements
 | Renaming a block breaks a formula that selects it by title | checked at every edit: each `$("…")` must match a block |
 | A `locked` block can't run again until the trade closes | rule 8 doing its job; rule 9 says what may replay |
 | The scout can fill a field or switch a block off | a field says who may change it; every call is checked and journaled |
-| Two blocks set the same property in one cycle | ⚠️ Open. Which one wins has no rule yet |
-| A block is switched off while it is `waiting` | ⚠️ Open |
-| A loop of sets: A switches B, B switches A | ⚠️ Open |
+| Two blocks set the same property in one cycle | the later in tree order wins ([blocks](/reference/composer/blocks/overview), rule 14) |
+| A block is switched off while it is `waiting` | it keeps its ask, and moves to `idle` when the answer comes (blocks rule 16) |
+| A loop of sets: A switches B, B switches A | a set takes effect at commit, so it flips once per pass at most (blocks rules 13 and 15) |
 | Three blocks can't say a ladder, scaling in, or two trades together | ⚠️ Open, by choice. They are after v1 |
 | The scout changing a running strategy more widely than a range | ⚠️ Open |
 | `each` over 50 coins is 50 copies of a group's state | ⚠️ Open. Not measured |
@@ -140,7 +140,7 @@ The composer is Rust, so it uses the Rust crate.
 | No type checker in the crate | our three checks |
 | No cost limit in the crate (issue #56, open since 2024-06-25) | rule 8 |
 | A parser panic on bad input, CVE-2025-62162, fixed in 0.11.4 | a current version; a panic restarts the program from its last commit |
-| No sort in CEL | the runtime ranks |
+| No sort in CEL | `sort`, one of the five list functions ([CEL](/reference/composer/cel), rule 1) |
 | A slow formula holds up every event behind it, a close included | rule 8 |
 | The dry run misses the side of `a \|\| b` it didn't take | ⚠️ Open. It is caught only when it runs. A real checker is the fix |
 | "Behaviour still differs subtly from other CEL implementations" (maintainer, issue #260) | ⚠️ Open. No list of the differences exists |
@@ -180,7 +180,7 @@ All of it.
 | A gap leaves blocks unable to say | an entry is blocked and an exit is held; a stop already set at the venue still stands |
 | A panic in wasm kills the program | restart from the last commit |
 | Events arrive faster than cycles finish | rule 13: the mailbox holds at most one message per room, plus the asks still open |
-| `selectors`, `cssparser` and a JSON Schema crate must build to wasm | ⚠️ Open. Taken as true; the first build shows it |
+| `ego-tree`, `selectors`, `cssparser` and a JSON Schema crate must build to wasm | ⚠️ Open. All are plain Rust, and `scraper` already joins the first three; the first build shows it |
 
 ### The agent channel
 
@@ -203,7 +203,7 @@ The composer is always on. The scout is a model in a conversation. A coding harn
 | The scout answers late | rule 2 |
 | A venue's text could try to trick the scout | values arrive marked as evidence; rule 9 |
 | A tool call waits its turn in the mailbox | by design: rule 6, and a test can replay it |
-| The scout is down while notifies are sent | ⚠️ Open. No rule says whether they are kept or lost |
+| The scout is down while notes are sent | kept: every message is a journal entry, read on the scout's next turn |
 | What the scout's data tools look like under two verbs | ⚠️ Open. As written here: each tool passed through under its thread's name, plus `subscribe(room, { last })` |
 
 ### Missions
@@ -250,12 +250,12 @@ A web page is one document: a tree of elements, each with a type and attributes.
 
 ### Reasons given in the rules
 
-- **The agent channel:** every tool call becomes an event in the mailbox and waits its turn like a bar does, so nothing changes in the middle of a cycle.
-- **CEL:** a selector is a literal string, so the runtime knows what every formula reads before anything runs.
-- **Connections:** CEL passes JSON between connections, so a room's list can be shaped into a function's input. CEL shapes a function's input but never makes the call, because the answer takes time.
-- **The runtime:** gathering only reads, so making a gathered call again after a crash is harmless. The composer never reads the wall clock, so a replay gives the same result. A room's message is a list that repeats recent items, so the newest message stands for the older ones still in the mailbox.
-- **The strategy file:** a field the schema doesn't know refuses the file, because a key nobody reads is a promise nobody keeps.
-- **Missions:** a second explorer would only repeat the first. The same strategy on the same data does the same thing, so one is enough.
+- **In the agent channel,** every tool call becomes an event in the mailbox and waits its turn like a bar does, so nothing changes in the middle of a cycle.
+- **In CEL,** a selector is a literal string, so the runtime knows what every formula reads before anything runs.
+- **In connections,** CEL passes JSON between connections, so a room's list can be shaped into a function's input. CEL shapes a function's input but never makes the call, because the answer takes time.
+- **In the runtime,** gathering only reads, so making a gathered call again after a crash is harmless. The composer never reads the wall clock, so a replay gives the same result. A room's message is a list that repeats recent items, so the newest message stands for the older ones still in the mailbox.
+- **In the strategy file,** a field the schema doesn't know refuses the file, because a key nobody reads is a promise nobody keeps.
+- **In missions,** a second explorer would only repeat the first. The same strategy on the same data does the same thing, so one is enough.
 
 ## Settled
 
@@ -263,7 +263,7 @@ A web page is one document: a tree of elements, each with a type and attributes.
 |---|---|
 | 1 | One Rust composer, built to WebAssembly, in workerd. No JS in it |
 | 2 | CEL stays, on the Rust `cel` crate. We wait for its checker and cover the gap ourselves |
-| 3 | The mailbox is a plain `VecDeque`. No channel crate |
+| 3 | The mailbox is a plain first-in, first-out queue, a Rust `VecDeque`, with no extra library |
 | 4 | A selector is used inside standard CEL through one function, `$("selector")` |
 | 5 | Indicators live in a data thread, never in a block and never as a CEL function |
 | 6 | Data moves by two verbs: `subscribe` to a room, `call` a tool. No URLs |

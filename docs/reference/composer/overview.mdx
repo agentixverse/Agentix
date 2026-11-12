@@ -3,7 +3,7 @@ title: "The composer's rules"
 description: "The rules that hold across every part of the composer."
 ---
 
-<Note>**Settled, not built.** Build plan 6.4 to 6.7. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** Build plan 6.3 to 6.10b: rules 1 to 6 and 10 to 19 are 6.3 to 6.7d, rule 7 is 6.4c, rules 8 and 9 are 6.8a, and rules 20 and 21 are 6.10a and 6.10b. [How to read the spec](/reference/conventions).</Note>
 
 The composer runs strategies. A strategy is a tree of blocks of three kinds, in groups of three kinds, held in one JSON file. These rules hold across every part. Each part's own rules are on its page.
 
@@ -11,11 +11,11 @@ The composer runs strategies. A strategy is a tree of blocks of three kinds, in 
 
 ### The composer and the host
 
-1. **A strategy is data, and one engine runs it.** No strategy is ever compiled or turned into code.
+1. **A strategy is data, and one program runs it.** No strategy is ever compiled or turned into code.
 2. **The composer is packaged like a thread:** one release with a manifest. One WebAssembly program runs per deployment, as a thread gets one sandbox per orb. Inside it, each mission has its own block states and stores.
 3. **The host does two jobs: the door and the record.** It runs no strategy logic.
-4. **The door is a permission:** a binding the manifest grants. Without it the ask can't be made, and the door still checks every trade.
-5. **The user approves exactly what runs.** Approval is of the strategy file's hash, and a mission keeps the version it started under.
+4. **Reaching the door is a permission,** a binding the composer's manifest grants. Without it the ask can't be made, and the door still checks every trade.
+5. **The user approves exactly what runs.** What is approved is the strategy file's hash, a fingerprint of its exact contents, and a mission keeps the version it started under.
 
 ### Trades
 
@@ -28,21 +28,21 @@ The composer runs strategies. A strategy is a tree of blocks of three kinds, in 
 
 10. **Stale data blocks entries.** Exits still run.
 11. **A formula that can't give an answer holds an exit and blocks an entry.** This is called "can't say", and it is journaled.
-12. **No entry without a stop whose price can be worked out,** checked before the entry is sent.
-13. **A missing stop is put back,** for every open trade.
-14. **Paused or winding down means exits only.**
+12. **No entry without a stop whose price can be worked out,** checked before the entry is sent. An entry's stop is its `stop_loss` attachment, or else the first `stop_loss` order block after it in the tree.
+13. **A stop that goes missing is placed again,** for every open trade. When the venue says a stop is gone that Agentix didn't cancel, and the trade still holds, that stop's block asks the door again.
+14. **While a deployment is paused or winding down, only exits run.**
 15. **A late scout answer is a no.**
 
 ### Bounds and errors
 
 16. **No block lives forever.** A block that can pass more than once says its bound: `once`, `max n`, `ttl n` or `cooldown n`.
-17. **Every block that asks says what happens when it fails.** A catch can retry with a limit, go back to an earlier block, kill its group, or pass the error up.
-18. **Errors climb:** block, group, strategy, scout, user. The scout may close or reduce a trade, never flatten everything or lift a kill.
-19. **A close is retried, never dropped.** An issue is raised after 3 tries.
+17. **Every block that asks says what happens when it fails.** A catch can retry with a limit, go back to an earlier block, end its group, or pass the error up.
+18. **Errors climb,** from the block to its group, the strategy, the scout and then you. The scout may close or reduce a trade, never flatten everything or lift a kill.
+19. **A close is retried, never dropped.** After 3 failed tries the runtime reports it, and the host raises the kill `close_failed` on the mission, which opens an issue ([the kill switch](/reference/laws/kill-switch)).
 
 ### Tests
 
-20. **A test is a replay:** the same engine, the same events, the same asks out.
+20. **A test is a replay.** The same program, given the same events, makes the same asks.
 21. **What a test can't make the same is listed, never faked:** live quotes, USD limits priced from today's prices, kills, a venue refusing an order, and network timing.
 
 ## See also

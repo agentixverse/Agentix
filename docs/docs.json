@@ -83,8 +83,7 @@
               "modes/outright",
               "modes/borrowed",
               "modes/contracts",
-              "modes/on-chain",
-              "modes/funding"
+              "modes/on-chain"
             ]
           }
         ],
@@ -120,7 +119,8 @@
           {
             "group": "Reading the spec",
             "pages": [
-              "reference/conventions"
+              "reference/conventions",
+              "reference/glossary"
             ]
           },
           {
@@ -141,7 +141,9 @@
                   "reference/laws/kill-switch"
                 ]
               },
-              "reference/laws/reconciliation"
+              "reference/laws/reconciliation",
+              "reference/laws/policy",
+              "reference/laws/valuation"
             ]
           },
           {
@@ -199,7 +201,8 @@
                   "reference/threads/tools/cancel",
                   "reference/threads/tools/status",
                   "reference/threads/tools/statement",
-                  "reference/threads/tools/transfer"
+                  "reference/threads/tools/transfer",
+                  "reference/threads/tools/journal"
                 ]
               },
               "reference/threads/errors",
@@ -234,15 +237,13 @@
                 ]
               },
               "reference/threads/panels",
-              "reference/threads/paper-venue",
-              "reference/threads/gateway"
+              "reference/threads/paper-venue"
             ]
           },
           {
             "group": "Modes",
             "pages": [
               "reference/modes/mode-spec",
-              "reference/modes/funding",
               {
                 "group": "Own it",
                 "pages": [
@@ -317,9 +318,12 @@
                   "reference/composer/blocks/order"
                 ]
               },
+              "reference/composer/selectors",
               "reference/composer/cel",
               "reference/composer/runtime",
+              "reference/composer/deployments",
               "reference/composer/missions",
+              "reference/composer/expectations",
               {
                 "group": "The agent channel",
                 "root": "reference/composer/agent-channel",
@@ -350,7 +354,6 @@
               "project/roadmap",
               "project/app-ui",
               "project/thread-ui-plan",
-              "project/words",
               "project/decisions",
               "project/state-machine-checks",
               "project/replaced-tables"

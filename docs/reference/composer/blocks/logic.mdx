@@ -3,9 +3,9 @@ title: "logic"
 description: "A block that runs a CEL formula, and passes when it gives true."
 ---
 
-<Note>**Settled, not built.** Build plan 6.4. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** Build plan 6.4b. [How to read the spec](/reference/conventions).</Note>
 
-A `logic` block runs a CEL formula. `true` passes. It can keep values in its store, and carry directions for the scout.
+A `logic` block runs a CEL formula. `true` passes. It can keep values in its store, with `keep`, and carry directions for the scout.
 
 ## Schema
 
@@ -18,21 +18,23 @@ A `logic` block runs a CEL formula. `true` passes. It can keep values in its sto
 | Field | Is |
 |---|---|
 | `type` | `"logic"` |
-| `title` | the user's. A selector finds it as `#the-title`, lowercased, with `-` for spaces |
+| `title` | the name you give it. A selector finds it by that name, lowercased, with `-` for spaces: "The Trend" is `#the-trend` |
 | `tags` | labels, found as `.tag` |
 | `bound` | `"once"`, `{ "max": 3 }`, `{ "ttl": "4h" }` or `{ "cooldown": "1h" }`. Required on a block that can pass more than once |
 | `pass` | a CEL formula. `true` passes |
 | `asks_scout` | `"go"` for a go or no-go, or the name of a value connection to fill |
-| `ask` | `{ "deadline": "30s", "catch": … }`. A catch is `{ "retry": 3 }`, `{ "back": "<title>" }`, `"kill"` or `"up"` |
+| `asks_user` | `"go"`: asks you for a go or no-go, in place of the scout ([the agent channel](/reference/composer/agent-channel), rule 10). Build plan 9.5 |
+| `ask` | `{ "deadline": "30s", "catch": … }`. A catch is `{ "retry": 3 }`, `{ "back": "<title>" }`, `"end_group"` or `"up"`. See [the strategy file](/reference/composer/strategy-file#a-block) |
 | `directions` | prose for the scout, sent when this block asks |
 | `on_pass` | a list of sets, each `[selector, property, value]` |
 | `no_return` | `true`: once it passes, every block before it is `locked` |
 
 ## Rules
 
-1. A formula that can't give an answer of the right type is "can't say". It is journaled, it blocks an entry, and it holds an exit.
+1. A formula that can't give an answer of the right type is "can't say". The journal records it, no entry goes out, and an exit waits until the formula answers.
 2. A guard must be `true` or `false`.
 3. The common rules of [blocks](/reference/composer/blocks/overview#rules) apply.
+4. **A no from the scout, or a late answer, sends the block back to `listening`.** A no is an answer, not a failure, so the catch doesn't run. It is journaled as `scout.answered`.
 
 ## Example
 

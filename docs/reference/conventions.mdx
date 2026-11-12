@@ -37,53 +37,73 @@ Capability pages, room pages and tool pages each follow one fixed form. A page f
 
 1. A rule is cited by its page's path under the reference, and its number: `composer/runtime.7` is rule 7 on [the runtime](/reference/composer/runtime), and `threads/rooms/overview.3` is rule 3 on [rooms](/reference/threads/rooms/overview).
 2. A rule's number never changes. A new rule goes at the end. A withdrawn rule keeps its number and says "withdrawn", as a repealed section of a law does.
-3. A test names the rules it proves, in a comment: `// proves: composer/runtime.7, composer/runtime.8`. A case file names them in its `proves` list.
+3. A test names the rules it proves, in a comment: `// proves: composer/runtime.7, composer/runtime.8`. A case file, which holds inputs and what is expected of them, names them in its `proves` list.
 4. A test that names a rule which doesn't exist fails. `packages/spec/tests/rules.test.ts` checks it, and prints how many rules a test names.
 5. A case is data: an input, and what is expected of it. The page shows it, and the test runs it. Every JSON example on a page whose schema is a file is checked against that schema.
 6. A schema is a file, in `packages/spec/schemas`. The page names it, and the code imports the same file.
 7. A page says what it is, never what it hopes to be. What is built and what is not are both said in the note at the top.
+8. A page is marked Settled only when it is closed, as the next section says.
+
+## A closed page
+
+A page doesn't say how to build itself. But everything it says must exist has to be defined somewhere, so that nothing is left to guess. A page is **closed** when all eight of these hold.
+
+| # | Check | Fails when |
+|---|---|---|
+| 1 | Every word is defined, in [the glossary](/reference/glossary) or on its own page | a word means something only to its author |
+| 2 | Every shape has a schema, made from its one source in `packages/spec/shapes` | an example's fields can't be checked |
+| 3 | Every state has its moves, and each move says what triggers it | something can enter a state with no way out |
+| 4 | Every rule says who enforces it, the door, the runtime, the host or a thread, and can be tested | a rule holds only by hope |
+| 5 | Every limit has a number | a timeout, a cap or a size is left as "a while" or "some" |
+| 6 | Every failure has an outcome: an error kind, a refusal or a state | a page says what happens when it works, and not when it doesn't |
+| 7 | Everything not built names a build step, and that step's finished shape includes it | something is promised with no step to build it |
+| 8 | Every link lands on text that says what the link promised | a link points at a page that never says it |
+
+Checks 1, 2, 7 and 8, and that every rule is numbered, are run by `bun test` in `packages/spec` (build plan 6.1a to 6.1e). Checks 3 to 6 need reading, so the master checks them on every page a step touches.
+
 
 ## Maturity
 
 | Mark | Means |
 |---|---|
 | **Draft** | proposed; not yet approved |
-| **Settled** | decided, and not built |
+| **Settled** | decided and closed, and not built |
 | **Built** | it runs, and the note names the build step |
 | **Proven** | built, and every rule on the page is named by a passing test |
 
 A page can be settled and partly built. Its note then says which part runs.
 
-**A step number tells you where to look.** A step from 6 on, such as 6.7, is still to do, in the build plan, `context/build-plan.md`. A step below 6, such as 2.1b, is already done, in the build history, `context/build-history.md`.
+**A step number tells you where to look.** The build plan is the project's list of what is still to build, in order. A step from 6 on, such as 6.7a to 6.7d, is still to do, in the build plan, `context/build-plan.md`. A step below 6, such as 2.1b, is already done, in the build history, `context/build-history.md`.
 
 ### Each group of pages
 
 | Pages | Mark | Note |
 |---|---|---|
-| [Sectors](/concepts/sector) | Settled, partly built | the mission on every entry is 6.7 |
+| [Sectors](/concepts/sector) | Settled, partly built | every journal entry naming its mission is 6.7a to 6.7d |
 | [Orbs](/concepts/orb) | Settled, partly built | one strategy across several orbs is 6.9 |
 | [Threads](/concepts/threads) | Built | as servers with addresses; rooms and tools are settled |
-| [Strategies](/concepts/strategies) | Settled, partly built | flat blocks and tests run; the tree is 6.4 to 6.7 |
-| [The composer](/concepts/composer) | Settled | 6.4 to 6.7 |
-| [Agents and missions](/concepts/agents) | Settled, partly built | one scout per mission is 6.7 |
+| [Strategies](/concepts/strategies) | Settled, partly built | flat blocks and tests run; the tree is 6.4a to 6.7d |
+| [The composer](/concepts/composer) | Settled | 6.4a to 6.7d |
+| [Agents and missions](/concepts/agents) | Settled, partly built | one scout per mission is 6.7a to 6.7d |
 | [The door](/reference/laws/door) and [about it](/concepts/door) | Built | for trades, on one orb |
-| [Policy](/concepts/policy) | Built | caps on trades per run and per day are 6.7 |
-| [Failures](/concepts/failures) | Settled, partly built | the scout's rows follow the scout, 6.7 |
+| [Policy](/concepts/policy) and [its reference](/reference/laws/policy) | Settled, partly built | caps on trades per run and per day are 6.7c; the reserve floor and the tradespace layer are 8.1b |
+| [Failures](/concepts/failures) | Settled, partly built | the scout's rows follow the scout, 6.7a to 6.7d |
 | [Portfolio modes](/modes/overview) | Built for `spot` | every other mode is settled |
 | [Assets](/modes/assets) | Built | for `spot` |
-| [Manifest](/reference/threads/manifest) and [capabilities](/reference/threads/capabilities/overview) | Settled, partly built | capabilities, trading and the statement run; the kit is 6.2 |
-| [Rooms](/reference/threads/rooms/overview), [tools](/reference/threads/tools/overview) and [the kit](/reference/threads/kit/overview) | Settled | the router runs; the two verbs are 6.2 |
+| [Manifest](/reference/threads/manifest) and [capabilities](/reference/threads/capabilities/overview) | Settled, partly built | capabilities, trading and the statement run. The kit is 6.2a to 6.2d |
+| [Rooms](/reference/threads/rooms/overview), [tools](/reference/threads/tools/overview) and [the kit](/reference/threads/kit/overview) | Settled | the router runs. The two verbs, `subscribe` and `call`, are 6.2a to 6.2d |
 | [Trust](/reference/threads/trust) | Built | |
 | [Panels](/reference/threads/panels) | Settled | phase 13 |
 | [The wallet](/reference/threads/bindings/wallet) | Settled | |
 | [The paper venue](/reference/threads/paper-venue) | Built | |
-| [The composer reference](/reference/composer/overview) | Settled | connections 6.3, blocks 6.4, CEL 6.5, runtime 6.6, agent channel and missions 6.7 |
-| [Screens](/reference/app/screens) | Settled | the sidebar and journal 6.7, the rest 9.2 |
-| [The strategy file](/reference/composer/strategy-file) | Draft | the fields wait for approval. Build plan 6.4 |
+| [The composer reference](/reference/composer/overview) | Settled | connections 6.3, blocks 6.4a to 6.4c, CEL 6.5, runtime 6.6a and 6.6b, missions 6.7c, agent channel 6.7d |
+| [Screens](/reference/app/screens) | Settled | 9.2a to 9.2e |
+| [Selectors](/reference/composer/selectors) | Settled | 6.4a to 6.4c |
+| [The strategy file](/reference/composer/strategy-file) | Draft | the fields wait for approval. Build plan 6.4a to 6.4c |
 | [The kill switch](/reference/laws/kill-switch) | Built | |
 | [Reconciliation](/reference/laws/reconciliation) | Built | all but the screen |
-| [State machine](/reference/laws/state-machine) | Built | for the old host. Rewritten in 6.1 |
-| [Permutations](/reference/laws/permutations) | Built | for the old host. Rewritten in 6.1 |
+| [State machine](/reference/laws/state-machine) | Built | for the old host. Rewritten in 6.1a to 6.1e |
+| [Permutations](/reference/laws/permutations) | Built | for the old host. Rewritten in 6.1a to 6.1e |
 | [Schema](/reference/laws/schema) | Settled, partly built | |
 
 No composer page is proven yet: nothing of the composer is built.

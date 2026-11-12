@@ -3,7 +3,7 @@ title: "mark"
 description: "The price a venue marks a contract's positions at."
 ---
 
-<Note>**Settled, not built.** Build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** Build plan 6.2c. [How to read the spec](/reference/conventions).</Note>
 
 `mark` answers what the venue marks positions at, for a contract. A venue values positions and liquidates at its own mark.
 
@@ -29,7 +29,7 @@ call("binance.mark", { assets, at })
 
 ## Rules
 
-1. A mark price is a quote: asked when needed, never stored.
+1. A mark price is a quote. It is asked for when needed, and never stored.
 
 ## Errors
 

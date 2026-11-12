@@ -3,13 +3,15 @@ title: "The door"
 description: "The only place an action is created, and why it is built that way."
 ---
 
+<Note>**Built,** for trades on one orb. Several trades on a coin, and telling an entry from a close by its fills, are build plan 6.8a. [How to read the spec](/reference/conventions).</Note>
+
 **An action is anything done to the outside world:** a trade, a transfer or a signature. Only the door creates one, whoever asks: [the composer](/concepts/composer), the scout, you, or policy itself. The checks, in order, and the states an action moves through are in [the door](/reference/laws/door).
 
 ## Why the checks are in this order
 
 - **Scope is rebuilt from the database,** never trusted from the caller, so a caller can't claim a sector or an orb that isn't its own.
-- **A close isn't checked for kind,** because it must always be able to go.
-- **Policy is checked inside the door,** so two entries can't both spend the same room. Prices can't be read inside the transaction, so they are read just before it, and the quantities they multiply are read inside it.
+- **A close skips the check of what kind of trade the thread declared,** because a close must always be able to go.
+- **Policy is checked inside the door,** so two entries can't both spend the same money. Prices can't be read inside the transaction, so they are read just before it, and the quantities they are multiplied by are read inside it.
 - **The action is written as `requested` before anything leaves the box,** and `sent` is written before it goes to the thread. A crash can then never hide something that already left.
 - **In a paper sector the action goes to the paper venue,** through these same steps, so a paper order has been checked as a live one is.
 

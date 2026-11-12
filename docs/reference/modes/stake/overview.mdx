@@ -13,7 +13,7 @@ description: "Lock a coin to help run a network."
 |---|---|
 | **Its list** | `[coin]`: what is locked |
 | **You hold** | staked coins, or a token standing for them |
-| **Worst case** | slashing, plus being unable to leave for the length of the lock |
+| **Worst case** | slashing, a penalty that takes part of the stake, and being unable to leave until the lock ends |
 | **A thread declares** | `trade: { stake: { … } }`, with `sign` |
 | **A thread serves** | the reward rate, how long leaving takes, and the balance |
 | **A USD limit measures** | what was staked |

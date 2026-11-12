@@ -3,9 +3,9 @@ title: "instruments"
 description: "What each list is, and its rules."
 ---
 
-<Note>**Settled, partly built.** Today the old host answers this at a web address (build plan 2.1b). As a tool, it is build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Today the old host answers this at a web address (build plan 2.1b). As a tool, it is build plan 6.2c. [How to read the spec](/reference/conventions).</Note>
 
-`instruments` answers what each list of assets is, and the rules of its trading. The fields are the ones venues already publish, such as Binance's exchange filters and CCXT's market structure.
+`instruments` answers what each list of assets is, and the rules of its trading. The fields are the ones venues already publish, such as Binance's exchange filters and the market structure of CCXT, a widely used library that speaks to many exchanges.
 
 ## Schema
 
@@ -26,7 +26,7 @@ call("binance.instruments", {})
 | `settle` | what profit and loss are paid in. For spot and a pool, the quote |
 | `price_asset` | what its prices are in. Usually the quote. A Deribit option is `ETH/USD`, with a strike in dollars and a price in ETH |
 | `qty_asset` | the asset `qty` counts. For spot and a pool, the base. For a contract, `contract:<assets>` |
-| `contract_size`, `contract_asset` | what one unit of `qty` is. Binance's linear perp: `"1"` of ETH. Deribit's inverse perp: `"1"` of `fiat:usd`. For spot, `"1"` of the base |
+| `contract_size`, `contract_asset` | what one unit of `qty` is. On Binance's ETH perpetual, one contract is `"1"` ETH. On Deribit's, which is settled in the coin, one contract is `"1"` US dollar. For spot, `"1"` of the base |
 | `expiry` | when a future or option expires, or an outcome resolves, in epoch ms |
 | `strike`, `right` | an option's strike, and `call` or `put` |
 | `assets`, `display`, `base`, `quote` | the list, its shown name, and its parts |

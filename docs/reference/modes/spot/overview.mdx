@@ -3,7 +3,9 @@ title: "spot"
 description: "Buy a coin outright and sell it later. What is held, the worst case, and the one order every spot trade uses."
 ---
 
-<Note>**Settled, partly built.** Every thread that trades today trades `spot`. Of its order, `market` and `stop_loss` as a sell are built; the other types and attachments are not. The door accepts them all in build plan 6.8, and the Binance thread places them in 9.4. [How to read the spec](/reference/conventions).</Note>
+import SpotOrder from "/snippets/schema/spot.order.mdx";
+
+<Note>**Settled, partly built.** Every thread that trades today trades `spot`. Of its order, `market` and `stop_loss` as a sell are built; the other types and attachments are not. The door accepts them all in build plan 6.8a and 6.8b, and the Binance thread places them in 9.4a and 9.4b. [How to read the spec](/reference/conventions).</Note>
 
 `spot` buys a coin or a share, holds it, and sells it later. It only opens with a buy. Shorting is [`spot::isolated` or `spot::cross`](/modes/borrowed).
 
@@ -26,44 +28,15 @@ description: "Buy a coin outright and sell it later. What is held, the worst cas
 
 One order, one shape, as an exchange's own order ticket has: a type is picked, and the form shows the fields that type needs. A thread receives it as the input of its `trade` tool, and a strategy's order block has exactly these fields.
 
-### Schema
-
-```js
-{ spot: {
-    assets:        [base, quote],
-    side:          "buy" | "sell",
-    type:          "market" | "limit" | "stop_loss" | "stop_loss_limit"
-                 | "take_profit" | "take_profit_limit" | "oco",
-    qty:           { amount, asset, decimals },   // of the base
-    quote_qty:     { amount, asset, decimals },   // of the quote; a market buy only
-    price:         "142.50",
-    trigger_price: "138.00",
-    time_in_force: "gtc" | "ioc" | "fok",
-    post_only:     false,
-    stop_loss:     { trigger_price, price },      // attached
-    take_profit:   { trigger_price, price },      // attached
-} }
-```
-
-The schema file is `packages/spec/schemas/spot.order.schema.json`. The door checks every order against it, and a thread never receives one that doesn't fit.
-
 ### Fields
 
-| Field | Type | Is |
-|---|---|---|
-| `assets` | list | `[base, quote]`, each by its full name, such as `binance:SOL` |
-| `side` | `"buy"` or `"sell"` | a sell is only of what is held |
-| `type` | one of the seven types | which fields the order needs: the table below |
-| `qty` | amount | how much of the base. `amount` is a whole number in a string |
-| `quote_qty` | amount | how much of the quote to spend |
-| `price` | decimal string | a limit price, in the quote |
-| `trigger_price` | decimal string | the price that wakes a resting order |
-| `time_in_force` | `"gtc"`, `"ioc"` or `"fok"` | how long a limit rests. Left out, it is `"gtc"` |
-| `post_only` | true or false | refuse a limit that would fill at once |
-| `stop_loss` | attachment | a stop placed when this order fills |
-| `take_profit` | attachment | a take profit placed when this order fills |
+Every order is `{ "spot": { … } }`, and its `type` picks its shape. There are eight: one per type, and two for `market`, which gives its size one of two ways. Open a shape to see its fields.
 
-#### What each type needs
+<SpotOrder />
+
+The fields above are made from the order's one source, `packages/spec/shapes/spot.order.ts`, which also makes the schema file, `packages/spec/schemas/spot.order.schema.json`. The door checks every order against it, and a thread never receives one that doesn't fit.
+
+### What each type needs
 
 | Type | Needs | May have | Rests at the venue |
 |---|---|---|---|
@@ -77,7 +50,7 @@ The schema file is `packages/spec/schemas/spot.order.schema.json`. The door chec
 
 A field a type neither needs nor may have refuses the order.
 
-#### An attachment
+### An attachment
 
 `stop_loss` and `take_profit` on a `market` or `limit` order. Each is `{ trigger_price, price }`, with `price` optional.
 
@@ -86,7 +59,7 @@ A field a type neither needs nor may have refuses the order.
 | `trigger_price` | the price that fires it |
 | `price` | given, it fires as a limit at this price. Left out, it fires at market |
 
-The attached order takes the other side, for the quantity that filled. With both attached, one filling cancels the other.
+The attached order is a sell when the entry is a buy, for the quantity that filled. With both attached, one filling cancels the other.
 
 ## Rules
 
@@ -94,28 +67,62 @@ The attached order takes the other side, for the quantity that filled. With both
 2. **Every thread that trades `spot` serves `market`.**
 3. **A thread serves only the types it declares.** The door refuses any other before anything is sent.
 4. **Spot opens only with a buy.** A sell is of what is held, and selling more is refused, so a sell can never open a short, and no order needs `reduce_only`.
-5. **A resting order is the venue's.** It fires while Agentix is off, and its action is `resting` until it fills or is cancelled.
-6. **Getting out is an order like any other:** a sell of what is held. Nothing marks it. Agentix knows it is out when the fills show nothing is held.
+5. **A resting order is held by the venue, not by Agentix.** It fires while Agentix is off, and its action is `resting` until it fills or is cancelled.
+6. **Getting out is an ordinary sell of what is held.** The order carries no mark saying so. Agentix knows it is out when the fills show nothing is held.
 7. **An attachment is placed by the venue, not by Agentix.** It needs a thread that declares `brackets`. Without it, the order is refused, and the stop is a second order placed after the fill.
-8. **Sizes go on the lot step and prices on the tick,** from the thread's instruments. The door rounds a size down, and refuses a price off the tick.
+8. **A size is a whole number of lot steps, the smallest amount the venue trades in, and a price sits on the tick, the smallest price step.** Both come from the thread's instruments. The door rounds a size down, and refuses a price off the tick.
 9. **A field of an order block may be a value or a formula.** The schema is checked on the values the formulas give, each time the block asks.
-10. **A stock a venue quotes against a currency, such as `GOOG/USD`, can also be `spot`.** The thread chooses, by how its venue works.
+10. **A stock a venue quotes against a currency, such as `GOOG/USD`, can also be `spot`.** The thread decides, by how its venue works.
 
 ## Example
 
-Buy 2 SOL at a limit, with a stop and a take profit that the venue places when it fills.
-
-```json
+<CodeGroup>
+{/* schema: spot.order.json */}
+```json Buy at market
+{ "spot": {
+    "assets": ["binance:SOL", "binance:USDT"],
+    "side": "buy",
+    "type": "market",
+    "qty": {
+      "amount": "2000000000",
+      "asset": "binance:SOL",
+      "decimals": 9
+    }
+} }
+```
+{/* schema: spot.order.json */}
+```json Buy at a limit, with exits
 { "spot": {
     "assets": ["binance:SOL", "binance:USDT"],
     "side": "buy",
     "type": "limit",
-    "qty": { "amount": "2000000000", "asset": "binance:SOL", "decimals": 9 },
+    "qty": {
+      "amount": "2000000000",
+      "asset": "binance:SOL",
+      "decimals": 9
+    },
     "price": "142.50",
-    "stop_loss":   { "trigger_price": "138.00" },
+    "stop_loss": { "trigger_price": "138.00" },
     "take_profit": { "trigger_price": "160.00" }
 } }
 ```
+{/* schema: spot.order.json */}
+```json Sell on a stop
+{ "spot": {
+    "assets": ["binance:SOL", "binance:USDT"],
+    "side": "sell",
+    "type": "stop_loss",
+    "qty": {
+      "amount": "2000000000",
+      "asset": "binance:SOL",
+      "decimals": 9
+    },
+    "trigger_price": "138.00"
+} }
+```
+</CodeGroup>
+
+Each buys or sells 2 SOL. The limit buy carries its exits: a stop at 138.00 and a take profit at 160.00, which the venue places when it fills, so they hold even while Agentix is off. The stop on its own sells the same 2 SOL if the price falls to 138.00.
 
 ## Refused when
 

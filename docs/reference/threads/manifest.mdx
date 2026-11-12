@@ -3,7 +3,7 @@ title: "The manifest"
 description: "Everything a thread declares about itself in agx.json, field by field."
 ---
 
-<Note>**Settled, partly built.** Built today, for `spot`: the manifest's `capabilities` and `account`, checked at install and at attach. Rooms, tools and [the kit](/reference/threads/kit/overview) are build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built today, for `spot`, are the manifest's `capabilities` and `account`, checked at install and at attach. Rooms, tools and [the kit](/reference/threads/kit/overview) are build plan 6.2b. [How to read the spec](/reference/conventions).</Note>
 
 `agx.json` is at the root of a [release](/reference/threads/release). It builds on `AGX.json`, the manifest of agentixverse, the earlier thread spec Agentix grew from.
 
@@ -37,19 +37,20 @@ description: "Everything a thread declares about itself in agx.json, field by fi
 | Field | Meaning |
 |---|---|
 | `name`, `version`, `author` | the thread's name, version and author |
-| `group` | the group it installs with: its siblings |
-| `network` | A network thread: it makes orbs. `custody: "thread"` means it holds the venue's credentials itself. `"wallet"` means it signs with [the wallet](/reference/threads/bindings/wallet) |
-| `requires` | An extension: it only goes on orbs that network made |
-| neither | A data thread: no orb, no money. It supplies data, in rooms and tools |
+| `group` | the name of the group it installs with. Threads that share it are installed together |
+| `network` | Makes this a network thread, which makes orbs. `custody: "thread"` means it holds the venue's credentials itself. `"wallet"` means it signs with [the wallet](/reference/threads/bindings/wallet) |
+| `requires` | Makes this an extension, which goes only on orbs that network made |
 | `capabilities` | The one declaration. It drives the install screen, the door's checks, the agents' tools and the app's buttons. See [capabilities](/reference/threads/capabilities/overview) |
-| `account` | One plain sentence, shown at install, saying what it does with the user's account. It must agree with `capabilities`; [`agx test`](/reference/threads/conformance) checks |
+| `account` | One plain sentence, shown at install, saying what it does with the user's account. It should agree with `capabilities`, but no check enforces that. The install screen shows the sentence beside the capabilities, and the user judges |
 | `hosts` | The origins it says it talks to, shown at install. See [hosts](/reference/threads/hosts). A thread with none reaches nothing |
 | `permissions` | Which modules it gets, each one a binding. See [bindings](/reference/threads/bindings/overview) |
 | `rooms` | [Rooms](/reference/threads/rooms/overview) of its own: each one's `body` schema, its `max` length, and the `history` tool that serves its past. The rooms a capability implies need no entry |
 | `tools` | [Tools](/reference/threads/tools/overview) of its own: each one's `input` and `output` schema, and whether it is `pure`. They only read: a tool of its own can't move money |
 | `listens`, `calls` | The rooms and tools it uses from the host and from other threads, shown at install like any permission. `{orb}` is filled in when its sandbox starts |
-| `contributes` | Panels, and journal entry types of its own. Not blocks. A strategy connects to a thread through [a connection](/reference/composer/connections) |
+| `contributes` | Panels, and journal entry types of its own. A thread never adds blocks to the composer. A strategy connects to a thread through [a connection](/reference/composer/connections) |
 | `ui` | Panels, by slot. Each names the `rooms` it listens to and the `tools` it calls. See [panels](/reference/threads/panels). Planned |
+
+A thread that has neither `network` nor `requires` is a data thread. It makes no orb and moves no money. It supplies data, in its rooms and tools.
 
 ## Rules
 

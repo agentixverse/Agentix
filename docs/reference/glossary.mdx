@@ -1,0 +1,151 @@
+---
+title: "Glossary"
+description: "Every word Agentix uses with a meaning of its own, in one line each, with the page that explains it."
+---
+
+Agentix keeps its own words, and each one means one thing everywhere. A new word has to prove that no word here already covers it. The words are grouped from the biggest idea to the smallest.
+
+## Places
+
+| Word | Means | See |
+|---|---|---|
+| **tradespace** | Everything one person has in Agentix: every sector, every installed thread and every template, with the tradespace's own policy | [The Tradespace](/concepts/how-it-fits) |
+| **sector** | A place of its own to trade in, either paper or live for its whole life. It holds orbs, deployments, missions, a policy and one record | [Sectors](/concepts/sector) |
+| **paper** | A sector whose money is made up. Its orders go to the paper venue, over real prices | [Sectors](/concepts/sector#paper-or-live) |
+| **orb** | One account where money sits, such as a Binance account or a wallet on a chain. Made by exactly one network thread | [Orbs](/concepts/orb) |
+| **lane** | An orb, as a strategy sees it: an account its orders can go to | [Strategies](/concepts/strategies#lanes) |
+
+## Threads
+
+| Word | Means | See |
+|---|---|---|
+| **thread** | An installed program that connects a venue, a chain or a data source to Agentix, and acts on it | [Threads](/concepts/threads) |
+| **network thread** | The thread that makes an orb and holds its account | [Threads](/concepts/threads#network-threads-bridge-liquidity) |
+| **extension** | A thread that adds to what an orb can do, inside its network, such as futures on Binance | [Threads](/concepts/threads#extension-threads) |
+| **data thread** | A thread that only supplies data, such as news. It has no orb and moves no money | [Threads](/concepts/threads#data-threads) |
+| **manifest** | A thread's `agx.json`: everything it declares about itself | [The manifest](/reference/threads/manifest) |
+| **capability** | One thing a thread declares it can do, such as `trade` or `statement` | [Capabilities](/reference/threads/capabilities/overview) |
+| **release** | One version of a thread, its files pinned together by one hash | [Releases](/reference/threads/release) |
+| **room** | A named place a thread publishes lists of recent items in, such as a coin's hourly bars | [Rooms](/reference/threads/rooms/overview) |
+| **tool** | Something a thread answers: one input in, one output back. The word is MCP's | [Tools](/reference/threads/tools/overview) |
+| **the two verbs** | `subscribe` to a room and `call` a tool. Everything that moves data uses only these | [Rooms](/reference/threads/rooms/overview#the-two-verbs) |
+| **bus** | Where data travels between threads and everything else, as messages in rooms | [Rooms](/reference/threads/rooms/overview) |
+| **kit** | `agentix:thread`, the one module a thread is written against | [The kit](/reference/threads/kit/overview) |
+| **module** | A piece of the host with its own spec, given to a thread's sandbox, such as `agentix:trade` | [Bindings](/reference/threads/bindings/overview) |
+| **binding** | A module given to one thread, for one permission in its manifest, fixed to its sector and orb | [Bindings](/reference/threads/bindings/overview) |
+| **impl** | The code behind a module, chosen by the host: `trade-impl` live, `backtest-impl` in a test | [Bindings](/reference/threads/bindings/overview) |
+| **store** | A thread's own files, such as a market thread's history of bars | [store](/reference/threads/bindings/store) |
+| **statement** | What a venue says an account holds at one moment | [statement](/reference/threads/tools/statement) |
+| **paper venue** | What answers a paper orb's orders and statements, from a made-up account, in front of the real thread | [The paper venue](/reference/threads/paper-venue) |
+
+## Strategies
+
+| Word | Means | See |
+|---|---|---|
+| **template** | A strategy as written: one JSON file, the same in a test, on paper and live | [The strategy file](/reference/composer/strategy-file) |
+| **fitting** | A deployment waiting while the scout proposes the values and lanes left open, before you approve | [Deployments](/reference/composer/deployments) |
+| **deployment** | A template version running in one sector, with its values approved by you | [Strategies](/concepts/strategies#deploying) |
+| **block** | One step of a strategy: `logic`, `listen` or `order`, held in a group: a `line`, an `if` or an `all` | [Blocks](/reference/composer/blocks/overview) |
+| **connection** | A name a strategy gives to something it reads: a value, a room, a tool's answer, or the thread its orders go to | [Connections](/reference/composer/connections) |
+| **selector** | A CSS-like way to find blocks, such as `.buys` or `order[state=waiting]` | [Selectors](/reference/composer/selectors) |
+| **composer** | The one program that runs every strategy's tree of blocks. It uses no model | [The composer](/concepts/composer) |
+| **runtime** | The composer's loop: it takes one event, runs the tree once, saves, then sends | [The runtime](/reference/composer/runtime) |
+| **cycle** | One event handled start to finish by the runtime, in seven steps | [The runtime](/reference/composer/runtime#rules) |
+| **expression** | A formula in CEL, the Common Expression Language. It always finishes, and can't reach anything outside | [CEL](/reference/composer/cel) |
+| **can't say** | What a formula is when it can't give an answer. It blocks an entry and holds an exit | [The composer's rules](/reference/composer/overview) |
+| **indicator** | A function over a series of prices, such as `sma` or `atr`, answered by a data thread | [Connections](/reference/composer/connections) |
+| **test** | A replay of one strategy over the past. It makes nothing and leaves only its report | [Strategies](/concepts/strategies#a-test) |
+| **engine** | The venue a test trades against, and the judge of its fills | [Strategies](/concepts/strategies#one-engine) |
+| **simulation** | A whole strategy running in a paper sector, on today's clock, with its scout | [Strategies](/concepts/strategies#three-ways-to-try-a-strategy) |
+| **expectation** | What an order should do once sent, with a normal range and a limit. Past normal it has drifted; past the limit it is missed | [Expectations](/reference/composer/expectations) |
+| **simulator** | The whole host run many times on a pretend clock against pretend venues, each run from one seed, to check the state machine's rules. A tool for building Agentix, not a place to trade | [The simulator](/project/state-machine-checks#the-simulator) |
+| **studio** | Where you write and test templates | [Strategies](/concepts/strategies) |
+
+## Missions and agents
+
+| Word | Means | See |
+|---|---|---|
+| **mission** | One pass of a strategy, from its first look to out of the market. It can hold several trades | [Missions](/reference/composer/missions) |
+| **exploration** | A mission that is still looking, with no money at stake | [Missions](/reference/composer/missions) |
+| **run** | A mission that is live: it has had its first fill | [Missions](/reference/composer/missions) |
+| **scout** | A mission's one agent, from its first look to closed. It answers when a block asks, talks with you, and once live can close or arm a stop | [Agents and missions](/concepts/agents) |
+| **compliance officer** | The agent, one per sector, that looks into what doesn't add up and proposes a fix | [Reconciliation](/concepts/reconciliation) |
+| **journal** | A sector's one record. Every entry names its mission, or none, and a mission's journal is its entries. It is also the agents' only memory | [The journal room](/reference/threads/rooms/journal) |
+| **agent channel** | How the composer and the scout talk: messages one way, four tools the other | [The agent channel](/reference/composer/agent-channel) |
+
+## Trading and safety
+
+| Word | Means | See |
+|---|---|---|
+| **portfolio mode** | What one position holds, what names it, and how you can lose it, such as `spot` or `perp::isolated` | [Portfolio modes](/modes/overview) |
+| **asset** | One thing that can be held, by its full name, such as `binance:ETH` | [Assets](/reference/threads/assets) |
+| **pair** | A name shown to you, such as `ETH/USDC`. Nothing reads it | [Assets](/reference/threads/assets) |
+| **order** | What is sent: the mode's own JSON, such as `{ "spot": { … } }`, kept whole | [spot](/reference/modes/spot/overview#the-order) |
+| **trade** | One entry, and what it holds until it is sold | [Portfolio modes](/modes/overview) |
+| **action** | Anything done to the outside world: a trade, a transfer or a signature | [The door](/reference/laws/door) |
+| **fill** | What a thread reports back once an action is done, kept in the journal | [The door](/reference/laws/door) |
+| **door** | The only place an action is created, after every check | [The door](/concepts/door) |
+| **reserve floor** | The least free money a sector keeps, in USD. The door refuses an entry that would go below it | [Policy](/reference/laws/policy) |
+| **coverage** | Which holdings a money view priced, and which it couldn't, with the reason | [Valuation](/reference/laws/valuation) |
+| **policy** | The rules of a place: thresholds the door enforces, and context the scout reads | [Policy](/concepts/policy) |
+| **kill** | One reason to stop trading, with a scope, a level (`reduce`, `flatten` or `freeze`) and who may lift it | [The kill switch](/concepts/kill-switch) |
+| **reconciliation** | Checking Agentix's record against each venue's statement, the way an accountant checks a bank account | [Reconciliation](/concepts/reconciliation) |
+| **source** | Where an amount on an orb came from: contributed, withdrawn, moved, borrowed or earned | [Reconciliation](/reference/laws/reconciliation#where-the-money-came-from) |
+| **suspense** | Where money waits that nobody has explained yet | [Reconciliation](/reference/laws/reconciliation#double-entry) |
+| **issue** | Something that needs your decision, raised when a kill stands | [Screens](/reference/app/screens) |
+
+## Retired words
+
+These are no longer used. The word after each is what replaced it.
+
+| Retired | Now |
+|---|---|
+| subject | room |
+| highway | bus |
+| tape | market data, served by a thread |
+| manager | the scout, which stays with its mission |
+| harness, for the composer's loop | runtime |
+| interface, for the composer page | missions, and the app's screens |
+| funding, as an orb's setting (`cash`, `cross`, `portfolio`) | nothing: the venue says what an account can hold, and the books say where money came from. `funding` is only the perpetual's rate |
+| a wrapped MCP server | nothing: a thread may call any API, an MCP server included |
+| shadow, a test run beside live | expectations on each order |
+| gateway, an MCP server for outside assistants | nothing: Agentix serves no MCP. Agents call tools directly |
+| effect, on an order | nothing: the door works out an entry or a close from the fills |
+| reflex | the composer, once built |
+| intent | a block's armed state |
+| fenced | `freeze` |
+| halt, force_exit | `reduce`, `flatten` |
+| cluster, Book, books, log, ledger, views, cursor, envelope, Vault, supervisor, operation, receipt, attempt, workload, invocation, continuation, beat, the clock as a thing | nothing: each was dropped |
+
+Mastra, the agent framework, calls a conversation a "thread". Agentix doesn't: an agent's conversation is its mission's journal, and a thread is always an Agentix thread.
+
+<Accordion title="Where each word came from">
+
+| Word | Source |
+|---|---|
+| tradespace | `tradespace-service` in the earlier app |
+| sector, orb | the earlier app's `sectors` and `orbs` tables |
+| thread | the earlier app's `thread_registry` and `threads` |
+| asset, pair | the agentixverse thread spec |
+| lane, simulation, portfolio mode, order | your direction, 2026-11-07. A mode is named in the form of `storage::isolated` |
+| trade | your direction, 2026-11-11 |
+| template | the studio's strategy folders |
+| deployment | the earlier app's deployment cards |
+| block, composer, room, connection, exploration, run | your direction, 2026-11-10 |
+| tool | MCP |
+| cycle | a PLC's scan cycle |
+| policy | the earlier app's "Sector Policy" |
+| scout | the earlier app's one agent per mission |
+| mission | the earlier app's `trade_actions`, with `scouting`, `live` and `closed` |
+| journal | the earlier app's `journal_entries` and Action Room |
+| action, fill | the earlier app's `trade_actions` and `fills` |
+| door | "one door" |
+| bus | publish and subscribe |
+| module, impl | workerd, and the earlier app's `storage-impl` |
+| engine | [one engine](/concepts/strategies#one-engine) |
+| expression | CEL |
+| expectation | transaction cost analysis, and the control chart's warning and action limits |
+
+The sources behind all of these are `context/build-history.md`, the earlier app (`agentix-retarded`), and the original thread spec in `agentixverse/threads`.
+
+</Accordion>

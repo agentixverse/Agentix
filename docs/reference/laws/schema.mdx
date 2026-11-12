@@ -3,7 +3,7 @@ title: "Schema"
 description: "The tables of Agentix's database, the files beside it, and what each holds."
 ---
 
-<Note>**Settled, partly built.** Until build plan 6.9, a deployment has one orb. Missions keep `display`, the name they were shown with, and missions from before M2a keep their old name there. Until 6.9, a deployment's `trade` is one trade, with its list in it. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Until build plan 6.9, a deployment has one orb. Missions keep `display`, the name they were shown with, and missions from before assets were written as lists (build history, M2a) keep their old name there. Until 6.9, a deployment's `trade` is one trade, with its list in it. [How to read the spec](/reference/conventions).</Note>
 
 Agentix keeps one database for the whole tradespace. Every row that belongs to a sector names its sector.
 
@@ -13,18 +13,18 @@ A retried command finds what it already made, by its `command_id`, compared with
 |---|---|
 | `boots` | each run of the host: how it ended and why |
 | `users` | the tradespace, plus its policy |
-| `sectors` | name, mode (`live` or `paper`, which limits which orbs it may hold, fixed for life), policy. Built today, and going in 6.7: the sector's switch for the scout |
+| `sectors` | name, mode (`live` or `paper`, which limits which orbs it may hold, fixed for life), policy. The sector's switch for the scout is built today, and goes in 6.7a to 6.7d |
 | `orbs` | sector and network (both fixed for life), name, the user's context, address, key reference, policy |
 | `thread_registry`, `threads` | releases installed in the tradespace; which orb each network thread made and which extensions are on it |
-| `thread_storage` | private thread state, per thread and orb, versioned so writers can't overwrite each other, never money truth |
+| `thread_storage` | private thread state, per thread and orb, versioned so writers can't overwrite each other, never the record of money |
 | `deployments` | sector, template version, each lane's values (its trade, as its mode's JSON, and interval) and where each came from, state |
-| `missions` | deployment, orb, the thread it trades through, its assets, state, started_by. A position is what one mission holds of one list of assets, summed over its trades. What it opened with is its entry's trade, never copied |
+| `missions` | deployment, orb, the thread it trades through, its assets, state, started_by. A position is what one mission holds of one list of assets, summed over its trades. The trade it opened with is read from its entry, never copied |
 | `journal` | typed entries, fills among them, stored per sector, each with the `mission_id` it belongs to, or none. The database refuses updates and deletes |
-| `actions` | the door's record: one row per action, its trade as [its mode's JSON](/modes/overview#an-order), kept whole, and its state |
+| `actions` | the door's record: one row per action, its trade as [its mode's JSON](/modes/overview#an-order), kept whole, its state, its `trade_id` (the entry it opens or the trade it closes, build plan 6.8a), and its `decided_price` ([expectations](/reference/composer/expectations), build plan 8.2a) |
 | `templates`, `template_versions` | a template and its versions, each with its blocks and its own values; a version never changes |
-| `tests` | studio runs: setup, state and report. A test writes nothing else: its trades are calculated, and appear only in the report |
+| `tests` | tests run in the studio: setup, state and report. A test writes nothing else: its trades are calculated, and appear only in the report |
 | `scouts` | one per mission: its state, and the journal `seq` it has read to |
-| `briefs` | built today, and going in 6.7: what a block asked the scout is a journal entry |
+| `briefs` | built today, and goes in 6.7a to 6.7d, because what a block asked the scout becomes a journal entry |
 
 ## Files
 
@@ -33,7 +33,7 @@ A retried command finds what it already made, by its `command_id`, compared with
 | `releases/<hash>/` in the data folder | a release's files, checked against the hash before they run |
 | `sandboxes/` | a running sandbox's files. Removed when it stops or at the next boot |
 | `jobs.db` | background jobs, owned by [bunqueue](https://bunqueue.dev), with no Redis. Every job is written with `durable: true` |
-| `memory.db` | built today, and going in 6.7: the scout's memory, kept by Mastra. The scout's memory is the journal |
+| `memory.db` | built today, and going in 6.7a to 6.7d: the scout's memory, kept by Mastra. The scout's memory is the journal |
 
 ## Rules
 

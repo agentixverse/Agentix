@@ -3,7 +3,7 @@ title: "Bindings"
 description: "What the host gives a thread. One binding per permission, each a module with its own spec."
 ---
 
-<Note>**Settled, partly built.** Built today: `storage`, `store`, `secrets`, `journal:fills` and the bus. A thread uses them as `env.storage`, `env.store`, `env.secrets` and `env.fills`, and the bus through [the kit](/reference/threads/kit/overview). The wallet is build plan 12.3. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built today are `storage`, `secrets`, `journal:fills` and the bus. A thread uses them as `env.storage`, `env.secrets` and `env.fills`, and the bus through [the kit](/reference/threads/kit/overview). `store` is build plan 6.2c, and the wallet is 12.3a. [How to read the spec](/reference/conventions).</Note>
 
 Each permission in a thread's manifest is one binding: a module with its own spec, scoped to the thread's sector and orb when its sandbox starts. The thread gets only what `permissions` asks for. The host chooses the impl behind each one.
 
@@ -25,7 +25,7 @@ A permission is written `journal:fills` in the manifest, and its module is `agen
 
 | Module | For | Live impl | Test impl |
 |---|---|---|---|
-| `agentix:bus` | the two verbs | the host's router | the test's own router, with the threads the test names |
+| `agentix:bus` | the two verbs, `subscribe` and `call` | the host's router | the test's own router, with the threads the test names |
 | `agentix:thread` | a thread's side of the two verbs | [the kit](/reference/threads/kit/overview), over the bus | the same |
 | `agentix:trade` | [the composer](/concepts/composer) asking the door to place an order | each ask goes to [the door](/concepts/door), and the door calls the thread's `trade` tool | [the engine](/concepts/strategies#one-engine) fills it |
 | `agentix:storage` | private state: a thread's, or the composer's commit | the host's database | memory |
@@ -44,11 +44,11 @@ A permission is written `journal:fills` in the manifest, and its module is `agen
 ## Rules
 
 1. Each `permission` is one of the bindings above. A thread that didn't ask for one doesn't have it.
-2. A binding is scoped when the sandbox starts. The sector, the orb and the rooms it may use are fixed inside the binding, and the thread can't change them.
+2. A binding is scoped when the sandbox starts. The sector, the orb and the rooms it may use are fixed inside the binding, and the thread can't change them. A data thread has no orb: its bindings are scoped to its sector, and its storage is one per sector.
 3. The host picks the impl when it starts a sandbox.
 4. WebAssembly can call only the functions it is handed. The composer reaches nothing but its bindings.
 5. Nothing a user or an agent writes runs as a program.
-6. A thread can never reach the machine or the network outside dev mode, act for any orb but its own, see the host's environment, open a port, or sign with the wallet unless its custody says so.
+6. A thread can never reach the user's own machine or local network outside dev mode, act for any orb but its own, see the host's environment, open a port, or sign with the wallet unless its custody says so.
 
 ## See also
 

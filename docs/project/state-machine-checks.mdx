@@ -17,3 +17,23 @@ Run it with `npm run state:check`. It writes `context/state-model/results.md` an
 <Note>
 **What this does not prove.** The model is small: one orb, up to two lists of assets, a few units and a limited number of faults. Bugs that need more than that can hide. The other 17 machines are checked for shape only, not behaviour. The model is a design, not the code. The host, release, attachment, orb, sector, action, mission, deployment, test and sandbox machines exist in code so far, and a test holds each one equal to its diagram here. See the [roadmap](/project/roadmap) for what runs. The conformance test for those guarantees still has to be written against real workerd and the real migrated database.
 </Note>
+
+## The simulator
+
+The model above walks every state of a small design. The simulator runs the real host, many times, on a pretend clock against pretend venues, each run made from one seed, as FoundationDB and TigerBeetle test theirs. Build plan 11.1a to 11.1c.
+
+1. Everything in the host reads the time and waits through one `Clock`.
+2. Everything in the host picks at random through one `Chance`. Secrets and tokens are the only exception, and use the system's random source.
+3. The queue has an implementation over the `Clock`, with the same delivery.
+4. A test refuses any other call to the time, a timer or a random source.
+5. One seed makes the whole world: the clock, the events and the faults.
+6. A pretend venue makes every fault of [the failures table](/reference/laws/state-machine#failures-mapped-to-moves).
+7. A pretend model answers the scout: yes, no, late, in the wrong shape, or not at all.
+8. The host is dropped at a point the seed chooses, and booted again on the same database.
+9. The same seed gives the same run, line for line.
+10. After every step, every rule of [what must always be true](/reference/laws/state-machine#what-must-always-be-true) is checked.
+11. Once the faults stop, the world runs for 30 simulated minutes, and every mission, action and ask must have settled.
+12. A seed that breaks a rule is printed with the rule, and runs the same break again.
+13. With each rule's enforcing code taken out in turn, 2,000 seeds must find a break.
+
+Run it with `bun run sim --seeds 2000`. The night run's result is `context/sim/results.md`.

@@ -1,0 +1,113 @@
+---
+title: "Expectations"
+description: "What an order expects to happen after it is sent, with the range you knew it could drift in, and what is written when it drifts or misses."
+---
+
+<Note>**Settled, not built.** Build plan 8.2a for rules 1 to 11, 8.2b for rules 12 and 13. [How to read the spec](/reference/conventions).</Note>
+
+An expectation is what an order should do once it is sent, with a range around it. Every order has them, from your policy, and an order block can set its own.
+
+It borrows two old practices:
+- **Transaction cost analysis.** A trading desk writes down the price when it decides, and measures each fill against it.
+- **Control charts,** from factories. A measurement inside its normal range is fine. One in the band past it is a drift you knew could happen. One past the limit means something is wrong. Too many drifts in a row is wrong too.
+
+Nothing is simulated. The order says what it expects, and reality is measured against that.
+
+## Schema
+
+```json Expectations on an order block
+"expect": {
+  "slippage_bps":         { "normal": 15, "limit": 50 },
+  "stop_resting_seconds": { "normal": 5,  "limit": 15, "on_miss": "issue" }
+}
+```
+
+## Fields
+
+### A range
+
+| Field | Is |
+|---|---|
+| `normal` | the most the measure may be and still be met, in the measure's unit |
+| `limit` | the most it may be at all. Past it, the expectation is missed. `normal` ≤ `limit` |
+| `on_miss` | what a miss does: `note`, the default, writes it in the journal only; `issue` also opens an issue for you; `wake` also wakes the mission's scout |
+| `runs` | when drifting too often counts as a miss: `{ "of": 20, "drifted": 5 }` means 5 drifts among the last 20 measurements of this measure, for this deployment |
+
+For every measure, a bigger value is worse.
+
+### The measures
+
+| Measure | Unit | Measured | From | Applies to |
+|---|---|---|---|---|
+| `slippage_bps` | basis points | how much worse the fills' average price was than the price the order was decided at. Better counts as 0 | the action's `decided_price`, and each `fill` | an order that doesn't rest |
+| `fill_seconds` | seconds | from the door sending the order to its last fill | the action and each `fill` | an order that doesn't rest |
+| `unfilled_pct` | percent | the part of the asked quantity not filled when the order ends | the action and each `fill` | an order that doesn't rest |
+| `stop_resting_seconds` | seconds | from an entry's first fill to its stop resting at the venue | the `fill`, and the stop's `status` | an entry with a stop |
+| `bar_late_seconds` | seconds | how long after its interval closed a bar arrived | the room's items | each bar a mission reads |
+
+### Where the ranges come from
+
+| Supplied by | Where | Wins over |
+|---|---|---|
+| The order block | `expect` on the block | everything below, for that block |
+| The orb's policy | `expectations` in [policy](/reference/laws/policy) | the sector's and the host's |
+| The sector's policy | `expectations` in policy | the host's |
+| The host | the defaults below | nothing |
+
+| Measure | Host default `normal` | Host default `limit` | Host default `on_miss` |
+|---|---|---|---|
+| `slippage_bps` | 20 | 60 | `note` |
+| `fill_seconds` | 10 | 60 | `note` |
+| `unfilled_pct` | 0 | 50 | `note` |
+| `stop_resting_seconds` | 5 | 15 | `issue` |
+| `bar_late_seconds` | 5 | 60 | `wake` |
+
+Every measure's default `runs` is `{ "of": 20, "drifted": 5 }`.
+
+## Rules
+
+1. **The door writes `decided_price` on every action:** the price from [your price source](/reference/threads/tools/quote#the-price-source) that it checked the order's limits with.
+2. **Every order is measured** against every measure that applies to it, with the range its block, its orb, its sector or the host supplies, in that order.
+3. **A measure at or under `normal` is met.** It is counted, and not written one by one.
+4. **A measure over `normal` and at or under `limit` has drifted:** `expectation.drifted` is written in the mission's journal, with the measure, the value and the range.
+5. **A measure over `limit` is missed:** `expectation.missed` is written with `by: "limit"`.
+6. **A measure in seconds that has no value by its `limit` is missed then,** without waiting. An order not filled after `fill_seconds`' limit is missed at that moment.
+7. **Drifting too often is a miss.** When `runs` is reached, `expectation.missed` is written with `by: "runs"` and the drifts it counted, and the count starts again.
+8. **A miss does what its `on_miss` says,** and nothing else. An expectation never refuses, closes or kills. The door and [the kill switch](/reference/laws/kill-switch) keep their own reasons.
+9. **A range is checked when it is saved:** `normal` and `limit` are numbers of at least 0, `normal` is at most `limit`, and the measure applies to the block's order type.
+10. **A paper order is measured like a live one.** On paper the paper venue fills it, so a drift there is the paper venue's, which is still worth knowing.
+11. **`expectation.report` is written once a day per running deployment, and when it stops:** for each measure, the counts met, drifted and missed, and the middle and the worst value.
+
+### What the scout changed
+
+12. **Comparing with the scout is a test you ask for:** `POST /deployments/:id/compare` with a period the deployment ran live. It runs two [tests](/concepts/strategies#a-test) of the deployment's version over that period: one replaying the scout's recorded answers, and one with every block that asks the scout disarmed as `pass`. Both reports are saved, with the difference in USD.
+13. **The comparison changes nothing.** It is a report you read.
+
+## Example
+
+A buy decided at 2,400.00, filled at 2,404.20:
+
+```json expectation.drifted
+{ "type": "expectation.drifted", "mission_id": 31,
+  "content": { "block": "1.3", "measure": "slippage_bps",
+               "value": 17.5, "normal": 15, "limit": 50 } }
+```
+
+Its stop not resting 15 seconds after the fill:
+
+```json expectation.missed
+{ "type": "expectation.missed", "mission_id": 31,
+  "content": { "block": "1.3", "measure": "stop_resting_seconds",
+               "value": null, "limit": 15, "by": "limit",
+               "on_miss": "issue" } }
+```
+
+## Open
+
+- How to measure `slippage_bps` and `fill_seconds` for an order that rests, such as a limit: from the moment the venue says it triggered, which not every venue reports.
+
+## See also
+
+- [The order block](/reference/composer/blocks/order)
+- [Policy](/reference/laws/policy)
+- [The journal room](/reference/threads/rooms/journal)

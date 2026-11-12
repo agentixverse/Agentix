@@ -3,7 +3,7 @@ title: "store"
 description: "Durable files of a thread's own."
 ---
 
-<Note>**Built.** [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** The permission is accepted, and no binding answers it yet. Build plan 6.2c. [How to read the spec](/reference/conventions).</Note>
 
 `store` gives a thread durable files of its own, such as a market thread's history.
 
@@ -16,8 +16,8 @@ permissions: ["store"]
 ## Rules
 
 1. The format is the thread's choice.
-2. Space has a quota.
-3. Never the truth about money.
+2. A thread's files count against a limit of 100 MB per thread. A write past it fails, and the thread is told.
+3. It never holds the record of money.
 4. In a test, it is read-only.
 
 ## See also

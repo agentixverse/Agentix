@@ -11,10 +11,10 @@ Trading firms and exchanges have had this for years. CME Globex has a kill switc
 
 ## Why the rules are what they are
 
-- **Only the declared lifter can lift.** You can't lift one that ends on its own condition, because it would come straight back, or it would be unsafe.
+- **Each kill says who may lift it, and only they can.** You can't lift one that ends when its condition clears, because it would come straight back, or trading would restart while it is still unsafe.
 - **An agent can stop things, and never start them.** It may never raise `flatten`, because closing everything is trading on a model's judgment.
 - **Each level names what is still allowed,** as an exchange's reduce-only orders do: under `reduce` only what takes risk off goes, under `flatten` everything in scope is closed, and under `freeze` nothing is sent.
 - **Kills survive a restart,** because they are journal entries.
-- **Revoking trust puts every orb running the release on `reduce`, whichever role it has there,** since an exit can depend on any thread on the orb.
+- **Revoking trust puts every orb running the release on `reduce`, whatever part the thread plays there,** since an exit can depend on any thread on the orb.
 
 The facts are in [the kill switch](/reference/laws/kill-switch).

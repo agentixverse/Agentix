@@ -3,7 +3,7 @@ title: "market_data"
 description: "The thread serves prices, as bars, quotes, depth, marks and funding."
 ---
 
-<Note>**Settled, partly built.** Built today, for `spot`: bars and quotes, served as URLs on an MCP server inside the thread. Rooms and tools are build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built today, for `spot`, are bars and quotes, served today as URLs a thread answers. Rooms and tools replace them in build plan 6.2c. [How to read the spec](/reference/conventions).</Note>
 
 `market_data` declares which prices a thread serves. A network thread, an extension or a data thread may declare it.
 
@@ -47,7 +47,7 @@ market_data: { intervals: ["1m", "1h"], history_days: 365, quotes: true, sized_q
 
 ## What the door enforces
 
-History with `from` and `to` only. No new entry on a closed quote.
+A request for history may give only `from` and `to`. No new entry opens on a quote from a closed market.
 
 ## Rooms and tools it owes
 

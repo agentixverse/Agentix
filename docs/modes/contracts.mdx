@@ -13,15 +13,15 @@ A USD limit measures the whole position, whatever the leverage, so your loss isn
 
 ## `perp::isolated`
 
-A contract that never expires, with funding between longs and shorts keeping it near the spot price. The facts are in [`perp::isolated`](/reference/modes/perp-isolated/overview).
+A contract that never expires. Buyers and sellers pay each other a regular funding rate, which keeps its price near the coin's. The facts are in [`perp::isolated`](/reference/modes/perp-isolated/overview).
 
 ## `perp::cross`
 
-The same contract, drawing on the account's shared pool. It needs [funding](/modes/funding) of `cross` or `portfolio`. The facts are in [`perp::cross`](/reference/modes/perp-cross/overview).
+The same contract, drawing on the account's shared pool. The facts are in [`perp::cross`](/reference/modes/perp-cross/overview).
 
 ## `future::isolated` and `future::cross`
 
-As their perp, with a date and no funding. At expiry it settles. The facts are in [`future::isolated` and `future::cross`](/reference/modes/future/overview).
+They work like a perpetual, but with an expiry date and no funding rate. At expiry the contract settles. The facts are in [`future::isolated` and `future::cross`](/reference/modes/future/overview).
 
 ## `option::written`
 

@@ -3,9 +3,9 @@ title: "listen"
 description: "A block that sits beside the line and reacts when its event arrives."
 ---
 
-<Note>**Settled, not built.** Build plan 6.4. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** Build plan 6.4b. [How to read the spec](/reference/conventions).</Note>
 
-A `listen` block sits beside the line and reacts when its event arrives: it notifies the scout, wakes a block, or both.
+A `listen` block reacts when its event arrives: it notifies the scout, lets the next block in its `line` run, or both.
 
 ## Schema
 
@@ -28,7 +28,7 @@ A `listen` block sits beside the line and reacts when its event arrives: it noti
 ## Rules
 
 1. A notify is sent over [the agent channel](/reference/composer/agent-channel).
-2. A block's older notifies are replaced by its newest, with a count.
+2. When a block has several notes waiting, only its newest is sent, with a count of how many it replaced.
 3. The common rules of [blocks](/reference/composer/blocks/overview#rules) apply.
 
 ## See also

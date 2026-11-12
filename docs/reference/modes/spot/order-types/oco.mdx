@@ -3,20 +3,15 @@ title: "oco"
 description: "A stop and a take profit on something already held. When one fills, the venue cancels the other."
 ---
 
-<Note>**Settled, not built.** On Binance: an OCO order list. The door accepts it in build plan 6.8, and the Binance thread places it in 9.4. [How to read the spec](/reference/conventions).</Note>
+import Fields from "/snippets/schema/spot.order/oco.mdx";
+
+<Note>**Settled, not built.** On Binance: an OCO order list. The door accepts it in build plan 6.8a, and the Binance thread places it in 9.4a and 9.4b. [How to read the spec](/reference/conventions).</Note>
 
 A `spot` [order](/reference/modes/spot/overview#the-order) with `type: "oco"`.
 
 ## Fields
 
-| Field | Type | Required | Is |
-|---|---|---|---|
-| `assets` | list | yes | `[base, quote]`, each by its full name |
-| `side` | `"buy"` or `"sell"` | yes | a sell is only of what is held |
-| `type` | `"oco"` | yes | this order type |
-| `qty` | amount | yes | how much of the base: `{ amount, asset, decimals }`, with `amount` a whole number in a string |
-| `stop_loss` | `{ trigger_price, price? }` | yes | the side that limits a loss. With `price`, it fires as a limit |
-| `take_profit` | `{ trigger_price, price? }` | yes | the side that takes a gain |
+<Fields />
 
 Any other field refuses the order.
 
@@ -28,13 +23,10 @@ Any other field refuses the order.
 
 ## Example
 
-```json
-{
-  "spot": {
-    "assets": [
-      "binance:SOL",
-      "binance:USDT"
-    ],
+{/* schema: spot.order.json */}
+```json Sell 2 SOL at 160.00 or 138.00, whichever comes first
+{ "spot": {
+    "assets": ["binance:SOL", "binance:USDT"],
     "side": "sell",
     "type": "oco",
     "qty": {
@@ -42,14 +34,9 @@ Any other field refuses the order.
       "asset": "binance:SOL",
       "decimals": 9
     },
-    "stop_loss": {
-      "trigger_price": "138.00"
-    },
-    "take_profit": {
-      "trigger_price": "160.00"
-    }
-  }
-}
+    "stop_loss": { "trigger_price": "138.00" },
+    "take_profit": { "trigger_price": "160.00" }
+} }
 ```
 
 ## Refused when

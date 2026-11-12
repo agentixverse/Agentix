@@ -47,9 +47,9 @@ A field of a block is a value or a formula. A value connection can feed it, and 
 | Name | Is |
 |---|---|
 | `latest` | the newest item. On a tool connection, the tool's newest answer |
-| `range` | the list, oldest first, ending in `latest` |
+| `range` | the list, oldest first, ending in `latest`. On a function connection, `range` is `[latest]` |
 | `as_of` | the `time` of `latest` |
-| `age` | how long ago that was, measured at this event |
+| `age` | how long ago that was, in milliseconds: the time of the newest `clock.1s` message the runtime has taken, less `as_of` |
 
 ### In a test
 
@@ -60,8 +60,8 @@ Any connection may say `in_test`: `"pass"` or `"block"`. It decides what a block
 | Rule | Means | Use |
 |---|---|---|
 | `"each"` | every new item | one coin's bars |
-| `{ "every": "5s" }` | on each message from `clock.5s`, with the lists as they stand | fast quotes not acted on one by one |
-| `{ "all": "30s" }` | when every coin on the connection has an item for the same time, or the deadline passes | ranking 50 coins fairly |
+| `{ "every": "5s" }` | every 5 seconds, from `clock.5s`, with the lists as they stand then | fast-moving quotes that shouldn't each wake a block |
+| `{ "all": "30s" }` | when every coin on the connection has an item for the same `time`, or 30 seconds after the first coin's item for that `time` arrived | ranking 50 coins fairly |
 
 ## Rules
 
@@ -71,10 +71,13 @@ Any connection may say `in_test`: `"pass"` or `"block"`. It decides what a block
 4. **CEL shapes a function's input.** The call is declared on the connection and never made from a block's formula. The runtime gathers it before the tree runs ([the runtime](/reference/composer/runtime), rule 1).
 5. **Shapes are checked when the connection is added.** A room's `body` and a tool's `input` and `output` are JSON Schema, and an input that doesn't fit is refused.
 6. **A function is gathered before the tree runs.** So a block that reads a room and a function sees an answer computed from that same item. If the answer misses its deadline, or is [an error](/reference/threads/errors), the block can't say.
-7. **A list's length is never a contract.** A formula takes what it needs from the end of `range`. With too few items, the block can't say.
+7. **A formula never assumes how long a list is.** It takes what it needs from the end of `range`. With too few items, the block can't say.
 8. **The coins are written on the connection.** A group with `each: <connection>` runs one copy per coin, each with its own state. A block outside such a group sees every coin together.
 9. **A coin that misses an `all` deadline sits the round out,** and that is journaled.
-10. **An `order` block connects to a trading thread through the door, with `via`.** Its mode and coins come from that connection.
+10. **An `order` block connects to a trading thread through the door, with `via`.** Its mode and coins come from that connection. Inside a group with `each`, its coins are that copy's list.
+11. **The host hands the composer the surface at every save:** the schemas of every room and tool the file names, and every trading thread's order types, read from the installed manifests. A name the surface doesn't hold is refused at save, by name.
+12. **A function connection whose `when` is a room a group runs `each` over is called once per list, as one call with `{ jobs }`,** one job per list that has a new item, in the order of `assets`. Each copy of the group reads its own job's answer.
+13. **A deployment keeps the shapes it was checked against.** At deploy, each connection keeps the hash of its room's `body` schema or its tool's schemas. An update of the thread that changes one of them doesn't reach that deployment: it keeps the release it has until it is deployed again and passes its checks. The update waits for the user, as an update that asks for more does ([trust](/reference/threads/trust)).
 
 ## Example
 
@@ -96,7 +99,7 @@ connection "sma50"    function: indicators.sma   deadline: 2s
 | Case | What happens |
 |---|---|
 | A formula needs 50 bars and `range` has 3 | the block can't say: an entry is blocked, an exit is held |
-| The next bar arrives before `sma50` answers | it waits in the mailbox until this cycle ends |
+| The next bar arrives before `sma50` answers | it waits in the mailbox, the runtime's queue of events, until this cycle ends |
 | `sma50` doesn't answer within its deadline | rule 6: the block can't say for this bar |
 | A room's thread publishes an error in place of a list | blocks reading that connection can't say until a list arrives |
 | A news item arrives with `score < -0.5` | a `listen` block on the `news` connection, with that guard, reacts to it |

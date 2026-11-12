@@ -3,9 +3,11 @@ title: "Threads"
 description: "How liquidity, venues and data come into Agentix."
 ---
 
+<Note>**Built,** as servers with addresses. Rooms and tools are build plan 6.2a to 6.2d. [How to read the spec](/reference/conventions).</Note>
+
 A thread is a **conduit for one venue**. It carries the venue's data out and the venue's actions in, and nothing else. How it talks to the venue (an API, a login, a node, a website) is its own business. What it must do is answer [the reference](/reference/threads/manifest): declare its capabilities once in `agx.json`, publish its rooms and answer its tools through [the kit](/reference/threads/kit/overview), and use only what the host gives it. Everything above it then works without knowing which thread it is: the door, the kill switch, reconciliation, the scout, tests and the app.
 
-**A thread brings a financial facility into Agentix and acts on it.** The agent thinks, the tools route, the thread acts. Threads are to Agentix what extensions are to VS Code: installed once for the whole tradespace, then used wherever they make sense.
+**A thread connects a venue, a chain or a data source to Agentix, and acts on it.** The agent decides, the tools carry the request, and the thread carries it out. Threads are to Agentix what extensions are to VS Code: installed once for the whole tradespace, then used wherever they make sense.
 
 Each thread runs in its own workerd sandbox, declares itself in a manifest, publishes rooms and answers tools, and keeps private storage that is never the source of truth for money.
 
@@ -25,7 +27,7 @@ A network thread is whatever connects an orb to the outside: a Binance, cTrader 
 - Every orb has **exactly one network thread, fixed for life.**
 - It holds the orb's custody: its own credentials (a Binance API key, a cTrader login) or Agentix's key store for on-chain wallets.
 - It gives a statement of balances, positions and orders, which [reconciliation](/reference/laws/reconciliation) checks Agentix's record against.
-- **It is the only kind of thread the host calls into:** for the statement, the balances and signing. Every other thread you install is a record of what you have, until an orb or a deployment uses it. A network thread is what makes an [orb](/concepts/orb), one of the lanes a [strategy](/concepts/strategies#lanes) runs on.
+- **The host calls it for the statement, the balances and signing.** The door calls any thread that trades, a network or an extension, and only to trade. Any other thread you install does nothing until an orb or a deployment uses it. A network thread is what makes an [orb](/concepts/orb), one of the lanes a [strategy](/concepts/strategies#lanes) runs on.
 
 ## Extension threads
 
@@ -61,7 +63,7 @@ What you do, and which part of the reference makes it work.
 | Install a thread | You see, in plain words, what it can do with your account: read balances, place orders, short, move money out, sign. Then you trust it or you don't | [capabilities](/reference/threads/capabilities/overview) |
 | Make an orb with it | Its own setup panel asks for whatever it needs: an API key, a login. Agentix stores it, encrypted, for that thread alone, and nothing else can read it back | [secrets](/reference/threads/bindings/secrets), [panels](/reference/threads/panels) |
 | Open a trade | The door checks it against your rules and the thread's declared limits, then the thread sends it | [trade](/reference/threads/tools/trade) |
-| Watch the market | Bars, quotes and the order book are published by the thread in rooms, to strategies, the agents, panels and any MCP client you connect | [rooms](/reference/threads/rooms/overview) |
+| Watch the market | Bars, quotes and the order book are published by the thread in rooms, to strategies, the agents and panels | [rooms](/reference/threads/rooms/overview) |
 | See your money | Balances, positions and orders come from the thread's statement. Agentix's record is checked against it | [statement](/reference/threads/tools/statement), [reconciliation](/reference/laws/reconciliation) |
 | Sign on chain | The wallet signs only what the door admitted, and shows you what it means | [the wallet](/reference/threads/bindings/wallet) |
 | Stop it | The kill switch holds or closes everything it touches. Revoking trust keeps it alive only to close | [kill switch](/reference/laws/kill-switch) |

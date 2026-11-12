@@ -5,11 +5,11 @@
 //   2. Scripted scenarios: the roadmap's "it works" test and the previous app's real bugs.
 //   3. Remove one rule at a time. The checker must then fail, with a shortest trace.
 //      A rule that nothing fails without has not proved it is needed.
-//   4. docs/project/state-machine.mdx: its diagrams match the model, every machine is
+//   4. docs/reference/laws/state-machine.mdx: its diagrams match the model, every machine is
 //      well formed, nothing the concept pages state was dropped, and new words are declared.
 //
 // It writes context/state-model/results.md and exits non-zero if anything is wrong.
-import { readFileSync, writeFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FIXES, RULES, events, position, exposure, isGoal } from "./model.mjs";
@@ -224,7 +224,7 @@ mutate("### Rules the concept pages always stated (proves the checker can catch 
 }));
 
 // ── 4. the page ─────────────────────────────────────────────────────────────
-const PAGE = process.env.STATE_PAGE ?? join(root, "docs/project/state-machine.mdx");
+const PAGE = process.env.STATE_PAGE ?? join(root, "docs/reference/laws/state-machine.mdx");
 say();
 say("## 4. The page against the model and the docs");
 say();
@@ -272,7 +272,7 @@ function checkPage() {
   try {
     text = readFileSync(PAGE, "utf8");
   } catch {
-    problems.push("docs/project/state-machine.mdx does not exist yet");
+    problems.push("docs/reference/laws/state-machine.mdx does not exist yet");
     return;
   }
   const machines = parseDiagrams(text);
@@ -344,7 +344,8 @@ function checkPage() {
   const door = readFileSync(join(root, "docs/concepts/door.mdx"), "utf8");
   const action = machines.get("action");
   let stated = 0;
-  for (const line of door.match(/```mermaid\n([\s\S]*?)```/)[1].split("\n")) {
+  // The concept page may no longer draw the machine; the reference page is then the only drawing.
+  for (const line of (door.match(/```mermaid\n([\s\S]*?)```/)?.[1] ?? "").split("\n")) {
     const m = line.trim().match(/^(\[\*\]|\w+)\s*-->\s*(\[\*\]|\w+)/);
     if (!m) continue;
     stated++;
@@ -368,7 +369,7 @@ function checkPage() {
 
   // The naming rule: a state word that appears nowhere else must be declared on the page.
   const corpus = sources()
-    .filter((f) => !f.endsWith("project/state-machine.mdx"))
+    .filter((f) => !f.endsWith("reference/laws/state-machine.mdx"))
     .map((f) => readFileSync(f, "utf8"))
     .join("\n")
     .toLowerCase();
@@ -410,6 +411,7 @@ function sources() {
   };
   walk(join(root, "docs"));
   walk(join(root, "context/architecture"));
-  out.push(join(root, "context/deep-validation.md"));
+  const deep = join(root, "context/deep-validation.md");
+  if (existsSync(deep)) out.push(deep);
   return out;
 }

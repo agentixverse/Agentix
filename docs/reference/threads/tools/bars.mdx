@@ -3,7 +3,7 @@ title: "bars"
 description: "The closed bars of one list over a time range."
 ---
 
-<Note>**Settled, partly built.** Today the old host answers this at a web address (build plan 2.4). As a tool, it is build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Today the old host answers this at a web address (build plan 2.4). As a tool, it is build plan 6.2c. [How to read the spec](/reference/conventions).</Note>
 
 `bars` answers the closed bars of one [list of assets](/reference/threads/assets) at one interval, between `from` and `to`. It is `pure`.
 
@@ -22,7 +22,7 @@ call("binance.bars", { assets, interval: "1m", from, to })   // closed bars
 | | `interval` | one of the thread's `intervals` |
 | | `from`, `to` | the range. Required |
 | Output | `items` | closed bars, oldest first. Each is an item of the [bar room](/reference/threads/rooms/bar), with the same `id` |
-| | `next` | the `from` of the next page, when the range holds more than one answer carries. Left out on the last page |
+| | `next` | the `from` of the next page, when the range is too long for one answer. Left out on the last page |
 | | `simulated` | `true` when the bars are made up |
 
 ## Rules
@@ -33,7 +33,7 @@ call("binance.bars", { assets, interval: "1m", from, to })   // closed bars
 4. The thread serves `bars` from its store, filling gaps from the venue.
 5. Simulated data is marked `simulated: true`.
 6. `from` is included and `to` is not. Both apply to the bar's open time.
-7. Every history tool answers this same envelope: `items`, `next`, `simulated`. So what a tool returns and what its room publishes are the same items.
+7. Every history tool answers in the same shape: `items`, `next` and `simulated`. So the items a tool returns are the same items its room publishes.
 
 ## Example
 

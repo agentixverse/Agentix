@@ -1,0 +1,35 @@
+---
+title: "Policy"
+description: "The fields of each layer of policy, and the rules the door enforces from them."
+---
+
+<Note>**Settled, partly built.** Orb and sector limits, thresholds, modes, dust and auto-approve are built. Caps on trades per run and per day are build plan 6.7c. The reserve floor and the tradespace layer are 8.1b. [How to read the spec](/reference/conventions).</Note>
+
+A policy is the rules of one place: the tradespace, a sector, an orb or a deployment. [Policy](/concepts/policy) explains why.
+
+## Fields
+
+| Layer | Field | Is |
+|---|---|---|
+| Tradespace | `thresholds`, `max_at_risk_usd` | the same as a sector's, over every live sector |
+| Sector | `reserve_floor_usd` | the least free money the sector keeps, in USD at 8 places |
+| Sector | `max_open_missions` | how many missions may be `live` or `closing` at once. An exploration isn't counted, since it has no money at stake |
+| Sector | `modes`, `thresholds`, `auto_approve_usd`, `dust_usd` | as built today |
+| Sector | `model_calls_per_day` | each agent role's model budget in this sector, 200 by default ([agents](/concepts/agents)). The agents screen changes it |
+| Deployment, sector | `max_trades_per_run` | how many trades one mission may open |
+| Sector, orb | `max_trades_per_day` | how many trades may open in a day |
+| Sector, orb | `max_out_per_day` | how much may go into new trades in a day, in USD |
+| Orb | `assets`, `max_per_trade`, `max_position` | as built today |
+| Sector, orb | `expectations` | the ranges every order on it is measured against, by measure, unless the order block sets its own. See [expectations](/reference/composer/expectations#where-the-ranges-come-from) |
+
+## Rules
+
+1. **Every layer must pass.** The door checks the tradespace, the sector, the orb and the deployment, in that order, in one function.
+2. **Every limit is in USD,** a whole number at 8 places. A limit in another asset is refused when it is saved.
+3. **The reserve floor refuses an entry** when, with its cost counted 1% above the price, the sector's free money in USD would fall below the floor. The door enforces it.
+4. **No limit refuses a close,** the reserve floor included.
+5. **The tradespace's policy is its own layer.** No sector copies it, and changing it applies at the next action.
+6. **The tradespace's limits count live sectors only.** A paper sector's money is made up, and is bounded by its own policy.
+7. **A test checks the same limits,** priced from your source's history at each bar. A source with no past refuses every entry.
+8. **Expectations aren't limits.** The door never refuses an order for its expectations; they are measured after it is sent.
+9. **A day is the UTC calendar day,** for every cap counted per day. Past a cap the door refuses the open, and no new exploration starts.

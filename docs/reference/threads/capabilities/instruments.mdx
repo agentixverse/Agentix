@@ -3,7 +3,7 @@ title: "instruments"
 description: "The thread lists what can be traded, and the rules of each list."
 ---
 
-<Note>**Settled, partly built.** Built today, for `spot`: the `instruments` read, at a web address. As a tool, it is build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built today, for `spot`, are the `instruments` read, at a web address. As a tool, it is build plan 6.2c. [How to read the spec](/reference/conventions).</Note>
 
 `instruments` declares the kinds of instrument a thread lists. A network thread, an extension or a data thread may declare it. A data thread declares it with `market_data`.
 
@@ -38,11 +38,11 @@ instruments: { kinds: ["spot", "perp"] }
 
 ## What the door enforces
 
-Only declared kinds. Sizes rounded to the lot step and refused below the minimum. Prices on the tick. Nothing new past an expiry.
+The door accepts only the kinds declared. It rounds a size down to the lot step, the smallest amount the venue trades in, and refuses one below the minimum. A price must sit on the tick, the smallest price step. Nothing new opens past an expiry.
 
 ## Rooms and tools it owes
 
-No room. Tool: [`instruments`](/reference/threads/tools/instruments).
+It has no room. Its tool is [`instruments`](/reference/threads/tools/instruments).
 
 ## See also
 

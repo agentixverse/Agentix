@@ -15,7 +15,7 @@ A test and a paper orb trade the modes that are built, and refuse the rest with 
 
 ## Why it is harsh
 
-The fee comes out of the coin you receive by default, because it is the harsher case and it is the one that breaks closes. Every fill shows its evidence so you can check it against the market, and fills are checked against your price source so a thread can't flatter its own results unseen. Paper fills teach nothing about costs: the defaults measured from your own fills read live fills only, or they would measure this simulator.
+The fee comes out of the coin you receive by default, because it is the harsher case and it is the one that breaks closes. Every fill shows its evidence so you can check it against the market, and fills are checked against your price source so a thread can't flatter its own results unseen. Paper fills teach nothing about real costs. The cost defaults measured from your own fills use live fills only, since paper fills would measure this simulator, not the market.
 
 ## Why a paper orb has no default wallet
 
@@ -23,7 +23,7 @@ A default would hide how much a result depended on it. So the starting money is 
 
 ## Why a paper fill can land later than a test's
 
-An order reaches the venue a moment after the close, and a bar's open that has passed can't be filled at. So on a thread that serves only bars, a paper fill lands up to one of the thread's finest bars after a test's with no delay.
+An order reaches the venue a moment after the close, and a bar's open that has passed can't be filled at. So on a thread that serves only bars, a paper fill can land up to one of the thread's shortest bars later than the same fill in a test with no delay.
 
 ## Why it wakes and replays
 

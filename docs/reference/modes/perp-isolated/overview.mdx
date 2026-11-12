@@ -18,7 +18,7 @@ description: "A contract that never expires, with its own margin."
 | **A thread serves** | the margin tiers, [`funding`](/reference/threads/tools/funding) and [`mark`](/reference/threads/tools/mark) |
 | **A USD limit measures** | the whole position |
 | **Money in the books** | a fee on the whole position when it opens and closes. Funding as `lines`, in or out by the rate's sign. Profit or loss in `settle` |
-| **Rehearsal** | margin, fees, funding and liquidation. Bars and quotes stand in for marks if a thread has no mark bars. A wick can liquidate where a venue's smoothed mark wouldn't |
+| **Rehearsal** | margin, fees, funding and liquidation. If a thread has no history of mark prices, bars and quotes stand in for them. A brief spike in a bar can liquidate where the venue's smoothed mark price wouldn't |
 | **`agx test` proves** | tiers answer for every pair, funding has its sign, and a liquidation reaches the statement |
 
 ## Rules

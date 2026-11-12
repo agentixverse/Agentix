@@ -11,13 +11,13 @@ A portfolio mode says what one position holds, what it is named by, and how it c
 
 ### The second word
 
-A mode is a family, then how it is held, in the same form as `storage::isolated`. A second word that is about margin means the same in every family:
+A mode is named by its family, then how it is held, joined with `::`, such as `spot::isolated`. A second word that is about margin means the same in every family:
 
 | Word | The margin behind a position | What a loss can reach |
 |---|---|---|
 | none | what was paid in full | what was paid |
 | `isolated` | set aside for that position alone | that position's margin |
-| `cross` | the account's shared pool, measured as [its funding](/modes/funding) says | the whole pool |
+| `cross` | the account's shared pool, measured as the venue says | the whole pool |
 
 ### The nine items
 
@@ -27,7 +27,7 @@ A mode is a family, then how it is held, in the same form as `storage::isolated`
 | **You hold** | what's in the account while the position is open |
 | **Worst case** | the most that can be lost, and how |
 | **A thread declares** | what goes under `trade` in its manifest |
-| **A thread serves** | the reads the mode can't work without. Lending has rates, not bars |
+| **A thread serves** | the reads the mode can't work without. Lending, for example, has interest rates, not price bars |
 | **A USD limit measures** | what [the door](/concepts/door) counts against the limits |
 | **Money in the books** | what moves, and when, in [the books](/reference/laws/reconciliation#double-entry) |
 | **Rehearsal** | how a [unit test](/concepts/strategies#a-test) and a [simulation](/concepts/strategies#three-ways-to-try-a-strategy) treat it, and what they can't show |
@@ -50,7 +50,7 @@ A mode is a family, then how it is held, in the same form as `storage::isolated`
 
 1. A family with one obvious way of holding needs no second word.
 2. A mode with no finished spec and code is refused.
-3. Funding is a setting on the orb, and it says which modes that orb allows. See [funding](/reference/modes/funding).
+3. Whether an account can hold a mode is the venue's to say. The thread declares the modes it trades, and the venue refuses one the account can't.
 
 ## See also
 

@@ -3,21 +3,25 @@ title: "market"
 description: "Buy or sell now, at the best price the venue has."
 ---
 
+import ByQuantity from "/snippets/schema/spot.order/market-by-quantity.mdx";
+import BySpend from "/snippets/schema/spot.order/market-by-what-to-spend.mdx";
+
 <Note>**Built** (build plan 2.1b, 3.4). On Binance: MARKET. [How to read the spec](/reference/conventions).</Note>
 
 A `spot` [order](/reference/modes/spot/overview#the-order) with `type: "market"`.
 
 ## Fields
 
-| Field | Type | Required | Is |
-|---|---|---|---|
-| `assets` | list | yes | `[base, quote]`, each by its full name |
-| `side` | `"buy"` or `"sell"` | yes | a sell is only of what is held |
-| `type` | `"market"` | yes | this order type |
-| `qty` | amount | one of the two | how much of the base: `{ amount, asset, decimals }` |
-| `quote_qty` | amount | one of the two | how much of the quote to spend, on a buy. The venue works out the quantity |
-| `stop_loss` | attachment | no | placed when this order fills: `{ trigger_price, price? }`. Needs `brackets` |
-| `take_profit` | attachment | no | the same, on the other side. With both, one filling cancels the other |
+A market order gives its size one of two ways.
+
+<Tabs>
+  <Tab title="By quantity">
+<ByQuantity />
+  </Tab>
+  <Tab title="By what to spend">
+<BySpend />
+  </Tab>
+</Tabs>
 
 Any other field refuses the order.
 
@@ -26,17 +30,15 @@ Any other field refuses the order.
 1. It fills at once, in whole or in part, and never rests.
 2. Exactly one of `qty` and `quote_qty` is given. `quote_qty` is for a buy only.
 3. Every thread that trades `spot` serves it.
-4. The price isn't known until it fills. A USD limit measures it at the ask, 1% high.
+4. The price isn't known until it fills. A USD limit measures it at the middle of the quote, 1% high.
 
 ## Example
 
-```json
-{
-  "spot": {
-    "assets": [
-      "binance:SOL",
-      "binance:USDT"
-    ],
+<CodeGroup>
+{/* schema: spot.order.json */}
+```json Buy 2 SOL at market
+{ "spot": {
+    "assets": ["binance:SOL", "binance:USDT"],
     "side": "buy",
     "type": "market",
     "qty": {
@@ -44,9 +46,22 @@ Any other field refuses the order.
       "asset": "binance:SOL",
       "decimals": 9
     }
-  }
-}
+} }
 ```
+{/* schema: spot.order.json */}
+```json Spend 300 USDT on SOL at market
+{ "spot": {
+    "assets": ["binance:SOL", "binance:USDT"],
+    "side": "buy",
+    "type": "market",
+    "quote_qty": {
+      "amount": "300000000",
+      "asset": "binance:USDT",
+      "decimals": 6
+    }
+} }
+```
+</CodeGroup>
 
 ## Refused when
 

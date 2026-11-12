@@ -3,7 +3,7 @@ title: "journal room"
 description: "The room journal.<sector>.<mission> carries one mission's journal, entry by entry."
 ---
 
-<Note>**Settled, partly built.** Built today: one journal per sector, with the mission inside each entry's content or cause, and no room. The mission on every entry, the narrative entry types and the room are build plan 6.7. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Today there is one journal per sector. An entry's mission is inside its content or cause, and there is no room. A mission on every entry, the narrative entry types and the room are build plan 6.7a. [How to read the spec](/reference/conventions).</Note>
 
 A journal room carries the entries of one mission, in the order they were written. A second room carries the entries that belong to no mission.
 
@@ -17,7 +17,7 @@ A journal room carries the entries of one mission, in the order they were writte
 Item body, the entry as written:
 
 ```js
-{ id, sector_id, mission_id, seq, type, at, visible_at, by, cause, content }
+{ id, sector_id, mission_id, deployment_id, seq, type, at, visible_at, by, cause, content }
 ```
 
 ## Fields
@@ -30,9 +30,10 @@ Item body, the entry as written:
 | `time` | the entry's `at` |
 | `visible_at` | the entry's `visible_at` |
 | `body.mission_id` | the mission the entry belongs to, or `null` |
+| `body.deployment_id` | the deployment the entry is about while it is `fitting`, or `null` |
 | `body.seq` | the entry's order in its sector |
 | `body.type` | the entry's type |
-| `body.by` | who wrote it, as `{ kind }`: one of `thread`, `composer`, `scout`, `user` or `host` |
+| `body.by` | who wrote it, as `{ kind }`: one of `thread`, `composer`, `scout`, `compliance`, `door`, `policy`, `user` or `host` |
 | `body.cause` | the id of what led to it, or `null` |
 | `body.content` | the type's own fields. Money is always `{ amount, asset, decimals }` |
 
@@ -40,14 +41,15 @@ Item body, the entry as written:
 
 | About | Types | Written by |
 |---|---|---|
-| The mission's life | `mission.started`, `mission.live`, `mission.closed` | the host |
+| The mission's life | `mission.started`, `mission.live`, `mission.closing`, `mission.closed`, `checkin.due` | the host |
 | What the composer told the scout | `block.notified`, `block.asked`, `block.failed` | the composer |
+| What the composer read, and what it couldn't do | `tool.answered`, `block.cant_say`, `connection.missed`, `block.unknown` | the composer |
 | What the scout did | `scout.said`, `scout.answered`, `scout.failed`, `agent.read` | the agent harness, for the scout |
-| What the user said | `chat`, `user.feedback` | the user |
-| The strategy | `block.unknown` | the composer |
+| What the user said | `chat`, `user.feedback`, `user.answered` | the user |
 | The door | `blocked`, `refused`, `entry.levels`, `action.written_off` | the door |
 | Fills | `fill`, `fill.not_applied`, `position.dust` | the door |
 | A kill over this mission | `kill`, `kill.lifted` | whoever raised or lifted it |
+| Expectations | `expectation.drifted`, `expectation.missed` | the host (build plan 8.2a) |
 
 ### Entry types with no mission
 
@@ -58,8 +60,18 @@ Item body, the entry as written:
 | Adjustments | `adjustment.proposed`, `adjustment.refused`, `adjustment.posted`, `adjustment.rejected` |
 | Reconciliation | `reconcile.baseline`, `reconcile.posted`, `reconcile.position`, `reconcile.dust`, `reconcile.unexplained`, `reconcile.disputed`, `reconcile.accepted`, `reconcile.day_closed` |
 | Secrets | `secret.stored` |
+| Templates | `template.proposed`, `template.approved`, `template.rejected` (build plan 7.2b) |
+| Expectations | `expectation.report`, one per running deployment a day (build plan 8.2a) |
 
 A thread's own types, from `contributes.journal_types` in its manifest, are published in the mission's room when they name a mission, and in the sector's room otherwise.
+
+### Entry types for a deployment that is fitting
+
+| About | Types | Written by |
+|---|---|---|
+| Fitting | `deployment.fitting`, `deployment.fitted`, `deployment.refused` | the host |
+| What the scout did while fitting | `scout.said`, `scout.answered`, `scout.failed`, `agent.read` | the agent harness, for the scout |
+| What you said | `chat` | the user |
 
 ### The narrative types
 
@@ -67,18 +79,29 @@ A thread's own types, from `contributes.journal_types` in its manifest, are publ
 |---|---|
 | `mission.started` | the deployment, the strategy's version, and the lane. The mission is exploring |
 | `mission.live` | the first fill. The mission is a run |
-| `mission.closed` | the realized profit or loss, in the quote, or `null` when the venue hasn't said |
+| `mission.closing` | what started the closing: `block`, `scout`, `user` or `kill`, with the block's number or the kill's id |
+| `mission.closed` | the realized profit or loss, one amount per quote asset, or `null` when the venue hasn't said; and `by`: `block`, `scout`, `user`, `kill` or `venue_order`, the last when a resting order closed it |
+| `checkin.due` | a check-in you scheduled fell due: `{ every_ms }`. It wakes the scout |
+| `block.cant_say` | the block, the formula, and why it gave no answer: a missing connection, a deadline, a gap or an error |
+| `connection.missed` | the connection and the coins that missed an `all` deadline this round |
+| `block.unknown` | a block in the file the composer can't read, with its number and type |
 | `block.notified` | the block's number and title, its `directions`, and the values it read |
-| `block.asked` | the same, plus the deadline |
+| `block.asked` | the same, plus the deadline, and `to`: `scout` or `user` |
 | `block.failed` | the block, and the error that reached the top |
-| `scout.said` | `kind`: `analysis`, `confidence`, `reflection` or `reply`, a reply being its answer to the user; the text; a confidence from 0 to 1, when the scout gives one |
+| `scout.said` | its `kind`, which is `analysis`, `confidence`, `reflection` or `reply` (a reply answers the user), the text, and a confidence from 0 to 1 when the scout gives one |
 | `scout.answered` | the tool it called, its input, each block it changed, and each that refused it with the reason |
 | `agent.read` | a read the scout made: the tool, its input, and the answer it got, cut at 64 KB |
-| `user.feedback` | the entry it is about, and the user's rating or comment |
+| `tool.answered` | a tool answer the composer gathered for a tool that isn't `pure`: the connection, the tool, its input, and its answer, cut at 64 KB |
+| `template.proposed` | the template's base version, the JSON Patch, the new hash, `check`'s answer with each refusal by block number, and `evidence`: the entries it rests on, if any |
+| `expectation.drifted` | the block, the measure, its value, and its range: `normal` and `limit` |
+| `expectation.missed` | the same, with `by`: `limit` or `runs`, the drifts it counted when `runs`, and `on_miss` |
+| `expectation.report` | the deployment, the day, and for each measure the counts met, drifted and missed, with the middle and the worst value |
+| `user.answered` | your answer to a block that asked you: the block, and `yes` or `no` |
+| `user.feedback` | `about`, the `seq` of the entry it is about; `rating`, `up` or `down`, or `null`; and `comment`, text up to 2,000 characters, or `null`. At least one of `rating` and `comment` is given |
 
 ## Rules
 
-1. A journal belongs to a mission. It begins with `mission.started`, when the mission starts exploring, and its last entry of the mission's life is `mission.closed`.
+1. A mission's journal begins with `mission.started`, when the mission starts exploring, and its last entry of the mission's life is `mission.closed`. The sector holds every entry once; a mission's journal is the entries that carry its `mission_id`.
 2. Every entry carries `mission_id` as a field of its own. It is never read out of `content`.
 3. An entry with no `mission_id` belongs to the sector.
 4. The record is stored once, per sector, in `seq` order. A mission's journal is the entries with its `mission_id`.
@@ -90,23 +113,34 @@ A thread's own types, from `contributes.journal_types` in its manifest, are publ
 10. A gap is filled from the journal itself, by `seq`, with the `agentix.journal` tool.
 11. The journal is the only record of what an agent said and did. No agent memory is kept anywhere else.
 12. An agent never writes its own entries with a tool. The agent harness writes one entry for the model's text and one for each tool call with its result, in the turn they happen.
-13. An agent's conversation for a turn is built from its mission's journal: the latest entries that fit its window, oldest first. It reads anything older with the `agentix.journal` tool.
+13. An agent's conversation for a turn is built from its mission's journal: the latest 200 entries, oldest first. The window is measured in build plan 6.7b, and this number changes with it. It reads anything older with the [`agentix.journal`](/reference/threads/tools/journal) tool.
+14. `mission_id` is derived from the entry. A migration that fills it for older entries reads it from `content.mission_id` or `cause`, and changes no entry's content. An older entry with neither has no mission.
+15. While a deployment is `fitting`, every entry about it carries its `deployment_id`, and the scout's conversation is built from those entries, oldest first, as rule 13 does for a mission. Build plan 7.2a.
+
+## Routes
+
+| Route | Does |
+|---|---|
+| `GET /missions/:id/journal?after=<seq>&limit=<n>` | one mission's entries, in `seq` order, at most 500 at a time |
+| `GET /sectors/:id/journal` | the sector's whole record, in `seq` order |
+| `POST /missions/:id/chat` | the user writes to the mission's scout. With no model it is refused with 409 |
+| `POST /journal/:id/feedback` | the user rates an entry, `up` or `down`, or comments on it. Written as `user.feedback` in that entry's mission |
 
 ## Example
 
 One mission, from exploring to closed:
 
 ```js
-{ seq: 48210, type: "mission.started", mission_id: "mis_31", by: { kind: "host" } }
-{ seq: 48214, type: "block.asked",     mission_id: "mis_31", by: { kind: "composer" },
+{ seq: 48210, type: "mission.started", mission_id: 31, by: { kind: "host" } }
+{ seq: 48214, type: "block.asked",     mission_id: 31, by: { kind: "composer" },
   content: { block: "1.2", title: "pick size", directions: "Pick a size between 50 and 150.", deadline_ms: 20000 } }
-{ seq: 48215, type: "scout.said",      mission_id: "mis_31", by: { kind: "scout" },
+{ seq: 48215, type: "scout.said",      mission_id: 31, by: { kind: "scout" },
   content: { kind: "analysis", text: "News is mixed, so I'm staying small.", confidence: 0.6 } }
-{ seq: 48216, type: "scout.answered",  mission_id: "mis_31", by: { kind: "scout" },
+{ seq: 48216, type: "scout.answered",  mission_id: 31, by: { kind: "scout" },
   content: { tool: "fill", input: { selector: "#pick-size", field: "size", value: 80 }, changed: ["1.2"], refused: [] } }
-{ seq: 48219, type: "fill",            mission_id: "mis_31", by: { kind: "thread", id: "binance" }, cause: "act_41c" }
-{ seq: 48220, type: "mission.live",    mission_id: "mis_31", by: { kind: "host" } }
-{ seq: 48302, type: "mission.closed",  mission_id: "mis_31", by: { kind: "host" } }
+{ seq: 48219, type: "fill",            mission_id: 31, by: { kind: "door" }, cause: "act_41c" }
+{ seq: 48220, type: "mission.live",    mission_id: 31, by: { kind: "host" } }
+{ seq: 48302, type: "mission.closed",  mission_id: 31, by: { kind: "host" } }
 ```
 
 ## See also

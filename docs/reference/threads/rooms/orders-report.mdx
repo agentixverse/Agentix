@@ -3,7 +3,7 @@ title: "orders report room"
 description: "The room orders.{orb}.report carries one item per report of the orb's orders."
 ---
 
-<Note>**Settled, not built.** Build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** Build plan 6.2c. [How to read the spec](/reference/conventions).</Note>
 
 The orders report room carries one item for each new report of an order on one orb. It is private to that orb.
 
@@ -21,7 +21,7 @@ Item body: [a report](/reference/threads/tools/trade#fields).
 
 1. Each new report from `trade`, `cancel` or `status` is also an item in this room.
 2. The room is private: only that orb's listeners may join.
-3. A report that doesn't match its trade as its mode reads it isn't applied.
+3. A report that doesn't match its trade, as the trade's [mode](/modes/overview) reads it, isn't applied.
 
 ## A thread declares
 

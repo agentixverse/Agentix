@@ -3,7 +3,7 @@ title: "The kit"
 description: "The one module a thread is written against, agentix:thread."
 ---
 
-<Note>**Settled, not built.** Build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** Build plan 6.2b. [How to read the spec](/reference/conventions).</Note>
 
 A thread is a server with handlers. It is written against one module, `agentix:thread`, and declares what it serves as plain data.
 
@@ -13,8 +13,7 @@ A thread is a server with handlers. It is written against one module, `agentix:t
 import { thread, publish, subscribe, call, Says } from "agentix:thread";
 
 export default thread({
-  rooms: { … },          // rooms of its own
-  tools: { … },          // tools of its own, each with `run`
+  tools: { … },          // a function for each tool of its own the manifest declares
   serves: {              // what its capabilities owe
     instruments: ({ assets }, env) => INSTRUMENTS,
     quote: async ({ assets, at, size }, env) => quote,
@@ -38,8 +37,8 @@ export default thread({
 
 ## Rules
 
-1. The declared surface is the whole surface. A room or tool the manifest doesn't declare, by a capability or by name, doesn't exist. The host refuses a publish in it and never delivers a call to it.
-2. A thread is not an MCP server. [The gateway](/reference/threads/gateway) is the only one.
+1. A thread has only what its manifest declares. A room or tool the manifest doesn't declare, through a capability or by name, doesn't exist. The host refuses a publish in it and never delivers a call to it.
+2. A thread is not an MCP server, and Agentix serves none. A thread answers `call` and publishes in rooms.
 3. Tools that move money are never handed to an agent. An agent reads, and acts by asking the door. The door is the only caller of `trade`, `cancel` and `transfer`.
 4. Every input and output is checked against its schema by the host, on the way in and on the way out.
 

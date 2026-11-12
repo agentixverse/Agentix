@@ -3,7 +3,7 @@ title: "trade"
 description: "The thread places and cancels orders in the portfolio modes it declares."
 ---
 
-<Note>**Settled, partly built.** Built today, for `spot`: `market`, and `stop_loss` as a sell, on one real venue, the Binance Spot testnet (build plan 3.4). The other order types and attachments are not built. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built today, for `spot`, are `market`, and `stop_loss` as a sell, on one real venue, the Binance Spot testnet (build plan 3.4). The other order types, and a stop or take profit attached to an entry, are not built. [How to read the spec](/reference/conventions).</Note>
 
 `trade` declares, per [portfolio mode](/modes/overview), the order types a thread serves. A network thread or an extension may declare it. A data thread may not: it has no orb.
 
@@ -17,7 +17,7 @@ trade: { spot: { order_types: ["market", "limit", "stop_loss"], brackets: false 
 
 | Field | Allowed values | If left out |
 |---|---|---|
-| one key per mode | at least one built mode. Built today: `spot` | none |
+| one key per mode | at least one built mode. Built today is `spot` | none |
 | `order_types`, under a mode | `market`, and any other type the mode's order lists. For `spot`: [the seven types](/reference/modes/spot/overview#what-each-type-needs) | none |
 | `brackets`, under a mode | `true` or `false` | `false` |
 | anything else under a mode | what [that mode's spec](/modes/overview) says | none |
@@ -28,7 +28,7 @@ trade: { spot: { order_types: ["market", "limit", "stop_loss"], brackets: false 
 2. `order_types` includes `market`.
 3. `brackets` needs `stop_loss` or `stop_loss_limit` in `order_types`.
 4. `trade` needs `account`.
-5. Shorting needs two keys. The thread declares a mode that can short, under `trade`. The user's policy allows it, long-only by default. The door needs both.
+5. Shorting needs two yeses. The thread declares a mode that can short, under `trade`, and the user's policy allows it. Policy says no by default. The door needs both.
 6. Only the door calls `trade` and `cancel`.
 
 ## Refused when

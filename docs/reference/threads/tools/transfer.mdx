@@ -3,9 +3,9 @@ title: "transfer"
 description: "Moves money out. Only the door calls it."
 ---
 
-<Note>**Settled, not built.** Build plan 12.3. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** Build plan 12.3a. [How to read the spec](/reference/conventions).</Note>
 
-`transfer` moves money out of the account, in the assets the thread declared. Only the door calls it. It moves money.
+`transfer` moves money out of the account, in the assets the thread declared. Only the door calls it, because it moves money.
 
 ## Schema
 
@@ -25,9 +25,9 @@ The answer is a transfer report:
 
 | | Field | Is |
 |---|---|---|
-| Input | `action_id` | the idempotency key. 32 characters or fewer |
+| Input | `action_id` | its id. Asking again with the same id never acts twice. 32 characters or fewer |
 | | `amount` | what to move: `{ amount, asset, decimals }`, with `amount` a whole number in a string. The asset is one the thread declared under `transfer.assets` |
-| | `to` | the name of a destination the user has allowed. Never a raw address |
+| | `to` | `{ name, address }`: a destination the user has allowed, by its name, with the address the door looked up. Whoever asks the door gives only the name |
 | Output | `action_id` | the same |
 | | `state` | `done`, `pending` while the venue or chain is still working, `rejected` or `not_found` |
 | | `moved` | what left the account |
@@ -42,14 +42,14 @@ The answer is a transfer report:
 3. The door checks the destination against those the user has allowed, and the amount against the USD limits.
 4. The door turns `to` into the destination's address before the thread is called. The thread never chooses where money goes.
 5. Asking again with the same `action_id` never acts twice.
-6. Answering "not found" burns the id.
+6. Once the thread answers "not found", that id is used up for good.
 7. A `pending` transfer is asked about with [`status`](/reference/threads/tools/status) until it is `done` or `rejected`.
 8. A thread that never declared the asset is never sent the transfer.
 
 ## Example
 
 ```js
-{ action_id: "t4u5v6", amount: { amount: "250000000", asset: "binance:USDT", decimals: 6 }, to: "my-ledger" }
+{ action_id: "t4u5v6", amount: { amount: "250000000", asset: "binance:USDT", decimals: 6 }, to: { name: "my-ledger", address: "0x8f3…" } }
 ```
 
 ## Errors

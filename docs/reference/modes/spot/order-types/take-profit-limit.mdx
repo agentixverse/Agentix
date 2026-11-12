@@ -3,21 +3,15 @@ title: "take_profit_limit"
 description: "Rest at the venue, and become a limit order when the price moves in the order's favour to the trigger."
 ---
 
-<Note>**Settled, not built.** On Binance: TAKE_PROFIT_LIMIT. The door accepts it in build plan 6.8, and the Binance thread places it in 9.4. [How to read the spec](/reference/conventions).</Note>
+import Fields from "/snippets/schema/spot.order/take-profit-limit.mdx";
+
+<Note>**Settled, not built.** On Binance: TAKE_PROFIT_LIMIT. The door accepts it in build plan 6.8a, and the Binance thread places it in 9.4a and 9.4b. [How to read the spec](/reference/conventions).</Note>
 
 A `spot` [order](/reference/modes/spot/overview#the-order) with `type: "take_profit_limit"`.
 
 ## Fields
 
-| Field | Type | Required | Is |
-|---|---|---|---|
-| `assets` | list | yes | `[base, quote]`, each by its full name |
-| `side` | `"buy"` or `"sell"` | yes | a sell is only of what is held |
-| `type` | `"take_profit_limit"` | yes | this order type |
-| `qty` | amount | yes | how much of the base: `{ amount, asset, decimals }`, with `amount` a whole number in a string |
-| `trigger_price` | decimal string | yes | the price that wakes the order, on the tick |
-| `price` | decimal string | yes | the limit price, in the quote, on the tick |
-| `time_in_force` | `"gtc"`, `"ioc"` or `"fok"` | no: `"gtc"` | how long it rests: until cancelled, fill what it can now, or fill all now or nothing |
+<Fields />
 
 Any other field refuses the order.
 
@@ -28,13 +22,10 @@ Any other field refuses the order.
 
 ## Example
 
-```json
-{
-  "spot": {
-    "assets": [
-      "binance:SOL",
-      "binance:USDT"
-    ],
+{/* schema: spot.order.json */}
+```json Sell 2 SOL at 159.50 once the price rises to 160.00
+{ "spot": {
+    "assets": ["binance:SOL", "binance:USDT"],
     "side": "sell",
     "type": "take_profit_limit",
     "qty": {
@@ -44,8 +35,7 @@ Any other field refuses the order.
     },
     "trigger_price": "160.00",
     "price": "159.50"
-  }
-}
+} }
 ```
 
 ## Refused when

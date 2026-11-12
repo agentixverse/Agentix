@@ -5,7 +5,7 @@ description: "A local-first tradespace where agents trade for you across venues,
 ---
 
 <Info>
-**These docs come first.** They describe Agentix as it is being built, so they lead the code. Every page says what it promises; the [roadmap](/project/roadmap) says what runs today.
+**These docs come first.** They describe Agentix as it is being built, so they lead the code. Every page says what it promises, and its note says what of it runs today.
 </Info>
 
 **You describe how you trade, and an agent trades that way for you, across as many markets as you like.** It is for people who trade by the day or by the swing.
@@ -32,7 +32,13 @@ That machine is one box on your computer. The host builds the roads and keeps th
 
 ## The host builds roads; threads build on them
 
-The host is like a government. It builds the roads and keeps the laws, and it serves no one directly. Its roads: [the modules](/reference/threads/bindings/overview), each with a written spec and an impl the host picks, and the bus under them, where every piece of data travels as a message; each thread's store, for its own durable files; and the workerd sandbox every thread and strategy runs in. Network threads are the only threads the host calls into. Its laws: [the door](/concepts/door), the only way money moves, with its [kill switch](/reference/laws/kill-switch); and the record, the journal. Threads build everything else on top.
+The host is like a government. It builds the roads and keeps the laws, and it serves no one directly.
+
+The roads are three things. First, [the modules](/reference/threads/bindings/overview) a thread is given, each with a written spec and an implementation the host picks, and the bus under them, where every piece of data travels as a message. Second, each thread's store, where it keeps its own files. Third, the workerd sandbox that every thread and strategy runs in.
+
+The laws are two things. The first is [the door](/concepts/door), the only way money moves, with its [kill switch](/reference/laws/kill-switch). The second is the record, the journal. Threads build everything else on top.
+
+The host calls a network thread for its statement, its balances and signing. The door calls any thread that trades, and only to trade.
 
 Everything else is a thread or a strategy. Venues, chains, data and paper markets all come in through threads, and their data travels on the bus. A strategy is a client of a venue, so the same file runs against the engine in a test and against the real venue live.
 
@@ -62,8 +68,8 @@ Everything one user has: every template, every installed thread, and the tradesp
 
 ## Inside and outside the box
 
-- **Inside:** everything that holds state or makes a decision. Threads run here too, each in its own workerd sandbox, and they are the only things that talk to venues.
-- **Outside:** places that hold money or data (venues, chains, news sources), the model the agents think with, and you.
+- **Inside the box** is everything that holds state or makes a decision. Threads run here too, each in its own workerd sandbox, and they are the only things that talk to venues.
+- **Outside it** are the places that hold money or data (venues, chains, news sources), the model the agents think with, and you.
 
 ## The loop in one line
 
@@ -74,7 +80,7 @@ venue → thread → room → composer → blocks pass (the scout answers, if a 
 
 ## The local API
 
-The UI is one client of a local API, on `127.0.0.1` only. Being local isn't permission, because any program or web page on your machine can reach it. So everything about your tradespace needs the token in `api.token`, in the data folder, which only you can read. Only `/health` and `/ready` are open; `/ready` also lists which parts of the host work right now, and why not. Nothing can be changed until the door is open, and a command that makes something carries a `command_id`, so retrying it gives back what it made.
+The UI is one client of a local API, on `127.0.0.1` only. Being local isn't permission, because any program or web page on your machine can reach it. So everything about your tradespace needs the token in `api.token`, in the data folder, which only you can read. The app gets the token from the address the host prints when it starts: `http://127.0.0.1:<port>/#token=<token>`. The token is in the part after `#`, which a browser never sends to any server. The app keeps it for that tab only, removes it from the address bar, and sends it as `Authorization: Bearer <token>` on every call. A call without it gets `401`, and the app's first screen says to open the address the host printed. There are no accounts and no passwords: whoever can read `api.token` is you. Only `/health` and `/ready` are open; `/ready` also lists which parts of the host work right now, and why not. Nothing can be changed until the door is open, and a command that makes something carries a `command_id`, so retrying it gives back what it made.
 
 <CardGroup cols={2}>
   <Card title="Tutorials" icon="graduation-cap" href="/tutorials/overview">

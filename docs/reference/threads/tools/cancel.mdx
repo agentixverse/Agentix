@@ -3,7 +3,7 @@ title: "cancel"
 description: "Cancels a resting order. Only the door calls it."
 ---
 
-<Note>**Settled, partly built.** Today the old host answers this at a web address (build plan 2.1b). As a tool, it is build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Today the old host answers this at a web address (build plan 2.1b). As a tool, it is build plan 6.2c. [How to read the spec](/reference/conventions).</Note>
 
 `cancel` cancels an order resting at the venue. Only the door calls it. It moves money.
 
@@ -19,17 +19,17 @@ The answer is [a report](/reference/threads/tools/trade#schema).
 
 | | Field | Is |
 |---|---|---|
-| Input | `action_id` | this cancel's own id: the idempotency key. 32 characters or fewer |
+| Input | `action_id` | this cancel's own id. Asking again with the same id never cancels twice. 32 characters or fewer |
 | | `target` | the `action_id` of the resting order to cancel |
 | Output | | a report, as for [`trade`](/reference/threads/tools/trade#fields) |
 
 ## Rules
 
 1. Only the door calls it.
-2. A thread that answers "not found" burns the id.
+2. A thread that answers "not found" uses up the id for good.
 3. The report is about the target. Its `action_id` is the target's, and its `state` is `cancelled`, `filled` if it filled first, or `not_found`.
 4. Asking again with the same `action_id` never acts twice.
-5. A cancel asks for nothing to be bought or sold. A fill reported on the cancel's own id is not applied.
+5. A cancel never buys or sells anything. A fill reported on the cancel's own id is not applied.
 6. Each new report is also an item in [`orders.{orb}.report`](/reference/threads/rooms/orders-report).
 
 ## Example

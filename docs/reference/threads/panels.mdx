@@ -5,7 +5,7 @@ description: "A thread's own screens, in HTML and CSS with no JavaScript. Their 
 
 <Note>**Settled, not built.** Phase 13 of the build plan. [The panel plan](/project/thread-ui-plan) says how it gets built, and what a hostile panel will try. [How to read the spec](/reference/conventions).</Note>
 
-A thread can ship a UI beside its logic: `logic/` and `ui/`. It is part of the [release](/reference/threads/release), pinned by the same hash and checked with it. The same files run in the web app and the GPUI app.
+A thread can ship a UI beside its logic: `logic/` and `ui/`. It is part of the [release](/reference/threads/release), pinned by the same hash and checked with it. The same files run in the web app and in the desktop app, which is built with the GPUI toolkit.
 
 ## Schema
 
@@ -53,7 +53,8 @@ out: {"ask":"trade","side":"long","size":"2"}
 |---|---|
 | Network, clock, page, panel structure | none available to the logic |
 | Messages | it receives one message and can send messages back |
-| Time and memory | limited. A panel that breaks a limit is marked unwell, without harming anything else |
+| Time and memory | 50 ms for each message, 250 ms to load, at most 32 MB of memory, and at most 2 MB in size. A panel that breaks a limit is marked unwell, without harming anything else, and after 3 crashes it stops |
+| Messages out | at most 256 KB each, and at most 60 asks a second. The rest are refused and counted |
 | Real data | comes from the thread, through `call` and `subscribe` |
 
 ## Rules
@@ -68,15 +69,16 @@ The host checks each panel against an allow-list at release, and refuses a relea
 
 ### The sandbox
 
-1. On the web, each panel runs in a frame with no same-origin, no top navigation and no network. The only script in it is Agentix's. The app launches it, and only the app.
-2. In the GPUI app, Blitz draws the panel with no networking linked in at all.
-3. The only way out is the bridge: messages over a channel made for that one panel. Through it a panel can call its own thread's tools on its own orb, [through the gateway](/reference/threads/gateway), subscribe to its rooms for live updates, and ask for a trade or a connection. A call about another orb is refused.
-4. The app passes theme tokens and the slot size.
+4. On the web, each panel runs in a sandboxed frame. It can't reach the page around it, move the page, or use the network. The only script in it is Agentix's, and only the app starts it.
+5. In the desktop app, Blitz, an HTML renderer, draws the panel, and no networking code is built in at all.
+6. The only way out is the bridge: messages over a channel made for that one panel. Through it a panel can call its own thread's tools on its own orb, subscribe to its rooms for live updates, and ask for a trade or a connection. A call about another orb is refused.
+7. The app passes theme tokens and the slot size.
 
 ### Secrets and clicks
 
-1. A secret never enters a panel. A `connect` panel asks, and the app draws its own field outside the panel, naming the thread. What is typed goes into Agentix's [secret store](/reference/threads/bindings/secrets), for its thread to use. Nothing can read it back out, and the journal only records that the orb connected.
-2. A button only asks. A Buy click becomes a trade the user asks for, with the panel's values filled in. It needs a real click. The scout fits a one-trade deployment, and the user approves it in the app's own screen, never the panel's, before anything is sent. See [a trade the user asks for](/concepts/strategies#a-trade-you-ask-for).
+8. A secret never enters a panel. A `connect` panel asks, and the app draws its own field outside the panel, naming the thread. What is typed goes into Agentix's [secret store](/reference/threads/bindings/secrets), for its thread to use. Nothing can read it back out, and the journal only records that the orb connected.
+9. A button only asks. A Buy click becomes a trade the user asks for, with the panel's values filled in. It needs a real click. The scout turns the click into a one-trade deployment, and the user approves it in the app's own screen, never the panel's, before anything is sent. See [a trade the user asks for](/concepts/strategies#a-trade-you-ask-for).
+10. The bridge has one route per ask, and each takes the attachment's id and nothing else: `POST /attachments/:id/panel/call`, `POST /attachments/:id/panel/subscribe`, `POST /attachments/:id/panel/connect` and `POST /attachments/:id/panel/trade`. The host rebuilds the orb and the thread from the attachment, never from the panel.
 
 ## See also
 

@@ -7,7 +7,7 @@ description: "Why data moves as lists in rooms and answers from tools, what the 
 
 ## Why
 
-Every room works the way a bank statement does. Each statement repeats the last lines of the one before, and the overlap proves nothing is missing. So a room's message is a list of recent items, a reader posts each item once, and a list that doesn't reach back to the reader's last item is a gap the reader can see.
+Every room works the way a bank statement does. Each statement repeats the last lines of the one before, and the overlap proves nothing is missing. So a room's message is a list of recent items, a reader takes in each item once, and a list that doesn't reach back to the reader's last item is a gap the reader can see.
 
 That one idea covers bars, quotes, news, fills and the statement itself. A thread that never trades is declared the same way a venue is.
 
@@ -19,11 +19,11 @@ An item's `visible_at` is when the thread could first know it. A replay hands it
 
 **The host doesn't poll a thread for news.** A thread whose venue pushes publishes at once. Any other listens to a clock room, reads its venue, and publishes. How it gets the news is its own business.
 
-- **The host says which rooms have listeners.** A venue with thousands of pairs publishes only those somebody joined, each as long as its longest `last`.
+- **The host says which rooms have listeners.** A venue with thousands of pairs publishes only the rooms somebody joined, each with as many recent items as its most demanding listener asked for.
 - **A venue that pushes keeps its thread awake,** so it runs as a Durable Object with `preventEviction`.
 - **A thread answers quickly when a clock message arrives,** and does the reading afterwards, so a slow venue doesn't delay its next message.
 - **A statement is a room like any other.** Its lines repeat from one statement to the next, and Agentix posts each once. Its `as_of` is no later than when the read began, so one read before a fill is never compared with the record after it.
-- **Silence is noticed.** A thread that declares `statement` and publishes none for three clock messages leaves its orb [unverified](/reference/laws/reconciliation#what-each-case-becomes).
+- **Silence is noticed.** A thread that declares `statement` and publishes none for 3 minutes leaves its orb [unverified](/reference/laws/reconciliation#what-each-case-becomes).
 - **The door's sweep still asks** about anything in flight that has gone quiet.
 
 ## Seeing it
@@ -42,7 +42,6 @@ Every room shows its rate and every listener its lag, so you can watch data move
 | A tool that can't answer, or a room whose venue is down | [one error shape](/reference/threads/errors) |
 | A thread could send a wrong value that fits the schema | ⚠️ Open. The host can't know the true price. Trusting what you install is the model |
 | A room with no `history` tool can't fill a gap | ⚠️ Open. Whether `history` is required is not decided |
-| The official MCP client can't connect to a thread directly | ⚠️ Open, by choice. Outside clients go through [the gateway](/reference/threads/gateway) |
 | The bytes of long lists on busy rooms | ⚠️ Open. Not measured |
 | A thread holding a venue's socket open | ⚠️ Open. workerd allows it; nobody has tried it |
 

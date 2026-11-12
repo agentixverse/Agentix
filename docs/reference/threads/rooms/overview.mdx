@@ -3,7 +3,7 @@ title: "Rooms"
 description: "A room is a named place a thread publishes lists in. Items, messages, names, and the rules of the bus."
 ---
 
-<Note>**Settled, partly built.** Built today (build plan 1.3 and 2.6): the router, with the newest value per room and a queue per listener; a binding per permission; threads that publish one message at a time. The two verbs, lists, the kit and the clock rooms are build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built today (build plan 1.3 and 2.6): the router, which keeps the newest message of each room and a queue for each listener, and one binding for each permission. Threads publish one message at a time. The two verbs, lists, the kit and the clock rooms are build plan 6.2a. [How to read the spec](/reference/conventions).</Note>
 
 A room is a named place a thread publishes lists of recent items in. The host routes; it doesn't make data or trade.
 
@@ -29,13 +29,11 @@ A message:
 
 | Part | Is |
 |---|---|
-| Room | a named place a thread publishes lists in, such as `market.binance.binance:SOL-binance:USDT.bar.1h` or `data.noaa.rainfall.miami` |
+| Room | a named place a thread publishes lists in, such as `market.binance.binance:SOL-binance:USDT.bar.1h` or `data.noaa.rainfall.miami`. The host publishes in clock rooms, such as `clock.5s` |
 | Item | one entry in a list: `{ id, time, visible_at, body }` |
 | Tool | something a thread answers: input in, one output back. See [tools](/reference/threads/tools/overview) |
-| Clock room | a room the host publishes in, such as `clock.5s` or `clock.1h` |
 | Kit | `agentix:thread`, the module [a thread is written against](/reference/threads/kit/overview) |
-| Module | a road with a spec, handed to a sandbox as a binding. See [bindings](/reference/threads/bindings/overview) |
-| Gateway | [the only MCP server](/reference/threads/gateway) |
+| Module | a piece of the host with its own spec, given to a thread's sandbox as a binding. See [bindings](/reference/threads/bindings/overview) |
 
 ### The two verbs
 
@@ -66,7 +64,7 @@ The composer, an agent, a panel and a thread use the same two.
 
 ### Room names
 
-Names have dots, read from left to right. `<thread>` stands for a value the listener chooses. `{orb}` is filled in by the host, never by the listener.
+Names have dots, read from left to right. In this table, `<thread>` and the like stand for a part of the name. In a thread's own room names, `{city}` and the like are parts a listener fills in when it joins. `{orb}` is the one part the host fills in, never the listener, and it makes a room private.
 
 | Room | Published by |
 |---|---|
@@ -86,13 +84,13 @@ A [list of assets](/reference/threads/assets) is one word in a name.
 
 | Event | The host |
 |---|---|
-| `subscribe` | finds the room's thread. Hands over the newest message. Tells the thread if its rooms or a `last` changed |
+| `subscribe` | finds the room's thread. Hands over the newest message. Tells the thread when the rooms with listeners change, or how long a list a listener wants |
 | `publish` | checks the room and each body. Keeps the message as the room's newest. Delivers it to every listener |
 | `call` | checks the input. Checks who is calling. Delivers it. Checks the output |
 
 ### The transport
 
-Each worker has one private Unix socket with one entry, owned by the kit. It carries three things down: which rooms have listeners, a room's list, and a call. A thread never sees it.
+Each worker has one private Unix socket, which the kit owns. The host sends three things through it: which rooms have listeners, a room's list, and a call. The thread sends two back: a list to publish, and a call of its own, with each call's answer. The thread itself never sees the socket.
 
 | Fact from `workerd.capnp` (1.20260817.1) | Line |
 |---|---|
@@ -104,9 +102,9 @@ Each worker has one private Unix socket with one entry, owned by the kit. It car
 1. A message is a list of recent items, oldest first. A list may be one item long: the statement room's list holds one item, the newest statement.
 2. Every item has an id, and an id's body never changes. A correction is a new item.
 3. A listener acts on each id once. It keeps the id of the last item it acted on.
-4. A list that doesn't reach back to that id is a gap, and the listener knows. It raises its `last`, or calls the room's `history` tool.
-5. A room serves the longest `last` any listener asked for, up to its `max`. A shorter ask is ignored.
-6. The length is never a contract. A list can be longer or shorter than asked. Take what is needed from the end, and fall back if there is less.
+4. A list that doesn't reach back to that id is a gap, and the listener knows. It asks for a longer list by raising its `last`, or fetches what it missed with the room's `history` tool, when the room declares one. A room with no `history` can't fill a gap: a block reading it can't say until a list reaches back, and a reader such as reconciliation takes the newest item as the whole truth.
+5. A room serves the longest `last` any listener asked for, up to its `max`. A shorter ask is ignored. A room a capability implies has a `max` of 1,000 items, unless its own page says otherwise.
+6. A list can be longer or shorter than asked, so nothing may depend on its length. Take what is needed from the end, and fall back if there is less.
 7. A new listener is handed the room's newest message at once.
 8. A thread publishes only in rooms it declared, and every body is checked against the room's schema.
 9. A room with `{orb}` in its name is private. The host fills it in, and only that orb's listeners may join. A journal room is private to its sector in the same way.
@@ -122,11 +120,10 @@ import { thread, publish } from "agentix:thread";
 
 let mine = [];
 
+// agx.json declares the room "data.noaa.rainfall.{city}" with max 500 and history "rainfall_history",
+// the pure tool "rainfall_history", and listens: ["clock.5m"].
 export default thread({
-  rooms: { "data.noaa.rainfall.{city}": { body: RAINFALL, max: 500, history: "rainfall_history" } },
-  tools: { rainfall_history: { input: RANGE, output: ITEMS, pure: true,
-           run: ({ city, from, to }) => history(city, from, to) } },
-  listens: ["clock.5m"],
+  tools: { rainfall_history: ({ city, from, to }) => history(city, from, to) },
 
   onRooms(rooms) { mine = rooms },                       // [{ name, city, last }]
   async on(room, items) {

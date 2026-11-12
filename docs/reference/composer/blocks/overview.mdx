@@ -3,7 +3,7 @@ title: "Blocks"
 description: "What a strategy is made of. A tree of three kinds of block, held in three kinds of group."
 ---
 
-<Note>**Settled, not built.** Build plan 6.4. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** Build plan 6.4b. [How to read the spec](/reference/conventions).</Note>
 
 A strategy is a tree. Its leaves are blocks. Its other nodes are groups. Each block can be found by a selector.
 
@@ -20,8 +20,8 @@ A strategy is a tree. Its leaves are blocks. Its other nodes are groups. Each bl
 | State | where a block is in its life |
 | Store | a small map of values a block keeps |
 | Tag | a label given to a block, like a CSS class, so blocks of one purpose can be found together |
-| Selector | how a block is found |
-| `set` | how a property is changed, on every block a selector finds |
+| Selector | how a block is found: a CSS-like selector ([selectors](/reference/composer/selectors)) |
+| `set` | the call that changes a property on every block a selector finds |
 | Side pane | what opens when a block is clicked |
 
 ### The three blocks
@@ -29,7 +29,7 @@ A strategy is a tree. Its leaves are blocks. Its other nodes are groups. Each bl
 | Block | Does | Its fields come from |
 |---|---|---|
 | [`logic`](/reference/composer/blocks/logic) | runs a CEL formula. `true` passes. Can keep values in its store, and carry directions for the scout | Agentix |
-| [`listen`](/reference/composer/blocks/listen) | sits beside the line and reacts when its event arrives: notifies the scout, wakes a block, or both | Agentix |
+| [`listen`](/reference/composer/blocks/listen) | reacts when its event arrives: notifies the scout, lets the next block in its `line` run, or both | Agentix |
 | [`order`](/reference/composer/blocks/order) | asks the door to place an order | the mode's order ([the spot order](/reference/modes/spot/overview#the-order)) |
 
 ### The three groups
@@ -47,7 +47,7 @@ A field of a block is a value or a formula. A value connection is `written`, `op
 | A field is | Means | While the strategy runs |
 |---|---|---|
 | a value | a JSON value written in the file, such as `qty: 100`, or a value connection set `written` | can't change. A change is a new version and needs the user's approval |
-| a formula | CEL, run each time: `stop: sol.latest.body.close - 2 * atr14.latest` | the same |
+| a formula | CEL, run each time: `trigger_price: sol.latest.body.close - 2 * atr14.latest` | the same |
 | `open` | a value connection left empty, for the user or the scout to fill before deploy | the strategy can't deploy until none is left |
 | `scout` | a value connection the scout picks when a block asks. A range is `scout` with bounds: `qty: 50..150` | the scout picks inside the bounds. Each pick is journaled |
 
@@ -58,7 +58,7 @@ A field of a block is a value or a formula. A value connection is `written`, `op
 | `number`, `title`, `type` | where and what it is | the tree |
 | `state` | see [States](#states) | the runtime |
 | `tags` | the labels it carries | the strategy |
-| `active` | whether it may run at all | the user, the scout or a block, through `set` |
+| `active` | whether it may run at all. `true` when the mission starts | the user, the scout or a block, through `set` |
 | `runs` | how many times it has passed | the runtime |
 | `passed_at` | the event that last passed it | the runtime |
 | `bound` | `once`, `max n`, `ttl n`, `cooldown n` | the strategy |
@@ -66,15 +66,17 @@ A field of a block is a value or a formula. A value connection is `written`, `op
 
 ### States
 
-| State | Means | Leaves when |
+| State | Means | Moves to, and on what |
 |---|---|---|
-| `idle` | its turn hasn't come | the block before it passes |
-| `listening` | it reads events | its formula passes, or its `ttl` runs out |
-| `waiting` | it asked the door or the scout | the answer or the deadline arrives |
-| `passed` | done for this run | the line starts again |
-| `spent` | its bound is used up | it is redeployed |
-| `locked` | a point of no return was passed after it | the mission is out of the market |
-| `failed` | an error it couldn't handle | its catch decides |
+| `idle` | its turn hasn't come | `listening`, when the block before it in its `line` passes, or its group starts |
+| `listening` | it reads events | `passed`, when its formula passes and it asks nothing; `waiting`, when it passes and asks the door or the scout; `spent`, when its `ttl` runs out |
+| `waiting` | it asked the door or the scout | `passed`, on a yes, a fill or the door's acceptance ([the order block](/reference/composer/blocks/order), rule 10); `listening`, on a no from the scout; `failed`, on a refusal, an error or the deadline |
+| `passed` | done, for this pass of its group | `listening` again, when its `bound` allows another pass and its group starts again; else `spent` |
+| `spent` | its bound is used up | nothing: a new deployment starts it `idle` |
+| `locked` | a block after it with `no_return` passed | `idle`, when its mission is closed |
+| `failed` | an ask failed | by its catch: `listening` again for `retry`; the named block `listening` for `back`; its group ends for `end_group`; its group `failed` for `up`, and so on up to the scout and you |
+
+A group starts again when its last child has passed, only if it is the top of the tree or inside a `line` that starts it again. A new mission starts every block `idle`.
 
 ### Numbers
 
@@ -97,13 +99,13 @@ Every block and group has a number from its place in the tree, like the sections
 | `order[state=waiting]` | orders waiting on the door |
 | `all > order` | orders inside an `all` |
 
-Selectors are used in three places: inside CEL as `$("…")` ([CEL](/reference/composer/cel)), in the scout's tools ([the agent channel](/reference/composer/agent-channel)), and in a block's own `set`.
+A selector is a CSS-like selector. A block's type is its element name, its title its `id`, its tags its classes and its properties its attributes. [Selectors](/reference/composer/selectors) has the whole grammar and its rules.
 
 ### Store and properties
 
 | | Who writes it | How |
 |---|---|---|
-| Store | only its own block | its own logic |
+| Store | only its own block | its `keep` field, when it passes ([the strategy file](/reference/composer/strategy-file#a-block)) |
 | Properties, such as `active` | anyone allowed: the user, the scout, another block | `set(selector, property, value)` |
 
 A block makes a `set` when it passes: "when I pass, `set(".buys", "active", false)`". It is the same call the scout has ([`set`](/reference/composer/scout-tools/set)), checked the same way.
@@ -114,7 +116,8 @@ A block makes a `set` when it passes: "when I pass, `set(".buys", "active", fals
 |---|---|
 | Which blocks are in which state | the tree: a fixed set |
 | How often a block may pass | its `bound` |
-| A store | its declared shape and size |
+| A store | at most 16 values, each at most 1 KB of JSON ([the strategy file](/reference/composer/strategy-file#a-block), `keep`) |
+| The tree | at most 500 blocks and groups, at most 16 deep, and at most 1,000 lists on one connection |
 | The trades in one run | the policy's cap ([missions](/reference/composer/missions)) |
 
 ### How it is stored
@@ -129,16 +132,20 @@ Clicking a block shows its fields, its properties, its store, its directions, an
 
 1. A number comes from the place in the tree, as in [Numbers](#numbers). Nobody types it.
 2. A title is the user's. The card shows a mark of at most two letters. The side pane shows it in full.
-3. `if` is one group, usable at any depth. At the top it picks a regime. Inside a `line` it is the same group.
+3. `if` is one group, usable at any depth. At the top it picks which market condition to trade, such as a trend or a range. Inside a `line` it is the same group.
 4. A group can be collapsed to one card with its title.
 5. Only a block writes its own store. Any block may read any store.
 6. To change other blocks, set a property on them by selector. `set` reaches every block the selector finds.
-7. A store holds trade ids, never whether a trade is open. That truth is the door's and the thread's.
+7. A store holds trade ids, never whether a trade is open. Whether it is open is recorded by the door and the thread.
 8. Once a block with `no_return` passes, every block before it is `locked`.
 9. A block's `bound` says whether it may run again, and how often.
 10. An `if` branch that holds a trade closes it before another branch wakes.
 11. The user approves exactly what runs. Only a `scout` value lets the scout change a running strategy.
 12. Everything that can grow declares a max: a block's passes and a store's size. The trades in one run are capped by the policy.
+13. **A `set` made in a pass takes effect when the pass commits,** never during it. So every block in a pass reads the properties as they stood when it began.
+14. **Two sets of the same property on the same block in one pass: the later in tree order wins,** and both are traced.
+15. **A loop of sets can't run within a pass,** by rule 13. A block switched off by another, which switches it back, flips once per pass at most.
+16. **A block switched off while `waiting` keeps its ask:** what is at the door stays there. The answer is recorded, the block moves to `idle`, and its `on_pass` and `keep` don't run.
 
 ## Example
 
@@ -152,7 +159,7 @@ Clicking a block shows its fields, its properties, its store, its directions, an
 1.3b       else
 1.3b.1       order "buy half"     type: market
 1.4      all
-1.4·1      order  "2 atr"       type: stop_loss
+1.4·1      order  "stop 2 atr"       type: stop_loss
 1.4·2      logic  "lost trend"  → order "sell"   type: market, side: sell
 1.4·3      listen "bad news"    → notify scout, → order "sell"
 ```
@@ -169,7 +176,7 @@ Each thing a strategy needs to say, and the block that says it.
 | A stop or a take profit on an entry | the entry's `stop_loss` or `take_profit` field, or an `order` block of that type |
 | A close | an `order` block with `type: "market"` and `side: "sell"` |
 | Exit logic that watches all the time | `logic` feeding an `order` close, inside an `all` |
-| A line never to cross | `logic` feeding an `order` close. A halt is the kill switch's job |
+| A line never to cross | `logic` feeding an `order` close. Stopping all trading is the kill switch's job |
 | A stop on a venue with no resting orders | a `logic` block watches the price, then an `order` block sends a `market` order |
 | Which coins | the connection ([connections](/reference/composer/connections)) |
 | Guidance for the scout | a block's `directions` |

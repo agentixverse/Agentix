@@ -3,19 +3,15 @@ title: "stop_loss"
 description: "Rest at the venue, and become a market order when the price moves against the order to the trigger."
 ---
 
+import Fields from "/snippets/schema/spot.order/stop-loss.mdx";
+
 <Note>**Settled, partly built.** Built as a sell, named `stop` in today's code (build plan 2.1b). On Binance: STOP_LOSS. [How to read the spec](/reference/conventions).</Note>
 
 A `spot` [order](/reference/modes/spot/overview#the-order) with `type: "stop_loss"`.
 
 ## Fields
 
-| Field | Type | Required | Is |
-|---|---|---|---|
-| `assets` | list | yes | `[base, quote]`, each by its full name |
-| `side` | `"buy"` or `"sell"` | yes | a sell is only of what is held |
-| `type` | `"stop_loss"` | yes | this order type |
-| `qty` | amount | yes | how much of the base: `{ amount, asset, decimals }`, with `amount` a whole number in a string |
-| `trigger_price` | decimal string | yes | the price that wakes the order, on the tick |
+<Fields />
 
 Any other field refuses the order.
 
@@ -28,13 +24,10 @@ Any other field refuses the order.
 
 ## Example
 
-```json
-{
-  "spot": {
-    "assets": [
-      "binance:SOL",
-      "binance:USDT"
-    ],
+{/* schema: spot.order.json */}
+```json Sell 2 SOL if the price falls to 138.00
+{ "spot": {
+    "assets": ["binance:SOL", "binance:USDT"],
     "side": "sell",
     "type": "stop_loss",
     "qty": {
@@ -43,8 +36,7 @@ Any other field refuses the order.
       "decimals": 9
     },
     "trigger_price": "138.00"
-  }
-}
+} }
 ```
 
 ## Refused when

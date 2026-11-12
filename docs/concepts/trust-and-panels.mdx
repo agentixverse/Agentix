@@ -17,6 +17,6 @@ The steps, and the rules of revoking and updating, are in [scan and trust](/refe
 
 For work that shouldn't wait for the host, such as sorting or showing order value as you type, a panel can ship one small WebAssembly file. It has no network, no clock, no page to touch and no way to change the panel's structure. That keeps the same file running on both interfaces, and keeps a hostile panel inside its slot.
 
-**A secret never enters a panel, and a button only asks.** The app draws its own field for a secret and its own screen for approving a trade, so a panel can't imitate either. The app passes theme tokens and the slot size, so panels look native.
+**A secret never enters a panel, and a button can only ask for something.** The app draws its own field for a secret and its own screen for approving a trade, so a panel can't imitate either. The app passes theme tokens and the slot size, so panels look native.
 
 The slots, limits and rules are in [UI panels](/reference/threads/panels). [The plan](/project/thread-ui-plan) says how it gets built and what a hostile panel will try.

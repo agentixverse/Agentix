@@ -13,8 +13,8 @@ Each position has its own margin and its own loan. If it goes wrong, only that p
 
 ## `spot::cross`
 
-The same, drawing on the account's shared pool, so one position's profit can hold up another. And one position's loss can take them all. It needs [funding](/modes/funding) of `cross` or `portfolio`. The facts are in [`spot::cross`](/reference/modes/spot-cross/overview).
+The same, drawing on the account's shared pool, so one position's profit can hold up another. And one position's loss can take them all. The facts are in [`spot::cross`](/reference/modes/spot-cross/overview).
 
 ## Why `spot::cross` costs more to rehearse
 
-It must value the whole pool at every step, with a price for every coin held. So it costs more, and a unit test of one position can't stand behind it alone.
+It must value the whole pool at every step, with a price for every coin held. So it costs more, and a unit test of one position can't prove it alone.

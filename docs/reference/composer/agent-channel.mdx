@@ -3,7 +3,7 @@ title: "The agent channel"
 description: "How the composer and the scout talk. Messages go one way, and four tools come back the other."
 ---
 
-<Note>**Settled, not built.** Build plan 6.7. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** Build plan 6.7d. [How to read the spec](/reference/conventions).</Note>
 
 The agent channel carries messages from the composer to the scout, and four tools from the scout back to the composer.
 
@@ -13,14 +13,14 @@ The agent channel carries messages from the composer to the scout, and four tool
 |---|---|
 | Message | an entry the composer writes in the mission's journal between the scout's turns: `block.notified`, `block.asked` or `block.failed` |
 | Scout tool | what the scout calls to find or change a block. The same four for every strategy |
-| Budget | 10 notes a minute for one deployment. A question to the scout is never counted or dropped |
+| Budget | the most notes one deployment may send its scouts: 10 a minute. A question to the scout is never counted or dropped |
 
 ### The three messages
 
 | Message | Sent by | Must the scout answer? |
 |---|---|---|
 | notify | a `listen` block with `notify: true` | no |
-| ask | a `logic` block with `asks_scout`: a field to fill, a go or no-go | yes, before the deadline |
+| ask | a `logic` block with `asks_scout`, asking for a value to fill or for a go or no-go | yes, before the deadline |
 | error | an error that climbed to the top | no, but it should tell the user |
 
 ### What a message carries
@@ -41,17 +41,33 @@ The agent channel carries messages from the composer to the scout, and four tool
 | [`fill`](/reference/composer/scout-tools/fill) | sets a field's value, where the field allows it |
 | [`set`](/reference/composer/scout-tools/set) | sets a property, where it may be set |
 
+### What the scout asks the door
+
+Once its mission is live, the scout can also ask [the door](/reference/laws/door), as `scout`, for two things. These aren't block tools. They go through the door's checks like any action, and every limit in your policy still applies.
+
+| Ask | Does |
+|---|---|
+| `close(part)` | sells all of what the mission holds, or the part given, such as `0.5` for half |
+| `arm_stop(trigger_price)` | places a `stop_loss` sell for what the mission holds |
+
+It can't ask the door to open a trade. Only a block can.
+
+### Answering a go or no-go
+
+A block with `asks_scout: "go"` is answered with `fill`, on that block, with `go` and `true` or `false`: `fill("#check-news", "go", false)`.
+
 ## Rules
 
 1. The scout speaks only when a block asks, and that block's `directions` limit what it may do. No setting sends every trade past the scout.
 2. A late answer is a no.
-3. An ask and an error are never dropped. An ask expires at its own deadline.
-4. A block's older notifies are replaced by its newest, with a count.
+3. An ask and an error are never dropped. An ask ends at its own deadline, or at a restart, whichever comes first. Either way the answer is no, with `timeout`, and the mission's journal records it.
+4. When a block has several notes waiting, only its newest is sent, with a count of how many it replaced.
 5. Past the budget, notes are counted and not sent, and the trace says so.
 6. Every tool call becomes an event in the mailbox. It waits its turn like a bar does.
 7. Every call is checked. The answer lists each block it changed and each it refused, with the reason.
-8. No tool opens, closes or moves a trade. A tool changes a block. The block's logic decides. The door checks.
+8. No block tool opens, closes or moves a trade. A block tool changes a block. The block's logic decides. The door checks. The scout's only asks of the door are `close` and `arm_stop`, once the mission is live.
 9. The scout reads threads with the same two verbs as everyone ([rooms](/reference/threads/rooms/overview)).
+10. A block with `asks_user` in place of `asks_scout` asks you instead of the scout. Its question is a `block.asked` entry with `to: "user"`, shown pinned at the top of the mission's screen and as a mark on the mission's row, with Yes and No. Your answer is a `user.answered` entry. When the deadline passes with no answer, the block reads no. Build plan 9.5.
 
 ## Example
 

@@ -41,16 +41,16 @@ The cases are on [capabilities](/reference/threads/capabilities/overview#refused
 - **`capabilities` is a closed list,** because a key nobody reads is a promise nobody keeps.
 - **`simulated` sits alone** because it describes the whole thread, and a paper network with no market data still needs it.
 - **The statement is the network thread's** because an orb has one account, however many extensions trade on it. That is why an extension such as `uniswap` can trade without a statement of its own.
-- **Shorting is two keys, held by two people.** The thread declares a mode that *can* short, under `trade`. Your policy says whether you *allow* it, long-only by default, like a fund's mandate. The door needs both.
+- **Shorting needs two yeses, from two different places.** The thread declares a mode that *can* short, under `trade`. Your policy says whether you *allow* it, long-only by default, like a fund's mandate. The door needs both.
 - **An update that asks for more waits for you,** like a browser extension asking for new permissions. The test: could this do something to your money or your account that the old release couldn't? Anything taken away doesn't wait, since a mission that relied on it is told, and what it asks for may no longer match.
 - **A deploy matches what a strategy's connections ask for against these same fields.** So a strategy with a stop order can only run where `trade.order_types` includes `stop_loss`.
 - **A thread declares its capabilities once.** Nothing else declares the same thing again.
 
 ## Why `hosts` is a declaration, not a wall
 
-**`hosts` is a declaration you can read, not a wall.** A thread with `hosts` uses plain `fetch` and reaches any public address, whatever its manifest lists, and workerd's own rule refuses your machine and your network, even through a name that points there. A thread with none reaches nothing.
+**`hosts` is a declaration you can read, not a wall.** A thread with `hosts` can reach any public address, whatever its manifest lists. The sandbox, workerd, refuses your own machine and local network, even through a name that points there. A thread with none reaches nothing.
 
-We don't check addresses in the sandbox, because it wouldn't hold: an author whose own server is on the list can forward anything anywhere. So what protects you is what you can see and what a thread holds. You see every address it lists, and an update that adds one waits for you. It shouldn't be able to walk away with a key: that is [the secrets step](/project/roadmap). The overview says "this thread says it talks to these addresses", never "can only".
+We don't check addresses in the sandbox, because it wouldn't hold: an author whose own server is on the list can forward anything anywhere. So what protects you is what you can see and what a thread holds. You see every address it lists, and an update that adds one waits for you. A thread that reads a key can send it anywhere, and that is accepted: you trust what you install, as you do a browser extension. A model review of threads is build plan 12.5. The overview says "this thread says it talks to these addresses", never "can only".
 
 These make a release wait for you. None refuses it. **Dev mode** is for a local node while you build. Every thread with `hosts` can then reach your machine and network, not only those that listed a local address, so it isn't for use with real keys. It isn't part of any release.
 
@@ -64,9 +64,8 @@ These make a release wait for you. None refuses it. **Dev mode** is for a local 
 
 ## Why a thread gets what it gets
 
-- **`secrets`:** a thread is trusted code, like an installed extension. How it signs a request, and what happens when a venue changes how, is its author's job. All it needs from Agentix is somewhere safe to keep a login, as a wallet extension needs from its browser. Values are bound to thread, orb and name so a row can't be moved. The master key is in your operating system's keychain, so the host can restart with nobody there.
+- **A thread gets a place for its secrets** because a thread is trusted code, like an installed extension. How it signs a request, and what happens when a venue changes how, is its author's job. All it needs from Agentix is somewhere safe to keep a login, as a wallet extension needs from its browser. Values are bound to thread, orb and name so a row can't be moved. The master key is in your operating system's keychain, so the host can restart with nobody there.
 - **`get` hands a thread its secret, and nothing limits where it can send one.** That is the trust you give what you install. So use a key with no withdrawal permission, tied to your IP where the venue allows, and it is the one limit that holds if a thread turns out bad.
-- **Outside assistants:** every tool takes an `orb`, so the list doesn't grow with your orbs. Calls have a budget, spent before the thread is touched, so a chatty assistant can't use up your venue's rate limit or get your account blocked.
 - **The composer's and the door's calls aren't logged,** since they run at bar rates.
 
 ## Why a tool and a price are what they are
@@ -74,7 +73,7 @@ These make a release wait for you. None refuses it. **Dev mode** is for a local 
 - **A thread keeps its history in its store,** every bar it publishes included. Tests then read exactly what live saw.
 - **Agentix doesn't keep a thread's bars.** A decision keeps the fingerprint of what it read, and reads again from the thread when it needs them. If your history changes, the fingerprint says so.
 - **The door asks for one instrument record before each entry,** so a venue with thousands isn't asked for all of them. Agentix never keeps the list, because a venue can change its rules.
-- **A limit caps money at risk, so it measures the money at risk.**
+- **A limit counts what a trade could lose,** not the full size of the position.
 - **`action_id` is sent as the venue's own order id,** so the venue's records can be matched to Agentix's.
 - **An orb on a simulated thread uses the simulated thread that declares `quotes`,** since only that can price its made-up assets.
 - **`agx test` checks what it can cause.** Each error kind can't be caused from outside without a fake venue, so it checks a dead network, and the host's handling of each one is tested in Agentix itself.

@@ -3,7 +3,7 @@ title: "Sectors"
 description: "A place of its own to trade in, paper or live, with its orbs, strategies, missions, rules and record."
 ---
 
-<Note>**Settled, partly built.** Built: sectors, paper or live, with their orbs, deployments, policy and journal. The mission on every journal entry is build plan 6.7. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built today are sectors, paper or live, with their orbs, deployments, policy and journal. The mission on every journal entry is build plan 6.7a. [How to read the spec](/reference/conventions).</Note>
 
 **A sector is a place of its own to trade in.** It holds everything it needs to trade, and nothing in it reaches another sector. You can have as many as you like: one on paper to rehearse, one live, one only for a chain.
 
@@ -24,7 +24,7 @@ description: "A place of its own to trade in, paper or live, with its orbs, stra
 **The mode says whether the money is real, and nothing else changes.**
 
 - **A paper sector** uses the real threads, with their real prices and rules. Only the money routes are replaced: [the paper venue](/concepts/paper-venue) answers its orders and statements from a made-up account, so nothing it sends can reach the venue. A strategy deployed here runs whole, with its scout, the door and the record. That is a simulation.
-- **A live sector** sends real orders. It holds no thread that makes up its money.
+- **A live sector** sends real orders. It holds no simulated thread, so none of its money is made up.
 - **The mode is fixed for life,** so one record never mixes made-up money with real money.
 - **Going live is deploying the same strategy version in a live sector.** Nothing is rewritten. Positions don't carry over, because a simulated position isn't money.
 
@@ -56,7 +56,7 @@ Everything that has to agree is kept inside one sector, so it can agree.
 
 Every entry type is listed in [the journal room](/reference/threads/rooms/journal), and every table in [the schema](/reference/laws/schema).
 
-<Note>Money is always `{ amount, asset, decimals }`, with a whole-number amount in a string. Time is always epoch milliseconds in UTC. USDC is never added to USDT.</Note>
+<Note>Money is always `{ amount, asset, decimals }`, with a whole-number amount in a string. Time is always epoch milliseconds in UTC. Amounts in different assets are never added together, not even two dollar coins such as USDC and USDT.</Note>
 
 ## Why the tables are what they are
 

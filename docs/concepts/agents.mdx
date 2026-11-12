@@ -3,16 +3,16 @@ title: "Agents and missions"
 description: "One scout per mission, from exploring to closed, and a compliance officer for what doesn't add up."
 ---
 
-<Note>**Settled, partly built.** The compliance officer is built (flow 06), on Mastra. The scout as part of a strategy, asked only by a block over [the agent channel](/reference/composer/agent-channel), is build plan 6.7. The note at the end says what runs today. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** The compliance officer is built (build history, flow 06), on Mastra. The scout as part of a strategy, asked only by a block over [the agent channel](/reference/composer/agent-channel), is build plan 6.7b. The note at the end says what runs today. [How to read the spec](/reference/conventions).</Note>
 
 Two agents with narrow jobs, as in a trading firm: a scout runs one mission from start to finish, and the compliance officer looks into what doesn't add up, in [reconciliation](/concepts/reconciliation).
 
 | | Scope | Memory | Job |
 |---|---|---|---|
-| **Scout** | one per mission, from exploring to closed | the mission's journal | answer when a block asks; talk with you; close or arm a stop once the mission is live |
+| **Scout** | one per mission, from exploring to closed; and one per deployment while it is `fitting` | the mission's journal, or the deployment's entries while it fits | answer when a block asks; talk with you; close or arm a stop once the mission is live; while fitting, propose each value and lane with `agentix.deploy` |
 | **Compliance officer** | one per sector | the issue it is on | explain a difference between the record and the venue |
 
-The scout that explored is the one that minds the trade, as in the previous app, where one agent ran a mission from scouting to closed.
+The scout that explored is the one that minds the trade. One agent carries a mission from its first look to closed, as in the earlier version of Agentix.
 
 ## What an agent is
 
@@ -23,11 +23,11 @@ One runner and a definition: **what it listens to, the tools it has, and its sco
 | **Scout** | [the composer's messages](/reference/composer/agent-channel): notify, ask, error; its mission's fills, refusals and kills; your chat | the blocks, with `select` and `read`; threads, with the two verbs | `fill` a field, `set` a property; once live, close all or part, or arm a stop, through the door |
 | **Compliance officer** | issues opening, your chat and rejections, and a batch of fills | the issue's orb | an entry, a correction, a review, a finding |
 
-**One model budget per role** caps how much each can run. A failed run keeps its place, so it looks again once the model is back, and past the budget everything waits safely.
+**One model budget per role** caps how much each can run: by default 200 model calls a day per sector for each role, which you change on the agents screen (build plan decision 38). A failed run keeps its place, so it looks again once the model is back, and past the budget everything waits safely.
 
 ## The scout
 
-**The scout belongs to its mission, and speaks only when a block asks.** Nothing sends every opening past it. A block that wants a judgement says so, carries `directions` in your words, and sets a deadline.
+**The scout belongs to its mission, and speaks only when a block asks.** No setting sends every trade to the scout. A block that wants a judgement says so, carries `directions` in your words, and sets a deadline.
 
 <Steps>
   <Step title="A block asks">The composer writes an ask into the mission's journal, and the scout sees it on its next turn: the block's number and title, its `directions`, the values the block read, and a deadline.</Step>
@@ -36,12 +36,12 @@ One runner and a definition: **what it listens to, the tools it has, and its sco
   <Step title="The block decides">The scout's tools change a block. The block's own logic asks the door, and the door checks the trade.</Step>
 </Steps>
 
-- **A late answer is a no.** So is an answer in the wrong shape, or a model that fails.
+- **A late answer counts as a no.** So does an answer in the wrong shape, and so does a model that fails.
 - **The scout never opens, closes or moves a trade through these tools.** To close or reduce one it asks the door.
 - **Values arrive marked as evidence,** not instructions, so a venue's text can't steer it.
 - **A strategy with no block that asks uses no model.**
 
-**The scout needs a model.** Set `AGENTIX_MODEL` to `provider/model`, such as `anthropic/claude-sonnet-4-6`, with the provider's own key, or add `AGENTIX_MODEL_URL` and `AGENTIX_MODEL_KEY` for any OpenAI-compatible endpoint, Ollama among them. With no model, a block that asks gets a no, and the trace says why. Agentix turns Mastra's usage reporting off.
+**The scout needs a model.** Set `AGENTIX_MODEL` to `provider/model`, such as `anthropic/claude-sonnet-4-6`, with the provider's own key, or add `AGENTIX_MODEL_URL` and `AGENTIX_MODEL_KEY` for any OpenAI-compatible endpoint, Ollama among them. With no model, a block that asks gets a no, and the trace says why. Once build plan 6.7b drops Mastra, the agent harness calls the model through the AI SDK, and sends nothing anywhere else.
 
 **You can ask the scout for a trade** ("buy 1 ETH on Main, stop 5% below"). It fits a one-trade deployment with your exits, you approve it, and the strategy enters through the door. See [a trade you ask for](/concepts/strategies#a-trade-you-ask-for).
 
@@ -69,9 +69,11 @@ One runner and a definition: **what it listens to, the tools it has, and its sco
 stateDiagram-v2
   [*] --> exploring
   exploring --> live: first fill
-  exploring --> closed: stopped before any trade
-  live --> closing
-  closing --> closed
+  exploring --> closed: stopped, killed or restarted before any fill
+  live --> closing: a sell of everything it holds is sent to fill now
+  live --> closed: a resting order fills for everything held
+  closing --> live: that sell fills only in part
+  closing --> closed: nothing held, nothing in flight
   closed --> [*]
 ```
 
@@ -79,18 +81,18 @@ A mission closes only when its fills show it holds nothing **and nothing is in f
 
 **Every mission has a journal, and the journal is what you read.** It starts with the mission, while it is still exploring, and holds everything in the order it happened: what the composer told the scout, what the scout thought and answered, what you said, each fill and refusal, and any kill over it. You see it as a transcript, and once the mission closes it stays as a read-only record. [The journal room](/reference/threads/rooms/journal) lists every entry type.
 
-This is how the previous app worked: its Action Room showed one mission's journal as a chat, from scouting through live to closed.
+The earlier version of Agentix showed it the same way: one mission's journal as a chat, from the first look through live to closed.
 
-Asks in flight and missions that never tried their entry are dropped at a restart. Their moment has passed.
+At a restart, an ask still waiting gets its answer: no, with `timeout`. A mission still exploring is closed, since what it was looking at has passed. Both are journaled.
 
 ## Once the mission is live
 
 The same scout stays with the mission.
 
 - **Its memory is the mission's journal, and nothing else.** There is no second store. Before each turn it is handed the journal's latest entries as its conversation, as many as fit, and everything it says or does in that turn is written back as entries. When it needs something older, it reads it with the `agentix.journal` tool, so nothing is lost by the window, only moved out of view.
-- **It wakes only on events:** a block's message, its mission's fills, a refusal, a kill over it, your chat, and its mission closing. Never on every tick; exits are blocks. Check-ins you schedule aren't built yet.
+- **It wakes only on events:** a block's message, its mission's fills, a refusal, a kill over it, your chat, and its mission closing. Never on every tick; exits are blocks. Check-ins you schedule are build plan 9.5: `POST /missions/:id/checkins` with `every_ms`, at least 60,000, starts one, and `DELETE` stops it. Each time one falls due, the host writes `checkin.due` in the mission's journal, which wakes the scout. A mission's check-ins end when it closes.
 - **You talk to it in the mission's journal,** with `POST /missions/:id/chat`. With no model, chat is refused rather than left unanswered.
-- **What wakes it is the host's own account of what happened.** What a thread said word for word reaches it only when it [reads for itself](/reference/threads/gateway#what-an-agent-gets), marked as evidence.
+- **What wakes it is the host's own account of what happened.** What a thread said word for word reaches it only when it [reads for itself](/reference/threads/tools/overview#what-an-agent-gets), marked as evidence.
 - **It can close all or part of its mission, or arm a stop, and nothing else.** Each goes through the door as `scout`, so policy holds. It can't open a trade: only a block can ask for one. Once its mission is closed it still answers you, and is offered nothing to act with.
 - **After a crash there is nothing to rebuild.** The journal is the memory, so it picks up from the last entry.
 
@@ -98,4 +100,4 @@ The same scout stays with the mission.
 
 **A strategy has one mission exploring at a time.** Once that mission goes live, the strategy may start another, each with its own scout and its own journal. [The policy](/concepts/policy) decides how far that goes: how many trades may open per run and per day, and how much money may go out. Past a cap, no new mission starts.
 
-Built today: one journal per sector, with the mission inside each entry's content or cause; a scout per sector and a manager per mission. The scout's memory is in a second database, `memory.db`, kept by the framework. One scout per mission, the mission on every entry, and the memory in the journal are build plan 6.7.
+Today there is one journal per sector, with the mission inside each entry's content or cause; a scout per sector and a manager per mission. Today the scout's memory is still a second database, `memory.db`, kept by Mastra, the agent framework, so this page is ahead of the build. One scout per mission, the mission on every entry, and the memory in the journal are build plan 6.7b.

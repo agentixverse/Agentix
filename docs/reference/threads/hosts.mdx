@@ -3,9 +3,9 @@ title: "Hosts"
 description: "The origins a thread says it talks to, and what each kind of entry tells you."
 ---
 
-<Note>**Settled, partly built.** Built: the scan checks the code's addresses against `hosts`. Showing them at install is build plan 9.2. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Already built, the scan checks the code's addresses against `hosts`. Showing them at install is build plan 9.2d. [How to read the spec](/reference/conventions).</Note>
 
-`hosts` in [the manifest](/reference/threads/manifest) is a declaration the user can read. It is not a wall. A thread with `hosts` uses plain `fetch` and reaches any public address, whatever its manifest lists. workerd's own rule refuses the user's machine and network, even through a name that points there. A thread with none reaches nothing.
+`hosts` in [the manifest](/reference/threads/manifest) is a declaration the user can read. It is not a wall. A thread with `hosts` uses plain `fetch` and reaches any public address, whatever its manifest lists. The sandbox, workerd, refuses the user's own machine and local network, even through a name that points there. A thread with none reaches nothing.
 
 ## Schema
 
@@ -24,7 +24,7 @@ hosts: ["https://api.binance.com", "https://fapi.binance.com"]
 
 1. Addresses in the sandbox aren't checked.
 2. The user sees every address a thread lists. An update that adds one waits for the user.
-3. The overview says a thread "says it talks to these addresses", never "can only".
+3. The install screen says a thread "says it talks to these addresses". It never says the thread "can only" reach them.
 4. The scan checks the code against `hosts`. An address in the code that isn't listed is reported, by origin.
 5. These make a release wait for the user. None refuses it:
 

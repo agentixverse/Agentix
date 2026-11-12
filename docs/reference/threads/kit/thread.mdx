@@ -3,24 +3,21 @@ title: "thread"
 description: "thread(definition) is the default export of a thread."
 ---
 
-<Note>**Settled, not built.** Build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** Build plan 6.2b. [How to read the spec](/reference/conventions).</Note>
 
-`thread(definition)` is the default export. It holds what the thread serves and its handlers.
+`thread(definition)` is the default export. It holds the thread's handlers, and nothing it declares: rooms, tools, `listens` and `calls` are declared once, in [the manifest](/reference/threads/manifest).
 
 ## Schema
 
 ```js
-export default thread({ rooms, tools, serves, listens, calls, onRooms, on })
+export default thread({ tools, serves, onRooms, on })
 ```
 
 ## Fields
 
 | Field | Is |
 |---|---|
-| `rooms` | rooms of its own |
-| `tools` | tools of its own, each with `run` |
-| `listens` | the rooms it listens to, from the host or another thread, such as `clock.5m`. `{orb}` is filled in when its sandbox starts |
-| `calls` | the tools it uses from another thread, such as `oracle.quote` |
+| `tools` | a function for each tool of its own that the manifest declares |
 | `serves` | what its capabilities owe: one handler per tool, such as `instruments`, `quote`, `trade` |
 | `onRooms(rooms, env)` | which of its rooms have listeners now, each with its `last` |
 | `on(room, items, env)` | a list arrived in a room it listens to |
@@ -29,8 +26,9 @@ export default thread({ rooms, tools, serves, listens, calls, onRooms, on })
 ## Rules
 
 1. A venue with thousands of pairs publishes only the rooms somebody joined, each as long as its longest `last`.
-2. A thread whose venue pushes publishes at once. Any other listens to a clock room, reads its venue, and publishes.
-3. A thread answers quickly when a clock message arrives, and reads afterwards.
+2. A thread whose venue sends it updates publishes each one at once. Any other thread listens to a clock room, reads its venue on each message, and publishes.
+3. When a clock message arrives, a thread answers at once and reads its venue afterwards, so a slow venue doesn't hold up the next message.
+4. What a thread declares is in its manifest only. A room in `listens` is joined when the sandbox starts, with `last: 1`, and its lists arrive at `on`.
 
 ## Example
 
@@ -39,11 +37,9 @@ import { thread, publish } from "agentix:thread";
 
 let mine = [];
 
+// agx.json declares the room "data.noaa.rainfall.{city}", the tool "rainfall_history" and listens: ["clock.5m"].
 export default thread({
-  rooms: { "data.noaa.rainfall.{city}": { body: RAINFALL, max: 500, history: "rainfall_history" } },
-  tools: { rainfall_history: { input: RANGE, output: ITEMS, pure: true,
-           run: ({ city, from, to }) => history(city, from, to) } },
-  listens: ["clock.5m"],
+  tools: { rainfall_history: ({ city, from, to }) => history(city, from, to) },
 
   onRooms(rooms) { mine = rooms },
   async on(room, items) {

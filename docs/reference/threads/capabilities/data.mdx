@@ -3,7 +3,7 @@ title: "data"
 description: "The thread serves its own items, each with the time it became known."
 ---
 
-<Note>**Settled, partly built.** Rooms and tools are build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Rooms and tools are build plan 6.2c. [How to read the spec](/reference/conventions).</Note>
 
 `data` declares the topics a data thread serves. A network thread, an extension or a data thread may declare it.
 
@@ -30,7 +30,7 @@ data: { topics: [{ name: "news-eth", history_days: 90 }] }
 
 ## What the door enforces
 
-History with `from` and `to` only.
+A request for history may give only `from` and `to`.
 
 ## Rooms and tools it owes
 

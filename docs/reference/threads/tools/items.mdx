@@ -3,7 +3,7 @@ title: "items"
 description: "The items of one data topic over a time range."
 ---
 
-<Note>**Settled, not built.** Build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** Build plan 6.2c. [How to read the spec](/reference/conventions).</Note>
 
 `items` answers the items of one topic of a data thread, between `from` and `to`. It is `pure`.
 
@@ -27,7 +27,7 @@ call("cryptonews.items", { topic: "news-eth", from, to })
 ## Rules
 
 1. `from` and `to` are required.
-2. The shape of `body` is the thread's to document.
+2. The thread documents the shape of `body`.
 3. Nothing is visible before its `visible_at`.
 
 ## Errors

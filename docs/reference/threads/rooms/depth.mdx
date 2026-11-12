@@ -3,7 +3,7 @@ title: "depth room"
 description: "The room market.<thread>.<assets>.depth carries the order book of one list."
 ---
 
-<Note>**Settled, not built.** Build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** Build plan 6.2a. [How to read the spec](/reference/conventions).</Note>
 
 The depth room carries the order book of one [list of assets](/reference/threads/assets), best price first on each side.
 
@@ -28,7 +28,7 @@ Item body:
 ## Rules
 
 1. Prices and sizes are the same strings as a quote.
-2. A venue with no book, such as a pool, doesn't declare `depth`.
+2. A venue with no order book, such as a pool where trades run against a formula, doesn't declare `depth`.
 
 ## A thread declares
 

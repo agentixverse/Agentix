@@ -9,7 +9,7 @@
  * Was:     interfaces/neural/render-context.ts
  * Was:     types/sector.ts (SectorContext)
  * Was:     types/context.ts
- * Spec:    docs/concepts/agents.mdx#when-a-reflex-fires
+ * Spec:    docs/concepts/agents.mdx#the-scout
  * Status:  built, moving
  */
 export {};

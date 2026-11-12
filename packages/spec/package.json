@@ -4,7 +4,8 @@
   "type": "module",
   "description": "What the docs show and the code imports: schemas, cases, and the tests that hold the docs to them.",
   "scripts": {
-    "test": "bun test"
+    "test": "bun test",
+    "build": "bun build.ts"
   },
   "dependencies": {
     "zod": "^4.6.7"

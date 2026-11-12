@@ -1,5 +1,5 @@
 /**
- * The journal with a live tail: after each commit, readers waiting on matching entries hear at once. Each reader stores its last seen seq and catches up from it at boot, so nothing is missed and nothing is heard twice. Managers, the kill switch's projection, notifications and the app's stream all hear this way.
+ * The journal with a live tail: after each commit, readers waiting on matching entries hear at once. Each reader stores its last seen seq and catches up from it at boot, so nothing is missed and nothing is heard twice. Scouts, the kill switch's projection, notifications and the app's stream all hear this way.
  *
  * Owns:    —
  * Offers:  subscribe(name, from_seq, filter)

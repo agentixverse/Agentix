@@ -13,7 +13,7 @@ Buy a coin or a share, hold it, and sell it later. It only opens with a buy: sho
 
 The facts of `spot` are on [its reference page](/reference/modes/spot/overview): its list, what you hold, the worst case, what a thread declares and serves, and what a USD limit measures. Its order is [the spot order](/reference/modes/spot/overview#the-order).
 
-**Why a `spot` close needs no `reduce_only`:** selling more than you hold is refused, so a close can't flip into a short. **Why every thread that trades `spot` serves `market`:** a kill has to be able to close at any moment, whatever the price. The rules, and a stock quoted against a currency as `spot`, are on [its reference page](/reference/modes/spot/overview#rules).
+**Why a `spot` close needs no `reduce_only`:** selling more than you hold is refused, so a close can't flip into a short. **Why every thread that trades `spot` serves `market`:** a kill has to be able to close at any moment, whatever the price. The rules, including when a stock quoted against a currency counts as `spot`, are on [its reference page](/reference/modes/spot/overview#rules).
 
 ## `stock`
 
@@ -25,7 +25,7 @@ Buy the right, not the duty, to buy or sell at a set price by a set date. The wo
 
 ## `outcome`
 
-Buy one side of a prediction, such as `FED-CUT-DEC-YES/USDC`. It pays a set amount if it comes true, and nothing if not. Selling a side you don't hold can lose its full payout. The facts are in [`outcome`](/reference/modes/outcome/overview).
+Buy one side of a prediction, such as `FED-CUT-DEC-YES/USDC`. It pays a set amount if it comes true, and nothing if not. You can only sell a side you hold, so you never lose more than you paid. The facts are in [`outcome`](/reference/modes/outcome/overview).
 
 ## `pool`
 

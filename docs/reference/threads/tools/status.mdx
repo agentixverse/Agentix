@@ -3,7 +3,7 @@ title: "status"
 description: "What became of one action the thread was sent."
 ---
 
-<Note>**Settled, partly built.** Today the old host answers this at a web address (build plan 2.1b). As a tool, it is build plan 6.2. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Today the old host answers this at a web address (build plan 2.1b). As a tool, it is build plan 6.2c. [How to read the spec](/reference/conventions).</Note>
 
 `status` answers what became of one action the thread was sent, by its id. It only reads.
 
@@ -29,7 +29,7 @@ The answer is [a report](/reference/threads/tools/trade#schema).
 3. On a paper orb, the paper venue answers.
 4. An id the thread never received answers a report with `state: "not_found"`, and the thread refuses that id from then on.
 5. It is not `pure`: the answer changes as the order fills.
-6. `filled` is the running total, so two answers are compared by it and never added.
+6. `filled` is a running total. Two answers are compared by their `filled`, never added together.
 
 ## Example
 

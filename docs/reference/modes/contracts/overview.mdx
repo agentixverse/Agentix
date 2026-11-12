@@ -11,8 +11,8 @@ The contract modes are `perp::isolated`, `perp::cross`, `future::isolated`, `fut
 
 1. A USD limit measures the whole position: quantity × `contract_size` × `contract_asset` in USD, whatever the leverage.
 2. Liquidation is a stop the venue placed. The price is worked out from the margin and the venue's tiers. If it fires, the position and its margin are gone.
-3. A venue's tiers come from a `margin` tool of the mode's thread, as `[{ up_to, maintenance_rate, deduction, max_leverage }]`. Bybit, OKX and Hyperliquid publish theirs without a login. Binance asks for a key.
-4. Closes are `reduce_only`.
+3. A venue's margin tiers, the rates that apply at each size of position, come from a `margin` tool of the mode's thread, as `[{ up_to, maintenance_rate, deduction, max_leverage }]`. Bybit, OKX and Hyperliquid publish theirs without a login. Binance asks for a key.
+4. A close is sent as `reduce_only`, so it can only make a position smaller.
 5. Each contract mode needs a liquidation modelled before it can be rehearsed.
 
 ## Example

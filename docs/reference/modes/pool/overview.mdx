@@ -11,11 +11,11 @@ description: "A swap of one coin for another against a pool."
 
 | | |
 |---|---|
-| **Its list** | `[from, to]`: what is swapped out of and into. Which pool is in their names or the thread's rules |
+| **Its list** | `[from, to]`: what is swapped out of and into. The pool is named in the assets, or chosen by the thread's rules |
 | **You hold** | the coin swapped into |
 | **Worst case** | what was paid, plus gas, even when a swap reverts |
 | **A thread declares** | `trade: { pool: { order_types: ["market"] } }`, with `pool` in `instruments.kinds` and `sign`. Its network has `custody: "wallet"` |
-| **A thread serves** | `sized_quotes`; a pool has no book, so no `depth` |
+| **A thread serves** | `sized_quotes`. A pool has no order book, so it serves no `depth` |
 | **A USD limit measures** | quantity × price at that size |
 | **Money in the books** | one coin out, the other in, and gas in the chain's coin |
 | **Rehearsal** | gas, reverts and approvals are real behaviour here. A [fork of the chain](/reference/threads/paper-venue#simulated-threads) rehearses it |
