@@ -72,6 +72,15 @@
         "@agentix/kernel": "workspace:*",
       },
     },
+    "packages/spec": {
+      "name": "@agentix/spec",
+      "dependencies": {
+        "zod": "^4.6.7",
+      },
+      "devDependencies": {
+        "@types/bun": "latest",
+      },
+    },
     "packages/tradespace": {
       "name": "@agentix/tradespace",
       "dependencies": {
@@ -97,6 +106,8 @@
     "@agentix/kernel": ["@agentix/kernel@workspace:packages/kernel"],
 
     "@agentix/sandbox": ["@agentix/sandbox@workspace:packages/sandbox"],
+
+    "@agentix/spec": ["@agentix/spec@workspace:packages/spec"],
 
     "@agentix/tradespace": ["@agentix/tradespace@workspace:packages/tradespace"],
 
