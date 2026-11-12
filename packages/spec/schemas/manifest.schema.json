@@ -1,0 +1,448 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "manifest.schema.json",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+"
+    },
+    "author": {
+      "type": "string"
+    },
+    "group": {
+      "description": "The group it installs with.",
+      "type": "string"
+    },
+    "network": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "custody": {
+          "type": "string",
+          "enum": [
+            "thread",
+            "wallet"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "custody"
+      ],
+      "additionalProperties": false
+    },
+    "requires": {
+      "type": "object",
+      "properties": {
+        "network": {
+          "type": "string",
+          "pattern": "^[a-z0-9-]+@.+$"
+        }
+      },
+      "required": [
+        "network"
+      ],
+      "additionalProperties": false
+    },
+    "capabilities": {
+      "description": "The one declaration. Left out, it declares nothing.",
+      "type": "object",
+      "properties": {
+        "simulated": {
+          "type": "boolean"
+        },
+        "market_data": {
+          "type": "object",
+          "properties": {
+            "intervals": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[1-9]\\d*[smhdw]$"
+              }
+            },
+            "history_days": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "quotes": {
+              "type": "boolean"
+            },
+            "sized_quotes": {
+              "type": "boolean"
+            },
+            "depth": {
+              "type": "boolean"
+            },
+            "marks": {
+              "type": "boolean"
+            },
+            "funding": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "topics": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9-]+$"
+                  },
+                  "history_days": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "name",
+                  "history_days"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "topics"
+          ],
+          "additionalProperties": false
+        },
+        "instruments": {
+          "type": "object",
+          "properties": {
+            "kinds": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "spot",
+                  "perp",
+                  "future",
+                  "option",
+                  "pool",
+                  "outcome"
+                ]
+              }
+            }
+          },
+          "required": [
+            "kinds"
+          ],
+          "additionalProperties": false
+        },
+        "trade": {
+          "description": "One key per mode, checked by that mode.",
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "order_types": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "brackets": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "order_types"
+            ],
+            "additionalProperties": {}
+          }
+        },
+        "statement": {
+          "type": "object",
+          "properties": {
+            "lines": {
+              "type": "boolean"
+            },
+            "positions": {
+              "type": "boolean"
+            },
+            "fees": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "transfer": {
+          "type": "object",
+          "properties": {
+            "assets": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9_-]+:[^*\\s]+$"
+              }
+            }
+          },
+          "required": [
+            "assets"
+          ],
+          "additionalProperties": false
+        },
+        "sign": {
+          "type": "object",
+          "properties": {
+            "chains": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9-]+:[a-zA-Z0-9-]+$"
+              }
+            },
+            "standards": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "eip1559",
+                  "eip712",
+                  "eip191",
+                  "solana"
+                ]
+              }
+            }
+          },
+          "required": [
+            "chains",
+            "standards"
+          ],
+          "additionalProperties": false
+        },
+        "credentials": {
+          "type": "object",
+          "properties": {
+            "kinds": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "api_key",
+                  "cookie",
+                  "oauth_token"
+                ]
+              }
+            }
+          },
+          "required": [
+            "kinds"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "account": {
+      "description": "One plain sentence on what it does with the user's account.",
+      "type": "string",
+      "minLength": 1
+    },
+    "hosts": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "The origins it says it talks to."
+    },
+    "permissions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "storage::isolated",
+          "storage::network",
+          "store",
+          "secrets",
+          "read:orb",
+          "journal:fills",
+          "wallet"
+        ]
+      }
+    },
+    "rooms": {
+      "description": "Rooms of its own, beyond what its capabilities imply.",
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {},
+            "description": "The schema of each item's body. Required."
+          },
+          "max": {
+            "description": "The longest list a listener may ask for. 1,000 when left out.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "history": {
+            "description": "The tool that serves its past.",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "tools": {
+      "description": "Tools of its own. They only read.",
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "input": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {},
+            "description": "A JSON Schema."
+          },
+          "output": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {},
+            "description": "A JSON Schema."
+          },
+          "pure": {
+            "description": "The same input always gives the same answer.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "input",
+          "output"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "listens": {
+      "description": "Rooms it listens to.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "calls": {
+      "description": "Tools of other threads it calls.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "contributes": {
+      "type": "object",
+      "properties": {
+        "panels": {},
+        "blocks": {},
+        "journal_types": {}
+      },
+      "additionalProperties": false
+    },
+    "ui": {
+      "description": "Panels, by slot. Planned.",
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {}
+    },
+    "publishes": {
+      "description": "The old bus's. Gone in build plan 6.2b.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "subscribes": {
+      "description": "The old bus's. Gone in build plan 6.2b.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "reads": {
+      "description": "The old bus's. Gone in build plan 6.2b.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 40,
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "uri_template": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "name",
+          "uri_template",
+          "description"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "name",
+    "version",
+    "author",
+    "hosts",
+    "permissions"
+  ],
+  "additionalProperties": false,
+  "title": "A manifest",
+  "description": "A thread's agx.json."
+}

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tool.cancel.input.schema.json",
+  "type": "object",
+  "properties": {
+    "action_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "description": "This cancel's own id."
+    },
+    "target": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "description": "The resting order's `action_id`."
+    }
+  },
+  "required": [
+    "action_id",
+    "target"
+  ],
+  "additionalProperties": false,
+  "title": "cancel, input"
+}

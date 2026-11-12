@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tool.transfer.output.schema.json",
+  "type": "object",
+  "properties": {
+    "action_id": {
+      "type": "string"
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "done",
+        "pending",
+        "rejected",
+        "not_found"
+      ]
+    },
+    "moved": {
+      "type": "object",
+      "properties": {
+        "amount": {
+          "type": "string",
+          "pattern": "^-?\\d+$"
+        },
+        "asset": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$"
+        },
+        "decimals": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 36
+        }
+      },
+      "required": [
+        "amount",
+        "asset",
+        "decimals"
+      ],
+      "additionalProperties": false
+    },
+    "fee": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "amount": {
+              "type": "string",
+              "pattern": "^-?\\d+$"
+            },
+            "asset": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$"
+            },
+            "decimals": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 36
+            }
+          },
+          "required": [
+            "amount",
+            "asset",
+            "decimals"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "reference": {
+      "description": "The venue's own id, or the transaction's hash.",
+      "type": "string"
+    },
+    "simulated": {
+      "type": "boolean"
+    },
+    "at": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Epoch ms."
+    }
+  },
+  "required": [
+    "action_id",
+    "state"
+  ],
+  "additionalProperties": false,
+  "title": "A transfer report"
+}

@@ -929,7 +929,29 @@
             "qty"
           ],
           "additionalProperties": false,
-          "title": "market, by quantity"
+          "title": "market, by quantity",
+          "not": {
+            "properties": {
+              "side": {
+                "const": "sell"
+              }
+            },
+            "required": [
+              "side"
+            ],
+            "anyOf": [
+              {
+                "required": [
+                  "stop_loss"
+                ]
+              },
+              {
+                "required": [
+                  "take_profit"
+                ]
+              }
+            ]
+          }
         },
         {
           "type": "object",
@@ -1486,7 +1508,29 @@
             "price"
           ],
           "additionalProperties": false,
-          "title": "limit"
+          "title": "limit",
+          "not": {
+            "properties": {
+              "side": {
+                "const": "sell"
+              }
+            },
+            "required": [
+              "side"
+            ],
+            "anyOf": [
+              {
+                "required": [
+                  "stop_loss"
+                ]
+              },
+              {
+                "required": [
+                  "take_profit"
+                ]
+              }
+            ]
+          }
         },
         {
           "type": "object",
@@ -2025,11 +2069,8 @@
           "properties": {
             "side": {
               "type": "string",
-              "enum": [
-                "buy",
-                "sell"
-              ],
-              "description": "`buy` or `sell`. A sell is only of what is held."
+              "const": "sell",
+              "description": "`sell`. An oco guards what is held."
             },
             "type": {
               "type": "string",

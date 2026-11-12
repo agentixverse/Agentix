@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "message.schema.json",
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "room": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The room's name."
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The release that published it."
+        },
+        "sent": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "When it was published."
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Unique in its room, chosen by the thread."
+              },
+              "time": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "description": "When it was true at its source."
+              },
+              "visible_at": {
+                "description": "When the thread could first know it. Left out when it is the same as `time`.",
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "body": {
+                "description": "The data, fitting the room's schema."
+              }
+            },
+            "required": [
+              "id",
+              "time",
+              "body"
+            ],
+            "additionalProperties": false,
+            "title": "An item",
+            "description": "One entry in a room's list."
+          },
+          "description": "The recent items, oldest first."
+        }
+      },
+      "required": [
+        "room",
+        "source",
+        "sent",
+        "items"
+      ],
+      "additionalProperties": false,
+      "title": "a list"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "room": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The room's name."
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The release that published it."
+        },
+        "sent": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "When it was published."
+        },
+        "error": {
+          "$ref": "#/$defs/error_body"
+        }
+      },
+      "required": [
+        "room",
+        "source",
+        "sent",
+        "error"
+      ],
+      "additionalProperties": false,
+      "title": "an error"
+    }
+  ],
+  "title": "A message",
+  "description": "What a room sends: its recent items, or an error.",
+  "$defs": {
+    "error_body": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "rate_limited",
+            "unauthorized",
+            "venue_down",
+            "refused",
+            "invalid",
+            "timeout"
+          ],
+          "description": "A closed list. A thread says the first four; the host adds `invalid` and `timeout`."
+        },
+        "message": {
+          "type": "string",
+          "description": "What went wrong, in words."
+        },
+        "retry_after_ms": {
+          "description": "With `rate_limited`: how long the venue said to wait.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "kind",
+        "message"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

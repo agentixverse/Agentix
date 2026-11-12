@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tool.quote.input.schema.json",
+  "type": "object",
+  "properties": {
+    "assets": {
+      "description": "The list.",
+      "$ref": "#/$defs/asset_list"
+    },
+    "at": {
+      "description": "A past time. Left out, it means now.",
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "size": {
+      "description": "The quantity to price, where the price depends on it.",
+      "type": "string",
+      "pattern": "^\\d+(\\.\\d{1,18})?$"
+    }
+  },
+  "required": [
+    "assets"
+  ],
+  "additionalProperties": false,
+  "title": "quote, input",
+  "$defs": {
+    "__schema0": {
+      "readOnly": true,
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "$ref": "#/$defs/asset_list"
+          }
+        ]
+      }
+    },
+    "asset_list": {
+      "$ref": "#/$defs/__schema0"
+    }
+  }
+}

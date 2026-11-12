@@ -3,8 +3,9 @@
 // above a thread parses a name.
 import { z } from "zod";
 
-export type AssetList = readonly (string | AssetList)[];
-export const AssetList: z.ZodType<AssetList> = z.lazy(() => z.array(z.union([z.string(), AssetList])).readonly());
+// The shape moved to @agentix/spec (build plan 6.1b); the name stays here for the code that reads it.
+import { AssetList } from "@agentix/spec";
+export { AssetList };
 
 /** A place in a shape: one asset by its role, or a bounded list of them. */
 export type Place = string | { list: string; min: number; max: number };

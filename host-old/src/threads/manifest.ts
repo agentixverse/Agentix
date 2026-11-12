@@ -1,58 +1,20 @@
 import { z } from "zod";
+import { Capabilities as SpecCapabilities, Manifest as SpecManifest } from "@agentix/spec";
 import { modeProblem, OrderType, type Trade } from "../modes";
 
-// The one declaration, per docs/reference/threads/capabilities/overview.mdx. A closed list: a name or a field not
-// on that page refuses the release.
-const INTERVAL = /^[1-9]\d*[smhdw]$/;
-const Kind = z.enum(["spot", "perp", "future", "option", "pool", "outcome"]);
-const ASSET = /^[a-z0-9_-]+:[^*\s]+$/;
+// The shape moved to @agentix/spec (build plan 6.1b), and is imported here. This file keeps the rules
+// that cross fields (`broken`), and narrows `order_types` to the names spot has today, until build plan
+// 6.2c renames `stop` to `stop_loss`, as the page and the spot order already say.
 const some = <T extends z.ZodType>(item: T) => z.array(item).min(1);
-const days = z.number().int().min(0);
 
-const Capabilities = z.strictObject({
-  simulated: z.boolean().optional(),
-  market_data: z
-    .strictObject({
-      intervals: z.array(z.string().regex(INTERVAL)).optional(),
-      history_days: days.optional(),
-      quotes: z.boolean().optional(),
-      sized_quotes: z.boolean().optional(),
-      depth: z.boolean().optional(),
-      marks: z.boolean().optional(),
-      funding: z.boolean().optional(),
-    })
-    .optional(),
-  data: z.strictObject({ topics: some(z.strictObject({ name: z.string().regex(/^[a-z0-9-]+$/), history_days: days })) }).optional(),
-  instruments: z.strictObject({ kinds: some(Kind) }).optional(),
+const Capabilities = SpecCapabilities.extend({
   // One key per mode. What's under each is checked by that mode, in `broken`.
   trade: z.record(z.string(), z.looseObject({ order_types: some(OrderType), brackets: z.boolean().optional() })).optional(),
-  statement: z.strictObject({ lines: z.boolean().optional(), positions: z.boolean().optional(), fees: z.boolean().optional() }).optional(),
-  transfer: z.strictObject({ assets: some(z.string().regex(ASSET)) }).optional(),
-  sign: z.strictObject({ chains: some(z.string().regex(/^[a-z0-9-]+:[a-zA-Z0-9-]+$/)), standards: some(z.enum(["eip1559", "eip712", "eip191", "solana"])) }).optional(),
-  credentials: z.strictObject({ kinds: some(z.enum(["api_key", "cookie", "oauth_token"])) }).optional(),
 });
 export type Capabilities = z.infer<typeof Capabilities>;
 
 // The shape alone. A stored release keeps this; a new one must also pass the rules below.
-const Shape = z.strictObject({
-  name: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
-  version: z.string().regex(/^\d+\.\d+\.\d+/),
-  author: z.string(),
-  group: z.string().optional(),
-  network: z.strictObject({ id: z.string().min(1), custody: z.enum(["thread", "wallet"]) }).optional(),
-  requires: z.strictObject({ network: z.string().regex(/^[a-z0-9-]+@.+$/) }).optional(),
-  capabilities: Capabilities.default({}),
-  account: z.string().min(1).optional(),
-  hosts: z.array(z.string()),
-  permissions: z.array(z.enum(["storage::isolated", "storage::network", "store", "secrets", "read:orb", "journal:fills", "wallet"])),
-  // The subjects it may publish and read on the bus. {orb} is filled in when its sandbox starts.
-  publishes: z.array(z.string()).optional(),
-  subscribes: z.array(z.string()).optional(),
-  contributes: z.strictObject({ panels: z.unknown().optional(), blocks: z.unknown().optional(), journal_types: z.unknown().optional() }).optional(),
-  ui: z.record(z.string(), z.unknown()).optional(),
-  // Reads beyond what its capabilities imply: each becomes a tool. Pinned with the manifest, shown at install.
-  reads: z.array(z.strictObject({ name: z.string().regex(/^[a-z][a-z0-9_]*$/).max(40), uri_template: z.string(), description: z.string().min(1).max(300) })).optional(),
-});
+const Shape = SpecManifest.extend({ capabilities: Capabilities.default({}) });
 export type Manifest = z.infer<typeof Shape>;
 
 const isOrigin = (h: string) => {

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tool.depth.input.schema.json",
+  "type": "object",
+  "properties": {
+    "assets": {
+      "$ref": "#/$defs/asset_list"
+    }
+  },
+  "required": [
+    "assets"
+  ],
+  "additionalProperties": false,
+  "title": "depth, input",
+  "$defs": {
+    "asset_list": {
+      "readOnly": true,
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "$ref": "#/$defs/asset_list"
+          }
+        ]
+      }
+    }
+  }
+}

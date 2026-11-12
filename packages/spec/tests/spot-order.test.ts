@@ -4,10 +4,10 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { z } from "zod";
+import Ajv2020 from "ajv/dist/2020";
 
-const SCHEMA = z.fromJSONSchema(JSON.parse(readFileSync(join(import.meta.dir, "../schemas/spot.order.schema.json"), "utf8")));
-const fits = (order: unknown) => SCHEMA.safeParse(order).success;
+const SCHEMA = new Ajv2020({ strict: false, allErrors: true }).compile(JSON.parse(readFileSync(join(import.meta.dir, "../schemas/spot.order.schema.json"), "utf8")));
+const fits = (order: unknown) => SCHEMA(order) === true;
 
 describe("the spot order's cases", () => {
   const cases = JSON.parse(readFileSync(join(import.meta.dir, "../cases/spot-order.json"), "utf8")) as { name: string; order: unknown; fits: boolean }[];

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "room.clock.schema.json",
+  "type": "object",
+  "properties": {
+    "interval": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*[smhdw]$",
+      "description": "The interval, as in the room's name. No months."
+    }
+  },
+  "required": [
+    "interval"
+  ],
+  "additionalProperties": false,
+  "title": "A clock tick"
+}

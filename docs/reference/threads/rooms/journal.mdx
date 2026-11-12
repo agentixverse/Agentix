@@ -63,7 +63,7 @@ Item body, the entry as written:
 | Templates | `template.proposed`, `template.approved`, `template.rejected` (build plan 7.2b) |
 | Expectations | `expectation.report`, one per running deployment a day (build plan 8.2a) |
 
-A thread's own types, from `contributes.journal_types` in its manifest, are published in the mission's room when they name a mission, and in the sector's room otherwise.
+A thread's own types, from `contributes.journal_types` in its manifest, are published in the mission's room when they name a mission, and in the sector's room otherwise. Each is named `<thread>.<name>` and is none of the types above. The host checks its content against the shape the manifest declares for it (build plan 6.7a).
 
 ### Entry types for a deployment that is fitting
 

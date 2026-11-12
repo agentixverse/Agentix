@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tool.items.input.schema.json",
+  "type": "object",
+  "properties": {
+    "topic": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]+$",
+      "description": "One of the thread's topics."
+    },
+    "from": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Epoch ms."
+    },
+    "to": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Epoch ms."
+    }
+  },
+  "required": [
+    "topic",
+    "from",
+    "to"
+  ],
+  "additionalProperties": false,
+  "title": "items, input"
+}

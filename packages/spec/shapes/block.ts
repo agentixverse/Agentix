@@ -6,7 +6,7 @@
  */
 import { z } from "zod";
 import { Cel, ConnectionName, Duration, Formula, Title } from "./common";
-import { Amount, SpotOrder } from "./spot.order";
+import { Amount, entryOnly, SpotOrder } from "./spot.order";
 
 // ── An order block's fields, made from the spot order, not typed twice (order rule 2; spot rule 9) ──
 
@@ -31,15 +31,16 @@ const variants = (SpotOrder.shape.spot as z.ZodUnion).options as z.ZodObject[];
 export const SpotFields = z
   .union(
     variants.map((v) =>
-      z
-        .strictObject(
+      entryOnly(
+        z.strictObject(
           Object.fromEntries(
             Object.entries(v.shape)
               .filter(([k]) => k !== "assets")
               .map(([k, f]) => [k, FIXED.has(k) ? f : formulaOr(f as z.ZodType)]),
           ),
-        )
-        .meta({ title: v.meta()?.title }),
+        ),
+        String(v.meta()?.title),
+      ),
     ),
   )
   .meta({ id: "spot_fields" }).describe("The spot order's fields, less `assets`, which come from `via`. Each is a value or `{ cel }`; `type` and `side` are values.");

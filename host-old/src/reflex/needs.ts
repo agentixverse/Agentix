@@ -125,5 +125,5 @@ export type LiveInputs = { others?: Record<string, Bar[]>; data?: Record<string,
 export const itemOf = (raw: unknown): Item | null => {
   const i = DataItems.shape.items.element.safeParse(raw);
   if (!i.success) return null;
-  return { visible_at: i.data.visible_at, fields: Object.fromEntries(Object.entries(z.record(z.string(), z.unknown()).catch({}).parse(i.data.body)).filter((e): e is [string, number] => typeof e[1] === "number")) };
+  return { visible_at: i.data.visible_at ?? i.data.time, fields: Object.fromEntries(Object.entries(z.record(z.string(), z.unknown()).catch({}).parse(i.data.body)).filter((e): e is [string, number] => typeof e[1] === "number")) };
 };

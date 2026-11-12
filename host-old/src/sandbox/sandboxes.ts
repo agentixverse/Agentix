@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { z } from "zod";
+import { Statement as SpecStatement } from "@agentix/spec";
 import { AssetList, assetsPath } from "../modes/assets";
 import { BrokenRule } from "@agentix/kernel";
 import { declared, matches, MONEY_READS } from "../threads/gateway";
@@ -41,16 +42,12 @@ const LONGEST_GUESS_MS = 60_000;
 export type Scope = { release_hash: string; thread: string; orb_id: number; sector_id: number };
 
 /** What a venue says an account holds, at one moment (docs/reference/laws/reconciliation.mdx#what-a-thread-provides). */
-export const Statement = z.object({
+// The page's statement moved to @agentix/spec (build plan 6.1b). `address`, `simulated` and `fees.fee_in` are this
+// host's own additions, which the page doesn't list (context/reports/6.1b.md).
+export const Statement = SpecStatement.extend({
   address: z.string().nullable().optional(),
   simulated: z.boolean().optional(),
-  as_of: z.number().int().positive(),
-  next: z.string().optional(),
-  balances: z.array(MoneyWire),
-  positions: z.array(z.object({ assets: AssetList, side: z.enum(["long", "short"]), qty: MoneyWire })).optional(),
-  open_orders: z.array(z.object({ client_id: z.string() }).loose()).optional(),
   fees: z.object({ maker_bps: z.number().optional(), taker_bps: z.number().optional(), fee_in: z.enum(["received", "quote"]).optional() }).optional(),
-  lines: z.array(z.object({ id: z.string(), at: z.number().optional(), client_id: z.string().optional(), kind: z.string(), moved: z.array(MoneyWire), note: z.string().optional() })).optional(),
 });
 export type Statement = z.infer<typeof Statement>;
 

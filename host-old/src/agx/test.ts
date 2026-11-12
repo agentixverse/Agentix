@@ -232,8 +232,10 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
         const reply = DataItems.safeParse(await read(`data://${t.name}?from=${to - 86_400_000}&to=${to}`));
         if (!reply.success) return `items aren't in the spec's shape: ${reply.error.issues[0]?.path.join(".")}: ${reply.error.issues[0]?.message}`;
         for (const i of reply.data.items) {
-          if (i.visible_at > to) return `an item isn't visible yet: ${i.id}`;
-          if (i.visible_at < i.time) return `an item was visible before it happened: ${i.id}`;
+          // Left out, `visible_at` is `time` (docs/reference/threads/rooms/overview.mdx, "Item").
+          const seen = i.visible_at ?? i.time;
+          if (seen > to) return `an item isn't visible yet: ${i.id}`;
+          if (seen < i.time) return `an item was visible before it happened: ${i.id}`;
         }
       });
     }

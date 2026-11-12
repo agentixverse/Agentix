@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tool.statement.input.schema.json",
+  "type": "object",
+  "properties": {
+    "after": {
+      "description": "The `next` of the last statement.",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "title": "statement, input"
+}

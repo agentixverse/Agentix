@@ -2,55 +2,30 @@ import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { MoneyWire } from "@agentix/kernel";
 import { AssetList } from "../modes/assets";
+import { KILL_LEVELS, KillEntry, KillScope, WRITTEN } from "@agentix/spec";
 
 // The sector's append-only record. One schema per type, checked on write, so a row can't say
 // POSITION_EXITED and carry anything else (17 F02). The database refuses updates and deletes.
 // One shape for money on the wire, everywhere: the journal, thread replies, the API.
 export { MoneyWire };
 
-const Scope = z.strictObject({ kind: z.enum(["sector", "orb"]), id: z.number().int() });
-
-// A kill's shape, here so the journal can check it on write; its rules live in kills.ts.
-/** Each name says what is still allowed. */
-export const KILL_LEVELS = ["reduce", "flatten", "freeze"] as const;
-export const KillScope = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("tradespace") }),
-  z.strictObject({ kind: z.enum(["sector", "orb", "strategy", "mission"]), id: z.number().int() }),
-  z.strictObject({ kind: z.literal("release"), hash: z.string().min(1) }),
-]);
-export const KillEntry = z.strictObject({ id: z.string(), reason: z.string(), scope: KillScope, level: z.enum(KILL_LEVELS), why: z.string() });
+// A kill's shape, and every entry type whose writer agrees with the page, moved to @agentix/spec
+// (build plan 6.1b). Their names stay here.
+export { KILL_LEVELS, KillEntry, KillScope };
 
 // Entries written before build plan M2a say `pair`, and before M2b `side` where a trade now is. They
 // never change: whoever reads them takes either. A trade is its mode's JSON, as sent.
 const Trade = z.record(z.string(), z.unknown());
 const SCHEMAS = {
-  "mission.started": z.strictObject({ mission_id: z.number(), orb_id: z.number(), assets: AssetList, trade: Trade }),
-  "mission.closed": z.strictObject({ mission_id: z.number() }),
-  blocked: z.strictObject({ orb_id: z.number(), assets: AssetList.optional(), reason: z.string() }),
-  refused: z.strictObject({ mission_id: z.number().nullable(), effect: z.string(), step: z.string(), reason: z.string() }),
-  fill: z.strictObject({
-    action_id: z.string(),
-    mission_id: z.number(),
-    assets: AssetList,
-    /** The trade this fill is part of. */
-    trade: Trade,
-    /** What filled, in the units the books keep the position in. */
-    qty: MoneyWire,
-    price: z.string(),
-    fee: MoneyWire.optional(),
-    pnl: MoneyWire.optional(),
-    moved: z.array(MoneyWire).optional(),
-    simulated: z.boolean(),
-    /** What a simulated fill was priced from, so you can check it. */
-    basis: z.record(z.string(), z.unknown()).optional(),
-    /** A resting order decided across a gap in the bars. */
-    gap: z.boolean().optional(),
-  }),
-  "fill.not_applied": z.strictObject({ action_id: z.string(), reason: z.string(), said: z.unknown() }),
-  "action.written_off": z.strictObject({ action_id: z.string(), note: z.string() }),
-  kill: KillEntry,
-  "kill.lifted": z.strictObject({ id: z.string(), why: z.string() }),
-  "policy.changed": z.strictObject({ scope: Scope, policy: z.unknown() }),
+  ...WRITTEN,
+  // Written here in their old shape until the step named, where the page's shape replaces them
+  // (context/reports/6.1b.md lists each difference).
+  "mission.started": z.strictObject({ mission_id: z.number(), orb_id: z.number(), assets: AssetList, trade: Trade }), // 6.7c
+  "mission.closed": z.strictObject({ mission_id: z.number() }), // 6.7c
+  "block.unknown": z.strictObject({ block: z.string(), reason: z.string() }), // 6.8b
+  "agent.read": z.strictObject({ thread: z.string(), uri: z.string(), hash: z.string().optional(), bytes: z.number().int().optional(), failed: z.string().optional() }), // 6.7b
+  chat: z.strictObject({ mission_id: z.number(), text: z.string() }), // 6.7a: the mission moves to its column
+  // Retired: no new entry of these is written after the step named, and old ones stay readable.
   signal: z.strictObject({
     // The bar's close, which a fill is measured against.
     close: z.number().optional(),
@@ -60,36 +35,11 @@ const SCHEMAS = {
     assets: AssetList,
     bar_t: z.number(),
     input: z.strictObject({ thread: z.string(), uri: z.string(), from: z.number(), to: z.number(), fingerprint: z.string() }),
-  }),
-  no_go: z.strictObject({ key: z.string(), reason: z.string() }),
-  "scout.decided": z.strictObject({ key: z.string(), go: z.boolean(), reason: z.string(), brief_hash: z.string(), ms: z.number().int() }),
-  chat: z.strictObject({ mission_id: z.number(), text: z.string() }),
-  "manager.said": z.strictObject({ mission_id: z.number(), text: z.string(), through_seq: z.number().int() }),
-  "manager.failed": z.strictObject({ mission_id: z.number(), reason: z.string(), through_seq: z.number().int() }),
-  "block.unknown": z.strictObject({ block: z.string(), reason: z.string() }),
-  "issue.opened": z.strictObject({ issue_id: z.number(), kind: z.string(), summary: z.string() }),
-  "issue.resolved": z.strictObject({ issue_id: z.number(), why: z.string() }),
-  "issue.chat": z.strictObject({ issue_id: z.number(), text: z.string() }),
-  "issue.said": z.strictObject({ issue_id: z.number(), text: z.string(), through_seq: z.number().int() }),
-  "issue.failed": z.strictObject({ issue_id: z.number(), reason: z.string(), through_seq: z.number().int() }),
-  "adjustment.proposed": z.strictObject({ adjustment_id: z.number(), issue_id: z.number(), kind: z.string(), asset: z.string().optional(), amount: z.string().optional(), account: z.string().optional(), explanation: z.string(), cites: z.array(z.string()) }),
-  "adjustment.refused": z.strictObject({ issue_id: z.number(), reason: z.string() }),
-  "adjustment.posted": z.strictObject({ adjustment_id: z.number(), issue_id: z.number(), moved: MoneyWire.optional(), approved_by: z.string() }),
-  "adjustment.rejected": z.strictObject({ adjustment_id: z.number(), issue_id: z.number(), note: z.string().optional() }),
-  "review.done": z.strictObject({ text: z.string(), through_seq: z.number().int() }),
-  "reconcile.dust": z.strictObject({ orb_id: z.number(), moved: MoneyWire, usd: z.string() }),
-  "reconcile.day_closed": z.strictObject({ date: z.string(), agrees: z.boolean(), adjustments: z.number(), open: z.array(z.strictObject({ issue_id: z.number(), summary: z.string(), open_days: z.number() })) }),
-  "reconcile.posted": z.strictObject({ orb_id: z.number(), line: z.unknown() }),
-  "reconcile.position": z.strictObject({ mission_id: z.number(), moved: MoneyWire, why: z.string() }),
-  "reconcile.disputed": z.strictObject({ mission_id: z.number(), ours: z.string(), venue: z.string(), as_of: z.number() }),
-  "reconcile.accepted": z.strictObject({ orb_id: z.number(), moved: z.array(MoneyWire) }),
-  "entry.levels": z.strictObject({ mission_id: z.number(), stop: z.string().optional(), target: z.string().optional() }),
-  "secret.stored": z.strictObject({ orb_id: z.number(), thread: z.string(), name: z.string() }),
-  "agent.read": z.strictObject({ thread: z.string(), uri: z.string(), hash: z.string().optional(), bytes: z.number().int().optional(), failed: z.string().optional() }),
-  "position.dust": z.strictObject({ mission_id: z.number(), moved: MoneyWire, why: z.string() }),
-  drill: z.strictObject({ orb_id: z.number(), drill: z.unknown() }),
-  "reconcile.baseline": z.strictObject({ orb_id: z.number(), balances: z.array(MoneyWire), lines: z.array(z.string()).optional(), as_of: z.number() }),
-  "reconcile.unexplained": z.strictObject({ orb_id: z.number(), asset: z.string(), expected: z.string(), reported: z.string(), as_of: z.number() }),
+  }), // 6.8b
+  no_go: z.strictObject({ key: z.string(), reason: z.string() }), // 6.8b
+  "scout.decided": z.strictObject({ key: z.string(), go: z.boolean(), reason: z.string(), brief_hash: z.string(), ms: z.number().int() }), // 6.8b
+  "manager.said": z.strictObject({ mission_id: z.number(), text: z.string(), through_seq: z.number().int() }), // 6.7b
+  "manager.failed": z.strictObject({ mission_id: z.number(), reason: z.string(), through_seq: z.number().int() }), // 6.7b
 } as const;
 
 export type EntryType = keyof typeof SCHEMAS;

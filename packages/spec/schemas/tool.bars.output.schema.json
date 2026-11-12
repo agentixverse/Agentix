@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tool.bars.output.schema.json",
+  "type": "object",
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Unique in its room, chosen by the thread."
+          },
+          "time": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "When it was true at its source."
+          },
+          "visible_at": {
+            "description": "When the thread could first know it. Left out when it is the same as `time`.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "body": {
+            "$ref": "#/$defs/bar"
+          }
+        },
+        "required": [
+          "id",
+          "time",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Closed bars, oldest first."
+    },
+    "next": {
+      "description": "The `from` of the next page. Left out on the last.",
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "simulated": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "items"
+  ],
+  "additionalProperties": false,
+  "title": "Bars",
+  "$defs": {
+    "bar": {
+      "type": "object",
+      "properties": {
+        "open": {
+          "type": "number"
+        },
+        "high": {
+          "type": "number"
+        },
+        "low": {
+          "type": "number"
+        },
+        "close": {
+          "type": "number"
+        },
+        "volume": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume"
+      ],
+      "additionalProperties": false,
+      "title": "A bar",
+      "description": "One candle over one interval. Plain numbers."
+    }
+  }
+}

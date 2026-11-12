@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tool.instruments.output.schema.json",
+  "type": "array",
+  "items": {
+    "$ref": "#/$defs/instrument"
+  },
+  "title": "Instruments",
+  "$defs": {
+    "instrument": {
+      "type": "object",
+      "properties": {
+        "assets": {
+          "$ref": "#/$defs/asset_list"
+        },
+        "display": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Its shown name. Nothing reads it."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "spot",
+            "perp",
+            "future",
+            "option",
+            "pool",
+            "outcome"
+          ]
+        },
+        "base": {
+          "type": "string"
+        },
+        "quote": {
+          "type": "string"
+        },
+        "settle": {
+          "type": "string",
+          "description": "What profit and loss are paid in."
+        },
+        "price_asset": {
+          "type": "string"
+        },
+        "qty_asset": {
+          "type": "string"
+        },
+        "contract_size": {
+          "type": "string",
+          "pattern": "^\\d+(\\.\\d{1,18})?$",
+          "description": "A decimal string."
+        },
+        "contract_asset": {
+          "type": "string"
+        },
+        "expiry": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Epoch ms."
+        },
+        "strike": {
+          "type": "string",
+          "pattern": "^\\d+(\\.\\d{1,18})?$",
+          "description": "A decimal string."
+        },
+        "right": {
+          "type": "string",
+          "enum": [
+            "call",
+            "put"
+          ]
+        },
+        "lot_step": {
+          "type": "string",
+          "pattern": "^\\d+(\\.\\d{1,18})?$",
+          "description": "A decimal string."
+        },
+        "min_qty": {
+          "type": "string",
+          "pattern": "^\\d+(\\.\\d{1,18})?$",
+          "description": "A decimal string."
+        },
+        "min_notional": {
+          "type": "string",
+          "pattern": "^\\d+(\\.\\d{1,18})?$",
+          "description": "A decimal string."
+        },
+        "tick_size": {
+          "type": "string",
+          "pattern": "^\\d+(\\.\\d{1,18})?$",
+          "description": "A decimal string."
+        },
+        "max_leverage": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "assets",
+        "display",
+        "kind",
+        "base",
+        "quote",
+        "settle",
+        "price_asset",
+        "qty_asset",
+        "contract_size",
+        "contract_asset",
+        "lot_step",
+        "min_qty",
+        "tick_size"
+      ],
+      "additionalProperties": false,
+      "title": "An instrument"
+    },
+    "asset_list": {
+      "readOnly": true,
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "$ref": "#/$defs/asset_list"
+          }
+        ]
+      }
+    }
+  }
+}

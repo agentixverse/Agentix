@@ -1,0 +1,203 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "room.statement.schema.json",
+  "$ref": "#/$defs/statement",
+  "$defs": {
+    "statement": {
+      "type": "object",
+      "properties": {
+        "as_of": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "The moment it is of."
+        },
+        "next": {
+          "description": "Where the next statement starts.",
+          "type": "string"
+        },
+        "balances": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "amount": {
+                "type": "string",
+                "pattern": "^-?\\d+$"
+              },
+              "asset": {
+                "type": "string",
+                "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$"
+              },
+              "decimals": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 36
+              }
+            },
+            "required": [
+              "amount",
+              "asset",
+              "decimals"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "positions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "assets": {
+                "$ref": "#/$defs/asset_list"
+              },
+              "side": {
+                "type": "string",
+                "enum": [
+                  "long",
+                  "short"
+                ]
+              },
+              "qty": {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "string",
+                    "pattern": "^-?\\d+$"
+                  },
+                  "asset": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$"
+                  },
+                  "decimals": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 36
+                  }
+                },
+                "required": [
+                  "amount",
+                  "asset",
+                  "decimals"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "assets",
+              "side",
+              "qty"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "open_orders": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "client_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "client_id"
+            ],
+            "additionalProperties": {}
+          }
+        },
+        "fees": {
+          "description": "In basis points, when the venue says them.",
+          "type": "object",
+          "properties": {
+            "maker_bps": {
+              "type": "number"
+            },
+            "taker_bps": {
+              "type": "number"
+            }
+          },
+          "additionalProperties": false
+        },
+        "lines": {
+          "description": "The venue's own record since `after`.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "at": {
+                "type": "number"
+              },
+              "client_id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "description": "The platform's own word."
+              },
+              "moved": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "amount": {
+                      "type": "string",
+                      "pattern": "^-?\\d+$"
+                    },
+                    "asset": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$"
+                    },
+                    "decimals": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 36
+                    }
+                  },
+                  "required": [
+                    "amount",
+                    "asset",
+                    "decimals"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "moved"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "as_of",
+        "balances"
+      ],
+      "additionalProperties": false,
+      "title": "A statement"
+    },
+    "asset_list": {
+      "readOnly": true,
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "$ref": "#/$defs/asset_list"
+          }
+        ]
+      }
+    }
+  }
+}

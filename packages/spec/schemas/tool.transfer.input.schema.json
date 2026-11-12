@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tool.transfer.input.schema.json",
+  "type": "object",
+  "properties": {
+    "action_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "description": "The idempotency key, and the venue's own order id. 32 characters or fewer."
+    },
+    "amount": {
+      "type": "object",
+      "properties": {
+        "amount": {
+          "type": "string",
+          "pattern": "^-?\\d+$"
+        },
+        "asset": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$"
+        },
+        "decimals": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 36
+        }
+      },
+      "required": [
+        "amount",
+        "asset",
+        "decimals"
+      ],
+      "additionalProperties": false,
+      "description": "What to move. The asset is one the thread declared under `transfer.assets`."
+    },
+    "to": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "address": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "name",
+        "address"
+      ],
+      "additionalProperties": false,
+      "description": "An allowed destination, with the address the door looked up."
+    }
+  },
+  "required": [
+    "action_id",
+    "amount",
+    "to"
+  ],
+  "additionalProperties": false,
+  "title": "transfer, input"
+}

@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "room.bar.schema.json",
+  "$ref": "#/$defs/bar",
+  "$defs": {
+    "bar": {
+      "type": "object",
+      "properties": {
+        "open": {
+          "type": "number"
+        },
+        "high": {
+          "type": "number"
+        },
+        "low": {
+          "type": "number"
+        },
+        "close": {
+          "type": "number"
+        },
+        "volume": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume"
+      ],
+      "additionalProperties": false,
+      "title": "A bar",
+      "description": "One candle over one interval. Plain numbers."
+    }
+  }
+}

@@ -238,5 +238,112 @@
       }
     },
     "fits": true
+  },
+  {
+    "name": "a stop attached to a sell",
+    "proves": [
+      "modes/spot/overview.4"
+    ],
+    "order": {
+      "spot": {
+        "assets": [
+          "binance:SOL",
+          "binance:USDT"
+        ],
+        "side": "sell",
+        "type": "market",
+        "qty": {
+          "amount": "2000000000",
+          "asset": "binance:SOL",
+          "decimals": 9
+        },
+        "stop_loss": {
+          "trigger_price": "130.00"
+        }
+      }
+    },
+    "fits": false
+  },
+  {
+    "name": "a take profit attached to a limit sell",
+    "proves": [
+      "modes/spot/overview.4"
+    ],
+    "order": {
+      "spot": {
+        "assets": [
+          "binance:SOL",
+          "binance:USDT"
+        ],
+        "side": "sell",
+        "type": "limit",
+        "qty": {
+          "amount": "2000000000",
+          "asset": "binance:SOL",
+          "decimals": 9
+        },
+        "price": "150.00",
+        "take_profit": {
+          "trigger_price": "160.00"
+        }
+      }
+    },
+    "fits": false
+  },
+  {
+    "name": "an oco that buys",
+    "proves": [
+      "modes/spot/order-types/oco.3"
+    ],
+    "order": {
+      "spot": {
+        "assets": [
+          "binance:SOL",
+          "binance:USDT"
+        ],
+        "side": "buy",
+        "type": "oco",
+        "qty": {
+          "amount": "2000000000",
+          "asset": "binance:SOL",
+          "decimals": 9
+        },
+        "stop_loss": {
+          "trigger_price": "130.00"
+        },
+        "take_profit": {
+          "trigger_price": "160.00"
+        }
+      }
+    },
+    "fits": false
+  },
+  {
+    "name": "an oco that sells",
+    "proves": [
+      "modes/spot/order-types/oco.3"
+    ],
+    "order": {
+      "spot": {
+        "assets": [
+          "binance:SOL",
+          "binance:USDT"
+        ],
+        "side": "sell",
+        "type": "oco",
+        "qty": {
+          "amount": "2000000000",
+          "asset": "binance:SOL",
+          "decimals": 9
+        },
+        "stop_loss": {
+          "trigger_price": "130.00"
+        },
+        "take_profit": {
+          "trigger_price": "160.00"
+        }
+      }
+    },
+    "fits": true
   }
 ]

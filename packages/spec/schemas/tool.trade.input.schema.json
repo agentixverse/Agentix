@@ -1,0 +1,809 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tool.trade.input.schema.json",
+  "type": "object",
+  "properties": {
+    "action_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "description": "The idempotency key, and the venue's own order id. 32 characters or fewer."
+    },
+    "spot": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "assets": {
+              "minItems": 2,
+              "maxItems": 2,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "`[base, quote]`, each by its full name, such as `binance:SOL`."
+            },
+            "side": {
+              "type": "string",
+              "enum": [
+                "buy",
+                "sell"
+              ],
+              "description": "`buy` or `sell`. A sell is only of what is held."
+            },
+            "type": {
+              "type": "string",
+              "const": "market",
+              "description": "Which order this is: `market`."
+            },
+            "qty": {
+              "type": "object",
+              "properties": {
+                "amount": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$",
+                  "description": "A whole number in a string: the amount in the asset's smallest unit."
+                },
+                "asset": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The asset's full name, such as `binance:SOL`."
+                },
+                "decimals": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "How many decimal places the asset has."
+                }
+              },
+              "required": [
+                "amount",
+                "asset",
+                "decimals"
+              ],
+              "additionalProperties": false,
+              "description": "How much of the base."
+            },
+            "stop_loss": {
+              "description": "A stop the venue places when this order fills. Needs a thread that declares `brackets`.",
+              "type": "object",
+              "properties": {
+                "trigger_price": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$",
+                  "description": "The price that fires it."
+                },
+                "price": {
+                  "description": "Given, it fires as a limit at this price. Left out, it fires at market.",
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                }
+              },
+              "required": [
+                "trigger_price"
+              ],
+              "additionalProperties": false
+            },
+            "take_profit": {
+              "description": "A take profit the venue places when this order fills. Needs a thread that declares `brackets`. With both attached, one filling cancels the other.",
+              "type": "object",
+              "properties": {
+                "trigger_price": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$",
+                  "description": "The price that fires it."
+                },
+                "price": {
+                  "description": "Given, it fires as a limit at this price. Left out, it fires at market.",
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                }
+              },
+              "required": [
+                "trigger_price"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "assets",
+            "side",
+            "type",
+            "qty"
+          ],
+          "additionalProperties": false,
+          "title": "market, by quantity",
+          "not": {
+            "properties": {
+              "side": {
+                "const": "sell"
+              }
+            },
+            "required": [
+              "side"
+            ],
+            "anyOf": [
+              {
+                "required": [
+                  "stop_loss"
+                ]
+              },
+              {
+                "required": [
+                  "take_profit"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "assets": {
+              "minItems": 2,
+              "maxItems": 2,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "`[base, quote]`, each by its full name, such as `binance:SOL`."
+            },
+            "side": {
+              "type": "string",
+              "const": "buy",
+              "description": "`buy`. Only a buy spends a set amount."
+            },
+            "type": {
+              "type": "string",
+              "const": "market",
+              "description": "Which order this is: `market`."
+            },
+            "quote_qty": {
+              "type": "object",
+              "properties": {
+                "amount": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$",
+                  "description": "A whole number in a string: the amount in the asset's smallest unit."
+                },
+                "asset": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The asset's full name, such as `binance:SOL`."
+                },
+                "decimals": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "How many decimal places the asset has."
+                }
+              },
+              "required": [
+                "amount",
+                "asset",
+                "decimals"
+              ],
+              "additionalProperties": false,
+              "description": "How much of the quote to spend. A market buy only."
+            },
+            "stop_loss": {
+              "description": "A stop the venue places when this order fills. Needs a thread that declares `brackets`.",
+              "type": "object",
+              "properties": {
+                "trigger_price": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$",
+                  "description": "The price that fires it."
+                },
+                "price": {
+                  "description": "Given, it fires as a limit at this price. Left out, it fires at market.",
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                }
+              },
+              "required": [
+                "trigger_price"
+              ],
+              "additionalProperties": false
+            },
+            "take_profit": {
+              "description": "A take profit the venue places when this order fills. Needs a thread that declares `brackets`. With both attached, one filling cancels the other.",
+              "type": "object",
+              "properties": {
+                "trigger_price": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$",
+                  "description": "The price that fires it."
+                },
+                "price": {
+                  "description": "Given, it fires as a limit at this price. Left out, it fires at market.",
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                }
+              },
+              "required": [
+                "trigger_price"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "assets",
+            "side",
+            "type",
+            "quote_qty"
+          ],
+          "additionalProperties": false,
+          "title": "market, by what to spend"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "assets": {
+              "minItems": 2,
+              "maxItems": 2,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "`[base, quote]`, each by its full name, such as `binance:SOL`."
+            },
+            "side": {
+              "type": "string",
+              "enum": [
+                "buy",
+                "sell"
+              ],
+              "description": "`buy` or `sell`. A sell is only of what is held."
+            },
+            "type": {
+              "type": "string",
+              "const": "limit",
+              "description": "Which order this is: `limit`."
+            },
+            "qty": {
+              "type": "object",
+              "properties": {
+                "amount": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$",
+                  "description": "A whole number in a string: the amount in the asset's smallest unit."
+                },
+                "asset": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The asset's full name, such as `binance:SOL`."
+                },
+                "decimals": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "How many decimal places the asset has."
+                }
+              },
+              "required": [
+                "amount",
+                "asset",
+                "decimals"
+              ],
+              "additionalProperties": false,
+              "description": "How much of the base."
+            },
+            "price": {
+              "type": "string",
+              "pattern": "^[0-9]+(\\.[0-9]+)?$",
+              "description": "A limit price, in the quote."
+            },
+            "time_in_force": {
+              "description": "How long a limit rests. Left out, it is `gtc`.",
+              "type": "string",
+              "enum": [
+                "gtc",
+                "ioc",
+                "fok"
+              ]
+            },
+            "post_only": {
+              "description": "Refuse a limit that would fill at once.",
+              "type": "boolean"
+            },
+            "stop_loss": {
+              "description": "A stop the venue places when this order fills. Needs a thread that declares `brackets`.",
+              "type": "object",
+              "properties": {
+                "trigger_price": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$",
+                  "description": "The price that fires it."
+                },
+                "price": {
+                  "description": "Given, it fires as a limit at this price. Left out, it fires at market.",
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                }
+              },
+              "required": [
+                "trigger_price"
+              ],
+              "additionalProperties": false
+            },
+            "take_profit": {
+              "description": "A take profit the venue places when this order fills. Needs a thread that declares `brackets`. With both attached, one filling cancels the other.",
+              "type": "object",
+              "properties": {
+                "trigger_price": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$",
+                  "description": "The price that fires it."
+                },
+                "price": {
+                  "description": "Given, it fires as a limit at this price. Left out, it fires at market.",
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                }
+              },
+              "required": [
+                "trigger_price"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "assets",
+            "side",
+            "type",
+            "qty",
+            "price"
+          ],
+          "additionalProperties": false,
+          "title": "limit",
+          "not": {
+            "properties": {
+              "side": {
+                "const": "sell"
+              }
+            },
+            "required": [
+              "side"
+            ],
+            "anyOf": [
+              {
+                "required": [
+                  "stop_loss"
+                ]
+              },
+              {
+                "required": [
+                  "take_profit"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "assets": {
+              "minItems": 2,
+              "maxItems": 2,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "`[base, quote]`, each by its full name, such as `binance:SOL`."
+            },
+            "side": {
+              "type": "string",
+              "enum": [
+                "buy",
+                "sell"
+              ],
+              "description": "`buy` or `sell`. A sell is only of what is held."
+            },
+            "type": {
+              "type": "string",
+              "const": "stop_loss",
+              "description": "Which order this is: `stop_loss`."
+            },
+            "qty": {
+              "type": "object",
+              "properties": {
+                "amount": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$",
+                  "description": "A whole number in a string: the amount in the asset's smallest unit."
+                },
+                "asset": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The asset's full name, such as `binance:SOL`."
+                },
+                "decimals": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "How many decimal places the asset has."
+                }
+              },
+              "required": [
+                "amount",
+                "asset",
+                "decimals"
+              ],
+              "additionalProperties": false,
+              "description": "How much of the base."
+            },
+            "trigger_price": {
+              "type": "string",
+              "pattern": "^[0-9]+(\\.[0-9]+)?$",
+              "description": "The price that wakes a resting order."
+            }
+          },
+          "required": [
+            "assets",
+            "side",
+            "type",
+            "qty",
+            "trigger_price"
+          ],
+          "additionalProperties": false,
+          "title": "stop_loss"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "assets": {
+              "minItems": 2,
+              "maxItems": 2,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "`[base, quote]`, each by its full name, such as `binance:SOL`."
+            },
+            "side": {
+              "type": "string",
+              "enum": [
+                "buy",
+                "sell"
+              ],
+              "description": "`buy` or `sell`. A sell is only of what is held."
+            },
+            "type": {
+              "type": "string",
+              "const": "stop_loss_limit",
+              "description": "Which order this is: `stop_loss_limit`."
+            },
+            "qty": {
+              "type": "object",
+              "properties": {
+                "amount": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$",
+                  "description": "A whole number in a string: the amount in the asset's smallest unit."
+                },
+                "asset": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The asset's full name, such as `binance:SOL`."
+                },
+                "decimals": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "How many decimal places the asset has."
+                }
+              },
+              "required": [
+                "amount",
+                "asset",
+                "decimals"
+              ],
+              "additionalProperties": false,
+              "description": "How much of the base."
+            },
+            "trigger_price": {
+              "type": "string",
+              "pattern": "^[0-9]+(\\.[0-9]+)?$",
+              "description": "The price that wakes a resting order."
+            },
+            "price": {
+              "type": "string",
+              "pattern": "^[0-9]+(\\.[0-9]+)?$",
+              "description": "A limit price, in the quote."
+            },
+            "time_in_force": {
+              "description": "How long a limit rests. Left out, it is `gtc`.",
+              "type": "string",
+              "enum": [
+                "gtc",
+                "ioc",
+                "fok"
+              ]
+            }
+          },
+          "required": [
+            "assets",
+            "side",
+            "type",
+            "qty",
+            "trigger_price",
+            "price"
+          ],
+          "additionalProperties": false,
+          "title": "stop_loss_limit"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "assets": {
+              "minItems": 2,
+              "maxItems": 2,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "`[base, quote]`, each by its full name, such as `binance:SOL`."
+            },
+            "side": {
+              "type": "string",
+              "enum": [
+                "buy",
+                "sell"
+              ],
+              "description": "`buy` or `sell`. A sell is only of what is held."
+            },
+            "type": {
+              "type": "string",
+              "const": "take_profit",
+              "description": "Which order this is: `take_profit`."
+            },
+            "qty": {
+              "type": "object",
+              "properties": {
+                "amount": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$",
+                  "description": "A whole number in a string: the amount in the asset's smallest unit."
+                },
+                "asset": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The asset's full name, such as `binance:SOL`."
+                },
+                "decimals": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "How many decimal places the asset has."
+                }
+              },
+              "required": [
+                "amount",
+                "asset",
+                "decimals"
+              ],
+              "additionalProperties": false,
+              "description": "How much of the base."
+            },
+            "trigger_price": {
+              "type": "string",
+              "pattern": "^[0-9]+(\\.[0-9]+)?$",
+              "description": "The price that wakes a resting order."
+            }
+          },
+          "required": [
+            "assets",
+            "side",
+            "type",
+            "qty",
+            "trigger_price"
+          ],
+          "additionalProperties": false,
+          "title": "take_profit"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "assets": {
+              "minItems": 2,
+              "maxItems": 2,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "`[base, quote]`, each by its full name, such as `binance:SOL`."
+            },
+            "side": {
+              "type": "string",
+              "enum": [
+                "buy",
+                "sell"
+              ],
+              "description": "`buy` or `sell`. A sell is only of what is held."
+            },
+            "type": {
+              "type": "string",
+              "const": "take_profit_limit",
+              "description": "Which order this is: `take_profit_limit`."
+            },
+            "qty": {
+              "type": "object",
+              "properties": {
+                "amount": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$",
+                  "description": "A whole number in a string: the amount in the asset's smallest unit."
+                },
+                "asset": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The asset's full name, such as `binance:SOL`."
+                },
+                "decimals": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "How many decimal places the asset has."
+                }
+              },
+              "required": [
+                "amount",
+                "asset",
+                "decimals"
+              ],
+              "additionalProperties": false,
+              "description": "How much of the base."
+            },
+            "trigger_price": {
+              "type": "string",
+              "pattern": "^[0-9]+(\\.[0-9]+)?$",
+              "description": "The price that wakes a resting order."
+            },
+            "price": {
+              "type": "string",
+              "pattern": "^[0-9]+(\\.[0-9]+)?$",
+              "description": "A limit price, in the quote."
+            },
+            "time_in_force": {
+              "description": "How long a limit rests. Left out, it is `gtc`.",
+              "type": "string",
+              "enum": [
+                "gtc",
+                "ioc",
+                "fok"
+              ]
+            }
+          },
+          "required": [
+            "assets",
+            "side",
+            "type",
+            "qty",
+            "trigger_price",
+            "price"
+          ],
+          "additionalProperties": false,
+          "title": "take_profit_limit"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "assets": {
+              "minItems": 2,
+              "maxItems": 2,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "`[base, quote]`, each by its full name, such as `binance:SOL`."
+            },
+            "side": {
+              "type": "string",
+              "const": "sell",
+              "description": "`sell`. An oco guards what is held."
+            },
+            "type": {
+              "type": "string",
+              "const": "oco",
+              "description": "Which order this is: `oco`."
+            },
+            "qty": {
+              "type": "object",
+              "properties": {
+                "amount": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$",
+                  "description": "A whole number in a string: the amount in the asset's smallest unit."
+                },
+                "asset": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The asset's full name, such as `binance:SOL`."
+                },
+                "decimals": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "How many decimal places the asset has."
+                }
+              },
+              "required": [
+                "amount",
+                "asset",
+                "decimals"
+              ],
+              "additionalProperties": false,
+              "description": "How much of the base."
+            },
+            "stop_loss": {
+              "type": "object",
+              "properties": {
+                "trigger_price": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$",
+                  "description": "The price that fires it."
+                },
+                "price": {
+                  "description": "Given, it fires as a limit at this price. Left out, it fires at market.",
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                }
+              },
+              "required": [
+                "trigger_price"
+              ],
+              "additionalProperties": false,
+              "description": "An order the venue places when this one fills, for the quantity that filled."
+            },
+            "take_profit": {
+              "type": "object",
+              "properties": {
+                "trigger_price": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$",
+                  "description": "The price that fires it."
+                },
+                "price": {
+                  "description": "Given, it fires as a limit at this price. Left out, it fires at market.",
+                  "type": "string",
+                  "pattern": "^[0-9]+(\\.[0-9]+)?$"
+                }
+              },
+              "required": [
+                "trigger_price"
+              ],
+              "additionalProperties": false,
+              "description": "An order the venue places when this one fills, for the quantity that filled."
+            }
+          },
+          "required": [
+            "assets",
+            "side",
+            "type",
+            "qty",
+            "stop_loss",
+            "take_profit"
+          ],
+          "additionalProperties": false,
+          "title": "oco"
+        }
+      ],
+      "description": "The order. Its `type` decides which fields it needs."
+    }
+  },
+  "required": [
+    "action_id",
+    "spot"
+  ],
+  "additionalProperties": false,
+  "title": "trade, input"
+}

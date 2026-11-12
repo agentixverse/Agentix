@@ -25,6 +25,21 @@ const Attachment = z
   })
   .describe("An order the venue places when this one fills, for the quantity that filled.");
 
+/** An attachment rides only on a buy, the entry: a sell is of what is held (rule 4), so nothing is left to
+ * guard. Said twice: as a zod check, and as a `not` in the JSON Schema, so the schema file refuses it too. */
+const NO_SELL_ATTACHMENT = { not: { properties: { side: { const: "sell" } }, required: ["side"], anyOf: [{ required: ["stop_loss"] }, { required: ["take_profit"] }] } };
+const buyOnly = (o: Record<string, unknown>) => o.side === "buy" || (o.stop_loss === undefined && o.take_profit === undefined);
+const ATTACHED_TO_SELL = "an attachment rides only on a buy";
+
+/** The one condition: a variant whose `stop_loss` and `take_profit` are attachments, so it has them and its
+ * side is open. An oco's are its own two legs, on a sell; "market, by what to spend" is a buy already. */
+export const carriesAttachments = (v: z.ZodObject) => "stop_loss" in v.shape && !(v.shape.side instanceof z.ZodLiteral);
+
+/** The one place the buy-only check is put on a variant: the zod check and the schema's `not`, together,
+ * and only where `carriesAttachments` says. The order block's fields call it too. */
+export const entryOnly = <T extends z.ZodObject>(v: T, title: string) =>
+  carriesAttachments(v) ? v.refine(buyOnly, ATTACHED_TO_SELL).meta({ title, ...NO_SELL_ATTACHMENT }) : v.meta({ title });
+
 const kind = <T extends string>(t: T) => z.literal(t).describe(`Which order this is: \`${t}\`.`);
 
 const base = {
@@ -44,14 +59,14 @@ export const SpotOrder = z
   .strictObject({
     spot: z
       .union([
-        z.strictObject({ ...base, type: kind("market"), qty, stop_loss, take_profit }).meta({ title: "market, by quantity" }),
+        entryOnly(z.strictObject({ ...base, type: kind("market"), qty, stop_loss, take_profit }), "market, by quantity"),
         z.strictObject({ ...base, side: z.literal("buy").describe("`buy`. Only a buy spends a set amount."), type: kind("market"), quote_qty, stop_loss, take_profit }).meta({ title: "market, by what to spend" }),
-        z.strictObject({ ...base, type: kind("limit"), qty, price, time_in_force, post_only, stop_loss, take_profit }).meta({ title: "limit" }),
+        entryOnly(z.strictObject({ ...base, type: kind("limit"), qty, price, time_in_force, post_only, stop_loss, take_profit }), "limit"),
         z.strictObject({ ...base, type: kind("stop_loss"), qty, trigger_price }).meta({ title: "stop_loss" }),
         z.strictObject({ ...base, type: kind("stop_loss_limit"), qty, trigger_price, price, time_in_force }).meta({ title: "stop_loss_limit" }),
         z.strictObject({ ...base, type: kind("take_profit"), qty, trigger_price }).meta({ title: "take_profit" }),
         z.strictObject({ ...base, type: kind("take_profit_limit"), qty, trigger_price, price, time_in_force }).meta({ title: "take_profit_limit" }),
-        z.strictObject({ ...base, type: kind("oco"), qty, stop_loss: Attachment, take_profit: Attachment }).meta({ title: "oco" }),
+        z.strictObject({ ...base, side: z.literal("sell").describe("`sell`. An oco guards what is held."), type: kind("oco"), qty, stop_loss: Attachment, take_profit: Attachment }).meta({ title: "oco" }),
       ])
       .describe("The order. Its `type` decides which fields it needs."),
   })

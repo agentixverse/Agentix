@@ -136,6 +136,8 @@ Each buys or sells 2 SOL. The limit buy carries its exits: a stop at 138.00 and 
 | a size under the minimum, or a value under the venue's minimum | the venue would refuse it |
 | an attachment, on a thread without `brackets` | rule 7 |
 | an attachment on anything but `market` or `limit` | only an entry can carry one |
+| an attachment on a sell | rule 4: a sell is of what is held, so only a buy, the entry, carries one |
+| an `oco` that buys | [oco](/reference/modes/spot/order-types/oco), rule 3: it guards a holding already there, so it is a sell |
 
 ## A thread declares
 

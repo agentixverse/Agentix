@@ -100,7 +100,7 @@ import * as machines from "../src/lifecycle/machines";
 
 const stateNames = new Set(Object.values(machines).flatMap((m) => (m && typeof m === "object" && "states" in m ? [...(m as { states: readonly string[] }).states] : [])));
 const MACHINES = /^host-old\/src\/lifecycle\/machines\.ts$/;
-const CASTS_AT_MOST = 136; // build plan 0.4; every later step lowers it, never raises it
+const CASTS_AT_MOST = 133; // build plan 0.4; every later step lowers it, never raises it
 
 function spelledOut(text: string): string[] {
   const found: string[] = [];
@@ -123,7 +123,9 @@ const codeOnly = (text: string) =>
     .replace(/`(?:\\.|[^`\\])*`|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, '""')
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/\/\/.*$/gm, "");
-const casts = (text: string) => [...codeOnly(text).matchAll(/\bas (?!const\b)[A-Za-z_{([]/g)].length;
+// An alias in an import or a re-export, `import { A as B }`, renames and casts nothing.
+const renames = /^\s*(import|export)\b[^;]*\bfrom\s+["'][^"']*["'];?\s*$/gm;
+const casts = (text: string) => [...codeOnly(text).replace(renames, "").matchAll(/\bas (?!const\b)[A-Za-z_{([]/g)].length;
 
 describe("the ratchet", () => {
   test("no set of states is spelled out outside its machine's file", () => {

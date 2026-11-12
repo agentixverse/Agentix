@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
+import { Report as SpecReport } from "@agentix/spec";
 import { BrokenRule, canonicalHash, isOneOf, move, row, rows, sqlList, stopIfBroken } from "@agentix/kernel";
 import { ACTION_ASKED_ABOUT, ACTION_FINAL, ACTION_UNANSWERED, actionMachine, MISSION_CLOSABLE } from "../lifecycle/machines";
 import { ThreadSaysNo, ThreadUnavailable, type ErrorKind, type Sandboxes, type Scope } from "../sandbox/sandboxes";
@@ -42,22 +43,15 @@ const INSTRUMENTS_TIMEOUT_MS = 5_000;
 
 // What a thread says about an action. Parsed, never trusted, and checked against the action. Its
 // money has the journal's own shape, so nothing that passes here can fail to be written there.
-export const Report = z.object({
-  action_id: z.string(),
-  state: z.enum(["filled", "cancelled", "rejected", "resting", "not_found"]),
-  filled: MoneyWire.optional(),
-  price: z.string().regex(/^\d+(\.\d+)?$/).optional(),
-  fee: MoneyWire.optional(),
-  pnl: MoneyWire.optional(),
-  moved: z.array(MoneyWire).optional(),
-  simulated: z.boolean().optional(),
+// The page's report moved to @agentix/spec (build plan 6.1b). The fields after it are this host's own
+// additions, which the page doesn't list (context/reports/6.1b.md).
+export const Report = SpecReport.extend({
   basis: z.record(z.string(), z.unknown()).optional(),
   gap: z.boolean().optional(),
-  at: z.number().int().positive().optional(),
   reason: z.string().optional(),
   assets: AssetList.optional(),
   side: z.string().optional(),
-});
+}).strip();
 type Report = z.infer<typeof Report>;
 
 const MISMATCHES_BEFORE_KILL = 3;

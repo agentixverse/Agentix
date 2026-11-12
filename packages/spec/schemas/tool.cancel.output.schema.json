@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tool.cancel.output.schema.json",
+  "$ref": "#/$defs/report",
+  "$defs": {
+    "report": {
+      "type": "object",
+      "properties": {
+        "action_id": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "filled",
+            "cancelled",
+            "rejected",
+            "resting",
+            "not_found"
+          ]
+        },
+        "filled": {
+          "description": "The running total.",
+          "type": "object",
+          "properties": {
+            "amount": {
+              "type": "string",
+              "pattern": "^-?\\d+$"
+            },
+            "asset": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$"
+            },
+            "decimals": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 36
+            }
+          },
+          "required": [
+            "amount",
+            "asset",
+            "decimals"
+          ],
+          "additionalProperties": false
+        },
+        "price": {
+          "type": "string",
+          "pattern": "^\\d+(\\.\\d+)?$"
+        },
+        "fee": {
+          "type": "object",
+          "properties": {
+            "amount": {
+              "type": "string",
+              "pattern": "^-?\\d+$"
+            },
+            "asset": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$"
+            },
+            "decimals": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 36
+            }
+          },
+          "required": [
+            "amount",
+            "asset",
+            "decimals"
+          ],
+          "additionalProperties": false
+        },
+        "pnl": {
+          "type": "object",
+          "properties": {
+            "amount": {
+              "type": "string",
+              "pattern": "^-?\\d+$"
+            },
+            "asset": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$"
+            },
+            "decimals": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 36
+            }
+          },
+          "required": [
+            "amount",
+            "asset",
+            "decimals"
+          ],
+          "additionalProperties": false
+        },
+        "moved": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "amount": {
+                "type": "string",
+                "pattern": "^-?\\d+$"
+              },
+              "asset": {
+                "type": "string",
+                "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$"
+              },
+              "decimals": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 36
+              }
+            },
+            "required": [
+              "amount",
+              "asset",
+              "decimals"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "simulated": {
+          "type": "boolean"
+        },
+        "at": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Epoch ms."
+        }
+      },
+      "required": [
+        "action_id",
+        "state"
+      ],
+      "additionalProperties": false,
+      "title": "A report",
+      "description": "What a thread says about an action."
+    }
+  }
+}

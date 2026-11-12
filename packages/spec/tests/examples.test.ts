@@ -11,7 +11,7 @@ import { Glob } from "bun";
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { z } from "zod";
+import Ajv2020, { type ValidateFunction } from "ajv/dist/2020";
 import { SCHEMAS } from "../build";
 
 const DOCS = join(import.meta.dir, "../../../docs");
@@ -33,11 +33,13 @@ function blocks(): Block[] {
   return out;
 }
 
-const schemas = new Map<string, z.ZodType>();
-function schema(file: string): z.ZodType | null {
+// A real JSON Schema validator, as anything outside this package reads the schema files.
+const ajv = new Ajv2020({ strict: false, allErrors: true });
+const schemas = new Map<string, ValidateFunction>();
+function schema(file: string): ValidateFunction | null {
   const path = join(SCHEMAS, file.replace(/\.json$/, ".schema.json"));
   if (!existsSync(path)) return null;
-  if (!schemas.has(file)) schemas.set(file, z.fromJSONSchema(JSON.parse(readFileSync(path, "utf8"))));
+  if (!schemas.has(file)) schemas.set(file, ajv.compile(JSON.parse(readFileSync(path, "utf8"))));
   return schemas.get(file)!;
 }
 
@@ -54,7 +56,8 @@ describe("every titled JSON example fits its schema", () => {
     test(`${b.page}:${b.line} fits ${named(b)}`, () => {
       const s = schema(named(b)!);
       expect(s === null ? `no schema named ${named(b)}` : "found").toBe("found");
-      expect(s!.safeParse(JSON.parse(b.body)).error?.issues ?? []).toEqual([]);
+      s!(JSON.parse(b.body));
+      expect(s!.errors ?? []).toEqual([]);
     });
   }
 });

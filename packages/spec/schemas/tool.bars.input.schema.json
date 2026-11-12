@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tool.bars.input.schema.json",
+  "type": "object",
+  "properties": {
+    "assets": {
+      "$ref": "#/$defs/asset_list"
+    },
+    "interval": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*[smhdw]$",
+      "description": "One of the thread's `intervals`."
+    },
+    "from": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Epoch ms."
+    },
+    "to": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Epoch ms."
+    }
+  },
+  "required": [
+    "assets",
+    "interval",
+    "from",
+    "to"
+  ],
+  "additionalProperties": false,
+  "title": "bars, input",
+  "$defs": {
+    "asset_list": {
+      "readOnly": true,
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "$ref": "#/$defs/asset_list"
+          }
+        ]
+      }
+    }
+  }
+}

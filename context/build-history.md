@@ -561,6 +561,15 @@ Assets in a list, and a trade as its mode's own JSON.
 - **What it found:** the master found a spot trade connection of one or three assets saved, since the list's length was typed again rather than taken from the order. Four rules JSON Schema can't say (two titles alike anywhere in the tree, an `if` with no `else`, `normal` past `limit`) are the source's and `check`'s only.
 - **Changed from the plan:** `type` and `side` of an order block stay values, not formulas, so the save checks can read them; a duration is at least `1`; the connection name's pattern has no lookahead, for Rust's `regex`. Decision 1 was answered the same day, and its fifteen changes are on the pages (`context/reports/6.1a.md`), titles unique across the whole tree among them. Rules named rose from 7 to 25
 
+### 6.1b · The bus's shapes, as zod
+
+*Done 2026-11-12, in about two and a half hours of the worker's time.*
+
+**What was built.** One zod source and one JSON Schema each for an item and a message, the error, the manifest, the seven room bodies, the twelve tools' inputs and answers with `Jobs`, and a journal entry with a content shape per type, in `packages/spec/shapes/`. Host-old imports them as `@agentix/spec`: the manifest, the market tools, the report, the statement, the asset list and the journal's writer types moved and were not retyped, and their old names stay as re-exports. `bus-shapes.test.ts` holds the schema files with ajv.
+
+- **What it found:** the cast ratchet counted `import { A as B }` as a cast, and now doesn't, which lowered its limit from 136 to 133. A data item that leaves out `visible_at` was read as having none; two readers now take `time`, as the page says.
+- **Changed from the plan:** `order_types` in the spec's manifest is a list of names, since host-old still says `stop` where the page says `stop_loss` until 6.2c; host-old narrows it. Four journal types are still written in their old shape until the step that moves them, and the differences between the page and the writers are listed in `context/reports/6.1b.md`. Rules named rose from 25 to 28
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.

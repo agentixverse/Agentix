@@ -39,9 +39,9 @@ The sizes are guesses, measured against what already happened: the old host, eve
 |---|---|---|---|
 | Small | 2 | up to an hour | about 2 hours |
 | Medium | 22 | one to two hours | about 33 hours |
-| Large | 31 | two to four hours | about 93 hours |
+| Large | 30 | two to four hours | about 90 hours |
 
-**Phases 6 to 11, 55 steps, about 128 hours, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
+**Phases 6 to 11, 54 steps, about 125 hours, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
 
 When a step finishes, the history records how long it really took, and the guesses for the steps after it are corrected from that.
 
@@ -51,7 +51,7 @@ When a step finishes, the history records how long it really took, and the guess
 |---|---|
 | Built | sectors, orbs, threads in sandboxes, the door, the kill switch, reconciliation, the paper venue, tests in the studio, and strategies as flat blocks. `spot` is the one built mode, and it has traded on the Binance test network |
 | Written but not built | everything in phase 6: the composer, rooms and tools, the order block, missions with a journal, one scout per mission |
-| Next | step 6.1b |
+| Next | step 6.1c |
 
 | Phase | Is | Steps | Size |
 |---|---|---|---|
@@ -71,8 +71,8 @@ Three roles, as in a firm. The worker builds, the manager decides, and the maste
 
 | Role | Model | Does |
 |---|---|---|
-| **Master** | Fable | Checks each finished step against its finished shape and the spec. Tries to break one of the step's rules in at most three attempts, each a concrete case the spec says must hold. Sends the manager one clear issue: the rule, the case, and what happened. Never builds |
-| **Manager** | Opus | Owns a step. Answers the worker's questions and steers it, thinking the way the section below says. Decides what the docs leave open. Anything that changes a spec page or a decision in this plan goes to you |
+| **Master** | Fable | Reviews a finished step only, at most three times per step. Each review checks the commit against its finished shape and the spec, tries to break one of the step's rules with a concrete case the spec says must hold, and judges the manager's bundled decisions, keeping or overturning each. Sends the manager one answer: passed, or one clear issue (the rule, the case, and what happened). Never builds, and answers no questions mid-step |
+| **Manager** | Opus | Owns a step. Answers the worker's questions itself and takes a stand, permuting first, thinking the way the section below says. Decides what the docs leave open. Reviews the worker's diff and makes the step's commit. Calls the master only with a finished commit and every decision of the step bundled in one message, at most three times per step, so it reviews its own diff well first. Anything that changes a spec page or a decision in this plan goes to you, not the master |
 | **Worker** | Opus, at low effort | Builds the step to its finished shape. Runs the step's spikes first. Asks the manager when a spike contradicts the finished shape, when two options both fit the spec, or when the spec says nothing. **Before any question, it permutes: a table of every option against every case that matters, worked through in its own context, and it asks only the one question the tables can't settle,** with the options it weighed and the one it recommends |
 
 ### How the manager thinks
@@ -108,13 +108,14 @@ These are the owner's own words, and the manager follows them:
 **What is judged is the git change, not the chat.** So the sessions aren't parents and children. You start each one yourself, with its role, and none of them reports to another automatically. A linked session sends its note to its parent and on to the grandparent, which would fill the master with every worker's turns.
 
 1. **Each role writes normally.** There is no limit on a reply's length, because no one else receives it.
-2. **The worker's work is its branch.** One branch per step, named for it, with one commit per step at the end.
+2. **The worker builds on its step's branch and never commits.** One branch per step, named for it. The worker leaves its changes uncommitted and names its files; the manager reviews the diff and makes the step's one commit.
 3. **The manager and the master read the branch and its diff,** not the worker's transcript.
-4. **Messages are sent only at a gate,** with `SendMessage` to the session by its id: the worker when it is blocked or done, the manager when it answers or hands a step to the master, the master when it passes a step or sends its issue.
-5. **Detail goes in a file,** `context/reports/<step>.md`, on the step's branch: the spikes and their results, the questions and their answers, and the master's attempts.
-6. **The gate is the merge.** A step is finished when the master passes its diff and it is merged, not when anyone says it is done.
-7. **Each manager has at most three workers at once.**
-8. **A session whose context is full starts again** from its step's branch and report file, not from memory.
+4. **Messages are sent only at a gate,** with `SendMessage` to the session by its id: the worker when it is blocked or done, the manager when it answers the worker or hands a finished step to the master, the master when it passes a step or sends its issue.
+5. **The master is called at most three times per step.** Each call is one message: the commit, the test results, and every decision the manager made during the step, each with the permutation behind it and why, so the master can keep or overturn it. The master is never asked a question mid-step. An issue goes back to the worker, and the next call bundles the fixes. If the third review still finds an issue, the step goes to you.
+6. **Detail goes in a file,** `context/reports/<step>.md`, on the step's branch: the spikes and their results, the questions and the manager's answers with their tables, and each of the master's reviews.
+7. **The gate is the merge.** A step is finished when the master passes its diff and it is merged, not when anyone says it is done.
+8. **Each manager has at most three workers at once.**
+9. **A session whose context is full starts again** from its step's branch and report file, not from memory.
 
 ## How every step is done
 
@@ -136,12 +137,12 @@ The docs are already written on the answer shown, so no step waits for your answ
 | # | Question | The docs assume | Used by |
 |---|---|---|---|
 | 1 | Is the shape of the strategy file right? | **Decided 2026-11-12: yes,** with the fifteen changes in `context/reports/6.1a.md`, written onto [the strategy file](../docs/reference/composer/strategy-file.mdx) and the pages it names | 9.2e |
-| 2 | Is the shape of the spot order right: one shape, seven types, and a stop or take profit attached to an entry? | [the spot order](../docs/reference/modes/spot/overview.mdx#the-order) | 6.8a, 9.4a |
+| 2 | Is the shape of the spot order right: one shape, seven types, and a stop or take profit attached to an entry? | **Decided 2026-11-12: yes, with attachments on buys only and oco as a sell,** on [the spot order](../docs/reference/modes/spot/overview.mdx#the-order) | 6.8a, 9.4a |
 | 3 | Are the composer's files and its calls right? | **Decided 2026-11-12: yes,** [the composer's shape](#the-composers-shape), below | — |
 | 4 | How long may a room's list get? | as long as the longest ask among its listeners, up to the room's own maximum | 6.2a |
 | 5 | Must every room have a tool that serves its past? Without one a gap can't be filled | not required | 6.2c |
-| 6 | Each item says when the thread could first know it. Keep that? | yes, so a replay can't see the future | 6.1b, 6.2a |
-| 7 | A tool is named for its thread, such as `binance.bars`. Keep that? | yes | 6.1b, 6.2b |
+| 6 | Each item says when the thread could first know it. Keep that? | yes, so a replay can't see the future | 6.2a |
+| 7 | A tool is named for its thread, such as `binance.bars`. Keep that? | yes | 6.2b |
 | 8 | Where are the coins written, and what runs once per coin? | on the connection; a group marked `each` runs one copy per coin | 6.3 |
 | 9 | A thread update changes the shape of a room a running strategy reads. What happens? | the deployment keeps the shapes it was checked against, and the update waits for you (connections rule 13) | 6.3, 6.8b |
 | 10 | Two blocks set the same property in one cycle. Which wins? A block is switched off while it waits. What then? A switches B and B switches A. What then? | sets take effect at commit, the later in tree order wins, and a block switched off while waiting keeps its ask (blocks rules 13 to 16) | 6.4b |
@@ -250,46 +251,6 @@ One file per block and per group, so a new block is one new file and nothing els
 Steps 6.1e and 6.3 to 6.6b build the composer itself, in Rust, and can be tested with no host. Steps 6.2a to 6.2d move the old host and its threads onto rooms and tools. Steps 6.7a to 6.10b join the composer to the host.
 
 **The order to build them in.** Mostly by number, with two changes: 6.4a, then 6.5, then 6.3, then 6.4b, since a connection's names are values a formula reads, so formulas come before connections, and both come before blocks run; and 6.7c before 6.7b, since the scout's journal needs the mission's states. 6.1e needs 6.1a's schemas. 6.1d and 6.2a to 6.2d need nothing from the Rust steps, so a second worker can take them side by side with 6.1e to 6.6b.
-
-#### 6.1b The bus's shapes, as zod
-
-**What it is.** Every shape the thread and journal pages name gets its zod source: the item and the message, the error, the manifest, each room's body, each tool's input and answer, and each journal entry type.
-
-**Size.** large
-
-**Read first.** `docs/reference/threads/rooms/overview.mdx` · every page under `docs/reference/threads/rooms/` and `docs/reference/threads/tools/` · `docs/reference/threads/errors.mdx` · `docs/reference/threads/manifest.mdx` · `docs/reference/threads/capabilities/overview.mdx` · `docs/reference/threads/rooms/journal.mdx` · `host-old/src/threads/manifest.ts` and `host-old/src/threads/market.ts` (today's zod for the same things, to move rather than retype)
-
-**Finished shape.**
-
-Exists after this step:
-- `packages/spec/shapes/room.ts`: `Item` `{ id, time, visible_at?, body }` and `Message` `{ room, source, sent, items } | { room, source, sent, error }` (rooms "Item", "Message", rule 1; errors "Schema").
-- `packages/spec/shapes/error.ts`: `ThreadError` with `kind` closed to the six kinds (errors "Fields", rule 1).
-- `packages/spec/shapes/manifest.ts`: the whole `agx.json`, with `rooms` (`body`, `max`, `history`), `tools` (`input`, `output`, `pure`), `listens`, `calls` (manifest "Fields", "Refused when"). Moved from `host-old/src/threads/manifest.ts`, whose `Capabilities` it imports or replaces; the old file then imports the new shape so there is one source (build plan "How every step is done" 5).
-- `packages/spec/shapes/rooms/*.ts`: one body per room page: `bar`, `quote`, `depth`, `orders-report`, `statement`, `clock`, `journal` (each room page "Schema"). The `data` room's body is the thread's own and has no shape here (data room "Fields").
-- `packages/spec/shapes/tools/*.ts`: one input and one answer per tool page: `bars`, `quote`, `depth`, `mark`, `funding`, `items`, `instruments`, `trade`, `cancel`, `status`, `statement`, `transfer`, plus `Jobs<T>` for `{ jobs: [...] }` (tools "Many jobs in one call", rule 3). The `agentix.journal` tool's shape is 6.7b's. `trade`'s input is `SpotOrder` (spot "The order").
-- `packages/spec/shapes/journal.ts`: `Entry` `{ id, sector_id, mission_id, deployment_id, seq, type, at, visible_at, by, cause, content }` and one `content` shape per narrative type in journal "The narrative types". Types not in that table (`fill`, `kill`, `reconcile.*` and the rest) get their content shape from today's writers in `host-old/src/trading/journal.ts`.
-- `packages/spec/schemas/*.schema.json` for each, by `bun run build`.
-
-Gone after this step:
-- Duplicated zod for the same shapes in `host-old/src/threads/manifest.ts` (`Shape`, `Capabilities`) and `host-old/src/threads/market.ts` (bar, quote and instrument shapes), each replaced by an import of the new source. Their names stay as re-exports until 6.2a to 6.2d (build plan "How every step is done" 5).
-
-**Spikes.**
-1. *Can `host-old` import from `packages/spec` without breaking `host-old/tests/rules.test.ts` (packages never import each other; host-old may)?* Import `Item` into `host-old/src/infrastructure/bus.ts` and run `bun test host-old/tests/rules.test.ts`. Decides whether old code imports the shapes now or only from 6.2a.
-
-**Do.**
-- [ ] Spike 1.
-- [ ] `room.ts`, `error.ts`.
-- [ ] `manifest.ts`, moved from host-old, with the old file re-exporting it.
-- [ ] The seven room bodies.
-- [ ] The twelve tools and `Jobs`.
-- [ ] `journal.ts`: the entry and each type's content.
-- [ ] `bun run build`, and every host-old test still passes.
-
-**Waits on you.** Decision 6 (an item keeps `visible_at`), decision 7 (a tool is named `<thread>.<tool>`). Both are in the shapes.
-
-**Done when.**
-- `cd packages/spec && bun test` passes, with one schema file per shape listed above.
-- `cd host-old && bun test tests/capabilities.test.ts tests/venue-shapes.test.ts` passes on the moved manifest shape.
 
 #### 6.1c The docs test themselves
 
@@ -900,6 +861,7 @@ Exists after this step:
 - A mission's id is a whole number, as `missions.id` is today; the docs' examples write it so.
 - One zod source per entry type in `packages/spec/shapes/journal/`, one file per type, with its JSON Schema, for every type in journal "Entry types in a mission's journal" and "Entry types with no mission", including the new narrative types: `mission.live`, `mission.closing`, `block.notified`, `block.asked`, `block.failed`, `block.cant_say`, `block.unknown`, `connection.missed`, `scout.said`, `scout.answered`, `scout.failed`, `user.feedback`, and `tool.answered` (journal "The narrative types"). The types a later step brings are written by that step: `template.*` (7.2b), `expectation.*` (8.2a), `checkin.due` and `user.answered` (9.5). `mission.started` and `mission.closed` gain the content journal "The narrative types" gives them. A type's schema is checked on write (journal.5).
 - The two rooms: `journal.<sector>.<mission>` for every entry with that `mission_id`, `journal.<sector>` for every entry with none (journal "Schema"; journal.8). An entry is published once written, never before (journal.5). A thread's own types go to the mission's room when they name one (journal "Entry types with no mission", last paragraph).
+- A thread's own entry type is checked by the host on write: the type's first part is the writing thread's name, the thread's manifest declares it in `contributes.journal_types`, and its content fits the declared shape. The journal shape lets any dotted type through from a thread (6.1b); this is the check behind it (journal "Entry types with no mission", last paragraph; journal.5).
 - `GET /missions/:id/journal?after=<seq>&limit=<n>`: one mission's entries in `seq` order, at most 500 a page (journal "Routes").
 - `POST /journal/:id/feedback` with `{ rating?: "up" | "down", comment?: string }`: writes `user.feedback` about entry `:id`, in that entry's mission (journal "Routes"; journal "The narrative types", `user.feedback`).
 
@@ -924,7 +886,7 @@ Gone after this step:
 **Waits on you.** Nothing.
 
 **Done when.**
-- `bun test host-old/tests/journal-rooms.test.ts` (new) proves: an entry naming mission 7 is published in `journal.<s>.7` and not in `journal.<s>` (journal.2, journal.3); an entry failing its type's schema is never published (journal.5); a listener of another sector can't join (journal.8).
+- `bun test host-old/tests/journal-rooms.test.ts` (new) proves: an entry naming mission 7 is published in `journal.<s>.7` and not in `journal.<s>` (journal.2, journal.3); an entry failing its type's schema is never published (journal.5); a listener of another sector can't join (journal.8); thread `x` writing `cryptonews.headline`, or `cryptonews` writing a type its manifest doesn't declare, is refused and never published (journal.5).
 - `bun test host-old/tests/migrate.test.ts` proves the migration fills `mission_id` for a fixture database and changes no `content`.
 - `curl localhost:<port>/missions/1/journal` on the dev host returns only mission 1's entries, in `seq` order.
 
@@ -2909,6 +2871,7 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | The journal | `GET /sectors/:id/journal`, `GET /sectors/:id/stream` | the mission on every entry, the story entries, a room per mission, and the journal as the scout's only memory. Truthful views over it | 6.7a, 6.7b, 8.1a |
 | Strategies | `POST /templates`, `POST /deployments`, `GET /deployments/:id`, `POST /deployments/:id/approve`, `POST /deployments/:id/decline`, `POST /deployments/:id/pause`, `POST /deployments/:id/resume`, `POST /deployments/:id/undeploy` | the composer: a tree of blocks, connections, selectors, the chart, and missions that explore and go live. No longer under one orb. A trade you ask for. Fitting. An exit that reads a room whose only publisher was revoked holds (composer rule 11). Screens, drawing undeploy's question from its refusal | 6.1a to 6.10b, 7.1, 7.2a, 7.2b, 7.3, 9.2e |
 | The strategy's shapes | `packages/spec/shapes/` and `packages/spec/schemas/`: the strategy file, connections, blocks, groups and the composer's call values, held by `bun test` in `packages/spec` | read by the composer (6.1e) and drawn by the studio (9.2e). Three rules only the zod source refuses, which `check` must say again (6.4a, 6.6b, 8.2a). The strategy file page "Settled" once decisions 1, 2, 3 and 17 are answered | 6.1e, 6.4a, 6.6b, 8.2a, 9.2e |
+| The bus's shapes | `packages/spec/shapes/` (`room`, `error`, `manifest`, `rooms/`, `tools/`, `journal`) and their schemas, imported by host-old as `@agentix/spec`: the manifest, the market tools, the report, the statement, the asset list and the journal's writer types | the manifest's old bus fields removed and `order_types` per the page (6.2b, 6.2c); the journal types still written in their old shape moved to the page's (6.7b, 6.7c, 6.8b); host-old's own additions to the report and the statement put on the pages or removed (6.2c) | 6.2b, 6.2c, 6.7b, 6.7c, 6.8b |
 | Tests in the studio | `POST /tests`, `GET /tests/:id`, `POST /tests/:id/cancel` | a test is the whole deployment, on one pair, in a sandbox: it becomes a replay through the composer. A screen | 6.10a, 9.2e |
 | A host's insides | `GET /bus`, `GET /sandboxes`, `POST /orbs/:id/drills` | nothing: for authors and tests, so no screen | — |
 | Outside assistants | `POST /mcp`, with the token in `mcp.token` | nothing: removed by decision 46 | 6.2d |
