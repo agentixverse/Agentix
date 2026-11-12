@@ -38,10 +38,10 @@ The sizes are guesses, measured against what already happened: the old host, eve
 | Size | Steps in phases 6 to 11 | Each | All of them |
 |---|---|---|---|
 | Small | 2 | up to an hour | about 2 hours |
-| Medium | 24 | one to two hours | about 36 hours |
-| Large | 29 | two to four hours | about 87 hours |
+| Medium | 23 | one to two hours | about 35 hours |
+| Large | 31 | two to four hours | about 93 hours |
 
-**Phases 6 to 11, 55 steps, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
+**Phases 6 to 11, 56 steps, about 130 hours, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
 
 When a step finishes, the history records how long it really took, and the guesses for the steps after it are corrected from that.
 
@@ -73,7 +73,7 @@ Three roles, as in a firm. The worker builds, the manager decides, and the maste
 |---|---|---|
 | **Master** | Fable | Checks each finished step against its finished shape and the spec. Tries to break one of the step's rules in at most three attempts, each a concrete case the spec says must hold. Sends the manager one clear issue: the rule, the case, and what happened. Never builds |
 | **Manager** | Opus | Owns a step. Answers the worker's questions and steers it, thinking the way the section below says. Decides what the docs leave open. Anything that changes a spec page or a decision in this plan goes to you |
-| **Worker** | Sonnet | Builds the step to its finished shape. Runs the step's spikes first. Asks the manager when a spike contradicts the finished shape, when two options both fit the spec, or when the spec says nothing. Each question lists the options it weighed and the one it recommends |
+| **Worker** | Opus, at low effort | Builds the step to its finished shape. Runs the step's spikes first. Asks the manager when a spike contradicts the finished shape, when two options both fit the spec, or when the spec says nothing. Each question lists the options it weighed and the one it recommends |
 
 ### How the manager thinks
 

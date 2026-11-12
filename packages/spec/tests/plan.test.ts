@@ -54,6 +54,24 @@ describe("every step has its eight parts", () => {
   }
 });
 
+describe("how long things take", () => {
+  test("the size table counts the steps of phases 6 to 11 as they are", () => {
+    const start = LINES.findIndex((l) => l === "### 6. The composer, and everything it needs");
+    const end = LINES.findIndex((l) => l === "### 12. Built when something needs them");
+    const counted: Record<string, number> = {};
+    for (const step of STEPS) {
+      if (step.line <= start || step.line > end) continue;
+      const size = step.text.match(/\*\*Size\.\*\* (\w+)/)?.[1];
+      if (size) counted[size] = (counted[size] ?? 0) + 1;
+    }
+    const table: Record<string, number> = {};
+    for (const m of PLAN.matchAll(/^\| (Small|Medium|Large) \| (\d+) \|/gm)) table[m[1]!.toLowerCase()] = Number(m[2]);
+    expect(table).toEqual(counted);
+    const total = Object.values(counted).reduce((a, b) => a + b, 0);
+    expect(PLAN).toContain(`Phases 6 to 11, ${total} steps`);
+  });
+});
+
 describe("decisions", () => {
   const start = LINES.findIndex((l) => l.startsWith("| # | Question | The docs assume | Used by |"));
   const rows = new Map<number, string>();
