@@ -1,0 +1,23 @@
+{/* Made by packages/spec/build.ts from the shape "composer.event", door. Don't edit: run `bun run build` there. */}
+
+<ResponseField name="kind" type={"\"door\""} required>
+  From the door: the state of an action a block asked for.
+</ResponseField>
+<ResponseField name="id" type={"string"} required>
+  The event's id. An ask's id is made from it (runtime rule 8).
+</ResponseField>
+<ResponseField name="ask" type={"string"} required>
+  The id of the ask this answers.
+</ResponseField>
+<ResponseField name="status" type={"\"refused\" | \"sent\" | \"unknown\" | \"resting\" | \"done\" | \"failed\""} required>
+  The action's state, as the door has it.
+</ResponseField>
+<ResponseField name="filled" type={"string"}>
+  How much has filled, in the base's smallest unit.
+</ResponseField>
+<ResponseField name="trade" type={"string"}>
+  The trade's id, once the door gives one.
+</ResponseField>
+<ResponseField name="reason" type={"string"}>
+  Why, when refused or failed.
+</ResponseField>

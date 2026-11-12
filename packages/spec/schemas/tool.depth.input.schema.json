@@ -4,6 +4,7 @@
   "type": "object",
   "properties": {
     "assets": {
+      "description": "The list.",
       "$ref": "#/$defs/asset_list"
     }
   },
@@ -13,7 +14,7 @@
   "additionalProperties": false,
   "title": "depth, input",
   "$defs": {
-    "asset_list": {
+    "__schema0": {
       "readOnly": true,
       "type": "array",
       "items": {
@@ -26,6 +27,11 @@
           }
         ]
       }
+    },
+    "asset_list": {
+      "title": "A list of assets",
+      "description": "Each place an asset's full name, or a list of them, as the mode's shape says.",
+      "$ref": "#/$defs/__schema0"
     }
   }
 }

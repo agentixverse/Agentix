@@ -1,0 +1,11 @@
+{/* Made by packages/spec/build.ts from the shape "tool.bars.output". Don't edit: run `bun run build` there. */}
+
+<ResponseField name="items" type={"object[]"} required>
+  Closed bars, oldest first. Each is an item of the bar room, with the same `id`.
+</ResponseField>
+<ResponseField name="next" type={"integer"}>
+  The `from` of the next page, when the range is too long for one answer. Left out on the last page.
+</ResponseField>
+<ResponseField name="simulated" type={"boolean"}>
+  `true` when the bars are made up.
+</ResponseField>

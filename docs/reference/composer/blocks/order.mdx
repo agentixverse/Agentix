@@ -3,27 +3,23 @@ title: "order"
 description: "A block that asks the door to place an order. Its fields are the mode's order."
 ---
 
+import Fields from "/snippets/schema/block/order.mdx";
+
 <Note>**Settled, not built.** Build plan 6.4b. [How to read the spec](/reference/conventions).</Note>
 
 An `order` block asks the door to place one order. Its fields are exactly the order of the [portfolio mode](/modes/overview) it trades, such as [the spot order](/reference/modes/spot/overview#the-order). It names a `trade` connection with `via`.
 
 ## Schema
 
-```json
+{/* schema: block.json */}
+```json A market buy
 { "type": "order", "title": "buy", "via": "venue",
   "fields": { "side": "buy", "type": "market", "qty": { "cel": "size" } } }
 ```
 
 ## Fields
 
-| Field | Is |
-|---|---|
-| `type` | `"order"` |
-| `title`, `tags`, `bound`, `directions`, `on_pass`, `keep`, `no_return` | as on [`logic`](/reference/composer/blocks/logic#fields) |
-| `via` | a `trade` connection ([connections](/reference/composer/connections)). The order's mode and assets come from it |
-| `fields` | the mode's order fields. Each is a JSON value, or `{ "cel": "<formula>" }`, except `type` and `side`, which are plain values |
-| `expect` | optional. The ranges this order is measured against, by measure, such as `{ "slippage_bps": { "normal": 15, "limit": 50 } }`. See [expectations](/reference/composer/expectations) |
-| `ask` | `{ "deadline": "30s", "catch": … }`. A catch is `{ "retry": 3 }`, `{ "back": "<title>" }`, `"end_group"` or `"up"`. See [the strategy file](/reference/composer/strategy-file#a-block). A block never raises a kill: a kill is the kill switch's |
+<Fields />
 
 ## Rules
 
@@ -44,7 +40,8 @@ An `order` block asks the door to place one order. Its fields are exactly the or
 
 An entry with a stop the venue places when it fills:
 
-```json
+{/* schema: block.json */}
+```json An entry with a stop the venue places when it fills
 { "type": "order", "title": "buy", "via": "venue", "bound": "once",
   "fields": { "side": "buy", "type": "limit", "price": "142.50",
               "qty": { "cel": "size" },
@@ -54,12 +51,16 @@ An entry with a stop the venue places when it fills:
 
 A stop as its own order block, and a close:
 
-```json
+{/* schema: block.json */}
+```json A stop as its own order block
 { "type": "order", "title": "stop 2 atr", "via": "venue",
   "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "size" },
               "trigger_price": { "cel": "sol.latest.body.close - 2 * atr14.latest" } },
   "ask": { "deadline": "30s", "catch": { "retry": 3 } } }
+```
 
+{/* schema: block.json */}
+```json A close
 { "type": "order", "title": "sell", "via": "venue",
   "fields": { "side": "sell", "type": "market", "qty": { "cel": "size" } },
   "ask": { "deadline": "30s", "catch": { "retry": 3 } } }

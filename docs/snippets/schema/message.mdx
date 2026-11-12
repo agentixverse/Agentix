@@ -1,0 +1,43 @@
+{/* Made by packages/spec/build.ts from the shape "message". Don't edit: run `bun run build` there. */}
+
+<AccordionGroup>
+<Accordion title="a list">
+  <ResponseField name="room" type={"string"} required>
+    The room's name.
+  </ResponseField>
+  <ResponseField name="source" type={"string"} required>
+    The release that published it.
+  </ResponseField>
+  <ResponseField name="sent" type={"integer"} required>
+    When it was published.
+  </ResponseField>
+  <ResponseField name="items" type={"object[]"} required>
+    The list of recent items, oldest first. Absent when the room sends [an error](/reference/threads/errors).
+  </ResponseField>
+</Accordion>
+<Accordion title="an error">
+  <ResponseField name="room" type={"string"} required>
+    The room's name.
+  </ResponseField>
+  <ResponseField name="source" type={"string"} required>
+    The release that published it.
+  </ResponseField>
+  <ResponseField name="sent" type={"integer"} required>
+    When it was published.
+  </ResponseField>
+  <ResponseField name="error" type={"error_body"} required>
+    
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"rate_limited\" | \"unauthorized\" | \"venue_down\" | \"refused\" | \"invalid\" | \"timeout\""} required>
+        A closed list. A thread says the first four; the host adds `invalid` and `timeout`.
+      </ResponseField>
+      <ResponseField name="message" type={"string"} required>
+        What went wrong, in words.
+      </ResponseField>
+      <ResponseField name="retry_after_ms" type={"integer"}>
+        With `rate_limited`: how long the venue said to wait.
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+</AccordionGroup>

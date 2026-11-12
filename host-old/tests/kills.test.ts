@@ -56,6 +56,7 @@ function world() {
 }
 
 describe("the registry", () => {
+  // proves: laws/kill-switch.6, laws/kill-switch.10
   test("a kill is raised by whoever its reason lists, and is on the record with who and why (rules 6 and 10)", () => {
     const { db, press } = world();
     const k = press({ kind: "orb", id: 1 }, "freeze");
@@ -74,6 +75,7 @@ describe("the registry", () => {
     expect(standingKills(db, 1)).toEqual([]);
   });
 
+  // proves: laws/kill-switch.7
   test("an agent can't raise flatten, and can't lift anything (rule 7)", () => {
     const { db, press } = world();
     expect(() => raiseKill(db, 1, { reason: "pressed", scope: { kind: "sector", id: 1 }, level: "flatten", why: "x" }, MANAGER)).toThrow(KillRefused);
@@ -92,6 +94,7 @@ describe("the registry", () => {
 });
 
 describe("a set, not a flag (rule 2)", () => {
+  // proves: laws/kill-switch.2
   test("the strongest level over a thing wins, and a thing is covered by every scope above it", () => {
     const { over, press } = world();
     press({ kind: "sector", id: 1 }, "reduce");
@@ -100,6 +103,7 @@ describe("a set, not a flag (rule 2)", () => {
     expect(over(3)).toBe("reduce");
   });
 
+  // proves: laws/kill-switch.2
   test("a mission, a strategy and a release cover only what they name", () => {
     const { over, press } = world();
     press({ kind: "mission", id: 2 }, "flatten");
@@ -112,6 +116,7 @@ describe("a set, not a flag (rule 2)", () => {
 });
 
 describe("lifting", () => {
+  // proves: laws/kill-switch.3
   test("lifting ends one kill only: the orb's still stands when the sector's lifts (rule 3)", () => {
     const { db, over, press } = world();
     const sector = press({ kind: "sector", id: 1 }, "reduce");
@@ -120,6 +125,7 @@ describe("lifting", () => {
     expect([over(1), over(3)]).toEqual(["reduce", null]);
   });
 
+  // proves: laws/kill-switch.4
   test("only the declared lifter lifts: you can't lift one that ends on its own condition (rule 4)", () => {
     const { db } = world();
     const breach = raiseKill(db, 1, { reason: "threshold_reduce", scope: { kind: "sector", id: 1 }, detail: "t", why: "breached" }, REFLEX);
@@ -191,6 +197,7 @@ describe("every level against every action", () => {
     expect((close.trade as any).spot.qty.amount).toBe("10");
   });
 
+  // proves: laws/kill-switch.9
   test("raising reduce leaves a resting stop alone (rule 9)", () => {
     const { db, press } = world();
     const stop = admitStop(db, 1, "90", USER);

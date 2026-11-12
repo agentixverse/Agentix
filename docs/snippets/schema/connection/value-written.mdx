@@ -1,0 +1,14 @@
+{/* Made by packages/spec/build.ts from the shape "connection", value, written. Don't edit: run `bun run build` there. */}
+
+<ResponseField name="value" type={"object"} required>
+  A JSON Schema for the value.
+</ResponseField>
+<ResponseField name="set_by" type={"\"written\""} required>
+  Fixed in the file.
+</ResponseField>
+<ResponseField name="is" type={"any"} required>
+  The value.
+</ResponseField>
+<ResponseField name="in_test" type={"\"pass\" | \"block\""}>
+  How a block that reads this behaves in a test that can't supply it. Left out, such a test is refused.
+</ResponseField>

@@ -3,27 +3,30 @@ title: "bars"
 description: "The closed bars of one list over a time range."
 ---
 
+import Input from "/snippets/schema/tool.bars.input.mdx";
+import Output from "/snippets/schema/tool.bars.output.mdx";
+
 <Note>**Settled, partly built.** Today the old host answers this at a web address (build plan 2.4). As a tool, it is build plan 6.2c. [How to read the spec](/reference/conventions).</Note>
 
 `bars` answers the closed bars of one [list of assets](/reference/threads/assets) at one interval, between `from` and `to`. It is `pure`.
 
 ## Schema
 
-```js
-call("binance.bars", { assets, interval: "1m", from, to })   // closed bars
-{ items: [{ id, time, visible_at, body: { open, high, low, close, volume } }], next, simulated }
+```ts
+call("binance.bars", { assets, interval: "1m", from, to })   // closed bars, oldest first
 ```
 
 ## Fields
 
-| | Field | Is |
-|---|---|---|
-| Input | `assets` | the list |
-| | `interval` | one of the thread's `intervals` |
-| | `from`, `to` | the range. Required |
-| Output | `items` | closed bars, oldest first. Each is an item of the [bar room](/reference/threads/rooms/bar), with the same `id` |
-| | `next` | the `from` of the next page, when the range is too long for one answer. Left out on the last page |
-| | `simulated` | `true` when the bars are made up |
+The input and the answer are made from their schemas, `tool.bars.input.json` and `tool.bars.output.json`.
+
+### Input
+
+<Input />
+
+### Output
+
+<Output />
 
 ## Rules
 
@@ -37,11 +40,15 @@ call("binance.bars", { assets, interval: "1m", from, to })   // closed bars
 
 ## Example
 
-```js
+```ts The call
 call("binance.bars", { assets: ["binance:SOL", "binance:USDT"], interval: "1h", from: 1793102400000, to: 1793109600000 })
-{ items: [
-    { id: "1793102400000", time: 1793102400000, visible_at: 1793106000000, body: { open: 144.2, high: 145.3, low: 143.9, close: 145.1, volume: 8421 } },
-    { id: "1793106000000", time: 1793106000000, visible_at: 1793109600000, body: { open: 145.1, high: 146.0, low: 144.8, close: 145.7, volume: 6130 } },
+```
+
+{/* schema: tool.bars.output.json */}
+```json Two closed hourly bars
+{ "items": [
+    { "id": "1793102400000", "time": 1793102400000, "visible_at": 1793106000000, "body": { "open": 144.2, "high": 145.3, "low": 143.9, "close": 145.1, "volume": 8421 } },
+    { "id": "1793106000000", "time": 1793106000000, "visible_at": 1793109600000, "body": { "open": 145.1, "high": 146.0, "low": 144.8, "close": 145.7, "volume": 6130 } }
   ] }
 ```
 

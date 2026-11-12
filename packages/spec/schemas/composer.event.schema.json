@@ -7,7 +7,8 @@
       "properties": {
         "kind": {
           "type": "string",
-          "const": "data"
+          "const": "data",
+          "description": "From a room: its newest list, or its error."
         },
         "id": {
           "type": "string",
@@ -16,7 +17,8 @@
         },
         "room": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "description": "The room's name."
         },
         "items": {
           "description": "The room's recent items, oldest first.",
@@ -81,7 +83,8 @@
       "properties": {
         "kind": {
           "type": "string",
-          "const": "door"
+          "const": "door",
+          "description": "From the door: the state of an action a block asked for."
         },
         "id": {
           "type": "string",
@@ -133,7 +136,8 @@
       "properties": {
         "kind": {
           "type": "string",
-          "const": "clock"
+          "const": "clock",
+          "description": "From a clock room: a tick."
         },
         "id": {
           "type": "string",
@@ -142,13 +146,14 @@
         },
         "room": {
           "type": "string",
-          "pattern": "^clock\\.[0-9]+[smhdw]$"
+          "pattern": "^clock\\.[0-9]+[smhdw]$",
+          "description": "The clock room, such as `clock.1s`."
         },
         "time": {
           "type": "integer",
           "minimum": -9007199254740991,
           "maximum": 9007199254740991,
-          "description": "Milliseconds since the epoch."
+          "description": "The boundary the tick ended on."
         }
       },
       "required": [
@@ -165,7 +170,8 @@
       "properties": {
         "kind": {
           "type": "string",
-          "const": "agent"
+          "const": "agent",
+          "description": "From the scout, through one of its four block tools."
         },
         "id": {
           "type": "string",
@@ -175,7 +181,8 @@
         "mission": {
           "type": "integer",
           "minimum": -9007199254740991,
-          "maximum": 9007199254740991
+          "maximum": 9007199254740991,
+          "description": "The mission it acts in."
         },
         "tool": {
           "type": "string",
@@ -187,7 +194,9 @@
           ],
           "description": "One of the four block tools."
         },
-        "input": {}
+        "input": {
+          "description": "The tool's input."
+        }
       },
       "required": [
         "kind",
@@ -204,7 +213,8 @@
       "properties": {
         "kind": {
           "type": "string",
-          "const": "edit"
+          "const": "edit",
+          "description": "From the user, in the app: the same four tools, by hand."
         },
         "id": {
           "type": "string",
@@ -214,7 +224,8 @@
         "mission": {
           "type": "integer",
           "minimum": -9007199254740991,
-          "maximum": 9007199254740991
+          "maximum": 9007199254740991,
+          "description": "The mission it acts in."
         },
         "tool": {
           "type": "string",
@@ -226,7 +237,9 @@
           ],
           "description": "One of the four block tools."
         },
-        "input": {}
+        "input": {
+          "description": "The tool's input."
+        }
       },
       "required": [
         "kind",
@@ -243,7 +256,8 @@
       "properties": {
         "kind": {
           "type": "string",
-          "const": "mission"
+          "const": "mission",
+          "description": "From the host, on the strategy's explore schedule: start a mission."
         },
         "id": {
           "type": "string",

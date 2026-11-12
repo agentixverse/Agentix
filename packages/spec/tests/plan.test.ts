@@ -10,40 +10,9 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const ROOT = join(import.meta.dir, "../../..");
+import { LINES, NAMED_WITHOUT_HEADING, PLAN, PLAN_PATH, ROOT, STEP_IDS, STEPS } from "./steps";
+
 const DOCS = join(ROOT, "docs");
-const PLAN_PATH = join(ROOT, "context/build-plan.md");
-const PLAN = readFileSync(PLAN_PATH, "utf8");
-const LINES = PLAN.split("\n");
-
-/** Where `## The steps` starts and `## Not in the first version` ends the steps. */
-const STEPS_START = LINES.findIndex((l) => l === "## The steps");
-const STEPS_END = LINES.findIndex((l) => l === "## Not in the first version");
-
-type Step = { id: string; line: number; text: string };
-
-function steps(): Step[] {
-  const out: Step[] = [];
-  for (let i = STEPS_START; i < STEPS_END; i++) {
-    const m = LINES[i]!.match(/^#### (\d+\.\d+[a-z]?) /);
-    if (!m) continue;
-    let j = i + 1;
-    while (j < STEPS_END && !/^#{2,4} /.test(LINES[j]!)) j++;
-    out.push({ id: m[1]!, line: i + 1, text: LINES.slice(i, j).join("\n") });
-  }
-  return out;
-}
-
-const STEPS = steps();
-/** A finished step leaves the plan for the history ("How every step is done", 10), and is still a step
- * the plan and the docs may name. */
-const DONE_IDS = new Set(
-  [...readFileSync(join(ROOT, "context/build-history.md"), "utf8").matchAll(/^### (\d+\.\d+[a-z]?) · /gm)].map((m) => m[1]!),
-);
-const STEP_IDS = new Set([...STEPS.map((s) => s.id), ...DONE_IDS]);
-
-/** Steps the plan may name without a heading: 12.2 was removed (decision 49); 12.6 exists only if 11.2 says yes. */
-const NAMED_WITHOUT_HEADING = new Set(["12.2", "12.6"]);
 
 function lineOf(index: number): number {
   return PLAN.slice(0, index).split("\n").length;

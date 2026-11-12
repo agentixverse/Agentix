@@ -231,47 +231,43 @@
       "title": "function"
     },
     {
-      "anyOf": [
-        {
-          "type": "object",
-          "properties": {
-            "trade": {
-              "type": "string",
-              "minLength": 1,
-              "description": "The trading thread."
-            },
-            "mode": {
-              "type": "string",
-              "const": "spot",
-              "description": "The portfolio mode."
-            },
-            "assets": {
-              "description": "The spot order's list, `[base, quote]`. Refused inside a group with `each`, whose copy gives its own.",
-              "minItems": 2,
-              "maxItems": 2,
-              "type": "array",
-              "items": {
-                "type": "string",
-                "minLength": 1
-              }
-            },
-            "in_test": {
-              "description": "How a block that reads this behaves in a test that can't supply it. Left out, such a test is refused.",
-              "type": "string",
-              "enum": [
-                "pass",
-                "block"
-              ]
-            }
-          },
-          "required": [
-            "trade",
-            "mode"
-          ],
-          "additionalProperties": false,
-          "title": "trade, spot"
+      "type": "object",
+      "properties": {
+        "trade": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The trading thread."
+        },
+        "mode": {
+          "type": "string",
+          "const": "spot",
+          "description": "The portfolio mode."
+        },
+        "assets": {
+          "description": "The spot order's list, `[base, quote]`. Refused inside a group with `each`, whose copy gives its own.",
+          "minItems": 2,
+          "maxItems": 2,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "in_test": {
+          "description": "How a block that reads this behaves in a test that can't supply it. Left out, such a test is refused.",
+          "type": "string",
+          "enum": [
+            "pass",
+            "block"
+          ]
         }
-      ]
+      },
+      "required": [
+        "trade",
+        "mode"
+      ],
+      "additionalProperties": false,
+      "title": "trade, spot"
     }
   ],
   "title": "A connection",

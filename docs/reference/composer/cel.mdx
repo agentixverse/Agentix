@@ -55,6 +55,8 @@ $("#breakout").exists(b, b.runs > 0) && sol.latest.body.close > sma50.latest && 
 
 ### Cases
 
+These cases are `packages/spec/cases/cel.json`, written and run by build plan 6.5.
+
 | Case | What happens |
 |---|---|
 | A guard is written as `sol.latest.body.close`, with no comparison | the dry run refuses it at save: a guard must be true or false |

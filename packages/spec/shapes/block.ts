@@ -63,11 +63,11 @@ const Catch = z
     z.literal("end_group"),
     z.literal("up"),
   ])
-  .describe("What a failed ask does: retry, go back to an earlier block, end the group, or fail upward.");
+  .describe("What a failed ask does: `{ \"retry\": 3 }`, `{ \"back\": \"<title>\" }` to an earlier block of its line, `\"end_group\"`, or `\"up\"` to fail its group.");
 
 const Ask = z
   .strictObject({ deadline: Duration, catch: Catch })
-  .describe("How long it waits for the door or the scout, and what it does when the ask fails.");
+  .describe("On any block that asks the door or the scout: how long it waits, and what it does when the ask fails.");
 
 const SetCall = z
   .tuple([z.string().min(1), z.string().min(1), z.unknown()])
@@ -91,14 +91,18 @@ const common = {
 
 // ── Expectations, on an order block (expectations "A range", "The measures") ──
 
-const Range = z
+export const Range = z
   .strictObject({
-    normal: z.number().min(0).describe("The most the measure may be and still be met."),
-    limit: z.number().min(0).describe("The most it may be at all."),
-    on_miss: z.enum(["note", "issue", "wake"]).optional().describe("What a miss does. `note` when left out."),
-    runs: z.strictObject({ of: z.int().min(1), drifted: z.int().min(1) }).optional().describe("When drifting too often counts as a miss."),
+    normal: z.number().min(0).describe("The most the measure may be and still be met, in the measure's unit."),
+    limit: z.number().min(0).describe("The most it may be at all. Past it, the expectation is missed. `normal` ≤ `limit`."),
+    on_miss: z.enum(["note", "issue", "wake"]).optional().describe("What a miss does: `note`, the default, writes it in the journal only; `issue` also opens an issue for you; `wake` also wakes the mission's scout."),
+    runs: z
+      .strictObject({ of: z.int().min(1), drifted: z.int().min(1) })
+      .optional()
+      .describe("When drifting too often counts as a miss: `{ \"of\": 20, \"drifted\": 5 }` means 5 drifts among the last 20 measurements of this measure, for this deployment."),
   })
-  .refine((r) => r.normal <= r.limit, "normal must be at most limit");
+  .refine((r) => r.normal <= r.limit, "normal must be at most limit")
+  .meta({ title: "A range" });
 
 const Expect = z
   .partialRecord(z.enum(["slippage_bps", "fill_seconds", "unfilled_pct", "stop_resting_seconds", "bar_late_seconds"]), Range)
@@ -108,7 +112,7 @@ const Expect = z
 
 const Logic = z
   .strictObject({
-    type: z.literal("logic"),
+    type: z.literal("logic").describe("`logic`: runs a CEL formula; `true` passes."),
     ...common,
     pass: Formula.optional().describe("`true` passes. Left out, it passes when its turn comes and its ask, if any, is answered."),
     asks_scout: z.union([z.literal("go"), ConnectionName]).optional().describe("`go`, or the value connection the scout fills."),
@@ -119,7 +123,7 @@ const Logic = z
 
 const Listen = z
   .strictObject({
-    type: z.literal("listen"),
+    type: z.literal("listen").describe("`listen`: reacts when new items arrive on `on`."),
     ...common,
     on: ConnectionName.describe("The connection whose new items it reacts to."),
     pass: Formula.describe("`true` passes."),
@@ -129,7 +133,7 @@ const Listen = z
 
 const Order = z
   .strictObject({
-    type: z.literal("order"),
+    type: z.literal("order").describe("`order`: asks the door to place the mode's order."),
     ...common,
     via: ConnectionName.describe("A `trade` connection. The order's mode and assets come from it."),
     fields: SpotFields,

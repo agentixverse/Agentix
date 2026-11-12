@@ -3,19 +3,28 @@ title: "Valuation"
 description: "How every money number you see is valued in US dollars, with when it was true and what it covers."
 ---
 
+import MoneyView from "/snippets/schema/money.view.mdx";
+
 <Note>**Settled, partly built.** Valuing any amount in USD from your price source is built (build history 1.4). The views below are build plan 8.1a. [How to read the spec](/reference/conventions).</Note>
 
 A money view is a sum in US dollars from the books, with the time it was true and the holdings it covers.
 
 ## Schema
 
-```json
+{/* schema: money.view.json */}
+```json A sector's value, with one coin unpriced
 { "usd": { "amount": "123400000000", "asset": "fiat:usd", "decimals": 8 },
   "as_of": 1793106000000,
   "source": "binance",
   "coverage": { "priced": ["binance:ETH", "binance:USDC"],
                 "unpriced": [{ "asset": "binance:PEPE", "why": "the source has no price for it" }] } }
 ```
+
+## Fields
+
+Made from `money.view.schema.json`:
+
+<MoneyView />
 
 ## Rules
 

@@ -1,0 +1,174 @@
+{/* Made by packages/spec/build.ts from the shape "manifest". Don't edit: run `bun run build` there. */}
+
+<ResponseField name="name" type={"string"} required>
+  The thread's name.
+</ResponseField>
+<ResponseField name="version" type={"string"} required>
+  Its version.
+</ResponseField>
+<ResponseField name="author" type={"string"} required>
+  Its author.
+</ResponseField>
+<ResponseField name="group" type={"string"}>
+  The name of the group it installs with. Threads that share it are installed together.
+</ResponseField>
+<ResponseField name="network" type={"object"}>
+  Makes this a network thread, which makes orbs. `custody: "thread"` means it holds the venue's credentials itself; `"wallet"` means it signs with [the wallet](/reference/threads/bindings/wallet).
+  <Expandable title="fields">
+    <ResponseField name="id" type={"string"} required>
+      
+    </ResponseField>
+    <ResponseField name="custody" type={"\"thread\" | \"wallet\""} required>
+      
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+<ResponseField name="requires" type={"object"}>
+  Makes this an extension, which goes only on orbs that network made. With neither `network` nor `requires`, it is a data thread.
+  <Expandable title="fields">
+    <ResponseField name="network" type={"string"} required>
+      
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+<ResponseField name="capabilities" type={"object"}>
+  The one declaration. It drives the install screen, the door's checks, the agents' tools and the app's buttons. See [capabilities](/reference/threads/capabilities/overview). Left out, it declares nothing.
+  <Expandable title="fields">
+    <ResponseField name="simulated" type={"boolean"}>
+      `true` means everything this thread says about money is made up. Left out: `false`.
+    </ResponseField>
+    <ResponseField name="market_data" type={"object"}>
+      Market data: bars, quotes, depth, marks and funding.
+      <Expandable title="fields">
+        <ResponseField name="intervals" type={"string[]"}>
+          Bar intervals: a whole number and `s`, `m`, `h`, `d` or `w`, such as `15m`. No months. Left out: no bars.
+        </ResponseField>
+        <ResponseField name="history_days" type={"integer"}>
+          How many days of past it serves: a whole number, 0 or more. Required with `intervals`.
+        </ResponseField>
+        <ResponseField name="quotes" type={"boolean"}>
+          It serves quotes. Left out: `false`.
+        </ResponseField>
+        <ResponseField name="sized_quotes" type={"boolean"}>
+          Its quotes depend on the size asked, as a pool's do. Needs `quotes`. Left out: `false`.
+        </ResponseField>
+        <ResponseField name="depth" type={"boolean"}>
+          It serves the order book. Left out: `false`.
+        </ResponseField>
+        <ResponseField name="marks" type={"boolean"}>
+          It serves mark prices. Needs `perp`, `future` or `option`. Left out: `false`.
+        </ResponseField>
+        <ResponseField name="funding" type={"boolean"}>
+          It serves funding rates. Needs `perp`. Left out: `false`.
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+    <ResponseField name="data" type={"object"}>
+      Data rooms of its own, by topic.
+      <Expandable title="fields">
+        <ResponseField name="topics" type={"object[]"} required>
+          At least one topic.
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+    <ResponseField name="instruments" type={"object"}>
+      What it lists as tradable.
+      <Expandable title="fields">
+        <ResponseField name="kinds" type={"(\"spot\" | \"perp\" | \"future\" | \"option\" | \"pool\" | \"outcome\")[]"} required>
+          At least one of `spot`, `perp`, `future`, `option`, `pool`, `outcome`.
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+    <ResponseField name="trade" type={"object"}>
+      One key per mode, at least one built mode (`spot` today). Anything else under a mode is what [that mode's spec](/modes/overview) says, and is checked by that mode.
+    </ResponseField>
+    <ResponseField name="statement" type={"object"}>
+      It says what the account holds.
+      <Expandable title="fields">
+        <ResponseField name="lines" type={"boolean"}>
+          The statement lists each movement, such as a deposit, a trade or a fee. Left out: `false`.
+        </ResponseField>
+        <ResponseField name="positions" type={"boolean"}>
+          It lists the positions the account holds. Left out: `false`.
+        </ResponseField>
+        <ResponseField name="fees" type={"boolean"}>
+          It gives the account's fee rates. Left out: `false`.
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+    <ResponseField name="transfer" type={"object"}>
+      It moves money out, only through the door.
+      <Expandable title="fields">
+        <ResponseField name="assets" type={"string[]"} required>
+          At least one asset by its full name. No wildcard.
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+    <ResponseField name="sign" type={"object"}>
+      It signs with the wallet.
+      <Expandable title="fields">
+        <ResponseField name="chains" type={"string[]"} required>
+          At least one chain, named the [CAIP-2](https://chainagnostic.org/CAIPs/caip-2) way, such as `eip155:1` for Ethereum.
+        </ResponseField>
+        <ResponseField name="standards" type={"(\"eip1559\" | \"eip712\" | \"eip191\" | \"solana\")[]"} required>
+          At least one of `eip1559`, `eip712`, `eip191`, `solana`.
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+    <ResponseField name="credentials" type={"object"}>
+      The secrets it needs from the user.
+      <Expandable title="fields">
+        <ResponseField name="kinds" type={"(\"api_key\" | \"cookie\" | \"oauth_token\")[]"} required>
+          At least one of `api_key`, `cookie`, `oauth_token`.
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+<ResponseField name="account" type={"string"}>
+  One plain sentence, shown at install, saying what it does with the user's account. It should agree with `capabilities`, but no check enforces that: the install screen shows the sentence beside the capabilities, and the user judges.
+</ResponseField>
+<ResponseField name="hosts" type={"string[]"} required>
+  The origins it says it talks to, shown at install. See [hosts](/reference/threads/hosts). A thread with none reaches nothing.
+</ResponseField>
+<ResponseField name="permissions" type={"(\"storage::isolated\" | \"storage::network\" | \"store\" | \"secrets\" | \"read:orb\" | \"journal:fills\" | \"wallet\")[]"} required>
+  Which modules it gets, each one a binding. See [bindings](/reference/threads/bindings/overview).
+</ResponseField>
+<ResponseField name="rooms" type={"object"}>
+  [Rooms](/reference/threads/rooms/overview) of its own: each one's `body` schema, its `max` length, and the `history` tool that serves its past. The rooms a capability implies need no entry.
+</ResponseField>
+<ResponseField name="tools" type={"object"}>
+  [Tools](/reference/threads/tools/overview) of its own: each one's `input` and `output` schema, and whether it is `pure`. They only read: a tool of its own can't move money.
+</ResponseField>
+<ResponseField name="listens" type={"string[]"}>
+  The rooms it listens to, from the host and other threads, shown at install like any permission. `&#123;orb&#125;` is filled in when its sandbox starts.
+</ResponseField>
+<ResponseField name="calls" type={"string[]"}>
+  The tools of other threads it calls, shown at install like any permission.
+</ResponseField>
+<ResponseField name="contributes" type={"object"}>
+  Panels, and journal entry types of its own. A thread never adds blocks to the composer: a strategy connects to a thread through [a connection](/reference/composer/connections).
+  <Expandable title="fields">
+    <ResponseField name="panels" type={"any"}>
+      
+    </ResponseField>
+    <ResponseField name="blocks" type={"any"}>
+      
+    </ResponseField>
+    <ResponseField name="journal_types" type={"any"}>
+      
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+<ResponseField name="ui" type={"object"}>
+  Panels, by slot. Each names the `rooms` it listens to and the `tools` it calls. See [panels](/reference/threads/panels). Planned.
+</ResponseField>
+<ResponseField name="publishes" type={"string[]"}>
+  The old bus's. Gone in build plan 6.2b.
+</ResponseField>
+<ResponseField name="subscribes" type={"string[]"}>
+  The old bus's. Gone in build plan 6.2b.
+</ResponseField>
+<ResponseField name="reads" type={"object[]"}>
+  The old bus's. Gone in build plan 6.2b.
+</ResponseField>

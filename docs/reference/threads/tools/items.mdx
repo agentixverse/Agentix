@@ -3,26 +3,35 @@ title: "items"
 description: "The items of one data topic over a time range."
 ---
 
+import Input from "/snippets/schema/tool.items.input.mdx";
+import Output from "/snippets/schema/tool.items.output.mdx";
+
 <Note>**Settled, not built.** Build plan 6.2c. [How to read the spec](/reference/conventions).</Note>
 
 `items` answers the items of one topic of a data thread, between `from` and `to`. It is `pure`.
 
 ## Schema
 
-```js
+```ts The call
 call("cryptonews.items", { topic: "news-eth", from, to })
-{ items: [{ id, time, visible_at, body }], next, simulated }
+```
+
+{/* schema: tool.items.output.json */}
+```json One news item
+{ "items": [{ "id": "n-88121", "time": 1793105940000, "visible_at": 1793106000000, "body": { "title": "ETH ETF flows turn positive", "score": 0.4 } }] }
 ```
 
 ## Fields
 
-| | Field | Is |
-|---|---|---|
-| Input | `topic` | one of the thread's topics |
-| | `from`, `to` | the range. Required. They apply to `visible_at` |
-| Output | `items` | a list of `{ id, time, visible_at, body }` |
-| | `next` | when present, the `from` of the next page |
-| | `simulated` | marks made-up data |
+The input and the answer are made from their schemas, `tool.items.input.json` and `tool.items.output.json`.
+
+### Input
+
+<Input />
+
+### Output
+
+<Output />
 
 ## Rules
 

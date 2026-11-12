@@ -1,0 +1,8 @@
+{/* Made by packages/spec/build.ts from the shape "tool.cancel.input". Don't edit: run `bun run build` there. */}
+
+<ResponseField name="action_id" type={"string"} required>
+  This cancel's own id. Asking again with the same id never cancels twice. 32 characters or fewer.
+</ResponseField>
+<ResponseField name="target" type={"string"} required>
+  The `action_id` of the resting order to cancel.
+</ResponseField>

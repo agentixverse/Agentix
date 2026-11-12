@@ -1,0 +1,58 @@
+{/* Made by packages/spec/build.ts from the shape "tool.instruments.output". Don't edit: run `bun run build` there. */}
+
+A list, each item:
+
+<ResponseField name="assets" type={"asset_list"} required>
+  The list.
+</ResponseField>
+<ResponseField name="display" type={"string"} required>
+  Its shown name. Nothing reads it.
+</ResponseField>
+<ResponseField name="kind" type={"\"spot\" | \"perp\" | \"future\" | \"option\" | \"pool\" | \"outcome\""} required>
+  What it is.
+</ResponseField>
+<ResponseField name="base" type={"string"} required>
+  The list's first part.
+</ResponseField>
+<ResponseField name="quote" type={"string"} required>
+  The list's second part.
+</ResponseField>
+<ResponseField name="settle" type={"string"} required>
+  What profit and loss are paid in. For spot and a pool, the quote.
+</ResponseField>
+<ResponseField name="price_asset" type={"string"} required>
+  What its prices are in. Usually the quote. A Deribit option is `ETH/USD`, with a strike in dollars and a price in ETH.
+</ResponseField>
+<ResponseField name="qty_asset" type={"string"} required>
+  The asset `qty` counts. For spot and a pool, the base. For a contract, `contract:&#60;assets&#62;`.
+</ResponseField>
+<ResponseField name="contract_size" type={"string"} required>
+  What one unit of `qty` is. On Binance's ETH perpetual, one contract is `"1"` ETH; on Deribit's, settled in the coin, `"1"` US dollar. For spot, `"1"` of the base.
+</ResponseField>
+<ResponseField name="contract_asset" type={"string"} required>
+  The asset `contract_size` is counted in.
+</ResponseField>
+<ResponseField name="expiry" type={"integer"}>
+  When a future or option expires, or an outcome resolves, in epoch ms.
+</ResponseField>
+<ResponseField name="strike" type={"string"}>
+  An option's strike.
+</ResponseField>
+<ResponseField name="right" type={"\"call\" | \"put\""}>
+  An option's right.
+</ResponseField>
+<ResponseField name="lot_step" type={"string"} required>
+  The venue's own limit: the smallest step of a quantity.
+</ResponseField>
+<ResponseField name="min_qty" type={"string"} required>
+  The venue's own limit: the smallest quantity.
+</ResponseField>
+<ResponseField name="min_notional" type={"string"}>
+  The venue's own limit: the smallest value of an order.
+</ResponseField>
+<ResponseField name="tick_size" type={"string"} required>
+  The venue's own limit: the smallest step of a price.
+</ResponseField>
+<ResponseField name="max_leverage" type={"number"}>
+  The venue's own limit: the most leverage.
+</ResponseField>

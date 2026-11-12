@@ -3,26 +3,35 @@ title: "depth"
 description: "The order book of one list, now."
 ---
 
+import Input from "/snippets/schema/tool.depth.input.mdx";
+import Output from "/snippets/schema/tool.depth.output.mdx";
+
 <Note>**Settled, not built.** Build plan 6.2c. [How to read the spec](/reference/conventions).</Note>
 
 `depth` answers the order book of one [list of assets](/reference/threads/assets), now.
 
 ## Schema
 
-```js
+```ts
 call("binance.depth", { assets })   // the order book, now
 ```
 
-```js
-{ bids: [["3117.20", "1.5"], …], asks: [["3117.30", "0.8"], …], as_of, simulated }
+{/* schema: tool.depth.output.json */}
+```json Two levels a side
+{ "bids": [["3117.20", "1.5"], ["3117.10", "4.2"]], "asks": [["3117.30", "0.8"], ["3117.40", "2.5"]], "as_of": 1793106000000, "simulated": true }
 ```
 
 ## Fields
 
-| | Field | Is |
-|---|---|---|
-| Input | `assets` | the list |
-| Output | `bids`, `asks`, `as_of`, `simulated` | as in the [depth room](/reference/threads/rooms/depth) |
+The input and the answer are made from their schemas, `tool.depth.input.json` and `tool.depth.output.json`.
+
+### Input
+
+<Input />
+
+### Output
+
+<Output />
 
 ## Rules
 

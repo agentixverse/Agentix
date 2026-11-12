@@ -1,0 +1,25 @@
+{/* Made by packages/spec/build.ts from the shape "composer.event", data. Don't edit: run `bun run build` there. */}
+
+<ResponseField name="kind" type={"\"data\""} required>
+  From a room: its newest list, or its error.
+</ResponseField>
+<ResponseField name="id" type={"string"} required>
+  The event's id. An ask's id is made from it (runtime rule 8).
+</ResponseField>
+<ResponseField name="room" type={"string"} required>
+  The room's name.
+</ResponseField>
+<ResponseField name="items" type={"object[]"}>
+  The room's recent items, oldest first.
+</ResponseField>
+<ResponseField name="error" type={"object"}>
+  The thread's error, in place of items.
+  <Expandable title="fields">
+    <ResponseField name="kind" type={"string"} required>
+      
+    </ResponseField>
+    <ResponseField name="message" type={"string"} required>
+      
+    </ResponseField>
+  </Expandable>
+</ResponseField>

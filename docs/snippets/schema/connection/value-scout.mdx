@@ -1,0 +1,11 @@
+{/* Made by packages/spec/build.ts from the shape "connection", value, scout. Don't edit: run `bun run build` there. */}
+
+<ResponseField name="value" type={"object"} required>
+  A JSON Schema for the value.
+</ResponseField>
+<ResponseField name="set_by" type={"\"scout\""} required>
+  Picked by the scout when a block asks, inside the schema's bounds.
+</ResponseField>
+<ResponseField name="in_test" type={"\"pass\" | \"block\""}>
+  How a block that reads this behaves in a test that can't supply it. Left out, such a test is refused.
+</ResponseField>

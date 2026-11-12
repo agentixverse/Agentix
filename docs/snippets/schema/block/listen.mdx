@@ -1,0 +1,46 @@
+{/* Made by packages/spec/build.ts from the shape "block", listen. Don't edit: run `bun run build` there. */}
+
+<ResponseField name="type" type={"\"listen\""} required>
+  `listen`: reacts when new items arrive on `on`.
+</ResponseField>
+<ResponseField name="title" type={"string"}>
+  Yours; optional. Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`, lowercased, with `-` for spaces.
+</ResponseField>
+<ResponseField name="tags" type={"string[]"}>
+  Labels, found as `.tag`.
+</ResponseField>
+<ResponseField name="bound" type={"\"once\" | object"}>
+  How often it may pass. Required on a block that can pass more than once.
+</ResponseField>
+<ResponseField name="ask" type={"object"}>
+  On any block that asks the door or the scout: how long it waits, and what it does when the ask fails.
+  <Expandable title="fields">
+    <ResponseField name="deadline" type={"string"} required>
+      A whole number of at least 1 and `s`, `m`, `h`, `d` or `w`, such as `30s`. The shortest clock room is `1s`.
+    </ResponseField>
+    <ResponseField name="catch" type={"object | \"end_group\" | \"up\""} required>
+      What a failed ask does: `&#123; "retry": 3 &#125;`, `&#123; "back": "&#60;title&#62;" &#125;` to an earlier block of its line, `"end_group"`, or `"up"` to fail its group.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+<ResponseField name="directions" type={"string"}>
+  Prose for the scout, sent when this block notifies or asks.
+</ResponseField>
+<ResponseField name="on_pass" type={"[string, string, any][]"}>
+  Sets made when it passes, each `[selector, property, value]`.
+</ResponseField>
+<ResponseField name="keep" type={"object"}>
+  What to keep in its store when it passes: name → CEL. At most 16 values, each at most 1 KB of JSON.
+</ResponseField>
+<ResponseField name="no_return" type={"true"}>
+  Once it passes, every block before it is `locked`.
+</ResponseField>
+<ResponseField name="on" type={"string"} required>
+  The connection whose new items it reacts to.
+</ResponseField>
+<ResponseField name="pass" type={"string"} required>
+  `true` passes.
+</ResponseField>
+<ResponseField name="notify" type={"true"}>
+  Tell the scout when it passes.
+</ResponseField>

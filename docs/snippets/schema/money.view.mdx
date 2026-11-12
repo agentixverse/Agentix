@@ -1,0 +1,36 @@
+{/* Made by packages/spec/build.ts from the shape "money.view". Don't edit: run `bun run build` there. */}
+
+<ResponseField name="usd" type={"object"} required>
+  The sum of what was priced only. Nothing unpriced is counted.
+  <Expandable title="fields">
+    <ResponseField name="amount" type={"string"} required>
+      A whole number in a string, in the asset's smallest unit. Negative for money that left.
+    </ResponseField>
+    <ResponseField name="asset" type={"string"} required>
+      The asset, named `type:address`, such as `binance:SOL`.
+    </ResponseField>
+    <ResponseField name="decimals" type={"integer"} required>
+      How many decimal places the asset has.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+<ResponseField name="as_of" type={"integer"} required>
+  The oldest price it used.
+</ResponseField>
+<ResponseField name="source" type={"string"} required>
+  Your price source.
+</ResponseField>
+<ResponseField name="coverage" type={"object"} required>
+  
+  <Expandable title="fields">
+    <ResponseField name="priced" type={"string[]"} required>
+      The assets it priced.
+    </ResponseField>
+    <ResponseField name="unpriced" type={"object[]"} required>
+      Each asset it couldn't price, with the reason.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+<ResponseField name="closed" type={"true"}>
+  The market is closed, so an older price stands.
+</ResponseField>

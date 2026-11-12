@@ -570,6 +570,15 @@ Assets in a list, and a trade as its mode's own JSON.
 - **What it found:** the cast ratchet counted `import { A as B }` as a cast, and now doesn't, which lowered its limit from 136 to 133. A data item that leaves out `visible_at` was read as having none; two readers now take `time`, as the page says.
 - **Changed from the plan:** `order_types` in the spec's manifest is a list of names, since host-old still says `stop` where the page says `stop_loss` until 6.2c; host-old narrows it. Four journal types are still written in their old shape until the step that moves them, and the differences between the page and the writers are listed in `context/reports/6.1b.md`. Rules named rose from 25 to 28
 
+### 6.1c · The docs test themselves
+
+*Done 2026-11-12, in about three hours of the worker's time.*
+
+**What was built.** `closure.test.ts` runs the four checks of "A closed page" a machine can run, the numbering of rules, and that every page with a "Cases" table names the file that runs its cases. Every JSON example in the reference names its schema and is checked by ajv: 79 of them, and "0 code blocks still to convert". Code is shown as `ts` and data as `json` (conventions rule 5). Every shape has a field snippet, and the twelve tool pages show theirs in place of their typed tables, with the tables' words moved into the shapes. One reader of steps, `tests/steps.ts`, serves `plan.test.ts` and `closure.test.ts`, and counts a finished step in the history. `proved()` reads host-old's tests.
+
+- **What it found:** ten pages whose note named a step that never mentioned them, fixed in the step or the note; a journal example and an expectations example that didn't fit their own page's shape; host-old's kill-switch tests proving rules 2 to 10 without naming them, now named, so rules named rose from 32 to 40. Check 1 as first written failed 83 row labels, and the manager made it mechanical; a case file per Cases page would have proved nothing, and the manager decided a page names the file and the step that runs it. Both are written on the conventions page, and their tables are in `context/reports/6.1c.md`.
+- **Changed from the plan:** `money.view`'s shape, 8.1a's, was written here, so the valuation page's example is checked. Notes stayed free text: no fixed ending was needed
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.

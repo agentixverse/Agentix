@@ -1,0 +1,14 @@
+{/* Made by packages/spec/build.ts from the shape "message", a list. Don't edit: run `bun run build` there. */}
+
+<ResponseField name="room" type={"string"} required>
+  The room's name.
+</ResponseField>
+<ResponseField name="source" type={"string"} required>
+  The release that published it.
+</ResponseField>
+<ResponseField name="sent" type={"integer"} required>
+  When it was published.
+</ResponseField>
+<ResponseField name="items" type={"object[]"} required>
+  The list of recent items, oldest first. Absent when the room sends [an error](/reference/threads/errors).
+</ResponseField>

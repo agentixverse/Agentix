@@ -97,17 +97,19 @@ If it was the price source, it stops being the source at once. Nothing can be va
 
 ## Cases
 
-| What happens | Result |
-|---|---|
-| `flatten` on a sector with an orb frozen | the frozen orb waits. Once its freeze lifts, the sweep closes it |
-| The user lifts a threshold's `reduce` while it is still breached | refused: its lifter is the threshold, which would raise it again |
-| `reduce` on a sector and on its orb, the user lifts the sector's | the orb's `reduce` still stands |
-| The host crashes during `flatten` | the next boot carries it on |
-| A trade's position is disputed during `flatten` | it stays frozen. Once the user settles the dispute, it closes |
-| Trust revoked with a stop resting | the stop stays as protection, and fills or is closed with its position |
-| The compliance officer raises `freeze` by mistake | nothing goes out on that orb until the user lifts it. It is on the record with its finding |
-| A kill on a mission whose orb has none | only that mission is covered |
-| Two reasons over one orb, one lifts | the other still stands |
+These cases are proven by host-old's tests: each row names the rule its test proves.
+
+| What happens | Result | Rule |
+|---|---|---|
+| `flatten` on a sector with an orb frozen | the frozen orb waits. Once its freeze lifts, the sweep closes it | 2 |
+| The user lifts a threshold's `reduce` while it is still breached | refused: its lifter is the threshold, which would raise it again | 4 |
+| `reduce` on a sector and on its orb, the user lifts the sector's | the orb's `reduce` still stands | 3 |
+| The host crashes during `flatten` | the next boot carries it on | 8 |
+| A trade's position is disputed during `flatten` | it stays frozen. Once the user settles the dispute, it closes | 2 |
+| Trust revoked with a stop resting | the stop stays as protection, and fills or is closed with its position | 9 |
+| The compliance officer raises `freeze` by mistake | nothing goes out on that orb until the user lifts it. It is on the record with its finding | 7 |
+| A kill on a mission whose orb has none | only that mission is covered | 2 |
+| Two reasons over one orb, one lifts | the other still stands | 3 |
 
 ## See also
 

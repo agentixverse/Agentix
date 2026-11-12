@@ -7,7 +7,8 @@
       "properties": {
         "answer": {
           "type": "string",
-          "const": "idle"
+          "const": "idle",
+          "description": "Nothing is waiting: the host waits for the next event."
         }
       },
       "required": [
@@ -21,7 +22,8 @@
       "properties": {
         "answer": {
           "type": "string",
-          "const": "gather"
+          "const": "gather",
+          "description": "It needs these tool answers: the host calls the tools, then calls `answer`."
         },
         "calls": {
           "minItems": 1,
@@ -45,7 +47,8 @@
               "deadline_ms": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 9007199254740991
+                "maximum": 9007199254740991,
+                "description": "How long to wait for the answer."
               }
             },
             "required": [
@@ -55,7 +58,8 @@
               "deadline_ms"
             ],
             "additionalProperties": false
-          }
+          },
+          "description": "The calls to make."
         }
       },
       "required": [
@@ -70,7 +74,8 @@
       "properties": {
         "answer": {
           "type": "string",
-          "const": "commit"
+          "const": "commit",
+          "description": "Save this, then send that: the host saves, sends, then calls `next`."
         },
         "save": {
           "description": "What to save, in one write: states, stores, last ids, the outbox. The host doesn't read inside it."
@@ -88,7 +93,8 @@
               "mission": {
                 "type": "integer",
                 "minimum": -9007199254740991,
-                "maximum": 9007199254740991
+                "maximum": 9007199254740991,
+                "description": "The mission that asked."
               },
               "block": {
                 "type": "string",

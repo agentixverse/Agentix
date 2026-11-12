@@ -3,45 +3,44 @@ title: "statement"
 description: "What the venue says the account holds, at one moment."
 ---
 
+import Input from "/snippets/schema/tool.statement.input.mdx";
+import Output from "/snippets/schema/tool.statement.output.mdx";
+
 <Note>**Settled, partly built.** Today the old host answers this at a web address (build plans 2.2, 3.4). As a tool, it is build plan 6.2c. [How to read the spec](/reference/conventions).</Note>
 
 `statement` answers what the venue says the account holds, at one moment. [Reconciliation](/reference/laws/reconciliation) checks Agentix's record against it.
 
 ## Schema
 
-```js
+```ts The call
 call("binance.statement", { after })
+```
+
+{/* schema: tool.statement.output.json */}
+```json A statement with one trade line
 {
-  as_of: 1793598637714,
-  next: "…",                   // where the next statement starts
-  balances: [{ amount, asset, decimals }],
-  positions: [{ assets, side, qty: { amount, asset, decimals } }],   // if the platform has positions
-  open_orders: [{ client_id, assets, side, qty, trigger_price }],
-  fees: { maker_bps, taker_bps },                                    // optional
-  lines: [                     // optional: the platform's own record since `after`
-    { id, at, client_id, kind, moved: [{ amount, asset, decimals }], note },
-  ],
+  "as_of": 1793598637714,
+  "next": "c-0001902",
+  "balances": [{ "amount": "1250000000", "asset": "binance:USDT", "decimals": 6 }, { "amount": "2000000000", "asset": "binance:SOL", "decimals": 9 }],
+  "open_orders": [{ "client_id": "a1b2c4", "assets": ["binance:SOL", "binance:USDT"], "side": "sell", "qty": { "amount": "2000000000", "asset": "binance:SOL", "decimals": 9 }, "trigger_price": "138.00" }],
+  "fees": { "maker_bps": 10, "taker_bps": 10 },
+  "lines": [
+    { "id": "t-55120", "at": 1793598600000, "client_id": "a1b2c3", "kind": "trade", "moved": [{ "amount": "-290200000", "asset": "binance:USDT", "decimals": 6 }, { "amount": "2000000000", "asset": "binance:SOL", "decimals": 9 }] }
+  ]
 }
 ```
 
 ## Fields
 
-| | Field | Is |
-|---|---|---|
-| Input | `after` | the `next` of the last statement |
-| Output | `as_of` | the moment it is of |
-| | `next` | where the next statement starts |
-| | `balances`, `positions`, `open_orders` | what the account holds |
-| | `fees` | the account's fee rates, as `{ maker_bps, taker_bps }`, in basis points (100 is 1%), when the venue says them. A maker order waits in the book; a taker order fills against one already there. Optional |
-| | `lines` | the venue's own record since `after`: trades, fees, funding, liquidations, transfers. Optional |
+The input and the answer are made from their schemas, `tool.statement.input.json` and `tool.statement.output.json`.
 
-### A line
+### Input
 
-| Field | Is |
-|---|---|
-| `client_id` | the Agentix action id, sent with every order as the platform's own order id. It matches a line to an action. 32 characters or fewer |
-| `kind` | the platform's own word, such as `trade`, `funding` or `liquidation`. Agentix keeps no list of kinds |
-| `moved` | the amounts the line moved |
+<Input />
+
+### Output
+
+<Output />
 
 ## Rules
 

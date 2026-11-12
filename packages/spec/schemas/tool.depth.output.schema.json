@@ -24,7 +24,7 @@
         "maxItems": 2,
         "description": "`[price, size]`."
       },
-      "description": "Best price first."
+      "description": "A list of `[price, size]`, best price first. Decimal strings, as in a quote."
     },
     "asks": {
       "type": "array",
@@ -47,15 +47,16 @@
         "maxItems": 2,
         "description": "`[price, size]`."
       },
-      "description": "Best price first."
+      "description": "A list of `[price, size]`, best price first. Decimal strings, as in a quote."
     },
     "as_of": {
       "type": "integer",
       "exclusiveMinimum": 0,
       "maximum": 9007199254740991,
-      "description": "Epoch ms."
+      "description": "The time this was true at the venue, in epoch ms."
     },
     "simulated": {
+      "description": "Marks made-up data.",
       "type": "boolean"
     }
   },

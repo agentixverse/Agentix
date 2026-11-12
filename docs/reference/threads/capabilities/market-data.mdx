@@ -3,27 +3,24 @@ title: "market_data"
 description: "The thread serves prices, as bars, quotes, depth, marks and funding."
 ---
 
+import Fields from "/snippets/schema/capabilities/market-data.mdx";
+
 <Note>**Settled, partly built.** Built today, for `spot`, are bars and quotes, served today as URLs a thread answers. Rooms and tools replace them in build plan 6.2c. [How to read the spec](/reference/conventions).</Note>
 
 `market_data` declares which prices a thread serves. A network thread, an extension or a data thread may declare it.
 
 ## Schema
 
-```js
-market_data: { intervals: ["1m", "1h"], history_days: 365, quotes: true, sized_quotes: false, depth: true, marks: true, funding: true }
+{/* schema: capabilities.json */}
+```json Bars, quotes, depth, marks and funding
+{ "market_data": { "intervals": ["1m", "1h"], "history_days": 365, "quotes": true, "sized_quotes": false, "depth": true, "marks": true, "funding": true } }
 ```
 
 ## Fields
 
-| Field | Allowed values | If left out |
-|---|---|---|
-| `intervals` | a whole number and `s`, `m`, `h`, `d` or `w`, such as `15m`. No months | no bars |
-| `history_days` | a whole number, 0 or more. Required with `intervals` | none |
-| `quotes` | `true` or `false` | `false` |
-| `sized_quotes` | `true` or `false` | `false` |
-| `depth` | `true` or `false` | `false` |
-| `marks` | `true` or `false` | `false` |
-| `funding` | `true` or `false` | `false` |
+Made from `capabilities.schema.json`.
+
+<Fields />
 
 ## Rules
 

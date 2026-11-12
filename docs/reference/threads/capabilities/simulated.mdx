@@ -3,21 +3,24 @@ title: "simulated"
 description: "Everything the thread says about money is made up."
 ---
 
+import Fields from "/snippets/schema/capabilities/simulated.mdx";
+
 <Note>**Built (build plans 2.1b, 2.2, 3.1e),** with [the paper venue](/reference/threads/paper-venue). [How to read the spec](/reference/conventions).</Note>
 
 `simulated` describes the whole thread. A paper network with no market data still needs it. Any thread may declare it.
 
 ## Schema
 
-```js
-simulated: false
+{/* schema: capabilities.json */}
+```json A thread that trades for real
+{ "simulated": false }
 ```
 
 ## Fields
 
-| Field | Allowed values | If left out |
-|---|---|---|
-| `simulated` | `true` or `false`. `true` means everything this thread says about money is made up | `false` |
+Made from `capabilities.schema.json`.
+
+<Fields />
 
 ## Rules
 

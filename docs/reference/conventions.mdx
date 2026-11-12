@@ -39,7 +39,7 @@ Capability pages, room pages and tool pages each follow one fixed form. A page f
 2. A rule's number never changes. A new rule goes at the end. A withdrawn rule keeps its number and says "withdrawn", as a repealed section of a law does.
 3. A test names the rules it proves, in a comment: `// proves: composer/runtime.7, composer/runtime.8`. A case file, which holds inputs and what is expected of them, names them in its `proves` list.
 4. A test that names a rule which doesn't exist fails. `packages/spec/tests/rules.test.ts` checks it, and prints how many rules a test names.
-5. A case is data: an input, and what is expected of it. The page shows it, and the test runs it. Every JSON example on a page whose schema is a file is checked against that schema.
+5. A case is data: an input, and what is expected of it. The page shows it, and the test runs it. Every JSON example on a page whose schema is a file is checked against that schema. Data is shown as `json`, naming its schema; code, such as a call or a thread written against the kit, as `ts`. No example is `js`.
 6. A schema is a file, in `packages/spec/schemas`. The page names it, and the code imports the same file.
 7. A page says what it is, never what it hopes to be. What is built and what is not are both said in the note at the top.
 8. A page is marked Settled only when it is closed, as the next section says.
@@ -59,7 +59,12 @@ A page doesn't say how to build itself. But everything it says must exist has to
 | 7 | Everything not built names a build step, and that step's finished shape includes it | something is promised with no step to build it |
 | 8 | Every link lands on text that says what the link promised | a link points at a page that never says it |
 
-Checks 1, 2, 7 and 8, and that every rule is numbered, are run by `bun test` in `packages/spec` (build plan 6.1a to 6.1e). Checks 3 to 6 need reading, so the master checks them on every page a step touches.
+Checks 1, 2, 7 and 8, that every rule is numbered, and that every page's cases are run, are tested by `packages/spec/tests/closure.test.ts` (build plan 6.1c). Checks 3 to 6 need reading, so the master checks them on every page a step touches.
+
+How the test reads two of them:
+
+- **Check 1.** A bold term in a table's first column, and every word in a page's `{/* new words: … */}` comment, is defined when it is in the glossary (its Retired words included) or a page has its title; or it sits in a definition table, where a column after the first has a header saying what the first means (Means, Meaning, What it is, Does, What it holds, Values, Shows, Effect, What happens, What it says, Allowed at first); or it is used on a page that links to the page whose definition table defines it; or it is an identifier, such as a rule id (S1), a step number or a flow's name (01 Boot).
+- **Cases.** A page with a "Cases" table names, on the line under it, the file that holds its cases. When it names the step that writes that file, the step's text names the file. A built page may say its cases are proven by its tests instead: then each row names its rule, and a test names that rule.
 
 
 ## Maturity

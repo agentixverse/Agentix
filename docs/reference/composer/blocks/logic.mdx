@@ -3,32 +3,22 @@ title: "logic"
 description: "A block that runs a CEL formula, and passes when it gives true."
 ---
 
+import Fields from "/snippets/schema/block/logic.mdx";
+
 <Note>**Settled, not built.** Build plan 6.4b. [How to read the spec](/reference/conventions).</Note>
 
 A `logic` block runs a CEL formula. `true` passes. It can keep values in its store, with `keep`, and carry directions for the scout.
 
 ## Schema
 
-```json
+{/* schema: block.json */}
+```json A breakout
 { "type": "logic", "title": "breakout", "pass": "sol.latest.body.close > sma50.latest" }
 ```
 
 ## Fields
 
-| Field | Is |
-|---|---|
-| `type` | `"logic"` |
-| `title` | the name you give it. A selector finds it by that name, lowercased, with `-` for spaces: "The Trend" is `#the-trend` |
-| `tags` | labels, found as `.tag` |
-| `bound` | `"once"`, `{ "max": 3 }`, `{ "ttl": "4h" }` or `{ "cooldown": "1h" }`. Required on a block that can pass more than once |
-| `pass` | optional. A CEL formula; `true` passes. Left out, the block passes when its turn comes and its ask, if any, is answered yes or filled |
-| `asks_scout` | `"go"` for a go or no-go, or the name of a value connection to fill |
-| `asks_user` | `"go"`: asks you for a go or no-go, in place of the scout ([the agent channel](/reference/composer/agent-channel), rule 10). Build plan 9.5 |
-| `ask` | `{ "deadline": "30s", "catch": … }`. A catch is `{ "retry": 3 }`, `{ "back": "<title>" }`, `"end_group"` or `"up"`. See [the strategy file](/reference/composer/strategy-file#a-block) |
-| `directions` | prose for the scout, sent when this block asks |
-| `on_pass` | a list of sets, each `[selector, property, value]` |
-| `keep` | what to keep in its store when it passes: `{ "name": "<CEL>" }`. At most 16 values, each at most 1 KB of JSON |
-| `no_return` | `true`: once it passes, every block before it is `locked` |
+<Fields />
 
 ## Rules
 
@@ -39,7 +29,8 @@ A `logic` block runs a CEL formula. `true` passes. It can keep values in its sto
 
 ## Example
 
-```json
+{/* schema: block.json */}
+```json A block that asks the scout
 { "type": "logic", "title": "pick size", "asks_scout": "size",
   "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
   "ask": { "deadline": "20s", "catch": "up" } }

@@ -7,13 +7,13 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 32,
-      "description": "This cancel's own id."
+      "description": "This cancel's own id. Asking again with the same id never cancels twice. 32 characters or fewer."
     },
     "target": {
       "type": "string",
       "minLength": 1,
       "maxLength": 32,
-      "description": "The resting order's `action_id`."
+      "description": "The `action_id` of the resting order to cancel."
     }
   },
   "required": [

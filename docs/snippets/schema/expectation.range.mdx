@@ -1,0 +1,22 @@
+{/* Made by packages/spec/build.ts from the shape "expectation.range". Don't edit: run `bun run build` there. */}
+
+<ResponseField name="normal" type={"number"} required>
+  The most the measure may be and still be met, in the measure's unit.
+</ResponseField>
+<ResponseField name="limit" type={"number"} required>
+  The most it may be at all. Past it, the expectation is missed. `normal` ≤ `limit`.
+</ResponseField>
+<ResponseField name="on_miss" type={"\"note\" | \"issue\" | \"wake\""}>
+  What a miss does: `note`, the default, writes it in the journal only; `issue` also opens an issue for you; `wake` also wakes the mission's scout.
+</ResponseField>
+<ResponseField name="runs" type={"object"}>
+  When drifting too often counts as a miss: `&#123; "of": 20, "drifted": 5 &#125;` means 5 drifts among the last 20 measurements of this measure, for this deployment.
+  <Expandable title="fields">
+    <ResponseField name="of" type={"integer"} required>
+      
+    </ResponseField>
+    <ResponseField name="drifted" type={"integer"} required>
+      
+    </ResponseField>
+  </Expandable>
+</ResponseField>

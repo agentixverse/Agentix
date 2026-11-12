@@ -1,0 +1,16 @@
+{/* Made by packages/spec/build.ts from the shape "capabilities", statement. Don't edit: run `bun run build` there. */}
+
+<ResponseField name="statement" type={"object"}>
+  It says what the account holds.
+  <Expandable title="fields">
+    <ResponseField name="lines" type={"boolean"}>
+      The statement lists each movement, such as a deposit, a trade or a fee. Left out: `false`.
+    </ResponseField>
+    <ResponseField name="positions" type={"boolean"}>
+      It lists the positions the account holds. Left out: `false`.
+    </ResponseField>
+    <ResponseField name="fees" type={"boolean"}>
+      It gives the account's fee rates. Left out: `false`.
+    </ResponseField>
+  </Expandable>
+</ResponseField>

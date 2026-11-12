@@ -3,6 +3,8 @@ title: "statement room"
 description: "The room statement.{orb} carries the newest statement of the orb's account."
 ---
 
+import Body from "/snippets/schema/room.statement.mdx";
+
 <Note>**Settled, not built.** Build plan 6.2c. [How to read the spec](/reference/conventions).</Note>
 
 The statement room carries the newest [statement](/reference/threads/tools/statement) of one orb's account. It is private to that orb.
@@ -15,10 +17,15 @@ Item body: [a statement](/reference/threads/tools/statement#schema).
 
 ## Fields
 
-| Field | Is |
+The body is a statement, made from `room.statement.schema.json`.
+
+<Body />
+
+The item's own fields, in this room:
+
+| Field | In this room |
 |---|---|
 | `id` | the statement's `as_of` |
-| `body` | the statement |
 
 ## Rules
 

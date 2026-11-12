@@ -6,7 +6,7 @@
     "mark": {
       "type": "string",
       "pattern": "^\\d+(\\.\\d{1,18})?$",
-      "description": "A decimal string."
+      "description": "The mark price, a decimal string."
     },
     "index": {
       "anyOf": [
@@ -19,13 +19,13 @@
           "type": "null"
         }
       ],
-      "description": "`null` if the venue has none."
+      "description": "The index price. `null` if the venue has none."
     },
     "as_of": {
       "type": "integer",
       "exclusiveMinimum": 0,
       "maximum": 9007199254740991,
-      "description": "Epoch ms."
+      "description": "The time this was true."
     }
   },
   "required": [

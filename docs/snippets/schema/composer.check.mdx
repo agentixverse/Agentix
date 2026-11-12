@@ -1,0 +1,17 @@
+{/* Made by packages/spec/build.ts from the shape "composer.check". Don't edit: run `bun run build` there. */}
+
+<AccordionGroup>
+<Accordion title="passed">
+  <ResponseField name="passed" type={"true"} required>
+    The file passed every check.
+  </ResponseField>
+</Accordion>
+<Accordion title="refused">
+  <ResponseField name="passed" type={"false"} required>
+    Refused.
+  </ResponseField>
+  <ResponseField name="refusals" type={"object[]"} required>
+    Every refusal, each with its block's number and the reason.
+  </ResponseField>
+</Accordion>
+</AccordionGroup>

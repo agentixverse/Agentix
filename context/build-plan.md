@@ -39,9 +39,9 @@ The sizes are guesses, measured against what already happened: the old host, eve
 |---|---|---|---|
 | Small | 2 | up to an hour | about 2 hours |
 | Medium | 22 | one to two hours | about 33 hours |
-| Large | 30 | two to four hours | about 90 hours |
+| Large | 29 | two to four hours | about 87 hours |
 
-**Phases 6 to 11, 54 steps, about 125 hours, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
+**Phases 6 to 11, 53 steps, about 122 hours, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
 
 When a step finishes, the history records how long it really took, and the guesses for the steps after it are corrected from that.
 
@@ -51,7 +51,7 @@ When a step finishes, the history records how long it really took, and the guess
 |---|---|
 | Built | sectors, orbs, threads in sandboxes, the door, the kill switch, reconciliation, the paper venue, tests in the studio, and strategies as flat blocks. `spot` is the one built mode, and it has traded on the Binance test network |
 | Written but not built | everything in phase 6: the composer, rooms and tools, the order block, missions with a journal, one scout per mission |
-| Next | step 6.1c |
+| Next | step 6.1d |
 
 | Phase | Is | Steps | Size |
 |---|---|---|---|
@@ -252,49 +252,6 @@ Steps 6.1e and 6.3 to 6.6b build the composer itself, in Rust, and can be tested
 
 **The order to build them in.** Mostly by number, with two changes: 6.4a, then 6.5, then 6.3, then 6.4b, since a connection's names are values a formula reads, so formulas come before connections, and both come before blocks run; and 6.7c before 6.7b, since the scout's journal needs the mission's states. 6.1e needs 6.1a's schemas. 6.1d and 6.2a to 6.2d need nothing from the Rust steps, so a second worker can take them side by side with 6.1e to 6.6b.
 
-#### 6.1c The docs test themselves
-
-**What it is.** Every data example on every page is real JSON naming the schema it fits; every field table a schema already holds is made from it; every page's cases are a case file the tests run; and the checks of "A closed page" that a machine can run are tests.
-
-**Size.** large
-
-**Read first.** `docs/reference/conventions.mdx` (rules 5 and 6, "A closed page") · `packages/spec/tests/examples.test.ts` · `packages/spec/build.ts` · `packages/spec/tests/rules.ts` · `docs/reference/glossary.mdx`
-
-**Finished shape.**
-
-Exists after this step:
-- `CONVERTED` in `packages/spec/tests/examples.test.ts` covers every page under `docs/reference/`, so each `json` block names a schema it fits, and `bun test` prints "0 code blocks still to convert" (conventions rule 5). `js` blocks remain only where a page shows code, such as a thread written against the kit.
-- `packages/spec/build.ts` writes a `<ResponseField>` snippet per shape into `docs/snippets/schema/`, and each reference page whose fields a schema holds imports it in place of a typed table (conventions rule 6).
-- One case file per page that has a "Cases" table, in `packages/spec/cases/`, shown on the page and run by a test (conventions rule 5).
-- `packages/spec/tests/closure.test.ts`, running checks 1, 2, 7 and 8 of "A closed page" and the numbering of rules (conventions "A closed page", last paragraph):
-  - check 1: every word in a page's `{/* new words: … */}` comment, and every bold term in a table's first column, is in the glossary or has its own page;
-  - check 2: every `{/* schema: x.json */}` names a file in `packages/spec/schemas/`;
-  - check 7: every "not built" note names a step that exists in `context/build-plan.md`, and that step's text names the page;
-  - check 8: every internal link lands on a page that exists, and every `#anchor` on a heading in it.
-- `packages/spec/tests/rules.ts` `proved()` also reads `host-old/**/*.test.ts`, so the tests 6.2a to 6.2d add to the old host count toward the spec (today it reads only `packages/` and `host/`).
-
-Gone after this step:
-- Every typed field table on a reference page that a schema now makes (each named in the step's commit).
-- Every code block not yet converted.
-
-**Spikes.**
-1. *Can check 7 be read by a machine?* Today's notes say "Build plan 6.2a to 6.2d." in free text. Parse `Build plan (\d+\.\d+[a-z]?)` from each `<Note>` and look the step up by its `####` heading in the plan. Decides whether notes need a fixed form, such as `Build plan 6.2a.` at the end of the note.
-
-**Do.**
-- [ ] Spike 1.
-- [ ] Widen `proved()` to `host-old/**/*.test.ts`.
-- [ ] Convert every remaining block, page by page, adding pages to `CONVERTED`.
-- [ ] Generate field snippets for every shape from 6.1a and 6.1b, and replace the typed tables.
-- [ ] Case files for each "Cases" table, and the test that runs them.
-- [ ] `closure.test.ts`, checks 1, 2, 7 and 8.
-- [ ] Fix every page the new test fails on. A page whose fix needs a later step's code is fixed in its words now, and its note names that step.
-
-**Waits on you.** Nothing.
-
-**Done when.**
-- `cd packages/spec && bun test` passes and prints "0 code blocks still to convert".
-- `cd packages/spec && bun test tests/closure.test.ts` passes.
-
 #### 6.1d The law pages on the new design
 
 **What it is.** The state machine and permutations pages describe missions that explore and go live, blocks with seven states, and one scout, in place of a manager, signals and a mission that is one trade. The old host keeps a frozen copy to be tested against.
@@ -387,7 +344,7 @@ Gone after this step:
 
 **Size.** large
 
-**Read first.** `docs/reference/threads/rooms/overview.mdx` · `docs/reference/threads/rooms/clock.mdx` · `docs/reference/threads/tools/overview.mdx` · `docs/reference/threads/errors.mdx` · `host-old/src/infrastructure/bus.ts` · `host-old/src/infrastructure/clock.ts` · `host-old/src/sandbox/sandboxes.ts` (`callSubject`, `socketFolder`) · `host-old/tests/bus.test.ts`
+**Read first.** `docs/reference/threads/rooms/overview.mdx` · `docs/reference/threads/rooms/clock.mdx` · `docs/reference/threads/rooms/data.mdx` · `docs/reference/threads/tools/overview.mdx` · `docs/reference/threads/errors.mdx` · `host-old/src/infrastructure/bus.ts` · `host-old/src/infrastructure/clock.ts` · `host-old/src/sandbox/sandboxes.ts` (`callSubject`, `socketFolder`) · `host-old/tests/bus.test.ts`
 
 **Finished shape.**
 
@@ -471,7 +428,7 @@ Gone after this step: nothing yet. The old kit modules, the host's MCP client an
 
 **Size.** large
 
-**Read first.** `docs/reference/threads/tools/bars.mdx`, `quote.mdx`, `instruments.mdx`, `status.mdx`, `statement.mdx`, `items.mdx` · `docs/reference/threads/rooms/bar.mdx`, `quote.mdx`, `statement.mdx`, `orders-report.mdx` · `docs/reference/threads/bindings/store.mdx` · `threads/*/agx.json` and `threads/*/logic/*.js` · every caller of `sandboxes.read` in `host-old/src` (listed under "Gone")
+**Read first.** `docs/reference/threads/tools/bars.mdx`, `quote.mdx`, `depth.mdx`, `mark.mdx`, `funding.mdx`, `instruments.mdx`, `status.mdx`, `statement.mdx`, `items.mdx` · `docs/reference/threads/capabilities/market-data.mdx` · `docs/reference/threads/rooms/bar.mdx`, `quote.mdx`, `depth.mdx`, `statement.mdx`, `orders-report.mdx` · `docs/reference/threads/bindings/store.mdx` · `threads/*/agx.json` and `threads/*/logic/*.js` · every caller of `sandboxes.read` in `host-old/src` (listed under "Gone")
 
 **Finished shape.**
 
@@ -610,7 +567,7 @@ Gone after this step:
 
 **Size.** medium
 
-**Read first.** `docs/reference/composer/selectors.mdx` · `docs/reference/composer/blocks/overview.mdx` "Numbers", "Properties", rules 1 and 2 · `docs/reference/composer/strategy-file.mdx` rules 5 and 8 · the `scraper` crate's `element_ref/element.rs` (the adapter to copy)
+**Read first.** `docs/reference/composer/selectors.mdx` · `docs/concepts/strategies.mdx` (the tree of blocks it builds) · `docs/reference/composer/blocks/overview.mdx` "Numbers", "Properties", rules 1 and 2 · `docs/reference/composer/strategy-file.mdx` rules 5 and 8 · the `scraper` crate's `element_ref/element.rs` (the adapter to copy)
 
 **Finished shape.**
 
@@ -898,7 +855,7 @@ Gone after this step:
 
 **Size.** large
 
-**Read first.** [Agents and missions](../docs/concepts/agents.mdx) · [the journal room](../docs/reference/threads/rooms/journal.mdx), rules 7 and 10 to 13 · [tools, "What an agent gets"](../docs/reference/threads/tools/overview.mdx) · [the agent channel, "What the scout asks the door"](../docs/reference/composer/agent-channel.mdx)
+**Read first.** [Agents and missions](../docs/concepts/agents.mdx) · [failures](../docs/concepts/failures.mdx), the scout's rows · [the journal room](../docs/reference/threads/rooms/journal.mdx), rules 7 and 10 to 13 · [tools, "What an agent gets"](../docs/reference/threads/tools/overview.mdx) · [the agent channel, "What the scout asks the door"](../docs/reference/composer/agent-channel.mdx)
 
 **Finished shape.**
 
@@ -1163,7 +1120,7 @@ Gone after this step:
 
 **Size.** large
 
-**Read first.** [Strategies, "Lanes"](../docs/concepts/strategies.mdx#lanes) and ["Deploying"](../docs/concepts/strategies.mdx#deploying) · [the kill switch](../docs/reference/laws/kill-switch.mdx), "Scope" · [orbs](../docs/concepts/orb.mdx)
+**Read first.** [the schema](../docs/reference/laws/schema.mdx), `deployments` and `missions` · [Strategies, "Lanes"](../docs/concepts/strategies.mdx#lanes) and ["Deploying"](../docs/concepts/strategies.mdx#deploying) · [the kill switch](../docs/reference/laws/kill-switch.mdx), "Scope" · [orbs](../docs/concepts/orb.mdx)
 
 **Finished shape.**
 
@@ -1455,7 +1412,7 @@ Gone after this step: nothing in code. The old app's template folders (`strategy
 **Finished shape.**
 
 Exists after this step:
-- One view shape, `money.view`: `{ usd, as_of, coverage: { priced: [asset…], unpriced: [{ asset, why }…] }, source }`. Zod `packages/spec/shapes/money-view.ts`, schema `money.view.schema.json`. `usd` is the sum of what was priced only; nothing unpriced is counted as zero or guessed. Spec: `reference/laws/valuation.mdx`, rules 1 to 4.
+- One view shape, `money.view`: `{ usd, as_of, coverage: { priced: [asset…], unpriced: [{ asset, why }…] }, source }`. Its zod `packages/spec/shapes/money-view.ts` and schema `money.view.schema.json` exist from 6.1c; this step makes every view return it, and doesn't write it again. `usd` is the sum of what was priced only; nothing unpriced is counted as zero or guessed. Spec: `reference/laws/valuation.mdx`, rules 1 to 4.
 - `GET /sectors/:id/value` and `GET /orbs/:id/value`, from the books (positions and postings), each a `money.view`. They replace `POST /sectors/:id/value` for views. Spec: `reference/laws/valuation.mdx` rule 5 and "Routes".
 - `GET /orbs/:id/balances` adds `usd` per asset with its `as_of`, or `unpriced` with the reason. Spec: valuation rule 2 and "Routes".
 - A fill's dollar value: each `fill` entry's view shows `usd` priced at the fill's own price and time, from `quote` with `at` (`threads/tools/quote.6`), worked out each time the view is read, and never written on the entry, since an entry never changes (`threads/rooms/journal.6`). Spec: valuation rule 6.
@@ -1470,7 +1427,7 @@ Gone after this step:
 
 **Do.**
 - [ ] Run the spike; record which threads answer.
-- [ ] The `money.view` shape and its schema; every view below returns it.
+- [ ] Every view below returns `money.view`, whose shape and schema exist from 6.1c.
 - [ ] `GET /sectors/:id/value` and `GET /orbs/:id/value` from the books, with coverage.
 - [ ] `usd` per asset on `GET /orbs/:id/balances`.
 - [ ] A fill's dollar value at its own price and time.
@@ -2442,7 +2399,7 @@ Gone after this step:
 
 **Size.** large
 
-**Read first.** `docs/reference/threads/bindings/wallet.mdx` · `docs/reference/threads/capabilities/sign.mdx` · `docs/reference/threads/capabilities/transfer.mdx` · `docs/reference/threads/tools/transfer.mdx` · `docs/reference/laws/door.mdx` rule 12 · `docs/reference/laws/reconciliation.mdx#where-the-money-came-from` · `docs/modes/on-chain.mdx`
+**Read first.** `docs/reference/threads/bindings/wallet.mdx` · `docs/reference/modes/pool-liquidity/overview.mdx` (its order, signed by the first chain thread) · `docs/reference/threads/capabilities/sign.mdx` · `docs/reference/threads/capabilities/transfer.mdx` · `docs/reference/threads/tools/transfer.mdx` · `docs/reference/laws/door.mdx` rule 12 · `docs/reference/laws/reconciliation.mdx#where-the-money-came-from` · `docs/modes/on-chain.mdx`
 
 **Finished shape.**
 
@@ -2468,7 +2425,7 @@ Gone after this step:
 
 **Waits on you.** Decision 25 (who may move money between orbs).
 
-**Done when.** Tests name `threads/bindings/wallet.1` to `.5` and `threads/tools/transfer.1` to `.8`: a transfer to an address added an hour ago is refused for its waiting period; one above your size waits for you; a transfer between two paper orbs posts `transfer` on both, naming one id, and neither orb's contributed money changes.
+**Done when.** The wallet page's cases run from `packages/spec/cases/wallet.json`. Tests name `threads/bindings/wallet.1` to `.5` and `threads/tools/transfer.1` to `.8`: a transfer to an address added an hour ago is refused for its waiting period; one above your size waits for you; a transfer between two paper orbs posts `transfer` on both, naming one id, and neither orb's contributed money changes.
 
 #### 12.3b Money in formulas, large enough for wei
 
@@ -2636,7 +2593,7 @@ Gone after this step: rows 1 and 2 of "What we don't know yet" answered.
 
 **Size.** large
 
-**Read first.** `docs/reference/threads/panels.mdx` · `docs/project/thread-ui-plan.mdx` ("What a panel may contain", "The frame on the web", "How the frame is hosted", "Permutations", "What has to change first") · `docs/reference/threads/manifest.mdx` (the `ui` row) · `docs/reference/threads/tools/overview.mdx`
+**Read first.** `docs/reference/threads/panels.mdx` · `docs/reference/threads/release.mdx` (`ui/`) · `docs/project/thread-ui-plan.mdx` ("What a panel may contain", "The frame on the web", "How the frame is hosted", "Permutations", "What has to change first") · `docs/reference/threads/manifest.mdx` (the `ui` row) · `docs/reference/threads/tools/overview.mdx`
 
 **Finished shape.**
 
@@ -2698,7 +2655,7 @@ Gone after this step: nothing.
 
 **Size.** medium
 
-**Read first.** `docs/reference/threads/panels.mdx` rule 8 · `docs/reference/threads/bindings/secrets.mdx` · `docs/reference/laws/state-machine.mdx#orb` · `docs/project/thread-ui-plan.mdx` ("Take your keys or secrets", "What has to change first")
+**Read first.** `docs/reference/threads/panels.mdx` rule 8 · `docs/reference/threads/capabilities/credentials.mdx` · `docs/reference/threads/bindings/secrets.mdx` · `docs/reference/laws/state-machine.mdx#orb` · `docs/project/thread-ui-plan.mdx` ("Take your keys or secrets", "What has to change first")
 
 **Finished shape.**
 
@@ -2872,6 +2829,7 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | Strategies | `POST /templates`, `POST /deployments`, `GET /deployments/:id`, `POST /deployments/:id/approve`, `POST /deployments/:id/decline`, `POST /deployments/:id/pause`, `POST /deployments/:id/resume`, `POST /deployments/:id/undeploy` | the composer: a tree of blocks, connections, selectors, the chart, and missions that explore and go live. No longer under one orb. A trade you ask for. Fitting. An exit that reads a room whose only publisher was revoked holds (composer rule 11). Screens, drawing undeploy's question from its refusal | 6.1a to 6.10b, 7.1, 7.2a, 7.2b, 7.3, 9.2e |
 | The strategy's shapes | `packages/spec/shapes/` and `packages/spec/schemas/`: the strategy file, connections, blocks, groups and the composer's call values, held by `bun test` in `packages/spec` | read by the composer (6.1e) and drawn by the studio (9.2e). Three rules only the zod source refuses, which `check` must say again (6.4a, 6.6b, 8.2a). The strategy file page "Settled" once decisions 1, 2, 3 and 17 are answered | 6.1e, 6.4a, 6.6b, 8.2a, 9.2e |
 | The bus's shapes | `packages/spec/shapes/` (`room`, `error`, `manifest`, `rooms/`, `tools/`, `journal`) and their schemas, imported by host-old as `@agentix/spec`: the manifest, the market tools, the report, the statement, the asset list and the journal's writer types | the manifest's old bus fields removed and `order_types` per the page (6.2b, 6.2c); the journal types still written in their old shape moved to the page's (6.7b, 6.7c, 6.8b); host-old's own additions to the report and the statement put on the pages or removed (6.2c) | 6.2b, 6.2c, 6.7b, 6.7c, 6.8b |
+| The docs test themselves | `bun test` in `packages/spec`: `closure.test.ts` (checks 1, 2, 7 and 8, rule numbering, and every page's cases named), `examples.test.ts` (every JSON example in the reference checked against its schema), and a field snippet per shape in `docs/snippets/schema/` | the case files the Cases pages name, each written by the step its page names (6.2a, 6.3, 6.4a, 6.4b, 6.5, 6.6a, 6.7c, 6.7d, 9.2a, 12.3a); field tables beyond the tool pages made from snippets as their shapes gain the tables' words (each owning step) | 6.2a, 6.3, 6.4a, 6.4b, 6.5, 6.6a, 6.7c, 6.7d, 9.2a, 12.3a |
 | Tests in the studio | `POST /tests`, `GET /tests/:id`, `POST /tests/:id/cancel` | a test is the whole deployment, on one pair, in a sandbox: it becomes a replay through the composer. A screen | 6.10a, 9.2e |
 | A host's insides | `GET /bus`, `GET /sandboxes`, `POST /orbs/:id/drills` | nothing: for authors and tests, so no screen | — |
 | Outside assistants | `POST /mcp`, with the token in `mcp.token` | nothing: removed by decision 46 | 6.2d |

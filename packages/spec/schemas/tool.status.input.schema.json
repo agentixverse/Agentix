@@ -7,7 +7,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 32,
-      "description": "A trade, a cancel or a transfer."
+      "description": "The action asked about: a trade, a cancel or a transfer."
     }
   },
   "required": [

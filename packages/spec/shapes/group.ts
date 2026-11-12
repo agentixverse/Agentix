@@ -18,7 +18,7 @@ const common = {
 };
 
 const Line = z.strictObject({
-  type: z.literal("line"),
+  type: z.literal("line").describe("`line`: its children run in order; when one passes, the next listens."),
   ...common,
   get children(): z.ZodType {
     return z.array(Node).min(1).describe("Blocks and groups, in order.");
@@ -26,7 +26,7 @@ const Line = z.strictObject({
 }).meta({ title: "line" });
 
 const All = z.strictObject({
-  type: z.literal("all"),
+  type: z.literal("all").describe("`all`: its children listen at the same time."),
   ...common,
   get children(): z.ZodType {
     return z.array(Node).min(1).describe("Blocks and groups, listening at the same time.");
@@ -44,7 +44,7 @@ const Branch = z.strictObject({
 /** Only the last branch lacks a guard. JSON Schema can't say it, so the composer's `check` also does
  * (runtime rule 15, "Every `if` ends in an `else`"). */
 const If = z.strictObject({
-  type: z.literal("if"),
+  type: z.literal("if").describe("`if`: its children are branches, read top to bottom; the first whose guard is true runs."),
   ...common,
   get children(): z.ZodType {
     return z

@@ -7,23 +7,26 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 32,
-      "description": "The idempotency key, and the venue's own order id. 32 characters or fewer."
+      "description": "Its id. Asking again with the same id never acts twice. 32 characters or fewer."
     },
     "amount": {
       "type": "object",
       "properties": {
         "amount": {
           "type": "string",
-          "pattern": "^-?\\d+$"
+          "pattern": "^-?\\d+$",
+          "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
         },
         "asset": {
           "type": "string",
-          "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$"
+          "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+          "description": "The asset, named `type:address`, such as `binance:SOL`."
         },
         "decimals": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 36
+          "maximum": 36,
+          "description": "How many decimal places the asset has."
         }
       },
       "required": [
@@ -32,7 +35,8 @@
         "decimals"
       ],
       "additionalProperties": false,
-      "description": "What to move. The asset is one the thread declared under `transfer.assets`."
+      "title": "An amount",
+      "description": "What to move, with `amount` a whole number in a string. The asset is one the thread declared under `transfer.assets`."
     },
     "to": {
       "type": "object",
@@ -51,7 +55,7 @@
         "address"
       ],
       "additionalProperties": false,
-      "description": "An allowed destination, with the address the door looked up."
+      "description": "A destination the user has allowed, by its name, with the address the door looked up. Whoever asks the door gives only the name."
     }
   },
   "required": [

@@ -3,6 +3,9 @@ title: "Assets"
 description: "How assets are named, how a list of them is written, and how it appears in a room's name."
 ---
 
+import Money from "/snippets/schema/money.mdx";
+import Assets from "/snippets/schema/assets.mdx";
+
 <Note>**Built, for `spot`.** [How to read the spec](/reference/conventions).</Note>
 
 What is traded is [a list of assets](/modes/assets), and each mode's spec says what its list means. Rooms, tools, orders, positions and missions key on it. Nothing reads a list except through its spec, and nothing parses a name.
@@ -11,17 +14,31 @@ What is traded is [a list of assets](/modes/assets), and each mode's spec says w
 
 An asset is named `type:address`, from the agentixverse standard. Amounts always carry their asset and decimals.
 
-```js
-{ amount: "2000000000", asset: "binance:SOL", decimals: 9 }
+{/* schema: money.json */}
+```json An amount, with its asset and decimals
+{ "amount": "2000000000", "asset": "binance:SOL", "decimals": 9 }
 ```
 
 A tool takes the list as it is:
 
-```js
-{ assets: ["binance:ETH", "binance:USDT"] }
+{/* schema: tool.depth.input.json */}
+```json A tool given a list
+{ "assets": ["binance:ETH", "binance:USDT"] }
 ```
 
 ## Fields
+
+### An amount
+
+Made from `money.schema.json`:
+
+<Money />
+
+### A list
+
+Made from `assets.schema.json`:
+
+<Assets />
 
 ### Asset names
 
@@ -50,7 +67,7 @@ market.binance.binance:ETH-binance:USDT.quote
 
 A mode declares its shape. Each place in the shape holds either one name or a list of names.
 
-```js
+```ts
 spot:             { assets: ["base", "quote"] }
 stock:            { assets: ["share"] }
 "pool::liquidity": { assets: ["first", "second"] }
@@ -66,7 +83,7 @@ stock:            { assets: ["share"] }
 
 **`readAssets` is the only way to read one.** It checks the list against its spec and hands back the names. Code never counts places.
 
-```js
+```ts
 readAssets("spot", ["ETH", "USDC"])         // { base: "ETH", quote: "USDC" }
 readAssets("spot", ["X", "Y", "Z"])         // refused: spot takes 2 assets: base, quote. Got 3
 readAssets("lend::borrow", [["ETH"], []])   // refused: owes needs at least 1. Got 0

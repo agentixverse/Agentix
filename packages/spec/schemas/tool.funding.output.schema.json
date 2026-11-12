@@ -36,7 +36,8 @@
         "at",
         "interval_ms"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "description": "The next rate: `rate`, `at`, `interval_ms`."
     },
     "past": {
       "type": "array",
@@ -59,7 +60,8 @@
           "at"
         ],
         "additionalProperties": false
-      }
+      },
+      "description": "A list of `{ rate, at }`."
     }
   },
   "required": [

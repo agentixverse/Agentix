@@ -3,6 +3,8 @@ title: "bar room"
 description: "The room market.<thread>.<assets>.bar.<interval> carries the closed bars of one list at one interval."
 ---
 
+import Body from "/snippets/schema/room.bar.mdx";
+
 <Note>**Settled, partly built.** Today a thread answers bars at a web address on its own server. The router is build plan 6.2a, and threads publishing the room is 6.2c. [How to read the spec](/reference/conventions).</Note>
 
 The bar room carries the closed bars of one [list of assets](/reference/threads/assets) at one interval.
@@ -13,18 +15,24 @@ Room: `market.<thread>.<assets>.bar.<interval>`
 
 Item body:
 
-```js
-{ open, high, low, close, volume }
+{/* schema: room.bar.json */}
+```json A bar's body
+{ "open": 144.2, "high": 145.3, "low": 143.9, "close": 145.1, "volume": 8421 }
 ```
 
 ## Fields
 
-| Field | Is |
+The body, made from `room.bar.schema.json`. Prices are plain numbers.
+
+<Body />
+
+The item's own fields, in this room:
+
+| Field | In this room |
 |---|---|
 | `id` | the time the bar opened, in epoch ms |
 | `time` | the time the bar opened |
 | `visible_at` | the time the bar closed |
-| `open`, `high`, `low`, `close`, `volume` | the first, highest, lowest and last price over the interval, and the volume traded. Plain numbers |
 
 A bar is one candle over one interval, such as one minute.
 
@@ -39,8 +47,9 @@ A bar is one candle over one interval, such as one minute.
 
 ## Example
 
-```js
-{ id: "1793102400000", time: 1793102400000, visible_at: 1793106000000, body: { open: 144.2, high: 145.3, low: 143.9, close: 145.1, volume: 8421 } }
+{/* schema: item.json */}
+```json One closed hourly bar
+{ "id": "1793102400000", "time": 1793102400000, "visible_at": 1793106000000, "body": { "open": 144.2, "high": 145.3, "low": 143.9, "close": 145.1, "volume": 8421 } }
 ```
 
 ## A thread declares

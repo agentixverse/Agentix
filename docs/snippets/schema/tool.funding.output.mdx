@@ -1,0 +1,19 @@
+{/* Made by packages/spec/build.ts from the shape "tool.funding.output". Don't edit: run `bun run build` there. */}
+
+<ResponseField name="next" type={"object"} required>
+  The next rate: `rate`, `at`, `interval_ms`.
+  <Expandable title="fields">
+    <ResponseField name="rate" type={"string"} required>
+      
+    </ResponseField>
+    <ResponseField name="at" type={"integer | null"} required>
+      `null` where funding accrues all the time.
+    </ResponseField>
+    <ResponseField name="interval_ms" type={"integer"} required>
+      Epoch ms.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+<ResponseField name="past" type={"object[]"} required>
+  A list of `&#123; rate, at &#125;`.
+</ResponseField>

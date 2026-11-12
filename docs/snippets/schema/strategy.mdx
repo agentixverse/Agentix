@@ -1,0 +1,20 @@
+{/* Made by packages/spec/build.ts from the shape "strategy". Don't edit: run `bun run build` there. */}
+
+<ResponseField name="agentix" type={"1"} required>
+  The file format's number.
+</ResponseField>
+<ResponseField name="name" type={"string"} required>
+  Lowercase letters, digits and `-`.
+</ResponseField>
+<ResponseField name="directions" type={"string"}>
+  How the user trades, in their own words. The scout reads it.
+</ResponseField>
+<ResponseField name="explore" type={"object | \"once\""}>
+  How often to check whether to start an exploration, such as `&#123; "every": "2s" &#125;`, or `once`: one exploration in the deployment's life. Read once, at deploy, and it can be changed for one deployment without a new version.
+</ResponseField>
+<ResponseField name="connections" type={"object"} required>
+  Name → connection.
+</ResponseField>
+<ResponseField name="tree" type={"group"} required>
+  One group, holding blocks and groups.
+</ResponseField>

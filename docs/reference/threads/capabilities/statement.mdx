@@ -3,23 +3,24 @@ title: "statement"
 description: "The thread reports what the venue says the account holds."
 ---
 
+import Fields from "/snippets/schema/capabilities/statement.mdx";
+
 <Note>**Settled, partly built.** Built today is a statement, met with one real venue, the Binance Spot testnet (build plan 3.4). [How to read the spec](/reference/conventions).</Note>
 
 `statement` declares which optional parts of a statement a thread sends. Only a network thread may declare it.
 
 ## Schema
 
-```js
-statement: { lines: true, positions: true, fees: true }
+{/* schema: capabilities.json */}
+```json A full statement
+{ "statement": { "lines": true, "positions": true, "fees": true } }
 ```
 
 ## Fields
 
-| Field | Allowed values | If left out |
-|---|---|---|
-| `lines` | `true` or `false`. `true`: the statement lists each movement, such as a deposit, a trade or a fee | `false` |
-| `positions` | `true` or `false`. `true`: it lists the positions the account holds | `false` |
-| `fees` | `true` or `false`. `true`: it gives the account's fee rates | `false` |
+Made from `capabilities.schema.json`.
+
+<Fields />
 
 ## Rules
 

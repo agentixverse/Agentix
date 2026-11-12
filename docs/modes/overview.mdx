@@ -13,11 +13,11 @@ Agentix aims to be a workspace for every kind of trading. Each mode is a contain
 
 A mode is named by its family, then how it's held, joined with `::`. A family with one obvious way of holding needs no second word.
 
-```js
-spot               // buy the coin
-spot::isolated     // borrow to hold it, or to short it, with margin kept apart per position
-perp::cross        // a perpetual contract, drawing on the account's shared pool
-```
+| Mode | Is |
+|---|---|
+| `spot` | buy the coin |
+| `spot::isolated` | borrow to hold it, or to short it, with margin kept apart per position |
+| `perp::cross` | a perpetual contract, drawing on the account's shared pool |
 
 The second word, when it's about margin, means the same in every family. The words and what they mean are in [the mode spec](/reference/modes/mode-spec#the-second-word).
 
@@ -75,8 +75,9 @@ The nine items are listed in [the mode spec](/reference/modes/mode-spec#the-nine
 
 **An order is what is sent: the mode's own JSON, keyed by its name, and kept whole.** A trade is one entry, and what it holds until it is sold. A broker keeps an order ticket as it was written and checks it against the product's form, and Binance's order endpoint works the same way: one call, with different fields for spot, futures and margin. So Agentix stores the order as sent, sends it to the thread as is, and never reads inside it. The tool and the capability keep the name `trade`.
 
-```js
-{ spot: { assets: ["binance:ETH", "binance:USDT"], side: "buy", qty: { amount: "10000000000000000", asset: "binance:ETH", decimals: 18 }, type: "market" } }
+{/* schema: spot.order.json */}
+```json A market buy of 0.01 ETH
+{ "spot": { "assets": ["binance:ETH", "binance:USDT"], "side": "buy", "type": "market", "qty": { "amount": "10000000000000000", "asset": "binance:ETH", "decimals": 18 } } }
 ```
 
 - **Every order has `assets` and `type`.** The list is [the mode's list](/modes/assets), and every mode's settings say which order types it allows. For `spot` they are `market`, `limit`, `stop_loss`, `stop_loss_limit`, `take_profit`, `take_profit_limit` and `oco`. Everything else is the mode's: `spot` has a side and a quantity, and `pool::liquidity` will have two amounts and a range.

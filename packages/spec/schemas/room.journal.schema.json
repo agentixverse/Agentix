@@ -83,7 +83,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -226,7 +226,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -352,7 +352,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -489,7 +489,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -514,16 +514,19 @@
                     "properties": {
                       "amount": {
                         "type": "string",
-                        "pattern": "^-?\\d+$"
+                        "pattern": "^-?\\d+$",
+                        "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
                       },
                       "asset": {
                         "type": "string",
-                        "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$"
+                        "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+                        "description": "The asset, named `type:address`, such as `binance:SOL`."
                       },
                       "decimals": {
                         "type": "integer",
                         "minimum": 0,
-                        "maximum": 36
+                        "maximum": 36,
+                        "description": "How many decimal places the asset has."
                       }
                     },
                     "required": [
@@ -531,7 +534,8 @@
                       "asset",
                       "decimals"
                     ],
-                    "additionalProperties": false
+                    "additionalProperties": false,
+                    "title": "An amount"
                   }
                 },
                 {
@@ -655,7 +659,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -780,7 +784,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -919,7 +923,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -1049,7 +1053,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -1178,7 +1182,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -1318,7 +1322,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -1472,7 +1476,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -1614,7 +1618,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -1752,7 +1756,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -1908,7 +1912,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -2037,7 +2041,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -2170,7 +2174,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -2210,7 +2214,8 @@
                   "properties": {
                     "passed": {
                       "type": "boolean",
-                      "const": true
+                      "const": true,
+                      "description": "The file passed every check."
                     }
                   },
                   "required": [
@@ -2224,7 +2229,8 @@
                   "properties": {
                     "passed": {
                       "type": "boolean",
-                      "const": false
+                      "const": false,
+                      "description": "Refused."
                     },
                     "refusals": {
                       "minItems": 1,
@@ -2260,7 +2266,8 @@
                           "reason"
                         ],
                         "additionalProperties": false
-                      }
+                      },
+                      "description": "Every refusal, each with its block's number and the reason."
                     }
                   },
                   "required": [
@@ -2390,7 +2397,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -2538,7 +2545,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -2570,7 +2577,11 @@
               ]
             },
             "value": {
-              "type": "number"
+              "description": "Null when a measure in seconds had no value by its limit (expectations rule 6).",
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "normal": {
               "type": "number"
@@ -2708,7 +2719,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -2892,7 +2903,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -3025,7 +3036,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -3193,7 +3204,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -3323,7 +3334,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -3461,7 +3472,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -3499,16 +3510,19 @@
               "properties": {
                 "amount": {
                   "type": "string",
-                  "pattern": "^-?\\d+$"
+                  "pattern": "^-?\\d+$",
+                  "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
                 },
                 "asset": {
                   "type": "string",
-                  "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$"
+                  "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+                  "description": "The asset, named `type:address`, such as `binance:SOL`."
                 },
                 "decimals": {
                   "type": "integer",
                   "minimum": 0,
-                  "maximum": 36
+                  "maximum": 36,
+                  "description": "How many decimal places the asset has."
                 }
               },
               "required": [
@@ -3517,6 +3531,7 @@
                 "decimals"
               ],
               "additionalProperties": false,
+              "title": "An amount",
               "description": "What filled, in the units the books keep the position in."
             },
             "price": {
@@ -3527,16 +3542,19 @@
               "properties": {
                 "amount": {
                   "type": "string",
-                  "pattern": "^-?\\d+$"
+                  "pattern": "^-?\\d+$",
+                  "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
                 },
                 "asset": {
                   "type": "string",
-                  "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$"
+                  "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+                  "description": "The asset, named `type:address`, such as `binance:SOL`."
                 },
                 "decimals": {
                   "type": "integer",
                   "minimum": 0,
-                  "maximum": 36
+                  "maximum": 36,
+                  "description": "How many decimal places the asset has."
                 }
               },
               "required": [
@@ -3544,23 +3562,27 @@
                 "asset",
                 "decimals"
               ],
-              "additionalProperties": false
+              "additionalProperties": false,
+              "title": "An amount"
             },
             "pnl": {
               "type": "object",
               "properties": {
                 "amount": {
                   "type": "string",
-                  "pattern": "^-?\\d+$"
+                  "pattern": "^-?\\d+$",
+                  "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
                 },
                 "asset": {
                   "type": "string",
-                  "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$"
+                  "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+                  "description": "The asset, named `type:address`, such as `binance:SOL`."
                 },
                 "decimals": {
                   "type": "integer",
                   "minimum": 0,
-                  "maximum": 36
+                  "maximum": 36,
+                  "description": "How many decimal places the asset has."
                 }
               },
               "required": [
@@ -3568,7 +3590,8 @@
                 "asset",
                 "decimals"
               ],
-              "additionalProperties": false
+              "additionalProperties": false,
+              "title": "An amount"
             },
             "moved": {
               "type": "array",
@@ -3577,16 +3600,19 @@
                 "properties": {
                   "amount": {
                     "type": "string",
-                    "pattern": "^-?\\d+$"
+                    "pattern": "^-?\\d+$",
+                    "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
                   },
                   "asset": {
                     "type": "string",
-                    "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$"
+                    "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+                    "description": "The asset, named `type:address`, such as `binance:SOL`."
                   },
                   "decimals": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 36
+                    "maximum": 36,
+                    "description": "How many decimal places the asset has."
                   }
                 },
                 "required": [
@@ -3594,7 +3620,8 @@
                   "asset",
                   "decimals"
                 ],
-                "additionalProperties": false
+                "additionalProperties": false,
+                "title": "An amount"
               }
             },
             "simulated": {
@@ -3722,7 +3749,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -3851,7 +3878,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -3978,7 +4005,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -4107,7 +4134,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -4131,16 +4158,19 @@
               "properties": {
                 "amount": {
                   "type": "string",
-                  "pattern": "^-?\\d+$"
+                  "pattern": "^-?\\d+$",
+                  "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
                 },
                 "asset": {
                   "type": "string",
-                  "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$"
+                  "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+                  "description": "The asset, named `type:address`, such as `binance:SOL`."
                 },
                 "decimals": {
                   "type": "integer",
                   "minimum": 0,
-                  "maximum": 36
+                  "maximum": 36,
+                  "description": "How many decimal places the asset has."
                 }
               },
               "required": [
@@ -4148,7 +4178,8 @@
                 "asset",
                 "decimals"
               ],
-              "additionalProperties": false
+              "additionalProperties": false,
+              "title": "An amount"
             },
             "why": {
               "type": "string"
@@ -4259,7 +4290,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -4459,7 +4490,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -4586,7 +4617,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -4730,7 +4761,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -4855,7 +4886,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -4979,7 +5010,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -5110,7 +5141,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -5237,7 +5268,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -5364,7 +5395,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -5497,7 +5528,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -5630,7 +5661,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -5759,7 +5790,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -5910,7 +5941,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -6037,7 +6068,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -6064,16 +6095,19 @@
               "properties": {
                 "amount": {
                   "type": "string",
-                  "pattern": "^-?\\d+$"
+                  "pattern": "^-?\\d+$",
+                  "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
                 },
                 "asset": {
                   "type": "string",
-                  "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$"
+                  "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+                  "description": "The asset, named `type:address`, such as `binance:SOL`."
                 },
                 "decimals": {
                   "type": "integer",
                   "minimum": 0,
-                  "maximum": 36
+                  "maximum": 36,
+                  "description": "How many decimal places the asset has."
                 }
               },
               "required": [
@@ -6081,7 +6115,8 @@
                 "asset",
                 "decimals"
               ],
-              "additionalProperties": false
+              "additionalProperties": false,
+              "title": "An amount"
             },
             "approved_by": {
               "type": "string"
@@ -6192,7 +6227,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -6322,7 +6357,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -6348,16 +6383,19 @@
                 "properties": {
                   "amount": {
                     "type": "string",
-                    "pattern": "^-?\\d+$"
+                    "pattern": "^-?\\d+$",
+                    "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
                   },
                   "asset": {
                     "type": "string",
-                    "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$"
+                    "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+                    "description": "The asset, named `type:address`, such as `binance:SOL`."
                   },
                   "decimals": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 36
+                    "maximum": 36,
+                    "description": "How many decimal places the asset has."
                   }
                 },
                 "required": [
@@ -6365,7 +6403,8 @@
                   "asset",
                   "decimals"
                 ],
-                "additionalProperties": false
+                "additionalProperties": false,
+                "title": "An amount"
               }
             },
             "lines": {
@@ -6483,7 +6522,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -6608,7 +6647,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -6632,16 +6671,19 @@
               "properties": {
                 "amount": {
                   "type": "string",
-                  "pattern": "^-?\\d+$"
+                  "pattern": "^-?\\d+$",
+                  "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
                 },
                 "asset": {
                   "type": "string",
-                  "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$"
+                  "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+                  "description": "The asset, named `type:address`, such as `binance:SOL`."
                 },
                 "decimals": {
                   "type": "integer",
                   "minimum": 0,
-                  "maximum": 36
+                  "maximum": 36,
+                  "description": "How many decimal places the asset has."
                 }
               },
               "required": [
@@ -6649,7 +6691,8 @@
                 "asset",
                 "decimals"
               ],
-              "additionalProperties": false
+              "additionalProperties": false,
+              "title": "An amount"
             },
             "why": {
               "type": "string"
@@ -6760,7 +6803,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -6784,16 +6827,19 @@
               "properties": {
                 "amount": {
                   "type": "string",
-                  "pattern": "^-?\\d+$"
+                  "pattern": "^-?\\d+$",
+                  "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
                 },
                 "asset": {
                   "type": "string",
-                  "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$"
+                  "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+                  "description": "The asset, named `type:address`, such as `binance:SOL`."
                 },
                 "decimals": {
                   "type": "integer",
                   "minimum": 0,
-                  "maximum": 36
+                  "maximum": 36,
+                  "description": "How many decimal places the asset has."
                 }
               },
               "required": [
@@ -6801,7 +6847,8 @@
                 "asset",
                 "decimals"
               ],
-              "additionalProperties": false
+              "additionalProperties": false,
+              "title": "An amount"
             },
             "usd": {
               "type": "string"
@@ -6912,7 +6959,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -7051,7 +7098,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -7186,7 +7233,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -7212,16 +7259,19 @@
                 "properties": {
                   "amount": {
                     "type": "string",
-                    "pattern": "^-?\\d+$"
+                    "pattern": "^-?\\d+$",
+                    "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
                   },
                   "asset": {
                     "type": "string",
-                    "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$"
+                    "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+                    "description": "The asset, named `type:address`, such as `binance:SOL`."
                   },
                   "decimals": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 36
+                    "maximum": 36,
+                    "description": "How many decimal places the asset has."
                   }
                 },
                 "required": [
@@ -7229,7 +7279,8 @@
                   "asset",
                   "decimals"
                 ],
-                "additionalProperties": false
+                "additionalProperties": false,
+                "title": "An amount"
               }
             }
           },
@@ -7337,7 +7388,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -7492,7 +7543,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -7623,7 +7674,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -7742,7 +7793,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -7861,7 +7912,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -7980,7 +8031,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -8099,7 +8150,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -8218,7 +8269,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "Who wrote it."
+          "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
         },
         "cause": {
           "description": "The id of what led to it, or null.",
@@ -8434,6 +8485,8 @@
   "description": "One entry of a sector's journal, as written.",
   "$defs": {
     "asset_list": {
+      "title": "A list of assets",
+      "description": "Each place an asset's full name, or a list of them, as the mode's shape says.",
       "readOnly": true,
       "type": "array",
       "items": {

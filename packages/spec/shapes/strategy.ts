@@ -25,9 +25,9 @@ export const Strategy = z
     explore: z
       .union([z.strictObject({ every: Duration }), z.literal("once")])
       .optional()
-      .describe("How often to check whether to start an exploration, or `once` in the deployment's life."),
+      .describe("How often to check whether to start an exploration, such as `{ \"every\": \"2s\" }`, or `once`: one exploration in the deployment's life. Read once, at deploy, and it can be changed for one deployment without a new version."),
     connections: z.record(ConnectionName, Connection).describe("Name → connection."),
-    tree: Group,
+    tree: Group.describe("One group, holding blocks and groups."),
   })
   .superRefine((s, ctx) => {
     const seen = new Set<string>();

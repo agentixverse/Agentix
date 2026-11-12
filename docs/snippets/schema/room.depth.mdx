@@ -1,0 +1,14 @@
+{/* Made by packages/spec/build.ts from the shape "room.depth". Don't edit: run `bun run build` there. */}
+
+<ResponseField name="bids" type={"[string, string][]"} required>
+  A list of `[price, size]`, best price first. Decimal strings, as in a quote.
+</ResponseField>
+<ResponseField name="asks" type={"[string, string][]"} required>
+  A list of `[price, size]`, best price first. Decimal strings, as in a quote.
+</ResponseField>
+<ResponseField name="as_of" type={"integer"} required>
+  The time this was true at the venue, in epoch ms.
+</ResponseField>
+<ResponseField name="simulated" type={"boolean"}>
+  Marks made-up data.
+</ResponseField>

@@ -3,25 +3,26 @@ title: "if"
 description: "A group of branches, each with a CEL guard. The first that passes is alive."
 ---
 
+import Fields from "/snippets/schema/group/if.mdx";
+
 <Note>**Settled, not built.** Build plan 6.4b. [How to read the spec](/reference/conventions).</Note>
 
 An `if` holds branches, each with a CEL guard, read top to bottom. The first branch whose guard passes is the one that runs. The last is `else`. Each branch is a `line`.
 
 ## Schema
 
-```json
+{/* schema: group.json */}
+```json Two regimes
 { "type": "if", "children": [
-  { "guard": "vol.latest < 2", "children": [ … ] },
-  { "children": [ … ] } ] }
+  { "guard": "vol.latest < 2", "children": [
+    { "type": "order", "title": "buy full", "via": "venue", "bound": "once", "fields": { "side": "buy", "type": "market", "qty": { "cel": "size" } }, "ask": { "deadline": "30s", "catch": { "retry": 3 } } } ] },
+  { "children": [
+    { "type": "order", "title": "buy half", "via": "venue", "bound": "once", "fields": { "side": "buy", "type": "market", "qty": { "cel": "size / 2" } }, "ask": { "deadline": "30s", "catch": { "retry": 3 } } } ] } ] }
 ```
 
 ## Fields
 
-| Field | Is |
-|---|---|
-| `type` | `"if"` |
-| `title`, `each` | as on [`line`](/reference/composer/groups/line#fields) |
-| `children` | branches. Each is `{ "guard": "<CEL>", "children": [...] }`, with an optional `title`. The last has no `guard`: it is the `else` |
+<Fields />
 
 ## Rules
 

@@ -13,14 +13,23 @@ export const Statement = z
   .object({
     as_of: Time.describe("The moment it is of."),
     next: z.string().optional().describe("Where the next statement starts."),
-    balances: z.array(Money),
-    positions: z.array(z.object({ assets: AssetList, side: z.enum(["long", "short"]), qty: Money })).optional(),
-    open_orders: z.array(z.object({ client_id: z.string() }).loose()).optional(),
-    fees: z.object({ maker_bps: z.number().optional(), taker_bps: z.number().optional() }).optional().describe("In basis points, when the venue says them."),
+    balances: z.array(Money).describe("What the account holds."),
+    positions: z.array(z.object({ assets: AssetList, side: z.enum(["long", "short"]), qty: Money })).optional().describe("Its positions, if the platform has them."),
+    open_orders: z.array(z.object({ client_id: z.string() }).loose()).optional().describe("Its orders still open."),
+    fees: z.object({ maker_bps: z.number().optional(), taker_bps: z.number().optional() }).optional().describe("The account's fee rates, in basis points (100 is 1%), when the venue says them. A maker order waits in the book; a taker order fills against one already there."),
     lines: z
-      .array(z.object({ id: z.string(), at: z.number().optional(), client_id: z.string().optional(), kind: z.string().describe("The platform's own word."), moved: z.array(Money), note: z.string().optional() }))
+      .array(
+        z.object({
+          id: z.string(),
+          at: z.number().optional(),
+          client_id: z.string().optional().describe("The Agentix action id, sent with every order as the platform's own order id. It matches a line to an action. 32 characters or fewer."),
+          kind: z.string().describe("The platform's own word, such as `trade`, `funding` or `liquidation`. Agentix keeps no list of kinds."),
+          moved: z.array(Money).describe("The amounts the line moved."),
+          note: z.string().optional(),
+        }),
+      )
       .optional()
-      .describe("The venue's own record since `after`."),
+      .describe("The venue's own record since `after`: trades, fees, funding, liquidations, transfers."),
   })
   .meta({ id: "statement", title: "A statement" });
 export type Statement = z.infer<typeof Statement>;

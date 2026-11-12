@@ -1,0 +1,17 @@
+{/* Made by packages/spec/build.ts from the shape "connection", room. Don't edit: run `bun run build` there. */}
+
+<ResponseField name="room" type={"string"} required>
+  The room's name, with `&#123;assets&#125;` in place of the list of assets.
+</ResponseField>
+<ResponseField name="assets" type={"string[][]"}>
+  The lists of assets, one room per list. At most 1,000.
+</ResponseField>
+<ResponseField name="last" type={"integer"} required>
+  How many items it wants. Required.
+</ResponseField>
+<ResponseField name="wake" type={"\"each\" | object"}>
+  When its messages wake a block. `each` when left out.
+</ResponseField>
+<ResponseField name="in_test" type={"\"pass\" | \"block\""}>
+  How a block that reads this behaves in a test that can't supply it. Left out, such a test is refused.
+</ResponseField>

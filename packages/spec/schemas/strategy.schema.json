@@ -18,7 +18,7 @@
       "type": "string"
     },
     "explore": {
-      "description": "How often to check whether to start an exploration, or `once` in the deployment's life.",
+      "description": "How often to check whether to start an exploration, such as `{ \"every\": \"2s\" }`, or `once`: one exploration in the deployment's life. Read once, at deploy, and it can be changed for one deployment without a new version.",
       "anyOf": [
         {
           "type": "object",
@@ -284,47 +284,43 @@
             "title": "function"
           },
           {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "trade": {
-                    "type": "string",
-                    "minLength": 1,
-                    "description": "The trading thread."
-                  },
-                  "mode": {
-                    "type": "string",
-                    "const": "spot",
-                    "description": "The portfolio mode."
-                  },
-                  "assets": {
-                    "description": "The spot order's list, `[base, quote]`. Refused inside a group with `each`, whose copy gives its own.",
-                    "minItems": 2,
-                    "maxItems": 2,
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "minLength": 1
-                    }
-                  },
-                  "in_test": {
-                    "description": "How a block that reads this behaves in a test that can't supply it. Left out, such a test is refused.",
-                    "type": "string",
-                    "enum": [
-                      "pass",
-                      "block"
-                    ]
-                  }
-                },
-                "required": [
-                  "trade",
-                  "mode"
-                ],
-                "additionalProperties": false,
-                "title": "trade, spot"
+            "type": "object",
+            "properties": {
+              "trade": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The trading thread."
+              },
+              "mode": {
+                "type": "string",
+                "const": "spot",
+                "description": "The portfolio mode."
+              },
+              "assets": {
+                "description": "The spot order's list, `[base, quote]`. Refused inside a group with `each`, whose copy gives its own.",
+                "minItems": 2,
+                "maxItems": 2,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "in_test": {
+                "description": "How a block that reads this behaves in a test that can't supply it. Left out, such a test is refused.",
+                "type": "string",
+                "enum": [
+                  "pass",
+                  "block"
+                ]
               }
-            ]
+            },
+            "required": [
+              "trade",
+              "mode"
+            ],
+            "additionalProperties": false,
+            "title": "trade, spot"
           }
         ],
         "title": "A connection",
@@ -333,6 +329,7 @@
       "description": "Name → connection."
     },
     "tree": {
+      "description": "One group, holding blocks and groups.",
       "$ref": "#/$defs/group"
     }
   },
@@ -346,205 +343,63 @@
   "title": "The strategy file",
   "description": "One strategy: its connections and its tree of blocks.",
   "$defs": {
-    "group": {
-      "anyOf": [
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "line"
-            },
-            "title": {
-              "type": "string",
-              "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
-              "description": "Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`."
-            },
-            "each": {
-              "description": "A room connection: one copy of this group per list of assets on it.",
-              "type": "string",
-              "pattern": "^[a-z][a-z0-9_]*$",
-              "not": {
-                "enum": [
-                  "self",
-                  "event"
-                ]
-              }
-            },
-            "copied_from": {
-              "description": "The template version and JSON Pointer it was copied from. Never read by the runtime.",
-              "type": "object",
-              "properties": {
-                "version": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "path": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "version",
-                "path"
-              ],
-              "additionalProperties": false
-            },
-            "children": {
-              "minItems": 1,
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/node"
-              },
-              "description": "Blocks and groups, in order."
-            }
-          },
-          "required": [
-            "type",
-            "children"
-          ],
-          "additionalProperties": false,
-          "title": "line"
+    "__schema0": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "line",
+          "description": "`line`: its children run in order; when one passes, the next listens."
         },
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "if"
-            },
-            "title": {
-              "type": "string",
-              "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
-              "description": "Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`."
-            },
-            "each": {
-              "description": "A room connection: one copy of this group per list of assets on it.",
-              "type": "string",
-              "pattern": "^[a-z][a-z0-9_]*$",
-              "not": {
-                "enum": [
-                  "self",
-                  "event"
-                ]
-              }
-            },
-            "copied_from": {
-              "description": "The template version and JSON Pointer it was copied from. Never read by the runtime.",
-              "type": "object",
-              "properties": {
-                "version": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "path": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "version",
-                "path"
-              ],
-              "additionalProperties": false
-            },
-            "children": {
-              "minItems": 2,
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "title": {
-                    "type": "string",
-                    "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
-                    "description": "Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`."
-                  },
-                  "guard": {
-                    "description": "A CEL guard. The last branch has none: it is the `else`.",
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "children": {
-                    "minItems": 1,
-                    "type": "array",
-                    "items": {
-                      "$ref": "#/$defs/node"
-                    }
-                  }
-                },
-                "required": [
-                  "children"
-                ],
-                "additionalProperties": false
-              },
-              "description": "Branches, read top to bottom. The last has no guard: it is the `else`."
-            }
-          },
-          "required": [
-            "type",
-            "children"
-          ],
-          "additionalProperties": false,
-          "title": "if"
+        "title": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
+          "description": "Yours; optional. Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`, lowercased, with `-` for spaces."
         },
-        {
+        "each": {
+          "description": "A room connection: one copy of this group per list of assets on it.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "not": {
+            "enum": [
+              "self",
+              "event"
+            ]
+          }
+        },
+        "copied_from": {
+          "description": "The template version and JSON Pointer it was copied from. Never read by the runtime.",
           "type": "object",
           "properties": {
-            "type": {
+            "version": {
               "type": "string",
-              "const": "all"
+              "minLength": 1
             },
-            "title": {
-              "type": "string",
-              "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
-              "description": "Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`."
-            },
-            "each": {
-              "description": "A room connection: one copy of this group per list of assets on it.",
-              "type": "string",
-              "pattern": "^[a-z][a-z0-9_]*$",
-              "not": {
-                "enum": [
-                  "self",
-                  "event"
-                ]
-              }
-            },
-            "copied_from": {
-              "description": "The template version and JSON Pointer it was copied from. Never read by the runtime.",
-              "type": "object",
-              "properties": {
-                "version": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "path": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "version",
-                "path"
-              ],
-              "additionalProperties": false
-            },
-            "children": {
-              "minItems": 1,
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/node"
-              },
-              "description": "Blocks and groups, listening at the same time."
+            "path": {
+              "type": "string"
             }
           },
           "required": [
-            "type",
-            "children"
+            "version",
+            "path"
           ],
-          "additionalProperties": false,
-          "title": "all"
+          "additionalProperties": false
+        },
+        "children": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/node"
+          },
+          "description": "Blocks and groups, in order."
         }
+      },
+      "required": [
+        "type",
+        "children"
       ],
-      "title": "A group",
-      "description": "A node of the tree: `line`, `if` or `all`."
+      "additionalProperties": false,
+      "title": "line"
     },
     "node": {
       "anyOf": [
@@ -563,12 +418,13 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "logic"
+              "const": "logic",
+              "description": "`logic`: runs a CEL formula; `true` passes."
             },
             "title": {
               "type": "string",
               "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
-              "description": "Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`."
+              "description": "Yours; optional. Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`, lowercased, with `-` for spaces."
             },
             "tags": {
               "description": "Labels, found as `.tag`.",
@@ -659,7 +515,7 @@
                         "back": {
                           "type": "string",
                           "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
-                          "description": "Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`."
+                          "description": "Yours; optional. Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`, lowercased, with `-` for spaces."
                         }
                       },
                       "required": [
@@ -676,7 +532,7 @@
                       "const": "up"
                     }
                   ],
-                  "description": "What a failed ask does: retry, go back to an earlier block, end the group, or fail upward."
+                  "description": "What a failed ask does: `{ \"retry\": 3 }`, `{ \"back\": \"<title>\" }` to an earlier block of its line, `\"end_group\"`, or `\"up\"` to fail its group."
                 }
               },
               "required": [
@@ -684,7 +540,7 @@
                 "catch"
               ],
               "additionalProperties": false,
-              "description": "How long it waits for the door or the scout, and what it does when the ask fails."
+              "description": "On any block that asks the door or the scout: how long it waits, and what it does when the ask fails."
             },
             "directions": {
               "description": "Prose for the scout, sent when this block notifies or asks.",
@@ -779,12 +635,13 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "listen"
+              "const": "listen",
+              "description": "`listen`: reacts when new items arrive on `on`."
             },
             "title": {
               "type": "string",
               "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
-              "description": "Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`."
+              "description": "Yours; optional. Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`, lowercased, with `-` for spaces."
             },
             "tags": {
               "description": "Labels, found as `.tag`.",
@@ -875,7 +732,7 @@
                         "back": {
                           "type": "string",
                           "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
-                          "description": "Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`."
+                          "description": "Yours; optional. Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`, lowercased, with `-` for spaces."
                         }
                       },
                       "required": [
@@ -892,7 +749,7 @@
                       "const": "up"
                     }
                   ],
-                  "description": "What a failed ask does: retry, go back to an earlier block, end the group, or fail upward."
+                  "description": "What a failed ask does: `{ \"retry\": 3 }`, `{ \"back\": \"<title>\" }` to an earlier block of its line, `\"end_group\"`, or `\"up\"` to fail its group."
                 }
               },
               "required": [
@@ -900,7 +757,7 @@
                 "catch"
               ],
               "additionalProperties": false,
-              "description": "How long it waits for the door or the scout, and what it does when the ask fails."
+              "description": "On any block that asks the door or the scout: how long it waits, and what it does when the ask fails."
             },
             "directions": {
               "description": "Prose for the scout, sent when this block notifies or asks.",
@@ -982,12 +839,13 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "order"
+              "const": "order",
+              "description": "`order`: asks the door to place the mode's order."
             },
             "title": {
               "type": "string",
               "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
-              "description": "Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`."
+              "description": "Yours; optional. Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`, lowercased, with `-` for spaces."
             },
             "tags": {
               "description": "Labels, found as `.tag`.",
@@ -1078,7 +936,7 @@
                         "back": {
                           "type": "string",
                           "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
-                          "description": "Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`."
+                          "description": "Yours; optional. Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`, lowercased, with `-` for spaces."
                         }
                       },
                       "required": [
@@ -1095,7 +953,7 @@
                       "const": "up"
                     }
                   ],
-                  "description": "What a failed ask does: retry, go back to an earlier block, end the group, or fail upward."
+                  "description": "What a failed ask does: `{ \"retry\": 3 }`, `{ \"back\": \"<title>\" }` to an earlier block of its line, `\"end_group\"`, or `\"up\"` to fail its group."
                 }
               },
               "required": [
@@ -1103,7 +961,7 @@
                 "catch"
               ],
               "additionalProperties": false,
-              "description": "How long it waits for the door or the scout, and what it does when the ask fails."
+              "description": "On any block that asks the door or the scout: how long it waits, and what it does when the ask fails."
             },
             "directions": {
               "description": "Prose for the scout, sent when this block notifies or asks.",
@@ -1183,15 +1041,15 @@
                   "normal": {
                     "type": "number",
                     "minimum": 0,
-                    "description": "The most the measure may be and still be met."
+                    "description": "The most the measure may be and still be met, in the measure's unit."
                   },
                   "limit": {
                     "type": "number",
                     "minimum": 0,
-                    "description": "The most it may be at all."
+                    "description": "The most it may be at all. Past it, the expectation is missed. `normal` ≤ `limit`."
                   },
                   "on_miss": {
-                    "description": "What a miss does. `note` when left out.",
+                    "description": "What a miss does: `note`, the default, writes it in the journal only; `issue` also opens an issue for you; `wake` also wakes the mission's scout.",
                     "type": "string",
                     "enum": [
                       "note",
@@ -1200,7 +1058,7 @@
                     ]
                   },
                   "runs": {
-                    "description": "When drifting too often counts as a miss.",
+                    "description": "When drifting too often counts as a miss: `{ \"of\": 20, \"drifted\": 5 }` means 5 drifts among the last 20 measurements of this measure, for this deployment.",
                     "type": "object",
                     "properties": {
                       "of": {
@@ -1225,7 +1083,8 @@
                   "normal",
                   "limit"
                 ],
-                "additionalProperties": false
+                "additionalProperties": false,
+                "title": "A range"
               },
               "description": "The ranges this order is measured against, by measure."
             }
@@ -2857,6 +2716,154 @@
           "title": "oco"
         }
       ]
+    },
+    "group": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/__schema0"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "if",
+              "description": "`if`: its children are branches, read top to bottom; the first whose guard is true runs."
+            },
+            "title": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
+              "description": "Yours; optional. Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`, lowercased, with `-` for spaces."
+            },
+            "each": {
+              "description": "A room connection: one copy of this group per list of assets on it.",
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "not": {
+                "enum": [
+                  "self",
+                  "event"
+                ]
+              }
+            },
+            "copied_from": {
+              "description": "The template version and JSON Pointer it was copied from. Never read by the runtime.",
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "version",
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            "children": {
+              "minItems": 2,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
+                    "description": "Yours; optional. Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`, lowercased, with `-` for spaces."
+                  },
+                  "guard": {
+                    "description": "A CEL guard. The last branch has none: it is the `else`.",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "children": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/node"
+                    }
+                  }
+                },
+                "required": [
+                  "children"
+                ],
+                "additionalProperties": false
+              },
+              "description": "Branches, read top to bottom. The last has no guard: it is the `else`."
+            }
+          },
+          "required": [
+            "type",
+            "children"
+          ],
+          "additionalProperties": false,
+          "title": "if"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "all",
+              "description": "`all`: its children listen at the same time."
+            },
+            "title": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
+              "description": "Yours; optional. Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`, lowercased, with `-` for spaces."
+            },
+            "each": {
+              "description": "A room connection: one copy of this group per list of assets on it.",
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "not": {
+                "enum": [
+                  "self",
+                  "event"
+                ]
+              }
+            },
+            "copied_from": {
+              "description": "The template version and JSON Pointer it was copied from. Never read by the runtime.",
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "version",
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            "children": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/node"
+              },
+              "description": "Blocks and groups, listening at the same time."
+            }
+          },
+          "required": [
+            "type",
+            "children"
+          ],
+          "additionalProperties": false,
+          "title": "all"
+        }
+      ],
+      "title": "A group",
+      "description": "A node of the tree: `line`, `if` or `all`."
     }
   }
 }

@@ -10,12 +10,13 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "logic"
+              "const": "logic",
+              "description": "`logic`: runs a CEL formula; `true` passes."
             },
             "title": {
               "type": "string",
               "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
-              "description": "Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`."
+              "description": "Yours; optional. Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`, lowercased, with `-` for spaces."
             },
             "tags": {
               "description": "Labels, found as `.tag`.",
@@ -106,7 +107,7 @@
                         "back": {
                           "type": "string",
                           "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
-                          "description": "Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`."
+                          "description": "Yours; optional. Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`, lowercased, with `-` for spaces."
                         }
                       },
                       "required": [
@@ -123,7 +124,7 @@
                       "const": "up"
                     }
                   ],
-                  "description": "What a failed ask does: retry, go back to an earlier block, end the group, or fail upward."
+                  "description": "What a failed ask does: `{ \"retry\": 3 }`, `{ \"back\": \"<title>\" }` to an earlier block of its line, `\"end_group\"`, or `\"up\"` to fail its group."
                 }
               },
               "required": [
@@ -131,7 +132,7 @@
                 "catch"
               ],
               "additionalProperties": false,
-              "description": "How long it waits for the door or the scout, and what it does when the ask fails."
+              "description": "On any block that asks the door or the scout: how long it waits, and what it does when the ask fails."
             },
             "directions": {
               "description": "Prose for the scout, sent when this block notifies or asks.",
@@ -226,12 +227,13 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "listen"
+              "const": "listen",
+              "description": "`listen`: reacts when new items arrive on `on`."
             },
             "title": {
               "type": "string",
               "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
-              "description": "Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`."
+              "description": "Yours; optional. Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`, lowercased, with `-` for spaces."
             },
             "tags": {
               "description": "Labels, found as `.tag`.",
@@ -322,7 +324,7 @@
                         "back": {
                           "type": "string",
                           "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
-                          "description": "Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`."
+                          "description": "Yours; optional. Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`, lowercased, with `-` for spaces."
                         }
                       },
                       "required": [
@@ -339,7 +341,7 @@
                       "const": "up"
                     }
                   ],
-                  "description": "What a failed ask does: retry, go back to an earlier block, end the group, or fail upward."
+                  "description": "What a failed ask does: `{ \"retry\": 3 }`, `{ \"back\": \"<title>\" }` to an earlier block of its line, `\"end_group\"`, or `\"up\"` to fail its group."
                 }
               },
               "required": [
@@ -347,7 +349,7 @@
                 "catch"
               ],
               "additionalProperties": false,
-              "description": "How long it waits for the door or the scout, and what it does when the ask fails."
+              "description": "On any block that asks the door or the scout: how long it waits, and what it does when the ask fails."
             },
             "directions": {
               "description": "Prose for the scout, sent when this block notifies or asks.",
@@ -429,12 +431,13 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "order"
+              "const": "order",
+              "description": "`order`: asks the door to place the mode's order."
             },
             "title": {
               "type": "string",
               "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
-              "description": "Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`."
+              "description": "Yours; optional. Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`, lowercased, with `-` for spaces."
             },
             "tags": {
               "description": "Labels, found as `.tag`.",
@@ -525,7 +528,7 @@
                         "back": {
                           "type": "string",
                           "pattern": "^[A-Za-z][A-Za-z0-9 -]*$",
-                          "description": "Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`."
+                          "description": "Yours; optional. Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`, lowercased, with `-` for spaces."
                         }
                       },
                       "required": [
@@ -542,7 +545,7 @@
                       "const": "up"
                     }
                   ],
-                  "description": "What a failed ask does: retry, go back to an earlier block, end the group, or fail upward."
+                  "description": "What a failed ask does: `{ \"retry\": 3 }`, `{ \"back\": \"<title>\" }` to an earlier block of its line, `\"end_group\"`, or `\"up\"` to fail its group."
                 }
               },
               "required": [
@@ -550,7 +553,7 @@
                 "catch"
               ],
               "additionalProperties": false,
-              "description": "How long it waits for the door or the scout, and what it does when the ask fails."
+              "description": "On any block that asks the door or the scout: how long it waits, and what it does when the ask fails."
             },
             "directions": {
               "description": "Prose for the scout, sent when this block notifies or asks.",
@@ -630,15 +633,15 @@
                   "normal": {
                     "type": "number",
                     "minimum": 0,
-                    "description": "The most the measure may be and still be met."
+                    "description": "The most the measure may be and still be met, in the measure's unit."
                   },
                   "limit": {
                     "type": "number",
                     "minimum": 0,
-                    "description": "The most it may be at all."
+                    "description": "The most it may be at all. Past it, the expectation is missed. `normal` ≤ `limit`."
                   },
                   "on_miss": {
-                    "description": "What a miss does. `note` when left out.",
+                    "description": "What a miss does: `note`, the default, writes it in the journal only; `issue` also opens an issue for you; `wake` also wakes the mission's scout.",
                     "type": "string",
                     "enum": [
                       "note",
@@ -647,7 +650,7 @@
                     ]
                   },
                   "runs": {
-                    "description": "When drifting too often counts as a miss.",
+                    "description": "When drifting too often counts as a miss: `{ \"of\": 20, \"drifted\": 5 }` means 5 drifts among the last 20 measurements of this measure, for this deployment.",
                     "type": "object",
                     "properties": {
                       "of": {
@@ -672,7 +675,8 @@
                   "normal",
                   "limit"
                 ],
-                "additionalProperties": false
+                "additionalProperties": false,
+                "title": "A range"
               },
               "description": "The ranges this order is measured against, by measure."
             }

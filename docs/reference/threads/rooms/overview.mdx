@@ -3,6 +3,9 @@ title: "Rooms"
 description: "A room is a named place a thread publishes lists in. Items, messages, names, and the rules of the bus."
 ---
 
+import Item from "/snippets/schema/item.mdx";
+import Message from "/snippets/schema/message.mdx";
+
 <Note>**Settled, partly built.** Built today (build plan 1.3 and 2.6): the router, which keeps the newest message of each room and a queue for each listener, and one binding for each permission. Threads publish one message at a time. The two verbs, lists, the kit and the clock rooms are build plan 6.2a. [How to read the spec](/reference/conventions).</Note>
 
 A room is a named place a thread publishes lists of recent items in. The host routes; it doesn't make data or trade.
@@ -11,15 +14,16 @@ A room is a named place a thread publishes lists of recent items in. The host ro
 
 A message:
 
-```js
+{/* schema: message.json */}
+```json A message of two hourly bars
 {
-  room: "market.binance.binance:SOL-binance:USDT.bar.1h",
-  source: "binance@1.2.0",                     // the release that published it
-  sent: 1793109600412,                         // when it was published
-  items: [
-    { id: "1793102400000", time: 1793102400000, visible_at: 1793106000000, body: { open: 144.2, high: 145.3, low: 143.9, close: 145.1, volume: 8421 } },
-    { id: "1793106000000", time: 1793106000000, visible_at: 1793109600000, body: { open: 145.1, high: 146.0, low: 144.8, close: 145.7, volume: 6130 } },
-  ],
+  "room": "market.binance.binance:SOL-binance:USDT.bar.1h",
+  "source": "binance@1.2.0",
+  "sent": 1793109600412,
+  "items": [
+    { "id": "1793102400000", "time": 1793102400000, "visible_at": 1793106000000, "body": { "open": 144.2, "high": 145.3, "low": 143.9, "close": 145.1, "volume": 8421 } },
+    { "id": "1793106000000", "time": 1793106000000, "visible_at": 1793109600000, "body": { "open": 145.1, "high": 146.0, "low": 144.8, "close": 145.7, "volume": 6130 } }
+  ]
 }
 ```
 
@@ -46,21 +50,15 @@ The composer, an agent, a panel and a thread use the same two.
 
 ### Item
 
-| Field | Is |
-|---|---|
-| `id` | unique in its room, chosen by the thread. A closed bar's id is its open time |
-| `time` | when it was true at its source, in epoch ms |
-| `visible_at` | when the thread could first know it. Left out when it is the same as `time`. A replay hands items over in this order |
-| `body` | the data, fitting the room's schema |
+Made from `item.schema.json`.
+
+<Item />
 
 ### Message
 
-| Field | Is |
-|---|---|
-| `room` | the room's name |
-| `source` | the release that published it |
-| `sent` | when it was published |
-| `items` | the list of recent items, oldest first. Absent when the room sends [an error](/reference/threads/errors) |
+Made from `message.schema.json`.
+
+<Message />
 
 ### Room names
 
@@ -115,7 +113,7 @@ Each worker has one private Unix socket, which the kit owns. The host sends thre
 
 A weather thread: it never trades, it polls every five minutes, and it serves its own past.
 
-```js
+```ts
 import { thread, publish } from "agentix:thread";
 
 let mine = [];
@@ -134,6 +132,8 @@ export default thread({
 ```
 
 ### Cases
+
+These cases are run by `host-old/tests/bus.test.ts`, written by build plan 6.2a.
 
 | Case | What happens |
 |---|---|

@@ -3,6 +3,8 @@ title: "orders report room"
 description: "The room orders.{orb}.report carries one item per report of the orb's orders."
 ---
 
+import Body from "/snippets/schema/room.orders-report.mdx";
+
 <Note>**Settled, not built.** Build plan 6.2c. [How to read the spec](/reference/conventions).</Note>
 
 The orders report room carries one item for each new report of an order on one orb. It is private to that orb.
@@ -13,9 +15,17 @@ Room: `orders.{orb}.report`
 
 Item body: [a report](/reference/threads/tools/trade#fields).
 
-```js
-{ action_id, state, filled, price, fee, pnl, moved, simulated, at }
+{/* schema: room.orders-report.json */}
+```json A report: a stop resting
+{ "action_id": "a1b2c4", "state": "resting", "simulated": false, "at": 1793106002000 }
 ```
+
+
+## Fields
+
+The body is a report, as `trade` answers, made from `room.orders-report.schema.json`.
+
+<Body />
 
 ## Rules
 

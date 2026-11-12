@@ -3,7 +3,7 @@
  * The package's own exports, for code that imports the shapes, are below.
  */
 import type { z } from "zod";
-import { Block } from "./block";
+import { Block, Range } from "./block";
 import { Answer } from "./composer.answer";
 import { CheckResult } from "./composer.check";
 import { Event } from "./composer.event";
@@ -12,8 +12,9 @@ import { ThresholdResult } from "./composer.threshold";
 import { Connection } from "./connection";
 import { ThreadError } from "./error";
 import { Group } from "./group";
-import { Entry } from "./journal";
-import { Manifest } from "./manifest";
+import { Entry, EntryHead } from "./journal";
+import { Capabilities, Manifest } from "./manifest";
+import { MoneyView } from "./money-view";
 import { Item, Message } from "./room";
 import { Bar } from "./rooms/bar";
 import { ClockBody } from "./rooms/clock";
@@ -28,6 +29,7 @@ import { Items, ItemsInput } from "./tools/items";
 import { Mark, MarkInput } from "./tools/mark";
 import { Quote, QuoteInput } from "./tools/quote";
 import { Statement, StatementInput } from "./tools/statement";
+import { AssetList, Money } from "./values";
 import { StatusInput } from "./tools/status";
 import { Report, TradeInput } from "./tools/trade";
 import { TransferInput, TransferReport } from "./tools/transfer";
@@ -37,6 +39,7 @@ export const SHAPES: Record<string, z.ZodType> = {
   strategy: Strategy,
   connection: Connection,
   block: Block,
+  "expectation.range": Range,
   group: Group,
   "composer.check": CheckResult,
   "composer.rooms": Rooms,
@@ -47,6 +50,10 @@ export const SHAPES: Record<string, z.ZodType> = {
   message: Message,
   error: ThreadError,
   manifest: Manifest,
+  capabilities: Capabilities,
+  money: Money,
+  "money.view": MoneyView,
+  assets: AssetList,
   "room.bar": Bar,
   "room.quote": Quote,
   "room.depth": Depth,
@@ -54,6 +61,7 @@ export const SHAPES: Record<string, z.ZodType> = {
   "room.statement": Statement,
   "room.clock": ClockBody,
   "room.journal": Entry,
+  "journal.head": EntryHead,
   "tool.bars.input": BarsInput,
   "tool.bars.output": Bars,
   "tool.quote.input": QuoteInput,

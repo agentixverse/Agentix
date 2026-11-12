@@ -3,28 +3,35 @@ title: "funding"
 description: "What longs and shorts pay each other on a perpetual."
 ---
 
+import Input from "/snippets/schema/tool.funding.input.mdx";
+import Output from "/snippets/schema/tool.funding.output.mdx";
+
 <Note>**Settled, not built.** Build plan 6.2c. [How to read the spec](/reference/conventions).</Note>
 
 `funding` answers the funding rate of a perpetual, a contract with no end date. The rate is what buyers and sellers of the contract pay each other to keep its price near the coin's.
 
 ## Schema
 
-```js
+```ts
 call("binance.funding", { assets, from, to })
 ```
 
-```js
-{ next: { rate: "0.0001", at, interval_ms }, past: [{ rate, at }] }
+{/* schema: tool.funding.output.json */}
+```json The next rate and one past
+{ "next": { "rate": "0.0001", "at": 1793116800000, "interval_ms": 28800000 }, "past": [{ "rate": "0.00008", "at": 1793088000000 }] }
 ```
 
 ## Fields
 
-| | Field | Is |
-|---|---|---|
-| Input | `assets` | the list |
-| | `from`, `to` | the range |
-| Output | `next` | the next rate: `rate`, `at`, `interval_ms` |
-| | `past` | a list of `{ rate, at }` |
+The input and the answer are made from their schemas, `tool.funding.input.json` and `tool.funding.output.json`.
+
+### Input
+
+<Input />
+
+### Output
+
+<Output />
 
 ## Rules
 

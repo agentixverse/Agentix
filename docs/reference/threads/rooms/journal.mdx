@@ -3,6 +3,9 @@ title: "journal room"
 description: "The room journal.<sector>.<mission> carries one mission's journal, entry by entry."
 ---
 
+import Head from "/snippets/schema/journal.head.mdx";
+import Entry from "/snippets/schema/room.journal.mdx";
+
 <Note>**Settled, partly built.** Today there is one journal per sector. An entry's mission is inside its content or cause, and there is no room. A mission on every entry, the narrative entry types and the room are build plan 6.7a. [How to read the spec](/reference/conventions).</Note>
 
 A journal room carries the entries of one mission, in the order they were written. A second room carries the entries that belong to no mission.
@@ -16,26 +19,29 @@ A journal room carries the entries of one mission, in the order they were writte
 
 Item body, the entry as written:
 
-```js
-{ id, sector_id, mission_id, deployment_id, seq, type, at, visible_at, by, cause, content }
+{/* schema: room.journal.json */}
+```json An entry: the user writes to the mission's scout
+{ "id": 90121, "sector_id": 4, "mission_id": 31, "deployment_id": null, "seq": 48230,
+  "type": "chat", "at": 1793106300000, "visible_at": 1793106300000,
+  "by": { "kind": "user" }, "cause": null,
+  "content": { "text": "Why did you pick 80?" } }
 ```
 
 ## Fields
 
-| Field | Is |
+What every entry carries, made from `journal.head.schema.json`:
+
+<Head />
+
+The room's name and the item's own fields, in this room:
+
+| Field | In this room |
 |---|---|
 | `<sector>` | the sector's id |
 | `<mission>` | the mission's id |
 | `id` (the item's) | the entry's `id` |
 | `time` | the entry's `at` |
 | `visible_at` | the entry's `visible_at` |
-| `body.mission_id` | the mission the entry belongs to, or `null` |
-| `body.deployment_id` | the deployment the entry is about while it is `fitting`, or `null` |
-| `body.seq` | the entry's order in its sector |
-| `body.type` | the entry's type |
-| `body.by` | who wrote it, as `{ kind }`: one of `thread`, `composer`, `scout`, `compliance`, `door`, `policy`, `user` or `host` |
-| `body.cause` | the id of what led to it, or `null` |
-| `body.content` | the type's own fields. Money is always `{ amount, asset, decimals }` |
 
 ### Entry types in a mission's journal
 
@@ -99,6 +105,13 @@ A thread's own types, from `contributes.journal_types` in its manifest, are publ
 | `user.answered` | your answer to a block that asked you: the block, and `yes` or `no` |
 | `user.feedback` | `about`, the `seq` of the entry it is about; `rating`, `up` or `down`, or `null`; and `comment`, text up to 2,000 characters, or `null`. At least one of `rating` and `comment` is given |
 
+
+### Every entry, by type
+
+Each type's fields, made from `room.journal.schema.json`. The narrative table above says what each one means.
+
+<Entry />
+
 ## Rules
 
 1. A mission's journal begins with `mission.started`, when the mission starts exploring, and its last entry of the mission's life is `mission.closed`. The sector holds every entry once; a mission's journal is the entries that carry its `mission_id`.
@@ -130,17 +143,25 @@ A thread's own types, from `contributes.journal_types` in its manifest, are publ
 
 One mission, from exploring to closed:
 
-```js
-{ seq: 48210, type: "mission.started", mission_id: 31, by: { kind: "host" } }
-{ seq: 48214, type: "block.asked",     mission_id: 31, by: { kind: "composer" },
-  content: { block: "1.2", title: "pick size", directions: "Pick a size between 50 and 150.", deadline_ms: 20000 } }
-{ seq: 48215, type: "scout.said",      mission_id: 31, by: { kind: "scout" },
-  content: { kind: "analysis", text: "News is mixed, so I'm staying small.", confidence: 0.6 } }
-{ seq: 48216, type: "scout.answered",  mission_id: 31, by: { kind: "scout" },
-  content: { tool: "fill", input: { selector: "#pick-size", field: "size", value: 80 }, changed: ["1.2"], refused: [] } }
-{ seq: 48219, type: "fill",            mission_id: 31, by: { kind: "door" }, cause: "act_41c" }
-{ seq: 48220, type: "mission.live",    mission_id: 31, by: { kind: "host" } }
-{ seq: 48302, type: "mission.closed",  mission_id: 31, by: { kind: "host" } }
+| `seq` | `type` | `by` | What it says |
+|---|---|---|---|
+| 48210 | `mission.started` | `host` | the deployment, its version and its lane |
+| 48214 | `block.asked` | `composer` | block 1.2 asks the scout to pick `size`, by its deadline |
+| 48215 | `scout.said` | `scout` | "News is mixed, so I'm staying small.", with a confidence of 0.6 |
+| 48216 | `scout.answered` | `scout` | `fill` on `#pick-size`: changed 1.2, refused nothing |
+| 48219 | `fill` | `door` | the buy filled, citing its action |
+| 48220 | `mission.live` | `host` | the first fill, entry 48219 |
+| 48302 | `mission.closed` | `host` | what it realized, and what closed it |
+
+The block's question, as written:
+
+{/* schema: room.journal.json */}
+```json block.asked
+{ "id": 90044, "sector_id": 4, "mission_id": 31, "deployment_id": null, "seq": 48214,
+  "type": "block.asked", "at": 1793106000500, "visible_at": 1793106000500,
+  "by": { "kind": "composer" }, "cause": "e-1793106000000",
+  "content": { "block": "1.2", "title": "pick size", "directions": "Pick a size between 50 and 150.",
+               "values": { "news.latest.body.score": -0.1 }, "deadline": 1793106020500, "to": "scout" } }
 ```
 
 ## See also

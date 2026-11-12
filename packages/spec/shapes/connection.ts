@@ -65,7 +65,7 @@ const Trade = z.union([
 ]);
 
 export const Connection = z
-  .union([...Value.options, Room, Function, Trade])
+  .union([...Value.options, Room, Function, ...Trade.options])
   .meta({ title: "A connection", description: "A named source the blocks read: a value, a room, a tool's answer, or the thread its orders go to." });
 
 export type Connection = z.infer<typeof Connection>;

@@ -3,33 +3,35 @@ title: "quote"
 description: "The best bid and ask of one list, now or at a past time."
 ---
 
+import Input from "/snippets/schema/tool.quote.input.mdx";
+import Output from "/snippets/schema/tool.quote.output.mdx";
+
 <Note>**Settled, partly built.** Today the old host answers this at a web address (build plan 2.4). As a tool, it is build plan 6.2c. [How to read the spec](/reference/conventions).</Note>
 
 `quote` answers what one unit of the list's base is worth, in its `price_asset`, according to the thread, at one moment.
 
 ## Schema
 
-```js
+```ts
 call("binance.quote", { assets, at, size })   // best bid and ask; no `at` means now
 ```
 
-```js
-{ bid: "3117.20", bid_size: "1.5", ask: "3117.30", ask_size: "0.8", as_of: 1793106000000, simulated: true }
+{/* schema: tool.quote.output.json */}
+```json A quote
+{ "bid": "3117.20", "bid_size": "1.5", "ask": "3117.30", "ask_size": "0.8", "as_of": 1793106000000, "simulated": true }
 ```
 
 ## Fields
 
-| | Field | Is |
-|---|---|---|
-| Input | `assets` | the list |
-| | `at` | a past time, in epoch ms. Left out, it means now |
-| | `size` | the quantity to price, for a venue where the price depends on it |
-| Output | `bid`, `ask` | decimal strings. `null` for an empty side |
-| | `bid_size`, `ask_size` | decimal strings. `null` if unknown |
-| | `as_of` | required. The time this was true at the venue, in epoch ms |
-| | `size` | echoed when asked |
-| | `closed` | `true` when the market isn't trading |
-| | `simulated` | marks made-up data |
+The input and the answer are made from their schemas, `tool.quote.input.json` and `tool.quote.output.json`.
+
+### Input
+
+<Input />
+
+### Output
+
+<Output />
 
 ## Rules
 

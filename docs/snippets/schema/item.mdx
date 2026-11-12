@@ -1,0 +1,14 @@
+{/* Made by packages/spec/build.ts from the shape "item". Don't edit: run `bun run build` there. */}
+
+<ResponseField name="id" type={"string"} required>
+  Unique in its room, chosen by the thread. A closed bar's id is its open time.
+</ResponseField>
+<ResponseField name="time" type={"integer"} required>
+  When it was true at its source, in epoch ms.
+</ResponseField>
+<ResponseField name="visible_at" type={"integer"}>
+  When the thread could first know it. Left out when it is the same as `time`. A replay hands items over in this order.
+</ResponseField>
+<ResponseField name="body" type={"any"} required>
+  The data, fitting the room's schema.
+</ResponseField>

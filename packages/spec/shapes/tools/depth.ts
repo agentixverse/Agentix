@@ -6,14 +6,14 @@
 import { z } from "zod";
 import { AssetList, Decimal, Time } from "../values";
 
-export const DepthInput = z.strictObject({ assets: AssetList }).meta({ title: "depth, input" });
+export const DepthInput = z.strictObject({ assets: AssetList.describe("The list.") }).meta({ title: "depth, input" });
 
 const Level = z.tuple([Decimal, Decimal]).describe("`[price, size]`.");
 export const Depth = z
   .object({
-    bids: z.array(Level).describe("Best price first."),
-    asks: z.array(Level).describe("Best price first."),
-    as_of: Time,
-    simulated: z.boolean().optional(),
+    bids: z.array(Level).describe("A list of `[price, size]`, best price first. Decimal strings, as in a quote."),
+    asks: z.array(Level).describe("A list of `[price, size]`, best price first. Decimal strings, as in a quote."),
+    as_of: Time.describe("The time this was true at the venue, in epoch ms."),
+    simulated: z.boolean().optional().describe("Marks made-up data."),
   })
   .meta({ title: "The order book" });

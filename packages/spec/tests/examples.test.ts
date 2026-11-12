@@ -16,8 +16,8 @@ import { SCHEMAS } from "../build";
 
 const DOCS = join(import.meta.dir, "../../../docs");
 
-/** Pages whose every JSON block must name its schema. Grows as pages are converted (build plan 6.1c). */
-const CONVERTED = [/^reference\/modes\/spot\//];
+/** Pages whose every JSON block must name its schema: all of the reference, since build plan 6.1c. */
+const CONVERTED = [/^reference\//];
 
 type Block = { page: string; line: number; lang: string; title: string; schema: string | null; body: string };
 

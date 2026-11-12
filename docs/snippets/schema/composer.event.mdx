@@ -1,0 +1,111 @@
+{/* Made by packages/spec/build.ts from the shape "composer.event". Don't edit: run `bun run build` there. */}
+
+<AccordionGroup>
+<Accordion title="data">
+  <ResponseField name="kind" type={"\"data\""} required>
+    From a room: its newest list, or its error.
+  </ResponseField>
+  <ResponseField name="id" type={"string"} required>
+    The event's id. An ask's id is made from it (runtime rule 8).
+  </ResponseField>
+  <ResponseField name="room" type={"string"} required>
+    The room's name.
+  </ResponseField>
+  <ResponseField name="items" type={"object[]"}>
+    The room's recent items, oldest first.
+  </ResponseField>
+  <ResponseField name="error" type={"object"}>
+    The thread's error, in place of items.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"string"} required>
+        
+      </ResponseField>
+      <ResponseField name="message" type={"string"} required>
+        
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+<Accordion title="door">
+  <ResponseField name="kind" type={"\"door\""} required>
+    From the door: the state of an action a block asked for.
+  </ResponseField>
+  <ResponseField name="id" type={"string"} required>
+    The event's id. An ask's id is made from it (runtime rule 8).
+  </ResponseField>
+  <ResponseField name="ask" type={"string"} required>
+    The id of the ask this answers.
+  </ResponseField>
+  <ResponseField name="status" type={"\"refused\" | \"sent\" | \"unknown\" | \"resting\" | \"done\" | \"failed\""} required>
+    The action's state, as the door has it.
+  </ResponseField>
+  <ResponseField name="filled" type={"string"}>
+    How much has filled, in the base's smallest unit.
+  </ResponseField>
+  <ResponseField name="trade" type={"string"}>
+    The trade's id, once the door gives one.
+  </ResponseField>
+  <ResponseField name="reason" type={"string"}>
+    Why, when refused or failed.
+  </ResponseField>
+</Accordion>
+<Accordion title="clock">
+  <ResponseField name="kind" type={"\"clock\""} required>
+    From a clock room: a tick.
+  </ResponseField>
+  <ResponseField name="id" type={"string"} required>
+    The event's id. An ask's id is made from it (runtime rule 8).
+  </ResponseField>
+  <ResponseField name="room" type={"string"} required>
+    The clock room, such as `clock.1s`.
+  </ResponseField>
+  <ResponseField name="time" type={"integer"} required>
+    The boundary the tick ended on.
+  </ResponseField>
+</Accordion>
+<Accordion title="agent">
+  <ResponseField name="kind" type={"\"agent\""} required>
+    From the scout, through one of its four block tools.
+  </ResponseField>
+  <ResponseField name="id" type={"string"} required>
+    The event's id. An ask's id is made from it (runtime rule 8).
+  </ResponseField>
+  <ResponseField name="mission" type={"integer"} required>
+    The mission it acts in.
+  </ResponseField>
+  <ResponseField name="tool" type={"\"select\" | \"read\" | \"fill\" | \"set\""} required>
+    One of the four block tools.
+  </ResponseField>
+  <ResponseField name="input" type={"any"} required>
+    The tool's input.
+  </ResponseField>
+</Accordion>
+<Accordion title="edit">
+  <ResponseField name="kind" type={"\"edit\""} required>
+    From the user, in the app: the same four tools, by hand.
+  </ResponseField>
+  <ResponseField name="id" type={"string"} required>
+    The event's id. An ask's id is made from it (runtime rule 8).
+  </ResponseField>
+  <ResponseField name="mission" type={"integer"} required>
+    The mission it acts in.
+  </ResponseField>
+  <ResponseField name="tool" type={"\"select\" | \"read\" | \"fill\" | \"set\""} required>
+    One of the four block tools.
+  </ResponseField>
+  <ResponseField name="input" type={"any"} required>
+    The tool's input.
+  </ResponseField>
+</Accordion>
+<Accordion title="mission">
+  <ResponseField name="kind" type={"\"mission\""} required>
+    From the host, on the strategy's explore schedule: start a mission.
+  </ResponseField>
+  <ResponseField name="id" type={"string"} required>
+    The event's id. An ask's id is made from it (runtime rule 8).
+  </ResponseField>
+  <ResponseField name="mission" type={"integer"} required>
+    The new mission's id, minted by the host.
+  </ResponseField>
+</Accordion>
+</AccordionGroup>

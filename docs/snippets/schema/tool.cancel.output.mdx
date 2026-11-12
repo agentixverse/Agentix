@@ -1,0 +1,62 @@
+{/* Made by packages/spec/build.ts from the shape "tool.cancel.output". Don't edit: run `bun run build` there. */}
+
+<ResponseField name="action_id" type={"string"} required>
+  The same.
+</ResponseField>
+<ResponseField name="state" type={"\"filled\" | \"cancelled\" | \"rejected\" | \"resting\" | \"not_found\""} required>
+  Where the order is.
+</ResponseField>
+<ResponseField name="filled" type={"object"}>
+  The running total.
+  <Expandable title="fields">
+    <ResponseField name="amount" type={"string"} required>
+      A whole number in a string, in the asset's smallest unit. Negative for money that left.
+    </ResponseField>
+    <ResponseField name="asset" type={"string"} required>
+      The asset, named `type:address`, such as `binance:SOL`.
+    </ResponseField>
+    <ResponseField name="decimals" type={"integer"} required>
+      How many decimal places the asset has.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+<ResponseField name="price" type={"string"}>
+  The fill's price.
+</ResponseField>
+<ResponseField name="fee" type={"object"}>
+  The fill's fee.
+  <Expandable title="fields">
+    <ResponseField name="amount" type={"string"} required>
+      A whole number in a string, in the asset's smallest unit. Negative for money that left.
+    </ResponseField>
+    <ResponseField name="asset" type={"string"} required>
+      The asset, named `type:address`, such as `binance:SOL`.
+    </ResponseField>
+    <ResponseField name="decimals" type={"integer"} required>
+      How many decimal places the asset has.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+<ResponseField name="pnl" type={"object"}>
+  The fill's profit or loss.
+  <Expandable title="fields">
+    <ResponseField name="amount" type={"string"} required>
+      A whole number in a string, in the asset's smallest unit. Negative for money that left.
+    </ResponseField>
+    <ResponseField name="asset" type={"string"} required>
+      The asset, named `type:address`, such as `binance:SOL`.
+    </ResponseField>
+    <ResponseField name="decimals" type={"integer"} required>
+      How many decimal places the asset has.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+<ResponseField name="moved" type={"object[]"}>
+  What it moved.
+</ResponseField>
+<ResponseField name="simulated" type={"boolean"}>
+  Whether it is made up.
+</ResponseField>
+<ResponseField name="at" type={"integer"}>
+  When.
+</ResponseField>

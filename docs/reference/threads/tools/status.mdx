@@ -3,13 +3,16 @@ title: "status"
 description: "What became of one action the thread was sent."
 ---
 
+import Input from "/snippets/schema/tool.status.input.mdx";
+import Output from "/snippets/schema/tool.status.output.mdx";
+
 <Note>**Settled, partly built.** Today the old host answers this at a web address (build plan 2.1b). As a tool, it is build plan 6.2c. [How to read the spec](/reference/conventions).</Note>
 
 `status` answers what became of one action the thread was sent, by its id. It only reads.
 
 ## Schema
 
-```js
+```ts
 call("binance.status", { action_id })
 ```
 
@@ -17,10 +20,15 @@ The answer is [a report](/reference/threads/tools/trade#schema).
 
 ## Fields
 
-| | Field | Is |
-|---|---|---|
-| Input | `action_id` | the action asked about: a trade, a cancel or a transfer |
-| Output | | a report, as for [`trade`](/reference/threads/tools/trade#fields) |
+The input and the answer are made from their schemas, `tool.status.input.json` and `tool.status.output.json`.
+
+### Input
+
+<Input />
+
+### Output
+
+<Output />
 
 ## Rules
 
@@ -33,8 +41,9 @@ The answer is [a report](/reference/threads/tools/trade#schema).
 
 ## Example
 
-```js
-{ action_id: "a1b2c3" }
+{/* schema: tool.status.input.json */}
+```json Ask about one action
+{ "action_id": "a1b2c3" }
 ```
 
 ## Errors

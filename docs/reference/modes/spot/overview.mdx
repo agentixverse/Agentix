@@ -4,6 +4,7 @@ description: "Buy a coin outright and sell it later. What is held, the worst cas
 ---
 
 import SpotOrder from "/snippets/schema/spot.order.mdx";
+import TradeCapability from "/snippets/schema/capabilities/trade.mdx";
 
 <Note>**Settled, partly built.** Every thread that trades today trades `spot`. Of its order, `market` and `stop_loss` as a sell are built; the other types and attachments are not. The door accepts them all in build plan 6.8a and 6.8b, and the Binance thread places them in 9.4a and 9.4b. [How to read the spec](/reference/conventions).</Note>
 
@@ -11,7 +12,9 @@ import SpotOrder from "/snippets/schema/spot.order.mdx";
 
 ## The mode
 
-| | |
+Each item is defined on [the mode spec](/reference/modes/mode-spec).
+
+| Item | Means |
 |---|---|
 | **Its list** | `[base, quote]`: what is held and what pays. `[ETH, USDC]` |
 | **Its order** | [the order](#the-order), below: `{ spot: { assets, side, type, qty, … } }`. It opens only with a buy. A close is a sell of what is held |
@@ -53,11 +56,6 @@ A field a type neither needs nor may have refuses the order.
 ### An attachment
 
 `stop_loss` and `take_profit` on a `market` or `limit` order. Each is `{ trigger_price, price }`, with `price` optional.
-
-| Field | Is |
-|---|---|
-| `trigger_price` | the price that fires it |
-| `price` | given, it fires as a limit at this price. Left out, it fires at market |
 
 The attached order is a sell when the entry is a buy, for the quantity that filled. With both attached, one filling cancels the other.
 
@@ -141,14 +139,14 @@ Each buys or sells 2 SOL. The limit buy carries its exits: a stop at 138.00 and 
 
 ## A thread declares
 
-```js
-trade: { spot: { order_types: ["market", "limit", "stop_loss", "take_profit", "oco"], brackets: true } }
+{/* schema: capabilities.json */}
+```json A thread that serves five types and places attachments
+{ "trade": { "spot": { "order_types": ["market", "limit", "stop_loss", "take_profit", "oco"], "brackets": true } } }
 ```
 
-| Field | Is |
-|---|---|
-| `order_types` | the types it serves. `market` is required |
-| `brackets` | whether its venue places attachments itself |
+Made from `capabilities.schema.json`:
+
+<TradeCapability />
 
 ## In a strategy
 

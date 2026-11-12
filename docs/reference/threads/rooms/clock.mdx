@@ -3,6 +3,8 @@ title: "clock room"
 description: "The room clock.<interval> is the host's clock."
 ---
 
+import Body from "/snippets/schema/room.clock.mdx";
+
 <Note>**Settled, not built.** Build plan 6.2a. [How to read the spec](/reference/conventions).</Note>
 
 A clock room carries the passing of an interval. The host publishes it.
@@ -15,18 +17,24 @@ Examples: `clock.5s`, `clock.1m`, `clock.5m`, `clock.1h`.
 
 Item body:
 
-```js
-{ interval: "5s" }
+{/* schema: room.clock.json */}
+```json A tick's body
+{ "interval": "5s" }
 ```
 
 ## Fields
 
-| Field | Is |
+The body, made from `room.clock.schema.json`.
+
+<Body />
+
+The room's name and the item's own fields, in this room:
+
+| Field | In this room |
 |---|---|
-| `<interval>`, in the room's name | a whole number followed by `s`, `m`, `h`, `d` or `w`, such as `5s` or `15m`. Months aren't allowed, since a month has no one length |
+| `<interval>`, in the room's name | the same as `body.interval` |
 | `id` | the tick's time, in epoch ms |
 | `time` | the same: the boundary the interval ended on, never when the message was sent |
-| `body.interval` | the interval, as in the room's name |
 
 The host publishes a clock room for every interval a listener names. An interval nobody listens to is not published.
 
@@ -44,17 +52,19 @@ The host publishes a clock room for every interval a listener names. An interval
 
 ## Example
 
-```js
-listens: ["clock.1m", "clock.1h"]
+{/* schema: manifest.json */}
+```json A thread that listens to two clocks
+{ "name": "rain", "version": "1.0.0", "author": "agentix", "hosts": [], "permissions": [], "listens": ["clock.1m", "clock.1h"] }
 ```
 
 One message in `clock.1h`:
 
-```js
-{ room: "clock.1h", source: "host", sent: 1793109600012,
-  items: [
-    { id: "1793106000000", time: 1793106000000, body: { interval: "1h" } },
-    { id: "1793109600000", time: 1793109600000, body: { interval: "1h" } },
+{/* schema: message.json */}
+```json A clock message with two ticks
+{ "room": "clock.1h", "source": "host", "sent": 1793109600012,
+  "items": [
+    { "id": "1793106000000", "time": 1793106000000, "body": { "interval": "1h" } },
+    { "id": "1793109600000", "time": 1793109600000, "body": { "interval": "1h" } }
   ] }
 ```
 

@@ -797,7 +797,7 @@
           "title": "oco"
         }
       ],
-      "description": "The order. Its `type` decides which fields it needs."
+      "description": "The mode's own order, under the mode's name: for `spot`, the spot order."
     }
   },
   "required": [

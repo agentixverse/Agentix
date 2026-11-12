@@ -3,17 +3,24 @@ title: "Errors"
 description: "The one error shape, each kind, what Agentix does about it, and the gate."
 ---
 
+import Error from "/snippets/schema/error.mdx";
+
 <Note>**Settled, not built.** The error shape is build plan 6.2a. [How to read the spec](/reference/conventions).</Note>
 
 One shape, wherever something can't answer: as a call's answer, or as a room's message in place of its list.
 
 ## Schema
 
-```js
-{ error: { kind: "rate_limited", message: "Binance said 429", retry_after_ms: 30000 } }
+{/* schema: error.json */}
+```json A venue that says wait
+{ "error": { "kind": "rate_limited", "message": "Binance said 429", "retry_after_ms": 30000 } }
 ```
 
 ## Fields
+
+Made from `error.schema.json`:
+
+<Error />
 
 `kind` is a closed list.
 

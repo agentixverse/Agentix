@@ -12,13 +12,13 @@
       "type": "integer",
       "exclusiveMinimum": 0,
       "maximum": 9007199254740991,
-      "description": "Epoch ms."
+      "description": "The range's start. Required. It applies to `visible_at`."
     },
     "to": {
       "type": "integer",
       "exclusiveMinimum": 0,
       "maximum": 9007199254740991,
-      "description": "Epoch ms."
+      "description": "The range's end. Required. It applies to `visible_at`."
     }
   },
   "required": [

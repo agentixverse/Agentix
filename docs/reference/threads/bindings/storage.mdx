@@ -9,8 +9,9 @@ Storage is private state for a thread on one orb. It never holds the record of m
 
 ## Schema
 
-```js
-permissions: ["storage::isolated"]   // or "storage::network"
+{/* schema: manifest.json */}
+```json Asking for its own storage
+{ "name": "rain", "version": "1.0.0", "author": "agentix", "hosts": [], "permissions": ["storage::isolated"] }
 ```
 
 ## Fields

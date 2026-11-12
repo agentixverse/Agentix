@@ -3,13 +3,16 @@ title: "listen"
 description: "A block that sits beside the line and reacts when its event arrives."
 ---
 
+import Fields from "/snippets/schema/block/listen.mdx";
+
 <Note>**Settled, not built.** Build plan 6.4b. [How to read the spec](/reference/conventions).</Note>
 
 A `listen` block reacts when its event arrives: it notifies the scout, lets the next block in its `line` run, or both.
 
 ## Schema
 
-```json
+{/* schema: block.json */}
+```json A news exit that tells the scout
 { "type": "listen", "title": "bad news", "on": "news", "notify": true,
   "pass": "news.latest.body.score < -0.5",
   "directions": "Tell me what the news was." }
@@ -17,13 +20,7 @@ A `listen` block reacts when its event arrives: it notifies the scout, lets the 
 
 ## Fields
 
-| Field | Is |
-|---|---|
-| `type` | `"listen"` |
-| `title`, `tags`, `bound`, `directions`, `on_pass`, `keep`, `no_return` | as on [`logic`](/reference/composer/blocks/logic#fields) |
-| `on` | the connection whose new items it reacts to |
-| `pass` | a CEL formula. `true` passes |
-| `notify` | `true`: tell the scout when it passes |
+<Fields />
 
 ## Rules
 

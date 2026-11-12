@@ -3,6 +3,11 @@ title: "The strategy file"
 description: "How a strategy is stored, as one JSON file holding its connections and its tree of blocks."
 ---
 
+import Strategy from "/snippets/schema/strategy.mdx";
+import Connection from "/snippets/schema/connection.mdx";
+import Group from "/snippets/schema/group.mdx";
+import Block from "/snippets/schema/block.mdx";
+
 <Note>**Settled, not built.** Decisions 1, 2, 3 and 17 approved this page on 2026-11-12. Build plan 6.4a. [How to read the spec](/reference/conventions).</Note>
 
 A strategy is stored as one JSON file holding its connections and its tree of blocks.
@@ -18,61 +23,25 @@ A strategy is stored as one JSON file holding its connections and its tree of bl
 
 ### The top
 
-| Field | Is | Required |
-|---|---|---|
-| `agentix` | the file format's number. `1` | yes |
-| `name` | lowercase letters, digits and `-` | yes |
-| `directions` | how the user trades, in their own words. The scout reads it | no |
-| `explore` | how often to check whether to start an exploration, such as `{ "every": "2s" }`, or `"once"`: one exploration in the deployment's life, and no other ([missions](/reference/composer/missions)). `"once"` is build plan 7.1 | no. It is read once, at deploy, and can be changed for one deployment without a new version |
-| `connections` | a map, name → connection | yes |
-| `tree` | a group | yes |
+<Strategy />
 
 ### A connection
 
 Exactly one of `value`, `room`, `function` or `trade` says its kind. A strategy file never writes a room name with its assets already joined in. The room name holds `{assets}`, and `assets` beside it lists them, as a list of lists.
 
-| Kind | Fields |
-|---|---|
-| `value` | `value`: a JSON Schema for it. `set_by`: `"written"`, `"open"` or `"scout"`. `is`: the value, when written |
-| `room` | `room`: the room's name, with `{assets}` in place of the list of assets. `assets`: a list of lists. `last`: how many items it wants, required. `wake`: `"each"`, `{ "every": "5s" }` or `{ "all": "30s" }`; `"each"` when left out |
-| `function` | `function`: the tool's name. `when`: the room connection it follows. `input`: a CEL formula giving the tool's input. `deadline`, which is 2 seconds when left out |
-| `trade` | `trade`: the trading thread. `mode`: a [portfolio mode](/modes/overview). `assets`: the one list it trades, the mode's own (in spot, `[base, quote]`), where a room's `assets` is a list of lists. Given when the order block isn't inside a group with `each`. Inside such a group, an order trades the copy's own list, and a trade connection's `assets` is refused. Build plan 6.3 checks both |
+<Connection />
 
 Any connection may also give `in_test`: `"pass"` or `"block"`. It says how a block that reads the connection behaves in a test that can't supply it: it passes, or it blocks.
 
 ### A group
 
-| Field | Is |
-|---|---|
-| `type` | `"line"`, `"if"` or `"all"` |
-| `title` | yours; optional |
-| `each` | a room connection: run one copy of this group per list of assets on it |
-| `children` | blocks and groups, in order. In an `if`, each child is a branch |
-| `copied_from` | `{ "version", "path" }`: the template version and the JSON Pointer it was copied from. Optional, and never read by the runtime |
+<Group />
 
 A branch of an `if` is `{ "guard": "<CEL>", "children": [...] }`, with an optional `title`. The last has no `guard`: it is the `else`.
 
 ### A block
 
-| Field | On | Is |
-|---|---|---|
-| `type` | all | `"logic"`, `"listen"` or `"order"` |
-| `title` | all | yours; optional. A selector finds it as `#the-title`, lowercased, with `-` for spaces |
-| `tags` | all | labels, found as `.tag`. Each is lowercase letters, digits, `_` and `-`, starting with a letter: `^[a-z][a-z0-9_-]*$` |
-| `bound` | all | `"once"`, `{ "max": 3 }`, `{ "ttl": "4h" }` or `{ "cooldown": "1h" }`. Required on a block that can pass more than once |
-| `pass` | `logic`, `listen` | a CEL formula; `true` passes. Left out on a `logic` block, the block passes when its turn comes and its `asks_scout`, if any, is answered yes or filled. Required on `listen` |
-| `on` | `listen` | the connection whose new items it reacts to |
-| `via` | `order` | a `trade` connection |
-| `fields` | `order` | the mode's own order fields ([the spot order](/reference/modes/spot/overview#the-order)). Each is a value or a formula: a JSON value, or `{ "cel": "<formula>" }`. A quantity given as a plain number is turned into the mode's own amount, on the lot step, just before the door |
-| `ask` | any block that asks the door or the scout | `{ "deadline": "30s", "catch": … }`. A catch is `{ "retry": 3 }`, `{ "back": "<title>" }`, `"end_group"` or `"up"` |
-| `directions` | all | prose for the scout, sent when this block notifies or asks |
-| `asks_scout` | `logic` | `"go"` for a go or no-go, or the name of a value connection to fill |
-| `asks_user` | `logic` | `"go"`: asks you for a go or no-go, in place of the scout |
-| `notify` | `listen` | `true`: tell the scout when it passes |
-| `on_pass` | all | a list of sets, each `[selector, property, value]`. The file takes any property; the checks at save allow only `active` (build plan 6.4c) |
-| `keep` | all | what to keep in its store when it passes: `{ "name": "<CEL>" }`. At most 16 values, each at most 1 KB of JSON |
-| `no_return` | all | `true`: once it passes, every block before it is `locked` |
-| `expect` | `order` | the ranges the order is measured against once sent. See [expectations](/reference/composer/expectations) |
+<Block />
 
 ## Rules
 
@@ -92,7 +61,8 @@ A branch of an `if` is `{ "guard": "<CEL>", "children": [...] }`, with an option
 
 ## Example
 
-```json
+{/* schema: strategy.json */}
+```json trend-trade
 {
   "agentix": 1,
   "name": "trend-trade",
@@ -153,6 +123,8 @@ A branch of an `if` is `{ "guard": "<CEL>", "children": [...] }`, with an option
 ```
 
 ### Cases
+
+These cases are `packages/spec/cases/strategy-trend-trade.json`, with the other strategy case files beside it.
 
 | Case | What happens |
 |---|---|

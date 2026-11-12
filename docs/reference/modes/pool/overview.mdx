@@ -9,6 +9,8 @@ description: "A swap of one coin for another against a pool."
 
 ## Fields
 
+Each item is defined on [the mode spec](/reference/modes/mode-spec).
+
 | | |
 |---|---|
 | **Its list** | `[from, to]`: what is swapped out of and into. The pool is named in the assets, or chosen by the thread's rules |
@@ -23,11 +25,13 @@ description: "A swap of one coin for another against a pool."
 
 ### An example thread
 
-```js
-{ name: "uniswap", requires: { network: "ethereum@^1" }, permissions: ["wallet", "store"],
-  account: "Swaps tokens on Uniswap, each swap signed by your wallet.",
-  capabilities: { market_data: { quotes: true, sized_quotes: true }, instruments: { kinds: ["pool"] },
-    trade: { pool: { order_types: ["market"] } }, sign: { chains: ["eip155:1"], standards: ["eip1559"] } } }
+{/* schema: manifest.json */}
+```json A DEX on Ethereum
+{ "name": "uniswap", "version": "1.0.0", "author": "agentix", "requires": { "network": "ethereum@^1" },
+  "hosts": ["https://eth.llamarpc.com"], "permissions": ["wallet", "store"],
+  "account": "Swaps tokens on Uniswap, each swap signed by your wallet.",
+  "capabilities": { "market_data": { "quotes": true, "sized_quotes": true }, "instruments": { "kinds": ["pool"] },
+    "trade": { "pool": { "order_types": ["market"] } }, "sign": { "chains": ["eip155:1"], "standards": ["eip1559"] } } }
 ```
 
 ## Rules

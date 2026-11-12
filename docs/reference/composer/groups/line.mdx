@@ -3,24 +3,24 @@ title: "line"
 description: "A group whose children run in order. When one passes, the next listens."
 ---
 
+import Fields from "/snippets/schema/group/line.mdx";
+
 <Note>**Settled, not built.** Build plan 6.4b. [How to read the spec](/reference/conventions).</Note>
 
 A `line` holds blocks and groups that run in order. When one passes, the next listens.
 
 ## Schema
 
-```json
-{ "type": "line", "title": "trend trade", "each": "majors", "children": [ … ] }
+{/* schema: group.json */}
+```json One copy per coin
+{ "type": "line", "title": "trend trade", "each": "majors", "children": [
+  { "type": "logic", "title": "breakout", "pass": "majors.latest.body.close > sma50.latest" },
+  { "type": "order", "title": "buy", "via": "venue", "bound": "once", "fields": { "side": "buy", "type": "market", "qty": { "cel": "size" } }, "ask": { "deadline": "30s", "catch": { "retry": 3 } } } ] }
 ```
 
 ## Fields
 
-| Field | Is |
-|---|---|
-| `type` | `"line"` |
-| `title` | the user's. Optional |
-| `each` | a room connection. The group runs one copy of itself for each list of assets on it |
-| `children` | blocks and groups, in order |
+<Fields />
 
 ## Rules
 

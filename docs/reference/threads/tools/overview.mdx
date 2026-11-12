@@ -9,7 +9,7 @@ A tool is something a thread answers: one input in, one output back. It is calle
 
 ## Schema
 
-```js
+```ts
 call("binance.bars",  { assets, interval: "1m", from, to })
 call("indicators.sma", { values, period })
 ```
@@ -82,7 +82,7 @@ An agent, the scout or the compliance officer, calls tools with `call` like ever
 
 ## Example
 
-```js
+```ts
 call("indicators.sma", { jobs: [
   { values: [1, 2, 3, 4], period: 2 },
   { values: [5, 6, 7, 8], period: 3 },

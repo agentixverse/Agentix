@@ -18,7 +18,7 @@ export const Cel = z.strictObject({ cel: Formula }).meta({ title: "a formula" })
 export const Title = z
   .string()
   .regex(/^[A-Za-z][A-Za-z0-9 -]*$/)
-  .describe("Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`.");
+  .describe("Yours; optional. Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`, lowercased, with `-` for spaces.");
 
 /** No lookahead in the pattern, since Rust's `regex` crate has none: the two reserved names are a `not`. */
 export const ConnectionName = z

@@ -7,19 +7,24 @@
       "type": "object",
       "properties": {
         "open": {
-          "type": "number"
+          "type": "number",
+          "description": "The first price over the interval."
         },
         "high": {
-          "type": "number"
+          "type": "number",
+          "description": "The highest price."
         },
         "low": {
-          "type": "number"
+          "type": "number",
+          "description": "The lowest price."
         },
         "close": {
-          "type": "number"
+          "type": "number",
+          "description": "The last price."
         },
         "volume": {
-          "type": "number"
+          "type": "number",
+          "description": "The volume traded."
         }
       },
       "required": [

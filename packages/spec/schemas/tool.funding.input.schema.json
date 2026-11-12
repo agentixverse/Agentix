@@ -4,19 +4,20 @@
   "type": "object",
   "properties": {
     "assets": {
+      "description": "The list.",
       "$ref": "#/$defs/asset_list"
     },
     "from": {
       "type": "integer",
       "exclusiveMinimum": 0,
       "maximum": 9007199254740991,
-      "description": "Epoch ms."
+      "description": "The range's start."
     },
     "to": {
       "type": "integer",
       "exclusiveMinimum": 0,
       "maximum": 9007199254740991,
-      "description": "Epoch ms."
+      "description": "The range's end."
     }
   },
   "required": [
@@ -27,7 +28,7 @@
   "additionalProperties": false,
   "title": "funding, input",
   "$defs": {
-    "asset_list": {
+    "__schema0": {
       "readOnly": true,
       "type": "array",
       "items": {
@@ -40,6 +41,11 @@
           }
         ]
       }
+    },
+    "asset_list": {
+      "title": "A list of assets",
+      "description": "Each place an asset's full name, or a list of them, as the mode's shape says.",
+      "$ref": "#/$defs/__schema0"
     }
   }
 }

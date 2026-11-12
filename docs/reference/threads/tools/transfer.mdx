@@ -3,37 +3,39 @@ title: "transfer"
 description: "Moves money out. Only the door calls it."
 ---
 
+import Input from "/snippets/schema/tool.transfer.input.mdx";
+import Output from "/snippets/schema/tool.transfer.output.mdx";
+
 <Note>**Settled, not built.** Build plan 12.3a. [How to read the spec](/reference/conventions).</Note>
 
 `transfer` moves money out of the account, in the assets the thread declared. Only the door calls it, because it moves money.
 
 ## Schema
 
-```js
+```ts
 call("binance.transfer", { action_id, amount: { amount, asset, decimals }, to })   // only the door
 ```
 
 The answer is a transfer report:
 
-```js
-{ action_id, state: "done" | "pending" | "rejected" | "not_found",
-  moved: { amount, asset, decimals }, fee: { amount, asset, decimals },
-  reference, simulated, at }
+{/* schema: tool.transfer.output.json */}
+```json A transfer that went through
+{ "action_id": "t4u5v6", "state": "done",
+  "moved": { "amount": "250000000", "asset": "binance:USDT", "decimals": 6 }, "fee": { "amount": "1000000", "asset": "binance:USDT", "decimals": 6 },
+  "reference": "0x5c1e7a", "simulated": false, "at": 1793110000000 }
 ```
 
 ## Fields
 
-| | Field | Is |
-|---|---|---|
-| Input | `action_id` | its id. Asking again with the same id never acts twice. 32 characters or fewer |
-| | `amount` | what to move: `{ amount, asset, decimals }`, with `amount` a whole number in a string. The asset is one the thread declared under `transfer.assets` |
-| | `to` | `{ name, address }`: a destination the user has allowed, by its name, with the address the door looked up. Whoever asks the door gives only the name |
-| Output | `action_id` | the same |
-| | `state` | `done`, `pending` while the venue or chain is still working, `rejected` or `not_found` |
-| | `moved` | what left the account |
-| | `fee` | what the venue or network charged, or `null` |
-| | `reference` | the venue's own id for it, or the transaction's hash |
-| | `simulated`, `at` | whether it is made up, and when |
+The input and the answer are made from their schemas, `tool.transfer.input.json` and `tool.transfer.output.json`.
+
+### Input
+
+<Input />
+
+### Output
+
+<Output />
 
 ## Rules
 
@@ -48,8 +50,9 @@ The answer is a transfer report:
 
 ## Example
 
-```js
-{ action_id: "t4u5v6", amount: { amount: "250000000", asset: "binance:USDT", decimals: 6 }, to: { name: "my-ledger", address: "0x8f3…" } }
+{/* schema: tool.transfer.input.json */}
+```json Move 250 USDT to an allowed address
+{ "action_id": "t4u5v6", "amount": { "amount": "250000000", "asset": "binance:USDT", "decimals": 6 }, "to": { "name": "my-ledger", "address": "0x8f3a" } }
 ```
 
 ## Errors

@@ -3,24 +3,24 @@ title: "trade"
 description: "The thread places and cancels orders in the portfolio modes it declares."
 ---
 
+import Fields from "/snippets/schema/capabilities/trade.mdx";
+
 <Note>**Settled, partly built.** Built today, for `spot`, are `market`, and `stop_loss` as a sell, on one real venue, the Binance Spot testnet (build plan 3.4). The other order types, and a stop or take profit attached to an entry, are not built. [How to read the spec](/reference/conventions).</Note>
 
 `trade` declares, per [portfolio mode](/modes/overview), the order types a thread serves. A network thread or an extension may declare it. A data thread may not: it has no orb.
 
 ## Schema
 
-```js
-trade: { spot: { order_types: ["market", "limit", "stop_loss"], brackets: false } }
+{/* schema: capabilities.json */}
+```json Spot, three order types
+{ "trade": { "spot": { "order_types": ["market", "limit", "stop_loss"], "brackets": false } } }
 ```
 
 ## Fields
 
-| Field | Allowed values | If left out |
-|---|---|---|
-| one key per mode | at least one built mode. Built today is `spot` | none |
-| `order_types`, under a mode | `market`, and any other type the mode's order lists. For `spot`: [the seven types](/reference/modes/spot/overview#what-each-type-needs) | none |
-| `brackets`, under a mode | `true` or `false` | `false` |
-| anything else under a mode | what [that mode's spec](/modes/overview) says | none |
+Made from `capabilities.schema.json`.
+
+<Fields />
 
 ## Rules
 

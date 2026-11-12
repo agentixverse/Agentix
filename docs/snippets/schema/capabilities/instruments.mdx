@@ -1,0 +1,10 @@
+{/* Made by packages/spec/build.ts from the shape "capabilities", instruments. Don't edit: run `bun run build` there. */}
+
+<ResponseField name="instruments" type={"object"}>
+  What it lists as tradable.
+  <Expandable title="fields">
+    <ResponseField name="kinds" type={"(\"spot\" | \"perp\" | \"future\" | \"option\" | \"pool\" | \"outcome\")[]"} required>
+      At least one of `spot`, `perp`, `future`, `option`, `pool`, `outcome`.
+    </ResponseField>
+  </Expandable>
+</ResponseField>

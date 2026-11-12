@@ -51,7 +51,7 @@ export const NARRATIVE = {
   "tool.answered": z.strictObject({ connection: z.string(), tool: z.string(), input: z.unknown(), answer: z.unknown().describe("Cut at 64 KB.") }),
   "template.proposed": z.strictObject({ base_version: z.string(), patch: z.array(open).describe("A JSON Patch."), hash: z.string(), check: CheckResult, evidence: z.array(int).optional().describe("The seqs of the entries it rests on.") }),
   "expectation.drifted": z.strictObject({ block, measure: Measure, value: z.number(), normal: z.number(), limit: z.number() }),
-  "expectation.missed": z.strictObject({ block, measure: Measure, value: z.number(), normal: z.number(), limit: z.number(), by: z.enum(["limit", "runs"]), drifts: int.optional(), on_miss: z.enum(["note", "issue", "wake"]) }),
+  "expectation.missed": z.strictObject({ block, measure: Measure, value: z.number().nullable().describe("Null when a measure in seconds had no value by its limit (expectations rule 6)."), normal: z.number(), limit: z.number(), by: z.enum(["limit", "runs"]), drifts: int.optional(), on_miss: z.enum(["note", "issue", "wake"]) }),
   "expectation.report": z.strictObject({
     deployment_id: int,
     day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -138,9 +138,14 @@ const head = {
   seq: int.describe("Its order in its sector."),
   at: Time,
   visible_at: Time,
-  by: z.strictObject({ kind: z.enum(BY_KINDS), id: z.string().optional() }).describe("Who wrote it."),
+  by: z.strictObject({ kind: z.enum(BY_KINDS), id: z.string().optional() }).describe("Who wrote it, as `{ kind }`, with `id` for a thread."),
   cause: z.string().nullable().describe("The id of what led to it, or null."),
 };
+
+/** What every entry carries, whatever its type: its own shape, so the journal page shows it once. */
+export const EntryHead = z
+  .strictObject({ ...head, type: z.string().describe("The entry's type: one of the tables below, or a thread's own."), content: z.record(z.string(), z.unknown()).describe("The type's own fields. Money is always `{ amount, asset, decimals }`.") })
+  .meta({ title: "Every entry" });
 
 const types = Object.keys(CONTENT) as EntryType[];
 

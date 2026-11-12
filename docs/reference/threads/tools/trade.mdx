@@ -3,36 +3,41 @@ title: "trade"
 description: "Places an order. Only the door calls it."
 ---
 
+import Input from "/snippets/schema/tool.trade.input.mdx";
+import Output from "/snippets/schema/tool.trade.output.mdx";
+
 <Note>**Settled, partly built.** Today the old host answers this at a web address (build plans 2.1b, 3.4). As a tool, it is build plan 6.2c. [How to read the spec](/reference/conventions).</Note>
 
 `trade` places one order, in the mode the thread declared under `trade`. Only the door calls it. It moves money.
 
 ## Schema
 
-```js
-call("binance.trade", …)        // only the door
-{ action_id,
-  spot: { …the mode's order… } }
+```ts
+call("binance.trade", { action_id, spot: { /* the spot order */ } })   // only the door
 ```
 
 The answer is a report. Each new report is also an item in [`orders.{orb}.report`](/reference/threads/rooms/orders-report).
 
-```js
-{ action_id, state: "filled" | "cancelled" | "rejected" | "resting" | "not_found",
-  filled: { amount, asset, decimals },        // the running total
-  price, fee, pnl, moved: [ … ], simulated, at }
+{/* schema: tool.trade.output.json */}
+```json A report: a market buy filled
+{ "action_id": "a1b2c3", "state": "filled",
+  "filled": { "amount": "2000000000", "asset": "binance:SOL", "decimals": 9 },
+  "price": "145.10", "fee": { "amount": "290200", "asset": "binance:USDT", "decimals": 6 },
+  "moved": [{ "amount": "-290200000", "asset": "binance:USDT", "decimals": 6 }, { "amount": "2000000000", "asset": "binance:SOL", "decimals": 9 }],
+  "simulated": false, "at": 1793106001200 }
 ```
 
 ## Fields
 
-| | Field | Is |
-|---|---|---|
-| Input | `action_id` | the idempotency key, and the venue's own order id. 32 characters or fewer |
-| | the mode's name | the mode's own order, under the mode's name. For `spot`: [the spot order](/reference/modes/spot/overview#the-order) |
-| Output | `action_id` | the same |
-| | `state` | `filled`, `cancelled`, `rejected`, `resting` or `not_found` |
-| | `filled` | the running total: `{ amount, asset, decimals }` |
-| | `price`, `fee`, `pnl`, `moved`, `simulated`, `at` | the fill's price, fee and profit, what it moved, whether it is made up, and when |
+The input and the answer are made from their schemas, `tool.trade.input.json` and `tool.trade.output.json`.
+
+### Input
+
+<Input />
+
+### Output
+
+<Output />
 
 ## Rules
 
@@ -53,10 +58,11 @@ The answer is a report. Each new report is also an item in [`orders.{orb}.report
 
 ## Example
 
-```js
-{ action_id: "a1b2c3",
-  spot: { assets: ["binance:SOL", "binance:USDT"], side: "buy", type: "market",
-          qty: { amount: "2000000000", asset: "binance:SOL", decimals: 9 } } }
+{/* schema: tool.trade.input.json */}
+```json A market buy
+{ "action_id": "a1b2c3",
+  "spot": { "assets": ["binance:SOL", "binance:USDT"], "side": "buy", "type": "market",
+            "qty": { "amount": "2000000000", "asset": "binance:SOL", "decimals": 9 } } }
 ```
 
 ## Errors

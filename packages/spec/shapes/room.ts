@@ -10,9 +10,9 @@ import { Time } from "./values";
 /** An item, with its body's shape given. */
 export const itemOf = <B extends z.ZodType>(body: B) =>
   z.strictObject({
-    id: z.string().min(1).describe("Unique in its room, chosen by the thread."),
-    time: Time.describe("When it was true at its source."),
-    visible_at: Time.optional().describe("When the thread could first know it. Left out when it is the same as `time`."),
+    id: z.string().min(1).describe("Unique in its room, chosen by the thread. A closed bar's id is its open time."),
+    time: Time.describe("When it was true at its source, in epoch ms."),
+    visible_at: Time.optional().describe("When the thread could first know it. Left out when it is the same as `time`. A replay hands items over in this order."),
     body,
   });
 
@@ -26,7 +26,7 @@ const head = {
 
 export const Message = z
   .union([
-    z.strictObject({ ...head, items: z.array(Item).describe("The recent items, oldest first.") }).meta({ title: "a list" }),
+    z.strictObject({ ...head, items: z.array(Item).describe("The list of recent items, oldest first. Absent when the room sends [an error](/reference/threads/errors).") }).meta({ title: "a list" }),
     z.strictObject({ ...head, ...ThreadError.shape }).meta({ title: "an error" }),
   ])
   .meta({ title: "A message", description: "What a room sends: its recent items, or an error." });

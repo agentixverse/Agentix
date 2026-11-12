@@ -3,6 +3,12 @@ title: "The runtime"
 description: "The part of the composer that isn't a block. It takes one event, gathers what the blocks read, runs the tree once, and sends out what they ask for."
 ---
 
+import Event from "/snippets/schema/composer.event.mdx";
+import Answer from "/snippets/schema/composer.answer.mdx";
+import CheckResult from "/snippets/schema/composer.check.mdx";
+import Rooms from "/snippets/schema/composer.rooms.mdx";
+import Threshold from "/snippets/schema/composer.threshold.mdx";
+
 <Note>**Settled, not built.** Build plan 6.6a and 6.6b. [How to read the spec](/reference/conventions).</Note>
 
 The runtime is the loop that runs a strategy. It takes one event at a time, gathers what the blocks read, runs the tree once, saves the result, and only then sends what the blocks asked for.
@@ -35,17 +41,21 @@ Everything that can change the strategy arrives as one of these.
 | `edit` | the user, in the app | the same, by hand |
 | `mission` | the host, on the strategy's `explore` schedule | "start mission 32". The host sends one only when none of the strategy's missions is exploring and the policy's caps allow a trade. The runtime makes the mission's block states from it, with the id it carries |
 
-Every event carries `kind` and `id`; an ask's id is made from the event's (rule 8). Its schema is `composer.event.schema.json`:
+Every event carries `kind` and `id`; an ask's id is made from the event's (rule 8). Made from `composer.event.schema.json`:
 
-| Kind | Also carries |
-|---|---|
-| `data` | `room`, and either `items`, the room's recent items oldest first, or `error` |
-| `door` | `ask`, the id it answers; `status`, the action's state; and `filled`, `trade` and `reason` where they apply |
-| `clock` | `room` and `time` |
-| `agent`, `edit` | `mission`; `tool`, one of `select`, `read`, `fill`, `set`; and its `input` |
-| `mission` | `mission`, the new mission's id |
+<Event />
 
-What `next()` and `answer()` give back is `composer.answer.schema.json`: `idle`; `gather` with `calls`, each `{ connection, tool, input, deadline_ms }`; or `commit` with `save`, which the host stores without reading, and `outbox`, each ask `{ id, mission, block, to, body }`, sent once it is saved.
+What `next()` and `answer()` give back, made from `composer.answer.schema.json`:
+
+<Answer />
+
+What the composer's other calls give back: `check(file, surface)`, from `composer.check.schema.json`; `load(file, saved)`, the rooms to join, from `composer.rooms.schema.json`; and `threshold(formula, facts)`, from `composer.threshold.schema.json`.
+
+<CheckResult />
+
+<Rooms />
+
+<Threshold />
 
 A tool's answer is not an event. It is gathered inside the cycle that asked for it. The host writes each answer it gathered for a tool that isn't `pure` as a `tool.answered` entry in the mission's journal, so a replay can read it.
 
@@ -146,6 +156,8 @@ One hourly bar for SOL, in one cycle.
 ```
 
 ### Cases
+
+These cases are `packages/spec/cases/runtime-cycle.json`, written and run by build plan 6.6a.
 
 | Case | What happens |
 |---|---|

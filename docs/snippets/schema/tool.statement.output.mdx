@@ -1,0 +1,31 @@
+{/* Made by packages/spec/build.ts from the shape "tool.statement.output". Don't edit: run `bun run build` there. */}
+
+<ResponseField name="as_of" type={"integer"} required>
+  The moment it is of.
+</ResponseField>
+<ResponseField name="next" type={"string"}>
+  Where the next statement starts.
+</ResponseField>
+<ResponseField name="balances" type={"object[]"} required>
+  What the account holds.
+</ResponseField>
+<ResponseField name="positions" type={"object[]"}>
+  Its positions, if the platform has them.
+</ResponseField>
+<ResponseField name="open_orders" type={"object[]"}>
+  Its orders still open.
+</ResponseField>
+<ResponseField name="fees" type={"object"}>
+  The account's fee rates, in basis points (100 is 1%), when the venue says them. A maker order waits in the book; a taker order fills against one already there.
+  <Expandable title="fields">
+    <ResponseField name="maker_bps" type={"number"}>
+      
+    </ResponseField>
+    <ResponseField name="taker_bps" type={"number"}>
+      
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+<ResponseField name="lines" type={"object[]"}>
+  The venue's own record since `after`: trades, fees, funding, liquidations, transfers.
+</ResponseField>

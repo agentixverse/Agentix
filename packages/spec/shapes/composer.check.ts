@@ -13,7 +13,7 @@ const Refusal = z.strictObject({
 
 export const CheckResult = z
   .union([
-    z.strictObject({ passed: z.literal(true) }).meta({ title: "passed" }),
-    z.strictObject({ passed: z.literal(false), refusals: z.array(Refusal).min(1) }).meta({ title: "refused" }),
+    z.strictObject({ passed: z.literal(true).describe("The file passed every check.") }).meta({ title: "passed" }),
+    z.strictObject({ passed: z.literal(false).describe("Refused."), refusals: z.array(Refusal).min(1).describe("Every refusal, each with its block's number and the reason.") }).meta({ title: "refused" }),
   ])
   .meta({ title: "What check gives back", description: "Passed, or every refusal with its block's number and the reason." });

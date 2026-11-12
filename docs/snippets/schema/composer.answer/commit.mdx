@@ -1,0 +1,11 @@
+{/* Made by packages/spec/build.ts from the shape "composer.answer", commit. Don't edit: run `bun run build` there. */}
+
+<ResponseField name="answer" type={"\"commit\""} required>
+  Save this, then send that: the host saves, sends, then calls `next`.
+</ResponseField>
+<ResponseField name="save" type={"any"} required>
+  What to save, in one write: states, stores, last ids, the outbox. The host doesn't read inside it.
+</ResponseField>
+<ResponseField name="outbox" type={"object[]"} required>
+  What to send once it is saved.
+</ResponseField>

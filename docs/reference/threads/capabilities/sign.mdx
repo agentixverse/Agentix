@@ -3,22 +3,24 @@ title: "sign"
 description: "The thread signs with the wallet, on the chains it names."
 ---
 
+import Fields from "/snippets/schema/capabilities/sign.mdx";
+
 <Note>**Settled, not built.** Build plan 12.3a, with the first chain thread. [How to read the spec](/reference/conventions).</Note>
 
 `sign` declares the chains and signing standards a thread asks [the wallet](/reference/threads/bindings/wallet) for. A network thread with `custody: "wallet"` declares it. An extension may declare it only on such a network. A data thread may not.
 
 ## Schema
 
-```js
-sign: { chains: ["eip155:1"], standards: ["eip1559", "eip712"] }
+{/* schema: capabilities.json */}
+```json Signing on Ethereum
+{ "sign": { "chains": ["eip155:1"], "standards": ["eip1559", "eip712"] } }
 ```
 
 ## Fields
 
-| Field | Allowed values | If left out |
-|---|---|---|
-| `chains` | at least one chain, named the standard [CAIP-2](https://chainagnostic.org/CAIPs/caip-2) way, such as `eip155:1` for Ethereum | none |
-| `standards` | at least one of `eip1559`, `eip712`, `eip191`, `solana` | none |
+Made from `capabilities.schema.json`.
+
+<Fields />
 
 ## Rules
 

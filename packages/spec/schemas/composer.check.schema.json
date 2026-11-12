@@ -7,7 +7,8 @@
       "properties": {
         "passed": {
           "type": "boolean",
-          "const": true
+          "const": true,
+          "description": "The file passed every check."
         }
       },
       "required": [
@@ -21,7 +22,8 @@
       "properties": {
         "passed": {
           "type": "boolean",
-          "const": false
+          "const": false,
+          "description": "Refused."
         },
         "refusals": {
           "minItems": 1,
@@ -57,7 +59,8 @@
               "reason"
             ],
             "additionalProperties": false
-          }
+          },
+          "description": "Every refusal, each with its block's number and the reason."
         }
       },
       "required": [

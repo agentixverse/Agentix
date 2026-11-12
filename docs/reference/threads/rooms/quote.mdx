@@ -3,7 +3,9 @@ title: "quote room"
 description: "The room market.<thread>.<assets>.quote carries the best bid and ask of one list."
 ---
 
-<Note>**Settled, partly built.** Today a thread answers quotes at a web address on its own server. The room is build plan 6.2a. [How to read the spec](/reference/conventions).</Note>
+import Body from "/snippets/schema/room.quote.mdx";
+
+<Note>**Settled, partly built.** Today a thread answers quotes at a web address on its own server. The router is build plan 6.2a, and threads publishing the room is 6.2c. [How to read the spec](/reference/conventions).</Note>
 
 The quote room carries a quote for one [list of assets](/reference/threads/assets): one unit of the base, the coin being priced, is worth this much of `price_asset`, the asset it is priced in, according to the thread, at this moment.
 
@@ -13,13 +15,16 @@ Room: `market.<thread>.<assets>.quote`
 
 Item body: [a quote](/reference/threads/tools/quote#fields).
 
-```js
-{ bid: "3117.20", bid_size: "1.5", ask: "3117.30", ask_size: "0.8", as_of: 1793106000000, simulated: true }
+{/* schema: room.quote.json */}
+```json A quote's body
+{ "bid": "3117.20", "bid_size": "1.5", "ask": "3117.30", "ask_size": "0.8", "as_of": 1793106000000, "simulated": true }
 ```
 
 ## Fields
 
-The fields are those of the quote the [`quote`](/reference/threads/tools/quote) tool answers with.
+The fields are those of the quote the [`quote`](/reference/threads/tools/quote) tool answers with. Made from `room.quote.schema.json`:
+
+<Body />
 
 ## Rules
 
@@ -31,8 +36,9 @@ The fields are those of the quote the [`quote`](/reference/threads/tools/quote) 
 
 ## Example
 
-```js
-{ id: "1793106000000", time: 1793106000000, body: { bid: "3117.20", bid_size: "1.5", ask: "3117.30", ask_size: "0.8", as_of: 1793106000000 } }
+{/* schema: item.json */}
+```json One quote
+{ "id": "1793106000000", "time": 1793106000000, "body": { "bid": "3117.20", "bid_size": "1.5", "ask": "3117.30", "ask_size": "0.8", "as_of": 1793106000000 } }
 ```
 
 ## A thread declares

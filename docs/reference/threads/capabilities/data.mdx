@@ -3,21 +3,24 @@ title: "data"
 description: "The thread serves its own items, each with the time it became known."
 ---
 
+import Fields from "/snippets/schema/capabilities/data.mdx";
+
 <Note>**Settled, partly built.** Rooms and tools are build plan 6.2c. [How to read the spec](/reference/conventions).</Note>
 
 `data` declares the topics a data thread serves. A network thread, an extension or a data thread may declare it.
 
 ## Schema
 
-```js
-data: { topics: [{ name: "news-eth", history_days: 90 }] }
+{/* schema: capabilities.json */}
+```json One news topic
+{ "data": { "topics": [{ "name": "news-eth", "history_days": 90 }] } }
 ```
 
 ## Fields
 
-| Field | Allowed values | If left out |
-|---|---|---|
-| `topics` | at least one `{ name, history_days }`. A name is lowercase letters, digits and `-`. `history_days: 0` means it only exists live | none |
+Made from `capabilities.schema.json`.
+
+<Fields />
 
 ## Rules
 

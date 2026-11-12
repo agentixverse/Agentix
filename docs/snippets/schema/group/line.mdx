@@ -1,0 +1,25 @@
+{/* Made by packages/spec/build.ts from the shape "group", line. Don't edit: run `bun run build` there. */}
+
+<ResponseField name="type" type={"\"line\""} required>
+  `line`: its children run in order; when one passes, the next listens.
+</ResponseField>
+<ResponseField name="title" type={"string"}>
+  Yours; optional. Letters, digits, spaces and `-`, starting with a letter. A selector finds it as `#the-title`, lowercased, with `-` for spaces.
+</ResponseField>
+<ResponseField name="each" type={"string"}>
+  A room connection: one copy of this group per list of assets on it.
+</ResponseField>
+<ResponseField name="copied_from" type={"object"}>
+  The template version and JSON Pointer it was copied from. Never read by the runtime.
+  <Expandable title="fields">
+    <ResponseField name="version" type={"string"} required>
+      
+    </ResponseField>
+    <ResponseField name="path" type={"string"} required>
+      
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+<ResponseField name="children" type={"node[]"} required>
+  Blocks and groups, in order.
+</ResponseField>

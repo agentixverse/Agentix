@@ -1,0 +1,30 @@
+{/* Made by packages/spec/build.ts from the shape "tool.transfer.input". Don't edit: run `bun run build` there. */}
+
+<ResponseField name="action_id" type={"string"} required>
+  Its id. Asking again with the same id never acts twice. 32 characters or fewer.
+</ResponseField>
+<ResponseField name="amount" type={"object"} required>
+  What to move, with `amount` a whole number in a string. The asset is one the thread declared under `transfer.assets`.
+  <Expandable title="fields">
+    <ResponseField name="amount" type={"string"} required>
+      A whole number in a string, in the asset's smallest unit. Negative for money that left.
+    </ResponseField>
+    <ResponseField name="asset" type={"string"} required>
+      The asset, named `type:address`, such as `binance:SOL`.
+    </ResponseField>
+    <ResponseField name="decimals" type={"integer"} required>
+      How many decimal places the asset has.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+<ResponseField name="to" type={"object"} required>
+  A destination the user has allowed, by its name, with the address the door looked up. Whoever asks the door gives only the name.
+  <Expandable title="fields">
+    <ResponseField name="name" type={"string"} required>
+      
+    </ResponseField>
+    <ResponseField name="address" type={"string"} required>
+      
+    </ResponseField>
+  </Expandable>
+</ResponseField>

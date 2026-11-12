@@ -3,13 +3,16 @@ title: "cancel"
 description: "Cancels a resting order. Only the door calls it."
 ---
 
+import Input from "/snippets/schema/tool.cancel.input.mdx";
+import Output from "/snippets/schema/tool.cancel.output.mdx";
+
 <Note>**Settled, partly built.** Today the old host answers this at a web address (build plan 2.1b). As a tool, it is build plan 6.2c. [How to read the spec](/reference/conventions).</Note>
 
 `cancel` cancels an order resting at the venue. Only the door calls it. It moves money.
 
 ## Schema
 
-```js
+```ts
 call("binance.cancel", { action_id, target })   // only the door
 ```
 
@@ -17,11 +20,15 @@ The answer is [a report](/reference/threads/tools/trade#schema).
 
 ## Fields
 
-| | Field | Is |
-|---|---|---|
-| Input | `action_id` | this cancel's own id. Asking again with the same id never cancels twice. 32 characters or fewer |
-| | `target` | the `action_id` of the resting order to cancel |
-| Output | | a report, as for [`trade`](/reference/threads/tools/trade#fields) |
+The input and the answer are made from their schemas, `tool.cancel.input.json` and `tool.cancel.output.json`.
+
+### Input
+
+<Input />
+
+### Output
+
+<Output />
 
 ## Rules
 
@@ -34,8 +41,9 @@ The answer is [a report](/reference/threads/tools/trade#schema).
 
 ## Example
 
-```js
-{ action_id: "c7d8e9", target: "a1b2c3" }
+{/* schema: tool.cancel.input.json */}
+```json Cancel a resting stop
+{ "action_id": "c7d8e9", "target": "a1b2c3" }
 ```
 
 ## Errors

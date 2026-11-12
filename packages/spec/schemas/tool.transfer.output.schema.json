@@ -4,7 +4,8 @@
   "type": "object",
   "properties": {
     "action_id": {
-      "type": "string"
+      "type": "string",
+      "description": "The same."
     },
     "state": {
       "type": "string",
@@ -13,23 +14,28 @@
         "pending",
         "rejected",
         "not_found"
-      ]
+      ],
+      "description": "`pending` while the venue or chain is still working."
     },
     "moved": {
+      "description": "What left the account.",
       "type": "object",
       "properties": {
         "amount": {
           "type": "string",
-          "pattern": "^-?\\d+$"
+          "pattern": "^-?\\d+$",
+          "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
         },
         "asset": {
           "type": "string",
-          "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$"
+          "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+          "description": "The asset, named `type:address`, such as `binance:SOL`."
         },
         "decimals": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 36
+          "maximum": 36,
+          "description": "How many decimal places the asset has."
         }
       },
       "required": [
@@ -37,25 +43,30 @@
         "asset",
         "decimals"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "title": "An amount"
     },
     "fee": {
+      "description": "What the venue or network charged, or `null`.",
       "anyOf": [
         {
           "type": "object",
           "properties": {
             "amount": {
               "type": "string",
-              "pattern": "^-?\\d+$"
+              "pattern": "^-?\\d+$",
+              "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
             },
             "asset": {
               "type": "string",
-              "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$"
+              "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+              "description": "The asset, named `type:address`, such as `binance:SOL`."
             },
             "decimals": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 36
+              "maximum": 36,
+              "description": "How many decimal places the asset has."
             }
           },
           "required": [
@@ -63,7 +74,8 @@
             "asset",
             "decimals"
           ],
-          "additionalProperties": false
+          "additionalProperties": false,
+          "title": "An amount"
         },
         {
           "type": "null"
@@ -75,13 +87,14 @@
       "type": "string"
     },
     "simulated": {
+      "description": "Whether it is made up.",
       "type": "boolean"
     },
     "at": {
+      "description": "When.",
       "type": "integer",
       "exclusiveMinimum": 0,
-      "maximum": 9007199254740991,
-      "description": "Epoch ms."
+      "maximum": 9007199254740991
     }
   },
   "required": [

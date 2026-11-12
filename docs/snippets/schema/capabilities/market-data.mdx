@@ -1,0 +1,28 @@
+{/* Made by packages/spec/build.ts from the shape "capabilities", market_data. Don't edit: run `bun run build` there. */}
+
+<ResponseField name="market_data" type={"object"}>
+  Market data: bars, quotes, depth, marks and funding.
+  <Expandable title="fields">
+    <ResponseField name="intervals" type={"string[]"}>
+      Bar intervals: a whole number and `s`, `m`, `h`, `d` or `w`, such as `15m`. No months. Left out: no bars.
+    </ResponseField>
+    <ResponseField name="history_days" type={"integer"}>
+      How many days of past it serves: a whole number, 0 or more. Required with `intervals`.
+    </ResponseField>
+    <ResponseField name="quotes" type={"boolean"}>
+      It serves quotes. Left out: `false`.
+    </ResponseField>
+    <ResponseField name="sized_quotes" type={"boolean"}>
+      Its quotes depend on the size asked, as a pool's do. Needs `quotes`. Left out: `false`.
+    </ResponseField>
+    <ResponseField name="depth" type={"boolean"}>
+      It serves the order book. Left out: `false`.
+    </ResponseField>
+    <ResponseField name="marks" type={"boolean"}>
+      It serves mark prices. Needs `perp`, `future` or `option`. Left out: `false`.
+    </ResponseField>
+    <ResponseField name="funding" type={"boolean"}>
+      It serves funding rates. Needs `perp`. Left out: `false`.
+    </ResponseField>
+  </Expandable>
+</ResponseField>

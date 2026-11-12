@@ -1,0 +1,17 @@
+{/* Made by packages/spec/build.ts from the shape "connection", function. Don't edit: run `bun run build` there. */}
+
+<ResponseField name="function" type={"string"} required>
+  The tool's name, such as `indicators.sma`.
+</ResponseField>
+<ResponseField name="when" type={"string"} required>
+  The room connection it follows.
+</ResponseField>
+<ResponseField name="input" type={"string"} required>
+  A CEL formula giving the tool's input.
+</ResponseField>
+<ResponseField name="deadline" type={"string"}>
+  How long to wait for the answer. 2 seconds when left out.
+</ResponseField>
+<ResponseField name="in_test" type={"\"pass\" | \"block\""}>
+  How a block that reads this behaves in a test that can't supply it. Left out, such a test is refused.
+</ResponseField>

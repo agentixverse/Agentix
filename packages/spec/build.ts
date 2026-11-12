@@ -26,27 +26,40 @@ export function schemaOf(id: string): string {
 
 const esc = (t: string) => t.replace(/[{}<>]/g, (c) => `&#${c.charCodeAt(0)};`);
 
-function typeOf(s: Json): string {
+/** A `$ref` into the schema's own `$defs`, followed. */
+let DEFS: Json = {};
+const deref = (s: Json): Json => (s?.$ref ? deref(DEFS[String(s.$ref).replace("#/$defs/", "")] ?? {}) : s ?? {});
+
+function typeOf(raw: Json): string {
+  // A named shape is shown by its name, which also stops a shape that holds itself, such as a list of assets.
+  if (raw?.$ref) return String(raw.$ref).replace("#/$defs/", "");
+  const s = raw ?? {};
   if (s.const !== undefined) return JSON.stringify(s.const);
   if (s.enum) return s.enum.map((v: unknown) => JSON.stringify(v)).join(" | ");
-  if (s.type === "array") return `${typeOf(s.items ?? {})}[]`;
+  if (s.anyOf ?? s.oneOf) return [...new Set(((s.anyOf ?? s.oneOf) as Json[]).map(typeOf))].join(" | ");
+  if (s.type === "array" && s.prefixItems) return `[${(s.prefixItems as Json[]).map(typeOf).join(", ")}]`;
+  if (s.type === "array") { const t = typeOf(s.items ?? {}); return t.includes(" | ") ? `(${t})[]` : `${t}[]`; }
+  if (!s.type && !s.properties && !s.const && !s.enum) return "any";
   if (s.type === "integer") return "integer";
+  if (Array.isArray(s.type)) return s.type.join(" | ");
   return s.type ?? "object";
 }
 
 /** One `<ResponseField>` per field, nested fields folded in `<Expandable>`. */
-function fields(s: Json, depth: number): string {
+function fields(raw: Json, depth: number): string {
+  const s = deref(raw);
   const pad = "  ".repeat(depth);
   const props: Json = s.properties ?? {};
   const required: string[] = s.required ?? [];
   return Object.entries(props)
-    .map(([name, f]) => {
+    .map(([name, f0]) => {
+      const f = deref(f0);
       const req = required.includes(name) ? " required" : "";
-      const desc = f.description ? esc(f.description) : "";
+      const desc = (f0.description ?? f.description) ? esc(f0.description ?? f.description) : "";
       const inner = f.type === "object" && f.properties
         ? `\n${pad}  <Expandable title="fields">\n${fields(f, depth + 2)}\n${pad}  </Expandable>`
         : "";
-      return `${pad}<ResponseField name="${name}" type={${JSON.stringify(typeOf(f))}}${req}>\n${pad}  ${desc}${inner}\n${pad}</ResponseField>`;
+      return `${pad}<ResponseField name="${name}" type={${JSON.stringify(typeOf(f0))}}${req}>\n${pad}  ${desc}${inner}\n${pad}</ResponseField>`;
     })
     .join("\n");
 }
@@ -54,6 +67,7 @@ function fields(s: Json, depth: number): string {
 /** The docs snippet: the fields of every variant of a shape's one property. */
 export function snippetOf(id: string): string {
   const s = JSON.parse(schemaOf(id)) as Json;
+  DEFS = s.$defs ?? {};
   const [key, inner] = Object.entries(s.properties as Json)[0]!;
   const variants: Json[] = inner.anyOf ?? inner.oneOf ?? [inner];
   const head = `{/* Made by packages/spec/build.ts from the shape "${id}". Don't edit: run \`bun run build\` there. */}\n\n`;
@@ -66,6 +80,7 @@ export function snippetOf(id: string): string {
 /** The fields of one variant, by its title made into a file name, such as "market-by-quantity". */
 export function variantsOf(id: string): Record<string, string> {
   const s = JSON.parse(schemaOf(id)) as Json;
+  DEFS = s.$defs ?? {};
   const inner = Object.values(s.properties as Json)[0] as Json;
   const out: Record<string, string> = {};
   for (const v of (inner.anyOf ?? inner.oneOf ?? []) as Json[]) {
@@ -75,18 +90,68 @@ export function variantsOf(id: string): Record<string, string> {
   return out;
 }
 
-/** Whether the docs' field snippets can be made from a shape today: one property wrapping its variants,
- * as the spot order is. Field snippets for every other shape are build plan 6.1c's. */
-function hasSnippets(id: string): boolean {
+/** Whether a shape is one property wrapping its variants, as the spot order is: its snippet is one
+ * accordion per variant, and one file per variant beside it. */
+function wrapsVariants(id: string): boolean {
   const s = JSON.parse(schemaOf(id)) as Json;
   const props = Object.values((s.properties ?? {}) as Json) as Json[];
   return props.length === 1 && Array.isArray(props[0]!.anyOf ?? props[0]!.oneOf);
 }
 
-export const snippetFiles = (id: string): Record<string, string> => !hasSnippets(id) ? {} : ({
-  [`${id}.mdx`]: snippetOf(id),
-  ...Object.fromEntries(Object.entries(variantsOf(id)).map(([slug, text]) => [`${id}/${slug}.mdx`, text])),
-});
+/** The fields of any other shape: its properties, or one accordion per variant of a union. */
+export function fieldsOf(id: string): string {
+  const s = JSON.parse(schemaOf(id)) as Json;
+  DEFS = s.$defs ?? {};
+  const head = `{/* Made by packages/spec/build.ts from the shape "${id}". Don't edit: run \`bun run build\` there. */}\n\n`;
+  const top = deref(s);
+  const variants: Json[] | undefined = top.anyOf ?? top.oneOf;
+  if (variants) {
+    const body = variants.map((v, i) => `<Accordion title="${esc(deref(v).title ?? `variant ${i + 1}`)}">\n${fields(v, 1)}\n</Accordion>`).join("\n");
+    return `${head}<AccordionGroup>\n${body}\n</AccordionGroup>\n`;
+  }
+  if (top.type === "array") {
+    const item = deref(top.items ?? {});
+    if (item.properties) return `${head}A list, each item:\n\n${fields(item, 0)}\n`;
+    return `${head}<ResponseField name="${esc(top.title ?? id)}" type={${JSON.stringify(typeOf(top))}}>\n  ${esc(top.description ?? "")}\n</ResponseField>\n`;
+  }
+  return `${head}${fields(top, 0)}\n`;
+}
+
+const slugOf = (title: string) => title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+/** A top-level union's variants, one file each, so a page can show only its own, as the logic page does. */
+function unionParts(id: string): Record<string, string> {
+  const s = JSON.parse(schemaOf(id)) as Json;
+  DEFS = s.$defs ?? {};
+  const variants: Json[] | undefined = deref(s).anyOf ?? deref(s).oneOf;
+  if (!variants) return {};
+  const out: Record<string, string> = {};
+  for (const v of variants) {
+    const title = deref(v).title;
+    if (!title) continue;
+    out[`${id}/${slugOf(title)}.mdx`] = `{/* Made by packages/spec/build.ts from the shape "${id}", ${title}. Don't edit: run \`bun run build\` there. */}\n\n${fields(v, 0)}\n`;
+  }
+  return out;
+}
+
+/** Shapes whose properties each have a page of their own, such as each capability: one file per property. */
+const SPLIT = new Set(["capabilities"]);
+function propertyParts(id: string): Record<string, string> {
+  if (!SPLIT.has(id)) return {};
+  const s = JSON.parse(schemaOf(id)) as Json;
+  DEFS = s.$defs ?? {};
+  const out: Record<string, string> = {};
+  for (const [name, f] of Object.entries((deref(s).properties ?? {}) as Json)) {
+    const one = { type: "object", properties: { [name]: f } };
+    out[`${id}/${slugOf(name)}.mdx`] = `{/* Made by packages/spec/build.ts from the shape "${id}", ${name}. Don't edit: run \`bun run build\` there. */}\n\n${fields(one, 0)}\n`;
+  }
+  return out;
+}
+
+export const snippetFiles = (id: string): Record<string, string> =>
+  wrapsVariants(id)
+    ? { [`${id}.mdx`]: snippetOf(id), ...Object.fromEntries(Object.entries(variantsOf(id)).map(([slug, text]) => [`${id}/${slug}.mdx`, text])) }
+    : { [`${id}.mdx`]: fieldsOf(id), ...unionParts(id), ...propertyParts(id) };
 
 if (import.meta.main) {
   mkdirSync(SNIPPETS, { recursive: true });

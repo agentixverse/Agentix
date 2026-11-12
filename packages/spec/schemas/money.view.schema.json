@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "money.view.schema.json",
+  "type": "object",
+  "properties": {
+    "usd": {
+      "type": "object",
+      "properties": {
+        "amount": {
+          "type": "string",
+          "pattern": "^-?\\d+$",
+          "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
+        },
+        "asset": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+          "description": "The asset, named `type:address`, such as `binance:SOL`."
+        },
+        "decimals": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 36,
+          "description": "How many decimal places the asset has."
+        }
+      },
+      "required": [
+        "amount",
+        "asset",
+        "decimals"
+      ],
+      "additionalProperties": false,
+      "title": "An amount",
+      "description": "The sum of what was priced only. Nothing unpriced is counted."
+    },
+    "as_of": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991,
+      "description": "The oldest price it used."
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Your price source."
+    },
+    "coverage": {
+      "type": "object",
+      "properties": {
+        "priced": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The assets it priced."
+        },
+        "unpriced": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "asset": {
+                "type": "string"
+              },
+              "why": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "asset",
+              "why"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Each asset it couldn't price, with the reason."
+        }
+      },
+      "required": [
+        "priced",
+        "unpriced"
+      ],
+      "additionalProperties": false
+    },
+    "closed": {
+      "description": "The market is closed, so an older price stands.",
+      "type": "boolean",
+      "const": true
+    }
+  },
+  "required": [
+    "usd",
+    "as_of",
+    "source",
+    "coverage"
+  ],
+  "additionalProperties": false,
+  "title": "A money view"
+}

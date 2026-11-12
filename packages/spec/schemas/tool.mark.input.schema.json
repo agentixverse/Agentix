@@ -4,13 +4,14 @@
   "type": "object",
   "properties": {
     "assets": {
+      "description": "The list.",
       "$ref": "#/$defs/asset_list"
     },
     "at": {
+      "description": "A time, in epoch ms.",
       "type": "integer",
       "exclusiveMinimum": 0,
-      "maximum": 9007199254740991,
-      "description": "Epoch ms."
+      "maximum": 9007199254740991
     }
   },
   "required": [
@@ -19,7 +20,7 @@
   "additionalProperties": false,
   "title": "mark, input",
   "$defs": {
-    "asset_list": {
+    "__schema0": {
       "readOnly": true,
       "type": "array",
       "items": {
@@ -32,6 +33,11 @@
           }
         ]
       }
+    },
+    "asset_list": {
+      "title": "A list of assets",
+      "description": "Each place an asset's full name, or a list of them, as the mode's shape says.",
+      "$ref": "#/$defs/__schema0"
     }
   }
 }

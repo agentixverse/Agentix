@@ -1,0 +1,17 @@
+{/* Made by packages/spec/build.ts from the shape "composer.event", edit. Don't edit: run `bun run build` there. */}
+
+<ResponseField name="kind" type={"\"edit\""} required>
+  From the user, in the app: the same four tools, by hand.
+</ResponseField>
+<ResponseField name="id" type={"string"} required>
+  The event's id. An ask's id is made from it (runtime rule 8).
+</ResponseField>
+<ResponseField name="mission" type={"integer"} required>
+  The mission it acts in.
+</ResponseField>
+<ResponseField name="tool" type={"\"select\" | \"read\" | \"fill\" | \"set\""} required>
+  One of the four block tools.
+</ResponseField>
+<ResponseField name="input" type={"any"} required>
+  The tool's input.
+</ResponseField>

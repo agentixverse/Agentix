@@ -23,16 +23,19 @@
             "properties": {
               "amount": {
                 "type": "string",
-                "pattern": "^-?\\d+$"
+                "pattern": "^-?\\d+$",
+                "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
               },
               "asset": {
                 "type": "string",
-                "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$"
+                "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+                "description": "The asset, named `type:address`, such as `binance:SOL`."
               },
               "decimals": {
                 "type": "integer",
                 "minimum": 0,
-                "maximum": 36
+                "maximum": 36,
+                "description": "How many decimal places the asset has."
               }
             },
             "required": [
@@ -40,10 +43,13 @@
               "asset",
               "decimals"
             ],
-            "additionalProperties": false
-          }
+            "additionalProperties": false,
+            "title": "An amount"
+          },
+          "description": "What the account holds."
         },
         "positions": {
+          "description": "Its positions, if the platform has them.",
           "type": "array",
           "items": {
             "type": "object",
@@ -63,16 +69,19 @@
                 "properties": {
                   "amount": {
                     "type": "string",
-                    "pattern": "^-?\\d+$"
+                    "pattern": "^-?\\d+$",
+                    "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
                   },
                   "asset": {
                     "type": "string",
-                    "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$"
+                    "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+                    "description": "The asset, named `type:address`, such as `binance:SOL`."
                   },
                   "decimals": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 36
+                    "maximum": 36,
+                    "description": "How many decimal places the asset has."
                   }
                 },
                 "required": [
@@ -80,7 +89,8 @@
                   "asset",
                   "decimals"
                 ],
-                "additionalProperties": false
+                "additionalProperties": false,
+                "title": "An amount"
               }
             },
             "required": [
@@ -92,6 +102,7 @@
           }
         },
         "open_orders": {
+          "description": "Its orders still open.",
           "type": "array",
           "items": {
             "type": "object",
@@ -107,7 +118,7 @@
           }
         },
         "fees": {
-          "description": "In basis points, when the venue says them.",
+          "description": "The account's fee rates, in basis points (100 is 1%), when the venue says them. A maker order waits in the book; a taker order fills against one already there.",
           "type": "object",
           "properties": {
             "maker_bps": {
@@ -120,7 +131,7 @@
           "additionalProperties": false
         },
         "lines": {
-          "description": "The venue's own record since `after`.",
+          "description": "The venue's own record since `after`: trades, fees, funding, liquidations, transfers.",
           "type": "array",
           "items": {
             "type": "object",
@@ -132,11 +143,12 @@
                 "type": "number"
               },
               "client_id": {
+                "description": "The Agentix action id, sent with every order as the platform's own order id. It matches a line to an action. 32 characters or fewer.",
                 "type": "string"
               },
               "kind": {
                 "type": "string",
-                "description": "The platform's own word."
+                "description": "The platform's own word, such as `trade`, `funding` or `liquidation`. Agentix keeps no list of kinds."
               },
               "moved": {
                 "type": "array",
@@ -145,16 +157,19 @@
                   "properties": {
                     "amount": {
                       "type": "string",
-                      "pattern": "^-?\\d+$"
+                      "pattern": "^-?\\d+$",
+                      "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
                     },
                     "asset": {
                       "type": "string",
-                      "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$"
+                      "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+                      "description": "The asset, named `type:address`, such as `binance:SOL`."
                     },
                     "decimals": {
                       "type": "integer",
                       "minimum": 0,
-                      "maximum": 36
+                      "maximum": 36,
+                      "description": "How many decimal places the asset has."
                     }
                   },
                   "required": [
@@ -162,8 +177,10 @@
                     "asset",
                     "decimals"
                   ],
-                  "additionalProperties": false
-                }
+                  "additionalProperties": false,
+                  "title": "An amount"
+                },
+                "description": "The amounts the line moved."
               },
               "note": {
                 "type": "string"
@@ -186,6 +203,8 @@
       "title": "A statement"
     },
     "asset_list": {
+      "title": "A list of assets",
+      "description": "Each place an asset's full name, or a list of them, as the mode's shape says.",
       "readOnly": true,
       "type": "array",
       "items": {
