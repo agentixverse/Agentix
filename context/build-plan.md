@@ -73,7 +73,7 @@ Three roles, as in a firm. The worker builds, the manager decides, and the maste
 |---|---|---|
 | **Master** | Fable | Checks each finished step against its finished shape and the spec. Tries to break one of the step's rules in at most three attempts, each a concrete case the spec says must hold. Sends the manager one clear issue: the rule, the case, and what happened. Never builds |
 | **Manager** | Opus | Owns a step. Answers the worker's questions and steers it, thinking the way the section below says. Decides what the docs leave open. Anything that changes a spec page or a decision in this plan goes to you |
-| **Worker** | Opus, at low effort | Builds the step to its finished shape. Runs the step's spikes first. Asks the manager when a spike contradicts the finished shape, when two options both fit the spec, or when the spec says nothing. Each question lists the options it weighed and the one it recommends |
+| **Worker** | Opus, at low effort | Builds the step to its finished shape. Runs the step's spikes first. Asks the manager when a spike contradicts the finished shape, when two options both fit the spec, or when the spec says nothing. **Before any question, it permutes: a table of every option against every case that matters, worked through in its own context, and it asks only the one question the tables can't settle,** with the options it weighed and the one it recommends |
 
 ### How the manager thinks
 
@@ -92,6 +92,16 @@ These are the owner's own words, and the manager follows them:
 > Don't keep what the source can give you. Read it again from the source when needed, and keep a fingerprint.
 >
 > It's real money on real platforms, so you think in Binance terms, not weekend-project terms.
+
+### Before the worker asks
+
+**A worker never asks a question it could answer itself. Before it asks, it permutes.**
+
+1. **It writes permutation tables first, in its own context:** every option down the side, every case that matters across the top (each state, each failure, each spec rule the step touches), and what each option does in each cell.
+2. **It writes many, not one.** A table per open choice, and a table crossing the choices with each other, until every cell is filled or marked unknown.
+3. **What the tables settle, it decides,** and writes the table into `context/reports/<step>.md` as the reason.
+4. **It asks only what the tables can't settle,** and asks the best question: one question, the table that led to it, the options left, and the one it recommends.
+5. **A question with no table behind it is sent back** by the manager, unanswered, with "permute first".
 
 ### How the roles talk
 
