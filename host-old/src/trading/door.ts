@@ -82,16 +82,16 @@ function declaring(db: Database, orbId: number, kind: string) {
 }
 
 /** Only what the thread declared gets through. A close is never asked: it must always be able to go. */
-export function requireDeclared(db: Database, threadId: number, ask: { order_type?: OrderType; mode?: string } = {}) {
+export function requireDeclared(db: Database, threadId: number, ask: { type?: OrderType; mode?: string } = {}) {
   const r = row(z.object({ name: z.string(), orb_id: z.number(), manifest: z.string() }), db.query("SELECT t.name, t.orb_id, r.manifest FROM threads t JOIN thread_registry r ON r.hash = t.release_hash WHERE t.id = ?").get(threadId));
   if (!r) throw new Refused("kind", `no thread ${threadId}`);
   const trade = parseStored(JSON.parse(r.manifest)).capabilities.trade;
   if (!trade) throw new Refused("kind", `${r.name} doesn't declare trade`);
   if (ask.mode !== undefined && !trade[ask.mode]) throw new Refused("kind", `${r.name} doesn't declare ${ask.mode}`);
-  if (!ask.order_type) return;
+  if (!ask.type) return;
   // On paper an order must be one that can be simulated, and one the real thread declares.
-  if (onPaper(db, r.orb_id) && !simulatesOrder(trade, ask.order_type)) throw new Refused("kind", `paper doesn't simulate ${ask.order_type} orders`);
-  if (!declaresOrder(trade, ask.order_type)) throw new Refused("kind", `${r.name} doesn't declare ${ask.order_type} orders`);
+  if (onPaper(db, r.orb_id) && !simulatesOrder(trade, ask.type)) throw new Refused("kind", `paper doesn't simulate ${ask.type} orders`);
+  if (!declaresOrder(trade, ask.type)) throw new Refused("kind", `${r.name} doesn't declare ${ask.type} orders`);
 }
 
 /** What each open mission on an orb has committed: its position, and what its entry could still add. */
@@ -258,7 +258,7 @@ export function admitStop(db: Database, missionId: number, triggerPrice: string,
   const m = requireOpen(db, missionId);
   const d = decideStop(orbView(db, m.orb_id)!, missionView(db, m), by.kind);
   if ("refusal" in d) throw new Refused(d.refusal.step, d.refusal.reason);
-  requireDeclared(db, m.thread_id, { order_type: "stop" });
+  requireDeclared(db, m.thread_id, { type: "stop_loss" });
   return mint(db, {
     sector_id: m.sector_id, orb_id: m.orb_id, mission_id: m.id, thread_id: m.thread_id, kind: "trade", effect: "stop",
     target_id: null, trade: closingTrade(db, m, d.qty, { price: triggerPrice, instrument }), started_by: by.kind,

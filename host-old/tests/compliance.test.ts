@@ -491,7 +491,7 @@ describe("nothing calls the officer", () => {
     const i = await w.opened("unexplained_money");
     await w.said(i.id);
     const bus = (await w.call("GET", "/bus")).body;
-    expect(bus.subjects[`statement.${w.orb.id}`].count).toBeGreaterThan(0);
+    expect(bus.room_counts[`statement.${w.orb.id}`]).toBeGreaterThan(0);
     expect(bus.subscribers.map((s: any) => s.name)).toContain("the compliance officer");
   }, 40_000);
 
@@ -564,7 +564,7 @@ describe("closing the day, and screening fills", () => {
 
   test("fills wait for their review, in our own words, and each is reviewed once", () => {
     const db = memory();
-    const fill = () => db.transaction(() => append(db, { sector_id: 1, type: "fill", by: { kind: "thread" }, cause: "a", content: { action_id: "a", mission_id: 1, assets: ["x:ETH", "x:USDC"], trade: { spot: { assets: ["x:ETH", "x:USDC"], side: "buy", qty: { amount: "1", asset: "erc20:eth", decimals: 0 }, order_type: "market" } }, qty: { amount: "1", asset: "erc20:eth", decimals: 0 }, price: "100", simulated: false, moved: [{ amount: "1", asset: "erc20:eth", decimals: 0 }] } })).immediate();
+    const fill = () => db.transaction(() => append(db, { sector_id: 1, type: "fill", by: { kind: "thread" }, cause: "a", content: { action_id: "a", mission_id: 1, assets: ["x:ETH", "x:USDC"], trade: { spot: { assets: ["x:ETH", "x:USDC"], side: "buy", qty: { amount: "1", asset: "erc20:eth", decimals: 0 }, type: "market" } }, qty: { amount: "1", asset: "erc20:eth", decimals: 0 }, price: "100", simulated: false, moved: [{ amount: "1", asset: "erc20:eth", decimals: 0 }] } })).immediate();
     expect(fillsToReview(db, 1, 1000)).toBeNull();
     fill();
     const now = Date.now();

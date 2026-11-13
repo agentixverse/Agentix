@@ -78,14 +78,10 @@ Names with dots, read from left to right, with wildcards for subscribing:
 | `market.<venue>.<assets>.bar.<interval>` | the thread that trades it |
 | `market.<venue>.<assets>.quote` | the same thread |
 | `market.<venue>.<assets>.depth` | the same thread, once something listens: its first listener is a panel, in step U2 |
-| `mcp.<thread>.<orb>.<release>` | the host, for each call to that worker. A thread can't name these, or begin a subject with a wildcard |
 | `orders.<orb>.report` | the trading thread, for each action it reports on |
 | `statement.<orb>` | the network thread, or the paper venue on a paper orb |
 | `data.<thread>.<topic>` | a data thread, such as `data.cryptonews.ETH` |
 | `journal.<sector>.<type>` | the owner of each entry type, after it is written |
-| `bar.<interval>` | the host's clock, at each close: what wakes a thread whose venue doesn't push |
-| `schedule.recheck` | the host's clock, every few seconds: what wakes a thread for what can change with no close, such as its statement |
-| `wanted.<thread>` | the host, when it changes: which lists and intervals anyone is listening for, so a venue with thousands broadcasts only those |
 
 A [list of assets](/modes/assets) is one word in a subject: its parts join with `-`, and a `-`, `.`, `%` or `*` inside a name is percent-encoded. `market.*.binance:ETH-binance:USDC.bar.1h` subscribes to that list's hourly bars from every venue. An orb's threads see only their own orb's `orders` and `statement` subjects.
 

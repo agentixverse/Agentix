@@ -10,11 +10,11 @@ import type { Instrument, Quote } from "../threads/market";
 import { type AssetList, AssetsRefused, readAssets, type Shape } from "./assets";
 import { spot } from "./spot";
 
-export const OrderType = z.enum(["market", "limit", "stop"]);
+export const OrderType = z.enum(["market", "limit", "stop_loss"]);
 export type OrderType = z.infer<typeof OrderType>;
 
 /** What every mode's trade shares: the list it trades, and how its order is placed. The rest is the mode's. */
-export type Ticket = { assets: AssetList; order_type: OrderType };
+export type Ticket = { assets: AssetList; type: OrderType };
 
 export type Mode<T extends Ticket = Ticket> = {
   name: string;

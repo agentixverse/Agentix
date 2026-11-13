@@ -215,12 +215,12 @@ describe("costs", () => {
     sector("live", 1);
     sector("paper", 2);
     db.query("INSERT INTO threads (id, orb_id, name, release_hash, role, state, created_at) VALUES (1, 1, 'real', 'h', 'network', 'attached', 1)").run();
-    db.query("INSERT INTO deployments (id, sector_id, orb_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, ?, '1m', 'deployed', '{}', 'd', 'h', 1)").run(JSON.stringify({ spot: { assets: ["x:A", "x:B"], side: "buy", qty: { amount: "1", asset: "a", decimals: 0 }, order_type: "market" } }));
+    db.query("INSERT INTO deployments (id, sector_id, orb_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, ?, '1m', 'deployed', '{}', 'd', 'h', 1)").run(JSON.stringify({ spot: { assets: ["x:A", "x:B"], side: "buy", qty: { amount: "1", asset: "a", decimals: 0 }, type: "market" } }));
     let seq = 0;
     const entry = (i: number, sectorId: number, simulated: boolean, price: string) => {
       const key = `signal:1:x:A-x:B:${i}`;
       db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, assets, display, started_by, state, entry_tried, command_id, command_hash, created_at) VALUES (?, ?, 1, 1, 1, '[\"x:A\",\"x:B\"]', 'A/B', 'reflex', 'closed', 1, ?, 'h', 1)").run(i + 1, sectorId, key);
-      db.query("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, trade, state, started_by, created_at) VALUES (?, ?, 1, ?, 1, 'trade', 'open', ?, 'done', 'reflex', 1)").run(`a${i}`, sectorId, i + 1, JSON.stringify({ spot: { assets: ["x:A", "x:B"], side: "buy", qty: { amount: "1", asset: "a", decimals: 0 }, order_type: "market" } }));
+      db.query("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, trade, state, started_by, created_at) VALUES (?, ?, 1, ?, 1, 'trade', 'open', ?, 'done', 'reflex', 1)").run(`a${i}`, sectorId, i + 1, JSON.stringify({ spot: { assets: ["x:A", "x:B"], side: "buy", qty: { amount: "1", asset: "a", decimals: 0 }, type: "market" } }));
       db.query("INSERT INTO journal (sector_id, seq, type, by_kind, cause, at, visible_at, content) VALUES (?, ?, 'signal', 'reflex', ?, 1, 1, ?)").run(sectorId, ++seq, key, JSON.stringify({ bar_t: 60_000, close: 100 }));
       db.query("INSERT INTO journal (sector_id, seq, type, by_kind, cause, at, visible_at, content) VALUES (?, ?, 'fill', 'thread', ?, ?, 1, ?)").run(sectorId, ++seq, `a${i}`, 120_500, JSON.stringify({ price, side: "buy", simulated }));
     };
@@ -321,7 +321,7 @@ describe("blocks reading what threads broadcast, live", () => {
     const w = await listening();
     await deploy(w, { book: { quotes: true, in_test: "pass" } }, 'quote("bid") > 1.0');
     await until(async () => (await entries(w, "signal")).length > 0, "a signal from the quote");
-    expect((await w.call("GET", "/bus")).body.subjects["market.quote-dex.x:QUOTE-x:USDC.quote"].count).toBeGreaterThan(0);
+    expect((await w.call("GET", "/bus")).body.room_counts["market.quote-dex.x:QUOTE-x:USDC.quote"]).toBeGreaterThan(0);
   }, 40_000);
 
   test("with no quote heard the block can't say, on the record, and fires nothing", async () => {
@@ -335,7 +335,7 @@ describe("blocks reading what threads broadcast, live", () => {
     const w = await listening();
     await deploy(w, { book: { quotes: true, in_test: "pass" } }, 'quote("bid") > 1000000.0');
     await deploy(w, { book: { quotes: true, in_test: "pass" } }, 'quote("ask") > 1000000.0');
-    const count = async () => (await w.call("GET", "/bus")).body.subjects["market.quote-dex.x:QUOTE-x:USDC.quote"]?.count ?? 0;
+    const count = async () => (await w.call("GET", "/bus")).body.room_counts["market.quote-dex.x:QUOTE-x:USDC.quote"] ?? 0;
     await until(async () => (await count()) > 0, "a quote");
     const before = await count();
     await Bun.sleep(2000);
@@ -354,24 +354,24 @@ describe("blocks reading what threads broadcast, live", () => {
   test("every subject on the bus page has someone speaking and someone listening, in a real run", async () => {
     const w = await listening();
     await deploy(w, { book: { quotes: true, in_test: "pass" }, news: { data: "news-eth", in_test: "pass" } }, 'quote("bid") > 1000000.0 && data("news", "score") >= 0.0');
-    const subject = (name: RegExp) => async () => Object.keys((await w.call("GET", "/bus")).body.subjects).some((s) => name.test(s));
+    // Each is a room since build plan 6.2e, but the journal's events, which stay on the bus until 6.7a.
+    const subject = (name: RegExp) => async () => {
+      const seen = (await w.call("GET", "/bus")).body;
+      return [...Object.keys(seen.room_counts), ...Object.keys(seen.subjects)].some((s) => name.test(s));
+    };
     const orb = String(w.orb.id);
     // Each row of the page's table, as the subject it names.
     const SPOKEN: Record<string, RegExp> = {
       "`market.<venue>.<assets>.bar.<interval>`": /^market\.quote-dex\..*\.bar\.1s$/,
       "`market.<venue>.<assets>.quote`": /^market\.quote-dex\..*\.quote$/,
-      "`mcp.<thread>.<orb>.<release>`": new RegExp(`^mcp\\.quote-dex\\.${orb}\\.`),
       "`statement.<orb>`": new RegExp(`^statement\\.${orb}$`),
       "`data.<thread>.<topic>`": /^data\.news-feed\.news-eth$/,
       "`journal.<sector>.<type>`": /^journal\./,
-      "`bar.<interval>`": /^bar\.1s$/,
-      "`schedule.recheck`": /^schedule\.recheck$/,
-      "`wanted.<thread>`": /^wanted\.quote-dex$/,
     };
     const page = readFileSync(join(import.meta.dir, "spec-as-built/bus.mdx"), "utf8");
     const lines = page.slice(page.indexOf("| Subject | Published by |")).split("\n").slice(2);
     const rows = lines.slice(0, lines.findIndex((l) => !l.startsWith("|"))).map((l) => l.split("|")[1]!.trim());
-    expect(rows.length).toBeGreaterThan(8);
+    expect(rows.length).toBeGreaterThan(4);
     for (const row of rows) {
       if (row.includes("depth") || row.includes("orders.")) continue; // depth: no listener yet, as the page says; orders: `a fired stop is broadcast`, on paper
       expect([row, SPOKEN[row] !== undefined]).toEqual([row, true]);
@@ -380,7 +380,7 @@ describe("blocks reading what threads broadcast, live", () => {
     // Reconciliation listens to the statement room since build plan 6.2a, so the rooms' listeners count too.
     const seen = (await w.call("GET", "/bus")).body;
     const listeners = [...seen.subscribers, ...seen.rooms].map((s: any) => s.name);
-    for (const name of ["reflex", "reconciliation", "the door", "the compliance officer", "thread:quote-dex:" + orb]) expect(listeners).toContain(name);
+    for (const name of ["reflex", "reconciliation", "the door", "the compliance officer"]) expect(listeners).toContain(name);
   }, 60_000);
 });
 

@@ -22,5 +22,19 @@
         ]
       }
     }
+  },
+  "listens": [
+    "clock.1s"
+  ],
+  "tools": {
+    "seen": {
+      "input": {
+        "type": "object"
+      },
+      "output": {
+        "type": "object"
+      },
+      "pure": false
+    }
   }
 }

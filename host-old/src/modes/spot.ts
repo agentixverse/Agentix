@@ -1,6 +1,6 @@
 // Buy the coin and hold it (docs/modes/outright.mdx#spot). Nothing is borrowed, so it only opens with
 // a buy, and a close can't flip. Its trade is Binance's own spot order: a side, a quantity in the base,
-// an order type and a stop's trigger. Its money is `settle` in threads/kit/fill.js, shared by a test and paper.
+// an order type and a stop_loss's trigger. Its money is `settle` in threads/kit/fill.js, shared by a test and paper.
 import { Money, MoneyWire } from "@agentix/kernel";
 import { z } from "zod";
 import { AssetList } from "./assets";
@@ -13,10 +13,11 @@ const Trade = z
     assets: AssetList,
     side: z.enum(["buy", "sell"]),
     qty: MoneyWire,
-    order_type: z.enum(["market", "limit", "stop"]).default("market"),
+    // The spot order's own words (docs/reference/modes/spot/overview.mdx; tools/trade): what the door sends.
+    type: z.enum(["market", "limit", "stop_loss"]).default("market"),
     trigger_price: z.string().regex(/^\d+(\.\d+)?$/).optional(),
   })
-  .refine((t) => (t.order_type === "stop") === (t.trigger_price !== undefined), "a stop needs its trigger_price, and only a stop has one");
+  .refine((t) => (t.type === "stop_loss") === (t.trigger_price !== undefined), "a stop_loss needs its trigger_price, and only a stop_loss has one");
 export type SpotTrade = z.infer<typeof Trade>;
 
 /** A size on the lot step, rounded down because a venue must never get more than was asked. */
@@ -53,12 +54,12 @@ export const spot: Mode<SpotTrade> = {
   name: "spot",
   kind: "spot",
   assets: ["base", "quote"],
-  settings: z.strictObject({ order_types: z.array(z.enum(["market", "limit", "stop"])).min(1), brackets: z.boolean().optional() }),
-  simulates: ["market", "stop"],
+  settings: z.strictObject({ order_types: z.array(z.enum(["market", "limit", "stop_loss"])).min(1), brackets: z.boolean().optional() }),
+  simulates: ["market", "stop_loss"],
   trade: Trade,
   openProblem: (t) =>
     t.side !== "buy" ? "spot can't open with a sell: shorting is a mode of its own, and it isn't built"
-    : t.order_type !== "market" ? `spot opens with a market order, not ${t.order_type}`
+    : t.type !== "market" ? `spot opens with a market order, not ${t.type}`
     : null,
   moves: (t) => t.qty,
   fit(t, i, venue, as) {
@@ -82,7 +83,7 @@ export const spot: Mode<SpotTrade> = {
     assets: open.assets,
     side: open.side === "buy" ? "sell" : "buy",
     qty: held,
-    ...(trigger === undefined ? { order_type: "market" as const } : { order_type: "stop" as const, trigger_price: trigger }),
+    ...(trigger === undefined ? { type: "market" as const } : { type: "stop_loss" as const, trigger_price: trigger }),
   }),
   matches: (t, said) => (said.side !== undefined && said.side !== t.side ? `the report says ${said.side}` : null),
   heldAs: (open) => (open.side === "buy" ? "long" : "short"),

@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { ThreadError } from "@agentix/spec";
 import { roomMatch, RoomRefused, type Declared, type RoomMessage, type Rooms } from "../infrastructure/rooms";
 import { CallFailed, CallRefused, type Delivered, type Tools } from "../infrastructure/tools";
@@ -28,6 +29,10 @@ export type KitLink = {
 
 type Out = { t: "publish"; room: string; items?: unknown[]; error?: { kind: string; message: string; retry_after_ms?: number } } | { t: "call"; id: number; tool: string; input: unknown } | { t: "answer"; id: number; output?: unknown; error?: unknown } | { t: "subscribe"; room: string; last: number };
 
+/** The most of a message in one frame; past it, it goes in parts. */
+const PART_CHARS = 512 * 1024;
+const Part = z.object({ t: z.literal("part"), id: z.number().int(), i: z.number().int().min(0), of: z.number().int().min(1), s: z.string() });
+
 export async function connectKit(o: { socket: string; thread: string; orb: number; source: string; manifest: Manifest; host: KitHost; openMs?: number; paper?: boolean }): Promise<KitLink> {
   const { host, thread, orb } = o;
   const ws = new WebSocket(`ws+unix://${o.socket}:/kit`);
@@ -47,9 +52,18 @@ export async function connectKit(o: { socket: string; thread: string; orb: numbe
   const waiting = new Map<number, (d: Delivered) => void>();
   const listening = new Map<string, () => void>();
   let closed = false;
+  // A message past one frame goes as parts, `{ t: "part", id, i, of, s }`, joined at the other end
+  // (packages/sandbox/src/kit/thread.js): a year's bars into a test, and its report back.
+  let nextPart = 1;
   const send = (m: unknown) => {
-    if (!closed) ws.send(JSON.stringify(m));
+    if (closed) return;
+    const text = JSON.stringify(m);
+    if (text.length <= PART_CHARS) return ws.send(text);
+    const id = nextPart++;
+    const of = Math.ceil(text.length / PART_CHARS);
+    for (let i = 0; i < of; i++) ws.send(JSON.stringify({ t: "part", id, i, of, s: text.slice(i * PART_CHARS, (i + 1) * PART_CHARS) }));
   };
+  const parts = new Map<number, string[]>();
   const by = { thread, orb, source: o.source };
   // On a paper orb the paper venue in front of the thread speaks for the account, in these two rooms;
   // the kit's guard keeps the thread's own words out of them (paper venue page; build plan 6.2c).
@@ -107,7 +121,16 @@ export async function connectKit(o: { socket: string; thread: string; orb: numbe
   ws.onmessage = (event) => {
     let m: Out;
     try {
-      m = JSON.parse(String(event.data));
+      const raw = JSON.parse(String(event.data));
+      const part = Part.safeParse(raw);
+      if (part.success) {
+        const got = parts.get(part.data.id) ?? [];
+        got[part.data.i] = part.data.s;
+        parts.set(part.data.id, got);
+        if (got.filter((x) => x !== undefined).length < part.data.of) return;
+        parts.delete(part.data.id);
+        m = JSON.parse(got.join(""));
+      } else m = raw;
     } catch {
       return;
     }
@@ -133,7 +156,7 @@ export async function connectKit(o: { socket: string; thread: string; orb: numbe
       return new Promise<Delivered>((resolve) => {
         const timer = setTimeout(() => {
           waiting.delete(id);
-          resolve({ error: { message: `${thread}.${tool} didn't answer within ${timeoutMs} ms` } });
+          resolve({ error: { message: `${thread}.${tool} didn't answer within ${timeoutMs} ms` }, late: true });
         }, timeoutMs);
         waiting.set(id, (d) => {
           clearTimeout(timer);

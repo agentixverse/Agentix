@@ -32,8 +32,8 @@ import { itemOf, readData } from "../reflex/needs";
 import { Quote } from "../threads/market";
 import { z } from "zod";
 import { createValuation } from "../trading/valuation";
-import { createBus, type Bus, type Message } from "../infrastructure/bus";
-import { clockFor, startClock, startClockRooms } from "../infrastructure/clock";
+import { createBus, type Bus } from "../infrastructure/bus";
+import { clockFor, startClockRooms } from "../infrastructure/clock";
 import { createGates } from "../infrastructure/gate";
 import { createRooms, Listener, RoomRefused, type RoomError, type RoomItem, type Rooms } from "../infrastructure/rooms";
 import { assetsSubject } from "../modes/assets";
@@ -85,9 +85,10 @@ const defaultLog = (event: string, detail: Record<string, unknown> = {}) =>
 // stop() runs it backwards: stop admitting → drain jobs → API → database → lock.
 const Id = z.object({ id: z.number() });
 const OrbIds = z.object({ id: z.number(), sector_id: z.number() });
-const BarShape = z.tuple([z.number(), z.number(), z.number(), z.number(), z.number(), z.number()]);
 // How many rechecks an orb can stay silent before it is unverified: one is a slow thread.
 const SILENT_RECHECKS = 3;
+// A thread says its statement on `clock.1s` at the soonest (clock rule 7), so silence is counted in that, however fast the host rechecks.
+const STATEMENT_EVERY_MS = 1_000;
 
 export function createHost(config: Config, deps: Deps = {}) {
   const log = deps.log ?? defaultLog;
@@ -95,7 +96,6 @@ export function createHost(config: Config, deps: Deps = {}) {
   let db: Database | null = null;
   let queue: HostQueue | null = null;
   let server: ReturnType<typeof serve> | null = null;
-  let wantedOf = new Set<string>();
   let sandboxes: Sandboxes | null = null;
   let trading: Trading | null = null;
   let reflex: Reflex | null = null;
@@ -174,7 +174,7 @@ export function createHost(config: Config, deps: Deps = {}) {
     const rm = createRooms({ declared: () => declaredRooms(db), log, onWanted: (thread) => sandboxes?.roomsChanged(thread) });
     rooms = rm;
     if (config.devMode) log("dev-mode", { says: "threads with hosts can reach this machine and its network" });
-    const sb = createSandboxes({ ...(deps.masterKey ? { secrets: createSecrets({ db: () => db, masterKey: deps.masterKey }) } : {}), bus: b, devMode: config.devMode, dataDir: config.dataDir, db: () => db, log, idleMs: deps.blockIdleMs, gates, kit: { rooms: rm, tools: () => tools, declared: () => declaredRooms(db) }, onHealth: (s, bad) => trading?.healthChanged(s, bad), onThreadSaid: (s, kind, standing) => trading?.threadSaid(s, kind, standing) });
+    const sb = createSandboxes({ ...(deps.masterKey ? { secrets: createSecrets({ db: () => db, masterKey: deps.masterKey }) } : {}), devMode: config.devMode, dataDir: config.dataDir, db: () => db, log, idleMs: deps.blockIdleMs, gates, kit: { rooms: rm, tools: () => tools, declared: () => declaredRooms(db) }, onHealth: (s, bad) => trading?.healthChanged(s, bad), onThreadSaid: (s, kind, standing) => trading?.threadSaid(s, kind, standing) });
     sandboxes = sb;
     tools = createTools({ tool: (name, orb) => declaredTool(db, name, orb), deliver: (t, orb, input, deadline) => deliverTool(db, sb, t, orb, input, deadline), gates, log });
     const reading = deps.callTimeoutMs === undefined ? {} : { timeoutMs: deps.callTimeoutMs };
@@ -324,34 +324,18 @@ export function createHost(config: Config, deps: Deps = {}) {
       r.catchUp();
       r.checkThresholds();
       mg.tick();
-      sayWanted(r);
+      roomsChanged();
       const orbs = rows(Id, d.query("SELECT id FROM orbs WHERE state = 'connected'").all());
       // Not awaited: a thread that won't start says so later, and doesn't keep the host from opening.
       for (const o of orbs) void sb.listening(o.id);
       const tickMs = deps.reflexMs ?? 1000;
-      const oldClock = startClock({ bus: b, intervals: () => r.intervals(), tickMs, recheckMs: tickMs * 5 });
       const clockRooms = startClockRooms({ rooms: rooms!, tickMs: Math.min(tickMs, 1000) });
-      stopClock = () => {
-        oldClock();
-        clockRooms.stop();
-      };
+      stopClock = () => clockRooms.stop();
     }
   }
 
   // Each unit runs on its own, so one slow thread delays only what depends on it. They hear what
   // happened on the bus; nothing re-reads on a timer.
-  /** Tells each thread what its listeners want, when that changes. */
-  function sayWanted(r: Reflex) {
-    roomsChanged();
-    const wanted = new Map(r.wanted());
-    // A thread nobody listens to any more hears that too, or it would go on broadcasting.
-    for (const thread of [...wantedOf, ...wanted.keys()]) {
-      const body = { wanted: wanted.get(thread) ?? [] };
-      if (JSON.stringify(bus?.latest(`wanted.${thread}`)?.body) !== JSON.stringify(body)) bus?.publish({ source: "host", type: "wanted", subject: `wanted.${thread}`, body });
-    }
-    wantedOf = new Set(wanted.keys());
-  }
-
   function subscribeUnits(d: Database, r: Reflex, sb: Sandboxes) {
     const b = bus!;
     const recheckMs = (deps.reflexMs ?? 1000) * 5;
@@ -447,44 +431,17 @@ export function createHost(config: Config, deps: Deps = {}) {
     });
     joinRooms();
     roomsChanged = joinRooms;
-    // A thread still on the old kit (the test fixtures, until build plan 6.2e) says these on the old
-    // subjects: each is copied into its room as one item, and heard there like any other.
-    const copyOld = (m: Message) => {
-      const parts = m.subject.split(".");
-      const room = m.subject;
-      const at = m.time;
-      try {
-        if (parts[0] === "statement" || parts[0] === "orders") {
-          const by = { thread: "host", orb: Number(parts[1]), source: m.source };
-          const said = ThreadError.safeParse(m.body);
-          if (said.success) rm.publishError(by, room, said.data.error);
-          else rm.publish(by, room, [{ id: m.id, time: at, body: m.body }]);
-        } else if (parts[0] === "market") {
-          const by = { thread: parts[1]!, orb: 0, source: m.source };
-          const bar = BarShape.safeParse(m.body);
-          if (parts[3] === "bar" && bar.success) {
-            const [t, open, high, low, close, volume] = bar.data;
-            rm.publish(by, room, [{ id: String(t), time: t, visible_at: t + intervalMs(parts[4]!), body: { open, high, low, close, volume } }]);
-          } else if (parts[3] === "quote") rm.publish(by, room, [{ id: m.id, time: at, body: m.body }]);
-        } else if (parts[0] === "data") rm.publish({ thread: parts[1]!, orb: 0, source: m.source }, room, [m.body]);
-      } catch (error) {
-        // Rubbish is no statement, and no bar: as the host always took it.
-        if (!(error instanceof RoomRefused)) throw error;
-        log("old-subject-refused", { subject: m.subject, reason: error.message });
-      }
-    };
-    for (const pattern of ["statement.*", "orders.*.report", "market.*", "data.*"]) b.subscribe(pattern, copyOld, "old subjects");
-    // The host's own rechecks hear a clock room (clock rule 4); `schedule.recheck` stays for the shipped threads until 6.2c.
+    // The host's own rechecks hear a clock room (clock rule 4).
     rm.subscribe(clockFor(recheckMs), { last: 1, who: "host", name: "recheck" }, () => {
       if (!db) return;
       joinRooms();
       r.checkThresholds();
       managers?.tick();
       for (const orb of rows(OrbIds, d.query("SELECT id, sector_id FROM orbs WHERE state = 'connected'").all())) {
-        noticeSilence(d, sb, orb, recheckMs * SILENT_RECHECKS);
+        noticeSilence(d, sb, orb, Math.max(recheckMs, STATEMENT_EVERY_MS) * SILENT_RECHECKS);
         void sb.listening(orb.id);
       }
-      sayWanted(r);
+      roomsChanged();
       officer?.tick();
       for (const { id } of rows(Id, d.query("SELECT id FROM sectors WHERE state = 'active'").all())) closeDay(d, id);
     });

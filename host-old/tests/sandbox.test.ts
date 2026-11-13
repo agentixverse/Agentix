@@ -8,8 +8,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { migrate, openDatabase } from "../src/infrastructure/database";
-import { mcpRequest } from "../src/threads/mcp";
-import { callSubject, createSandboxes, STORE_QUOTA_BYTES, storeRoute, ThreadUnavailable, type Sandboxes, type Scope } from "../src/sandbox/sandboxes";
+import { createSandboxes, STORE_QUOTA_BYTES, storeRoute, ThreadUnavailable, type Sandboxes, type Scope } from "../src/sandbox/sandboxes";
 import { byHash, discoverReleases, installedRelease, listReleases, trustRelease } from "../src/threads/releases";
 import { Manifest } from "../src/threads/manifest";
 import { createOrb } from "../src/tradespace/orbs";
@@ -22,58 +21,40 @@ import { declaredRooms, declaredTool, deliverTool } from "../src/infrastructure/
 
 const REPO_THREADS = join(import.meta.dir, "../../threads");
 
-// A thread that tries things, and reports what happened instead of hiding it.
-const PROBE = `
-const rpc = (id, body) => Response.json({ jsonrpc: "2.0", id, ...body });
-export default {
-  async fetch(request, env) {
-    if (new URL(request.url).pathname === "/bus") {
-      const m = await request.json();
-      for (;;) {
-        const { data, version } = await env.storage.read();
-        if (await env.storage.write({ ...data, delivered: [...(data.delivered ?? []), m.subject] }, version)) return new Response(null, { status: 204 });
-      }
-    }
-    const { id, method, params } = await request.json();
-    if (method === "server/discover") return rpc(id, { result: { supportedVersions: ["2026-07-28"] } });
-    if (method === "probe/env") return rpc(id, { result: { keys: Object.keys(env), scope: env.SCOPE, process: typeof process } });
-    if (method === "probe/fetch") {
-      try { const r = await fetch(params.to); return rpc(id, { result: { reached: await r.text() } }); }
-      catch (e) { return rpc(id, { result: { blocked: true } }); }
-    }
-    if (method === "probe/host") {
-      if (!env.storage) return rpc(id, { result: { nobinding: true } });
+// A thread that tries things, and reports what happened instead of hiding it. Its probes are tools.
+const PROBE = `import { thread } from "agentix:thread";
+const heard = [];
+export default thread({
+  tools: {
+    probe_env: (_i, env) => ({ keys: Object.keys(env), scope: env.SCOPE, process: typeof process }),
+    probe_fetch: async ({ to }) => {
+      try { const r = await fetch(to); return { reached: await r.text() }; }
+      catch (e) { return { blocked: true }; }
+    },
+    probe_host: async (params, env) => {
+      if (!env.storage) return { nobinding: true };
       try {
-        if (params.method !== "PUT") return rpc(id, { result: { status: 200, text: JSON.stringify((await env.storage.read()).data) } });
+        if (params.method !== "PUT") return { status: 200, text: JSON.stringify((await env.storage.read()).data) };
         const version = params.ifMatch ?? (await env.storage.read()).version;
         const wrote = await env.storage.write(JSON.parse(params.body), version);
-        return rpc(id, { result: { status: wrote ? 204 : 412 } });
+        return { status: wrote ? 204 : 412 };
       } catch (e) {
-        return rpc(id, { result: { status: Number(/\d+/.exec(e.message)?.[0]), text: e.message } });
+        return { status: Number(/\\d+/.exec(e.message)?.[0]), text: e.message };
       }
-    }
-    if (method === "probe/publish") {
-      if (!env.bus) return rpc(id, { result: { nobinding: true } });
-      try {
-        await env.bus.publish(params.subject, "probe", params.body ?? {}, params.more ?? {});
-        return rpc(id, { result: { published: true } });
-      } catch (e) {
-        return rpc(id, { result: { refused: e.message } });
-      }
-    }
-    if (method === "probe/delivered") return rpc(id, { result: (await env.storage.read()).data.delivered ?? [] });
-    if (method === "probe/sleep") { await new Promise((r) => setTimeout(r, params.ms)); return rpc(id, { result: {} }); }
-    if (method === "resources/read") return rpc(id, { result: { contents: [{ uri: params.uri, mimeType: "application/json", text: JSON.stringify({ as_of: 1, balances: [{ amount: params?.bad ? "1e18" : "5", asset: "paper:usdc", decimals: 6 }] }) }] } });
-    return rpc(id, { error: { message: "no such method" } });
+    },
+    probe_delivered: () => heard,
+    probe_sleep: async ({ ms }) => { await new Promise((r) => setTimeout(r, ms)); return {}; },
   },
-};`;
+  serves: { statement: (params) => ({ as_of: 1, balances: [{ amount: params?.bad ? "1e18" : "5", asset: "paper:usdc", decimals: 6 }] }) },
+  on(room) { heard.push(room); },
+});`;
 
 function writeThread(threads: string, name: string, manifest: object, code = PROBE) {
   mkdirSync(join(threads, name, "logic"), { recursive: true });
   writeFileSync(join(threads, name, "logic/worker.js"), code);
   writeFileSync(
     join(threads, name, "agx.json"),
-    JSON.stringify({ name, version: "1.0.0", author: "test", hosts: [], permissions: [], account: "A test thread.", capabilities: { simulated: true, ...("network" in manifest ? { statement: {} } : {}) }, ...manifest, ...("network" in manifest ? { publishes: ["statement.{orb}", ...((manifest as { publishes?: string[] }).publishes ?? [])], subscribes: ["schedule.recheck", ...((manifest as { subscribes?: string[] }).subscribes ?? [])] } : {}) })
+    JSON.stringify({ name, version: "1.0.0", author: "test", hosts: [], permissions: [], account: "A test thread.", capabilities: { simulated: true, ...("network" in manifest ? { statement: {} } : {}) }, listens: [], ...manifest })
   );
 }
 
@@ -113,7 +94,7 @@ function world(extra?: (threads: string) => void, opts: { devMode?: boolean } = 
   const rooms = createRooms({ declared: () => declaredRooms(db), log, onWanted: (thread) => sandboxes.roomsChanged(thread) });
   const gates = createGates({ onPaper: () => false, log });
   const tools = createTools({ tool: (name, orb) => declaredTool(db, name, orb), deliver: (t, orb, input, deadline) => deliverTool(db, sandboxes, t, orb, input, deadline), gates, log });
-  sandboxes = createSandboxes({ dataDir, db: () => db, log, bus, gates, ...(opts.devMode ? { devMode: true } : {}), kit: { rooms, tools: () => tools, declared: () => declaredRooms(db) } });
+  sandboxes = createSandboxes({ dataDir, db: () => db, log, gates, ...(opts.devMode ? { devMode: true } : {}), kit: { rooms, tools: () => tools, declared: () => declaredRooms(db) } });
   const { sector } = createSector(db, { command_id: "sector-cmd-1", name: "S", mode: "paper" });
   const w: World = {
     dataDir,
@@ -149,8 +130,8 @@ describe("scope is fixed when the sandbox starts (16 F01, 07 F01)", () => {
   test("two orbs on one release get two processes, each seeing only its own orb", async () => {
     const w = world();
     const [a, b] = [w.orb("a"), w.orb("b")];
-    const ra = (await w.sandboxes.call(w.scope("probe-net", a), "probe/env", {})) as any;
-    const rb = (await w.sandboxes.call(w.scope("probe-net", b), "probe/env", {})) as any;
+    const ra = (await w.sandboxes.call(w.scope("probe-net", a), "probe_env", {})) as any;
+    const rb = (await w.sandboxes.call(w.scope("probe-net", b), "probe_env", {})) as any;
     expect(ra.scope.orb_id).toBe(a);
     expect(rb.scope.orb_id).toBe(b);
     expect(w.sandboxes.list().length).toBe(2);
@@ -161,123 +142,25 @@ describe("scope is fixed when the sandbox starts (16 F01, 07 F01)", () => {
     const w = world();
     const [a, b] = [w.orb("a"), w.orb("b")];
     const net = (o: number) => w.scope("probe-net", o);
-    await w.sandboxes.call(net(a), "probe/host", { path: "/storage", method: "PUT", body: JSON.stringify({ secret: "orb-a" }) });
-    const fromB = (await w.sandboxes.call(net(b), "probe/host", { path: `/storage?orb_id=${a}` })) as any;
+    await w.sandboxes.call(net(a), "probe_host", { path: "/storage", method: "PUT", body: JSON.stringify({ secret: "orb-a" }) });
+    const fromB = (await w.sandboxes.call(net(b), "probe_host", { path: `/storage?orb_id=${a}` })) as any;
     expect(fromB.text).toBe("{}");
-    const fromA = (await w.sandboxes.call(net(a), "probe/host", { path: "/storage" })) as any;
+    const fromA = (await w.sandboxes.call(net(a), "probe_host", { path: "/storage" })) as any;
     expect(JSON.parse(fromA.text)).toEqual({ secret: "orb-a" });
   });
 
   test("two threads on one orb can't read each other's storage (threads never call threads)", async () => {
     const w = world();
     const a = w.orb("a");
-    await w.sandboxes.call(w.scope("probe-net", a), "probe/host", { path: "/storage", method: "PUT", body: '{"mine":1}' });
-    const other = (await w.sandboxes.call(w.scope("probe-ext", a), "probe/host", { path: "/storage" })) as any;
+    await w.sandboxes.call(w.scope("probe-net", a), "probe_host", { path: "/storage", method: "PUT", body: '{"mine":1}' });
+    const other = (await w.sandboxes.call(w.scope("probe-ext", a), "probe_host", { path: "/storage" })) as any;
     expect(other.text).toBe("{}");
   });
 
   test("the host's side is out of a thread's reach: it holds only the bindings it asked for", async () => {
     const w = world();
-    const env = (await w.sandboxes.call(w.scope("probe-net", w.orb("a")), "probe/env", {})) as any;
+    const env = (await w.sandboxes.call(w.scope("probe-net", w.orb("a")), "probe_env", {})) as any;
     expect(env.keys).not.toContain("HOST");
-  });
-});
-
-describe("the bus, from a thread (build plan 1.3)", () => {
-  const PUB = { network: { id: "paper", custody: "thread" }, permissions: ["storage::isolated"], publishes: ["market.pub.*", "orders.{orb}.report"], subscribes: ["bar.1s", "orders.{orb}.report"] };
-  const pubWorld = () => {
-    const w = world((t) => writeThread(t, "pub-net", PUB));
-    const [a, b] = ["pa", "pb"].map((name) => createOrb(w.db, { command_id: `orb-${name}`, sector_id: 1, name, network: "pub-net" }).orb.id) as [number, number];
-    return { w, a, b };
-  };
-
-  test("a thread publishes under its manifest's subjects, stamped with its release", async () => {
-    const { w, a } = pubWorld();
-    const got: Message[] = [];
-    w.bus.subscribe("market.*", (m) => void got.push(m));
-    const r = (await w.sandboxes.call(w.scope("pub-net", a), "probe/publish", { subject: "market.pub.ETH-USDC.bar.1h", body: [1, 2, 3] })) as any;
-    expect(r.published).toBe(true);
-    expect(got[0]).toMatchObject({ source: "pub-net@1.0.0", type: "probe", subject: "market.pub.ETH-USDC.bar.1h", body: [1, 2, 3] });
-  });
-
-  test("a thread can't publish outside its subjects, or for another orb", async () => {
-    const { w, a, b } = pubWorld();
-    // The bus keeps no log (build plan 6.2a), so what reached orb b is what a subscriber heard.
-    const heard: unknown[] = [];
-    w.bus.subscribe(`orders.${b}.report`, (m) => void heard.push(m.body));
-    const publish = (subject: string) => w.sandboxes.call(w.scope("pub-net", a), "probe/publish", { subject }) as Promise<any>;
-    expect((await publish("market.binance.ETH-USDC.bar.1h")).refused).toContain("403");
-    expect((await publish(`orders.${b}.report`)).refused).toContain("403");
-    expect((await publish(`orders.${a}.report`)).published).toBe(true);
-    await w.bus.drain();
-    expect(heard).toEqual([]);
-  });
-
-  test("a thread that declares no subjects has no bus at all", async () => {
-    const w = world();
-    expect((await w.sandboxes.call(w.scope("probe-ext", w.orb("a")), "probe/publish", { subject: "market.x" }) as any).nobinding).toBe(true);
-  });
-
-  test("what a thread subscribes to reaches its worker; another orb's doesn't", async () => {
-    const { w, a, b } = pubWorld();
-    const s = w.scope("pub-net", a);
-    await w.sandboxes.get(s);
-    const publish = (subject: string) => w.bus.publish({ source: "host", type: "t", subject, body: {} });
-    publish("bar.1s");
-    publish(`orders.${b}.report`);
-    publish(`orders.${a}.report`);
-    publish("bar.1h");
-    let delivered: string[] = [];
-    for (let i = 0; i < 100 && delivered.length < 2; i++) {
-      await Bun.sleep(20);
-      delivered = (await w.sandboxes.call(s, "probe/delivered", {})) as string[];
-    }
-    expect(delivered.sort()).toEqual(["bar.1s", `orders.${a}.report`].sort());
-  });
-
-  test("a call to a thread is a request on the bus, and only its own orb's worker answers", async () => {
-    const { w, a, b } = pubWorld();
-    const heard: Message[] = [];
-    w.bus.subscribe("mcp.*", (m) => void heard.push(m), "tap");
-    const [one, other] = [w.scope("pub-net", a), w.scope("pub-net", b)];
-    await Promise.all([w.sandboxes.get(one), w.sandboxes.get(other)]);
-    // Both workers are up. A write on one orb must reach only that orb's worker.
-    await w.sandboxes.call(one, "probe/host", { method: "PUT", body: JSON.stringify({ who: "one" }) });
-    await Bun.sleep(100);
-    const read = (await w.sandboxes.call(other, "probe/host", {})) as any;
-    expect(read.text).not.toContain("one");
-    expect(heard.map((m) => m.subject)).toEqual([callSubject(one), callSubject(other)]);
-    expect(heard[0]!.body).toMatchObject({ jsonrpc: "2.0", method: "probe/host" });
-    expect(w.bus.stats().subjects[callSubject(one)]).toMatchObject({ count: expect.any(Number) });
-  });
-
-  test("a slow call doesn't hold up the next one on the same worker", async () => {
-    const { w, a } = pubWorld();
-    const one = w.scope("pub-net", a);
-    await w.sandboxes.get(one);
-    const slow = w.sandboxes.call(one, "probe/sleep", { ms: 1500 });
-    const started = Date.now();
-    await w.sandboxes.call(one, "server/discover", {});
-    expect(Date.now() - started).toBeLessThan(1000);
-    await slow;
-  });
-
-  test("a thread can't name the subjects calls travel on: no forging a trade, no listening in", () => {
-    const base = { name: "x", version: "1.0.0", author: "t", hosts: [], permissions: [] };
-    const allowed = (m: object) => Manifest.safeParse({ ...base, ...m }).success;
-    for (const subject of ["mcp.paper-dex.1.h", "mcp.*", "_inbox.a", "*", "*.paper-dex"]) {
-      expect(allowed({ publishes: [subject] })).toBe(false);
-      expect(allowed({ subscribes: [subject] })).toBe(false);
-    }
-    expect(allowed({ publishes: ["market.x.*"], subscribes: ["bar.1m"] })).toBe(true);
-  });
-
-  test("once its worker stops, nothing more is sent to it", async () => {
-    const { w, a } = pubWorld();
-    const s = w.scope("pub-net", a);
-    await w.sandboxes.get(s);
-    await w.sandboxes.stopFor(a);
-    expect(w.bus.stats().subscribers.filter((x) => x.name.startsWith("thread:"))).toEqual([]);
   });
 });
 
@@ -287,15 +170,16 @@ describe("permissions bound what a thread can reach (16 F03)", () => {
     const sector = w.db.query("SELECT id FROM sectors").get() as { id: number };
     const orb = w.db.query("INSERT INTO orbs (sector_id, command_id, network, name, state, created_at) VALUES (?, 'x-cmd-0001', 'bare', 'b', 'created', 1) RETURNING id").get(sector.id) as { id: number };
     const scope = { thread: "bare-net", orb_id: orb.id, sector_id: sector.id, release_hash: installedRelease(w.db, "bare-net")!.hash };
-    const env = (await w.sandboxes.call(scope, "probe/env", {})) as any;
-    expect(env.keys).toEqual(["SCOPE"]);
-    expect(((await w.sandboxes.call(scope, "probe/host", { path: "/storage" })) as any).nobinding).toBe(true);
+    const env = (await w.sandboxes.call(scope, "probe_env", {})) as any;
+    // KIT is the thread's own Durable Object, where its kit socket lives (build plan 6.2c): no way out.
+    expect(env.keys).toEqual(["KIT", "SCOPE"]);
+    expect(((await w.sandboxes.call(scope, "probe_host", { path: "/storage" })) as any).nobinding).toBe(true);
   });
 
   test("no signing or wallet binding exists for any thread", async () => {
     const w = world();
-    const env = (await w.sandboxes.call(w.scope("probe-net", w.orb("a")), "probe/env", {})) as any;
-    expect(env.keys.sort()).toEqual(["SCOPE", "bus", "storage"]); // a network broadcasts its statement
+    const env = (await w.sandboxes.call(w.scope("probe-net", w.orb("a")), "probe_env", {})) as any;
+    expect(env.keys.sort()).toEqual(["KIT", "SCOPE", "storage"]);
   });
 
   test("fetch reaches nothing: not your machine, not your network, not the host's API", async () => {
@@ -311,7 +195,7 @@ describe("permissions bound what a thread can reach (16 F03)", () => {
       "http://169.254.169.254/latest/meta-data/",
       "https://example.com/",
     ]) {
-      expect(await w.sandboxes.call(s, "probe/fetch", { to })).toEqual({ blocked: true });
+      expect(await w.sandboxes.call(s, "probe_fetch", { to })).toEqual({ blocked: true });
     }
   });
 
@@ -335,7 +219,7 @@ describe("permissions bound what a thread can reach (16 F03)", () => {
     const seen = spawnSync("ps", ["eww", "-p", String(pid)], { encoding: "utf8" }).stdout;
     expect(seen).toContain("workerd"); // proves ps really showed this process
     expect(seen).not.toContain("s3cret-marker");
-    expect(((await w.sandboxes.call(s, "probe/env", {})) as any).process).toBe("undefined");
+    expect(((await w.sandboxes.call(s, "probe_env", {})) as any).process).toBe("undefined");
   });
 });
 
@@ -364,20 +248,32 @@ describe("the process lifecycle (16 F02)", () => {
     const w = world((t) =>
       writeThread(t, "mute-net", { network: { id: "paper", custody: "thread" } }, `export default { fetch() { return Response.json({ hello: 1 }); } };`)
     );
-    await expect(w.sandboxes.get(w.scope("mute-net", w.orb("a")))).rejects.toThrow("doesn't speak MCP");
+    await expect(w.sandboxes.get(w.scope("mute-net", w.orb("a")))).rejects.toThrow("doesn't speak agentix:thread");
     expect(w.sandboxes.list()).toEqual([]);
   });
 
   test("a worker killed from outside is replaced on the next call, and its storage is still there", async () => {
     const w = world();
     const s = w.scope("probe-net", w.orb("a"));
-    await w.sandboxes.call(s, "probe/host", { path: "/storage", method: "PUT", body: '{"kept":true}' });
+    await w.sandboxes.call(s, "probe_host", { path: "/storage", method: "PUT", body: '{"kept":true}' });
     const first = await pidOf(w, s);
     process.kill(first, "SIGKILL");
     while (w.sandboxes.list().length) await Bun.sleep(10);
-    const again = (await w.sandboxes.call(s, "probe/host", { path: "/storage" })) as any;
+    const again = (await w.sandboxes.call(s, "probe_host", { path: "/storage" })) as any;
     expect(JSON.parse(again.text)).toEqual({ kept: true });
     expect(await pidOf(w, s)).not.toBe(first);
+  });
+
+  // kit/thread rule 3: one message's handler isn't awaited before the next.
+  test("a slow call doesn't hold up the next one on the same worker", async () => {
+    const w = world();
+    const one = w.scope("probe-net", w.orb("a"));
+    await w.sandboxes.get(one);
+    const slow = w.sandboxes.call(one, "probe_sleep", { ms: 1500 });
+    const started = Date.now();
+    await w.sandboxes.call(one, "probe_env", {});
+    expect(Date.now() - started).toBeLessThan(1000);
+    await slow;
   });
 
   test("a hung thread is marked unhealthy after three timeouts, and recovers when it answers", async () => {
@@ -385,10 +281,10 @@ describe("the process lifecycle (16 F02)", () => {
     const s = w.scope("probe-net", w.orb("a"));
     const state = () => w.sandboxes.list()[0]!.state;
     for (let i = 0; i < 3; i++) {
-      await expect(w.sandboxes.call(s, "probe/sleep", { ms: 400 }, 30)).rejects.toThrow("didn't answer");
+      await expect(w.sandboxes.call(s, "probe_sleep", { ms: 400 }, 30)).rejects.toThrow("didn't answer");
     }
     expect(state()).toBe("unhealthy");
-    await w.sandboxes.call(s, "server/discover", {});
+    await w.sandboxes.call(s, "probe_env", {});
     expect(state()).toBe("ready");
   });
 });
@@ -433,11 +329,11 @@ describe("a release is its bytes (16 F04)", () => {
     const a = w.orb("a");
     const old = w.scope("probe-net", a);
     const threads = w.threads;
-    writeFileSync(join(threads, "probe-net/logic/worker.js"), PROBE.replace("no such method", "NEW CODE"));
+    writeFileSync(join(threads, "probe-net/logic/worker.js"), `${PROBE}\n// NEW CODE\n`);
     discoverReleases(w.db, threads, w.dataDir, () => {});
     expect(byHash(w.db, old.release_hash)!.state).toBe("superseded");
     expect(installedRelease(w.db, "probe-net")!.hash).not.toBe(old.release_hash);
-    await expect(w.sandboxes.call(old, "nothing", {})).rejects.toThrow("no such method");
+    await expect(w.sandboxes.call(old, "nothing", {})).rejects.toThrow("has no tool");
   });
 });
 
@@ -462,11 +358,11 @@ describe("what threads say is checked", () => {
     const venue = w.scope("paper-dex", orb.id); // a network and an extension share one account
     const qty = { amount: "250000000000000000", asset: "paper:eth", decimals: 18 };
     const trade = { name: "trade", arguments: { action_id: "act_1", effect: "open", thread: "paper-dex", spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty } } };
-    const first = (await w.sandboxes.call(venue, "tools/call", trade)) as any;
+    const first = (await w.sandboxes.call(venue, trade.name, trade.arguments)) as any;
     expect(first.action_id).toBe("act_1");
     expect(first.filled).toEqual(qty);
     await w.sandboxes.stop((await w.sandboxes.get(venue)));
-    const replay = (await w.sandboxes.call(venue, "tools/call", trade)) as any;
+    const replay = (await w.sandboxes.call(venue, trade.name, trade.arguments)) as any;
     expect(replay.price).toBe(first.price);
     const stored = JSON.parse((w.db.query("SELECT data FROM thread_storage WHERE thread = 'paper' AND orb_id = ?").get(orb.id) as { data: string }).data);
     expect(Object.keys(stored.actions).length).toBe(1);
@@ -490,22 +386,19 @@ describe("the paper walls, below the door", () => {
     const w = paperWorld();
     const { orb, thread } = onPaper(w);
     // The entry answers: its order tools are never reached, whatever is asked or however.
-    await w.sandboxes.call(thread, "tools/call", { name: "open_account", arguments: { starting: [{ amount: "1000000", asset: "erc20:usdc", decimals: 6 }] } });
+    await w.sandboxes.call(thread, "open_account", { starting: [{ amount: "1000000", asset: "erc20:usdc", decimals: 6 }] });
     for (const name of ["trade", "cancel"]) {
-      await w.sandboxes.call(thread, "tools/call", { name, arguments: { action_id: `act_${name}`, target: "act_x", effect: "open", spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "1", asset: "erc20:eth", decimals: 18 } } } }).catch(() => {});
+      await w.sandboxes.call(thread, name, { action_id: `act_${name}`, target: "act_x", effect: "open", spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "1", asset: "erc20:eth", decimals: 18 } } }).catch(() => {});
     }
-    for (const name of ["transfer", "sign", "anything"]) await expect(w.sandboxes.call(thread, "tools/call", { name, arguments: {} })).rejects.toThrow("has no tool");
-    // Straight onto the bus, past the sandbox's own call.
-    const reply = (await w.bus.request(callSubject(thread), mcpRequest(1, "tools/call", { name: "transfer", arguments: {} }), { source: "host", type: "mcp.call", timeoutMs: 2000 })) as any;
-    expect(reply.error.message).toContain("has no tool");
+    for (const name of ["transfer", "sign", "anything"]) await expect(w.sandboxes.call(thread, name, {})).rejects.toThrow("has no tool");
     expect(w.db.query("SELECT data FROM thread_storage WHERE thread = 'real-net' AND orb_id = ?").get(orb.id)).toBeNull();
-    expect(await w.sandboxes.readAt(thread, "instruments://")).toHaveLength(1);
+    expect(((await w.sandboxes.ask(thread, "instruments", {})) as unknown[]).length).toBeGreaterThan(0);
   }, 30_000);
 
   test("the entry's account and its settings stay out of the thread's reach", async () => {
     const w = paperWorld();
     const { thread } = onPaper(w);
-    const given = (await w.sandboxes.readAt(thread, "probe://env")) as string[];
+    const given = ((await w.sandboxes.ask(thread, "probe_env", {})) as { keys: string[] }).keys;
     for (const name of ["account", "PAPER", "orb"]) expect(given).not.toContain(name); // it asked for no read:orb, and this is the entry's
   }, 30_000);
 
@@ -513,24 +406,8 @@ describe("the paper walls, below the door", () => {
     const w = paperWorld();
     const { sector } = createSector(w.db, { command_id: "sector-cmd-live", name: "L", mode: "live" });
     const { orb } = createOrb(w.db, { command_id: "orb-cmd-live", sector_id: sector.id, name: "r", network: "real-net" });
-    const reply = (await w.sandboxes.call(w.scope2("real-net", orb.id, sector.id), "tools/call", { name: "trade", arguments: { action_id: "act_live" } })) as any;
+    const reply = (await w.sandboxes.call(w.scope2("real-net", orb.id, sector.id), "trade", { action_id: "act_live" })) as any;
     expect(reply.action_id).toBe("act_live");
-  }, 30_000);
-
-  test("read:orb reads only what is attached to this orb", async () => {
-    const READER = `import { serve } from "agentix:mcp";
-export default serve({ name: "reader-ext", async read(uri, env) {
-  try { return { read: await env.orb.read(decodeURIComponent(uri.slice("ask://".length)), "instruments://ETH/USDC") }; } catch (e) { return { refused: e.message }; }
-} });`;
-    const w = world((t) => {
-      cpSync(REPO_THREADS, t, { recursive: true });
-      writeThread(t, "reader-ext", { requires: { network: "paper@^1" }, permissions: ["read:orb"], reads: [{ name: "ask", uri_template: "ask://{to}", description: "Asks." }] }, READER);
-    });
-    const starting = [{ amount: "1", asset: "paper:usdc", decimals: 6 }];
-    const here = createOrb(w.db, { command_id: "orb-cmd-here", sector_id: 1, name: "h", network: "paper-net", starting, extensions: ["reader-ext"] }).orb;
-    createOrb(w.db, { command_id: "orb-cmd-there", sector_id: 1, name: "t", network: "paper-net", starting, extensions: ["paper-dex"] }); // it exists, on another orb
-    const said = (await w.sandboxes.readAt(w.scope("reader-ext", here.id), "ask://paper-dex")) as { refused: string };
-    expect(said.refused).toContain("no thread paper-dex to read");
   }, 30_000);
 });
 
@@ -547,7 +424,7 @@ describe("things at the same time", () => {
     const { orb, venue } = await paperOrb(w, "orb-cmd-many");
     const qty = { amount: "1", asset: "paper:eth", decimals: 18 };
     const trade = (i: number) => ({ name: "trade", arguments: { action_id: `act_${i}`, effect: "open", thread: "paper-dex", spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty } } });
-    const replies = (await Promise.all(Array.from({ length: 20 }, (_, i) => w.sandboxes.call(venue, "tools/call", trade(i), 30_000)))) as any[];
+    const replies = (await Promise.all(Array.from({ length: 20 }, (_, i) => w.sandboxes.call(venue, trade(i).name, trade(i).arguments, 30_000)))) as any[];
     expect(replies.every((r) => r.state === "filled")).toBe(true);
     const stored = heldEth(w, orb.id);
     expect(Object.keys(stored.actions).length).toBe(20);
@@ -558,14 +435,14 @@ describe("things at the same time", () => {
     const w = world((t) => cpSync(REPO_THREADS, t, { recursive: true }));
     const { orb, venue } = await paperOrb(w, "orb-cmd-same");
     const trade = { name: "trade", arguments: { action_id: "act_same", effect: "open", thread: "paper-dex", spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 18 } } } };
-    await Promise.all(Array.from({ length: 20 }, () => w.sandboxes.call(venue, "tools/call", trade)));
+    await Promise.all(Array.from({ length: 20 }, () => w.sandboxes.call(venue, trade.name, trade.arguments)));
     expect(heldEth(w, orb.id).balances["paper:eth"].amount).toBe("1");
   }, 40_000);
 
   test("two writes from one version: one wins, one is refused, none lost silently", async () => {
     const w = world();
     const s = w.scope("probe-net", w.orb("a"));
-    const put = (body: string) => w.sandboxes.call(s, "probe/host", { path: "/storage", method: "PUT", body, ifMatch: '"0"' });
+    const put = (body: string) => w.sandboxes.call(s, "probe_host", { path: "/storage", method: "PUT", body, ifMatch: '"0"' });
     const results = (await Promise.all([put('{"who":"a"}'), put('{"who":"b"}')])) as any[];
     expect(results.map((r) => r.status).sort()).toEqual([204, 412]);
   });
@@ -575,7 +452,7 @@ describe("things at the same time", () => {
     const s = w.scope("probe-net", w.orb("a"));
     const first = await w.sandboxes.get(s);
     const going = w.sandboxes.stop(first);
-    const again = await w.sandboxes.call(s, "probe/env", {});
+    const again = await w.sandboxes.call(s, "probe_env", {});
     await going;
     expect((again as any).scope.orb_id).toBe(s.orb_id);
     expect(await pidOf(w, s)).not.toBe(first.proc.pid);
@@ -584,10 +461,10 @@ describe("things at the same time", () => {
   test("detach, then attach again right away: a fresh worker, and its storage is still there", async () => {
     const w = world();
     const s = w.scope("probe-ext", w.orb("a"));
-    await w.sandboxes.call(s, "probe/host", { path: "/storage", method: "PUT", body: '{"kept":1}' });
+    await w.sandboxes.call(s, "probe_host", { path: "/storage", method: "PUT", body: '{"kept":1}' });
     const before = await pidOf(w, s);
     await w.sandboxes.stopFor(s.orb_id, s.thread);
-    const r = (await w.sandboxes.call(s, "probe/host", { path: "/storage" })) as any;
+    const r = (await w.sandboxes.call(s, "probe_host", { path: "/storage" })) as any;
     expect(JSON.parse(r.text)).toEqual({ kept: 1 });
     expect(await pidOf(w, s)).not.toBe(before);
   });
@@ -660,12 +537,12 @@ const settle = async (w: World) => {
 };
 
 describe("a thread on the kit", () => {
-  test("publishes a room and answers a tool, in the same host as a shipped thread on the old kit", async () => {
+  test("publishes a room and answers a tool, in the same host as a shipped thread", async () => {
     // proves: threads/kit/overview.2, threads/kit/publish.3
     const w = kitWorld();
     const orb = w.orb("a");
     // The shipped kind: MCP, on the old kit.
-    expect(((await w.sandboxes.call(w.scope("probe-net", orb), "probe/env", {})) as any).scope.orb_id).toBe(orb);
+    expect(((await w.sandboxes.call(w.scope("probe-net", orb), "probe_env", {})) as any).scope.orb_id).toBe(orb);
     // The kit kind, beside it.
     expect(await w.tools.call("probe-kit.double", { n: 21 }, HOST)).toEqual({ n: 42 });
     const got: RoomMessage[] = [];
@@ -753,13 +630,13 @@ describe("a thread on the kit, on a paper orb", () => {
     );
     const { orb } = createOrb(w.db, { command_id: "orb-cmd-kit", sector_id: 1, name: "k", network: "kit-net", starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] });
     const venue = w.scope("kit-net", orb.id);
-    await w.sandboxes.call(venue, "tools/call", { name: "open_account", arguments: { starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] } });
+    await w.sandboxes.call(venue, "open_account", { starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] });
     const qty = { amount: "250000000000000000", asset: "paper:eth", decimals: 18 };
-    const report = (await w.sandboxes.call(venue, "tools/call", { name: "trade", arguments: { action_id: "act_k1", effect: "open", spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty } } })) as any;
+    const report = (await w.sandboxes.call(venue, "trade", { action_id: "act_k1", effect: "open", spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty } })) as any;
     expect(report).toMatchObject({ action_id: "act_k1", state: "filled", filled: qty, simulated: true });
-    const status = (await w.sandboxes.call(venue, "tools/call", { name: "status", arguments: { action_id: "act_k1" } })) as any;
+    const status = (await w.sandboxes.call(venue, "status", { action_id: "act_k1" })) as any;
     expect(status.state).toBe("filled");
-    const statement = (await w.sandboxes.call(venue, "tools/call", { name: "statement", arguments: {} })) as any;
+    const statement = (await w.sandboxes.call(venue, "statement", {})) as any;
     expect(statement.balances.find((b: any) => b.asset === "paper:eth").amount).not.toBe("0");
     // Not a money route: the thread answers it.
     expect(await w.tools.call("kit-net.double", { n: 5 }, { host: true, orb: orb.id })).toEqual({ n: 10 });

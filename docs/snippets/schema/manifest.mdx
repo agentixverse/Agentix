@@ -131,7 +131,7 @@
 <ResponseField name="hosts" type={"string[]"} required>
   The origins it says it talks to, shown at install. See [hosts](/reference/threads/hosts). A thread with none reaches nothing.
 </ResponseField>
-<ResponseField name="permissions" type={"(\"storage::isolated\" | \"storage::network\" | \"store\" | \"secrets\" | \"read:orb\" | \"journal:fills\" | \"wallet\")[]"} required>
+<ResponseField name="permissions" type={"(\"storage::isolated\" | \"storage::network\" | \"store\" | \"secrets\" | \"journal:fills\" | \"wallet\")[]"} required>
   Which modules it gets, each one a binding. See [bindings](/reference/threads/bindings/overview).
 </ResponseField>
 <ResponseField name="rooms" type={"object"}>
@@ -162,13 +162,4 @@
 </ResponseField>
 <ResponseField name="ui" type={"object"}>
   Panels, by slot. Each names the `rooms` it listens to and the `tools` it calls. See [panels](/reference/threads/panels). Planned.
-</ResponseField>
-<ResponseField name="publishes" type={"string[]"}>
-  The old bus's. Gone in build plan 6.2b.
-</ResponseField>
-<ResponseField name="subscribes" type={"string[]"}>
-  The old bus's. Gone in build plan 6.2b.
-</ResponseField>
-<ResponseField name="reads" type={"object[]"}>
-  The old bus's. Gone in build plan 6.2b.
 </ResponseField>

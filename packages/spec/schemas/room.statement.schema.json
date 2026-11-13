@@ -117,6 +117,17 @@
             "additionalProperties": {}
           }
         },
+        "address": {
+          "description": "The account's address on its network, when it has one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "simulated": {
+          "description": "Whether it is made up.",
+          "type": "boolean"
+        },
         "fees": {
           "description": "The account's fee rates, in basis points (100 is 1%), when the venue says them. A maker order waits in the book; a taker order fills against one already there.",
           "type": "object",
@@ -126,6 +137,14 @@
             },
             "taker_bps": {
               "type": "number"
+            },
+            "fee_in": {
+              "description": "What a fee is taken in: what the trade received, or the quote asset.",
+              "type": "string",
+              "enum": [
+                "received",
+                "quote"
+              ]
             }
           },
           "additionalProperties": false

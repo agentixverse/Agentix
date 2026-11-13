@@ -25,35 +25,34 @@ afterEach(async () => {
 });
 
 // Asks for whatever it is told, and says what happened. The address is never in its code.
-const CALLER = `import { serve } from "agentix:mcp";
-export default serve({ name: "out-ext",
-  async read(uri) {
-    const to = decodeURIComponent(uri.slice("go://".length));
+const CALLER = `import { thread } from "agentix:thread";
+export default thread({ tools: {
+  async go({ to }) {
     try {
       const r = await fetch(to, to.includes("/ws") ? { headers: { Upgrade: "websocket" } } : {});
       return { reached: r.webSocket ? "websocket" : await r.text() };
     } catch (e) { return { failed: e.message.slice(0, 80) }; }
   },
-});`;
+} });`;
 
 function world(o: { devMode?: boolean; offline?: boolean; hosts?: string[]; trusted?: boolean } = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), "agentix-out-"));
   const threads = mkdtempSync(join(tmpdir(), "agentix-out-th-"));
   mkdirSync(join(threads, "out-ext/logic"), { recursive: true });
   writeFileSync(join(threads, "out-ext/logic/worker.js"), CALLER);
-  writeFileSync(join(threads, "out-ext/agx.json"), JSON.stringify({ name: "out-ext", version: "1.0.0", author: "t", hosts: o.hosts ?? [], permissions: [], capabilities: { simulated: true }, requires: { network: "paper@^1" }, reads: [{ name: "go", uri_template: "go://{to}", description: "Goes." }] }));
+  writeFileSync(join(threads, "out-ext/agx.json"), JSON.stringify({ name: "out-ext", version: "1.0.0", author: "t", hosts: o.hosts ?? [], permissions: [], capabilities: { simulated: true }, requires: { network: "paper@^1" }, listens: [], tools: { go: { input: { type: "object" }, output: { type: "object" }, pure: false } } }));
   const db = openDatabase(join(dataDir, "agentix.db"));
   migrate(db);
   discoverReleases(db, threads, dataDir, () => {});
   // A flagged release waits for you; these tests are about what it can reach once you say yes.
   db.run("UPDATE thread_registry SET state = 'installed' WHERE name = 'out-ext'");
   const bus = createBus({ log: () => {} });
-  const sb = sandboxesWithKit({ dataDir, db: () => db, log: () => {}, bus, ...(o.devMode ? { devMode: true } : {}), ...(o.offline ? { offline: true } : {}) }).sandboxes;
+  const sb = sandboxesWithKit({ dataDir, db: () => db, log: () => {}, ...(o.devMode ? { devMode: true } : {}), ...(o.offline ? { offline: true } : {}) }).sandboxes;
   const marker = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(req, s) { if (new URL(req.url).pathname === "/ws" && s.upgrade(req)) return; return new Response("LOCAL-MARKER"); }, websocket: { message() {} } });
   const w = { sb, db, stop: () => marker.stop(true) };
   worlds.push(w);
   const scope = { thread: "out-ext", orb_id: 0, sector_id: 0, release_hash: installedRelease(db, "out-ext")!.hash };
-  const go = (to: string) => sb.readAt(scope, `go://${encodeURIComponent(to)}`) as Promise<{ reached?: string; failed?: string }>;
+  const go = (to: string) => sb.ask(scope, "go", { to }) as Promise<{ reached?: string; failed?: string }>;
   return { ...w, go, port: marker.port, scope };
 }
 
@@ -118,7 +117,7 @@ describe("what a thread reaches", () => {
 });
 
 describe("what you see at install", () => {
-  const report = (hosts: string[], code = "", capabilities: object = {}) => scan(Manifest.parse({ name: "t", version: "1.0.0", author: "t", permissions: capabilities && "credentials" in capabilities ? ["secrets"] : [], hosts, ...("credentials" in capabilities ? { network: { id: "n", custody: "thread" }, publishes: ["statement.{orb}"], subscribes: ["schedule.recheck"], account: "A test." } : { requires: { network: "n@^1" } }), capabilities: { simulated: true, ...("credentials" in capabilities ? { statement: {} } : {}), ...capabilities } }), { "logic/worker.js": code }).flags;
+  const report = (hosts: string[], code = "", capabilities: object = {}) => scan(Manifest.parse({ name: "t", version: "1.0.0", author: "t", permissions: capabilities && "credentials" in capabilities ? ["secrets"] : [], hosts, ...("credentials" in capabilities ? { network: { id: "n", custody: "thread" }, account: "A test." } : { requires: { network: "n@^1" } }), capabilities: { simulated: true, ...("credentials" in capabilities ? { statement: {} } : {}), ...capabilities } }), { "logic/worker.js": code }).flags;
 
   test.each([
     ["https to a name", "https://api.example.com", []],

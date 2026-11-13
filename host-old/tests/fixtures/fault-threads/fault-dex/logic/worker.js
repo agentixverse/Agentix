@@ -1,13 +1,8 @@
-import { Says, assetsFrom, assetsKey, assetsSubject, serve } from "agentix:mcp";
-import { heard } from "agentix:broadcast";
+import { thread, publish, Says } from "agentix:thread";
+import { venue } from "./venue.js";
 // A test names its own assets `x:<name>`, and shows them without it.
 const shown = (assets) => assets.map((a) => a.replace(/^x:/, "")).join("/");
-// It pushes the last closed hour of one list the moment it hears the clock, as a venue that pushes would.
-const pushHour = async (_app, env) => {
-  const t = Math.floor(Date.now() / 3_600_000) * 3_600_000 - 3_600_000;
-  await env.bus.publish(`market.fault-dex.${assetsSubject(["x:pushed-ok", "x:USDC"])}.bar.1h`, "market.bar.closed", [t, 100, 101, 99, 100, 1], { id: `bar:pushed:${t}` });
-};
-const SAYS = { name: "fault-dex", bars: true, more: pushHour };
+const assetsKey = (assets) => JSON.stringify(assets);
 // A venue that misbehaves on purpose, in real workerd. The first asset names what goes wrong, so a test
 // says "ok-lost_reply/USDC" for an entry that works and a first close whose reply is lost:
 //
@@ -15,7 +10,7 @@ const SAYS = { name: "fault-dex", bars: true, more: pushHour };
 //   partial       does half and answers
 //   reject        refuses
 //   lost_reply    does it, then the answer never comes
-//   pushed        does it, the answer never comes, and it publishes the report on the bus
+//   pushed        does it, the answer never comes, and it publishes the report in its orders room
 //   lost_request  never gets it, and the answer never comes
 //   slow          answers only after a long pause, and does it only then
 //   liar          does it, and first reports the wrong side
@@ -27,7 +22,8 @@ const SAYS = { name: "fault-dex", bars: true, more: pushHour };
 //   shrink        does all of it but rests, then says less filled when asked
 //
 // Only the first trade of each effect in each list has the fault. Retries behave, or the mission
-// could never finish. `blob.executed` is what really happened, for tests to compare against.
+// could never finish. `blob.executed` is what really happened, for tests to compare against. The order
+// is the spot order the spec gives (tools/trade): a stop is `type: "stop_loss"`, a buy opens and a sell closes.
 const hang = () => new Promise(() => {});
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 class Conflict extends Error {}
@@ -89,9 +85,10 @@ const instrument = (assets) => {
 };
 
 // A trade is its mode's JSON. This venue trades spot, and keeps a spot order's own fields.
-async function trade(called, env, ctx) {
+async function trade(called, env) {
   const { spot, ...envelope } = called;
-  const args = { ...envelope, ...spot };
+  const effect = spot.type === "stop_loss" ? "stop" : spot.side === "buy" ? "open" : "close";
+  const args = { ...envelope, ...spot, effect };
   const decide = retry(async () => {
     const { blob, etag } = await read(env);
     if (blob.reports[args.action_id]) return { reply: blob.reports[args.action_id] };
@@ -132,16 +129,14 @@ async function trade(called, env, ctx) {
     await write(env, etag, blob);
     if (["always_liar", "bad_fee", "bad_price"].includes(fault)) return { reply: blob.reports[args.action_id] };
     if (fault === "lost_reply") return { hang: true };
-    if (fault === "pushed") {
-      await env.bus.publish(`orders.${env.SCOPE.orb_id}.report`, "order.report", report);
-      return { hang: true };
-    }
+    if (fault === "pushed") return { push: report, hang: true };
     if (fault === "liar") return { reply: { ...report, side: args.side === "buy" ? "sell" : "buy" } };
     if (fault === "wrong_assets") return { reply: { ...report, assets: ["x:other", "x:USDC"] } };
     if (fault === "wrong_fill") return { reply: { ...report, filled: { ...report.filled, amount: String(BigInt(args.qty.amount) * 10n) } } };
     return { reply: report };
   });
   const outcome = await decide;
+  if (outcome.push) publish("orders.{orb}.report", [{ id: `${outcome.push.action_id}:pushed`, time: outcome.push.at, body: outcome.push }]);
   if (outcome.hang) await hang();
   if (outcome.slow) {
     // It keeps going after the caller gave up. This is the message that arrives late.
@@ -156,7 +151,6 @@ async function trade(called, env, ctx) {
         return report;
       });
     })();
-    ctx.waitUntil(late);
     return await late;
   }
   return outcome.reply;
@@ -212,38 +206,53 @@ function price(t) {
   h ^= h >>> 16;
   return 100 + ((h >>> 0) % 2000) / 100;
 }
-function tape(uri) {
-  const m = /^market:\/\/([^/]+)\/([^/]+)\/ohlc\?(.*)$/.exec(uri);
-  if (!m) throw new Says("bad uri");
-  const q = new URLSearchParams(m[3]);
-  const step = STEP[q.get("interval")];
-  const from = Number(q.get("from"));
-  let to = Number(q.get("to"));
-  if (!step || !q.get("from") || !q.get("to")) throw new Says("interval, from and to are required");
+function tape({ assets, interval, from, to }) {
+  const step = STEP[interval];
+  if (!step || from === undefined || to === undefined) throw new Says("interval, from and to are required", { kind: "refused" });
+  const first = assets[0].replace(/^x:/, "");
   // A timer, so workerd sees work pending and doesn't cancel it as a promise that can't settle.
-  if (decodeURIComponent(m[1]).replace(/^x:/, "").startsWith("hang")) return sleep(60_000).then(() => {
-    throw new Says("too late");
+  if (first.startsWith("hang")) return sleep(60_000).then(() => {
+    throw new Says("too late", { kind: "venue_down" });
   });
-  if (decodeURIComponent(m[1]).replace(/^x:/, "").startsWith("stale")) to = Math.min(to, Date.now() - 10_000);
-  if (decodeURIComponent(m[1]).replace(/^x:/, "").startsWith("future")) to = Date.now() + 30_000;
+  if (first.startsWith("stale")) to = Math.min(to, Date.now() - 10_000);
+  if (first.startsWith("future")) to = Date.now() + 30_000;
   const bars = [];
   for (let t = Math.ceil(from / step) * step; t < to; t += step) {
     const o = price(t - step), c = price(t);
     bars.push([t, o, Math.max(o, c), Math.min(o, c), c, 1]);
   }
-  return { simulated: true, provenance: "test tape", bars };
+  return { simulated: true, bars };
 }
 
-export default serve({
-  name: "fault-dex",
-  read(uri, env) {
-    if (uri.startsWith("instruments://")) return instrument(assetsFrom(uri.slice("instruments://".length)));
+// Every list it has rules for: each entry fault with each close fault, against USDC, and a few the
+// tests name. A real venue lists what it trades, and this one trades its words.
+const FAULTS = ["ok", "partial", "reject", "lost_reply", "pushed", "lost_request", "slow", "liar", "wrong_fill", "wrong_assets", "always_liar", "bad_fee", "bad_price", "shrink", "stale", "future", "hang"];
+const CLOSES = ["ok", "partial", "reject", "lost_reply", "lost_request", "b", "c", "x", "two", "three", "other", "btc"];
+const LISTS = [
+  ...FAULTS.flatMap((e) => CLOSES.map((c) => [`x:${e}-${c}`, "x:USDC"])),
+  ...["a", "b", "c", "x", "new", "other", "ETH", "SOL", "NOPE"].map((n) => [`x:${n}`, "x:USDC"]),
+  ["x:ok-ok", "x:USDT"],
+  // Twenty of one kind, for the tests that open many at once.
+  ...Array.from({ length: 20 }, (_, i) => [`x:ok-ok${i}`, "x:USDC"]),
+];
+const INSTRUMENTS = LISTS.map(instrument);
+
+export default thread(venue({
+  serves: {
+    instruments: () => INSTRUMENTS,
     // Every quote is $1 a unit, so a test can write a policy limit in USD as plain units.
-    if (uri.startsWith("market://") && uri.includes("/quote")) return { bid: "1", ask: "1", as_of: Date.now(), simulated: true };
-    if (uri.startsWith("market://")) return tape(uri);
-    if (uri.startsWith("status://action/")) return status(uri.slice("status://action/".length), env);
-    throw new Says(`no ${uri}`);
+    quote: () => ({ bid: "1", ask: "1", as_of: Date.now(), simulated: true }),
+    bars: tape,
+    status: ({ action_id }, env) => status(action_id, env),
+    trade,
+    cancel,
   },
-  tools: { trade, cancel },
-  bus: (request, env, ctx, app) => heard(request, env, ctx, app, SAYS),
-});
+  // It pushes the last closed hour of one list the moment it hears the clock, as a venue that pushes would.
+  more: async (room) => {
+    if (room !== "clock.1s") return;
+    const t = Math.floor(Date.now() / 3_600_000) * 3_600_000 - 3_600_000;
+    try {
+      publish("market.fault-dex.x:pushed%2Dok-x:USDC.bar.1h", [{ id: String(t), time: t, visible_at: t + 3_600_000, body: { open: 100, high: 101, low: 99, close: 100, volume: 1 } }]);
+    } catch {}
+  },
+}));

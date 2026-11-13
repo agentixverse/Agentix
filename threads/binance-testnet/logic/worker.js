@@ -167,16 +167,15 @@ const refused = (a, reason) => ({ action_id: a.action_id, state: "rejected", fil
 // A trade is its mode's JSON, keyed by the mode. This thread trades spot: Binance's own spot order.
 async function trade(called, env) {
   const { spot, ...envelope } = called;
-  if (!spot) throw new Says(`this thread trades spot, and this trade names ${Object.keys(envelope).filter((k) => k !== "action_id" && k !== "effect").join(", ") || "no mode"}`);
+  if (!spot) throw new Says(`this thread trades spot, and this trade names ${Object.keys(envelope).filter((k) => k !== "action_id").join(", ") || "no mode"}`, { kind: "refused" });
   const a = { ...envelope, ...spot };
   const r = await recorded(env);
   if (r.burned[a.action_id]) return refused(a, "this id was already answered as not found");
-  if (a.side === "sell" && a.effect === "open") return refused(a, "this thread doesn't short");
   const symbol = symbolOf(a.assets);
   const s = await symbolInfo(symbol);
   if (!s) return refused(a, `no ${a.assets.join(" / ")}`);
-  // The spot order calls it `stop_loss`; the old host still sends `stop`.
-  const stop = a.order_type === "stop_loss" || a.order_type === "stop" || a.effect === "stop";
+  // The spot order as the spec gives it (tools/trade).
+  const stop = a.type === "stop_loss";
   const placed = { symbol, qty: a.qty, stop };
   // Written first: if the reply is lost, it is still asked about by this id, never sent twice.
   await record(env, (x) => ({ ...x, orders: { ...x.orders, [a.action_id]: placed } }));

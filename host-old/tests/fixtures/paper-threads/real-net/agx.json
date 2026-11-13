@@ -30,7 +30,7 @@
       "spot": {
         "order_types": [
           "market",
-          "stop"
+          "stop_loss"
         ]
       }
     },
@@ -41,20 +41,18 @@
       ]
     }
   },
-  "publishes": [
-    "market.real-net.*",
-    "statement.{orb}"
+  "listens": [
+    "clock.1s"
   ],
-  "subscribes": [
-    "bar.*",
-    "schedule.recheck",
-    "wanted.real-net"
-  ],
-  "reads": [
-    {
-      "name": "probe_env",
-      "uri_template": "probe://env",
-      "description": "What this worker was given, for a test."
+  "tools": {
+    "probe_env": {
+      "input": {
+        "type": "object"
+      },
+      "output": {
+        "type": "object"
+      },
+      "pure": false
     }
-  ]
+  }
 }

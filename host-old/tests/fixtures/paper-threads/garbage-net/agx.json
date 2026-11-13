@@ -29,7 +29,7 @@
       "spot": {
         "order_types": [
           "market",
-          "stop"
+          "stop_loss"
         ]
       }
     },
@@ -38,13 +38,8 @@
       "positions": true
     }
   },
-  "publishes": [
-    "market.garbage-net.*",
-    "statement.{orb}"
-  ],
-  "subscribes": [
-    "bar.*",
-    "schedule.recheck",
-    "wanted.garbage-net"
+  "listens": [
+    "clock.1s",
+    "clock.1m"
   ]
 }

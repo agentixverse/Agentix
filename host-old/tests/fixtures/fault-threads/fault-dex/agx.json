@@ -9,15 +9,6 @@
   "permissions": [
     "storage::isolated"
   ],
-  "publishes": [
-    "market.fault-dex.*",
-    "orders.{orb}.report"
-  ],
-  "subscribes": [
-    "bar.*",
-    "bar.1s",
-    "wanted.fault-dex"
-  ],
   "account": "Simulated: places and cancels paper orders. No real money.",
   "capabilities": {
     "simulated": true,
@@ -43,9 +34,19 @@
       "spot": {
         "order_types": [
           "market",
-          "stop"
+          "stop_loss"
         ]
       }
     }
-  }
+  },
+  "listens": [
+    "clock.1s",
+    "clock.1m",
+    "clock.5m",
+    "clock.15m",
+    "clock.1h",
+    "clock.4h",
+    "clock.1d",
+    "clock.1w"
+  ]
 }

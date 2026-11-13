@@ -19,7 +19,7 @@ const GOOD = {
   quote: `() => ({ bid: "100", ask: "101", as_of: Date.now(), simulated: true })`,
   bars: `(i) => { const out = []; const to = Math.min(i.to, Date.now()); for (let t = Math.ceil(i.from / 60000) * 60000; t + 60000 <= to && t < i.to; t += 60000) out.push(B(t)); return { items: out, simulated: true }; }`,
   statement: `(i) => ({ as_of: Date.now(), next: "1", balances: [{ amount: "1000", asset: "agx:usdc", decimals: 6 }], lines: i.after ? [] : [{ id: "l1", kind: "deposit", moved: [] }], simulated: true })`,
-  trade: `async (a, env) => { const { data, version } = await env.storage.read(); if (data.burned?.[a.action_id]) return { action_id: a.action_id, state: "rejected" }; if (data.done?.[a.action_id]) return data.done[a.action_id]; const report = a.effect === "stop" ? { action_id: a.action_id, state: "resting", simulated: true } : { action_id: a.action_id, state: "filled", filled: a.qty, price: "100", simulated: true }; await env.storage.write({ ...data, done: { ...data.done, [a.action_id]: report } }, version); return report; }`,
+  trade: `async (a, env) => { const { data, version } = await env.storage.read(); if (data.burned?.[a.action_id]) return { action_id: a.action_id, state: "rejected" }; if (data.done?.[a.action_id]) return data.done[a.action_id]; const report = a.spot.type === "stop_loss" ? { action_id: a.action_id, state: "resting", simulated: true } : { action_id: a.action_id, state: "filled", filled: a.spot.qty, price: "100", simulated: true }; await env.storage.write({ ...data, done: { ...data.done, [a.action_id]: report } }, version); return report; }`,
   cancel: `async (a, env) => { const { data, version } = await env.storage.read(); const done = { ...data.done, [a.target]: { ...data.done?.[a.target], state: "cancelled" }, [a.action_id]: { action_id: a.action_id, state: "filled", simulated: true } }; await env.storage.write({ ...data, done }, version); return done[a.action_id]; }`,
   status: `async (id, env) => { const { data, version } = await env.storage.read(); if (data.done?.[id]) return data.done[id]; await env.storage.write({ ...data, burned: { ...data.burned, [id]: true } }, version); return { action_id: id, state: "not_found" }; }`,
   // What it serves, by `serves`.
@@ -52,7 +52,7 @@ export default thread({
 });`;
 const MANIFEST = {
   name: "good-net", version: "1.0.0", author: "t", hosts: [], network: { id: "good", custody: "thread" }, permissions: ["storage::isolated"], account: "A test venue.",
-  capabilities: { simulated: true, market_data: { intervals: ["1m"], history_days: 1, quotes: true }, instruments: { kinds: ["spot"] }, trade: { spot: { order_types: ["market", "stop"] } }, statement: {} },
+  capabilities: { simulated: true, market_data: { intervals: ["1m"], history_days: 1, quotes: true }, instruments: { kinds: ["spot"] }, trade: { spot: { order_types: ["market", "stop_loss"] } }, statement: {} },
   listens: ["clock.1m", "clock.5s"],
 };
 function thread(over: Partial<typeof GOOD> = {}, manifest: object = {}) {
@@ -119,7 +119,7 @@ describe("a thread built to break each check fails that check", () => {
     ["no broadcast of quotes", { says: `{ bars: true, statement: true }` }, {}, "broadcasts quotes"],
     ["one id twice is two orders", { trade: `(a) => ({ action_id: a.action_id, state: (globalThis.n = (globalThis.n ?? 0) + 1) % 2 ? "filled" : "rejected", simulated: true })` }, {}, "one id twice is one order"],
     ["a report in the wrong shape", { trade: `() => ({ done: true })` }, {}, "one id twice is one order"],
-    ["not found doesn't burn", { status: `async (id) => ({ action_id: id, state: "not_found" })`, trade: `(a) => ({ action_id: a.action_id, state: "filled", filled: a.qty, price: "100" })` }, {}, '"not found" burns an id'],
+    ["not found doesn't burn", { status: `async (id) => ({ action_id: id, state: "not_found" })`, trade: `(a) => ({ action_id: a.action_id, state: "filled", filled: a.spot.qty, price: "100" })` }, {}, '"not found" burns an id'],
     ["a cancel that does nothing", { cancel: `(a) => ({ action_id: a.action_id, state: "filled" })` }, {}, "a cancel takes a resting stop off"],
   ];
   test.each(CASES)("%s", async (_n, over, manifest, check) => {
@@ -166,7 +166,7 @@ describe("conformance: what it checks", () => {
 describe("what it won't do", () => {
   const REAL = { ...MANIFEST, name: "good-net", permissions: ["storage::isolated", "secrets"], hosts: ["https://testnet.example"], capabilities: { ...MANIFEST.capabilities, simulated: undefined, credentials: { kinds: ["api_key"] } } };
   // Writes down any order that reaches it.
-  const COUNTS = `async (a, env) => { const { data, version } = await env.storage.read(); await env.storage.write({ ...data, reached: true }, version); throw new Error("ORDER-REACHED"); }`;
+  const COUNTS = `async (a, env) => { const { data, version } = await env.storage.read(); await env.storage.write({ ...data, reached: true }, version); throw new Says("ORDER-REACHED", { kind: "refused" }); }`;
 
   test("a real thread: no orders without --orders, and with it, not without the test venue named", async () => {
     const dir = thread({ trade: COUNTS }, REAL);

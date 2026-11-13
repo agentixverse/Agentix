@@ -566,7 +566,7 @@ describe("crashes", () => {
     db.run(`INSERT INTO missions (sector_id, orb_id, thread_id, assets, display, started_by, state, entry_tried, command_id, command_hash, created_at)
             VALUES (1, ${orb.id}, ${orb.threads.find((t: any) => t.name === "fault-dex").id}, '["x:ok-ok","x:USDC"]', 'ok-ok/USDC', 'user', 'opening', 1, 'x', 'x', 1)`);
     db.run(`INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, trade, state, started_by, created_at)
-            VALUES ('act_never', 1, ${orb.id}, 1, ${orb.threads.find((t: any) => t.name === "fault-dex").id}, 'trade', 'open', '{"spot":{"assets":["x:ok-ok","x:USDC"],"side":"buy","qty":{"amount":"10","asset":"paper:eth","decimals":0},"order_type":"market"}}', 'requested', 'user', 1)`);
+            VALUES ('act_never', 1, ${orb.id}, 1, ${orb.threads.find((t: any) => t.name === "fault-dex").id}, 'trade', 'open', '{"spot":{"assets":["x:ok-ok","x:USDC"],"side":"buy","qty":{"amount":"10","asset":"paper:eth","decimals":0},"type":"market"}}', 'requested', 'user', 1)`);
     db.close();
     const b = await host(dir, threads);
     const m = (await b.call("GET", "/missions/1")).body;
@@ -714,12 +714,12 @@ describe("what's committed on an orb", () => {
   const entry = (id: string, missionId: number, amount: string, state: string, asset = "paper:eth") =>
     db.run(
       "INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, trade, state, started_by, created_at) VALUES (?, 1, 1, ?, 1, 'trade', 'open', ?, ?, 'user', ?)",
-      [id, missionId, JSON.stringify({ spot: { assets: ["x:A", "x:B"], side: "buy", qty: { amount, asset, decimals: 0 }, order_type: "market" } }), state, now]
+      [id, missionId, JSON.stringify({ spot: { assets: ["x:A", "x:B"], side: "buy", qty: { amount, asset, decimals: 0 }, type: "market" } }), state, now]
     );
   // A fill goes into the journal and the books together, as the door's record of it does.
   const fill = (actionId: string, missionId: number, amount: string, asset = "paper:eth") => {
     const qty = { amount, asset, decimals: 0 };
-    const seq = append(db, { sector_id: 1, type: "fill", by: { kind: "thread" }, cause: actionId, content: { action_id: actionId, mission_id: missionId, assets: ["x:A", "x:B"], trade: { spot: { assets: ["x:A", "x:B"], side: "buy", qty, order_type: "market" } }, qty, price: "100", simulated: true } });
+    const seq = append(db, { sector_id: 1, type: "fill", by: { kind: "thread" }, cause: actionId, content: { action_id: actionId, mission_id: missionId, assets: ["x:A", "x:B"], trade: { spot: { assets: ["x:A", "x:B"], side: "buy", qty, type: "market" } }, qty, price: "100", simulated: true } });
     post(db, { sectorId: 1, orbId: 1, seq, entry: `fill:${actionId}:${seq}`, legs: fillLegs({ missionId, opens: true, qty }) });
   };
 

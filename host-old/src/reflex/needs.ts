@@ -72,9 +72,9 @@ export function matchAtDeploy(blocks: readonly Pick<Block, "name" | "reads">[], 
     const n = needOf(r, needs);
     if (!INPUTS[r.kind].offered(r, n, w)) throw new Refusal(400, `${where} needs ${INPUTS[r.kind].name(r, n)}, and nothing here offers it`);
   }
-  const wanted = Object.entries(needs).flatMap(([role, n]) => (n.trade ? [{ role, ...n.trade }] : []));
-  if (entry.stop) wanted.push({ role: "the entry's stop", order_types: ["stop"] });
-  for (const t of wanted) {
+  const asked = Object.entries(needs).flatMap(([role, n]) => (n.trade ? [{ role, ...n.trade }] : []));
+  if (entry.stop) asked.push({ role: "the entry's stop", order_types: ["stop_loss"] });
+  for (const t of asked) {
     for (const o of t.order_types ?? []) if (!w.trade || !declaresOrder(w.trade, o)) throw new Refusal(400, `${t.role} needs ${o} orders, and the orb's thread doesn't declare them`);
   }
 }

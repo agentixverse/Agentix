@@ -1,5 +1,5 @@
-// The gateway (docs/reference/threads/gateway.mdx): the declared surface is the whole surface, and
-// an agent's tools are generated from it. Real workerd, real manifests, no model needed.
+// An agent's tools (docs/reference/threads/tools/overview.mdx, "What an agent gets"): the declared
+// surface is the whole surface, and an agent's tools are made from it. Real workerd, real manifests, no model needed.
 import { sandboxesWithKit } from "../src/sandbox/kit-host";
 import type { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
@@ -9,10 +9,8 @@ import { join } from "node:path";
 import { readTools, REPLY_CAP_BYTES, type ReadDone } from "../src/agents/reads";
 import { buildBrief } from "../src/agents/scout";
 import { append } from "../src/trading/journal";
-import { createBus } from "../src/infrastructure/bus";
 import { migrate, openDatabase } from "../src/infrastructure/database";
 import type { Sandboxes } from "../src/sandbox/sandboxes";
-import { declared, expand, matches, readsOf } from "../src/threads/gateway";
 import { Manifest } from "../src/threads/manifest";
 import { discoverReleases, installedRelease, listReleases, trustRelease } from "../src/threads/releases";
 import { createOrb } from "../src/tradespace/orbs";
@@ -20,7 +18,6 @@ import { createSector } from "../src/tradespace/sectors";
 
 const ROOT = join(import.meta.dir, "..");
 const SHIPPED = join(ROOT, "../threads");
-const installedManifest = (name: string) => Manifest.parse(JSON.parse(readFileSync(join(SHIPPED, name, "agx.json"), "utf8")));
 const worlds: { sb: Sandboxes; db: Database }[] = [];
 afterEach(async () => {
   for (const w of worlds.splice(0)) {
@@ -30,76 +27,6 @@ afterEach(async () => {
 });
 
 const BASE = { version: "1.0.0", author: "t", hosts: [], permissions: [] };
-const manifest = (capabilities: object, more: object = {}) => Manifest.parse({ name: "t", ...BASE, requires: { network: "paper@^1" }, capabilities: { simulated: true, ...capabilities }, ...more });
-const INTERVALS = { publishes: ["market.t.*", "data.t.*"], subscribes: ["bar.*", "wanted.t"] };
-
-describe("what a manifest declares", () => {
-  // Each row of the spec's table: a read, and what declares it.
-  const every = readFileSync(join(import.meta.dir, "spec-as-built/spec.mdx"), "utf8").split("### Every URL")[1]!.split("### Assets")[0]!;
-  const CAPS: Record<string, [object, string]> = {
-    "`market_data`": [{ market_data: { intervals: ["1m"], history_days: 1 } }, "market://ETH/USDC/ohlc?interval=1m&from=1&to=2"],
-    "`market_data.quotes`": [{ market_data: { quotes: true } }, "market://ETH/USDC/quote?at=1&size=2"],
-    "`market_data.depth`": [{ market_data: { quotes: true, depth: true } }, "market://ETH/USDC/depth"],
-    "`market_data.marks`": [{ instruments: { kinds: ["perp"] }, market_data: { quotes: true, marks: true } }, "market://ETH/USDC:USDC/mark?at=1"],
-    "`market_data.funding`": [{ instruments: { kinds: ["perp"] }, market_data: { quotes: true, funding: true } }, "market://ETH/USDC:USDC/funding?from=1&to=2"],
-    "`instruments`": [{ instruments: { kinds: ["spot"] } }, "instruments://ETH/USDC"],
-    "`data`": [{ data: { topics: [{ name: "news", history_days: 1 }] } }, "data://news?from=1&to=2"],
-    "`trade`, `transfer`": [{ instruments: { kinds: ["spot"] }, trade: { spot: { order_types: ["market"] } } }, "status://action/act_1"],
-    "`statement`": [{ statement: {} }, "statement://orb?after=5"],
-  };
-  const rows = every.split("\n").filter((l) => l.startsWith("| `")).map((l) => l.split("|")[3]!.trim());
-
-  test("every row of the spec's table is one the code knows", () => {
-    expect([...new Set(rows)].sort()).toEqual(Object.keys(CAPS).sort());
-  });
-
-  test.each(Object.entries(CAPS))("%s declares its read, and nothing else does", (_row, [capabilities, uri]) => {
-    const speaks = "statement" in capabilities ? { network: { id: "paper", custody: "thread" }, publishes: ["statement.{orb}"], subscribes: ["schedule.recheck"] } : { requires: { network: "paper@^1" }, ...INTERVALS };
-    const r = Manifest.safeParse({ name: "t", ...BASE, ...speaks, account: "A test.", capabilities: { simulated: true, ...capabilities } });
-    if (!r.success) throw new Error(r.error.message);
-    const m = r.data;
-    expect(declared(m, uri)).not.toBeNull();
-    expect(declared(manifest({}), uri)).toBeNull();
-  });
-
-  test("a quote without quotes declared isn't declared, even with bars", () => {
-    const m = manifest({ market_data: { intervals: ["1m"], history_days: 1 } }, INTERVALS);
-    expect(declared(m, "market://ETH/USDC/quote")).toBeNull();
-    expect(declared(m, "market://ETH/USDC/depth")).toBeNull();
-  });
-
-  test("a topic it didn't name isn't declared", () => {
-    const m = manifest({ data: { topics: [{ name: "news", history_days: 1 }] } }, INTERVALS);
-    expect(declared(m, "data://secret?from=1&to=2")).toBeNull();
-  });
-
-  test.each([
-    ["market://{+assets}/quote{?at}", "market://ETH/USDC/quote", true],
-    ["market://{+assets}/quote{?at}", "market://ETH/USDC/quote?at=1", true],
-    ["market://{+assets}/quote{?at}", "market://ETH/USDC/quote?other=1", false],
-    ["market://{+assets}/quote{?at}", "market://quote", false],
-    ["market://{+assets}/quote{?at}", "evil://ETH/USDC/quote", false],
-    ["status://action/{id}", "status://action/a", true],
-    ["status://action/{id}", "status://action/a/b", false],
-    ["status://action/{id}", "status://action/a?x=1", false],
-    ["instruments://", "instruments://", true],
-    ["instruments://", "instruments://x", false],
-    ["statement://orb{?after}", "statement://orbs", false],
-  ] as const)("%s and %s: %s", (template, uri, answer) => expect(matches(template, uri)).toBe(answer));
-
-  test("arguments become the uri: a pair keeps its slash, and nothing else can add one", () => {
-    expect(expand("market://{+assets}/quote{?at,size}", { assets: "paper:eth/fiat:usd", at: 5 })).toBe("market://paper%3Aeth/fiat%3Ausd/quote?at=5");
-    expect(expand("status://action/{id}", { id: "a/../b?x=1" })).toBe("status://action/a%2F..%2Fb%3Fx%3D1");
-    expect(matches("status://action/{id}", expand("status://action/{id}", { id: "a/b" }))).toBe(true);
-  });
-
-  test("a thread's own read becomes part of its surface, and pins with it", () => {
-    const m = manifest({}, { reads: [{ name: "open_interest", uri_template: "oi://{+assets}", description: "Open interest." }] });
-    expect(readsOf(m).map((r) => r.name)).toEqual(["open_interest"]);
-    expect(declared(m, "oi://ETH/USDC")).not.toBeNull();
-    expect(declared(m, "other://ETH/USDC")).toBeNull();
-  });
-});
 
 // A thread on the kit that answers more than it declares: two tools that move money, and one of its own it never declared.
 const GENEROUS = `import { thread } from "agentix:thread";
@@ -127,8 +54,7 @@ function world(extra: Record<string, object> = {}, mode: "paper" | "live" = "pap
   migrate(db);
   discoverReleases(db, threads, dataDir, () => {});
   for (const r of listReleases(db)) if (r.state === "scanned") trustRelease(db, r.hash);
-  const bus = createBus({ log: () => {} });
-  const kit = sandboxesWithKit({ dataDir, db: () => db, log: () => {}, bus });
+  const kit = sandboxesWithKit({ dataDir, db: () => db, log: () => {} });
   const sb = kit.sandboxes;
   worlds.push({ sb, db });
   const { sector } = createSector(db, { command_id: "s", name: "S", mode });
@@ -139,13 +65,6 @@ function world(extra: Record<string, object> = {}, mode: "paper" | "live" = "pap
   return { db, sb, kit, sector, orb, done, tools };
 }
 const RECENT = (db: Database) => db.query("SELECT by_kind, content FROM journal WHERE type = 'agent.read' ORDER BY seq").all() as { by_kind?: string; content: string }[];
-
-describe("there is no read but a tool", () => {
-  test("a read at an address through the sandbox's own call is a broken rule", () => {
-    const w = world();
-    expect(() => w.sb.call({ thread: "paper-dex", orb_id: w.orb.id, sector_id: w.sector.id, release_hash: installedRelease(w.db, "paper-dex")!.hash }, "resources/read", { uri: "instruments://" })).toThrow("call");
-  });
-});
 
 // Tools "What an agent gets" (docs/reference/threads/tools/overview.mdx), rules 8 and 9 (build plan 6.2d).
 describe("an agent's tools", () => {
@@ -259,19 +178,18 @@ describe("the rules", () => {
   // threads/kit is what a thread answers with, not a way of asking one.
   const using = (needle: string) => walk(SRC).filter((f) => !f.includes("/threads/kit/") && readFileSync(f, "utf8").includes(needle)).map((f) => f.slice(SRC.length + 1)).sort();
 
-  test("reads at an address leave from one place, for the threads still on MCP until 6.2e", () => {
-    expect(using('"resources/read"')).toEqual(["sandbox/sandboxes.ts", "threads/mcp.ts"]);
+  // Build plan 6.2e: a thread is reached only through its kit link, by tool.
+  test("nothing reads a thread at an address, or speaks MCP to it", () => {
+    expect(using('"resources/read"')).toEqual([]);
+    expect(using('"tools/call"')).toEqual([]);
   });
 
-  test("tools/call: the door's send, and the paper venue's own setup and drills", () => {
-    // agx/test.ts sends orders only in its own throwaway world, and only when told to.
-    expect(using('"tools/call"')).toEqual(["agx/test.ts", "sandbox/sandboxes.ts", "threads/mcp.ts", "trading/trading.ts"]);
-    const calls = [...readFileSync(join(SRC, "sandbox/sandboxes.ts"), "utf8").matchAll(/call\(venue, "tools\/call", \{ name: "(\w+)"/g)].map((m) => m[1]);
+  test("the paper venue's own setup and drills are the host's only calls of tools that aren't a thread's", () => {
+    const calls = [...readFileSync(join(SRC, "sandbox/sandboxes.ts"), "utf8").matchAll(/call\(venue, "(\w+)"/g)].map((m) => m[1]);
     expect(calls.sort()).toEqual(["deposit", "drill", "open_account"]);
-    expect([...readFileSync(join(SRC, "trading/trading.ts"), "utf8").matchAll(/"tools\/call"/g)]).toHaveLength(1);
   });
 
-  test("no agent is handed a thread's tools", () => {
-    for (const f of walk(join(SRC, "agents"))) expect(readFileSync(f, "utf8")).not.toContain('"tools/call"');
+  test("no agent reaches a thread but through `call`", () => {
+    for (const f of walk(join(SRC, "agents"))) expect(readFileSync(f, "utf8")).not.toMatch(/sandboxes\.(call|ask|tool)\(/);
   });
 });

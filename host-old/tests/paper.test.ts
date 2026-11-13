@@ -85,6 +85,7 @@ async function world(o: { network?: string; extensions?: string[]; env?: Record<
 }
 
 describe("what an order fills at", () => {
+  // The paper core's own words for an order (threads/kit/fill.js): it translates the spot order where it enters.
   const order = (over: object) => ({ side: "sell", order_type: "stop", trigger_price: "100", ...over });
 
   test("a price is exact, and comes back as it went in", () => {
@@ -221,7 +222,7 @@ describe("waking and replaying", () => {
     w.writePrices({ bars: [[t, 3000, 3010, 2400, 3005, 100]] });
     await until(async () => (await w.journal()).filter((e) => e.type === "fill").length >= 2, "the stop's fill", 8000);
     void m;
-    expect((await w.call("GET", "/bus")).body.subjects[`orders.${w.orb.id}.report`].count).toBeGreaterThan(0);
+    expect((await w.call("GET", "/bus")).body.room_counts[`orders.${w.orb.id}.report`]).toBeGreaterThan(0);
   }, 30_000);
 
   test("a stop rests while nothing moves, and its coins are held", async () => {
@@ -283,13 +284,13 @@ describe("making a paper orb", () => {
 describe("what a real thread says about money on paper", () => {
   test("its own broadcast of a statement or a report doesn't reach the record, and its other subjects do", async () => {
     const w = await world({ network: "loud-net" });
-    const bus = async () => (await w.call("GET", "/bus")).body.subjects as Record<string, { count: number }>;
-    await until(async () => ((await bus())["market.loud-net.THREADS-OWN.quote"]?.count ?? 0) > 0 && (await w.journal()).some((e) => e.type === "reconcile.baseline"), "it has spoken", 15_000);
+    const bus = async () => (await w.call("GET", "/bus")).body.room_counts as Record<string, number>;
+    await until(async () => ((await bus())["market.loud-net.THREADS-OWN.quote"] ?? 0) > 0 && (await w.journal()).some((e) => e.type === "reconcile.baseline"), "it has spoken", 15_000);
     await Bun.sleep(600);
     const record = JSON.stringify(await w.journal());
     expect(record).not.toContain("999999");
     expect(record).not.toContain("act_real");
-    expect((await bus())[`orders.${w.orb.id}.report`]?.count ?? 0).toBe(0);
+    expect((await bus())[`orders.${w.orb.id}.report`] ?? 0).toBe(0);
     expect(JSON.stringify((await w.call("GET", `/sectors/${w.sector.id}/kills`)).body)).toBe("[]");
   }, 30_000);
 });

@@ -30,7 +30,7 @@
       "spot": {
         "order_types": [
           "market",
-          "stop"
+          "stop_loss"
         ]
       }
     },
@@ -41,13 +41,8 @@
       ]
     }
   },
-  "publishes": [
-    "market.login-net.*",
-    "statement.{orb}"
-  ],
-  "subscribes": [
-    "bar.*",
-    "schedule.recheck",
-    "wanted.login-net"
+  "listens": [
+    "clock.1s",
+    "clock.1m"
   ]
 }

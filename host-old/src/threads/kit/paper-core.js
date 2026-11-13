@@ -1,13 +1,12 @@
 /**
  * The paper venue's account (docs/reference/threads/paper-venue.mdx): a simulated account over a thread's
  * prices, one per orb, apart from Agentix's books, so the two can disagree. It doesn't run between wakes:
- * every call first replays what it missed. An entry stands in front of the real thread and hands each
- * money route here: `paper-entry.js` for a thread on the old kit, `paper-kit.js` for one on
- * `agentix:thread` (build plan 6.2b). Each gives `env.prices`, how this reads the thread's prices, and
- * turns `Said` into its own kit's error.
+ * every call first replays what it missed. `paper-kit.js` stands in front of the real thread and hands
+ * each money tool here, giving `env.prices`, how this reads the thread's prices, and turning `Said` into
+ * the kit's error.
  *
- *   tools      trade, cancel, and from the host, open_account, deposit, drill
- *   resources  status://action/{id}, statement://orb
+ *   tools  trade, cancel, status, statement, and from the host, open_account, deposit, drill; and
+ *          `reports`, the fills not yet said, for the entry to publish
  *
  * `env.prices`: market(thread) → its market_data; quote(thread, assets, size, more); depth(thread, assets,
  * more); bars(thread, assets, interval, from, to) → [[open time, open, high, low, close, volume]];
@@ -328,8 +327,8 @@ function status(blob, id) {
 
 const balances = (blob) => Object.entries(blob.balances).map(([asset, b]) => money(b.amount, asset, b.decimals));
 
-function statement(blob, uri, now) {
-  const seen = Number(/[?&]after=(\d+)/.exec(uri)?.[1] ?? 0);
+function statement(blob, after, now) {
+  const seen = Number(after ?? 0);
   const lines = blob.lines.filter((l) => Number(l.id.slice(1)) > seen);
   return {
     address: null,
@@ -347,54 +346,51 @@ function statement(blob, uri, now) {
   };
 }
 
-export async function handle(env, method, params) {
+export async function handle(env, name, args = {}) {
   const now = Date.now();
   const { blob, version } = await load(env);
   await wake(env, blob, now);
-  if (blob.drills?.rate_limit_ms && !(method === "tools/call" && params?.name === "drill")) {
+  if (blob.drills?.rate_limit_ms && name !== "drill") {
     const retry_after_ms = blob.drills.rate_limit_ms;
     blob.drills.rate_limit_ms = 0;
     if (!(await env.account.write(blob, version))) throw new Conflict();
     throw new Said("a drill: the venue says wait", { kind: "rate_limited", retry_after_ms });
   }
-  const uriAsked = String(params?.uri ?? "");
-  if (blob.drills?.silent && uriAsked.startsWith("statement://")) throw new Error("a drill: the venue isn't answering");
+  if (blob.drills?.silent && name === "statement") throw new Error("a drill: the venue isn't answering");
   let result;
   let lost = false;
-  if (method === "resources/read") {
-    const uri = String(params?.uri ?? "");
-    if (uri.startsWith("status://action/")) result = status(blob, uri.slice("status://action/".length));
-    else if (uri.startsWith("statement://orb")) result = statement(blob, uri, now);
-    else if (uri === "reports://new") {
+  {
+    if (name === "status") result = status(blob, args.action_id);
+    else if (name === "statement") result = statement(blob, args.after, now);
+    else if (name === "reports") {
       result = (blob.unreported ?? []).map((id) => blob.actions[id]).filter(Boolean);
       blob.unreported = [];
-    }
-    else throw new Said(`there is no ${uri} here`);
-  } else if (method === "tools/call") {
-    const args = params?.arguments ?? {};
-    if (params?.name === "trade") {
+    } else if (name === "trade") {
       // A trade is its mode's JSON, keyed by the mode. This venue simulates spot, and keeps a spot
       // order's own fields; any other mode is refused, as the host never sends one it can't simulate.
       const { spot, ...envelope } = args;
-      if (!spot) throw new Said(`the paper venue simulates spot trades, and this one names ${Object.keys(envelope).filter((k) => k !== "action_id" && k !== "effect").join(", ") || "no mode"}`);
-      result = await trade(env, blob, { ...envelope, ...spot, thread: env.PAPER.thread }, now);
+      if (!spot) throw new Said(`the paper venue simulates spot trades, and this one names ${Object.keys(envelope).filter((k) => k !== "action_id").join(", ") || "no mode"}`, { kind: "refused" });
+      // The spot order as the spec gives it (tools/trade); the account keeps its own words for it: a stop
+      // rests, a buy opens and a sell closes.
+      const effect = spot.type === "stop_loss" ? "stop" : spot.side === "buy" ? "open" : "close";
+      result = await trade(env, blob, { ...envelope, ...spot, order_type: spot.type === "stop_loss" ? "stop" : spot.type, effect, thread: env.PAPER.thread }, now);
       if (blob.drills?.lose_reply) {
         blob.drills.lose_reply = false;
         lost = true;
       }
-    } else if (params?.name === "drill") {
+    } else if (name === "drill") {
       drill(blob, args, now);
       result = {};
     }
-    else if (params?.name === "cancel") result = cancel(blob, args, now);
-    else if (params?.name === "open_account") {
+    else if (name === "cancel") result = cancel(blob, args, now);
+    else if (name === "open_account") {
       blob.costs = { ...DEFAULT_COSTS, ...(args.costs ?? {}) };
       deposit(blob, "starting", args.starting ?? [], now);
       result = {};
-    } else if (params?.name === "deposit") {
+    } else if (name === "deposit") {
       deposit(blob, args.id, args.money ?? [], now);
       result = { balances: balances(blob) };
-    }
+    } else throw new Said(`the paper venue has no ${name}`, { kind: "refused" });
   }
   if (!(await env.account.write(blob, version))) throw new Conflict();
   if (lost) throw new Error("a drill: the reply was lost");
@@ -402,10 +398,10 @@ export async function handle(env, method, params) {
 }
 
 /** One money route, again after a write that lost its race. A thread that said why is passed on in the same words. */
-export async function attempt(env, method, params) {
+export async function attempt(env, name, args) {
   for (let tries = 0; ; tries++) {
     try {
-      return await handle(env, method, params);
+      return await handle(env, name, args);
     } catch (error) {
       if (error.kind) throw new Said(error.message, error);
       if (!(error instanceof Conflict) || tries >= 50) throw error;

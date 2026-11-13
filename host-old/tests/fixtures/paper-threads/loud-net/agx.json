@@ -30,7 +30,7 @@
       "spot": {
         "order_types": [
           "market",
-          "stop"
+          "stop_loss"
         ]
       }
     },
@@ -41,14 +41,7 @@
       ]
     }
   },
-  "publishes": [
-    "market.loud-net.*",
-    "statement.{orb}",
-    "orders.{orb}.report"
-  ],
-  "subscribes": [
-    "bar.*",
-    "schedule.recheck",
-    "wanted.loud-net"
+  "listens": [
+    "clock.1s"
   ]
 }

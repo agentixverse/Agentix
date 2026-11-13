@@ -1,19 +1,16 @@
 import type { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import { Statement as SpecStatement } from "@agentix/spec";
-import { AssetList, assetsPath } from "../modes/assets";
+import { AssetList } from "../modes/assets";
 import { instrumentIn } from "../threads/market";
 import { BrokenRule } from "@agentix/kernel";
-import { declared, matches, MONEY_READS } from "../threads/gateway";
 import { createSecrets, keychainKey, SecretRefused, type Secrets } from "./secrets";
 import { threadKit } from "../threads/kit/build";
-import { decode, mcpHeaders, mcpRequest, MCP_VERSION, speaksOurs, type Decoded } from "../threads/mcp";
-import { type Bus, type Message, NoAnswer, subjectMatches } from "../infrastructure/bus";
 import { BINDINGS, type BindingName } from "./bindings";
 import { canonicalHash, isOneOf, MoneyWire, row, rows, sha256 } from "@agentix/kernel";
 import type { Part } from "../composition/readiness";
@@ -23,6 +20,7 @@ import { onPaper } from "../threads/paper";
 import { createGates, type Gates } from "../infrastructure/gate";
 import { workerdConfig } from "./config";
 import { connectKit, type KitHost, type KitLink } from "./kit";
+import type { Delivered } from "../infrastructure/tools";
 
 export class ThreadUnavailable extends Error {}
 
@@ -30,7 +28,6 @@ export class ThreadUnavailable extends Error {}
 const ErrorKind = z.enum(["rate_limited", "unauthorized", "venue_down", "refused"]);
 export type ErrorKind = z.infer<typeof ErrorKind>;
 const ThreadSaid = z.object({ kind: ErrorKind, retry_after_ms: z.number().int().positive().optional() });
-const Reply = z.object({ result: z.unknown().optional(), error: z.object({ message: z.string().optional(), data: z.unknown().optional() }).optional() });
 
 /** A thread that said why. A subclass, so whoever only cares that it failed needs nothing new. */
 export class ThreadSaysNo extends ThreadUnavailable {
@@ -43,13 +40,8 @@ export class ThreadSaysNo extends ThreadUnavailable {
 export type Scope = { release_hash: string; thread: string; orb_id: number; sector_id: number };
 
 /** What a venue says an account holds, at one moment (docs/reference/laws/reconciliation.mdx#what-a-thread-provides). */
-// The page's statement moved to @agentix/spec (build plan 6.1b). `address`, `simulated` and `fees.fee_in` are this
-// host's own additions, which the page doesn't list (context/reports/6.1b.md).
-export const Statement = SpecStatement.extend({
-  address: z.string().nullable().optional(),
-  simulated: z.boolean().optional(),
-  fees: z.object({ maker_bps: z.number().optional(), taker_bps: z.number().optional(), fee_in: z.enum(["received", "quote"]).optional() }).optional(),
-});
+// The page's statement (docs/reference/threads/tools/statement.mdx), from @agentix/spec, with nothing of this host's own (build plan 6.2e).
+export const Statement = SpecStatement;
 export type Statement = z.infer<typeof Statement>;
 
 const PAPER_ACCOUNT = "paper";
@@ -71,8 +63,8 @@ type Live = {
   dir: string;
   hostServer: ReturnType<typeof Bun.serve> | null;
   /** The subjects its manifest subscribes to, for this orb. */
+  /** The clock rooms it listens to: a worker for no orb that listens stays up. */
   hearing: string[];
-  unsubscribe: (() => void)[];
   timeouts: number[];
   stopping: Promise<void> | null;
   calls: number;
@@ -134,41 +126,6 @@ export async function storeRoute(d: Database, thread: string, req: Request, quot
 /** The tools that only read (tools "The tools"): routine, so a thread's shut gate holds them. */
 const READ_TOOLS = new Set(["bars", "quote", "depth", "mark", "funding", "items", "instruments", "status", "statement"]);
 
-const UNIT_MS: Record<string, number> = { s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 };
-const Asked = z.object({ assets: AssetList.optional(), at: z.number().optional(), size: z.string().optional(), interval: z.string().optional(), from: z.number().optional(), to: z.number().optional(), action_id: z.string().optional(), after: z.string().optional(), topic: z.string().optional() });
-const OldBars = z.object({ bars: z.array(z.tuple([z.number(), z.number(), z.number(), z.number(), z.number(), z.number()])) }).passthrough();
-
-/**
- * A tool's question as the address a thread still on MCP serves (the test fixtures, until build plan 6.2e
- * moves them to the kit and this goes), and its answer back in the tool's shape.
- */
-function oldAddress(name: string, input: unknown): { uri: string; answer: (reply: unknown) => unknown } {
-  const a = Asked.parse(input ?? {});
-  const path = a.assets ? assetsPath(a.assets) : "";
-  const query = (q: Record<string, string | number | undefined>) => {
-    const s = new URLSearchParams(Object.entries(q).flatMap(([k, v]): [string, string][] => (v === undefined ? [] : [[k, String(v)]]))).toString();
-    return s ? `?${s}` : "";
-  };
-  const same = { answer: (reply: unknown) => reply };
-  if (name === "instruments") return { uri: "instruments://", ...same };
-  if (name === "quote") return { uri: `market://${path}/quote${query({ at: a.at, size: a.size })}`, ...same };
-  if (name === "depth") return { uri: `market://${path}/depth`, ...same };
-  if (name === "status") return { uri: `status://action/${a.action_id}`, ...same };
-  if (name === "statement") return { uri: `statement://orb${a.after ? `?after=${encodeURIComponent(a.after)}` : ""}`, ...same };
-  if (name === "items") return { uri: `data://${a.topic}${query({ from: a.from, to: a.to })}`, ...same };
-  if (name === "bars") {
-    const ms = Number(a.interval!.slice(0, -1)) * (UNIT_MS[a.interval!.slice(-1)] ?? 0);
-    return {
-      uri: `market://${path}/ohlc${query({ interval: a.interval, from: a.from, to: a.to })}`,
-      answer: (reply) => {
-        const old = OldBars.parse(reply);
-        return { items: old.bars.map(([t, open, high, low, close, volume]) => ({ id: String(t), time: t, visible_at: t + ms, body: { open, high, low, close, volume } })), ...(old.simulated === true ? { simulated: true } : {}) };
-      },
-    };
-  }
-  throw new ThreadUnavailable(`there is no address for the tool ${name}`);
-}
-
 export function socketFolder(dataDir: string): string {
   const dir = join(tmpdir().length < 30 ? tmpdir() : "/tmp", `agx-${sha256(dataDir).slice(0, 12)}`);
   if (!existsSync(dir)) mkdirSync(dir, { mode: 0o700 });
@@ -180,15 +137,8 @@ export function socketFolder(dataDir: string): string {
   return dir;
 }
 
-const OrbRead = z.object({ thread: z.string(), uri: z.string().optional(), urgent: z.boolean().optional() });
 const Attached = z.object({ release_hash: z.string(), name: z.string() });
-const Published = z.strictObject({ subject: z.string().min(1), type: z.string().min(1), body: z.unknown(), id: z.string().optional(), seq: z.number().int().positive().optional(), time: z.number().int().positive().optional() });
-
-/** One worker's calls: a thread on an orb at a release. Orb 0 is no orb, and an orb is in one sector. */
-export const callSubject = (s: Scope) => `mcp.${s.thread}.${s.orb_id}.${s.release_hash}`;
-
 export function createSandboxes(deps: {
-  bus: Bus;
   dataDir: string;
   db: () => Database | null;
   log: (event: string, detail?: Record<string, unknown>) => void;
@@ -206,7 +156,7 @@ export function createSandboxes(deps: {
   gateMaxMs?: number;
   /** The gates, shared with `call` (build plan 6.2a). Made here when not given. */
   gates?: Gates;
-  /** The router and `call`, for threads written against the kit (build plan 6.2b). Without them a kit thread can't start. */
+  /** The router and `call`, which every thread is reached through (build plan 6.2b). Without them no thread can start. */
   kit?: Omit<KitHost, "log">;
 }) {
   const { dataDir, log } = deps;
@@ -252,7 +202,7 @@ export function createSandboxes(deps: {
 
   // The only way out of a sandbox. It is bound to one thread on one orb when the sandbox starts,
   // and requests carry no ids, so there is nothing to forge (07 F01).
-  function hostSide(path: string, scope: Scope, can: { storage: boolean; secrets: boolean; networkStorage: boolean; writesNetwork: boolean; fills: boolean; orb: boolean; account: boolean; store: boolean }, publishing: { source: string; subjects: readonly string[] }) {
+  function hostSide(path: string, scope: Scope, can: { storage: boolean; secrets: boolean; networkStorage: boolean; writesNetwork: boolean; fills: boolean; account: boolean; store: boolean }) {
     const db = () => {
       const d = deps.db();
       if (!d) throw new Error("the database is closed");
@@ -262,15 +212,6 @@ export function createSandboxes(deps: {
       unix: path,
       async fetch(req) {
         const { pathname } = new URL(req.url);
-        if (pathname === "/publish" && req.method === "POST" && publishing.subjects.length) {
-          const p = Published.safeParse(await req.json().catch(() => null));
-          if (!p.success) return new Response("a message is a subject, a type and a body", { status: 400 });
-          p.data.subject = p.data.subject.replaceAll("{orb}", String(scope.orb_id));
-          // The router checks every message against what this thread's manifest named.
-          if (!publishing.subjects.some((pattern) => subjectMatches(pattern, p.data.subject))) return new Response(`${scope.thread} doesn't publish ${p.data.subject}`, { status: 403 });
-          deps.bus.publish({ ...p.data, source: publishing.source });
-          return new Response(null, { status: 204 });
-        }
         if ((pathname === "/store" || pathname === "/store/keys") && can.store) return storeRoute(db(), scope.thread, req);
         if (pathname === "/fills" && can.fills && req.method === "GET") {
           // Read-only, and only this orb's: what its trades moved, and nothing else.
@@ -281,23 +222,6 @@ export function createSandboxes(deps: {
             )
             .all(scope.orb_id) as { content: string }[];
           return Response.json(rows.flatMap((r) => (JSON.parse(r.content) as { moved?: unknown[] }).moved ?? []));
-        }
-        if (pathname.startsWith("/orb/") && can.orb && req.method === "POST") {
-          // By name, among what is attached to this one orb. Reads only: there is no other route.
-          const asked = OrbRead.safeParse(await req.json().catch(() => null));
-          const urgent = can.account && asked.data?.urgent === true;
-          const wanted = asked.success ? asked.data.thread : "";
-          const target = row(Attached, db().query("SELECT release_hash, name FROM threads WHERE orb_id = ? AND name = ? AND state = 'attached'").get(scope.orb_id, wanted));
-          if (!target || (target.name === scope.thread && !can.account)) return Response.json({ error: `no thread ${wanted} to read on this orb` }, { status: 404 });
-          if (pathname === "/orb/market") return Response.json({ result: byHash(db(), target.release_hash)?.manifest.capabilities.market_data ?? null });
-          const uri = asked.data?.uri;
-          if (pathname !== "/orb/read" || !uri) return new Response("not found", { status: 404 });
-          try {
-            return Response.json({ result: await readAt({ release_hash: target.release_hash, thread: target.name, orb_id: scope.orb_id, sector_id: scope.sector_id }, uri, { urgent }) });
-          } catch (error) {
-            const no = error instanceof ThreadSaysNo ? { kind: error.kind, retry_after_ms: error.retryAfterMs } : {};
-            return Response.json({ error: (error as Error).message, ...no }, { status: 502 });
-          }
         }
         if (pathname === "/secrets" && can.secrets && req.method === "POST") {
           // Scoped by the socket: a request can't name another thread or orb. A refusal says what's wrong, never a value.
@@ -364,15 +288,6 @@ export function createSandboxes(deps: {
     });
   }
 
-  const post = (socket: string, message: unknown, timeoutMs: number) =>
-    fetch("http://thread/mcp", {
-      method: "POST",
-      headers: mcpHeaders(message),
-      body: JSON.stringify(message),
-      signal: AbortSignal.timeout(timeoutMs),
-      unix: socket,
-    } as RequestInit & { unix: string });
-
   async function start(id: string, scope: Scope): Promise<Live> {
     const binary = workerdBinary();
     if (!binary) throw new ThreadUnavailable("workerd isn't installed");
@@ -403,17 +318,13 @@ export function createSandboxes(deps: {
       modules.push(name);
     }
     if (!modules.includes("worker.js")) throw new ThreadUnavailable(`${scope.thread} has no logic/worker.js`);
-    // A thread written against the kit imports it; the shipped threads still speak MCP until 6.2c.
-    const onKit = Object.entries(files).some(([path, bytes]) => path.startsWith("logic/") && path.endsWith(".js") && new TextDecoder().decode(bytes).includes('"agentix:thread"'));
-    if (onKit && !deps.kit) throw new ThreadUnavailable(`${scope.thread} is written against agentix:thread, and this host has no router for it`);
+    // Every thread is written against the kit (build plan 6.2e), and reached through its link.
+    if (!deps.kit) throw new ThreadUnavailable(`${scope.thread}: this host has no router for agentix:thread`);
 
     const onPaperOrb = scope.orb_id !== 0 && !!deps.db() && onPaper(deps.db()!, scope.orb_id);
     const isNetworkThread = row(z.object({ role: z.string() }), deps.db()?.query("SELECT role FROM threads WHERE orb_id = ? AND name = ?").get(scope.orb_id, scope.thread) ?? null)?.role === "network";
-    const asked = { orb: manifest.permissions.includes("read:orb"), bus: !!(manifest.publishes?.length || manifest.subscribes?.length) };
-    const can = { storage: manifest.permissions.includes("storage::isolated"), secrets: manifest.permissions.includes("secrets"), networkStorage: manifest.permissions.includes("storage::network"), writesNetwork: isNetworkThread && manifest.permissions.includes("storage::network"), fills: manifest.permissions.includes("journal:fills"), orb: asked.orb || onPaperOrb, account: onPaperOrb, store: manifest.permissions.includes("store") };
-    const forOrb = (subjects: readonly string[] = []) => subjects.map((x) => x.replaceAll("{orb}", String(scope.orb_id)));
-    const publishes = forOrb([...(manifest.publishes ?? []), ...(onPaperOrb ? ["statement.{orb}", "orders.{orb}.report"] : [])]);
-    const bindings: BindingName[] = [...(can.storage ? (["storage"] as const) : []), ...(can.secrets ? (["secrets"] as const) : []), ...(can.networkStorage ? (["network_storage"] as const) : []), ...(can.fills ? (["fills"] as const) : []), ...(can.orb ? (["orb"] as const) : []), ...(can.account ? (["account"] as const) : []), ...(can.store ? (["store"] as const) : []), ...(publishes.length ? (["bus"] as const) : [])];
+    const can = { storage: manifest.permissions.includes("storage::isolated"), secrets: manifest.permissions.includes("secrets"), networkStorage: manifest.permissions.includes("storage::network"), writesNetwork: isNetworkThread && manifest.permissions.includes("storage::network"), fills: manifest.permissions.includes("journal:fills"), account: onPaperOrb, store: manifest.permissions.includes("store") };
+    const bindings: BindingName[] = [...(can.storage ? (["storage"] as const) : []), ...(can.secrets ? (["secrets"] as const) : []), ...(can.networkStorage ? (["network_storage"] as const) : []), ...(can.fills ? (["fills"] as const) : []), ...(can.account ? (["account"] as const) : []), ...(can.store ? (["store"] as const) : [])];
     mkdirSync(join(dir, "ext"), { recursive: true });
     for (const b of bindings) writeFileSync(join(dir, "ext", `${b}.js`), BINDINGS[b]);
     const kit = await threadKit();
@@ -421,24 +332,22 @@ export function createSandboxes(deps: {
     // On a paper orb the sandbox starts here: the money routes are answered, and the rest reach the thread.
     let paper: { speaks: boolean } | null = null;
     if (onPaperOrb) {
-      for (const [name, text] of Object.entries(onKit ? kit.paperKit : kit.paper)) {
+      for (const [name, text] of Object.entries(kit.paper)) {
         writeFileSync(join(dir, "logic", name), text);
         modules.push(name);
       }
       paper = { speaks: isNetworkThread };
-      writeFileSync(join(dir, "paper.json"), JSON.stringify({ thread: scope.thread, speaks: paper.speaks, asked, market: manifest.capabilities.market_data ?? null }));
+      writeFileSync(join(dir, "paper.json"), JSON.stringify({ thread: scope.thread, speaks: paper.speaks, market: manifest.capabilities.market_data ?? null }));
     }
-    // A thread on the kit runs in one Durable Object that is never evicted, so a push venue's connection
-    // lives where the kit's socket does (build plan 6.2c). Its entry exports that object.
-    if (onKit) {
-      writeFileSync(join(dir, "logic", "kit-entry.js"), `export { default } from "./${paper ? "paper-entry.js" : "worker.js"}";\nexport { KitObject } from "agentix:thread";\n`);
-      modules.push("kit-entry.js");
-    }
+    // A thread runs in one Durable Object that is never evicted, so a push venue's connection lives where
+    // the kit's socket does (build plan 6.2c). Its entry exports that object.
+    writeFileSync(join(dir, "logic", "kit-entry.js"), `export { default } from "./${paper ? "paper-entry.js" : "worker.js"}";\nexport { KitObject } from "agentix:thread";\n`);
+    modules.push("kit-entry.js");
     const wantsHost = bindings.length > 0;
     writeFileSync(join(dir, "scope.json"), JSON.stringify({ orb_id: scope.orb_id, sector_id: scope.sector_id }));
-    writeFileSync(join(dir, "config.capnp"), workerdConfig({ modules, socket, hostSocket: wantsHost ? hostSocket : null, bindings, kit: Object.keys(kit.modules), paper: !!paper, onKit, outbound: manifest.hosts.length && !deps.offline ? (deps.devMode ? "dev" : "public") : null }));
+    writeFileSync(join(dir, "config.capnp"), workerdConfig({ modules, socket, hostSocket: wantsHost ? hostSocket : null, bindings, kit: Object.keys(kit.modules), paper: !!paper, outbound: manifest.hosts.length && !deps.offline ? (deps.devMode ? "dev" : "public") : null }));
 
-    const hostServer = wantsHost ? hostSide(hostSocket, scope, can, { source: `${scope.thread}@${manifest.version}`, subjects: publishes }) : null;
+    const hostServer = wantsHost ? hostSide(hostSocket, scope, can) : null;
     const proc = Bun.spawn([binary, "serve", join(dir, "config.capnp")], {
       stdout: "ignore",
       stderr: "pipe",
@@ -447,7 +356,7 @@ export function createSandboxes(deps: {
     });
     // A thread on no orb has nothing to say for one, unless what it says is its own data.
     const hears = scope.orb_id !== 0 || !!manifest.capabilities.data;
-    const s: Live = { id, scope, state: "starting", proc, socket, dir, hostServer, timeouts: [], stopping: null, calls: 0, usedAt: Date.now(), kit: null, hearing: hears ? forOrb([...(manifest.subscribes ?? []), ...(paper?.speaks ? ["schedule.recheck"] : [])]) : [], unsubscribe: [] };
+    const s: Live = { id, scope, state: "starting", proc, socket, dir, hostServer, timeouts: [], stopping: null, calls: 0, usedAt: Date.now(), kit: null, hearing: hears ? [...(manifest.listens ?? [])] : [] };
     log("sandbox", { id: id.slice(0, 12), thread: scope.thread, orb: scope.orb_id, state: "starting", pid: proc.pid });
 
     let stderr = "";
@@ -474,16 +383,10 @@ export function createSandboxes(deps: {
         throw new ThreadUnavailable(`${scope.thread} failed to start: ${stderr.trim().slice(0, 300) || "it exited"}`);
       }
       try {
-        if (onKit) {
-          const res = await fetch("http://thread/kit/hello", { signal: AbortSignal.timeout(500), unix: socket });
-          const hello = z.object({ kit: z.literal(1) }).safeParse(await res.json().catch(() => null));
-          if (hello.success) break;
-          throw new ThreadUnavailable(`${scope.thread} doesn't speak agentix:thread`);
-        }
-        const res = await post(socket, mcpRequest(0, "server/discover"), 500);
-        const body = z.object({ result: z.unknown() }).safeParse(await res.json());
-        if (body.success && speaksOurs(body.data.result)) break;
-        throw new ThreadUnavailable(`${scope.thread} doesn't speak MCP ${MCP_VERSION}`);
+        const res = await fetch("http://thread/kit/hello", { signal: AbortSignal.timeout(500), unix: socket });
+        const hello = z.object({ kit: z.literal(1) }).safeParse(await res.json().catch(() => null));
+        if (hello.success) break;
+        throw new ThreadUnavailable(`${scope.thread} doesn't speak agentix:thread`);
       } catch (error) {
         if (error instanceof ThreadUnavailable) {
           await stop(s);
@@ -497,7 +400,7 @@ export function createSandboxes(deps: {
       await Bun.sleep(25);
     }
 
-    if (onKit) {
+    {
       try {
         s.kit = await connectKit({ socket, thread: scope.thread, orb: scope.orb_id, source: `${scope.thread}@${manifest.version}`, manifest, host: { ...deps.kit!, log }, paper: onPaperOrb });
       } catch (error) {
@@ -506,22 +409,6 @@ export function createSandboxes(deps: {
       }
     }
     setState(s, "ready");
-    // The router delivers by calling the worker. A worker that is gone hears nothing more.
-    for (const pattern of s.hearing) {
-      s.unsubscribe.push(
-        deps.bus.subscribe(pattern, async (m) => {
-          await fetch("http://thread/bus", { method: "POST", body: JSON.stringify(m), signal: AbortSignal.timeout(10_000), unix: s.socket } as RequestInit);
-        }, `thread:${scope.thread}:${scope.orb_id}`)
-      );
-    }
-    // What is wanted of it was said before it started, so it hears the newest now.
-    for (const pattern of s.hearing) {
-      if (!pattern.startsWith("wanted.")) continue;
-      const newest = deps.bus.latest(pattern);
-      if (newest) await fetch("http://thread/bus", { method: "POST", body: JSON.stringify(newest), signal: AbortSignal.timeout(10_000), unix: s.socket } as RequestInit).catch(() => {});
-    }
-    // Not awaited: a subscriber takes one message at a time, and a slow call mustn't hold up the next.
-    s.unsubscribe.push(deps.bus.subscribe(callSubject(scope), (m) => void answer(s, m), `calls:${scope.thread}:${scope.orb_id}`));
     live.set(id, s);
     return s;
   }
@@ -529,7 +416,6 @@ export function createSandboxes(deps: {
   function cleanup(s: Live) {
     s.kit?.close();
     s.kit = null;
-    for (const off of s.unsubscribe.splice(0)) off();
     s.hostServer?.stop(true);
     s.hostServer = null;
     rmSync(s.socket, { force: true });
@@ -584,157 +470,106 @@ export function createSandboxes(deps: {
     return starting;
   }
 
-  /** The worker's side of a call: over its socket, and back on the subject the request named. Past the deadline nobody is waiting. */
-  async function answer(s: Live, m: Message) {
-    const left = (m.deadline ?? 0) - Date.now();
-    if (left <= 0) return;
-    const source = `${s.scope.thread}@${s.scope.release_hash}`;
-    try {
-      const res = await post(s.socket, m.body, left);
-      deps.bus.reply(m, await res.json(), source);
-    } catch (error) {
-      if ((error as Error).name !== "TimeoutError") deps.bus.reply(m, { error: { message: (error as Error).message } }, source);
-    }
-  }
-
-  /** One JSON-RPC call, as a request on the bus. Replies are parsed, never trusted, and timeouts count against health. */
-  async function call(scope: Scope, method: string, params: unknown, timeoutMs = CALL_TIMEOUT_MS, o: { urgent?: boolean; ungated?: boolean } = {}): Promise<unknown> {
-    // The one way into any worker, so the one place an archived orb is refused (RC9). Orb 0 is
-    // no orb: pure code, which has nothing to archive.
+  /**
+   * One tool of a thread, over its kit link (kit/call): its output, or `ThreadSaysNo` with the kind it said.
+   * The one way into any worker, so the gate, health and an archived orb are kept here. An answer is
+   * parsed, never trusted, and timeouts count against health.
+   */
+  async function call(scope: Scope, name: string, input: unknown, timeoutMs = CALL_TIMEOUT_MS, o: { urgent?: boolean; ungated?: boolean } = {}): Promise<unknown> {
+    // Orb 0 is no orb: pure code, which has nothing to archive (RC9).
     if (scope.orb_id !== 0) {
-      const orb = deps.db()?.query("SELECT state FROM orbs WHERE id = ?").get(scope.orb_id) as { state: string } | null | undefined;
+      const orb = row(z.object({ state: z.string() }), deps.db()?.query("SELECT state FROM orbs WHERE id = ?").get(scope.orb_id) ?? null);
       if (orb?.state === "archived") throw new ThreadUnavailable(`orb ${scope.orb_id} is archived, so nothing runs for it`);
     }
-    // Routine reads wait, without calling. An action always goes: the door decides what may leave,
-    // and a kill has to be able to get out.
+    // Routine reads wait, without calling. A tool that moves money, or a paper orb's setup, always goes:
+    // the door decides what may leave, and a kill has to be able to get out.
     const gate = shut(scope);
-    // A read waits, as a URI or as a tool; a tool that moves money, or a paper orb's setup, always goes.
-    const routine = method === "resources/read" || (method === "tools/call" && READ_TOOLS.has(z.object({ name: z.string() }).safeParse(params).data?.name ?? ""));
-    if (gate && routine && !o.urgent && !o.ungated) {
+    if (gate && READ_TOOLS.has(name) && !o.urgent && !o.ungated) {
       throw new ThreadSaysNo(`${scope.thread} is rate limited for another ${gate.until - Date.now()} ms`, "rate_limited", gate.until - Date.now(), gate.since);
     }
     const s = await get(scope);
-    let raw: unknown;
+    if (!s.kit) throw new ThreadUnavailable(`${scope.thread} has no kit link`);
     s.calls++;
     s.usedAt = Date.now();
+    let answer: Delivered;
     try {
-      // A thread on the kit has no MCP: the host's own tool calls (the door's, a paper orb's setup) go over its link.
-      if (s.kit) {
-        if (method !== "tools/call") throw new ThreadUnavailable(`${scope.thread} is on agentix:thread, and has no ${method}`);
-        const { name, arguments: input } = z.object({ name: z.string(), arguments: z.unknown() }).parse(params);
-        const d = await s.kit.call(name, input, timeoutMs);
-        raw = "error" in d ? { jsonrpc: "2.0", id: 1, error: { message: z.object({ message: z.string() }).safeParse(d.error).data?.message ?? "error", data: d.error } } : { jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: JSON.stringify(d.output) }], structuredContent: d.output } };
-      } else raw = await deps.bus.request(callSubject(scope), mcpRequest(1, method, params), { source: "host", type: "mcp.call", timeoutMs });
+      answer = await s.kit.call(name, input, timeoutMs);
     } catch (error) {
-      if (error instanceof NoAnswer) {
+      throw new ThreadUnavailable(`${scope.thread}: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      s.calls--;
+      s.usedAt = Date.now();
+    }
+    if ("error" in answer) {
+      const failed = z.object({ message: z.string().optional(), kind: z.string().optional() }).passthrough().safeParse(answer.error).data ?? {};
+      if ("late" in answer && answer.late) {
         const now = Date.now();
         s.timeouts = [...s.timeouts.filter((t) => now - t < UNHEALTHY_WINDOW_MS), now];
         if (s.timeouts.length >= UNHEALTHY_AFTER && s.state === "ready") setState(s, "unhealthy");
         throw new ThreadUnavailable(`${scope.thread} didn't answer within ${timeoutMs} ms`);
       }
-      throw new ThreadUnavailable(`${scope.thread}: ${(error as Error).message}`);
-    } finally {
-      s.calls--;
-      s.usedAt = Date.now();
-    }
-    s.timeouts = [];
-    if (s.state === "unhealthy") setState(s, "ready");
-    const body = Reply.safeParse(raw);
-    if (!body.success) throw new ThreadUnavailable(`${scope.thread} answered with something that isn't a reply`);
-    const key = `${scope.thread}:${scope.orb_id}`;
-    // Only a failed read or tool is an answer with no data. The real shape, or none at all.
-    const decoded: Decoded = body.data.error ? { failed: body.data.error } : decode(method, body.data.result);
-    if ("refused" in decoded) throw new ThreadUnavailable(`${scope.thread} answered with ${decoded.refused}`);
-    if ("failed" in decoded) {
-      const message = `${scope.thread}: ${decoded.failed.message ?? "error"}`;
-      const why = ThreadSaid.safeParse(decoded.failed.data);
+      s.timeouts = [];
+      if (s.state === "unhealthy") setState(s, "ready");
+      const message = `${scope.thread}: ${failed.message ?? "error"}`;
+      const why = ThreadSaid.safeParse(answer.error);
       if (!why.success) throw new ThreadUnavailable(message);
       if (why.data.kind === "rate_limited" && !o.ungated) gates.shutFor(scope, why.data.retry_after_ms);
+      const key = `${scope.thread}:${scope.orb_id}`;
       if ((why.data.kind === "unauthorized" || why.data.kind === "venue_down") && scope.orb_id !== 0) {
         said.set(key, why.data.kind);
         deps.onThreadSaid?.(scope, why.data.kind, true);
       }
       throw new ThreadSaysNo(message, why.data.kind, why.data.retry_after_ms, gates.since(scope));
     }
+    s.timeouts = [];
+    if (s.state === "unhealthy") setState(s, "ready");
     // An answer after the wait is what ends it. One during it, such as a close's, doesn't: the venue said how long.
     if (!o.ungated) gates.answered(scope);
+    const key = `${scope.thread}:${scope.orb_id}`;
     const standing = said.get(key);
     if (standing) {
       said.delete(key);
       deps.onThreadSaid?.(scope, standing, false);
     }
-    return decoded.data;
+    return answer.output;
   }
 
-  /**
-   * A read at an address, for a thread still on MCP (the test fixtures, until build plan 6.2e): through
-   * `ask` and `instrument`, and the old kit's `/orb/read`. It refuses what the manifest doesn't declare.
-   */
-  async function readAt(scope: Scope, uri: string, o: { timeoutMs?: number; urgent?: boolean; ungated?: boolean } = {}): Promise<unknown> {
-    const d = deps.db();
-    if (!d) throw new ThreadUnavailable("the database is closed");
-    const manifest = byHash(d, scope.release_hash)?.manifest;
-    const money = scope.orb_id !== 0 && onPaper(d, scope.orb_id) && MONEY_READS.some((r) => matches(r.template, uri));
-    if (!manifest || (!money && !declared(manifest, uri))) throw new ThreadUnavailable(`${scope.thread} doesn't declare the read ${uri}`);
-    if ((await get(scope)).kit) throw new ThreadUnavailable(`${scope.thread} is on agentix:thread: it is asked by tool, not at ${uri}`);
-    return call(scope, "resources/read", { uri }, o.timeoutMs ?? CALL_TIMEOUT_MS, o);
-  }
-
-    /**
-   * Asks one of a thread's tools (tools "A call"), as the host's own readers do (build plan 6.2c): the
-   * answer in the tool's shape, or `ThreadSaysNo` with its kind, through the same gate and health as
-   * before. A thread still on MCP is asked at the address it serves instead, until 6.2e.
-   */
+  /** Asks one of a thread's tools (tools "A call"), as the host's own readers do: the answer in the tool's shape. */
   async function ask(scope: Scope, name: string, input: unknown, o: { timeoutMs?: number; urgent?: boolean; ungated?: boolean } = {}): Promise<unknown> {
-    const s = await get(scope);
-    if (s.kit) return call(scope, "tools/call", { name, arguments: input }, o.timeoutMs ?? CALL_TIMEOUT_MS, { ...(o.urgent ? { urgent: true } : {}), ...(o.ungated ? { ungated: true } : {}) });
-    const old = oldAddress(name, input);
-    return old.answer(await readAt(scope, old.uri, o));
+    return call(scope, name, input, o.timeoutMs ?? CALL_TIMEOUT_MS, { ...(o.urgent ? { urgent: true } : {}), ...(o.ungated ? { ungated: true } : {}) });
   }
 
-  /** One list's instrument, or null: from the list a kit thread's `instruments` answers, or a thread still on MCP's own address for it (until 6.2e). */
+  /** One list's instrument, or null: from the list the thread's `instruments` answers. */
   async function instrument(scope: Scope, assets: AssetList, o: { timeoutMs?: number; urgent?: boolean } = {}): Promise<unknown> {
-    const s = await get(scope);
-    if (s.kit) return instrumentIn(await ask(scope, "instruments", {}, o), assets);
-    return readAt(scope, `instruments://${assetsPath(assets)}`, o);
+    const listed = await ask(scope, "instruments", {}, o);
+    // Rubbish is no list: the thread is failing, not the host (14 F06).
+    if (!Array.isArray(listed)) throw new ThreadUnavailable(`${scope.thread} answered instruments with something that isn't a list`);
+    return instrumentIn(listed, assets);
   }
 
   return {
     get,
-    /** A thread still on MCP read at an address: only the fixture threads' own tests, until build plan 6.2e. */
-    readAt,
     ask,
     instrument,
     secrets,
-    /** Anything but a read, which is a tool through `call`: the door's tools, and Agentix's own workers. */
-    call(scope: Scope, method: string, params: unknown, timeoutMs?: number) {
-      if (method === "resources/read") throw new BrokenRule("a read is a tool, through call");
-      return call(scope, method, params, timeoutMs);
+    /** A tool of a thread, for the host's own callers: the door's tools, and a paper orb's setup. */
+    call(scope: Scope, name: string, input: unknown, timeoutMs?: number) {
+      return call(scope, name, input, timeoutMs);
     },
     /**
      * One tool, for `call` (infrastructure/tools.ts), which checks it and keeps the gate itself: the
-     * thread's output, or what it said in the one error shape. Over the shipped threads' MCP `tools/call`
-     * until the kit, build plan 6.2b.
+     * thread's output, or what it said in the one error shape.
      */
-    async tool(scope: Scope, name: string, input: unknown, timeoutMs: number): Promise<{ output: unknown } | { error: unknown }> {
+    async tool(scope: Scope, name: string, input: unknown, timeoutMs: number): Promise<Delivered> {
       const s = await get(scope);
-      if (s.kit) {
-        s.calls++;
-        s.usedAt = Date.now();
-        try {
-          return await s.kit.call(name, input, timeoutMs);
-        } finally {
-          s.calls--;
-          s.usedAt = Date.now();
-        }
-      }
+      if (!s.kit) throw new ThreadUnavailable(`${scope.thread} has no kit link`);
+      s.calls++;
+      s.usedAt = Date.now();
       try {
-        // A read tool of a thread still on MCP is its old address, until 6.2e moves the fixtures to the kit.
-        if (READ_TOOLS.has(name)) return { output: await ask(scope, name, input, { timeoutMs, ungated: true }) };
-        return { output: await call(scope, "tools/call", { name, arguments: input }, timeoutMs, { ungated: true }) };
-      } catch (error) {
-        if (!(error instanceof ThreadSaysNo)) throw error;
-        return { error: { kind: error.kind, message: error.message, ...(error.retryAfterMs !== undefined ? { retry_after_ms: error.retryAfterMs } : {}) } };
+        return await s.kit.call(name, input, timeoutMs);
+      } finally {
+        s.calls--;
+        s.usedAt = Date.now();
       }
     },
     /** A thread's rooms with listeners changed: each of its running sandboxes on the kit hears which, for its orb. */
@@ -770,7 +605,7 @@ export function createSandboxes(deps: {
       const sector = row(z.object({ sector_id: z.number() }), d.query("SELECT sector_id FROM orbs WHERE id = ?").get(orbId));
       if (!sector) return;
       const attached = rows(Attached, d.query("SELECT release_hash, name FROM threads WHERE orb_id = ? AND state = 'attached'").all(orbId));
-      const scopes: Scope[] = attached.filter((t) => byHash(d, t.release_hash)?.manifest.subscribes?.length || onPaper(d, orbId)).map((t) => ({ release_hash: t.release_hash, thread: t.name, orb_id: orbId, sector_id: sector.sector_id }));
+      const scopes: Scope[] = attached.filter((t) => byHash(d, t.release_hash)?.manifest.listens?.length || onPaper(d, orbId)).map((t) => ({ release_hash: t.release_hash, thread: t.name, orb_id: orbId, sector_id: sector.sector_id }));
       await Promise.all(scopes.map((scope) => get(scope).catch((error) => log("listener-failed", { thread: scope.thread, orb: orbId, reason: (error as Error).message }))));
     },
 
@@ -820,7 +655,7 @@ export function createSandboxes(deps: {
       if (!d) throw new Error("the database is closed");
       const venue = onPaper(d, orbId) ? statementScope(d, orbId) : null;
       if (!venue) throw new ThreadUnavailable("only a paper orb runs drills");
-      return call(venue, "tools/call", { name: "drill", arguments: drill });
+      return call(venue, "drill", drill);
     },
 
     /**
@@ -845,7 +680,7 @@ export function createSandboxes(deps: {
         else await ask(scopeOf(t), "bars", { assets: first, interval: c.market_data.intervals![0], from: now - 86_400_000, to: now });
       }
       const orb = row(z.object({ paper: z.string().nullable() }), d.query("SELECT paper FROM orbs WHERE id = ?").get(orbId));
-      await call(venue, "tools/call", { name: "open_account", arguments: JSON.parse(orb?.paper ?? "{}") });
+      await call(venue, "open_account", JSON.parse(orb?.paper ?? "{}"));
     },
 
     /** More money into a paper orb's account. It arrives as a line on the statement, like any deposit. */
@@ -854,7 +689,7 @@ export function createSandboxes(deps: {
       if (!d) throw new Error("the database is closed");
       const venue = onPaper(d, orbId) ? statementScope(d, orbId) : null;
       if (!venue) throw new ThreadUnavailable("only a paper orb takes a deposit here");
-      return call(venue, "tools/call", { name: "deposit", arguments: { id, money } });
+      return call(venue, "deposit", { id, money });
     },
 
     async stopAll() {
@@ -862,6 +697,10 @@ export function createSandboxes(deps: {
       clearInterval(idleTimer);
       await Promise.allSettled([...startingNow.values()]);
       await Promise.all([...live.values()].map(stop));
+      // The sockets' folder is this data folder's alone: once its sandboxes are gone, so is it, if nothing is left in it.
+      try {
+        rmdirSync(join(tmpdir().length < 30 ? tmpdir() : "/tmp", `agx-${sha256(dataDir).slice(0, 12)}`));
+      } catch {}
     },
 
     /** Stops an orb's workers, or just one thread's. Nothing may run for what was removed. */

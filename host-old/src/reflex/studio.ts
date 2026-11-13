@@ -67,7 +67,7 @@ export function readSetup(raw: string): TestSetup {
   const s = JSON.parse(raw) as TestSetup & { assets?: AssetList; qty?: MoneyWire };
   if (s.trade) return s;
   const { assets, qty, ...rest } = s;
-  return { ...rest, trade: { spot: { assets, side: "buy", qty, order_type: "market" } } };
+  return { ...rest, trade: { spot: { assets, side: "buy", qty, type: "market" } } };
 }
 
 /**
@@ -164,7 +164,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask
   const answered = Instrument.nullable().parse(await sandboxes.instrument(scope, assets));
   if (!answered) throw new Error(`${setup.thread} has no ${assetsText(assets)}`);
   const trade = manifest.capabilities.trade ?? null;
-  const allowed = { modes: Object.keys(trade ?? {}), stop: !!trade && declaresOrder(trade, "stop"), kinds: manifest.capabilities.instruments.kinds };
+  const allowed = { modes: Object.keys(trade ?? {}), stop: !!trade && declaresOrder(trade, "stop_loss"), kinds: manifest.capabilities.instruments.kinds };
 
   // What your orb says, read and never touched.
   const rules: Rules = { orb: {}, sector: {} };
@@ -319,7 +319,7 @@ export async function runInSandbox(deps: { id: number; batch: Batch; sandboxes: 
     if (deps.cancelled()) void deps.sandboxes.stopFor(0, thread);
   }, 250);
   try {
-    return z.object({ report: z.string() }).parse(await deps.sandboxes.call(scope, "test/run", deps.batch, HOST_TIMEOUT_MS)).report;
+    return z.object({ report: z.string() }).parse(await deps.sandboxes.call(scope, "run", deps.batch, HOST_TIMEOUT_MS)).report;
   } finally {
     clearInterval(watch);
     await deps.sandboxes.stopFor(0, thread);

@@ -60,3 +60,18 @@
 <ResponseField name="at" type={"integer"}>
   When.
 </ResponseField>
+<ResponseField name="reason" type={"string"}>
+  Why, in the venue's words, for an order it rejected.
+</ResponseField>
+<ResponseField name="side" type={"string"}>
+  The side the venue says it traded. The door checks it against what it sent.
+</ResponseField>
+<ResponseField name="assets" type={"asset_list"}>
+  The list the venue says it traded. The door checks it against what it sent.
+</ResponseField>
+<ResponseField name="basis" type={"object"}>
+  What a simulated fill was priced from, such as the bar or the quote, for the record.
+</ResponseField>
+<ResponseField name="gap" type={"boolean"}>
+  A simulated stop that filled past its trigger, because the price gapped over it.
+</ResponseField>

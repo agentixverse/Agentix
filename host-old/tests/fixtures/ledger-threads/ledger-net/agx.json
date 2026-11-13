@@ -19,10 +19,7 @@
       "positions": true
     }
   },
-  "publishes": [
-    "statement.{orb}"
-  ],
-  "subscribes": [
-    "schedule.recheck"
+  "listens": [
+    "clock.1s"
   ]
 }

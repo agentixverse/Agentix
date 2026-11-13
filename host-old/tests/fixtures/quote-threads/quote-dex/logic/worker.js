@@ -1,30 +1,21 @@
-import { Says, assetsFrom, serve } from "agentix:mcp";
-import { heard } from "agentix:broadcast";
+import { thread, Says } from "agentix:thread";
+import { venue, sameAssets } from "./venue.js";
 // A test names its own assets `x:<name>`, and shows them without it.
 const shown = (assets) => assets.map((a) => a.replace(/^x:/, "")).join("/");
-const SAYS = { name: "quote-dex", bars: true, quotes: true };
 // One-second bars and a quote, at one flat price, so a block that reads a quote can only have heard it.
-export default serve({
-  name: "quote-dex",
-  read(uri) {
-    if (uri.startsWith("instruments://")) {
-      const asked = assetsFrom(uri.slice("instruments://".length));
-      const assets = asked.length ? asked : ["x:QUOTE", "x:USDC"];
-      const one = { assets, display: shown(assets), kind: "spot", base: "paper:eth", quote: "paper:usdc", settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:eth", contract_size: "1", contract_asset: "paper:eth", min_qty: "1", lot_step: "1", tick_size: "0.01"};
-      return uri === "instruments://" ? [one] : one;
-    }
+const one = (assets) => ({ assets, display: shown(assets), kind: "spot", base: "paper:eth", quote: "paper:usdc", settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:eth", contract_size: "1", contract_asset: "paper:eth", min_qty: "1", lot_step: "1", tick_size: "0.01"});
+export default thread(venue({
+  serves: {
+    instruments: () => [one(["x:QUOTE", "x:USDC"]), one(["x:SILENT", "x:USDC"])],
     // SILENT has no market maker, so nothing is ever broadcast for it.
-    if (uri.includes("/quote")) return uri.includes("SILENT") ? { as_of: Date.now(), simulated: true } : { bid: "100", ask: "100", as_of: Date.now(), simulated: true };
-    if (uri.includes("/ohlc")) {
-      const q = new URLSearchParams(uri.split("?")[1]);
+    quote: ({ assets }) => (assets[0] === "x:SILENT" ? { as_of: Date.now(), simulated: true } : { bid: "100", ask: "100", as_of: Date.now(), simulated: true }),
+    bars({ from, to }) {
       const bars = [];
-      for (let t = Math.ceil(Number(q.get("from")) / 1000) * 1000; t < Number(q.get("to")); t += 1000) bars.push([t, 100, 100, 100, 100, 1_000_000]);
-      return { bars };
-    }
-    throw new Says(`no ${uri}`);
-  },
-  tools: {
+      for (let t = Math.ceil(from / 1000) * 1000; t < to; t += 1000) bars.push([t, 100, 100, 100, 100, 1_000_000]);
+      return bars;
+    },
+    status: ({ action_id }) => ({ action_id, state: "not_found" }),
     trade: ({ action_id, spot: { qty } }) => ({ action_id, state: "filled", filled: qty, price: "100", at: Date.now(), simulated: true, moved: [qty, { amount: "-100000000", asset: "paper:usdc", decimals: 6 }] }),
+    cancel: (a) => ({ action_id: a.action_id, state: "filled", at: Date.now(), simulated: true }),
   },
-  bus: (request, env, ctx, app) => heard(request, env, ctx, app, SAYS),
-});
+}));

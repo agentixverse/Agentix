@@ -17,7 +17,8 @@ export type ToolSpec = { thread: string; name: string; input: Check; output: Che
 export type Caller = { thread: string; orb: number; calls: readonly string[] } | { door: true; orb: number } | { host: true; orb: number };
 
 /** A thread's answer, as delivered: its output, or what it said under `error` in the one shape. */
-export type Delivered = { output: unknown } | { error: unknown };
+/** `late` is the kit link's own deadline passing: never something a thread can send. */
+export type Delivered = { output: unknown } | { error: unknown; late?: true };
 
 /** The call can't be made at all: no such tool, or a caller not allowed it. Not a thread's answer, so not in the error shape. */
 export class CallRefused extends Error {}
@@ -102,6 +103,8 @@ export function createTools(deps: {
       }
 
       if ("error" in answer) {
+        // The kit link's own deadline, short of ours.
+        if ("late" in answer && answer.late) return fail("timeout", `${name} didn't answer within ${ms} ms`);
         const said = ThreadSaid.safeParse(answer.error);
         // Anything outside the four kinds a thread may say counts as the thread failing: its output was bad.
         if (!said.success) return fail("invalid", `${name} answered with an error outside the one error shape`);

@@ -3,7 +3,7 @@ title: "Threads"
 description: "How liquidity, venues and data come into Agentix."
 ---
 
-<Note>**Built,** on rooms and tools (build plan 6.2a to 6.2d). Test threads still on the old kit, as servers with addresses, move in 6.2e. [How to read the spec](/reference/conventions).</Note>
+<Note>**Built,** on rooms and tools (build plan 6.2a to 6.2e): every thread is written against the kit, and none is a server with addresses. [How to read the spec](/reference/conventions).</Note>
 
 A thread is a **conduit for one venue**. It carries the venue's data out and the venue's actions in, and nothing else. How it talks to the venue (an API, a login, a node, a website) is its own business. What it must do is answer [the reference](/reference/threads/manifest): declare its capabilities once in `agx.json`, publish its rooms and answer its tools through [the kit](/reference/threads/kit/overview), and use only what the host gives it. Everything above it then works without knowing which thread it is: the door, the kill switch, reconciliation, the scout, tests and the app.
 

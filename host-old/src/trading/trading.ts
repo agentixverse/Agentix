@@ -43,15 +43,8 @@ const INSTRUMENTS_TIMEOUT_MS = 5_000;
 
 // What a thread says about an action. Parsed, never trusted, and checked against the action. Its
 // money has the journal's own shape, so nothing that passes here can fail to be written there.
-// The page's report moved to @agentix/spec (build plan 6.1b). The fields after it are this host's own
-// additions, which the page doesn't list (context/reports/6.1b.md).
-export const Report = SpecReport.extend({
-  basis: z.record(z.string(), z.unknown()).optional(),
-  gap: z.boolean().optional(),
-  reason: z.string().optional(),
-  assets: AssetList.optional(),
-  side: z.string().optional(),
-}).strip();
+// The page's report (docs/reference/threads/tools/trade.mdx), from @agentix/spec, with nothing of this host's own (build plan 6.2e).
+export const Report = SpecReport.strip();
 type Report = z.infer<typeof Report>;
 
 const MISMATCHES_BEFORE_KILL = 3;
@@ -219,7 +212,7 @@ export function createTrading(deps: {
     if (a.state !== "requested") return;
     move(d, actionMachine, "actions", a.id, "requested", "sent");
     try {
-      const result = await deps.sandboxes.call(scopeFor(a), "tools/call", { name: a.kind, arguments: toThread(a) }, callTimeout);
+      const result = await deps.sandboxes.call(scopeFor(a), a.kind, toThread(a), callTimeout);
       apply(a.id, result);
       // A cancel only says the venue was told. Ask about the stop itself now, so a close waiting
       // on it can go, instead of waiting for the next sweep.
@@ -360,7 +353,8 @@ export function createTrading(deps: {
   }
 
   // The trade goes as its mode's JSON, keyed by the mode, the way the thread declared it.
-  const toThread = (a: Action) => (a.effect === "cancel" ? { action_id: a.id, target: a.target_id } : { action_id: a.id, effect: a.effect, ...a.trade });
+  // What the thread is sent is the tool's input (tools/trade, tools/cancel): the door's own `effect` stays in its record.
+  const toThread = (a: Action) => (a.effect === "cancel" ? { action_id: a.id, target: a.target_id } : { action_id: a.id, ...a.trade });
 
   /** Asks about the same id. This is the only way out of `unknown`. */
   async function ask(a: Action, timeoutMs = callTimeout) {

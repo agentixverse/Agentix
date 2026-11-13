@@ -18,7 +18,7 @@ describe("migrate", () => {
       "0019-secrets",
       "0020-revoking",
       "0021-assets",
-      "0022-trade", "0023-no-bus-log", "0024-thread-store"]);
+      "0022-trade", "0023-no-bus-log", "0024-thread-store", "0025-spot-order-words"]);
     expect(tables(db)).toContain("boots");
     expect(() => assertChecksMatch(db)).not.toThrow();
   });
@@ -124,12 +124,12 @@ describe("code and database agree on states", () => {
     migrate(db);
     const trade = (id: string) => JSON.parse((db.query("SELECT trade FROM actions WHERE id = ?").get(id) as { trade: string | null }).trade ?? "null");
     const qty = { amount: "5", asset: "x:ETH", decimals: 18 };
-    expect(trade("act_open")).toEqual({ spot: { assets: ["x:ETH", "x:USDC"], side: "buy", qty, order_type: "market" } });
-    expect(trade("act_stop")).toEqual({ spot: { assets: ["x:ETH", "x:USDC"], side: "sell", qty, order_type: "stop", trigger_price: "90.5" } });
+    expect(trade("act_open")).toEqual({ spot: { assets: ["x:ETH", "x:USDC"], side: "buy", qty, type: "market" } });
+    expect(trade("act_stop")).toEqual({ spot: { assets: ["x:ETH", "x:USDC"], side: "sell", qty, type: "stop_loss", trigger_price: "90.5" } });
     expect(trade("act_cancel")).toBeNull();
     // What was converted is a trade its mode reads, so nothing open is stranded.
     expect(readTrade(trade("act_stop")).mode.name).toBe("spot");
-    expect(JSON.parse((db.query("SELECT trade FROM deployments").get() as { trade: string }).trade)).toEqual({ spot: { assets: ["x:ETH", "x:USDC"], side: "buy", qty, order_type: "market" } });
+    expect(JSON.parse((db.query("SELECT trade FROM deployments").get() as { trade: string }).trade)).toEqual({ spot: { assets: ["x:ETH", "x:USDC"], side: "buy", qty, type: "market" } });
     expect(db.query("SELECT state FROM missions").get()).toEqual({ state: "live" });
     expect(JSON.parse((db.query("SELECT policy FROM sectors").get() as { policy: string }).policy)).toEqual({ max_open_missions: 2 });
   });

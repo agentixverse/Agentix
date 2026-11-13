@@ -83,7 +83,7 @@ describe("a rate limit is a wait", () => {
     await until(async () => (await w.state(m.id)) === "live", "live");
     await until(async () => (await w.journal()).some((e) => e.type === "reconcile.baseline"), "a statement");
     w.storage({ fail: { statement: wait("rate_limited", { retry_after_ms: 2000 }) } });
-    await Bun.sleep(300); // the next statement read shuts the gate
+    await Bun.sleep(1300); // the next statement, on clock.1s (clock rule 7), shuts the gate
     const refused = await w.start(["x:SOL", "x:USDC"]);
     expect(refused.status).toBe(409);
     expect(refused.body.error).toContain("nothing new opens");
@@ -102,7 +102,7 @@ describe("a rate limit is a wait", () => {
     const w = await world("kinds-net");
     await until(async () => (await w.journal()).some((e) => e.type === "reconcile.baseline"), "a statement");
     w.storage({ fail: { statement: wait("rate_limited", { retry_after_ms: 1500 }) } });
-    await Bun.sleep(400); // it hears the clock, reads, and says wait
+    await Bun.sleep(1300); // it hears clock.1s, reads, and says wait
     expect(String((await w.start()).body.error)).toContain("nothing new opens");
     const read = () => (JSON.parse((w.db.query("SELECT data FROM thread_storage WHERE thread = 'kinds-net' AND orb_id = ?").get(w.orb.id) as { data: string }).data).seen ?? []).length;
     const before = read();
@@ -135,7 +135,7 @@ describe("a rate limit is a wait", () => {
     await until(async () => (await w.state(m.id)) === "live", "live");
     await until(async () => (await w.journal()).some((e) => e.type === "reconcile.baseline"), "a statement");
     expect((await w.call("POST", `/orbs/${w.orb.id}/drills`, { kind: "rate_limit", retry_after_ms: 1500 })).status).toBe(200);
-    await Bun.sleep(400); // it hears the clock, reads, and says wait
+    await Bun.sleep(1300); // it hears clock.1s, reads, and says wait
     expect(String((await w.start(["x:SOL", "x:USDC"])).body.error)).toContain("rate limited");
     expect(await w.kills()).toEqual([]);
     await w.call("POST", `/missions/${m.id}/close`, {});
@@ -150,7 +150,7 @@ describe("a close during a wait", () => {
     await until(async () => (await w.state(m.id)) === "live", "live");
     await until(async () => (await w.journal()).some((e) => e.type === "reconcile.baseline"), "a statement");
     await w.call("POST", `/orbs/${w.orb.id}/drills`, { kind: "rate_limit", retry_after_ms: 3000 });
-    await Bun.sleep(300); // the next statement read shuts the gate, so reconciliation can't see this:
+    await Bun.sleep(1300); // the next statement, on clock.1s (clock rule 7), shuts the gate, so reconciliation can't see this:
     await w.call("POST", `/orbs/${w.orb.id}/drills`, { kind: "close_position", assets: ["x:ETH", "x:USDC"], explained: true });
     await w.call("POST", `/missions/${m.id}/close`, {});
     const actions = w.db.query("SELECT effect FROM actions WHERE mission_id = ?").all(m.id) as { effect: string }[];
@@ -225,7 +225,7 @@ describe("what may stop the host", () => {
   test("a thread that keeps sending the same rubbish statement is silent, however often it speaks", async () => {
     const w = await world("garbage-net");
     await until(async () => (await w.journal()).some((e) => e.type === "reconcile.baseline"), "a statement");
-    w.storage({ rubbish: 13 }); // always answers, and never with a statement
+    w.storage({ rubbish: 2 }); // always answers, and never with a statement
     await until(async () => (await w.kills()).includes("no_statement"), "unverified");
   }, 30_000);
 
@@ -242,7 +242,7 @@ describe("what may stop the host", () => {
   test("a statement the record can't hold is no statement, and doesn't stop the check for good", async () => {
     const w = await world("garbage-net");
     await until(async () => (await w.journal()).some((e) => e.type === "reconcile.baseline"), "a statement");
-    w.storage({ rubbish: 15 }); // one coin in two different decimals, which parses
+    w.storage({ rubbish: 8 }); // one coin in two different decimals, which parses
     await until(async () => (await w.kills()).includes("no_statement"), "unverified");
     w.storage({});
     await until(async () => !(await w.kills()).includes("no_statement"), "it lifting");

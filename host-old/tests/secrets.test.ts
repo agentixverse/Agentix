@@ -152,24 +152,22 @@ describe("the store", () => {
 });
 
 // Does what it's told with its secrets, and its network storage, and says what happened.
-const WORKER = `import { serve } from "agentix:mcp";
-export default serve({ name: "THREAD",
-  async read(uri, env) {
-    const q = new URLSearchParams(uri.split("?")[1]);
-    const op = q.get("op");
+const WORKER = `import { thread } from "agentix:thread";
+export default thread({ tools: {
+  async do({ op, name, value }, env) {
     try {
       if (op === "keys") return Object.keys(env);
-      if (op === "put") { await env.secrets.put(q.get("name"), q.get("value")); return "ok"; }
-      if (op === "get") return { value: await env.secrets.get(q.get("name")) };
-      if (op === "delete") { await env.secrets.delete(q.get("name")); return "ok"; }
+      if (op === "put") { await env.secrets.put(name, value); return "ok"; }
+      if (op === "get") return { value: await env.secrets.get(name) };
+      if (op === "delete") { await env.secrets.delete(name); return "ok"; }
       if (op === "list") return (await env.secrets.list()).map((s) => s.name);
       if (op === "net-read") return (await env.network_storage.read()).data;
-      if (op === "net-write") { const { version } = await env.network_storage.read(); return { wrote: await env.network_storage.write({ said: q.get("value") }, version) }; }
+      if (op === "net-write") { const { version } = await env.network_storage.read(); return { wrote: await env.network_storage.write({ said: value }, version) }; }
     } catch (e) { return { failed: e.message }; }
     return null;
   },
-});`;
-const READS = [{ name: "do", uri_template: "do://{?op,name,value}", description: "Does it." }];
+} });`;
+const TOOLS = { do: { input: { type: "object" }, output: {}, pure: false } };
 
 function world(mode: "paper" | "live" = "paper") {
   const dataDir = mkdtempSync(join(tmpdir(), "agentix-sec-"));
@@ -177,7 +175,7 @@ function world(mode: "paper" | "live" = "paper") {
   const write = (name: string, m: object) => {
     mkdirSync(join(threads, name, "logic"), { recursive: true });
     writeFileSync(join(threads, name, "logic/worker.js"), WORKER.replace("THREAD", name));
-    writeFileSync(join(threads, name, "agx.json"), JSON.stringify({ name, version: "1.0.0", author: "t", hosts: [], capabilities: { simulated: true }, reads: READS, ...m }));
+    writeFileSync(join(threads, name, "agx.json"), JSON.stringify({ name, version: "1.0.0", author: "t", hosts: [], capabilities: { simulated: true }, listens: [], tools: TOOLS, ...m }));
   };
   const NET = { network: { id: "paper", custody: "thread" } };
   const EXT = { requires: { network: "paper@^1" } };
@@ -188,11 +186,11 @@ function world(mode: "paper" | "live" = "paper") {
   migrate(db);
   discoverReleases(db, threads, dataDir, () => {});
   const bus = createBus({ log: () => {} });
-  const sb = sandboxesWithKit({ dataDir, db: () => db, log: () => {}, bus, secrets: createSecrets({ db: () => db, masterKey: async () => KEY }) }).sandboxes;
+  const sb = sandboxesWithKit({ dataDir, db: () => db, log: () => {}, secrets: createSecrets({ db: () => db, masterKey: async () => KEY }) }).sandboxes;
   worlds.push({ sb, db });
   const { sector } = createSector(db, { command_id: "sector-1", name: "S", mode });
   const orb = (name: string) => createOrb(db, { command_id: `orb-cmd-${name}`, sector_id: sector.id, name, network: "keeper-net", extensions: ["keeper-ext", "plain-ext"], starting: [{ amount: "1", asset: "paper:usdc", decimals: 6 }] }).orb.id;
-  const ask = (thread: string, orbId: number, args: Record<string, string>) => sb.readAt({ thread, orb_id: orbId, sector_id: sector.id, release_hash: installedRelease(db, thread)!.hash }, `do://?${new URLSearchParams(args)}`) as Promise<any>;
+  const ask = (thread: string, orbId: number, args: Record<string, string>) => sb.ask({ thread, orb_id: orbId, sector_id: sector.id, release_hash: installedRelease(db, thread)!.hash }, "do", args) as Promise<any>;
   return { sb, db, orb, ask };
 }
 

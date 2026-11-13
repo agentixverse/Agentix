@@ -225,7 +225,7 @@ describe("a signal already on its way", () => {
     db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'o', 'n', 'o', 'connected', 1)");
     db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 't', 'h', 'T', 1)");
     db.run("INSERT INTO template_versions (id, template_id, hash, blocks, created_at) VALUES (1, 1, 'v', '[]', 1)");
-    const add = (id: number, state: string) => db.run("INSERT INTO deployments (id, sector_id, orb_id, version_id, command_id, command_hash, trade, interval, state, created_at) VALUES (?, 1, 1, 1, ?, 'h', ?, '1s', ?, 1)", [id, `d${id}`, JSON.stringify({ spot: { assets: ["x:A", "x:B"], side: "buy", qty: { amount: "1", asset: "x:A", decimals: 0 }, order_type: "market" } }), state]);
+    const add = (id: number, state: string) => db.run("INSERT INTO deployments (id, sector_id, orb_id, version_id, command_id, command_hash, trade, interval, state, created_at) VALUES (?, 1, 1, 1, ?, 'h', ?, '1s', ?, 1)", [id, `d${id}`, JSON.stringify({ spot: { assets: ["x:A", "x:B"], side: "buy", qty: { amount: "1", asset: "x:A", decimals: 0 }, type: "market" } }), state]);
     add(1, "deployed");
     add(2, "paused");
     add(3, "winding_down");
@@ -239,8 +239,8 @@ describe("what a strategy reads", () => {
   const NEWS = { needs: { news: { data: "news-eth", in_test: "pass" } } };
   const feed = (threads: string, name: string, more: object) => {
     mkdirSync(join(threads, name, "logic"), { recursive: true });
-    writeFileSync(join(threads, name, "logic/worker.js"), `import { serve } from "agentix:mcp";\nexport default serve({ name: "${name}" });\n`);
-    writeFileSync(join(threads, name, "agx.json"), JSON.stringify({ name, version: "1.0.0", author: "t", hosts: [], permissions: [], publishes: [`data.${name}.*`], capabilities: { simulated: true, data: { topics: [{ name: "news-eth", history_days: 0 }] } }, ...more }));
+    writeFileSync(join(threads, name, "logic/worker.js"), `import { thread } from "agentix:thread";\nexport default thread({ serves: { items: () => ({ items: [] }) } });\n`);
+    writeFileSync(join(threads, name, "agx.json"), JSON.stringify({ name, version: "1.0.0", author: "t", hosts: [], permissions: [], listens: [], capabilities: { simulated: true, data: { topics: [{ name: "news-eth", history_days: 0 }] } }, ...more }));
   };
   const reading = 'data("news", "score") > 1.0';
 

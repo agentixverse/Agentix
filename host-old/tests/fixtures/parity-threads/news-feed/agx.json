@@ -4,9 +4,6 @@
   "author": "test",
   "hosts": [],
   "permissions": [],
-  "publishes": [
-    "data.news-feed.*"
-  ],
   "capabilities": {
     "data": {
       "topics": [
@@ -21,7 +18,7 @@
       ]
     }
   },
-  "subscribes": [
-    "schedule.recheck"
+  "listens": [
+    "clock.1s"
   ]
 }

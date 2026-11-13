@@ -1,12 +1,12 @@
 /**
  * `trade`: an order, sent only by the door, and the report a thread answers with.
- * The report moved from host-old/src/trading/trading.ts, which adds its own few fields to it.
+ * The report moved from host-old/src/trading/trading.ts (build plan 6.1b), host-old's own fields with it (6.2e).
  *
  * Spec: docs/reference/threads/tools/trade.mdx; modes/spot/overview.mdx, "The order"
  */
 import { z } from "zod";
 import { SpotOrder } from "../spot.order";
-import { Money, Time } from "../values";
+import { AssetList, Money, Time } from "../values";
 
 export const ActionId = z.string().min(1).max(32).describe("The idempotency key, and the venue's own order id. 32 characters or fewer.");
 
@@ -24,5 +24,10 @@ export const Report = z
     moved: z.array(Money).optional().describe("What it moved."),
     simulated: z.boolean().optional().describe("Whether it is made up."),
     at: Time.optional().describe("When."),
+    reason: z.string().optional().describe("Why, in the venue's words, for an order it rejected."),
+    side: z.string().optional().describe("The side the venue says it traded. The door checks it against what it sent."),
+    assets: AssetList.optional().describe("The list the venue says it traded. The door checks it against what it sent."),
+    basis: z.record(z.string(), z.unknown()).optional().describe("What a simulated fill was priced from, such as the bar or the quote, for the record."),
+    gap: z.boolean().optional().describe("A simulated stop that filled past its trigger, because the price gapped over it."),
   })
   .meta({ id: "report", title: "A report", description: "What a thread says about an action." });

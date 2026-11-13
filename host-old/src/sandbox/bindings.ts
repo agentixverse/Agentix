@@ -116,33 +116,5 @@ export default (env) => new NetworkStorage(env.host);`,
   }
 }
 export default (env) => new Account(env.host);`,
-  /** Reads, and only reads, from another thread on this orb. Which orb isn't the thread's to say. */
-  orb: `class Orb {
-  #host;
-  constructor(host) { this.#host = host; }
-  async read(thread, uri, more = {}) {
-    const r = await this.#host.fetch("http://host/orb/read", { method: "POST", body: JSON.stringify({ thread, uri, ...more }) });
-    const body = await r.json();
-    if (!r.ok) throw Object.assign(new Error(body.error), { kind: body.kind, retry_after_ms: body.retry_after_ms });
-    return body.result;
-  }
-  async market(thread) {
-    const r = await this.#host.fetch("http://host/orb/market", { method: "POST", body: JSON.stringify({ thread }) });
-    const body = await r.json();
-    if (!r.ok) throw new Error(body.error);
-    return body.result;
-  }
-}
-export default (env) => new Orb(env.host);`,
-  /** Publishes under the subjects the manifest names; the router checks every message. */
-  bus: `class Bus {
-  #host;
-  constructor(host) { this.#host = host; }
-  async publish(subject, type, body, more = {}) {
-    const r = await this.#host.fetch("http://host/publish", { method: "POST", body: JSON.stringify({ ...more, subject, type, body }) });
-    if (!r.ok) throw new Error("publish refused: " + r.status + " " + (await r.text()));
-  }
-}
-export default (env) => new Bus(env.host);`,
 } as const;
 export type BindingName = keyof typeof BINDINGS;

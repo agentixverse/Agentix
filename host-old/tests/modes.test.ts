@@ -64,19 +64,19 @@ describe("a mode", () => {
 
   test("spot opens with a buy, and simulates market and stop, not limit", () => {
     const trade = { spot: { order_types: ["market", "limit"] as const } };
-    const open = (side: "buy" | "sell") => spot.openProblem({ assets: ["x:ETH", "x:USDC"], side, qty: { amount: "1", asset: "x:ETH", decimals: 0 }, order_type: "market" });
+    const open = (side: "buy" | "sell") => spot.openProblem({ assets: ["x:ETH", "x:USDC"], side, qty: { amount: "1", asset: "x:ETH", decimals: 0 }, type: "market" });
     expect([open("buy"), open("sell")]).toEqual([null, "spot can't open with a sell: shorting is a mode of its own, and it isn't built"]);
     // Its schema checks the trade whole: an extra key, a missing size, three assets, or a stop with no trigger.
     const ok = { assets: ["x:ETH", "x:USDC"], side: "buy", qty: { amount: "1", asset: "x:ETH", decimals: 0 } };
-    expect(readTrade({ spot: ok }).ticket).toEqual({ ...ok, order_type: "market" });
+    expect(readTrade({ spot: ok }).ticket).toEqual({ ...ok, type: "market" });
     expect(() => readTrade({ spot: { ...ok, leverage: 3 } })).toThrow("spot");
     expect(() => readTrade({ spot: { ...ok, qty: undefined } })).toThrow("spot");
     expect(() => readTrade({ spot: { ...ok, assets: ["x:ETH", "x:USDC", "x:SOL"] } })).toThrow("spot takes 2 assets");
-    expect(() => readTrade({ spot: { ...ok, order_type: "stop" } })).toThrow("trigger_price");
+    expect(() => readTrade({ spot: { ...ok, type: "stop_loss" } })).toThrow("trigger_price");
     expect(() => readTrade({ "perp::isolated": ok })).toThrow("has a spec, but isn't built");
     expect(() => readTrade({ spot: ok, pool: ok })).toThrow("exactly one mode");
-    expect([declaresOrder(trade, "limit"), declaresOrder(trade, "stop")]).toEqual([true, false]);
-    expect([simulatesOrder(trade, "stop"), simulatesOrder(trade, "limit")]).toEqual([true, false]);
+    expect([declaresOrder(trade, "limit"), declaresOrder(trade, "stop_loss")]).toEqual([true, false]);
+    expect([simulatesOrder(trade, "stop_loss"), simulatesOrder(trade, "limit")]).toEqual([true, false]);
   });
 });
 
@@ -152,19 +152,19 @@ describe("nothing outside modes/ decides by a mode", () => {
 describe("a trade is its mode's own JSON", () => {
   // A mode written only here, with no side and no `qty`: you deposit an amount, and leave by
   // withdrawing it. Nothing above modes/ changes for it, and the door opens and closes it.
-  type Deposit = { assets: readonly string[]; amount: { amount: string; asset: string; decimals: number }; order_type: "market"; withdraw?: boolean };
+  type Deposit = { assets: readonly string[]; amount: { amount: string; asset: string; decimals: number }; type: "market"; withdraw?: boolean };
   const deposit: Mode<Deposit> = {
     name: "deposit",
     kind: "pool",
     assets: ["coin"],
     settings: z.strictObject({ order_types: z.array(z.literal("market")).min(1) }),
     simulates: [],
-    trade: z.strictObject({ assets: z.array(z.string()), amount: MoneyWire, order_type: z.literal("market"), withdraw: z.boolean().optional() }),
+    trade: z.strictObject({ assets: z.array(z.string()), amount: MoneyWire, type: z.literal("market"), withdraw: z.boolean().optional() }),
     openProblem: (t) => (t.withdraw ? "a withdrawal opens nothing" : null),
     moves: (t) => t.amount,
     fit: (t) => t,
     atRisk: (_, held) => Money.of(BigInt(held.amount), held.asset, held.decimals),
-    close: (open, held) => ({ assets: open.assets, amount: held, order_type: "market", withdraw: true }),
+    close: (open, held) => ({ assets: open.assets, amount: held, type: "market", withdraw: true }),
     matches: () => null,
     heldAs: () => "long",
     meets: () => "ask",
@@ -182,20 +182,20 @@ describe("a trade is its mode's own JSON", () => {
       db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('rel', 'lend-dex', '1.0.0', ?, 'installed', ?)", [JSON.stringify(manifest), now]);
       db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'rel', 'lend-dex', 'extension', 'attached', ?)", [now]);
       const USDC = { amount: "500", asset: "x:USDC", decimals: 0 };
-      const asked = readTrade({ deposit: { assets: ["x:USDC"], amount: USDC, order_type: "market" } });
+      const asked = readTrade({ deposit: { assets: ["x:USDC"], amount: USDC, type: "market" } });
       expect(asked.mode.name).toBe("deposit");
-      expect(() => readTrade({ deposit: { assets: ["x:USDC"], amount: USDC, order_type: "market", side: "buy" } })).toThrow("deposit");
+      expect(() => readTrade({ deposit: { assets: ["x:USDC"], amount: USDC, type: "market", side: "buy" } })).toThrow("deposit");
       checkStart(db, { orb_id: 1, assets: ["x:USDC"], mode: "deposit" });
       db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, assets, display, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, '[\"x:USDC\"]', 'USDC', 'user', 'opening', 'c-m', 'h', ?)", [now]);
       const entry = admitEntry(db, 1, asked, USER);
-      expect(entry.trade).toEqual({ deposit: { assets: ["x:USDC"], amount: USDC, order_type: "market" } });
+      expect(entry.trade).toEqual({ deposit: { assets: ["x:USDC"], amount: USDC, type: "market" } });
       // It fills, in the books and the journal, as the door records a report.
       const seq = append(db, { sector_id: 1, type: "fill", by: { kind: "thread" }, cause: entry.id, content: { action_id: entry.id, mission_id: 1, assets: ["x:USDC"], trade: entry.trade!, qty: USDC, price: "1", simulated: true } });
       post(db, { sectorId: 1, orbId: 1, seq, entry: `fill:${entry.id}:${seq}`, legs: fillLegs({ missionId: 1, opens: true, qty: USDC }) });
       db.run("UPDATE actions SET state = 'done' WHERE id = ?", [entry.id]);
       settleMission(db, 1);
       const close = admitClose(db, 1, USER)!;
-      expect(close.trade).toEqual({ deposit: { assets: ["x:USDC"], amount: USDC, order_type: "market", withdraw: true } });
+      expect(close.trade).toEqual({ deposit: { assets: ["x:USDC"], amount: USDC, type: "market", withdraw: true } });
     } finally {
       delete (MODES as Record<string, Mode>)[deposit.name];
     }

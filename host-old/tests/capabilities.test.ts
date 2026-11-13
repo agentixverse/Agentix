@@ -45,7 +45,7 @@ describe("the page's valid threads", () => {
   });
 });
 
-const SAYS_STATEMENT = { publishes: ["statement.{orb}"], subscribes: ["schedule.recheck"] };
+const SAYS_STATEMENT = { listens: ["clock.1s"] };
 
 describe("the page's refused threads", () => {
   // Each row on the page, as a manifest. A row with no manifest here, or the reverse, fails.
@@ -53,11 +53,6 @@ describe("the page's refused threads", () => {
     '`hosts: ["api.example.com"]`': { hosts: ["api.example.com"] },
     '`hosts: ["https://api.example.com/v3"]`': { hosts: ["https://api.example.com/v3"] },
     '`hosts: ["ftp://api.example.com"]`': { hosts: ["ftp://api.example.com"] },
-    '`reads: [{ name: "x", uri_template: "statement://orb", … }]`': { reads: [{ name: "x", uri_template: "statement://orb", description: "d" }] },
-    '`reads: [{ name: "x", uri_template: "no scheme", … }]`': { reads: [{ name: "x", uri_template: "no scheme", description: "d" }] },
-    "two `reads` with the same name": { reads: [{ name: "x", uri_template: "a://b", description: "d" }, { name: "x", uri_template: "a://c", description: "d" }] },
-    "`statement` with no `statement.{orb}` in `publishes` and `schedule.recheck` in `subscribes`": { ...NET, ...ACCOUNT, capabilities: { simulated: true, statement: {} } },
-    "`intervals` with no `market.<name>.*` in `publishes`, and `bar.*` and `wanted.<name>` in `subscribes`": { capabilities: { market_data: { intervals: ["1m"], history_days: 1 } } },
     "`capabilities: { margin: { … } }`": { capabilities: { margin: {} } },
     '`trade: { spot: { order_types: ["market", "iceberg"] } }`': { ...EXT, capabilities: { ...INSTR, trade: { spot: { order_types: ["market", "iceberg"] } } } },
     '`trade: { spot: { order_types: ["limit"] } }`': { ...EXT, capabilities: { ...INSTR, trade: { spot: { order_types: ["limit"] } } } },
@@ -118,9 +113,8 @@ describe("what must go together", () => {
     no({ ...NET, ...ACCOUNT, capabilities: { statement: {} } });
     no({ ...EXT, capabilities: { simulated: true, statement: {} } });
   });
-  test("data publishes under its own name, and a data thread can't sign", () => {
-    no({ capabilities: { data: { topics: [{ name: "a", history_days: 0 }] } } });
-    yes({ publishes: ["data.x.*"], capabilities: { data: { topics: [{ name: "a", history_days: 0 }] } } });
+  test("a data thread can't sign", () => {
+    yes({ capabilities: { data: { topics: [{ name: "a", history_days: 0 }] } } });
     no({ ...ACCOUNT, permissions: ["wallet"], capabilities: { sign: { chains: ["eip155:1"], standards: ["eip712"] } } });
   });
   test("the words that left the manifest are refused, and so is an unknown permission", () => {
@@ -141,22 +135,22 @@ describe("what counts as asking for more", () => {
       [dex(), Manifest.parse({ ...base, ...EXT, permissions: ["secrets"], capabilities: { ...INSTR, trade: TRADE, credentials: { kinds: ["api_key"] } } }), false],
     ],
     "A new order type, kind, transfer asset, chain, signing standard or credential kind": [
-      [dex(), dex({ order_types: ["market", "stop"] }), false],
+      [dex(), dex({ order_types: ["market", "stop_loss"] }), false],
       [dex(), Manifest.parse({ ...base, ...EXT, capabilities: { instruments: { kinds: ["spot", "pool"] }, trade: TRADE } }), false],
     ],
     "A new mode, or `brackets` turning on": [
       [dex(), { ...dex(), capabilities: { ...dex().capabilities, trade: { ...dex().capabilities.trade, other: { order_types: ["market"] } } } }, false],
-      [dex({ order_types: ["market", "stop"] }), dex({ order_types: ["market", "stop"], brackets: true }), false],
+      [dex({ order_types: ["market", "stop_loss"] }), dex({ order_types: ["market", "stop_loss"], brackets: true }), false],
     ],
     "`simulated` changing either way": [
       [data({ simulated: true }), data({}), false],
       [data({}), data({ simulated: true }), false],
     ],
-    "New market data, data topics, statement parts, `reads`": [
+    "New market data, data topics, statement parts, tools of its own": [
       [data({ market_data: { quotes: true } }), data({ market_data: { quotes: true, depth: true } }), true],
-      [data({ market_data: { quotes: true } }), { ...data({ market_data: { quotes: true } }), reads: [{ name: "oi", uri_template: "oi://{+assets}", description: "Open interest." }] }, true],
+      [data({ market_data: { quotes: true } }), { ...data({ market_data: { quotes: true } }), tools: { oi: { input: { type: "object" }, output: { type: "object" }, pure: false } } }, true],
     ],
-    "Anything taken away": [[dex({ order_types: ["market", "stop"] }), dex(), true]],
+    "Anything taken away": [[dex({ order_types: ["market", "stop_loss"] }), dex(), true]],
   };
   test("every row on the page is here, and answers as the page says", () => {
     expect(Object.keys(CASES).sort()).toEqual(firstCells("What counts as asking for more").sort());
@@ -173,8 +167,8 @@ describe("sizes and prices", () => {
   const lot = Instrument.parse({ assets: ["x:ETH", "x:USDC"], display: "ETH/USDC", kind: "spot", base: "a", quote: "b", settle: "b", price_asset: "b", qty_asset: "a", contract_size: "1", contract_asset: "a", lot_step: "0.0001", min_qty: "0.001", tick_size: "0.5"});
   const of = (amount: string, decimals = 18) => ({ amount, asset: "a", decimals });
   // Fitting a trade to lots and ticks is its mode's, here spot's.
-  const fitQty = (i: Instrument, qty: { amount: string; asset: string; decimals: number }) => spot.fit({ assets: ["x:ETH", "x:USDC"], side: "buy", qty, order_type: "market" }, i, null, "open").qty;
-  const fitTrigger = (i: Instrument, trigger: string, side: "buy" | "sell") => spot.fit({ assets: ["x:ETH", "x:USDC"], side, qty: of("1"), order_type: "stop", trigger_price: trigger }, i, null, "stop").trigger_price;
+  const fitQty = (i: Instrument, qty: { amount: string; asset: string; decimals: number }) => spot.fit({ assets: ["x:ETH", "x:USDC"], side: "buy", qty, type: "market" }, i, null, "open").qty;
+  const fitTrigger = (i: Instrument, trigger: string, side: "buy" | "sell") => spot.fit({ assets: ["x:ETH", "x:USDC"], side, qty: of("1"), type: "stop_loss", trigger_price: trigger }, i, null, "stop").trigger_price;
   test("a size off the lot step rounds down, and never up", () => {
     expect(fitQty(lot, of("123456789000000000"))).toEqual(of("123400000000000000"));
     expect(fitQty(lot, of("1000000000000000"))).toEqual(of("1000000000000000"));

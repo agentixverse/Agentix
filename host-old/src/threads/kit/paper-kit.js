@@ -1,6 +1,5 @@
 /**
- * What a paper orb adds, for a thread written against `agentix:thread` (docs/reference/threads/paper-venue.mdx;
- * build plan 6.2b). It stands in front of the real thread: it answers `trade`, `cancel`, `status` and
+ * What a paper orb adds in front of a thread (docs/reference/threads/paper-venue.mdx; build plan 6.2b). It stands in front of the real thread: it answers `trade`, `cancel`, `status` and
  * `statement`, and from the host `open_account`, `deposit` and `drill`, from the paper account in
  * `paper-core.js`; every other tool and every room goes to the thread, unchanged and not told.
  *
@@ -49,7 +48,7 @@ async function attempt(env, method, params) {
   }
 }
 const mine = (handlers = {}) => Object.fromEntries(Object.entries(handlers).map(([name, f]) => [name, (input, env) => f(input, threadsEnv(env))]));
-const tool = (name) => (input, env) => attempt(env, "tools/call", { name, arguments: input });
+const tool = (name) => (input, env) => attempt(env, name, input);
 
 const MONEY_ROOMS = /^(statement\.|orders\.[^.]+\.report$)/;
 let speaking = false;
@@ -69,7 +68,7 @@ async function speak(env) {
       }
     };
     try {
-      const statement = await attempt(env, "resources/read", { uri: "statement://orb" });
+      const statement = await attempt(env, "statement", {});
       says("statement.{orb}", [{ id: `${statement.as_of}:${statement.next}`, time: statement.as_of, body: statement }]);
     } catch (error) {
       if (error instanceof Says && error.kind) {
@@ -81,7 +80,7 @@ async function speak(env) {
         }
       }
     }
-    const reports = await attempt(env, "resources/read", { uri: "reports://new" });
+    const reports = await attempt(env, "reports", {});
     if (reports.length) says("orders.{orb}.report", reports.map((r) => ({ id: `${r.action_id}:${r.state}`, time: r.at ?? Date.now(), body: r })));
   } finally {
     busy = false;
@@ -95,8 +94,8 @@ export default thread({
     ...mine(serves),
     trade: tool("trade"),
     cancel: tool("cancel"),
-    status: ({ action_id }, env) => attempt(env, "resources/read", { uri: `status://action/${action_id}` }),
-    statement: ({ after } = {}, env) => attempt(env, "resources/read", { uri: `statement://orb${after === undefined ? "" : `?after=${after}`}` }),
+    status: tool("status"),
+    statement: (input, env) => attempt(env, "statement", input ?? {}),
   },
   onRooms: (rooms, env) => own.onRooms?.(rooms, threadsEnv(env)),
   on: async (room, items, env, error) => {

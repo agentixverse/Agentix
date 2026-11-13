@@ -3,7 +3,7 @@
 // rooms/clock.mdx, tools/overview.mdx and errors.mdx.
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { createBus, type Message, NoAnswer, subjectMatches } from "../src/infrastructure/bus";
+import { createBus, type Message } from "../src/infrastructure/bus";
 import { migrate } from "../src/infrastructure/database";
 import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,14 +24,16 @@ const pub = (subject: string, body: unknown = 1, more = {}) => ({ source: "binan
 const settled = () => Bun.sleep(5);
 
 describe("subjects", () => {
-  test("read left to right; * is one word, and a last * is the rest", () => {
-    expect(subjectMatches("market.*.ETH-USDC.bar.1h", BAR)).toBe(true);
-    expect(subjectMatches("market.*.BTC-USDC.bar.1h", BAR)).toBe(false);
-    expect(subjectMatches("market.binance.*", BAR)).toBe(true);
-    expect(subjectMatches("market.binance", BAR)).toBe(false);
-    expect(subjectMatches(BAR, BAR)).toBe(true);
-    expect(subjectMatches("journal.3.*", "journal.3.mission.started")).toBe(true);
-    expect(subjectMatches("journal.3.*", "journal.31.fill")).toBe(false);
+  // The bus carries only the journal's events now (build plan 6.2e).
+  test("read left to right; * is one word, and a last * is the rest", async () => {
+    const b = createBus({ log: () => {} });
+    const heard: Record<string, string[]> = {};
+    for (const pattern of ["journal.*.fill", "journal.3.*", "journal.*.mission.*"]) b.subscribe(pattern, (m) => void (heard[pattern] = [...(heard[pattern] ?? []), m.subject]));
+    for (const subject of ["journal.3.fill", "journal.31.fill", "journal.3.mission.started", "journal.4.kill"]) b.publish({ source: "host", type: "t", subject, body: {} });
+    await b.drain();
+    expect(heard["journal.*.fill"]).toEqual(["journal.3.fill", "journal.31.fill"]);
+    expect(heard["journal.3.*"]).toEqual(["journal.3.fill", "journal.3.mission.started"]);
+    expect(heard["journal.*.mission.*"]).toEqual(["journal.3.mission.started"]);
   });
 });
 
@@ -87,58 +89,6 @@ describe("must arrive", () => {
     expect(b.publish(pub(BAR, "polled", { id: "msg_a" }))).toBeNull();
     await settled();
     expect(got).toEqual(["pushed"]);
-  });
-});
-
-describe("latest wins", () => {
-  test("a slow subscriber skips to the newest quote; anyone can read the newest", async () => {
-    const { b } = bus();
-    const Q = "market.binance.ETH-USDC.quote";
-    let open!: () => void;
-    const gate = new Promise<void>((r) => (open = r));
-    const got: unknown[] = [];
-    b.subscribe(Q, async (m) => {
-      await gate;
-      got.push(m.body);
-    });
-    for (const p of [1, 2, 3, 4]) b.publish(pub(Q, p));
-    await settled();
-    open();
-    await settled();
-    expect(got).toEqual([1, 4]);
-    expect(b.latest(Q)?.body).toBe(4);
-  });
-});
-
-describe("request and reply", () => {
-  test("a request names the subject its reply comes back on", async () => {
-    const { b } = bus();
-    b.subscribe("mcp.paper-dex", (m) => {
-      const req = m.body as { id: number };
-      b.reply(m, { jsonrpc: "2.0", id: req.id, result: "ok" });
-    });
-    expect(await b.request("mcp.paper-dex", { jsonrpc: "2.0", id: 7, method: "tools/call" }, { source: "host", type: "mcp.call", timeoutMs: 200 })).toEqual({ jsonrpc: "2.0", id: 7, result: "ok" });
-  });
-
-  test("a request carries its deadline, and a finished one leaves nothing behind", async () => {
-    const { b } = bus();
-    let deadline: number | undefined;
-    b.subscribe("mcp.x", (m) => {
-      deadline = m.deadline;
-      b.reply(m, "ok");
-    });
-    const before = Date.now();
-    await b.request("mcp.x", {}, { source: "host", type: "mcp.call", timeoutMs: 500 });
-    expect(deadline).toBeGreaterThanOrEqual(before + 500);
-    await settled();
-    const s = b.stats();
-    expect(Object.keys(s.subjects)).toEqual(["mcp.x"]);
-    expect(s.subscribers.map((x) => x.pattern)).toEqual(["mcp.x"]);
-  });
-
-  test("nobody answering is a timeout, not a hang", async () => {
-    const { b } = bus();
-    await expect(b.request("mcp.nobody", {}, { source: "host", type: "mcp.call", timeoutMs: 20 })).rejects.toThrow(NoAnswer);
   });
 });
 
@@ -471,7 +421,7 @@ describe("what the host keeps", () => {
     writeFileSync(join(folder, "old-worker.sock"), "");
     const db = new Database(":memory:", { strict: true });
     migrate(db);
-    const sb = createSandboxes({ dataDir, db: () => db, log: () => {}, bus: createBus({ log: () => {} }) });
+    const sb = createSandboxes({ dataDir, db: () => db, log: () => {} });
     await sb.reapOrphans(); // what the host runs at start
     expect(readdirSync(folder)).toEqual([]);
   });

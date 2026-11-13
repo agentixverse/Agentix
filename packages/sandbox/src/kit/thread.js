@@ -37,9 +37,29 @@ let guard = null;
 let nextId = 1;
 const waiting = new Map();
 
+// A message past one frame goes as parts, `{ t: "part", id, i, of, s }`, and is joined at the other end.
+const PART_CHARS = 512 * 1024;
+let nextPart = 1;
+const parts = new Map();
+
 function send(message) {
   if (!socket) throw new Error("agentix:thread: there is no host to send to yet");
-  socket.send(JSON.stringify(message));
+  const text = JSON.stringify(message);
+  if (text.length <= PART_CHARS) return socket.send(text);
+  const id = nextPart++;
+  const of = Math.ceil(text.length / PART_CHARS);
+  for (let i = 0; i < of; i++) socket.send(JSON.stringify({ t: "part", id, i, of, s: text.slice(i * PART_CHARS, (i + 1) * PART_CHARS) }));
+}
+
+/** A whole message, or null while its parts are still arriving. */
+function joined(message) {
+  if (message.t !== "part") return message;
+  const got = parts.get(message.id) ?? [];
+  got[message.i] = message.s;
+  parts.set(message.id, got);
+  if (got.filter((x) => x !== undefined).length < message.of) return null;
+  parts.delete(message.id);
+  return JSON.parse(got.join(""));
 }
 
 /** What a thread said, in the one error shape. Anything but a `Says` of the four kinds has no kind: the host counts it as the thread failing. */
@@ -133,10 +153,11 @@ function accept(env) {
   server.addEventListener("message", (event) => {
     let message;
     try {
-      message = JSON.parse(String(event.data));
+      message = joined(JSON.parse(String(event.data)));
     } catch {
       return;
     }
+    if (!message) return;
     // One message's trouble is that message's: the next still arrives.
     current.heard(message, env).catch((error) => console.error(`agentix:thread: ${message.t} failed: ${error?.message ?? error}`));
   });

@@ -7,14 +7,6 @@
   },
   "hosts": [],
   "permissions": [],
-  "publishes": [
-    "market.quote-dex.*"
-  ],
-  "subscribes": [
-    "bar.*",
-    "schedule.recheck",
-    "wanted.quote-dex"
-  ],
   "account": "Simulated: places and cancels paper orders. No real money.",
   "capabilities": {
     "simulated": true,
@@ -37,5 +29,8 @@
         ]
       }
     }
-  }
+  },
+  "listens": [
+    "clock.1s"
+  ]
 }

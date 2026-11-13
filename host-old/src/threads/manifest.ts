@@ -3,15 +3,12 @@ import { Capabilities as SpecCapabilities, Manifest as SpecManifest } from "@age
 import { modeProblem, OrderType, type Trade } from "../modes";
 
 // The shape moved to @agentix/spec (build plan 6.1b), and is imported here. This file keeps the rules
-// that cross fields (`broken`), and narrows `order_types` to the names spot has today, until build plan
-// 6.2c renames `stop` to `stop_loss`, as the page and the spot order already say.
+// that cross fields (`broken`), and narrows `order_types` to the names the built modes have.
 const some = <T extends z.ZodType>(item: T) => z.array(item).min(1);
 
 const Capabilities = SpecCapabilities.extend({
   // One key per mode. What's under each is checked by that mode, in `broken`.
-  // A manifest names spot's stop as the spot order does, `stop_loss` (build plan 6.2c); this host still calls
-  // it `stop` inside, and a release stored before says `stop`. Both read as the host's `stop`.
-  trade: z.record(z.string(), z.looseObject({ order_types: some(z.preprocess((t) => (t === "stop_loss" ? "stop" : t), OrderType)), brackets: z.boolean().optional() })).optional(),
+  trade: z.record(z.string(), z.looseObject({ order_types: some(OrderType), brackets: z.boolean().optional() })).optional(),
 });
 export type Capabilities = z.infer<typeof Capabilities>;
 
@@ -28,8 +25,6 @@ const isOrigin = (h: string) => {
   }
 };
 
-const RESERVED_SCHEMES = ["market", "instruments", "data", "status", "statement", "journal"];
-
 /** The tools capabilities own (capabilities "What each capability must serve"). A tool of its own can't take one of these names. */
 export const CAPABILITY_TOOLS: readonly string[] = ["bars", "quote", "depth", "mark", "funding", "items", "instruments", "trade", "cancel", "status", "statement", "transfer"];
 /** The tools that move money: only the door calls them (tools rule 1). */
@@ -43,9 +38,6 @@ function broken(m: Manifest): string[] {
   const has = (...k: string[]) => k.some((x) => (kinds as string[]).includes(x));
   const can = m.permissions as string[];
   const shape = m.network ? "network" : m.requires ? "extension" : "data";
-  // A thread on the old bus names its subjects. One on the kit (build plan 6.2b) declares its rooms, tools,
-  // listens or calls instead, and has the rooms its capabilities imply, so it needs no old subject.
-  const oldBus = m.rooms === undefined && m.tools === undefined && m.listens === undefined && m.calls === undefined;
   const wrong: [boolean, string][] = [
     // who can declare what
     [shape === "data" && !!(c.trade || c.transfer), "a data thread has no orb, so it can't trade or transfer"],
@@ -60,7 +52,7 @@ function broken(m: Manifest): string[] {
     [!!c.trade && !Object.keys(c.trade).length, "trade needs at least one mode"],
     ...Object.entries(c.trade ?? {}).flatMap(([name, settings]): [boolean, string][] => [
       [!settings.order_types.includes("market"), `${name}'s order_types must include market, so a kill can always close`],
-      [!!settings.brackets && !settings.order_types.includes("stop"), `${name}'s brackets need stop`],
+      [!!settings.brackets && !settings.order_types.includes("stop_loss"), `${name}'s brackets need stop_loss`],
       [!!modeProblem(name, settings, kinds), modeProblem(name, settings, kinds) ?? ""],
     ]),
     [!!md?.sized_quotes && !md.quotes, "sized_quotes needs quotes"],
@@ -74,20 +66,9 @@ function broken(m: Manifest): string[] {
     [!!c.credentials && !can.includes("secrets"), "credentials need the secrets permission"],
     [!!c.sign && !can.includes("wallet"), "sign needs the wallet permission"],
     [m.network?.custody === "thread" && c.simulated !== true && !c.credentials, "a live thread-custody network needs credentials"],
-    [oldBus && !!c.data && !(m.publishes ?? []).includes(`data.${m.name}.*`), `data must publish under data.${m.name}.*`],
     // An origin and nothing else: where a thread says it talks to, which you see at install.
     [m.hosts.some((h) => !isOrigin(h)), "hosts lists origins, such as https://api.example.com: a scheme of http or https, a name, and a port if it isn't the default"],
-    // A read of its own can't stand in for a capability, which has its own rules and its own line at install.
-    [(m.reads ?? []).some((r) => !/^[a-z][a-z0-9+.-]*:\/\//.test(r.uri_template)), "a read's uri_template must start with a scheme"],
-    [(m.reads ?? []).some((r) => RESERVED_SCHEMES.includes(r.uri_template.split("://")[0]!)), `a read can't use ${RESERVED_SCHEMES.join(", ")}: those come from capabilities`],
-    [new Set((m.reads ?? []).map((r) => r.name)).size !== (m.reads ?? []).length, "two reads have the same name"],
-    // What it declares, it broadcasts (docs/concepts/rooms-and-tools.mdx#a-thread-broadcasts-and-listeners-consume).
-    [oldBus && !!c.statement && !((m.publishes ?? []).includes("statement.{orb}") && (m.subscribes ?? []).includes("schedule.recheck")), "statement must publish statement.{orb} and hear schedule.recheck"],
-    [oldBus && !!md?.intervals?.length && !((m.publishes ?? []).includes(`market.${m.name}.*`) && (m.subscribes ?? []).includes("bar.*") && (m.subscribes ?? []).includes(`wanted.${m.name}`)), `intervals must publish market.${m.name}.* and hear bar.* and wanted.${m.name}`],
     [!!(c.statement || c.trade || c.transfer || c.sign) && !m.account, "it touches your account, so it must say how in account"],
-    // the bus
-    [[...(m.publishes ?? []), ...(m.subscribes ?? [])].some((s) => ["mcp", "_inbox", "*"].includes(s.split(".")[0]!)), "a thread can't name mcp or _inbox subjects, or begin one with a wildcard"],
-    [[...(m.publishes ?? []), ...(m.subscribes ?? [])].some((s) => /^(orders|statement)\./.test(s) && s.split(".")[1] !== "{orb}"), "a thread's orders and statement subjects name {orb}: it can only speak for its own"],
     [!!m.network && !!m.requires, "a thread is a network or an extension, not both"],
     // rooms, tools, listens and calls (manifest "Refused when"; build plan 6.2b)
     ...Object.keys(m.rooms ?? {}).map((room): [boolean, string] => [room.split(".")[1] !== m.name, `${room}: a thread publishes only under its own name, as <kind>.${m.name}.…`]),
@@ -107,8 +88,21 @@ export const Manifest = Shape.superRefine((m, ctx) => {
 /** A release already stored. It isn't held to today's rules: an orb may be using it, and it can't change, because it is named by its bytes. */
 export const parseStored = (raw: unknown): Manifest => {
   const was = BeforeModes.safeParse(raw);
-  return Shape.parse(was.success ? was.data : raw);
+  return Shape.parse(withoutOldBus(was.success ? was.data : raw));
 };
+/**
+ * A release stored before build plan 6.2e may name the old bus's subjects and reads, which nothing reads
+ * any more, and call spot's stop `stop`, which is `stop_loss` now, as the spot order says.
+ */
+function withoutOldBus(raw: unknown): unknown {
+  const m = z.record(z.string(), z.unknown()).safeParse(raw);
+  if (!m.success) return raw;
+  const { publishes: _p, subscribes: _s, reads: _r, ...rest } = m.data;
+  const caps = z.object({ trade: z.record(z.string(), z.looseObject({ order_types: z.array(z.string()) })) }).passthrough().safeParse(rest.capabilities);
+  if (!caps.success) return rest;
+  const trade = Object.fromEntries(Object.entries(caps.data.trade).map(([mode, settings]) => [mode, { ...settings, order_types: settings.order_types.map((t) => (t === "stop" ? "stop_loss" : t)) }]));
+  return { ...rest, capabilities: { ...caps.data, trade } };
+}
 /** A release stored before modes said `trade: { order_types, sides }`, and everything it traded was spot. */
 const BeforeModes = z.looseObject({
   capabilities: z.looseObject({ trade: z.strictObject({ order_types: some(OrderType), sides: z.array(z.string()), reduce_only: z.boolean().optional(), brackets: z.boolean().optional() }) }),
@@ -141,8 +135,8 @@ export function asksForNothingNew(next: Manifest, installed: Manifest): boolean 
   return (
     within(next.hosts, installed.hosts) &&
     within(next.permissions, installed.permissions) &&
-    within(next.publishes, installed.publishes) &&
-    within(next.subscribes, installed.subscribes) &&
+    within(next.listens, installed.listens) &&
+    within(next.calls, installed.calls) &&
     next.network?.custody === installed.network?.custody &&
     (n.simulated === true) === (i.simulated === true) &&
     within(n.instruments?.kinds, i.instruments?.kinds) &&

@@ -3,7 +3,6 @@ import { z } from "zod";
 import { canonicalHash } from "@agentix/kernel";
 import type { Sandboxes } from "../sandbox/sandboxes";
 import { ThreadUnavailable } from "../sandbox/sandboxes";
-import { MCP_VERSION } from "../threads/mcp";
 import { Manifest } from "../threads/manifest";
 import { storeFiles } from "../threads/releases";
 import { Refusal } from "../tradespace/errors";
@@ -42,9 +41,11 @@ const Answer = z.object({ value: z.union([z.boolean(), z.number()]).optional(), 
 
 const WASM = new URL("../../../packages/tradespace/src/strategy/reflex/cel_wasm/dist/", import.meta.url);
 
-// S2: the worker lists the module among its own, and starts it on first use.
-const worker = (more: { head: string; methods: string }) => `import "./wasm_exec.js";
+// S2: the worker lists the module among its own, and starts it on first use. It is a thread on the kit
+// (build plan 6.2e) with tools of its own, which only the host calls.
+const worker = (more: { head: string; tools: string }) => `import "./wasm_exec.js";
 import cel from "./cel_wasm.wasm";
+import { thread } from "agentix:thread";
 ${more.head}
 let started;
 const start = () => (started ??= (async () => {
@@ -52,38 +53,25 @@ const start = () => (started ??= (async () => {
   go.run(await WebAssembly.instantiate(cel, go.importObject));
   while (!globalThis.celReady) await new Promise((r) => setTimeout(r, 0));
 })());
-const rpc = (id, body) => Response.json({ jsonrpc: "2.0", id, ...body });
-export default {
-  async fetch(request) {
-    const { id, method, params: p } = await request.json();
-    if (method === "server/discover") return rpc(id, { result: { supportedVersions: ["${MCP_VERSION}"] } });
-    await start();
-    ${more.methods}
-    return rpc(id, { error: { message: "no such method" } });
-  },
-};
+export default thread({ tools: { ${more.tools} } });
 `;
 const REFLEX_WORKER = worker({
   head: "",
-  methods: `if (method === "reflex/check") return rpc(id, { result: JSON.parse(celCheck(p.kind, p.code, JSON.stringify(p.values ?? {}))) });
-    if (method === "reflex/evaluate") return rpc(id, { result: JSON.parse(celEvaluate(p.kind, p.code, JSON.stringify(p.bars ?? []), JSON.stringify(p.vars ?? {}), JSON.stringify(p.inputs ?? {}))) });`,
+  tools: `check: async (p) => (await start(), JSON.parse(celCheck(p.kind, p.code, JSON.stringify(p.values ?? {})))),
+    evaluate: async (p) => (await start(), JSON.parse(celEvaluate(p.kind, p.code, JSON.stringify(p.bars ?? []), JSON.stringify(p.vars ?? {}), JSON.stringify(p.inputs ?? {}))))`,
 });
 // A test's own sandbox: the same reflex with the engine beside it, and no way out at all.
 const STUDIO_WORKER = worker({
   head: `import { runBatch } from "./backtest.js";`,
-  methods: `if (method === "test/run") {
-      try {
-        // As text, hashed here: a year's report would hold up the host if it had to read it to store it.
-        const body = JSON.stringify(await runBatch(p, globalThis));
-        const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body));
-        const report_hash = [...new Uint8Array(digest)].map((x) => x.toString(16).padStart(2, "0")).join("");
-        return rpc(id, { result: { report: '{"report_hash":"' + report_hash + '",' + body.slice(1) } });
-      } catch (error) {
-        return rpc(id, { error: { message: error.message } });
-      }
+  tools: `run: async (p) => {
+      await start();
+      // As text, hashed here: a year's report would hold up the host if it had to read it to store it.
+      const body = JSON.stringify(await runBatch(p, globalThis));
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body));
+      const report_hash = [...new Uint8Array(digest)].map((x) => x.toString(16).padStart(2, "0")).join("");
+      return { report: '{"report_hash":"' + report_hash + '",' + body.slice(1) };
     }`,
 });
-
 export function createCel(sandboxes: Pick<Sandboxes, "call">, dataDir: string, timeoutMs = 10_000) {
   let hash: string | undefined;
   const scope = () => {
@@ -107,7 +95,7 @@ export function createCel(sandboxes: Pick<Sandboxes, "call">, dataDir: string, t
 
   /** Refused with the reason, or how far back it reads. */
   async function report(kind: CelKind, name: string, code: string, values: Values = {}) {
-    const r = Report.safeParse(await sandboxes.call(scope(), "reflex/check", { kind, code, values }, timeoutMs));
+    const r = Report.safeParse(await sandboxes.call(scope(), "check", { kind, code, values }, timeoutMs));
     if (!r.success) throw new ThreadUnavailable("the reflex answered in the wrong shape");
     if (!r.data.ok) throw new Refusal(400, `block ${name}: ${(r.data.errors ?? []).join("; ")}`);
     return r.data;
@@ -159,7 +147,7 @@ export function createCel(sandboxes: Pick<Sandboxes, "call">, dataDir: string, t
     /** Only a real answer counts. Anything else is "can't say", never "no". */
     async evaluate(block: { kind: CelKind; code: string }, input: { bars?: readonly Bar[]; vars?: Record<string, unknown>; inputs?: LiveInputs & { values?: Values } } = {}): Promise<Outcome> {
       try {
-        const answer = Answer.safeParse(await sandboxes.call(scope(), "reflex/evaluate", { kind: block.kind, code: block.code, ...input }, timeoutMs));
+        const answer = Answer.safeParse(await sandboxes.call(scope(), "evaluate", { kind: block.kind, code: block.code, ...input }, timeoutMs));
         if (!answer.success) return { outcome: "unknown", reason: "the reflex answered in the wrong shape" };
         const { value, unknown } = answer.data;
         if (value === true) return { outcome: "fired" };

@@ -109,7 +109,7 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
     const log = (event: string, detail?: Record<string, unknown>) => {
       if (event === "kit-publish-refused") refused.push(`${String(detail?.room)}: ${String(detail?.reason)}`);
     };
-    const { sandboxes: sb, rooms, tools } = sandboxesWithKit({ dataDir, db: () => db, log, bus, secrets, offline });
+    const { sandboxes: sb, rooms, tools } = sandboxesWithKit({ dataDir, db: () => db, log, secrets, offline });
     worlds.push({ sb, close: () => db.close() });
     const needsPaperSector = o.paper || simulated;
     const { sector } = createSector(db, { command_id: "agx-sector", name: "agx", mode: needsPaperSector ? "paper" : "live" });
@@ -277,7 +277,7 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
       if (!o.orders) add("orders", "not_checked", "no orders were sent: pass --orders to test them");
       else if (!allowed) add("orders", "not_checked", `refused: ${m.name} is a real thread. Name the test venue it reaches with --testnet, one of its hosts: ${m.hosts.join(", ") || "none"}`);
       else if (!assets || !sample) add("orders", "not_checked", "it lists nothing to order");
-      else await orders(sb, scope, assets, sample, declaresOrder(c.trade, "stop"), check, ms);
+      else await orders(tools, m.name, scope.orb_id, assets, sample, declaresOrder(c.trade, "stop_loss"), check, ms);
     }
 
     // ── with its venue down ─────────────────────────────
@@ -396,10 +396,10 @@ async function broadcasts(rooms: Rooms, tools: Pick<Tools, "call">, scope: Scope
   for (const off of offs) off();
 }
 
-async function orders(sb: Sandboxes, scope: Scope, assets: AssetList, i: Instrument, stops: boolean, check: (n: string, w: () => Promise<string | void>) => Promise<void>, ms: number) {
-  // As the door sends them: the door's trade isn't yet in the tool's spec shape (`effect`, `order_type`,
-  // `stop`), which build plan 6.2e settles; until then an order through `call` would be refused as invalid.
-  const tool = (name: string, args: object) => sb.call(scope, "tools/call", { name, arguments: args }, ms);
+async function orders(tools: Pick<Tools, "call">, thread: string, orb: number, assets: AssetList, i: Instrument, stops: boolean, check: (n: string, w: () => Promise<string | void>) => Promise<void>, ms: number) {
+  // As the door sends them: through `call`, in the tools' own shapes (tools/trade, tools/cancel; build plan 6.2e).
+  const door: Caller = { door: true, orb };
+  const tool = (name: string, args: object) => tools.call(`${thread}.${name}`, args, door, { deadlineMs: ms });
   const status = async (action_id: string) => Report.parse(await tool("status", { action_id }));
   const id = () => `act_${randomBytes(14).toString("hex")}`;
   const decimals = 18;
@@ -410,8 +410,8 @@ async function orders(sb: Sandboxes, scope: Scope, assets: AssetList, i: Instrum
   const smallest = String(BigInt(Math.round(lots * Number(i.lot_step) * 10 ** 8)) * 10n ** 10n);
   const qty = { amount: smallest, asset: i.qty_asset, decimals };
   // A trade is its mode's JSON. These checks speak spot, the one built mode: a new mode brings its own.
-  const open: SpotTrade = { assets, side: "buy", qty, order_type: "market" };
-  const order = (action_id: string, effect = "open", t: SpotTrade = open) => ({ action_id, effect, spot: t });
+  const open: SpotTrade = { assets, side: "buy", qty, type: "market" };
+  const order = (action_id: string, t: SpotTrade = open) => ({ action_id, spot: t });
   await check("one id twice is one order", async () => {
     const a = id();
     const first = Report.safeParse(await tool("trade", order(a)));
@@ -432,7 +432,7 @@ async function orders(sb: Sandboxes, scope: Scope, assets: AssetList, i: Instrum
   if (stops) {
     await check("a cancel takes a resting stop off", async () => {
       const a = id();
-      const placed = Report.parse(await tool("trade", order(a, "stop", spot.close(open, qty, "0.000001") as SpotTrade)));
+      const placed = Report.parse(await tool("trade", order(a, spot.close(open, qty, "0.000001"))));
       if (placed.state !== "resting") return; // it can't rest here, as a sell with nothing held may not
       const cancelled = Report.parse(await tool("cancel", { action_id: id(), target: a }));
       if (cancelled.state !== "filled") return `the cancel answered ${cancelled.state}`;

@@ -15,6 +15,12 @@
 <ResponseField name="open_orders" type={"object[]"}>
   Its orders still open.
 </ResponseField>
+<ResponseField name="address" type={"string | null"}>
+  The account's address on its network, when it has one.
+</ResponseField>
+<ResponseField name="simulated" type={"boolean"}>
+  Whether it is made up.
+</ResponseField>
 <ResponseField name="fees" type={"object"}>
   The account's fee rates, in basis points (100 is 1%), when the venue says them. A maker order waits in the book; a taker order fills against one already there.
   <Expandable title="fields">
@@ -23,6 +29,9 @@
     </ResponseField>
     <ResponseField name="taker_bps" type={"number"}>
       
+    </ResponseField>
+    <ResponseField name="fee_in" type={"\"received\" | \"quote\""}>
+      What a fee is taken in: what the trade received, or the quote asset.
     </ResponseField>
   </Expandable>
 </ResponseField>

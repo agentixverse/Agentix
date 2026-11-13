@@ -39,11 +39,11 @@ function world() {
     );
     db.run(
       "INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, trade, state, started_by, created_at) VALUES (?, 1, ?, ?, ?, 'trade', 'open', ?, 'done', 'user', ?)",
-      [`act_e${id}`, orb, id, orb, JSON.stringify({ spot: { assets, side: "buy", qty: { ...QTY, amount: held }, order_type: "market" } }), now]
+      [`act_e${id}`, orb, id, orb, JSON.stringify({ spot: { assets, side: "buy", qty: { ...QTY, amount: held }, type: "market" } }), now]
     );
     // A fill goes into the journal and the books together, as the door's record of it does.
     const qty = { ...QTY, amount: held };
-    const seq = append(db, { sector_id: 1, type: "fill", by: { kind: "thread" }, cause: `act_e${id}`, content: { action_id: `act_e${id}`, mission_id: id, assets, trade: { spot: { assets, side: "buy", qty, order_type: "market" } }, qty, price: "100", simulated: true } });
+    const seq = append(db, { sector_id: 1, type: "fill", by: { kind: "thread" }, cause: `act_e${id}`, content: { action_id: `act_e${id}`, mission_id: id, assets, trade: { spot: { assets, side: "buy", qty, type: "market" } }, qty, price: "100", simulated: true } });
     post(db, { sectorId: 1, orbId: orb, seq, entry: `fill:act_e${id}:${seq}`, legs: fillLegs({ missionId: id, opens: true, qty }) });
   };
   mission(1, 1, ["x:a", "x:USDC"], "10", 7);

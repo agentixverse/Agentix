@@ -638,4 +638,21 @@ export const MIGRATIONS: Migration[] = [
       hasColumns(db, "thread_store", ["thread", "key", "value", "size", "updated_at"]);
     },
   },
+  {
+    // Build plan 6.2e. A spot trade in the spot order's own words, as the door sends it (tools/trade):
+    // `order_type` is `type`, and the stop is `stop_loss`.
+    id: "0025-spot-order-words",
+    sql: `
+      UPDATE actions SET trade = json_set(json_remove(trade, '$.spot.order_type'), '$.spot.type',
+        CASE json_extract(trade, '$.spot.order_type') WHEN 'stop' THEN 'stop_loss' ELSE COALESCE(json_extract(trade, '$.spot.order_type'), 'market') END)
+      WHERE json_extract(trade, '$.spot') IS NOT NULL;
+      UPDATE deployments SET trade = json_set(json_remove(trade, '$.spot.order_type'), '$.spot.type',
+        CASE json_extract(trade, '$.spot.order_type') WHEN 'stop' THEN 'stop_loss' ELSE COALESCE(json_extract(trade, '$.spot.order_type'), 'market') END)
+      WHERE json_extract(trade, '$.spot') IS NOT NULL;
+    `,
+    verify(db) {
+      const left = row(z.object({ n: z.number() }), db.query("SELECT (SELECT COUNT(*) FROM actions WHERE json_extract(trade, '$.spot.order_type') IS NOT NULL) + (SELECT COUNT(*) FROM deployments WHERE json_extract(trade, '$.spot.order_type') IS NOT NULL) AS n").get())?.n ?? 0;
+      if (left) throw new Error(`${left} trades still say order_type`);
+    },
+  },
 ];

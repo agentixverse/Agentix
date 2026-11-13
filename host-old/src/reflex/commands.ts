@@ -20,7 +20,7 @@ import { readTrade, type ReadTrade, TradeJson, TradeRefused } from "../modes";
 const StoredDefaults = z
   .looseObject({ assets: z.array(AssetList).optional(), interval: z.string().optional(), trade: TradeJson.optional(), qty: MoneyWire.optional() })
   .transform(({ qty, ...d }) =>
-    d.trade || !qty || d.assets?.length !== 1 ? d : { ...d, trade: { spot: { assets: d.assets[0], side: "buy", qty, order_type: "market" } } }
+    d.trade || !qty || d.assets?.length !== 1 ? d : { ...d, trade: { spot: { assets: d.assets[0], side: "buy", qty, type: "market" } } }
   );
 const VersionRow = z.object({ blocks: z.string(), entry: z.string().nullable(), defaults: z.string(), needs: z.string().nullable() });
 /** A template version, as what it is. Everyone who reads one reads it here. */

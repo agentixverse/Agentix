@@ -3,7 +3,7 @@
  * imports it and keeps the rules that cross fields (`broken`).
  *
  * `order_types` is a list of names here: which names a mode allows is the mode's own check, run by the
- * host. `publishes`, `subscribes` and `reads` are the old bus's, kept until build plan 6.2b removes them.
+ * host.
  *
  * Spec: docs/reference/threads/manifest.mdx, "Schema", "Fields", "Refused when";
  * docs/reference/threads/capabilities/overview.mdx, "Schema"
@@ -93,18 +93,12 @@ export const Manifest = z
     capabilities: Capabilities.optional().describe("The one declaration. It drives the install screen, the door's checks, the agents' tools and the app's buttons. See [capabilities](/reference/threads/capabilities/overview). Left out, it declares nothing."),
     account: z.string().min(1).optional().describe("One plain sentence, shown at install, saying what it does with the user's account. It should agree with `capabilities`, but no check enforces that: the install screen shows the sentence beside the capabilities, and the user judges."),
     hosts: z.array(z.string()).describe("The origins it says it talks to, shown at install. See [hosts](/reference/threads/hosts). A thread with none reaches nothing."),
-    permissions: z.array(z.enum(["storage::isolated", "storage::network", "store", "secrets", "read:orb", "journal:fills", "wallet"])).describe("Which modules it gets, each one a binding. See [bindings](/reference/threads/bindings/overview)."),
+    permissions: z.array(z.enum(["storage::isolated", "storage::network", "store", "secrets", "journal:fills", "wallet"])).describe("Which modules it gets, each one a binding. See [bindings](/reference/threads/bindings/overview)."),
     rooms: z.record(z.string(), Room).optional().describe("[Rooms](/reference/threads/rooms/overview) of its own: each one's `body` schema, its `max` length, and the `history` tool that serves its past. The rooms a capability implies need no entry."),
     tools: z.record(z.string(), Tool).optional().describe("[Tools](/reference/threads/tools/overview) of its own: each one's `input` and `output` schema, and whether it is `pure`. They only read: a tool of its own can't move money."),
     listens: z.array(z.string()).optional().describe("The rooms it listens to, from the host and other threads, shown at install like any permission. `{orb}` is filled in when its sandbox starts."),
     calls: z.array(z.string()).optional().describe("The tools of other threads it calls, shown at install like any permission."),
     contributes: z.strictObject({ panels: z.unknown().optional(), blocks: z.unknown().optional(), journal_types: z.unknown().optional() }).optional().describe("Panels, and journal entry types of its own. A thread never adds blocks to the composer: a strategy connects to a thread through [a connection](/reference/composer/connections)."),
     ui: z.record(z.string(), z.unknown()).optional().describe("Panels, by slot. Each names the `rooms` it listens to and the `tools` it calls. See [panels](/reference/threads/panels). Planned."),
-    publishes: z.array(z.string()).optional().describe("The old bus's. Gone in build plan 6.2b."),
-    subscribes: z.array(z.string()).optional().describe("The old bus's. Gone in build plan 6.2b."),
-    reads: z
-      .array(z.strictObject({ name: z.string().regex(/^[a-z][a-z0-9_]*$/).max(40), uri_template: z.string(), description: z.string().min(1).max(300) }))
-      .optional()
-      .describe("The old bus's. Gone in build plan 6.2b."),
   })
   .meta({ title: "A manifest", description: "A thread's agx.json." });

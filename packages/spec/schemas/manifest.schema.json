@@ -316,7 +316,6 @@
           "storage::network",
           "store",
           "secrets",
-          "read:orb",
           "journal:fills",
           "wallet"
         ]
@@ -426,48 +425,6 @@
         "type": "string"
       },
       "additionalProperties": {}
-    },
-    "publishes": {
-      "description": "The old bus's. Gone in build plan 6.2b.",
-      "type": "array",
-      "items": {
-        "type": "string"
-      }
-    },
-    "subscribes": {
-      "description": "The old bus's. Gone in build plan 6.2b.",
-      "type": "array",
-      "items": {
-        "type": "string"
-      }
-    },
-    "reads": {
-      "description": "The old bus's. Gone in build plan 6.2b.",
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "maxLength": 40,
-            "pattern": "^[a-z][a-z0-9_]*$"
-          },
-          "uri_template": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 300
-          }
-        },
-        "required": [
-          "name",
-          "uri_template",
-          "description"
-        ],
-        "additionalProperties": false
-      }
     }
   },
   "required": [

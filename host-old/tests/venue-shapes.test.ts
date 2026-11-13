@@ -3,7 +3,7 @@
 // that is `agx test`, step 3.3.
 import { describe, expect, test } from "bun:test";
 import { Money } from "@agentix/kernel";
-import { subjectMatches } from "../src/infrastructure/bus";
+import { roomMatch } from "../src/infrastructure/rooms";
 import { DataItems, Depth, Funding, Instrument, Mark, Quote } from "../src/threads/market";
 import { valueInUsd } from "../src/trading/valuation";
 import * as venue from "./fixtures/venues/translate";
@@ -106,7 +106,7 @@ describe("names", () => {
     for (const pair of ["ETH/USDC", "ETH/USDC:USDC", "ETH/USD:ETH-261106-2200-C", "ETH/USDC:USDC-261225-2.5-P", "ETH/USDC@500", "MARKET-559651-YES/USDC"]) {
       const subject = `market.venue.${word(pair)}.quote`;
       expect(subject.split(".")).toHaveLength(4);
-      expect(subjectMatches("market.*.*.quote", subject)).toBe(true);
+      expect(roomMatch("market.{venue}.{assets}.quote", subject)).not.toBeNull();
     }
   });
 });

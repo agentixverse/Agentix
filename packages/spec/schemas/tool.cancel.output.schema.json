@@ -154,6 +154,30 @@
           "type": "integer",
           "exclusiveMinimum": 0,
           "maximum": 9007199254740991
+        },
+        "reason": {
+          "description": "Why, in the venue's words, for an order it rejected.",
+          "type": "string"
+        },
+        "side": {
+          "description": "The side the venue says it traded. The door checks it against what it sent.",
+          "type": "string"
+        },
+        "assets": {
+          "description": "The list the venue says it traded. The door checks it against what it sent.",
+          "$ref": "#/$defs/asset_list"
+        },
+        "basis": {
+          "description": "What a simulated fill was priced from, such as the bar or the quote, for the record.",
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        },
+        "gap": {
+          "description": "A simulated stop that filled past its trigger, because the price gapped over it.",
+          "type": "boolean"
         }
       },
       "required": [
@@ -163,6 +187,22 @@
       "additionalProperties": false,
       "title": "A report",
       "description": "What a thread says about an action."
+    },
+    "asset_list": {
+      "title": "A list of assets",
+      "description": "Each place an asset's full name, or a list of them, as the mode's shape says.",
+      "readOnly": true,
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "$ref": "#/$defs/asset_list"
+          }
+        ]
+      }
     }
   }
 }

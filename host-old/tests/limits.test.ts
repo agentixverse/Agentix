@@ -15,7 +15,7 @@ const spot = Instrument.parse({ assets: ["paper:eth", "paper:usdc"], display: "e
 const perp = Instrument.parse({ ...spot, assets: ["x:ETH", "x:USD-ETH-perp"], kind: "perp", quote: "usd", settle: "eth", price_asset: "usd", qty_asset: "c", contract_size: "10", contract_asset: "usd" });
 const option = Instrument.parse({ ...spot, assets: ["x:ETH", "x:USD-ETH-261106-2200-C-perp"], kind: "option", quote: "usd", settle: "eth", price_asset: "eth", qty_asset: "c", contract_size: "0.5", contract_asset: "eth", expiry: 4102444800000, strike: "2200", right: "call" });
 const q = (amount: string, asset: string, decimals = 0) => ({ amount, asset, decimals });
-const buy = (qty: { amount: string; asset: string; decimals: number }) => ({ assets: ["paper:eth", "paper:usdc"], side: "buy" as const, qty: { ...qty, asset: "eth" }, order_type: "market" as const });
+const buy = (qty: { amount: string; asset: string; decimals: number }) => ({ assets: ["paper:eth", "paper:usdc"], side: "buy" as const, qty: { ...qty, asset: "eth" }, type: "market" as const });
 const venue = { bid: "0.02", ask: "0.03", as_of: 1 };
 const money = (m: { amount: bigint; asset: string; decimals: number }) => [Number(m.amount) / 10 ** m.decimals, m.asset];
 

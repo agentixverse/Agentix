@@ -39,9 +39,9 @@ The sizes are guesses, measured against what already happened: the old host, eve
 |---|---|---|---|
 | Small | 2 | up to an hour | about 2 hours |
 | Medium | 20 | one to two hours | about 30 hours |
-| Large | 26 | two to four hours | about 78 hours |
+| Large | 25 | two to four hours | about 75 hours |
 
-**Phases 6 to 11, 48 steps, about 110 hours, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
+**Phases 6 to 11, 47 steps, about 107 hours, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
 
 When a step finishes, the history records how long it really took, and the guesses for the steps after it are corrected from that.
 
@@ -51,7 +51,7 @@ When a step finishes, the history records how long it really took, and the guess
 |---|---|
 | Built | sectors, orbs, threads in sandboxes, the door, the kill switch, reconciliation, the paper venue, tests in the studio, and strategies as flat blocks. `spot` is the one built mode, and it has traded on the Binance test network |
 | Written but not built | everything in phase 6: the composer, rooms and tools, the order block, missions with a journal, one scout per mission |
-| Next | step 6.2e |
+| Next | step 6.4a |
 
 | Phase | Is | Steps | Size |
 |---|---|---|---|
@@ -124,7 +124,7 @@ These are the owner's own words, and the manager follows them:
 3. **Name the rule the test proves.** Each test says which spec rule it proves, in a comment such as `// proves: composer/runtime.7`. [How to read the spec](../docs/reference/conventions.mdx) explains this.
 4. **New things are built in their final place.** The composer goes in `packages/composer`, schemas in `packages/spec`, the thread kit in `packages/sandbox`. Changes to code that already runs stay in `host-old/` until step 10.1b moves it.
 5. **Keep old code working while its insides change.** Old functions keep their names until what replaces them passes the same tests.
-6. **Everything passes before a step ends:** the tests (`bun run test`), the type check (`bun run check`), the state machine check (`bun run state:check`; it reports six problems today, all on the old design, which 6.1d fixes), and the docs check (`bun run docs:check`: the docs build, and no link is broken). `packages/spec/tests/plan.test.ts` holds this file to its own rules: every step has its eight parts, every rule, page, step and decision it cites exists, the decisions table's "Used by" matches the steps' "Waits on you", and no pointer rots. A step that edits this file keeps it passing.
+6. **What passes before a step ends:** its Done-when tests, and every test file that covers what it touched: a test that imports a changed file or names its rule. Then the four fast checks: the spec's tests (`cd packages/spec && bun test`), the type check (`bun run check`), the state machine check (`bun run state:check`) and the docs check (`bun run docs:check`: the docs build, and no link is broken). The whole suite, `bun run test`, runs once per sub-group, the steps that share a number before their letter, on its last step, after that step's last fix. Each report lists every run it did, what it ran, and when. `packages/spec/tests/plan.test.ts` holds this file to its own rules: every step has its eight parts, every rule, page, step and decision it cites exists, the decisions table's "Used by" matches the steps' "Waits on you", and no pointer rots. A step that edits this file keeps it passing.
 7. **Change the spec page's note** from "not built" to "built".
 8. **One commit per step.**
 9. **Add the step to [the list of features](#every-feature-and-what-it-still-owes):** what was built, how you reach it today, and what it still owes with the step that pays it. Nothing is owed "later". It names a step.
@@ -248,53 +248,9 @@ One file per block and per group, so a new block is one new file and nothing els
 
 ### 6. The composer, and everything it needs
 
-Steps 6.1e and 6.3 to 6.6b build the composer itself, in Rust, and can be tested with no host. Steps 6.2a to 6.2e move the old host and its threads onto rooms and tools. Steps 6.7a to 6.10b join the composer to the host.
+Steps 6.1e and 6.3 to 6.6b build the composer itself, in Rust, and can be tested with no host. Steps 6.2a to 6.2e moved the old host and its threads onto rooms and tools (built). Steps 6.7a to 6.10b join the composer to the host.
 
 **The order to build them in.** Mostly by number, with two changes: 6.4a, then 6.5, then 6.3, then 6.4b, since a connection's names are values a formula reads, so formulas come before connections, and both come before blocks run; and 6.7c before 6.7b, since the scout's journal needs the mission's states; 6.2e after 6.2d, which moved the last readers of the old addresses (built), so 6.2e can delete MCP outright. 6.1e needs 6.1a's schemas. 6.1d and 6.2a to 6.2e need nothing from the Rust steps, so a second worker can take them side by side with 6.1e to 6.6b.
-
-#### 6.2e The old kit and MCP are gone
-
-**What it is.** Every thread the tests run is written against `agentix:thread`, so the host keeps one way to reach a thread. The old kit, the MCP client, the old subjects and the old manifest fields are deleted outright, since 6.2d moved the last readers of the old addresses.
-
-**Size.** large
-
-**Read first.** `context/reports/6.2c.md` (the split, and the counts below) · `host-old/tests/fixtures/*-threads/*/logic/worker.js`, 16 threads on `agentix:mcp`: `fault-threads` (fault-net, fault-dex, drift-net, lots-dex), `paper-threads` (real-net, login-net, loud-net, garbage-net, kinds-net), `parity-threads` (agree-net, parity-net, news-feed), `ledger-threads/ledger-net`, `quote-threads/quote-dex`, `rule-threads/rules-dex` · the inline MCP threads in about 20 test files, `host-old/tests/sandbox.test.ts`'s `PROBE` among them · `host-old/tests/fixtures/mcp-threads/` (the old-kit copies of paper-dex and paper-net that `mcp.test.ts` runs) · `host-old/src/sandbox/sandboxes.ts` (`oldAddress`, `ask`, `instrument`, the `server/discover` readiness check, `callSubject`) · `host-old/src/composition/host.ts` (the old-subject copy, `sayWanted`) · `host-old/src/threads/kit/*` · `host-old/src/threads/mcp.ts` · `host-old/src/threads/gateway.ts` · `host-old/src/infrastructure/bus.ts`, `clock.ts` · `host-old/src/threads/manifest.ts`
-
-**Finished shape.**
-
-Exists after this step:
-- The 16 fixture threads and every inline test thread written against `agentix:thread`, each test proving what it proved before (kit overview rule 2).
-- `sandboxes.ask` and `sandboxes.instrument` reaching a thread only through its kit link.
-- The host's own `stop` named `stop_loss` inside, as the spot order and the manifests say it (spot "What each type needs").
-- host-old's own additions to the report and the statement put on their pages or removed.
-- The door's `trade` and `cancel` in the tools' spec shapes (`type` and `stop_loss`, not `order_type`, `effect` and `stop`), so `agx test` sends orders through `call` as the door does, not to the sandbox directly (6.2d left it so, `agx/test.ts` `orders`).
-- `fault-dex` on the kit, so `agx test` fails it for its faults, not only for not speaking `agentix:thread` (`agx.test.ts` "fault-dex, which misbehaves on purpose, fails").
-
-Gone after this step (all in `host-old/src/` unless named):
-- `threads/mcp.ts` (`mcpRequest`, `mcpHeaders`, `decode`) and the `server/discover` readiness check. `MCP_VERSION` stays, moved into `reflex/blocks.ts`, which uses it until 6.10a removes that file.
-- The old kit: `threads/kit/mcp.ts` (`agentix:mcp`, `serve`), `threads/kit/broadcast.js` (`agentix:broadcast`, `heard`), `threads/kit/paper-entry.js`, and the old modules `threads/kit/build.ts` bundles.
-- The address read behind `sandboxes.ask`, `sandboxes.instrument` and `sandboxes.tool` for a thread still on MCP: `oldAddress`, `sandboxes.readAt` (which the fixture threads' own tests in `outbound`, `sandbox` and `secrets` call), and the `/orb` routes that read at an address. `sandboxes.read` went in 6.2d.
-- The old subjects: `bar.<interval>`, `schedule.recheck`, `wanted.<thread>`, `callSubject` (`mcp.<thread>.<orb>.<hash>`), request and reply over `_inbox.*`, `latestOnly` and `subjectMatches` in `infrastructure/bus.ts`, and the host's copy of the old subjects into rooms.
-- The manifest fields `publishes`, `subscribes` and `reads`, and their checks in `threads/manifest.ts`.
-- `threads/gateway.ts`'s `STANDARD` table of URI templates.
-- `@modelcontextprotocol/server` from `host-old/package.json`, its last user being the old kit (6.2d removed the client and the endpoint).
-
-**Spikes.** None.
-
-**Do.**
-- [ ] Each fixture thread and inline test thread on the kit, its test passing before the next.
-- [ ] Remove the MCP client, the old kit, `sandboxes.read`, the old subjects and the old manifest fields.
-- [ ] Rename the host's `stop` to `stop_loss`, with a migration for stored trades.
-
-**Waits on you.** Nothing.
-
-**Done when.**
-- `rg -n "agentix:mcp|agentix:broadcast|callSubject|schedule\.recheck|wanted\." host-old/src threads --glob '!reflex/blocks.ts'` prints nothing.
-- `rg -n "(instruments|market|status|statement|reports|journal)://" host-old/src threads` prints nothing.
-- `rg -n "modelcontextprotocol|/mcp\b|readAt" host-old/src host-old/package.json` prints nothing.
-- `bun run test` passes.
-
----
 
 #### 6.3 A strategy's connections are typed and checked at save
 
@@ -2616,7 +2572,7 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | The journal | `GET /sectors/:id/journal`, `GET /sectors/:id/stream` | the mission on every entry, the story entries, a room per mission, and the journal as the scout's only memory. Truthful views over it | 6.7a, 6.7b, 8.1a |
 | Strategies | `POST /templates`, `POST /deployments`, `GET /deployments/:id`, `POST /deployments/:id/approve`, `POST /deployments/:id/decline`, `POST /deployments/:id/pause`, `POST /deployments/:id/resume`, `POST /deployments/:id/undeploy` | the composer: a tree of blocks, connections, selectors, the chart, and missions that explore and go live. No longer under one orb. A trade you ask for. Fitting. An exit that reads a room whose only publisher was revoked holds (composer rule 11). Screens, drawing undeploy's question from its refusal | 6.1a to 6.10b, 7.1, 7.2a, 7.2b, 7.3, 9.2e |
 | The strategy's shapes | `packages/spec/shapes/` and `packages/spec/schemas/`: the strategy file, connections, blocks, groups and the composer's call values, held by `bun test` in `packages/spec` | drawn by the studio (9.2e). Three rules only the zod source refuses, which `check` must say again (6.4a, 6.6b, 8.2a). The strategy file page "Settled" once decisions 1, 2, 3 and 17 are answered | 6.4a, 6.6b, 8.2a, 9.2e |
-| The bus's shapes | `packages/spec/shapes/` (`room`, `error`, `manifest`, `rooms/`, `tools/`, `journal`) and their schemas, imported by host-old as `@agentix/spec`: the manifest, the market tools, the report, the statement, the asset list and the journal's writer types | the manifest's old bus fields removed, and the host's own `stop` renamed `stop_loss` inside as the manifests already say it (6.2e); the journal types still written in their old shape moved to the page's (6.7b, 6.7c, 6.8b); host-old's own additions to the report and the statement put on the pages or removed (6.2e) | 6.2e, 6.7b, 6.7c, 6.8b |
+| The bus's shapes | `packages/spec/shapes/` (`room`, `error`, `manifest`, `rooms/`, `tools/`, `journal`) and their schemas, imported by host-old as `@agentix/spec`: the manifest, the market tools, the report, the statement, the asset list and the journal's writer types; the manifest's old bus fields gone, the spot order's own `type` and `stop_loss` inside the host, and host-old's own report and statement fields on the pages (6.2e) | the journal types still written in their old shape moved to the page's (6.7b, 6.7c, 6.8b) | 6.7b, 6.7c, 6.8b |
 | The docs test themselves | `bun test` in `packages/spec`: `closure.test.ts` (checks 1, 2, 7 and 8, rule numbering, and every page's cases named), `examples.test.ts` (every JSON example in the reference checked against its schema), and a field snippet per shape in `docs/snippets/schema/` | the case files the Cases pages name, each written by the step its page names (6.3, 6.4a, 6.4b, 6.5, 6.6a, 6.7c, 6.7d, 9.2a, 12.3a); field tables beyond the tool pages made from snippets as their shapes gain the tables' words (each owning step) | 6.3, 6.4a, 6.4b, 6.5, 6.6a, 6.7c, 6.7d, 9.2a, 12.3a |
 | The composer's crate | `packages/composer`: one `wasm32-unknown-unknown` module with every library the composer will use, `check` refusing a file its schema refuses with the block's number, its other calls as stubs, structs made from the schemas, and `agx.json` with its four bindings; `cargo test` and `bun run build:composer` | the surface's checks (6.3, 6.4b); the tree and selectors (6.4a); formulas and `threshold` (6.5); the loop behind `load`, `take`, `next` and `answer` (6.6a, 6.6b); the agent channel's binding, named `agentix:agent` here, on its page (6.7d); run by the host in workerd, its manifest read, and the strategy cases run through the built module in `bun run test` (6.8b) | 6.3, 6.4a, 6.4b, 6.5, 6.6a, 6.6b, 6.7d, 6.8b |
 | The law pages on the new design | `docs/reference/laws/state-machine.mdx` and `permutations.mdx`: missions that explore and go live, blocks with seven states, one scout with no state; `bun run state:check` | the new machines built, each held to its diagram: blocks (6.4b), the runtime's asks (6.6a, 6.6b), missions and the scout (6.7a to 6.7d); S1 to S13 and L1 to L3 checked on the real code by the simulator (11.1a to 11.1c) | 6.4b, 6.6a, 6.6b, 6.7a, 6.7b, 6.7c, 6.7d, 11.1a, 11.1b, 11.1c |
@@ -2624,8 +2580,8 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | A host's insides | `GET /bus`, `GET /sandboxes`, `POST /orbs/:id/drills` | nothing: for authors and tests, so no screen | — |
 | Outside assistants | nothing: the endpoint and `mcp.token` were removed by decision 46 (6.2d) | nothing | — |
 | Agents' reads | every read-only tool on the orb and of each data thread, through `call`, as evidence cut at 64 KB, recorded as `agent.read` with its tool and input in the sector's journal (6.2d) | in the mission's journal with the answer, `agentix.journal`, and a tool to listen to a room (6.7b). Showing them in the views | 6.7b, 8.1a |
-| `agx test` | `bun run agx test`, with `call` and `subscribe`: what answers, a room against its history, a `pure` tool twice (6.2d) | orders through `call` once the door's trade has the tool's shape, and `fault-dex` on the kit (6.2e). A page drawing the same report | 6.2e, 9.3 |
-| A thread's data | rooms and `call` in the host (6.2a); `agentix:thread`, with the rooms and tools a capability implies (6.2b); `paper-net`, `paper-dex` and `binance-testnet` on the kit, its pushed bars held in a Durable Object, the host's readers on tools and its listeners on rooms, and a kit paper account speaking on the clock (6.2c); agents and `agx test` on the same two verbs, `sandboxes.read` and the MCP client gone (6.2d) | the test-fixture threads moved to the kit; the old subjects, the old kit, `@modelcontextprotocol/server`, `readAt` and the address translation, and the old manifest fields gone (6.2e) | 6.2e |
+| `agx test` | `bun run agx test`, with `call` and `subscribe`: what answers, a room against its history, a `pure` tool twice (6.2d); orders through `call` as the door, and `fault-dex` on the kit (6.2e) | A page drawing the same report | 9.3 |
+| A thread's data | rooms and `call` in the host (6.2a); `agentix:thread`, with the rooms and tools a capability implies (6.2b); `paper-net`, `paper-dex` and `binance-testnet` on the kit, its pushed bars held in a Durable Object, the host's readers on tools and its listeners on rooms, and a kit paper account speaking on the clock (6.2c); agents and `agx test` on the same two verbs, `sandboxes.read` and the MCP client gone (6.2d); every thread on the kit, test fixtures included, and the old subjects, the old kit, MCP, the address reads and the old manifest fields gone (6.2e) | nothing | — |
 | A thread's store | `store`, a binding of its own: a thread's keys in `thread_store`, one store per thread, 100 MB (6.2c) | read-only in a test (store rule 4), when a test becomes a replay (6.10a) | 6.10a |
 | The scout before an opening | `sectors.scout_on`, and `judge()` at the door | one scout per mission, which speaks only when a block asks | 6.7b, 6.8c |
 | Outbound network | `hosts` in the manifest | showing them at install | 9.2d |
