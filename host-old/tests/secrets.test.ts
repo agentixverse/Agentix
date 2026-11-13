@@ -186,7 +186,7 @@ function world(mode: "paper" | "live" = "paper") {
   const db = openDatabase(join(dataDir, "agentix.db"));
   migrate(db);
   discoverReleases(db, threads, dataDir, () => {});
-  const bus = createBus({ db: () => db, log: () => {} });
+  const bus = createBus({ log: () => {} });
   const sb = createSandboxes({ dataDir, db: () => db, log: () => {}, bus, secrets: createSecrets({ db: () => db, masterKey: async () => KEY }) });
   worlds.push({ sb, db });
   const { sector } = createSector(db, { command_id: "sector-1", name: "S", mode });

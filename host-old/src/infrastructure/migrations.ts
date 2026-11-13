@@ -611,4 +611,13 @@ export const MIGRATIONS: Migration[] = [
       if (lost) throw new Error(`${lost} rows have no trade after converting`);
     },
   },
+  {
+    // Build plan 6.2a. A room keeps only its newest message, and the host keeps no history (rooms rule 10):
+    // the past is the thread's `history` tool. So the bus's log goes.
+    id: "0023-no-bus-log",
+    sql: `DROP TABLE bus_log;`,
+    verify(db) {
+      if (db.query("SELECT 1 FROM sqlite_master WHERE name = 'bus_log'").get()) throw new Error("the bus_log table is still here");
+    },
+  },
 ];

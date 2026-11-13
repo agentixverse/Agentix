@@ -34,7 +34,13 @@ import { Quote } from "../threads/market";
 import { z } from "zod";
 import { createValuation } from "../trading/valuation";
 import { createBus, type Bus } from "../infrastructure/bus";
-import { startClock } from "../infrastructure/clock";
+import { clockFor, startClock, startClockRooms } from "../infrastructure/clock";
+import { createGates } from "../infrastructure/gate";
+import { createRooms, Listener, RoomRefused, type Rooms } from "../infrastructure/rooms";
+import { createTools, type Tools } from "../infrastructure/tools";
+import { declaredRooms, declaredTool, deliverTool } from "../infrastructure/declared";
+import { ThreadError } from "@agentix/spec";
+import { onPaper } from "../threads/paper";
 import { onAppended } from "../trading/journal";
 import { readBars } from "../reflex/bars";
 import { createTrading, type Trading } from "../trading/trading";
@@ -100,6 +106,8 @@ export function createHost(config: Config, deps: Deps = {}) {
   let managers: Managers | null = null;
   let bus: Bus | null = null;
   let stopClock: (() => void) | null = null;
+  let rooms: Rooms | null = null;
+  let tools: Tools | null = null;
   let unlock: (() => void) | null = null;
   let bootId: number | null = null;
   let previous = "first";
@@ -158,11 +166,16 @@ export function createHost(config: Config, deps: Deps = {}) {
       console.error(`[host] stopping: ${error.message}`);
       void hostApi.stop("a rule of our own broke").finally(() => process.exit(1));
     });
-    const b = createBus({ db: () => db, log });
+    const b = createBus({ log });
     bus = b;
+    // The two verbs (build plan 6.2a): rooms, and calls checked on the way in and out, sharing the old calls' gate.
+    const gates = createGates({ maxMs: deps.gateMaxMs, log, onPaper: (orbId) => !!db && onPaper(db, orbId) });
+    const rm = createRooms({ declared: () => declaredRooms(db), log });
+    rooms = rm;
     if (config.devMode) log("dev-mode", { says: "threads with hosts can reach this machine and its network" });
-    const sb = createSandboxes({ ...(deps.masterKey ? { secrets: createSecrets({ db: () => db, masterKey: deps.masterKey }) } : {}), bus: b, devMode: config.devMode, dataDir: config.dataDir, db: () => db, log, idleMs: deps.blockIdleMs, gateMaxMs: deps.gateMaxMs, onHealth: (s, bad) => trading?.healthChanged(s, bad), onThreadSaid: (s, kind, standing) => trading?.threadSaid(s, kind, standing) });
+    const sb = createSandboxes({ ...(deps.masterKey ? { secrets: createSecrets({ db: () => db, masterKey: deps.masterKey }) } : {}), bus: b, devMode: config.devMode, dataDir: config.dataDir, db: () => db, log, idleMs: deps.blockIdleMs, gates, onHealth: (s, bad) => trading?.healthChanged(s, bad), onThreadSaid: (s, kind, standing) => trading?.threadSaid(s, kind, standing) });
     sandboxes = sb;
+    tools = createTools({ tool: (name) => declaredTool(db, name), deliver: (t, orb, input, deadline) => deliverTool(db, sb, t, orb, input, deadline), gates, log });
     const reading = deps.callTimeoutMs === undefined ? {} : { timeoutMs: deps.callTimeoutMs };
     const valuation = createValuation({ db: () => db, sandboxes: sb, timeoutMs: deps.callTimeoutMs });
     valuation_ = valuation;
@@ -253,6 +266,7 @@ export function createHost(config: Config, deps: Deps = {}) {
         }),
       trading: () => (threads === null ? null : t),
       bus: () => bus,
+      rooms: () => rooms,
       valuation: () => (threads === null ? null : valuation),
       managers: () => mg,
       officer: () => off,
@@ -324,7 +338,12 @@ export function createHost(config: Config, deps: Deps = {}) {
       // Not awaited: a thread that won't start says so later, and doesn't keep the host from opening.
       for (const o of orbs) void sb.listening(o.id);
       const tickMs = deps.reflexMs ?? 1000;
-      stopClock = startClock({ bus: b, intervals: () => [...r.intervals(), ...(mcp?.intervals() ?? []).map((name) => ({ name, ms: intervalMs(name) }))], tickMs, recheckMs: tickMs * 5 });
+      const oldClock = startClock({ bus: b, intervals: () => [...r.intervals(), ...(mcp?.intervals() ?? []).map((name) => ({ name, ms: intervalMs(name) }))], tickMs, recheckMs: tickMs * 5 });
+      const clockRooms = startClockRooms({ rooms: rooms!, tickMs: Math.min(tickMs, 1000) });
+      stopClock = () => {
+        oldClock();
+        clockRooms.stop();
+      };
     }
   }
 
@@ -368,12 +387,46 @@ export function createHost(config: Config, deps: Deps = {}) {
     b.subscribe("journal.*", () => managers?.tick(), "managers");
     for (const pattern of ["journal.*.kill", "journal.*.kill.lifted"]) b.subscribe(pattern, (m) => syncIssues(d, sectorOf(m.subject)), "issues");
     for (const pattern of ["journal.*.issue.opened", "journal.*.issue.chat", "journal.*.adjustment.rejected"]) b.subscribe(pattern, (m) => officer?.tick(sectorOf(m.subject)), "the compliance officer");
-    b.subscribe("statement.*", async (m) => {
-      const orb = row(OrbIds, d.query("SELECT id, sector_id FROM orbs WHERE id = ? AND state = 'connected'").get(Number(m.subject.split(".")[1])));
-      if (!orb) return;
-      await statementHeard(d, sb, orb, m.body, (id) => trading?.askAbout(id) ?? Promise.resolve());
-      if (valuation_) await clearDust(d, valuation_, orb);
-    }, "reconciliation");
+    // Reconciliation listens to the statement room through a Listener: each statement once, and on a gap
+    // the newest is the whole truth (rooms rule 4). Until 6.2c the shipped threads publish on the old
+    // subject, and the host copies each statement into the room.
+    const rm = rooms!;
+    const statements = new Listener();
+    const joined = new Set<string>();
+    const hear = (room: string) => {
+      if (joined.has(room)) return;
+      joined.add(room);
+      rm.subscribe(room, { last: 1, who: "host", name: "reconciliation" }, async (msg) => {
+        const { items, error } = statements.take(msg);
+        const newest = items.at(-1);
+        if (!error && !newest) return;
+        const orb = row(OrbIds, d.query("SELECT id, sector_id FROM orbs WHERE id = ? AND state = 'connected'").get(Number(room.split(".")[1])));
+        if (!orb) return;
+        await statementHeard(d, sb, orb, error ? { error: error.error } : newest!.body, (id) => trading?.askAbout(id) ?? Promise.resolve());
+        if (valuation_) await clearDust(d, valuation_, orb);
+      });
+    };
+    // Every connected orb's statement room is heard from the start, as the old subscriber was.
+    const hearAll = () => {
+      for (const orb of rows(OrbIds, d.query("SELECT id, sector_id FROM orbs WHERE state = 'connected'").all())) hear(`statement.${orb.id}`);
+    };
+    hearAll();
+    b.subscribe("statement.*", (m) => {
+      const orb = Number(m.subject.split(".")[1]);
+      if (!Number.isInteger(orb) || orb <= 0) return;
+      const room = `statement.${orb}`;
+      hear(room);
+      const by = { thread: "host", orb, source: m.source };
+      const said = ThreadError.safeParse(m.body);
+      try {
+        if (said.success) rm.publishError(by, room, said.data.error);
+        else rm.publish(by, room, [{ id: m.id, time: m.time, body: m.body }]);
+      } catch (error) {
+        // Rubbish is no statement, as reconciliation always took it.
+        if (!(error instanceof RoomRefused)) throw error;
+        log("statement-refused", { orb, reason: error.message });
+      }
+    }, "statement room");
     // Push first: a venue that pushes moves the reflex at once, and the clock is the fallback.
     b.subscribe("market.*", (m) => {
       const heard = /^market\.([^.]+)\.([^.]+)\.(bar\.([^.]+)|quote)$/.exec(m.subject);
@@ -392,19 +445,20 @@ export function createHost(config: Config, deps: Deps = {}) {
       if (item) r.itemHeard(m.subject.split(".")[2]!, item);
     }, "reflex");
     b.subscribe("orders.*.report", (m) => trading?.reported(Number(m.subject.split(".")[1]), m.body), "the door");
-    b.subscribe("schedule.recheck", () => {
+    // The host's own rechecks hear a clock room (clock rule 4); `schedule.recheck` stays for the shipped threads until 6.2c.
+    rm.subscribe(clockFor(recheckMs), { last: 1, who: "host", name: "recheck" }, () => {
       if (!db) return;
+      hearAll();
       r.checkThresholds();
       managers?.tick();
       for (const orb of rows(OrbIds, d.query("SELECT id, sector_id FROM orbs WHERE state = 'connected'").all())) {
         noticeSilence(d, sb, orb, recheckMs * SILENT_RECHECKS);
         void sb.listening(orb.id);
       }
-      b.trim();
       sayWanted(r);
       officer?.tick();
       for (const { id } of rows(Id, d.query("SELECT id FROM sectors WHERE state = 'active'").all())) closeDay(d, id);
-    }, "recheck");
+    });
   }
 
   function threadForOrb(d: Database, orbId: number) {

@@ -601,6 +601,16 @@ Assets in a list, and a trade as its mode's own JSON.
 - **What it found:** a fault inside a union names only the union, "the tree is wrong". `check` goes into the kinds whose `type` matched, so the unknown-field case is refused once, at block `1.1`, for `colour`. The crate's `alloc` and `free` exports replaced the C library's in a native build and overflowed the test binaries' stack; they are `composer_alloc` and `composer_free`.
 - **Changed from the plan:** `composer.event` and `composer.answer` are hand-written, as spike 4 allows. The agent channel's binding had no name; it is `agentix:agent`, like the others
 
+### 6.2a · The host routes rooms and tools
+
+*Done 2026-11-13, in about three hours of the worker's time.*
+
+**What was built.** In host-old, beside the old subjects: `infrastructure/rooms.ts`, the router for rooms, which checks each publish against what the thread declared and each body against the room's schema, fills in `{orb}` and keeps those rooms private, keeps only the newest list of each room, hands it to a new listener at once, and tells a room's thread its rooms with listeners and the longest `last` each, up to `max`. `Listener` remembers the last id per room, posts only what is after it, and reports a gap. `infrastructure/tools.ts` is `call`: the input checked, the caller checked against `calls` (and only the door for a tool that moves money), many jobs in order, `timeout` past the deadline, `invalid` for a bad input or output. The gate moved, unchanged, into `infrastructure/gate.ts`, shared by the old calls and `call` (errors rules 7 to 10). The host publishes `clock.<interval>` for each interval listened to, on whole multiples since the epoch, with recent ticks. `bus_log` is dropped by migration 0023, and the bus lost `since`, `trim`, `KEEP_LOGGED` and its per-subject `seq`. Reconciliation hears the statement room through a `Listener`, and the host's rechecks hear `clock.<n>s`. `host-old/tests/bus.test.ts` runs the rooms page's cases and names each rule it proves.
+
+- **Spike 1, long lists on a busy room:** a 1,000-item bar list to 10 listeners each second, and a 200-item quote list to the same 10 ten times a second, one HTTP request per message per listener as the router sends today, for 20 seconds: 3.4 MB a second and 2.1% of one core, the listeners' side counted too. Under 5%, so lists go as they are, and rooms rule 1 is unchanged.
+- **What it found:** until 6.2c the shipped threads publish their statement on the old subject, so the host copies each into the `statement.{orb}` room, one item a message, as the statement room's page has it, and reconciliation listens there. The host's own rechecks moved to a clock room, which can't be shorter than `1s` (clock rule 7): tests that set the reflex to 20 ms now recheck once a second. The old call path would have shut the gate a second time after `call` did, so `call` reaches the thread through an ungated `sandboxes.tool`.
+- **Changed from the plan:** the host's listeners on `market.*`, `data.*` and `orders.*.report` stay on the old subjects, since the shipped threads publish only there until 6.2c; the statement and the recheck moved. No thread hears its `last` yet: the router computes it, and the kit delivers it in 6.2b
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.

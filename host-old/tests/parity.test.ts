@@ -377,7 +377,9 @@ describe("blocks reading what threads broadcast, live", () => {
       expect([row, SPOKEN[row] !== undefined]).toEqual([row, true]);
       await until(subject(SPOKEN[row]!), `someone speaking on ${row}`);
     }
-    const listeners = (await w.call("GET", "/bus")).body.subscribers.map((s: any) => s.name);
+    // Reconciliation listens to the statement room since build plan 6.2a, so the rooms' listeners count too.
+    const seen = (await w.call("GET", "/bus")).body;
+    const listeners = [...seen.subscribers, ...seen.rooms].map((s: any) => s.name);
     for (const name of ["reflex", "reconciliation", "the door", "the compliance officer", "thread:quote-dex:" + orb]) expect(listeners).toContain(name);
   }, 60_000);
 });

@@ -43,7 +43,7 @@ function world(extra: Record<string, string> = {}) {
   migrate(db);
   const log = () => {};
   discoverReleases(db, threads, dataDir, log);
-  const bus = createBus({ db: () => db, log });
+  const bus = createBus({ log });
   const sb = createSandboxes({ dataDir, db: () => db, log, bus });
   const w = { sb, db, clients: [] as Client[] };
   worlds.push(w);

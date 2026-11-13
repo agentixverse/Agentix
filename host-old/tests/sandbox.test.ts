@@ -103,7 +103,7 @@ function world(extra?: (threads: string) => void): World {
   const logs: object[] = [];
   const log = (event: string, detail?: Record<string, unknown>) => void logs.push({ event, ...detail });
   discoverReleases(db, threads, dataDir, log);
-  const bus = createBus({ db: () => db, log });
+  const bus = createBus({ log });
   const sandboxes = createSandboxes({ dataDir, db: () => db, log, bus });
   const { sector } = createSector(db, { command_id: "sector-cmd-1", name: "S", mode: "paper" });
   const w: World = {
@@ -191,11 +191,15 @@ describe("the bus, from a thread (build plan 1.3)", () => {
 
   test("a thread can't publish outside its subjects, or for another orb", async () => {
     const { w, a, b } = pubWorld();
+    // The bus keeps no log (build plan 6.2a), so what reached orb b is what a subscriber heard.
+    const heard: unknown[] = [];
+    w.bus.subscribe(`orders.${b}.report`, (m) => void heard.push(m.body));
     const publish = (subject: string) => w.sandboxes.call(w.scope("pub-net", a), "probe/publish", { subject }) as Promise<any>;
     expect((await publish("market.binance.ETH-USDC.bar.1h")).refused).toContain("403");
     expect((await publish(`orders.${b}.report`)).refused).toContain("403");
     expect((await publish(`orders.${a}.report`)).published).toBe(true);
-    expect(w.bus.since(`orders.${b}.report`, 0)).toEqual([]);
+    await w.bus.drain();
+    expect(heard).toEqual([]);
   });
 
   test("a thread that declares no subjects has no bus at all", async () => {

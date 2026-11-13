@@ -5,7 +5,7 @@ description: "The room clock.<interval> is the host's clock."
 
 import Body from "/snippets/schema/room.clock.mdx";
 
-<Note>**Settled, not built.** Build plan 6.2a. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** The host publishes the clock rooms, and its own rechecks listen to one (build plan 6.2a). A thread names them in `listens` through the kit, build plan 6.2b. [How to read the spec](/reference/conventions).</Note>
 
 A clock room carries the passing of an interval. The host publishes it.
 

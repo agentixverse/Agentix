@@ -123,7 +123,7 @@ function world(extra: Record<string, object> = {}, mode: "paper" | "live" = "pap
   const db = openDatabase(join(dataDir, "agentix.db"));
   migrate(db);
   discoverReleases(db, threads, dataDir, () => {});
-  const bus = createBus({ db: () => db, log: () => {} });
+  const bus = createBus({ log: () => {} });
   const sb = createSandboxes({ dataDir, db: () => db, log: () => {}, bus });
   worlds.push({ sb, db });
   const { sector } = createSector(db, { command_id: "s", name: "S", mode });

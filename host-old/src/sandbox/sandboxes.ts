@@ -19,6 +19,7 @@ import type { Part } from "../composition/readiness";
 import { SANDBOX_ENDING, SANDBOX_STOPPABLE, sandboxMachine, type SandboxState } from "../lifecycle/machines";
 import { byHash, loadRelease } from "../threads/releases";
 import { onPaper } from "../threads/paper";
+import { createGates, type Gates } from "../infrastructure/gate";
 import { workerdConfig } from "./config";
 
 export class ThreadUnavailable extends Error {}
@@ -36,8 +37,6 @@ export class ThreadSaysNo extends ThreadUnavailable {
   }
 }
 
-const FIRST_WAIT_MS = 1_000;
-const LONGEST_GUESS_MS = 60_000;
 
 export type Scope = { release_hash: string; thread: string; orb_id: number; sector_id: number };
 
@@ -93,7 +92,7 @@ function workerdBinary(): string | null {
 // Unix sockets, not ports: nothing listens on TCP, so nothing else on the machine can dial a
 // worker (16 F03). macOS caps a socket path at 104 characters, so they can't live in the data
 // folder. The folder is private; if someone else made it, we refuse rather than use it.
-function socketFolder(dataDir: string): string {
+export function socketFolder(dataDir: string): string {
   const dir = join(tmpdir().length < 30 ? tmpdir() : "/tmp", `agx-${sha256(dataDir).slice(0, 12)}`);
   if (!existsSync(dir)) mkdirSync(dir, { mode: 0o700 });
   const s = lstatSync(dir);
@@ -128,23 +127,26 @@ export function createSandboxes(deps: {
   secrets?: Secrets;
   /** The longest a rate limit is a wait: past it, nobody can check the orb. */
   gateMaxMs?: number;
+  /** The gates, shared with `call` (build plan 6.2a). Made here when not given. */
+  gates?: Gates;
 }) {
   const { dataDir, log } = deps;
   const secrets = deps.secrets ?? createSecrets({ db: deps.db, masterKey: () => keychainKey(dataDir) });
   const root = join(dataDir, "sandboxes");
   const live = new Map<string, Live>();
-  const gateMaxMs = deps.gateMaxMs ?? 300_000;
   // One per thread, since a venue limits by account or machine. A paper account is one orb's.
-  type Gate = { until: number; waitMs: number; since: number };
-  const gates = new Map<string, Gate>();
-  const gateKey = (s: Pick<Scope, "thread" | "orb_id">) => {
-    const d = deps.db();
-    return d && s.orb_id !== 0 && onPaper(d, s.orb_id) ? `${s.thread}:${s.orb_id}` : s.thread;
-  };
-  const shut = (s: Pick<Scope, "thread" | "orb_id">) => {
-    const gate = gates.get(gateKey(s));
-    return gate && gate.until > Date.now() ? gate : null;
-  };
+  const gates =
+    deps.gates ??
+    createGates({
+      maxMs: deps.gateMaxMs,
+      log,
+      onPaper: (orbId) => {
+        const d = deps.db();
+        return !!d && onPaper(d, orbId);
+      },
+    });
+  const gateMaxMs = gates.maxMs;
+  const shut = gates.shut;
   const said = new Map<string, "unauthorized" | "venue_down">();
   const startingNow = new Map<string, Promise<Live>>();
   let stopped = false;
@@ -490,16 +492,8 @@ export function createSandboxes(deps: {
     }
   }
 
-  /** Past the venue's say, at most the longest we'd wait. With no say, it starts small and doubles. */
-  function shutGate(scope: Scope, retryAfterMs?: number) {
-    const was = gates.get(gateKey(scope));
-    const waitMs = Math.min(retryAfterMs ?? (was ? was.waitMs * 2 : FIRST_WAIT_MS), retryAfterMs ? gateMaxMs : LONGEST_GUESS_MS);
-    gates.set(gateKey(scope), { until: Date.now() + waitMs, waitMs, since: was?.since ?? Date.now() });
-    log("gate-shut", { thread: scope.thread, wait_ms: waitMs });
-  }
-
   /** One JSON-RPC call, as a request on the bus. Replies are parsed, never trusted, and timeouts count against health. */
-  async function call(scope: Scope, method: string, params: unknown, timeoutMs = CALL_TIMEOUT_MS, o: { urgent?: boolean } = {}): Promise<unknown> {
+  async function call(scope: Scope, method: string, params: unknown, timeoutMs = CALL_TIMEOUT_MS, o: { urgent?: boolean; ungated?: boolean } = {}): Promise<unknown> {
     // The one way into any worker, so the one place an archived orb is refused (RC9). Orb 0 is
     // no orb: pure code, which has nothing to archive.
     if (scope.orb_id !== 0) {
@@ -509,7 +503,7 @@ export function createSandboxes(deps: {
     // Routine reads wait, without calling. An action always goes: the door decides what may leave,
     // and a kill has to be able to get out.
     const gate = shut(scope);
-    if (gate && method === "resources/read" && !o.urgent) {
+    if (gate && method === "resources/read" && !o.urgent && !o.ungated) {
       throw new ThreadSaysNo(`${scope.thread} is rate limited for another ${gate.until - Date.now()} ms`, "rate_limited", gate.until - Date.now(), gate.since);
     }
     const s = await get(scope);
@@ -542,15 +536,15 @@ export function createSandboxes(deps: {
       const message = `${scope.thread}: ${decoded.failed.message ?? "error"}`;
       const why = ThreadSaid.safeParse(decoded.failed.data);
       if (!why.success) throw new ThreadUnavailable(message);
-      if (why.data.kind === "rate_limited") shutGate(scope, why.data.retry_after_ms);
+      if (why.data.kind === "rate_limited" && !o.ungated) gates.shutFor(scope, why.data.retry_after_ms);
       if ((why.data.kind === "unauthorized" || why.data.kind === "venue_down") && scope.orb_id !== 0) {
         said.set(key, why.data.kind);
         deps.onThreadSaid?.(scope, why.data.kind, true);
       }
-      throw new ThreadSaysNo(message, why.data.kind, why.data.retry_after_ms, gates.get(gateKey(scope))?.since);
+      throw new ThreadSaysNo(message, why.data.kind, why.data.retry_after_ms, gates.since(scope));
     }
     // An answer after the wait is what ends it. One during it, such as a close's, doesn't: the venue said how long.
-    if (!shut(scope)) gates.delete(gateKey(scope));
+    if (!o.ungated) gates.answered(scope);
     const standing = said.get(key);
     if (standing) {
       said.delete(key);
@@ -580,6 +574,19 @@ export function createSandboxes(deps: {
     call(scope: Scope, method: string, params: unknown, timeoutMs?: number) {
       if (method === "resources/read") throw new BrokenRule("a read goes through the gateway");
       return call(scope, method, params, timeoutMs);
+    },
+    /**
+     * One tool, for `call` (infrastructure/tools.ts), which checks it and keeps the gate itself: the
+     * thread's output, or what it said in the one error shape. Over the shipped threads' MCP `tools/call`
+     * until the kit, build plan 6.2b.
+     */
+    async tool(scope: Scope, name: string, input: unknown, timeoutMs: number): Promise<{ output: unknown } | { error: unknown }> {
+      try {
+        return { output: await call(scope, "tools/call", { name, arguments: input }, timeoutMs, { ungated: true }) };
+      } catch (error) {
+        if (!(error instanceof ThreadSaysNo)) throw error;
+        return { error: { kind: error.kind, message: error.message, ...(error.retryAfterMs !== undefined ? { retry_after_ms: error.retryAfterMs } : {}) } };
+      }
     },
     /** How long a thread's gate stays shut, and how long it has been. Null while it's open. */
     gateOf: (s: Pick<Scope, "thread" | "orb_id">) => {
@@ -621,7 +628,7 @@ export function createSandboxes(deps: {
       if (!scope) return;
       const key = `${scope.thread}:${scope.orb_id}`;
       if (!why) {
-        if (!shut(scope)) gates.delete(gateKey(scope));
+        gates.answered(scope);
         const standing = said.get(key);
         if (standing) {
           said.delete(key);
@@ -629,7 +636,7 @@ export function createSandboxes(deps: {
         }
         return;
       }
-      if (why.kind === "rate_limited") shutGate(scope, why.retry_after_ms);
+      if (why.kind === "rate_limited") gates.shutFor(scope, why.retry_after_ms);
       if (why.kind === "unauthorized" || why.kind === "venue_down") {
         said.set(key, why.kind);
         deps.onThreadSaid?.(scope, why.kind, true);

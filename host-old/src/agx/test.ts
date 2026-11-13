@@ -100,7 +100,7 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
     discoverReleases(db, threads, dataDir, () => {});
     // A flagged release waits for you at install. Here you asked for it to be tested, and the flags are reported.
     for (const r of listReleases(db)) if (r.state === "scanned") trustRelease(db, r.hash);
-    const bus = createBus({ db: () => db, log: () => {} });
+    const bus = createBus({ log: () => {} });
     const secrets = createSecrets({ db: () => db, masterKey: async () => randomBytes(32) });
     const sb = createSandboxes({ dataDir, db: () => db, log: () => {}, bus, secrets, offline });
     worlds.push({ sb, close: () => db.close() });

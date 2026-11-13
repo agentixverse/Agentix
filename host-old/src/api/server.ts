@@ -123,6 +123,8 @@ export type Api = {
   db: () => Database | null;
   trading: () => Trading | null;
   bus: () => Bus | null;
+  /** The rooms' listeners, shown beside the old bus's subscribers (build plan 6.2a). */
+  rooms?: () => { listeners(): { name: string; room: string; last: number; queued: number }[] } | null;
   /** The endpoint for outside assistants, with its own token. Null until it exists. */
   mcp: () => { fetch(req: Request): Promise<Response> } | null;
   secrets: () => Secrets;
@@ -362,7 +364,7 @@ export function serve(api: Api) {
         }
     },
     "GET /bus": async (_) => {
-        return json(api.bus()?.stats() ?? { subjects: {}, subscribers: [] });
+        return json({ ...(api.bus()?.stats() ?? { subjects: {}, subscribers: [] }), rooms: api.rooms?.()?.listeners() ?? [] });
     },
     "GET /sectors/:id/kills": async ({ db, num, at }) => {
         return json(standingKills(db, sectors.getSector(db, num(at)).id));
