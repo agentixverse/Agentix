@@ -38,10 +38,10 @@ The sizes are guesses, measured against what already happened: the old host, eve
 | Size | Steps in phases 6 to 11 | Each | All of them |
 |---|---|---|---|
 | Small | 2 | up to an hour | about 2 hours |
-| Medium | 21 | one to two hours | about 31 hours |
+| Medium | 20 | one to two hours | about 30 hours |
 | Large | 26 | two to four hours | about 78 hours |
 
-**Phases 6 to 11, 49 steps, about 111 hours, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
+**Phases 6 to 11, 48 steps, about 110 hours, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
 
 When a step finishes, the history records how long it really took, and the guesses for the steps after it are corrected from that.
 
@@ -51,7 +51,7 @@ When a step finishes, the history records how long it really took, and the guess
 |---|---|
 | Built | sectors, orbs, threads in sandboxes, the door, the kill switch, reconciliation, the paper venue, tests in the studio, and strategies as flat blocks. `spot` is the one built mode, and it has traded on the Binance test network |
 | Written but not built | everything in phase 6: the composer, rooms and tools, the order block, missions with a journal, one scout per mission |
-| Next | step 6.2d |
+| Next | step 6.2e |
 
 | Phase | Is | Steps | Size |
 |---|---|---|---|
@@ -150,7 +150,7 @@ The docs are already written on the answer shown, so no step waits for your answ
 | 12 | May the scout change a running strategy? | only a value you bound to a range | 6.4b, 6.7d |
 | 13 | How long does the runtime wait for a tool before going on without it? | 2 seconds | 6.6a |
 | 14 | Events arrive faster than they are handled. What is dropped? | waiting messages of one room merge into the newest. Nothing from the door, the scout or you is ever dropped | 6.6a |
-| 15 | Which data tools does the scout get? | every tool that only reads, under its thread's name, plus one tool to listen to a room | 6.2d, 6.7b |
+| 15 | Which data tools does the scout get? | every tool that only reads, under its thread's name, plus one tool to listen to a room. The reading part is built so in 6.2d, as recommended; the listening tool waits for 6.7b | 6.7b |
 | 16 | The scout is down while a block sends it a note. Kept or lost? | kept: the note is a journal entry | 6.7b, 6.7d |
 | 17 | What is in the first version and what waits? | **Decided 2026-11-12: yes,** the "In v1" table on each composer page | — |
 | 18 | Once `POST /missions` is gone, how do tests start a trade? 39 calls in 13 test files use it | replaced by decision 34 | 7.1 |
@@ -179,7 +179,7 @@ The docs are already written on the answer shown, so no step waits for your answ
 | 43 | How big may a strategy grow? | 500 blocks and groups, 16 deep, 1,000 lists on one connection; a store holds 16 values of up to 1 KB each | 6.4c |
 | 44 | A formula's cost limit? | 100,000 (CEL rule 8) | 6.5 |
 | 45 | A thread's `store` quota? | 100 MB per thread; built so in 6.2c | — |
-| 46 | Does Agentix serve MCP to outside assistants? | **Decided: no.** Agents call tools directly; the endpoint, its token and its screen are removed | 6.2d |
+| 46 | Does Agentix serve MCP to outside assistants? | **Decided: no.** Agents call tools directly; the endpoint, its token and its screen are removed. Built so in 6.2d | — |
 | 47 | Is the final host one Rust process that never starts another, with threads run inside it in Wasm? | open. [The future shape](future-shape.md) argues yes, for one tradespace per VM in 500 MB | 10.1a |
 | 48 | Replace the shadow with expectations? | **Decided: yes.** Each order is measured against its expectations, and what the scout changed is a test you ask for | 8.2a, 8.2b |
 | 49 | Drop the orb's `funding` setting, and the wrapped MCP server? | **Decided: yes.** The venue says what an account can hold; the books name each amount's source; a thread may call any API | 12.1 |
@@ -250,49 +250,7 @@ One file per block and per group, so a new block is one new file and nothing els
 
 Steps 6.1e and 6.3 to 6.6b build the composer itself, in Rust, and can be tested with no host. Steps 6.2a to 6.2e move the old host and its threads onto rooms and tools. Steps 6.7a to 6.10b join the composer to the host.
 
-**The order to build them in.** Mostly by number, with two changes: 6.4a, then 6.5, then 6.3, then 6.4b, since a connection's names are values a formula reads, so formulas come before connections, and both come before blocks run; and 6.7c before 6.7b, since the scout's journal needs the mission's states; 6.2e after 6.2d, since 6.2d moves the last readers of the old addresses, so 6.2e can delete MCP outright. 6.1e needs 6.1a's schemas. 6.1d and 6.2a to 6.2e need nothing from the Rust steps, so a second worker can take them side by side with 6.1e to 6.6b.
-
-#### 6.2d Agents and `agx test` use rooms and tools, and the MCP endpoint goes
-
-**What it is.** Agents get every read-only tool under its thread's name through `call`. `agx test` checks rooms and tools. Agentix serves no MCP to anyone: the endpoint built in 3.1c for assistants outside Agentix is removed, by decision 46.
-
-**Size.** medium
-
-**Read first.** `docs/reference/threads/tools/overview.mdx` ("What an agent gets") · `docs/reference/threads/conformance.mdx` · `host-old/src/api/mcp.ts` · `host-old/src/agents/reads.ts` · `host-old/src/agx/test.ts`
-
-**Finished shape.**
-
-Exists after this step:
-- Agents inside Agentix get one tool per read-only tool on their orb, plus every installed data thread's tools, called with `call`, each answer marked as evidence and cut at 64 KB, and each call still written as `agent.read` where it is today, in the sector's journal (tools "What an agent gets"; rules 8 and 9). `agentix.journal`, and `agent.read` in the mission's journal, are 6.7b's.
-- `agx test` checks, with the two verbs: every declared room and tool exists and nothing else answers; a room's lists agree with its `history` tool and no id's body changes; a `pure` tool answers the same twice (conformance "What it checks", first three rows).
-
-Gone after this step (all in `host-old/src/`):
-- The 6.2c bridge in `sandboxes.read` (`bridgeRead`: URI to tool for kit threads), with its last callers.
-- `api/mcp.ts` whole: `POST /mcp`, `toResource`, `fromResource`, `subjectOf`, `Wanted`, resources as `agentix://orb/<n>/<thread>/…`, `raise_kill` and `agentix.orbs` for an outside assistant.
-- `mcp.token` in the data folder, and the code that writes and checks it.
-- `@modelcontextprotocol/server` and `@modelcontextprotocol/client` from every `package.json`.
-- The `/mcp` route in `api/server.ts`, and its wiring in `composition/host.ts`.
-- `sandboxes.read`, once `agx test` and the agents read through `call`.
-- `agents/reads.ts`'s generation of one tool per URI template.
-- `agx/test.ts`'s checks written against URIs (`broadcasts`, and `orders` reading `status://`), rewritten on `call` and `subscribe`.
-- `host-old/tests/mcp.test.ts` and `host-old/tests/mcp-endpoint.test.ts`.
-
-**Spikes.** None.
-
-**Do.**
-- [ ] Failing tests for `threads/tools/overview.8` and `.9`, and for the first three rows of conformance "What it checks", each test named for its row.
-- [ ] Agents' tools from the declared surface, through `call`.
-- [ ] `agx test` on the two verbs, with the room-against-history and `pure` checks.
-- [ ] Remove the MCP endpoint, its token and its dependency.
-
-**Waits on you.** Decision 15 (which data tools the scout gets). Decision 46 is settled: no MCP endpoint.
-
-**Done when.**
-- `cd host-old && bun test tests/agx.test.ts` and the agents' tool tests pass.
-- `rg -n "modelcontextprotocol|mcp\.token|/mcp\b|sandboxes\.read" host-old/src host-old/package.json` prints nothing.
-- `bun run agx test ./threads/paper-net`, `bun run agx test ./threads/paper-dex --paper` and `bun run agx test ./threads/binance-testnet` all pass.
-- The tests skipped for 6.2d pass, unskipped, under their old titles: `host-old/tests/agx.test.ts` "what it ships: paper-dex with the paper entry, and paper-net" and "exit 0 with no failures, 1 with one, 2 for a wrong command; --json is the report"; `host-old/tests/mcp-endpoint.test.ts` "what is broadcast arrives, with its data; asking wakes the thread; leaving stops it" and "the statement of an orb is heard" are deleted with the endpoint (decision 46).
----
+**The order to build them in.** Mostly by number, with two changes: 6.4a, then 6.5, then 6.3, then 6.4b, since a connection's names are values a formula reads, so formulas come before connections, and both come before blocks run; and 6.7c before 6.7b, since the scout's journal needs the mission's states; 6.2e after 6.2d, which moved the last readers of the old addresses (built), so 6.2e can delete MCP outright. 6.1e needs 6.1a's schemas. 6.1d and 6.2a to 6.2e need nothing from the Rust steps, so a second worker can take them side by side with 6.1e to 6.6b.
 
 #### 6.2e The old kit and MCP are gone
 
@@ -309,15 +267,17 @@ Exists after this step:
 - `sandboxes.ask` and `sandboxes.instrument` reaching a thread only through its kit link.
 - The host's own `stop` named `stop_loss` inside, as the spot order and the manifests say it (spot "What each type needs").
 - host-old's own additions to the report and the statement put on their pages or removed.
+- The door's `trade` and `cancel` in the tools' spec shapes (`type` and `stop_loss`, not `order_type`, `effect` and `stop`), so `agx test` sends orders through `call` as the door does, not to the sandbox directly (6.2d left it so, `agx/test.ts` `orders`).
+- `fault-dex` on the kit, so `agx test` fails it for its faults, not only for not speaking `agentix:thread` (`agx.test.ts` "fault-dex, which misbehaves on purpose, fails").
 
 Gone after this step (all in `host-old/src/` unless named):
 - `threads/mcp.ts` (`mcpRequest`, `mcpHeaders`, `decode`) and the `server/discover` readiness check. `MCP_VERSION` stays, moved into `reflex/blocks.ts`, which uses it until 6.10a removes that file.
 - The old kit: `threads/kit/mcp.ts` (`agentix:mcp`, `serve`), `threads/kit/broadcast.js` (`agentix:broadcast`, `heard`), `threads/kit/paper-entry.js`, and the old modules `threads/kit/build.ts` bundles.
-- The address read behind `sandboxes.ask` and `sandboxes.instrument` for a thread still on MCP, `oldAddress`, and the `/orb` routes that read at an address (`sandboxes.read` itself goes in 6.2d).
+- The address read behind `sandboxes.ask`, `sandboxes.instrument` and `sandboxes.tool` for a thread still on MCP: `oldAddress`, `sandboxes.readAt` (which the fixture threads' own tests in `outbound`, `sandbox` and `secrets` call), and the `/orb` routes that read at an address. `sandboxes.read` went in 6.2d.
 - The old subjects: `bar.<interval>`, `schedule.recheck`, `wanted.<thread>`, `callSubject` (`mcp.<thread>.<orb>.<hash>`), request and reply over `_inbox.*`, `latestOnly` and `subjectMatches` in `infrastructure/bus.ts`, and the host's copy of the old subjects into rooms.
 - The manifest fields `publishes`, `subscribes` and `reads`, and their checks in `threads/manifest.ts`.
 - `threads/gateway.ts`'s `STANDARD` table of URI templates.
-- `@modelcontextprotocol/server` as a dependency of any thread.
+- `@modelcontextprotocol/server` from `host-old/package.json`, its last user being the old kit (6.2d removed the client and the endpoint).
 
 **Spikes.** None.
 
@@ -331,6 +291,7 @@ Gone after this step (all in `host-old/src/` unless named):
 **Done when.**
 - `rg -n "agentix:mcp|agentix:broadcast|callSubject|schedule\.recheck|wanted\." host-old/src threads --glob '!reflex/blocks.ts'` prints nothing.
 - `rg -n "(instruments|market|status|statement|reports|journal)://" host-old/src threads` prints nothing.
+- `rg -n "modelcontextprotocol|/mcp\b|readAt" host-old/src host-old/package.json` prints nothing.
 - `bun run test` passes.
 
 ---
@@ -2661,10 +2622,10 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | The law pages on the new design | `docs/reference/laws/state-machine.mdx` and `permutations.mdx`: missions that explore and go live, blocks with seven states, one scout with no state; `bun run state:check` | the new machines built, each held to its diagram: blocks (6.4b), the runtime's asks (6.6a, 6.6b), missions and the scout (6.7a to 6.7d); S1 to S13 and L1 to L3 checked on the real code by the simulator (11.1a to 11.1c) | 6.4b, 6.6a, 6.6b, 6.7a, 6.7b, 6.7c, 6.7d, 11.1a, 11.1b, 11.1c |
 | Tests in the studio | `POST /tests`, `GET /tests/:id`, `POST /tests/:id/cancel` | a test is the whole deployment, on one pair, in a sandbox: it becomes a replay through the composer. A screen | 6.10a, 9.2e |
 | A host's insides | `GET /bus`, `GET /sandboxes`, `POST /orbs/:id/drills` | nothing: for authors and tests, so no screen | — |
-| Outside assistants | `POST /mcp`, with the token in `mcp.token` | nothing: removed by decision 46 | 6.2d |
-| Agents' reads | tools made from a manifest, recorded as `agent.read` | the same two verbs as everyone (6.2d), in the mission's journal (6.7b). Showing them in the views | 6.2d, 6.7b, 8.1a |
-| `agx test` | `bun run agx test` | checks for rooms and tools. A page drawing the same report | 6.2b to 6.2d, 9.3 |
-| A thread's data | rooms and `call` in the host (6.2a); `agentix:thread`, with the rooms and tools a capability implies (6.2b); `paper-net`, `paper-dex` and `binance-testnet` on the kit, its pushed bars held in a Durable Object, the host's readers on tools and its listeners on rooms, and a kit paper account speaking on the clock (6.2c) | the test-fixture threads moved to the kit; the old subjects, the old kit, the MCP client, `sandboxes.read` and its address translation, and the old manifest fields gone (6.2e); agents and `agx test` on the same two verbs (6.2d) | 6.2d, 6.2e |
+| Outside assistants | nothing: the endpoint and `mcp.token` were removed by decision 46 (6.2d) | nothing | — |
+| Agents' reads | every read-only tool on the orb and of each data thread, through `call`, as evidence cut at 64 KB, recorded as `agent.read` with its tool and input in the sector's journal (6.2d) | in the mission's journal with the answer, `agentix.journal`, and a tool to listen to a room (6.7b). Showing them in the views | 6.7b, 8.1a |
+| `agx test` | `bun run agx test`, with `call` and `subscribe`: what answers, a room against its history, a `pure` tool twice (6.2d) | orders through `call` once the door's trade has the tool's shape, and `fault-dex` on the kit (6.2e). A page drawing the same report | 6.2e, 9.3 |
+| A thread's data | rooms and `call` in the host (6.2a); `agentix:thread`, with the rooms and tools a capability implies (6.2b); `paper-net`, `paper-dex` and `binance-testnet` on the kit, its pushed bars held in a Durable Object, the host's readers on tools and its listeners on rooms, and a kit paper account speaking on the clock (6.2c); agents and `agx test` on the same two verbs, `sandboxes.read` and the MCP client gone (6.2d) | the test-fixture threads moved to the kit; the old subjects, the old kit, `@modelcontextprotocol/server`, `readAt` and the address translation, and the old manifest fields gone (6.2e) | 6.2e |
 | A thread's store | `store`, a binding of its own: a thread's keys in `thread_store`, one store per thread, 100 MB (6.2c) | read-only in a test (store rule 4), when a test becomes a replay (6.10a) | 6.10a |
 | The scout before an opening | `sectors.scout_on`, and `judge()` at the door | one scout per mission, which speaks only when a block asks | 6.7b, 6.8c |
 | Outbound network | `hosts` in the manifest | showing them at install | 9.2d |

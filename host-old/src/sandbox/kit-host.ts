@@ -14,7 +14,7 @@ export function sandboxesWithKit(deps: Omit<Parameters<typeof createSandboxes>[0
   const gates =
     deps.gates ??
     createGates({ log: deps.log, onPaper: () => false, ...(deps.gateMaxMs === undefined ? {} : { maxMs: deps.gateMaxMs }) });
-  const tools = createTools({ tool: (name) => declaredTool(deps.db(), name), deliver: (t, orb, input, deadline) => deliverTool(deps.db(), sandboxes, t, orb, input, deadline), gates, log: deps.log });
+  const tools = createTools({ tool: (name, orb) => declaredTool(deps.db(), name, orb), deliver: (t, orb, input, deadline) => deliverTool(deps.db(), sandboxes, t, orb, input, deadline), gates, log: deps.log });
   sandboxes = createSandboxes({ ...deps, gates, kit: { rooms, tools: () => tools, declared: () => declaredRooms(deps.db()) } });
   return { sandboxes, rooms, tools };
 }

@@ -20,7 +20,6 @@ import { createReflex, type Reflex } from "../reflex/reflex";
 import { createManagers, type Managers } from "../agents/managers";
 import { toModel } from "../agents/model";
 import { readTools } from "../agents/reads";
-import { createMcpEndpoint, type McpEndpoint, type Wanted } from "../api/mcp";
 import { intervalMs } from "../reflex/bars";
 import { createScout, noModel } from "../agents/scout";
 import { moveTest, prepareBatch, readSetup, runInSandbox } from "../reflex/studio";
@@ -47,7 +46,6 @@ import { readBars } from "../reflex/bars";
 import { createTrading, type Trading } from "../trading/trading";
 import { threadFor } from "../trading/door";
 import { CONNECT_JOB, connectHandler, requeueUnconnected, type ThreadCaller } from "../tradespace/connect";
-import { sameAssets } from "../modes/assets";
 
 /** One recovery step. Each flow that has something to resolve adds its own. */
 export type Recoverer = { name: string; run(db: Database): Promise<void> | void };
@@ -97,7 +95,6 @@ export function createHost(config: Config, deps: Deps = {}) {
   let db: Database | null = null;
   let queue: HostQueue | null = null;
   let server: ReturnType<typeof serve> | null = null;
-  let mcp: McpEndpoint | null = null;
   let wantedOf = new Set<string>();
   let sandboxes: Sandboxes | null = null;
   let trading: Trading | null = null;
@@ -179,7 +176,7 @@ export function createHost(config: Config, deps: Deps = {}) {
     if (config.devMode) log("dev-mode", { says: "threads with hosts can reach this machine and its network" });
     const sb = createSandboxes({ ...(deps.masterKey ? { secrets: createSecrets({ db: () => db, masterKey: deps.masterKey }) } : {}), bus: b, devMode: config.devMode, dataDir: config.dataDir, db: () => db, log, idleMs: deps.blockIdleMs, gates, kit: { rooms: rm, tools: () => tools, declared: () => declaredRooms(db) }, onHealth: (s, bad) => trading?.healthChanged(s, bad), onThreadSaid: (s, kind, standing) => trading?.threadSaid(s, kind, standing) });
     sandboxes = sb;
-    tools = createTools({ tool: (name) => declaredTool(db, name), deliver: (t, orb, input, deadline) => deliverTool(db, sb, t, orb, input, deadline), gates, log });
+    tools = createTools({ tool: (name, orb) => declaredTool(db, name, orb), deliver: (t, orb, input, deadline) => deliverTool(db, sb, t, orb, input, deadline), gates, log });
     const reading = deps.callTimeoutMs === undefined ? {} : { timeoutMs: deps.callTimeoutMs };
     const valuation = createValuation({ db: () => db, sandboxes: sb, timeoutMs: deps.callTimeoutMs });
     valuation_ = valuation;
@@ -189,9 +186,9 @@ export function createHost(config: Config, deps: Deps = {}) {
     const t = trading;
     const model = toModel(config.model);
     const runner = createRunner({ model, dataDir: config.dataDir, ...(deps.agentBudgetPerHour !== undefined ? { budgetPerHour: deps.agentBudgetPerHour } : {}) });
-    const mg = createManagers({ db: () => db, runner, sandboxes: sb, trading: t, log });
+    const mg = createManagers({ db: () => db, runner, sandboxes: sb, tools: () => tools, trading: t, log });
     managers = mg;
-    const off = createOfficer({ db: () => db, runner, sandboxes: sb, valuation, log, ...(deps.reviewEveryMs !== undefined ? { reviewEveryMs: deps.reviewEveryMs } : {}) });
+    const off = createOfficer({ db: () => db, runner, sandboxes: sb, tools: () => tools, valuation, log, ...(deps.reviewEveryMs !== undefined ? { reviewEveryMs: deps.reviewEveryMs } : {}) });
     officer = off;
     // Live bars come from the thread that trades the pair, the same as any other read.
     const r = createReflex({
@@ -200,7 +197,7 @@ export function createHost(config: Config, deps: Deps = {}) {
       evaluate,
       dataDir: config.dataDir,
       log,
-      judge: model ? createScout(model, config.scoutMs, (s, onRead, deadlineAt) => readTools({ db: () => db, sandboxes: sb }, { by: { kind: "scout" }, sectorId: s.sector_id, orbId: s.orb_id, deadlineAt, onRead })) : noModel,
+      judge: model ? createScout(model, config.scoutMs, (s, onRead, deadlineAt) => readTools({ db: () => db, tools: () => tools }, { by: { kind: "scout" }, sectorId: s.sector_id, orbId: s.orb_id, deadlineAt, onRead })) : noModel,
       venueOf: (dep) => threadForOrb(db!, dep.orb_id).name,
       readBars: async (dep, from, to) => {
         const d = db!;
@@ -244,19 +241,9 @@ export function createHost(config: Config, deps: Deps = {}) {
     queue = q;
     checkStop();
 
-    mcp = createMcpEndpoint({
-      token: loadToken(join(config.dataDir, "mcp.token")),
-      db: () => db,
-      sandboxes: sb,
-      bus: () => bus,
-      onWantedChanged: () => {
-        if (reflex) sayWanted(reflex);
-      },
-    });
     server = serve({
       port: config.port,
       token: loadToken(join(config.dataDir, "api.token")),
-      mcp: () => mcp,
       secrets: () => sb.secrets,
       status,
       db: () => db,
@@ -342,7 +329,7 @@ export function createHost(config: Config, deps: Deps = {}) {
       // Not awaited: a thread that won't start says so later, and doesn't keep the host from opening.
       for (const o of orbs) void sb.listening(o.id);
       const tickMs = deps.reflexMs ?? 1000;
-      const oldClock = startClock({ bus: b, intervals: () => [...r.intervals(), ...(mcp?.intervals() ?? []).map((name) => ({ name, ms: intervalMs(name) }))], tickMs, recheckMs: tickMs * 5 });
+      const oldClock = startClock({ bus: b, intervals: () => r.intervals(), tickMs, recheckMs: tickMs * 5 });
       const clockRooms = startClockRooms({ rooms: rooms!, tickMs: Math.min(tickMs, 1000) });
       stopClock = () => {
         oldClock();
@@ -356,16 +343,7 @@ export function createHost(config: Config, deps: Deps = {}) {
   /** Tells each thread what its listeners want, when that changes. */
   function sayWanted(r: Reflex) {
     roomsChanged();
-    const wanted = new Map<string, Wanted[]>(r.wanted());
-    for (const [thread, listed] of mcp?.wanted() ?? []) {
-      const lists = wanted.get(thread) ?? [];
-      for (const w of listed) {
-        const same = lists.find((p) => sameAssets(p.assets, w.assets) && p.interval === w.interval);
-        if (same) same.quotes ||= w.quotes;
-        else lists.push(w);
-      }
-      wanted.set(thread, lists);
-    }
+    const wanted = new Map(r.wanted());
     // A thread nobody listens to any more hears that too, or it would go on broadcasting.
     for (const thread of [...wantedOf, ...wanted.keys()]) {
       const body = { wanted: wanted.get(thread) ?? [] };
@@ -537,8 +515,6 @@ export function createHost(config: Config, deps: Deps = {}) {
   }
 
   function teardown() {
-    void mcp?.close();
-    mcp = null;
     server?.stop(true);
     server = null;
     db?.close();

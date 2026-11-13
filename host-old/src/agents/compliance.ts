@@ -4,6 +4,7 @@ import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
 import { rows, singleFlight } from "@agentix/kernel";
 import { COUNTER_ACCOUNTS, fillsToReview, heldFor, type Issue, issueSaid, issueView, openIssues, proposeBalance, proposePosition, raiseFinding, raiseReview, reviewed, saidChat } from "../reflex/adjustments";
+import type { Tools } from "../infrastructure/tools";
 import type { Sandboxes } from "../sandbox/sandboxes";
 import { Refusal } from "../tradespace/errors";
 import type { Valuation } from "../trading/valuation";
@@ -37,7 +38,9 @@ const safe = async (work: () => Promise<unknown>) => {
 export function createOfficer(deps: {
   db: () => Database | null;
   runner: Runner;
-  sandboxes: Pick<Sandboxes, "statementOf" | "read">;
+  sandboxes: Pick<Sandboxes, "statementOf">;
+  /** `call`, which an agent reads through (build plan 6.2d). */
+  tools: () => Pick<Tools, "call"> | null;
   valuation: Pick<Valuation, "value">;
   log: (event: string, detail?: Record<string, unknown>) => void;
   reviewEveryMs?: number;

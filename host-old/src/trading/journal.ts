@@ -23,7 +23,7 @@ const SCHEMAS = {
   "mission.started": z.strictObject({ mission_id: z.number(), orb_id: z.number(), assets: AssetList, trade: Trade }), // 6.7c
   "mission.closed": z.strictObject({ mission_id: z.number() }), // 6.7c
   "block.unknown": z.strictObject({ block: z.string(), reason: z.string() }), // 6.8b
-  "agent.read": z.strictObject({ thread: z.string(), uri: z.string(), hash: z.string().optional(), bytes: z.number().int().optional(), failed: z.string().optional() }), // 6.7b
+  "agent.read": z.strictObject({ thread: z.string(), tool: z.string(), input: z.unknown().optional(), hash: z.string().optional(), bytes: z.number().int().optional(), failed: z.string().optional() }), // 6.7b
   chat: z.strictObject({ mission_id: z.number(), text: z.string() }), // 6.7a: the mission moves to its column
   // Retired: no new entry of these is written after the step named, and old ones stay readable.
   signal: z.strictObject({

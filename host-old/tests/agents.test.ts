@@ -29,8 +29,8 @@ const model = Bun.serve({
       if (script.scout === "slow") await Bun.sleep(1500);
       if (script.scout === "junk") return completion({ content: "sure, why not" });
       if ((script.scout === "reads" || script.scout === "reads-bad") && body.messages.at(-1).role !== "tool") {
-        const args = script.scout === "reads" ? { id: "act_nothing" } : { assets: ["x:ok-ok", "x:USDC"] };
-        const name = script.scout === "reads" ? "fault_dex_action" : "fault_dex_instrument";
+        const args = script.scout === "reads" ? { action_id: "act_nothing" } : { assets: ["x:ok-ok", "x:USDC"] };
+        const name = script.scout === "reads" ? "fault_dex_status" : "fault_dex_quote";
         return completion({ content: null, tool_calls: [{ id: "call_s", type: "function", function: { name, arguments: JSON.stringify(args) } }] }, "tool_calls");
       }
       return completion({ content: JSON.stringify({ go: script.scout !== "no", reason: script.scout === "no" ? "the bars look thin" : "fine" }) });
@@ -177,12 +177,12 @@ describe("the scout", () => {
     const decided = of(e, "scout.decided")[0];
     expect(decided.content.go).toBe(true);
     const asks = asked.filter((a) => a.who === "scout");
-    expect(asks[0]!.body.tools.map((t: any) => t.function.name)).toContain("fault_dex_action");
+    expect(asks[0]!.body.tools.map((t: any) => t.function.name)).toContain("fault_dex_status");
     expect(asks[0]!.body.tools.map((t: any) => t.function.name).some((n: string) => /trade|cancel/.test(n))).toBe(false);
     const db = new Database(join(dir, "agentix.db"), { readonly: true });
     const brief = JSON.parse((db.query("SELECT content FROM briefs WHERE hash = ?").get(decided.content.brief_hash) as { content: string }).content);
     db.close();
-    expect(brief.reads[0].uri).toBe("status://action/act_nothing");
+    expect(brief.reads[0]).toMatchObject({ thread: "fault-dex", tool: "status", input: { action_id: "act_nothing" } });
     expect(brief.reads[0].hash).toBeTruthy();
     expect(of(e, "agent.read")[0].by.kind).toBe("scout");
   }, 20_000);

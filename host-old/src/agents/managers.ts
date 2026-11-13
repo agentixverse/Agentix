@@ -9,6 +9,7 @@ import { covers, missionTarget } from "../trading/kills";
 import { getMission, type Mission } from "../trading/positions";
 import type { Trading } from "../trading/trading";
 import { Refusal } from "../tradespace/errors";
+import type { Tools } from "../infrastructure/tools";
 import type { Sandboxes } from "../sandbox/sandboxes";
 import { readTools } from "./reads";
 import type { Runner } from "./runner";
@@ -47,7 +48,9 @@ const seenKills = (d: Database, sectorId: number) => {
 export function createManagers(deps: {
   db: () => Database | null;
   runner: Runner;
-  sandboxes: Pick<Sandboxes, "statementOf" | "read">;
+  sandboxes: Pick<Sandboxes, "statementOf">;
+  /** `call`, which an agent reads through (build plan 6.2d). */
+  tools: () => Pick<Tools, "call"> | null;
   trading: Pick<Trading, "close" | "armStop" | "view">;
   log: (event: string, detail?: Record<string, unknown>) => void;
 }) {

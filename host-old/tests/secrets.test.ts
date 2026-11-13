@@ -3,7 +3,7 @@
 import { sandboxesWithKit } from "../src/sandbox/kit-host";
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createBus } from "../src/infrastructure/bus";
@@ -192,7 +192,7 @@ function world(mode: "paper" | "live" = "paper") {
   worlds.push({ sb, db });
   const { sector } = createSector(db, { command_id: "sector-1", name: "S", mode });
   const orb = (name: string) => createOrb(db, { command_id: `orb-cmd-${name}`, sector_id: sector.id, name, network: "keeper-net", extensions: ["keeper-ext", "plain-ext"], starting: [{ amount: "1", asset: "paper:usdc", decimals: 6 }] }).orb.id;
-  const ask = (thread: string, orbId: number, args: Record<string, string>) => sb.read({ thread, orb_id: orbId, sector_id: sector.id, release_hash: installedRelease(db, thread)!.hash }, `do://?${new URLSearchParams(args)}`) as Promise<any>;
+  const ask = (thread: string, orbId: number, args: Record<string, string>) => sb.readAt({ thread, orb_id: orbId, sector_id: sector.id, release_hash: installedRelease(db, thread)!.hash }, `do://?${new URLSearchParams(args)}`) as Promise<any>;
   return { sb, db, orb, ask };
 }
 
@@ -297,7 +297,7 @@ async function host(env: Record<string, string> = {}) {
   };
   const sector = JSON.parse((await call("POST", "/sectors", { command_id: "sector-cmd", name: "S", mode: "paper" })).text);
   const orb = JSON.parse((await call("POST", "/orbs", { command_id: "orbcmd-1", sector_id: sector.id, name: "O", network: "real-net", starting: [{ amount: "1000000", asset: "erc20:usdc", decimals: 6 }] })).text);
-  return { dir, sector, orb, call, raw, output, proc, mcpToken: readFileSync(join(dir, "mcp.token"), "utf8"), port: () => port };
+  return { dir, sector, orb, call, raw, output, proc, port: () => port };
 }
 
 describe("storing one from outside", () => {
@@ -321,10 +321,11 @@ describe("storing one from outside", () => {
     for (const f of walk(h.dir)) if (statSync(f).size < 50_000_000) expect([f, readFileSync(f).includes(MARKER)]).toEqual([f, false]);
   }, 30_000);
 
-  test("the MCP endpoint offers no way to it, and its token can't store one", async () => {
+  // Decision 46: Agentix serves no MCP, so there is no second token and no second way in.
+  test("there is no MCP endpoint, and no token for one", async () => {
     const h = await host();
-    await h.call("PUT", `/orbs/${h.orb.id}/secrets/api_key`, { thread: "real-net", value: MARKER });
-    expect((await h.raw("PUT", `/orbs/${h.orb.id}/secrets/x`, { thread: "real-net", value: "v" }, h.mcpToken)).status).toBe(401);
+    expect(existsSync(join(h.dir, "mcp.token"))).toBe(false);
+    expect((await h.call("POST", "/mcp", {})).status).toBe(404);
   }, 30_000);
 
   test.each([

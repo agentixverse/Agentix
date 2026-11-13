@@ -112,7 +112,7 @@ function world(extra?: (threads: string) => void, opts: { devMode?: boolean } = 
   let sandboxes!: Sandboxes;
   const rooms = createRooms({ declared: () => declaredRooms(db), log, onWanted: (thread) => sandboxes.roomsChanged(thread) });
   const gates = createGates({ onPaper: () => false, log });
-  const tools = createTools({ tool: (name) => declaredTool(db, name), deliver: (t, orb, input, deadline) => deliverTool(db, sandboxes, t, orb, input, deadline), gates, log });
+  const tools = createTools({ tool: (name, orb) => declaredTool(db, name, orb), deliver: (t, orb, input, deadline) => deliverTool(db, sandboxes, t, orb, input, deadline), gates, log });
   sandboxes = createSandboxes({ dataDir, db: () => db, log, bus, gates, ...(opts.devMode ? { devMode: true } : {}), kit: { rooms, tools: () => tools, declared: () => declaredRooms(db) } });
   const { sector } = createSector(db, { command_id: "sector-cmd-1", name: "S", mode: "paper" });
   const w: World = {
@@ -499,13 +499,13 @@ describe("the paper walls, below the door", () => {
     const reply = (await w.bus.request(callSubject(thread), mcpRequest(1, "tools/call", { name: "transfer", arguments: {} }), { source: "host", type: "mcp.call", timeoutMs: 2000 })) as any;
     expect(reply.error.message).toContain("has no tool");
     expect(w.db.query("SELECT data FROM thread_storage WHERE thread = 'real-net' AND orb_id = ?").get(orb.id)).toBeNull();
-    expect(await w.sandboxes.read(thread, "instruments://")).toHaveLength(1);
+    expect(await w.sandboxes.readAt(thread, "instruments://")).toHaveLength(1);
   }, 30_000);
 
   test("the entry's account and its settings stay out of the thread's reach", async () => {
     const w = paperWorld();
     const { thread } = onPaper(w);
-    const given = (await w.sandboxes.read(thread, "probe://env")) as string[];
+    const given = (await w.sandboxes.readAt(thread, "probe://env")) as string[];
     for (const name of ["account", "PAPER", "orb"]) expect(given).not.toContain(name); // it asked for no read:orb, and this is the entry's
   }, 30_000);
 
@@ -529,7 +529,7 @@ export default serve({ name: "reader-ext", async read(uri, env) {
     const starting = [{ amount: "1", asset: "paper:usdc", decimals: 6 }];
     const here = createOrb(w.db, { command_id: "orb-cmd-here", sector_id: 1, name: "h", network: "paper-net", starting, extensions: ["reader-ext"] }).orb;
     createOrb(w.db, { command_id: "orb-cmd-there", sector_id: 1, name: "t", network: "paper-net", starting, extensions: ["paper-dex"] }); // it exists, on another orb
-    const said = (await w.sandboxes.read(w.scope("reader-ext", here.id), "ask://paper-dex")) as { refused: string };
+    const said = (await w.sandboxes.readAt(w.scope("reader-ext", here.id), "ask://paper-dex")) as { refused: string };
     expect(said.refused).toContain("no thread paper-dex to read");
   }, 30_000);
 });

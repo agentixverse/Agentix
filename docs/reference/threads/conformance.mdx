@@ -3,7 +3,7 @@ title: "Conformance"
 description: "What agx test checks of a thread, and its flags."
 ---
 
-<Note>**Settled, partly built.** `agx test` and the paper venue run today. The two verbs and rooms are build plan 6.2d. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** `agx test` and the paper venue run today, with the two verbs: tools through `call` and rooms through `subscribe` (build plan 6.2d). Orders go to the thread as the door sends them until 6.2e puts the door's trade in the tool's shape, and "a list it doesn't have answering `null`" has no tool input to ask with, so it isn't checked. [How to read the spec](/reference/conventions).</Note>
 
 `agx test` starts a thread in the same sandbox it will run in, sends it calls and joins its rooms on the real bus, with the [two verbs](/reference/threads/rooms/overview#the-two-verbs), and reports what passed, what failed, and what it couldn't check. A check it can't run is never counted as a pass.
 

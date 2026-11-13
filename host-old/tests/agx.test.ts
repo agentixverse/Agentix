@@ -11,40 +11,49 @@ const FAULT = join(import.meta.dir, "fixtures/fault-threads");
 const FAST = { checkMs: 3000, hearMs: 3000 };
 
 const INSTRUMENT = `{ assets: ["agx:eth", "agx:usdc"], display: "ETH/USDC", kind: "spot", base: "agx:eth", quote: "agx:usdc", settle: "agx:usdc", price_asset: "agx:usdc", qty_asset: "agx:eth", contract_size: "1", contract_asset: "agx:eth", lot_step: "0.001", min_qty: "0.001", tick_size: "0.01" }`;
+// A closed one-minute bar, as an item of its room and of `bars`.
+const BAR = `const B = (t, open = 100) => ({ id: String(t), time: t, visible_at: t + 60000, body: { open, high: 101, low: 99, close: 100, volume: 5 } });`;
 const GOOD = {
   instrument: INSTRUMENT,
-  instruments: `(uri) => uri === "instruments://" ? [I] : uri === "instruments://agx%3Aeth/agx%3Ausdc" ? I : null`,
+  instruments: `() => [I]`,
   quote: `() => ({ bid: "100", ask: "101", as_of: Date.now(), simulated: true })`,
-  bars: `(uri) => { const q = new URLSearchParams(uri.split("?")[1]); const out = []; const to = Math.min(Number(q.get("to")), Date.now()); for (let t = Math.ceil(Number(q.get("from")) / 60000) * 60000; t + 60000 <= to && t < Number(q.get("to")); t += 60000) out.push([t, 100, 101, 99, 100, 5]); return { bars: out, simulated: true }; }`,
-  statement: `(uri) => ({ as_of: Date.now(), next: "1", balances: [{ amount: "1000", asset: "agx:usdc", decimals: 6 }], lines: uri.includes("after") ? [] : [{ id: "l1", kind: "deposit", moved: [] }], simulated: true })`,
-  listed: `resources: [{ uri: "instruments://", name: "i" }, { uri: "statement://orb", name: "s" }], templates: [{ uriTemplate: "instruments://{+assets}", name: "p" }, { uriTemplate: "market://{+assets}/quote", name: "q" }, { uriTemplate: "market://{+assets}/ohlc{?interval,from,to}", name: "b" }, { uriTemplate: "status://action/{id}", name: "a" }],`,
+  bars: `(i) => { const out = []; const to = Math.min(i.to, Date.now()); for (let t = Math.ceil(i.from / 60000) * 60000; t + 60000 <= to && t < i.to; t += 60000) out.push(B(t)); return { items: out, simulated: true }; }`,
+  statement: `(i) => ({ as_of: Date.now(), next: "1", balances: [{ amount: "1000", asset: "agx:usdc", decimals: 6 }], lines: i.after ? [] : [{ id: "l1", kind: "deposit", moved: [] }], simulated: true })`,
   trade: `async (a, env) => { const { data, version } = await env.storage.read(); if (data.burned?.[a.action_id]) return { action_id: a.action_id, state: "rejected" }; if (data.done?.[a.action_id]) return data.done[a.action_id]; const report = a.effect === "stop" ? { action_id: a.action_id, state: "resting", simulated: true } : { action_id: a.action_id, state: "filled", filled: a.qty, price: "100", simulated: true }; await env.storage.write({ ...data, done: { ...data.done, [a.action_id]: report } }, version); return report; }`,
   cancel: `async (a, env) => { const { data, version } = await env.storage.read(); const done = { ...data.done, [a.target]: { ...data.done?.[a.target], state: "cancelled" }, [a.action_id]: { action_id: a.action_id, state: "filled", simulated: true } }; await env.storage.write({ ...data, done }, version); return done[a.action_id]; }`,
   status: `async (id, env) => { const { data, version } = await env.storage.read(); if (data.done?.[id]) return data.done[id]; await env.storage.write({ ...data, burned: { ...data.burned, [id]: true } }, version); return { action_id: id, state: "not_found" }; }`,
-  more: ``,
-  tools: ``,
+  // What it serves, by `serves`.
+  serves: `{ instruments, quote, bars, statement, status: (i, env) => status(i.action_id, env), trade, cancel }`,
+  // What it publishes when its clock rooms arrive.
+  says: `{ bars: true, quotes: true, statement: true }`,
+  on: ``,
 };
-const code = (o: typeof GOOD) => `import { heard } from "agentix:broadcast";
-import { serve } from "agentix:mcp";
+const code = (o: typeof GOOD) => `import { thread, publish, Says } from "agentix:thread";
+${BAR}
 const I = ${o.instrument};
-const instruments = ${o.instruments}, quote = ${o.quote}, bars = ${o.bars}, statement = ${o.statement}, status = ${o.status};
-const SAYS = { name: "good-net", bars: true, quotes: true, statement: true };
-export default serve({ name: "good-net", ${o.listed}
-  read(uri, env) {
-    if (uri.startsWith("instruments://")) return instruments(uri);
-    if (uri.includes("/quote")) return quote(uri);
-    if (uri.includes("/ohlc")) return bars(uri);
-    if (uri.startsWith("statement://")) return statement(uri);
-    if (uri.startsWith("status://")) return status(uri.slice("status://action/".length), env);
-    throw new Error("no " + uri);
-  },
-  tools: ${o.tools || `{ trade: ${o.trade}, cancel: ${o.cancel} }`},
-  bus: (request, env, ctx, app) => ${o.more || "heard(request, env, ctx, app, SAYS)"},
+const instruments = ${o.instruments}, quote = ${o.quote}, bars = ${o.bars}, statement = ${o.statement}, status = ${o.status}, trade = ${o.trade}, cancel = ${o.cancel};
+const SAYS = ${o.says};
+let rooms = [];
+async function said(room) {
+  for (const r of rooms) {
+    if (SAYS.bars && room === "clock.1m" && r.name.endsWith(".bar.1m")) {
+      const t = Math.floor(Date.now() / 60000) * 60000;
+      const list = (await bars({ from: t - r.last * 60000, to: t })).items;
+      if (list.length) publish(r.name, list.slice(-r.last));
+    }
+    if (SAYS.quotes && room === "clock.5s" && r.name.endsWith(".quote")) { const q = await quote({}); publish(r.name, [{ id: String(q.as_of), time: q.as_of, body: q }]); }
+  }
+  if (SAYS.statement && room === "clock.5s") { const s = await statement({}); publish("statement.{orb}", [{ id: String(s.as_of), time: s.as_of, body: s }]); }
+}
+export default thread({
+  serves: ${o.serves},
+  onRooms(next) { rooms = next; },
+  async on(room, items, env) { ${o.on || "await said(room);"} },
 });`;
 const MANIFEST = {
   name: "good-net", version: "1.0.0", author: "t", hosts: [], network: { id: "good", custody: "thread" }, permissions: ["storage::isolated"], account: "A test venue.",
   capabilities: { simulated: true, market_data: { intervals: ["1m"], history_days: 1, quotes: true }, instruments: { kinds: ["spot"] }, trade: { spot: { order_types: ["market", "stop"] } }, statement: {} },
-  publishes: ["market.good-net.*", "statement.{orb}", "orders.{orb}.report"], subscribes: ["bar.*", "schedule.recheck", "wanted.good-net"],
+  listens: ["clock.1m", "clock.5s"],
 };
 function thread(over: Partial<typeof GOOD> = {}, manifest: object = {}) {
   const dir = mkdtempSync(join(tmpdir(), "agx-thread-"));
@@ -65,8 +74,7 @@ describe("what passes", () => {
     }
   }, 60_000);
 
-  // Build plan 6.2d: `agx test` speaks MCP to the thread, and the shipped threads are on the kit since 6.2c. 6.2d moves it to rooms and tools, and this test comes back.
-  test.skip("6.2d (agx test speaks MCP, and the shipped threads are on the kit; 6.2d moves agx test to tools): what it ships: paper-dex with the paper entry, and paper-net", async () => {
+  test("what it ships: paper-dex with the paper entry, and paper-net", async () => {
     const dex = await testThread(join(SHIPPED, "paper-dex"), { ...FAST, paper: true, orders: true });
     expect(dex.checks.filter((c) => c.status === "fail")).toEqual([]);
     expect(dex.checks.some((c) => c.name === "paper")).toBe(true);
@@ -91,32 +99,28 @@ describe("a thread built to break each check fails that check", () => {
   const CASES: [string, Partial<typeof GOOD>, object, string][] = [
     ["a pair outside its kinds", { instrument: INSTRUMENT.replace('kind: "spot"', 'kind: "perp"') }, {}, "instruments"],
     ["a pair in the wrong shape", { instrument: `{ assets: ["paper:eth", "paper:usdc"] }` }, {}, "instruments"],
-    ["no pairs", { instruments: `(uri) => uri === "instruments://" ? [] : null` }, {}, "instruments"],
+    ["no pairs", { instruments: `() => []` }, {}, "instruments"],
     ["instruments that isn't a list", { instruments: `() => ({ pairs: [] })` }, {}, "instruments"],
-    ["a pair it doesn't have answered anyway", { instruments: `(uri) => uri === "instruments://" ? [I] : I` }, {}, "a list it doesn't have answers null"],
     ["a crossed quote", { quote: `() => ({ bid: "102", ask: "101", as_of: Date.now() })` }, {}, "quotes"],
     ["a quote with no as_of", { quote: `() => ({ bid: "100", ask: "101" })` }, {}, "quotes"],
     ["a stale quote", { quote: `() => ({ bid: "100", ask: "101", as_of: Date.now() - 3600000 })` }, {}, "quotes"],
     ["a quote from the future", { quote: `() => ({ bid: "100", ask: "101", as_of: Date.now() + 3600000 })` }, {}, "quotes"],
-    ["a bar that hasn't closed", { bars: `() => ({ bars: [[Math.floor(Date.now() / 60000) * 60000, 1, 1, 1, 1, 1]] })` }, {}, "bars"],
-    ["bars newest first", { bars: `() => { const t = Math.floor(Date.now() / 60000) * 60000; return { bars: [[t - 60000, 1, 1, 1, 1, 1], [t - 120000, 1, 1, 1, 1, 1]] }; }` }, {}, "bars"],
-    ["a past read answered with now", { bars: `() => { const t = Math.floor(Date.now() / 60000) * 60000; return { bars: [[t - 60000, 1, 1, 1, 1, 1]] }; }` }, {}, "bars"],
-    ["past bars that change", { bars: `(uri) => { const q = new URLSearchParams(uri.split("?")[1]); return { bars: [[Number(q.get("from")), Math.random(), 1, 1, 1, 1]] }; }` }, {}, "bars"],
+    ["a bar that hasn't closed", { bars: `() => ({ items: [B(Math.floor(Date.now() / 60000) * 60000)] })` }, {}, "bars"],
+    ["bars newest first", { bars: `() => { const t = Math.floor(Date.now() / 60000) * 60000; return { items: [B(t - 60000), B(t - 120000)] }; }` }, {}, "bars"],
+    ["a past read answered with now", { bars: `() => ({ items: [B(Math.floor(Date.now() / 60000) * 60000 - 60000)] })` }, {}, "bars"],
     ["bars in the wrong shape", { bars: `() => ({ candles: [] })` }, {}, "bars"],
     ["a statement in the wrong shape", { statement: `() => ({ balances: "lots" })` }, {}, "statement"],
     ["an asset twice in a statement", { statement: `() => ({ as_of: Date.now(), balances: [{ amount: "1", asset: "a:b", decimals: 6 }, { amount: "2", asset: "a:b", decimals: 6 }] })` }, {}, "statement"],
     ["a line's id repeating", { statement: `() => ({ as_of: Date.now(), balances: [], lines: [{ id: "l", kind: "x", moved: [] }, { id: "l", kind: "x", moved: [] }] })` }, {}, "statement"],
     ["after repeating a line", { statement: `() => ({ as_of: Date.now(), next: "1", balances: [], lines: [{ id: "l", kind: "x", moved: [] }] })` }, {}, "statement"],
     ["as_of from a clock ahead", { statement: `() => ({ as_of: Date.now() + 3600000, balances: [] })` }, {}, "statement"],
-    ["listing none of its reads", { listed: `` }, {}, "lists what it declares"],
-    ["no broadcast of what it declares", { more: `new Response(null, { status: 204 })` }, {}, "broadcasts its statement"],
-    ["no broadcast of bars", { more: `heard(request, env, ctx, app, { name: "good-net", statement: true, quotes: true })` }, {}, "broadcasts bars"],
-    ["no broadcast of quotes", { more: `heard(request, env, ctx, app, { name: "good-net", statement: true, bars: true })` }, {}, "broadcasts quotes"],
-    ["one id twice is two orders", { trade: `(a) => ({ action_id: a.action_id, state: Math.random() < 2 && (globalThis.n = (globalThis.n ?? 0) + 1) % 2 ? "filled" : "rejected", simulated: true })` }, {}, "one id twice is one order"],
+    ["no broadcast of what it declares", { on: `return;` }, {}, "broadcasts its statement"],
+    ["no broadcast of bars", { says: `{ quotes: true, statement: true }` }, {}, "broadcasts bars"],
+    ["no broadcast of quotes", { says: `{ bars: true, statement: true }` }, {}, "broadcasts quotes"],
+    ["one id twice is two orders", { trade: `(a) => ({ action_id: a.action_id, state: (globalThis.n = (globalThis.n ?? 0) + 1) % 2 ? "filled" : "rejected", simulated: true })` }, {}, "one id twice is one order"],
     ["a report in the wrong shape", { trade: `() => ({ done: true })` }, {}, "one id twice is one order"],
-    ["not found doesn't burn", { status: `async (id, env) => ({ action_id: id, state: "not_found" })`, trade: `(a) => ({ action_id: a.action_id, state: "filled", filled: a.qty, price: "100" })` }, {}, '"not found" burns an id'],
+    ["not found doesn't burn", { status: `async (id) => ({ action_id: id, state: "not_found" })`, trade: `(a) => ({ action_id: a.action_id, state: "filled", filled: a.qty, price: "100" })` }, {}, '"not found" burns an id'],
     ["a cancel that does nothing", { cancel: `(a) => ({ action_id: a.action_id, state: "filled" })` }, {}, "a cancel takes a resting stop off"],
-    ["its tools not there", { tools: `{}` }, {}, "lists its tools"],
   ];
   test.each(CASES)("%s", async (_n, over, manifest, check) => {
     expect(await failures(thread(over, manifest))).toContain(check);
@@ -127,9 +131,36 @@ describe("a thread built to break each check fails that check", () => {
   }, 40_000);
 
   test("a statement whose broadcast claims a time after it was heard", async () => {
-    const over = { more: `(async () => { const m = await request.clone().json(); if (m.subject === "schedule.recheck") await env.bus.publish("statement.{orb}", "statement", { as_of: Date.now() + 3600000, balances: [] }); return heard(request, env, ctx, app, { name: "good-net", bars: true, quotes: true }); })()` };
+    const over = { says: `{ bars: true, quotes: true }`, on: `if (room === "clock.5s") publish("statement.{orb}", [{ id: "s", time: Date.now(), body: { as_of: Date.now() + 3600000, balances: [] } }]); await said(room);` };
     expect(await failures(thread(over))).toContain("a statement's as_of is no later than its read");
   }, 40_000);
+});
+
+// Conformance "What it checks", the first three rows (build plan 6.2d), each with the two verbs.
+describe("conformance: what it checks", () => {
+  test("row 1: every room and tool it declares exists, and nothing else answers", async () => {
+    expect(await failures(thread({ serves: `{ instruments, bars, statement, status: (i, env) => status(i.action_id, env), trade, cancel }` }))).toContain("declares what answers");
+    expect(await failures(thread({ serves: `{ instruments, quote, bars, statement, status: (i, env) => status(i.action_id, env), trade, cancel, secrets: () => "x" }` }))).toContain("declares what answers");
+    expect(await failures(thread({ on: `publish("market.good-net.other.thing", [{ id: "1", time: 1, body: {} }]); await said(room);` }))).toContain("publishes only what it declares");
+  }, 60_000);
+
+  test("row 2: a room's lists agree with its history tool, and no id's body changes", async () => {
+    const room = "market.good-net.agx:eth-agx:usdc.bar.1m agrees with bars";
+    // The room says one price, and `bars` another, for the same bar.
+    const disagrees = { on: `if (room === "clock.1m") for (const r of rooms) if (r.name.endsWith(".bar.1m")) { const t = Math.floor(Date.now() / 60000) * 60000 - 60000; publish(r.name, [B(t, 7)]); } await said(room === "clock.1m" ? "none" : room);` };
+    expect(await failures(thread(disagrees))).toContain(room);
+    // The same id, two bodies, in two lists.
+    const changes = { on: `if (room === "clock.1m") for (const r of rooms) if (r.name.endsWith(".bar.1m")) { const t = Math.floor(Date.now() / 60000) * 60000 - 60000; publish(r.name, [B(t, Math.random())]); } await said(room === "clock.1m" ? "none" : room);` };
+    expect(await failures(thread(changes))).toContain(room);
+    const good = await testThread(thread(), FAST);
+    expect(good.checks.find((c) => c.name === room)?.status).toBe("pass");
+  }, 90_000);
+
+  test("row 3: a pure tool gives the same answer twice", async () => {
+    const changing = { bars: `(i) => ({ items: [B(Math.ceil(i.from / 60000) * 60000, Math.random())] })` };
+    expect(await failures(thread(changing))).toContain("pure: bars");
+    expect((await testThread(thread(), FAST)).checks.find((c) => c.name === "pure: bars")?.status).toBe("pass");
+  }, 60_000);
 });
 
 describe("what it won't do", () => {
@@ -154,7 +185,7 @@ describe("what it won't do", () => {
   }, 60_000);
 
   test("a secret it was given never appears in the report", async () => {
-    const dir = thread({ quote: `async (_u) => { throw new Error("key was SECRET-MARKER-1"); }` }, REAL);
+    const dir = thread({ quote: `async () => { throw new Says("key was SECRET-MARKER-1", { kind: "unauthorized" }); }` }, REAL);
     const r = await testThread(dir, { ...FAST, secrets: { api_key: "SECRET-MARKER-1" } });
     expect(JSON.stringify(r)).not.toContain("SECRET-MARKER-1");
     expect(JSON.stringify(r)).toContain("[a secret]");
@@ -168,8 +199,9 @@ describe("what it won't do", () => {
     expect(liar.checks.some((c) => c.name === "with its venue down" && c.status === "fail")).toBe(true);
   }, 60_000);
 
+  // On the kit a thread says its venue is down with `Says`; anything without a kind counts as the thread failing (errors rule).
   test("a venue it can't reach isn't the thread's failure", async () => {
-    const r = await testThread(thread({ quote: `async () => { throw new Error("fetch failed"); }` }), FAST);
+    const r = await testThread(thread({ quote: `async () => { throw new Says("fetch failed", { kind: "venue_down" }); }` }), FAST);
     expect(r.checks.find((c) => c.name === "quotes")?.status).toBe("not_checked");
   }, 40_000);
 
@@ -194,8 +226,7 @@ describe("the command", () => {
     return { out, err, code };
   };
 
-  // Build plan 6.2d: `agx test` speaks MCP to the thread, and the shipped threads are on the kit since 6.2c. 6.2d moves it to rooms and tools, and this test comes back.
-  test.skip("6.2d (agx test speaks MCP, and the shipped threads are on the kit; 6.2d moves agx test to tools): exit 0 with no failures, 1 with one, 2 for a wrong command; --json is the report", async () => {
+  test("exit 0 with no failures, 1 with one, 2 for a wrong command; --json is the report", async () => {
     const good = await run("test", join(SHIPPED, "paper-net"), "--json");
     expect(good.code).toBe(0);
     expect(JSON.parse(good.out).passed).toBe(true);

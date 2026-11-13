@@ -40,7 +40,8 @@ const JobAnswers = z.strictObject({ jobs: z.array(z.unknown()) });
 export const CALL_DEADLINE_MS = 10_000;
 
 export function createTools(deps: {
-  tool: (name: string) => ToolSpec | null;
+  /** The tool by name, as the caller's orb has it: on a paper orb the network thread also answers for the account. */
+  tool: (name: string, orb: number) => ToolSpec | null;
   /** Hands the call to the thread on that orb. `deadline` is when the caller stops waiting. */
   deliver: (tool: ToolSpec, orb: number, input: unknown, deadline: number) => Promise<Delivered>;
   gates: Gates;
@@ -68,7 +69,7 @@ export function createTools(deps: {
      * `urgent` read, always goes, as the old calls do (errors "The gate").
      */
     async call(name: string, input: unknown, caller: Caller, o: { deadlineMs?: number; urgent?: boolean } = {}): Promise<unknown> {
-      const t = deps.tool(name);
+      const t = deps.tool(name, caller.orb);
       if (!t) throw new CallRefused(`there is no tool ${name}`);
       const refused = allowed(t, name, caller);
       if (refused) throw new CallRefused(refused);

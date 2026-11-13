@@ -53,7 +53,7 @@ function world(o: { devMode?: boolean; offline?: boolean; hosts?: string[]; trus
   const w = { sb, db, stop: () => marker.stop(true) };
   worlds.push(w);
   const scope = { thread: "out-ext", orb_id: 0, sector_id: 0, release_hash: installedRelease(db, "out-ext")!.hash };
-  const go = (to: string) => sb.read(scope, `go://${encodeURIComponent(to)}`) as Promise<{ reached?: string; failed?: string }>;
+  const go = (to: string) => sb.readAt(scope, `go://${encodeURIComponent(to)}`) as Promise<{ reached?: string; failed?: string }>;
   return { ...w, go, port: marker.port, scope };
 }
 

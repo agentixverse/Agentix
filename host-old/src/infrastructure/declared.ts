@@ -4,6 +4,7 @@ import Ajv2020, { type ValidateFunction } from "ajv/dist/2020";
 import { z } from "zod";
 import { row } from "@agentix/kernel";
 import { installedThreads } from "../reflex/commands";
+import { onPaper } from "../threads/paper";
 import { MONEY_TOOLS, type Manifest } from "../threads/manifest";
 import { Statement } from "../sandbox/sandboxes";
 import type { Sandboxes } from "../sandbox/sandboxes";
@@ -103,7 +104,7 @@ export function declaredRooms(d: Database | null): Declared[] {
 }
 
 /** A tool, `<thread>.<tool>`: one a capability implies, or one of its own, which only reads (manifest "Fields"). */
-export function declaredTool(d: Database | null, name: string): ToolSpec | null {
+export function declaredTool(d: Database | null, name: string, orb = 0): ToolSpec | null {
   const dot = name.indexOf(".");
   if (!d || dot <= 0) return null;
   const thread = name.slice(0, dot);
@@ -114,6 +115,10 @@ export function declaredTool(d: Database | null, name: string): ToolSpec | null 
     return { thread, name: tool, input: shape(`tool.${tool}.input`), output: shape(`tool.${tool}.output`), movesMoney: MONEY_TOOLS.includes(tool), pure: tool === "bars" || tool === "items" };
   }
   const spec = t.manifest.tools?.[tool];
+  // On a paper orb the paper venue answers `statement` and `status` for the network thread, whatever it declares.
+  if (!spec && orb !== 0 && (tool === "statement" || tool === "status") && onPaper(d, orb) && row(z.object({ n: z.number() }), d.query("SELECT 1 AS n FROM threads WHERE orb_id = ? AND name = ? AND role = 'network' AND state = 'attached'").get(orb, thread))) {
+    return { thread, name: tool, input: shape(`tool.${tool}.input`), output: shape(`tool.${tool}.output`), movesMoney: false, pure: false };
+  }
   if (!spec) return null;
   return { thread, name: tool, input: schemaCheck(spec.input), output: schemaCheck(spec.output), movesMoney: false, pure: spec.pure === true };
 }

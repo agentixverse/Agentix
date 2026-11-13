@@ -293,7 +293,7 @@ export function createSandboxes(deps: {
           const uri = asked.data?.uri;
           if (pathname !== "/orb/read" || !uri) return new Response("not found", { status: 404 });
           try {
-            return Response.json({ result: await read({ release_hash: target.release_hash, thread: target.name, orb_id: scope.orb_id, sector_id: scope.sector_id }, uri, { urgent }) });
+            return Response.json({ result: await readAt({ release_hash: target.release_hash, thread: target.name, orb_id: scope.orb_id, sector_id: scope.sector_id }, uri, { urgent }) });
           } catch (error) {
             const no = error instanceof ThreadSaysNo ? { kind: error.kind, retry_after_ms: error.retryAfterMs } : {};
             return Response.json({ error: (error as Error).message, ...no }, { status: 502 });
@@ -667,39 +667,16 @@ export function createSandboxes(deps: {
   }
 
   /**
-   * The one way any part of Agentix reads a thread (docs/reference/threads/gateway.mdx). It answers
-   * plain data, and refuses what the thread's manifest doesn't declare, whatever the thread lists.
+   * A read at an address, for a thread still on MCP (the test fixtures, until build plan 6.2e): through
+   * `ask` and `instrument`, and the old kit's `/orb/read`. It refuses what the manifest doesn't declare.
    */
-  // 6.2c bridge: URI to tool for kit threads; deleted in 6.2d.
-  // The agents, the MCP endpoint and `agx test` still read at addresses until build plan 6.2d moves them to
-  // tools: a thread on the kit is asked the tool its address names, and answers in the address's old shape.
-  async function bridgeRead(scope: Scope, uri: string, o: { timeoutMs?: number; urgent?: boolean }): Promise<unknown> {
-    const [path = "", query = ""] = uri.split("?");
-    const q = new URLSearchParams(query);
-    const num = (k: string) => (q.has(k) ? Number(q.get(k)) : undefined);
-    const assetsIn = (p: string) => p.split("/").filter(Boolean).map(decodeURIComponent);
-    if (path === "instruments://") return ask(scope, "instruments", {}, o);
-    if (path.startsWith("instruments://")) return instrument(scope, assetsIn(path.slice("instruments://".length)), o);
-    if (path.startsWith("status://action/")) return ask(scope, "status", { action_id: path.slice("status://action/".length) }, o);
-    if (path === "statement://orb") return ask(scope, "statement", q.has("after") ? { after: q.get("after") } : {}, o);
-    const market = /^market:\/\/(.+)\/(quote|depth|ohlc)$/.exec(path);
-    if (!market) throw new ThreadUnavailable(`${scope.thread} is on agentix:thread, and has no ${uri}`);
-    const assets = assetsIn(market[1]!);
-    if (market[2] === "quote") return ask(scope, "quote", { assets, ...(num("at") === undefined ? {} : { at: num("at") }), ...(q.has("size") ? { size: q.get("size") } : {}) }, o);
-    if (market[2] === "depth") return ask(scope, "depth", { assets }, o);
-    const bars = z
-      .object({ items: z.array(z.object({ time: z.number(), body: z.object({ open: z.number(), high: z.number(), low: z.number(), close: z.number(), volume: z.number() }) })), simulated: z.boolean().optional() })
-      .parse(await ask(scope, "bars", { assets, interval: q.get("interval"), from: num("from"), to: num("to") }, o));
-    return { bars: bars.items.map((i) => [i.time, i.body.open, i.body.high, i.body.low, i.body.close, i.body.volume]), ...(bars.simulated ? { simulated: true } : {}) };
-  }
-
-  async function read(scope: Scope, uri: string, o: { timeoutMs?: number; urgent?: boolean } = {}): Promise<unknown> {
+  async function readAt(scope: Scope, uri: string, o: { timeoutMs?: number; urgent?: boolean; ungated?: boolean } = {}): Promise<unknown> {
     const d = deps.db();
     if (!d) throw new ThreadUnavailable("the database is closed");
     const manifest = byHash(d, scope.release_hash)?.manifest;
     const money = scope.orb_id !== 0 && onPaper(d, scope.orb_id) && MONEY_READS.some((r) => matches(r.template, uri));
     if (!manifest || (!money && !declared(manifest, uri))) throw new ThreadUnavailable(`${scope.thread} doesn't declare the read ${uri}`);
-    if ((await get(scope)).kit) return bridgeRead(scope, uri, o);
+    if ((await get(scope)).kit) throw new ThreadUnavailable(`${scope.thread} is on agentix:thread: it is asked by tool, not at ${uri}`);
     return call(scope, "resources/read", { uri }, o.timeoutMs ?? CALL_TIMEOUT_MS, o);
   }
 
@@ -708,29 +685,30 @@ export function createSandboxes(deps: {
    * answer in the tool's shape, or `ThreadSaysNo` with its kind, through the same gate and health as
    * before. A thread still on MCP is asked at the address it serves instead, until 6.2e.
    */
-  async function ask(scope: Scope, name: string, input: unknown, o: { timeoutMs?: number; urgent?: boolean } = {}): Promise<unknown> {
+  async function ask(scope: Scope, name: string, input: unknown, o: { timeoutMs?: number; urgent?: boolean; ungated?: boolean } = {}): Promise<unknown> {
     const s = await get(scope);
-    if (s.kit) return call(scope, "tools/call", { name, arguments: input }, o.timeoutMs ?? CALL_TIMEOUT_MS, o.urgent ? { urgent: true } : {});
+    if (s.kit) return call(scope, "tools/call", { name, arguments: input }, o.timeoutMs ?? CALL_TIMEOUT_MS, { ...(o.urgent ? { urgent: true } : {}), ...(o.ungated ? { ungated: true } : {}) });
     const old = oldAddress(name, input);
-    return old.answer(await read(scope, old.uri, o));
+    return old.answer(await readAt(scope, old.uri, o));
   }
 
   /** One list's instrument, or null: from the list a kit thread's `instruments` answers, or a thread still on MCP's own address for it (until 6.2e). */
   async function instrument(scope: Scope, assets: AssetList, o: { timeoutMs?: number; urgent?: boolean } = {}): Promise<unknown> {
     const s = await get(scope);
     if (s.kit) return instrumentIn(await ask(scope, "instruments", {}, o), assets);
-    return read(scope, `instruments://${assetsPath(assets)}`, o);
+    return readAt(scope, `instruments://${assetsPath(assets)}`, o);
   }
 
   return {
     get,
-    read,
+    /** A thread still on MCP read at an address: only the fixture threads' own tests, until build plan 6.2e. */
+    readAt,
     ask,
     instrument,
     secrets,
-    /** Anything but a read, which goes through `read`: the door's tools, and Agentix's own workers. */
+    /** Anything but a read, which is a tool through `call`: the door's tools, and Agentix's own workers. */
     call(scope: Scope, method: string, params: unknown, timeoutMs?: number) {
-      if (method === "resources/read") throw new BrokenRule("a read goes through the gateway");
+      if (method === "resources/read") throw new BrokenRule("a read is a tool, through call");
       return call(scope, method, params, timeoutMs);
     },
     /**
@@ -751,6 +729,8 @@ export function createSandboxes(deps: {
         }
       }
       try {
+        // A read tool of a thread still on MCP is its old address, until 6.2e moves the fixtures to the kit.
+        if (READ_TOOLS.has(name)) return { output: await ask(scope, name, input, { timeoutMs, ungated: true }) };
         return { output: await call(scope, "tools/call", { name, arguments: input }, timeoutMs, { ungated: true }) };
       } catch (error) {
         if (!(error instanceof ThreadSaysNo)) throw error;

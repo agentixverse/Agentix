@@ -126,7 +126,6 @@ export type Api = {
   /** The rooms' listeners, shown beside the old bus's subscribers (build plan 6.2a). */
   rooms?: () => { listeners(): { name: string; room: string; last: number; queued: number }[]; counts(): Record<string, number> } | null;
   /** The endpoint for outside assistants, with its own token. Null until it exists. */
-  mcp: () => { fetch(req: Request): Promise<Response> } | null;
   secrets: () => Secrets;
   valuation: () => Valuation | null;
   managers: () => Pick<Managers, "chat" | "conversation">;
@@ -566,11 +565,6 @@ export function serve(api: Api) {
           return json({ ready: s.state === "open", state: s.state, parts: api.parts() }, s.state === "open" ? 200 : 503);
         },
       },
-      "/mcp": (req: Request) =>
-        safely(() => {
-          const mcp = api.mcp();
-          return mcp ? mcp.fetch(req) : json({ error: "the host isn't ready" }, 503);
-        })(),
     },
     // What no route matched: the same answer whether or not it exists, unless you hold the token.
     fetch: (req) => safely(() => (authorized(req, api.token) ? json({ error: "not found" }, 404) : json({ error: "a valid token is required" }, 401)))(),

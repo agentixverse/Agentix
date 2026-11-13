@@ -1,29 +1,28 @@
 /**
  * `agx test`: does a thread do what it declares (docs/reference/threads/conformance.mdx)? It starts the
- * thread in the real sandbox, in a throwaway world, and asks it what anything would. It never sends
- * an order unless told to, and a check it can't run is reported as that, never as a pass.
+ * thread in the real sandbox, in a throwaway world, and uses it as anything would, with the two verbs:
+ * `call` for its tools and `subscribe` for its rooms (build plan 6.2d). It never sends an order unless
+ * told to, and a check it can't run is reported as that, never as a pass.
  */
-import { sandboxesWithKit } from "../sandbox/kit-host";
-import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { randomBytes } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { z } from "zod";
 import { declaresOrder, modeOf } from "../modes";
-import { AssetList, AssetsRefused, assetsPath, assetsSubject, assetsText, readAssets, sameAssets } from "../modes/assets";
-import { createBus, type Bus } from "../infrastructure/bus";
+import { AssetList, AssetsRefused, assetsSubject, assetsText, readAssets, sameAssets } from "../modes/assets";
+import { createBus } from "../infrastructure/bus";
 import { migrate, openDatabase } from "../infrastructure/database";
+import { impliedRooms, impliedTools } from "../infrastructure/declared";
+import type { RoomMessage, Rooms } from "../infrastructure/rooms";
+import { CallFailed, type Caller, type Tools } from "../infrastructure/tools";
 import { intervalMs } from "../reflex/bars";
-
-// `agx test` reads a thread at its addresses until build plan 6.2d moves it to tools: the old answer's shape.
-const BarsReply = z.object({ simulated: z.boolean().optional(), provenance: z.string().optional(), bars: z.array(z.tuple([z.number(), z.number(), z.number(), z.number(), z.number(), z.number()])) });
-import { createSandboxes, Statement, ThreadSaysNo, type Sandboxes, type Scope } from "../sandbox/sandboxes";
+import { sandboxesWithKit } from "../sandbox/kit-host";
+import { Statement, type Sandboxes, type Scope } from "../sandbox/sandboxes";
 import { createSecrets } from "../sandbox/secrets";
-import { MONEY_READS, readsOf } from "../threads/gateway";
 import { DataItems, Instrument, Quote } from "../threads/market";
 import { spot, type SpotTrade } from "../modes/spot";
-import { Manifest } from "../threads/manifest";
+import { Manifest, MONEY_TOOLS } from "../threads/manifest";
 import { onPaper } from "../threads/paper";
 import { discoverReleases, installedRelease, listReleases, trustRelease } from "../threads/releases";
 import { createOrb } from "../tradespace/orbs";
@@ -35,19 +34,19 @@ export type TestReport = { thread: string; passed: boolean; checks: Check[] };
 export type TestOptions = { paper?: boolean; orders?: boolean; testnet?: string; assets?: AssetList; secrets?: Record<string, string>; checkMs?: number; hearMs?: number };
 
 const FRESH_MS = 60_000;
-const NOTHING: AssetList = ["agx:no-such-asset", "agx:none"];
+const Bars = z.object({ items: z.array(z.object({ id: z.string(), time: z.number(), visible_at: z.number().optional(), body: z.unknown() })), simulated: z.boolean().optional() });
+const Hello = z.object({ tools: z.array(z.string()), serves: z.array(z.string()) });
+// What the paper venue in front answers itself, on a paper orb (paper venue; threads/kit/paper-kit.js).
+const PAPER_ANSWERS = ["trade", "cancel", "status", "statement", "open_account", "deposit", "drill"];
 
 /** Unreachable isn't wrong: it says the venue couldn't be asked, not that the thread failed. */
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 300);
 /** It needs what it wasn't given, or its venue is out of reach: neither says the thread is wrong. */
-const unreachable = (e: unknown) => (e instanceof ThreadSaysNo && (e.kind === "venue_down" || e.kind === "rate_limited" || e.kind === "unauthorized")) || /fetch failed|unable to connect|network|internal error/i.test(said(e));
-
-/** What a template looks like with its names gone, so `{+assets}` and `{base}/{quote}` compare equal. */
-const skeleton = (template: string) => template.replace(/\{\?[^}]*\}/, "").replace(/\{[^}]*\}/g, "*").replace(/(\*\/)+\*/g, "*").replace(/\/$/, "");
+const unreachable = (e: unknown) => (e instanceof CallFailed && (e.error.kind === "venue_down" || e.error.kind === "rate_limited" || e.error.kind === "unauthorized")) || /fetch failed|unable to connect|network|internal error/i.test(said(e));
 
 // A network to stand on, for an extension. It holds no account, or says it holds nothing.
-const STUB = `import { serve } from "agentix:mcp";
-export default serve({ name: "agx-network", read: (uri) => { if (uri.startsWith("statement://")) return { as_of: Date.now(), next: "", balances: [] }; throw new Error("no " + uri); } });`;
+const STUB = `import { thread } from "agentix:thread";
+export default thread({ serves: { statement: () => ({ as_of: Date.now(), next: "", balances: [] }) } });`;
 
 function stubNetwork(dir: string, requires: string, simulated: boolean, keepsAccount: boolean) {
   const at = requires.indexOf("@");
@@ -60,7 +59,7 @@ function stubNetwork(dir: string, requires: string, simulated: boolean, keepsAcc
     name: "agx-network", version, author: "agx", hosts: [], network: { id, custody: "thread" }, account: "A stand-in for agx test.",
     permissions: simulated ? [] : ["secrets"],
     capabilities: { ...(simulated ? { simulated: true } : { credentials: { kinds: ["api_key"] } }), ...(speaks ? { statement: {} } : {}) },
-    ...(speaks ? { publishes: ["statement.{orb}"], subscribes: ["schedule.recheck"] } : {}),
+    listens: [],
   }));
 }
 
@@ -106,7 +105,11 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
     for (const r of listReleases(db)) if (r.state === "scanned") trustRelease(db, r.hash);
     const bus = createBus({ log: () => {} });
     const secrets = createSecrets({ db: () => db, masterKey: async () => randomBytes(32) });
-    const sb = sandboxesWithKit({ dataDir, db: () => db, log: () => {}, bus, secrets, offline }).sandboxes;
+    const refused: string[] = [];
+    const log = (event: string, detail?: Record<string, unknown>) => {
+      if (event === "kit-publish-refused") refused.push(`${String(detail?.room)}: ${String(detail?.reason)}`);
+    };
+    const { sandboxes: sb, rooms, tools } = sandboxesWithKit({ dataDir, db: () => db, log, bus, secrets, offline });
     worlds.push({ sb, close: () => db.close() });
     const needsPaperSector = o.paper || simulated;
     const { sector } = createSector(db, { command_id: "agx-sector", name: "agx", mode: needsPaperSector ? "paper" : "live" });
@@ -119,16 +122,18 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
     const scope: Scope = { thread: m.name, orb_id: orb.id, sector_id: sector.id, release_hash: installedRelease(db, m.name)!.hash };
     const owner = { thread: m.name, orb_id: orb.id };
     for (const [k, v] of Object.entries(o.secrets ?? {})) await secrets.put(owner, k, v);
-    return { db, sb, bus, scope, entry: onPaper(db, orb.id) };
+    return { sb, rooms, tools, scope, refused, flags: installedRelease(db, m.name)?.scan?.flags ?? [], entry: onPaper(db, orb.id) };
   };
 
   try {
-    const { db, sb, bus, scope, entry } = await startWorld("main", false);
-    const flags = installedRelease(db, m.name)?.scan?.flags ?? [];
+    const world = await startWorld("main", false);
+    const { sb, rooms, tools, scope, entry } = world;
+    const flags = world.flags;
     for (const f of flags) add("scan", "warn", f);
-    if (entry) add("paper", "pass", "orders and the statement here are the paper entry's, not this thread's");
+    if (entry) add("paper", "pass", "orders and the statement here are the paper venue's, not this thread's");
     const ms = o.checkMs ?? 8_000;
-    const read = (uri: string) => sb.read(scope, uri, { timeoutMs: ms });
+    const host: Caller = { host: true, orb: scope.orb_id };
+    const ask = (tool: string, input: unknown, t: Pick<Tools, "call"> = tools) => t.call(`${m.name}.${tool}`, input, host, { deadlineMs: ms });
     /** One check. A venue it can't reach makes it not checked, not failed. */
     const check = async (name: string, work: () => Promise<string | void>) => {
       try {
@@ -139,31 +144,21 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
       }
     };
 
-    // ── it speaks MCP ───────────────────────────────────
+    // ── what answers: every declared tool, and nothing else (conformance row 1) ──
+    const declared = [...new Set([...impliedTools(m), ...Object.keys(m.tools ?? {})])];
     try {
-      const { socket } = await sb.get(scope);
-      const client = new Client({ name: "agx-test", version: "1" }, { versionNegotiation: { mode: { pin: "2026-07-28" } } });
-      await client.connect(new StreamableHTTPClientTransport(new URL("http://thread/mcp"), { fetch: (url, init) => fetch(url, { ...init, unix: socket } as RequestInit) }));
-      add("speaks MCP", "pass");
-      const listed = new Set<string>();
-      if (client.getServerCapabilities()?.resources) {
-        for (const r of (await client.listResources()).resources) listed.add(skeleton(r.uri));
-        for (const t of (await client.listResourceTemplates()).resourceTemplates) listed.add(skeleton(t.uriTemplate));
-      }
-      const money = new Set(MONEY_READS.map((r) => r.name));
-      const declared = readsOf(m).filter((r) => !(entry && money.has(r.name)));
-      const missing = declared.filter((r) => !listed.has(skeleton(r.template))).map((r) => r.template);
-      add("lists what it declares", missing.length ? "fail" : "pass", missing.length ? `not listed: ${missing.join(", ")}` : undefined);
-      const wanted = new Set(declared.map((r) => skeleton(r.template)));
-      for (const l of listed) if (!wanted.has(l) && !MONEY_READS.some((r) => skeleton(r.template) === l)) add("lists what it declares", "warn", `listed and not declared, so nothing will ever read it: ${l}`);
-      if (c.trade && !entry) {
-        const tools = client.getServerCapabilities()?.tools ? (await client.listTools()).tools.map((t) => t.name) : [];
-        const absent = ["trade", "cancel"].filter((t) => !tools.includes(t));
-        add("lists its tools", absent.length ? "fail" : "pass", absent.length ? `declares trade, and lists no ${absent.join(" or ")}` : undefined);
-      }
-      await client.close();
+      const { socket, kit } = await sb.get(scope);
+      if (!kit) throw new Error("it doesn't import agentix:thread");
+      const hello = Hello.parse(await (await fetch("http://thread/kit/hello", { unix: socket })).json());
+      add("speaks agentix:thread", "pass");
+      const answers = new Set([...hello.tools, ...hello.serves]);
+      // On a paper orb the paper venue answers for the account and its orders, in front of the thread.
+      const theirs = (t: string) => entry && PAPER_ANSWERS.includes(t);
+      const missing = declared.filter((t) => !answers.has(t) && !theirs(t));
+      const extra = [...answers].filter((t) => !declared.includes(t) && !theirs(t));
+      add("declares what answers", missing.length || extra.length ? "fail" : "pass", [missing.length ? `declares and doesn't answer: ${missing.join(", ")}` : "", extra.length ? `answers and doesn't declare: ${extra.join(", ")}` : ""].filter(Boolean).join("; ") || undefined);
     } catch (e) {
-      add("speaks MCP", "fail", said(e));
+      add("speaks agentix:thread", "fail", said(e));
     }
 
     // ── what it declares ────────────────────────────────
@@ -171,8 +166,8 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
     let sample: Instrument | null = null;
     if (c.instruments) {
       await check("instruments", async () => {
-        const all = await read("instruments://");
-        if (!Array.isArray(all)) return "instruments:// isn't a list";
+        const all = await ask("instruments", {});
+        if (!Array.isArray(all)) return "instruments isn't a list";
         for (const raw of all) {
           const i = Instrument.safeParse(raw);
           if (!i.success) return `an instrument isn't in the spec's shape: ${i.error.issues[0]?.path.join(".")}: ${i.error.issues[0]?.message}`;
@@ -192,20 +187,16 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
         if (first.success) [assets, sample] = [first.data.assets, first.data];
         if (!assets) return o.assets ? `it lists no ${assetsText(o.assets)}` : "it lists nothing";
       });
-      await check("a list it doesn't have answers null", async () => {
-        const none = await read(`instruments://${assetsPath(NOTHING)}`);
-        if (none !== null) return `instruments://${assetsPath(NOTHING)} answered ${JSON.stringify(none).slice(0, 100)}`;
-      });
     }
     const quotes = c.market_data?.quotes || c.market_data?.sized_quotes;
     if (quotes) {
       if (!assets) add("quotes", "not_checked", "it lists nothing to ask about");
       else
         await check("quotes", async () => {
-          const q = Quote.safeParse(await read(`market://${assetsPath(assets!)}/quote`));
+          const q = Quote.safeParse(await ask("quote", { assets }));
           if (!q.success) return `a quote isn't in the spec's shape: ${q.error.issues[0]?.path.join(".")}: ${q.error.issues[0]?.message}`;
-          const { bid, ask, as_of, closed } = q.data;
-          if (bid !== null && ask !== null && Number(bid) > Number(ask)) return `crossed: bid ${bid} is over ask ${ask}`;
+          const { bid, ask: offer, as_of, closed } = q.data;
+          if (bid !== null && offer !== null && Number(bid) > Number(offer)) return `crossed: bid ${bid} is over ask ${offer}`;
           if (!closed && Date.now() - as_of > FRESH_MS) return `it is ${Date.now() - as_of} ms old, and doesn't say its market is closed`;
           if (as_of > Date.now() + 5_000) return "its as_of is in the future";
         });
@@ -217,23 +208,21 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
         await check("bars", async () => {
           const step = intervalMs(interval);
           const now = Date.now();
-          const uri = (from: number, to: number) => `market://${assetsPath(assets!)}/ohlc?interval=${interval}&from=${from}&to=${to}`;
-          const reply = BarsReply.safeParse(await read(uri(now - 20 * step, now + step)));
+          const bars = (from: number, to: number) => ask("bars", { assets, interval, from, to });
+          const reply = Bars.safeParse(await bars(now - 20 * step, now + step));
           if (!reply.success) return `bars aren't in the spec's shape: ${reply.error.issues[0]?.path.join(".")}: ${reply.error.issues[0]?.message}`;
           const seen = Date.now();
-          for (const b of reply.data.bars) if (b[0] + step > seen) return `a bar that hasn't closed: ${b[0]}`;
-          for (let i = 1; i < reply.data.bars.length; i++) if (reply.data.bars[i]![0] <= reply.data.bars[i - 1]![0]) return "bars aren't oldest first";
+          for (const b of reply.data.items) if (b.time + step > seen) return `a bar that hasn't closed: ${b.time}`;
+          for (let i = 1; i < reply.data.items.length; i++) if (reply.data.items[i]!.time <= reply.data.items[i - 1]!.time) return "bars aren't oldest first";
           const [from, to] = [Math.floor(now / step) * step - 15 * step, Math.floor(now / step) * step - 5 * step];
-          const past = await read(uri(from, to));
-          const parsed = BarsReply.parse(past);
-          for (const b of parsed.bars) if (b[0] < from || b[0] >= to) return `asked for ${from} to ${to}, and it answered a bar at ${b[0]}`;
-          if (JSON.stringify(await read(uri(from, to))) !== JSON.stringify(past)) return "the same past bars differ when asked twice";
+          const past = Bars.parse(await bars(from, to));
+          for (const b of past.items) if (b.time < from || b.time >= to) return `asked for ${from} to ${to}, and it answered a bar at ${b.time}`;
         });
     }
     for (const t of c.data?.topics ?? []) {
       await check(`data: ${t.name}`, async () => {
         const to = Date.now();
-        const reply = DataItems.safeParse(await read(`data://${t.name}?from=${to - 86_400_000}&to=${to}`));
+        const reply = DataItems.safeParse(await ask("items", { topic: t.name, from: to - 86_400_000, to }));
         if (!reply.success) return `items aren't in the spec's shape: ${reply.error.issues[0]?.path.join(".")}: ${reply.error.issues[0]?.message}`;
         for (const i of reply.data.items) {
           // Left out, `visible_at` is `time` (docs/reference/threads/rooms/overview.mdx, "Item").
@@ -246,23 +235,41 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
     if (c.statement && !entry) {
       await check("statement", async () => {
         const began = Date.now();
-        const reply = Statement.safeParse(await read("statement://orb"));
+        const reply = Statement.safeParse(await ask("statement", {}));
         if (!reply.success) return `it isn't in the spec's shape: ${reply.error.issues[0]?.path.join(".")}: ${reply.error.issues[0]?.message}`;
         const s = reply.data;
-        const assets = s.balances.map((b) => b.asset);
-        if (new Set(assets).size !== assets.length) return "one asset appears twice in its balances";
+        const held = s.balances.map((b) => b.asset);
+        if (new Set(held).size !== held.length) return "one asset appears twice in its balances";
         const ids = (s.lines ?? []).map((l) => l.id);
         if (new Set(ids).size !== ids.length) return "a line's id repeats";
         if (s.as_of > Date.now() + 5_000) return `its as_of is ${s.as_of - began} ms ahead of when it was asked`;
         if (s.next !== undefined && s.next !== "") {
-          const after = Statement.parse(await read(`statement://orb?after=${encodeURIComponent(s.next)}`));
+          const after = Statement.parse(await ask("statement", { after: s.next }));
           for (const l of after.lines ?? []) if (ids.includes(l.id)) return `after ${s.next} it repeated line ${l.id}`;
         }
       });
     }
 
-    // ── what it broadcasts ──────────────────────────────
-    await broadcasts(bus, sb, scope, m, entry, assets, interval, add, o.hearMs ?? 12_000);
+    // ── a pure tool answers the same twice (conformance row 3) ──
+    const pure: [string, unknown][] = [];
+    if (interval && assets) {
+      const step = intervalMs(interval);
+      const end = Math.floor(Date.now() / step) * step - 5 * step;
+      pure.push(["bars", { assets, interval, from: end - 10 * step, to: end }]);
+    }
+    for (const t of c.data?.topics ?? []) pure.push(["items", { topic: t.name, from: Date.now() - 86_400_000 * 2, to: Date.now() - 86_400_000 }]);
+    for (const [tool, input] of pure) {
+      await check(`pure: ${tool}`, async () => {
+        const first = JSON.stringify(await ask(tool, input));
+        if (JSON.stringify(await ask(tool, input)) !== first) return `the same input twice gave two answers`;
+      });
+    }
+    for (const [name, spec] of Object.entries(m.tools ?? {})) if (spec.pure) add(`pure: ${name}`, "not_checked", "agx test can't make up an input for a tool of its own");
+
+    // ── its rooms: what it declares, published when the clock arrives; a room agrees with its history ──
+    await broadcasts(rooms, tools, scope, m, entry, assets, interval, add, o.hearMs ?? 12_000, ms);
+    if (world.refused.length) add("publishes only what it declares", "fail", world.refused.slice(0, 3).join("; "));
+    else add("publishes only what it declares", "pass");
 
     // ── orders ──────────────────────────────────────────
     if (c.trade) {
@@ -270,19 +277,18 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
       if (!o.orders) add("orders", "not_checked", "no orders were sent: pass --orders to test them");
       else if (!allowed) add("orders", "not_checked", `refused: ${m.name} is a real thread. Name the test venue it reaches with --testnet, one of its hosts: ${m.hosts.join(", ") || "none"}`);
       else if (!assets || !sample) add("orders", "not_checked", "it lists nothing to order");
-      else await orders(sb, scope, assets, sample, declaresOrder(c.trade, "stop"), check);
+      else await orders(sb, scope, assets, sample, declaresOrder(c.trade, "stop"), check, ms);
     }
 
     // ── with its venue down ─────────────────────────────
     if (m.hosts.length) {
       const off = await startWorld("offline", true);
-      const ask = (uri: string) => off.sb.read(off.scope, uri, { timeoutMs: ms });
-      const uris = [...(quotes && assets ? [`market://${assetsPath(assets)}/quote`] : []), ...(c.statement && !off.entry ? ["statement://orb"] : [])];
-      if (!uris.length) add("with its venue down", "not_checked", "it declares no quote or statement to ask for");
-      for (const uri of uris) {
-        await ask(uri).then(
-          () => add("with its venue down", "fail", `with no network, ${uri} still answered: that is made up, or stale`),
-          () => add("with its venue down", "pass", `${uri} says it can't answer`)
+      const asks: [string, unknown][] = [...(quotes && assets ? [["quote", { assets }] as [string, unknown]] : []), ...(c.statement && !off.entry ? [["statement", {}] as [string, unknown]] : [])];
+      if (!asks.length) add("with its venue down", "not_checked", "it declares no quote or statement to ask for");
+      for (const [tool, input] of asks) {
+        await ask(tool, input, off.tools).then(
+          () => add("with its venue down", "fail", `with no network, ${tool} still answered: that is made up, or stale`),
+          () => add("with its venue down", "pass", `${tool} says it can't answer`)
         );
       }
     }
@@ -300,45 +306,105 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
   return finish(m.name);
 }
 
-async function broadcasts(bus: Bus, sb: Sandboxes, scope: Scope, m: Manifest, entry: boolean, assets: AssetList | null, interval: string | undefined, add: (n: string, s: Check["status"], d?: string) => void, hearMs: number) {
+const Item = z.object({ id: z.string(), body: z.unknown() });
+
+async function broadcasts(rooms: Rooms, tools: Pick<Tools, "call">, scope: Scope, m: Manifest, entry: boolean, assets: AssetList | null, interval: string | undefined, add: (n: string, s: Check["status"], d?: string) => void, hearMs: number, ms: number) {
   const c = m.capabilities;
+  const word = assets ? assetsSubject(assets) : "";
   const expect = new Map<string, string>();
   if (c.statement && !entry) expect.set("broadcasts its statement", `statement.${scope.orb_id}`);
-  if (assets && interval) expect.set("broadcasts bars", `market.${m.name}.${assetsSubject(assets)}.bar.${interval}`);
-  if (assets && c.market_data?.quotes) expect.set("broadcasts quotes", `market.${m.name}.${assetsSubject(assets)}.quote`);
-  if (!expect.size && !c.data) return;
-  const heard = new Map<string, { body: unknown; at: number }>();
-  const offs = [...expect.values(), ...(c.data ? [`data.${m.name}.*`] : [])].map((subject) => bus.subscribe(subject, (x) => void heard.set(subject, { body: x.body, at: Date.now() }), `agx:${subject}`));
-  await sb.get(scope);
-  bus.publish({ source: "host", type: "wanted", subject: `wanted.${m.name}`, body: { wanted: assets ? [{ assets, interval: interval ?? "", quotes: !!c.market_data?.quotes }] : [] } });
-  const end = Date.now() + hearMs;
-  while (Date.now() < end && [...expect.values()].some((s) => !heard.has(s))) {
-    bus.publish({ source: "host", type: "clock", subject: "schedule.recheck", body: {} });
-    if (interval) bus.publish({ source: "host", type: "clock", subject: `bar.${interval}`, body: { close: Math.floor(Date.now() / intervalMs(interval)) * intervalMs(interval) } });
+  if (assets && interval) expect.set("broadcasts bars", `market.${m.name}.${word}.bar.${interval}`);
+  if (assets && c.market_data?.quotes) expect.set("broadcasts quotes", `market.${m.name}.${word}.quote`);
+  const topics = (c.data?.topics ?? []).map((t) => `data.${m.name}.${t.name}`);
+  if (!expect.size && !topics.length) return;
+  const heard = new Map<string, RoomMessage[]>();
+  const at = new Map<string, number>();
+  const hear = (room: string) => (msg: RoomMessage) => {
+    heard.set(room, [...(heard.get(room) ?? []), msg]);
+    if (!at.has(room)) at.set(room, Date.now());
+  };
+  const offs: (() => void)[] = [];
+  const statementRoom = `statement.${scope.orb_id}`;
+  for (const room of [...expect.values(), ...topics]) {
+    // An orb's statement is said whether anyone joined; a market or data room is published once somebody joins it.
+    if (room === statementRoom) offs.push(rooms.watch(room, { name: "agx" }, hear(room)));
+    else offs.push(rooms.subscribe(room, { last: 5, who: "host", name: "agx" }, hear(room)));
+  }
+  // The clock rooms it listens to, and its bar interval's, as the host's clock would say them.
+  const clocks = [...new Set([...(m.listens ?? []).filter((r) => r.startsWith("clock.")), ...(interval ? [`clock.${interval}`] : [])])];
+  // A venue that pushes its bars, as Binance's stream does, publishes when a bar closes, not when the clock
+  // arrives: one that doesn't listen to its bar's clock is heard until the next close.
+  const pushed = interval && !(m.listens ?? []).includes(`clock.${interval}`);
+  const nextClose = interval ? Math.ceil(Date.now() / intervalMs(interval)) * intervalMs(interval) + 5_000 - Date.now() : 0;
+  const end = Date.now() + (pushed ? Math.max(hearMs, nextClose) : hearMs);
+  while (Date.now() < end && [...expect.values()].some((r) => !heard.has(r))) {
+    for (const room of clocks) {
+      const step = intervalMs(room.slice("clock.".length));
+      const t = Math.floor(Date.now() / step) * step;
+      rooms.publish({ thread: "host", orb: 0, source: "host" }, room, [{ id: String(t), time: t, body: { interval: room.slice("clock.".length) } }]);
+    }
     await Bun.sleep(250);
   }
-  for (const [name, subject] of expect) {
-    const got = heard.get(subject);
-    // A thread saying why it can't answer has spoken, and whether it can is another question.
-    const why = z.object({ error: z.object({ kind: z.string() }) }).safeParse(got?.body).data?.error.kind;
-    if (why) add(name, "not_checked", `it said ${why}`);
-    else add(name, got ? "pass" : "fail", got ? undefined : `it declares this, and said nothing on ${subject} when it heard the clock`);
+  for (const [name, room] of expect) {
+    const got = heard.get(room);
+    // A thread saying why it can't publish has spoken, and whether it can is another question.
+    const why = got?.find((x) => "error" in x && x.error);
+    if (why && "error" in why) add(name, "not_checked", `it said ${why.error?.kind}`);
+    else add(name, got ? "pass" : "fail", got ? undefined : `it declares this, and said nothing in ${room} when the clock arrived`);
   }
-  const statement = heard.get(`statement.${scope.orb_id}`);
-  if (statement) {
-    const asOf = z.object({ as_of: z.number().optional() }).safeParse(statement.body).data?.as_of;
-    add("a statement's as_of is no later than its read", typeof asOf === "number" && asOf > statement.at ? "fail" : "pass", typeof asOf === "number" && asOf > statement.at ? `as_of ${asOf} is after it was even heard, at ${statement.at}` : undefined);
+  const statement = heard.get(statementRoom)?.[0];
+  if (statement && "items" in statement) {
+    const asOf = z.object({ as_of: z.number().optional() }).safeParse(statement.items.at(-1)?.body).data?.as_of;
+    const when = at.get(statementRoom)!;
+    add("a statement's as_of is no later than its read", typeof asOf === "number" && asOf > when ? "fail" : "pass", typeof asOf === "number" && asOf > when ? `as_of ${asOf} is after it was even heard, at ${when}` : undefined);
   }
-  if (c.data) add("broadcasts its data", heard.has(`data.${m.name}.*`) ? "pass" : "warn", heard.has(`data.${m.name}.*`) ? undefined : "nothing new was said while it was watched");
+  if (topics.length) add("broadcasts its data", topics.some((r) => heard.has(r)) ? "pass" : "warn", topics.some((r) => heard.has(r)) ? undefined : "nothing new was said while it was watched");
+
+  // A room's lists agree with its `history` tool, and no id's body changes (conformance row 2).
+  for (const r of impliedRooms(m).filter((x) => x.history)) {
+    const room = r.pattern.includes("{assets}") ? (assets && interval ? `market.${m.name}.${word}.bar.${interval}` : null) : r.pattern;
+    if (!room) continue;
+    const lists = (heard.get(room) ?? []).flatMap((x) => ("items" in x ? [x.items.map((i) => Item.parse(i))] : []));
+    const name = `${room} agrees with ${r.history}`;
+    if (!lists.length) {
+      add(name, "not_checked", "it published nothing to compare");
+      continue;
+    }
+    const byId = new Map<string, string>();
+    let changed: string | null = null;
+    for (const list of lists) for (const i of list) {
+      const body = JSON.stringify(i.body);
+      if (byId.has(i.id) && byId.get(i.id) !== body) changed ??= i.id;
+      byId.set(i.id, body);
+    }
+    if (changed) {
+      add(name, "fail", `item ${changed}'s body changed between two lists`);
+      continue;
+    }
+    try {
+      const times = lists.flat().map((i) => Number(i.id));
+      const step = interval ? intervalMs(interval) : 1;
+      const input = r.history === "bars" ? { assets, interval, from: Math.min(...times), to: Math.max(...times) + step } : { topic: room.split(".").at(-1), from: 0, to: Date.now() + 1 };
+      const past = Bars.parse(await tools.call(`${m.name}.${r.history}`, input, { host: true, orb: scope.orb_id }, { deadlineMs: ms }));
+      const kept = new Map(past.items.map((i) => [i.id, JSON.stringify(i.body)]));
+      const differs = [...byId].find(([id, body]) => kept.get(id) !== body);
+      add(name, differs ? "fail" : "pass", differs ? `item ${differs[0]} in the room isn't what ${r.history} answers` : undefined);
+    } catch (e) {
+      add(name, unreachable(e) ? "not_checked" : "fail", said(e));
+    }
+  }
   for (const off of offs) off();
 }
 
-async function orders(sb: Sandboxes, scope: Scope, assets: AssetList, i: Instrument, stops: boolean, check: (n: string, w: () => Promise<string | void>) => Promise<void>) {
-  const tool = (name: string, args: object) => sb.call(scope, "tools/call", { name, arguments: args });
+async function orders(sb: Sandboxes, scope: Scope, assets: AssetList, i: Instrument, stops: boolean, check: (n: string, w: () => Promise<string | void>) => Promise<void>, ms: number) {
+  // As the door sends them: the door's trade isn't yet in the tool's spec shape (`effect`, `order_type`,
+  // `stop`), which build plan 6.2e settles; until then an order through `call` would be refused as invalid.
+  const tool = (name: string, args: object) => sb.call(scope, "tools/call", { name, arguments: args }, ms);
+  const status = async (action_id: string) => Report.parse(await tool("status", { action_id }));
   const id = () => `act_${randomBytes(14).toString("hex")}`;
   const decimals = 18;
   // Enough to clear the venue's own minimum, on its lot, by what it quotes.
-  const ask = i.min_notional ? Quote.safeParse(await sb.read(scope, `market://${assetsPath(assets)}/quote`).catch(() => null)).data?.ask : null;
+  const ask = i.min_notional ? Quote.safeParse(await tool("quote", { assets }).catch(() => null)).data?.ask : null;
   const wanted = Math.max(Number(i.min_qty), ask && i.min_notional ? (Number(i.min_notional) * 1.2) / Number(ask) : 0);
   const lots = Math.ceil(wanted / Number(i.lot_step));
   const smallest = String(BigInt(Math.round(lots * Number(i.lot_step) * 10 ** 8)) * 10n ** 10n);
@@ -353,12 +419,12 @@ async function orders(sb: Sandboxes, scope: Scope, assets: AssetList, i: Instrum
     const again = Report.parse(await tool("trade", order(a)));
     if (first.data.action_id !== a) return `it reported ${first.data.action_id} for ${a}`;
     if (again.state !== first.data.state || again.filled?.amount !== first.data.filled?.amount) return `asked twice with one id, it answered ${first.data.state}, then ${again.state}`;
-    const status = Report.parse(await sb.read(scope, `status://action/${a}`));
-    if (status.state !== first.data.state && status.state !== "filled") return `status says ${status.state}, and the order said ${first.data.state}`;
+    const now = await status(a);
+    if (now.state !== first.data.state && now.state !== "filled") return `status says ${now.state}, and the order said ${first.data.state}`;
   });
   await check('"not found" burns an id', async () => {
     const a = id();
-    const asked = Report.parse(await sb.read(scope, `status://action/${a}`));
+    const asked = await status(a);
     if (asked.state !== "not_found") return `an id it never saw is ${asked.state}`;
     const late = Report.parse(await tool("trade", order(a)));
     if (late.state !== "rejected" && late.state !== "not_found") return `an id answered as not found then went through as ${late.state}`;
@@ -370,7 +436,7 @@ async function orders(sb: Sandboxes, scope: Scope, assets: AssetList, i: Instrum
       if (placed.state !== "resting") return; // it can't rest here, as a sell with nothing held may not
       const cancelled = Report.parse(await tool("cancel", { action_id: id(), target: a }));
       if (cancelled.state !== "filled") return `the cancel answered ${cancelled.state}`;
-      const after = Report.parse(await sb.read(scope, `status://action/${a}`));
+      const after = await status(a);
       if (after.state !== "cancelled") return `the stop is ${after.state}, after its cancel`;
     });
   }

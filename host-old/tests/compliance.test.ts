@@ -558,7 +558,7 @@ describe("closing the day, and screening fills", () => {
   test("a quiet sector stays quiet when an agent only read something", () => {
     const db = memory();
     const at = Date.UTC(2026, 10, 6);
-    append(db, { sector_id: 1, type: "agent.read", by: { kind: "compliance" }, content: { thread: "t", uri: "x://y" }, at: at - 3_600_000 });
+    append(db, { sector_id: 1, type: "agent.read", by: { kind: "compliance" }, content: { thread: "t", tool: "quote" }, at: at - 3_600_000 });
     expect(closeDay(db, 1, at)).toBeNull();
   });
 
