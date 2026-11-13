@@ -144,7 +144,7 @@
                     "cel": "size"
                   },
                   "trigger_price": {
-                    "cel": "sol.latest.body.close - 2 * atr14.latest"
+                    "cel": "sol.latest.body.close - 2.0 * atr14.latest"
                   }
                 },
                 "ask": {
@@ -366,7 +366,7 @@
                     "cel": "size"
                   },
                   "trigger_price": {
-                    "cel": "sol.latest.body.close - 2 * atr14.latest"
+                    "cel": "sol.latest.body.close - 2.0 * atr14.latest"
                   }
                 },
                 "ask": {
@@ -589,7 +589,7 @@
                     "cel": "size"
                   },
                   "trigger_price": {
-                    "cel": "sol.latest.body.close - 2 * atr14.latest"
+                    "cel": "sol.latest.body.close - 2.0 * atr14.latest"
                   }
                 },
                 "ask": {
@@ -812,7 +812,7 @@
                     "cel": "size"
                   },
                   "trigger_price": {
-                    "cel": "sol.latest.body.close - 2 * atr14.latest"
+                    "cel": "sol.latest.body.close - 2.0 * atr14.latest"
                   }
                 },
                 "ask": {
@@ -1006,7 +1006,7 @@
                     "cel": "size"
                   },
                   "trigger_price": {
-                    "cel": "sol.latest.body.close - 2 * atr14.latest"
+                    "cel": "sol.latest.body.close - 2.0 * atr14.latest"
                   }
                 },
                 "ask": {

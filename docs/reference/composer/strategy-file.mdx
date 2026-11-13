@@ -99,7 +99,7 @@ A branch of an `if` is `{ "guard": "<CEL>", "children": [...] }`, with an option
         "children": [
           { "type": "order", "title": "stop 2 atr", "via": "venue",
             "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "size" },
-                        "trigger_price": { "cel": "sol.latest.body.close - 2 * atr14.latest" } },
+                        "trigger_price": { "cel": "sol.latest.body.close - 2.0 * atr14.latest" } },
             "ask": { "deadline": "30s", "catch": { "retry": 3 } } },
 
           { "type": "line", "children": [

@@ -2,7 +2,7 @@
 //! answers "I need these answers" or "save this, then send that".
 //!
 //! The six calls are below. Only `check` does anything yet: the file's schema, then the tree's titles and the
-//! selectors its blocks write (6.4a). The surface's checks are build plan 6.3 and 6.4b, formulas 6.5, and the loop
+//! selectors its blocks write (6.4a), and its formulas (6.5). The surface's checks are build plan 6.3 and 6.4b, and the loop
 //! (`load`, `take`, `next`, `answer`) 6.6a. `threshold` is 6.5 with 6.8b.
 //!
 //! The host reaches it through WebAssembly exports that pass JSON text: `composer_alloc` and `composer_free` for memory (not `alloc` and `free`, which would replace the C library's in a native build), and
@@ -11,6 +11,7 @@
 //! Spec: context/build-plan.md, "The composer's shape" and "The composer's calls";
 //! docs/reference/composer/overview.mdx, rule 2.
 pub mod file;
+pub mod formula;
 pub mod select;
 pub mod shapes;
 pub mod tree;
@@ -26,6 +27,7 @@ pub fn check(file: &str, _surface: &str) -> String {
         if let Some(tree) = serde_json::from_str::<Value>(file).ok().as_ref().and_then(tree::read) {
             refusals.extend(tree::titles(&tree));
             refusals.extend(select::check(&tree));
+            refusals.extend(formula::check(&serde_json::from_str(file).unwrap_or_default(), &tree));
         }
     }
     if refusals.is_empty() {
@@ -53,9 +55,25 @@ pub fn answer(_answers: &str) -> String {
     json!({ "answer": "idle" }).to_string()
 }
 
-/// `threshold(formula, facts)`: true, false or can't say. Build plan 6.5, for the door in 6.8b.
-pub fn threshold(_formula: &str, _facts: &str) -> String {
-    json!({ "result": "cant_say", "reason": "not built: build plan 6.5" }).to_string()
+/// `threshold(formula, facts)`: true, false or can't say (cel rule 7), the facts being each name the formula
+/// reads. Built in 6.5; the door asks it from 6.8b.
+pub fn threshold(formula: &str, facts: &str) -> String {
+    let cant = |reason: String| json!({ "result": "cant_say", "reason": reason }).to_string();
+    let facts: std::collections::BTreeMap<String, Value> = match serde_json::from_str(facts) {
+        Ok(f) => f,
+        Err(e) => return cant(format!("the facts aren't a JSON object: {e}")),
+    };
+    let f = match formula::compile(formula) {
+        Ok(f) => f,
+        Err(why) => return cant(why),
+    };
+    if let Some(missing) = f.reads.iter().find(|n| !facts.contains_key(*n)) {
+        return cant(format!("no fact {missing}"));
+    }
+    match f.run(&facts, &[], formula::Wants::Bool) {
+        Ok(v) => json!({ "result": v }).to_string(),
+        Err(why) => cant(why),
+    }
 }
 
 // ── The WebAssembly exports ──

@@ -653,9 +653,21 @@ Assets in a list, and a trade as its mode's own JSON.
 
 ### 6.4a · The tree, numbered and searchable by selector
 
-**What was built.** The composer reads a strategy into an `ego-tree`, numbers its blocks, groups and branches from their places, and refuses duplicate titles. Servo's selector engine reads each node through an adapter: type, title, tags and properties; page states are always false. `check` refuses selectors in `on_pass` that do not parse or name unknown types, titles, tags or properties, without checking property values. The selector cases run against the strategy-file example, including mission snapshots and tree-order results (composer/selectors rules 1–7 and 9; blocks/overview rule 1; strategy-file rules 5, 8 and 10).
+**What was built.** The composer reads a strategy into an `ego-tree`, numbers its blocks, groups and branches from their places, and refuses duplicate titles. Servo's selector engine reads each node through an adapter: type, title, tags and properties; page states are always false. `check` refuses selectors in `on_pass` that do not parse or name unknown types, titles, tags or properties, without checking property values. The selector cases, `packages/spec/cases/selectors.json`, run against the strategy-file example, including mission snapshots and tree-order results (composer/selectors rules 1–7 and 9; blocks/overview rule 1; strategy-file rules 5, 8 and 10).
 
 - **What it found:** an `if` branch has no type, but is still a numbered node whose title may be selected. A node with no type keeps the number its parent gives it. Formula selectors remain with 6.5.
+
+### 6.5 · Formulas in CEL, checked at save
+
+*Done 2026-11-13, in about four hours of the worker's time.*
+
+**What was built.** `packages/composer/src/formula.rs`: a formula compiled once with the `cel` crate and run per event (cel rule 6). `$("…")` with a literal selector, one item per block in tree order (rules 1 and 2; selectors rule 8). The five list functions, `sum`, `min`, `max`, `sort` and `flatten`, each written `xs.sum()` or `sum(xs)`, and nothing else added (rule 1). What a formula sees: each connection, `self`, `$()` and `event`. The three checks: every name exists; a dry run on a sample made from each name's schema; the answer's type on every run, can't say when wrong (cel "Our three checks"; rule 7). The cost at save, its size times the lists it nests through, refused over 100,000 with the number (rule 8; decision 44). The names each formula reads, for 6.6a's listeners (runtime rule 14). `check` makes the checks a file can make alone on every formula it holds; the dry run on a connection's schema waits for the surface (6.3). `threshold` answers true, false or can't say. `packages/spec/cases/cel.json` holds every row of cel "Cases", its rules, and the formulas of today's engine moved over with cel-go's answer on the same bars.
+
+- **Spike 3, `references()` in a macro:** it lists the names a macro binds, such as `b` in `map(b, …)`, as variables, so the first check walks the parsed tree itself.
+- **Spike 1, the Rust crate against cel-go:** run on 37 formulas of literals through both, and the old checker's formulas on sixty bars. The crate won't mix whole numbers and decimals in arithmetic (`2 * 1.5` is an error; cel-go with today's rewrite gives 3); this changes a trading answer, so it went to the manager. Errors are worded differently, and the old host refused strings and `size()` by its own vocabulary. Every number a formula reads from data is a decimal, so data never meets that refusal.
+- **Spike 2, fifty coins on one-minute bars, in workerd:** the trend-trade's four formulas for 50 coins over a day, 288,000 runs, took about 14 seconds: nearly 10 ms a cycle (9,740 µs), over the 5 ms aimed for, so the number went to 10.2.
+- **What it found:** `$` isn't a CEL identifier, so the crate can't parse `$("order")`: each `$("…")` is read out before compiling and becomes a name of its own.
+- **Decided by the owner:** "A, go with your recommendation". Every number a formula reads is a decimal, and a whole number beside a decimal in arithmetic is refused at save, saying to write `2.0` (cel rule 9, new). The examples' stop is now `sol.latest.body.close - 2.0 * atr14.latest`, in the pages and the strategy cases. The `$(` rewrite was approved as proposed.
 
 ## Panels
 

@@ -15,7 +15,7 @@ An `all` holds blocks and groups that listen at the same time.
 ```json A guard over one open trade
 { "type": "all", "title": "guard", "children": [
   { "type": "order", "title": "stop 2 atr", "via": "venue",
-    "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "size" }, "trigger_price": { "cel": "sol.latest.body.close - 2 * atr14.latest" } },
+    "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "size" }, "trigger_price": { "cel": "sol.latest.body.close - 2.0 * atr14.latest" } },
     "ask": { "deadline": "30s", "catch": { "retry": 3 } } },
   { "type": "line", "children": [
     { "type": "logic", "title": "lost trend", "pass": "sol.latest.body.close < sma50.latest" },

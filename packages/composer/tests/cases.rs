@@ -235,3 +235,74 @@ fn a_node_with_no_type_is_numbered_by_where_it_sits() {
     assert_eq!(file::number_at(&doc, "/tree/children/1/title").as_deref(), Some("1·2"));
     assert_eq!(file::number_at(&doc, "/tree/children/1/children/0/pass").as_deref(), Some("1·2.1"));
 }
+
+/// Every row of cel "Cases" and its rules, and the formulas moved over from today's engine with the answer
+/// cel-go gives on the same bars (packages/spec/cases/cel.json). A case is checked at save on a sample
+/// made from each name's schema, then, with `run`, run on the values the case gives.
+// proves: composer/cel.1, composer/cel.2, composer/cel.3, composer/cel.4, composer/cel.5, composer/cel.6, composer/cel.7, composer/cel.8, composer/cel.9, composer/selectors.8
+#[test]
+fn every_cel_case() {
+    use agentix_composer::formula::{self, Name, Wants};
+    use std::collections::BTreeMap;
+    let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/cel.json")).unwrap()).unwrap();
+    assert!(cases.len() >= 20, "{} cases", cases.len());
+    let mut wrong = vec![];
+    for c in &cases {
+        let name = c["name"].as_str().unwrap();
+        let wants = match c["wants"].as_str().unwrap() { "bool" => Wants::Bool, "number" => Wants::Number, _ => Wants::Any };
+        let given = c["names"].as_object().unwrap();
+        let names: BTreeMap<String, Name> = given.iter().map(|(k, v)| (k.clone(), Name { schema: v["schema"].clone(), last: v["last"].as_u64() })).collect();
+        let blocks = c["blocks"].clone();
+        let found = |s: &str| -> (u64, Value) {
+            let items = blocks.get(s).cloned().unwrap_or(json!([]));
+            (items.as_array().map(|a| a.len() as u64).unwrap_or(0), items)
+        };
+        let refused = formula::refused(c["formula"].as_str().unwrap(), &names, &found, wants);
+        let because = c["because"].as_str().unwrap_or("");
+        match (c["save"].as_str().unwrap(), &refused) {
+            ("accepted", Some(why)) => wrong.push(format!("{name}: refused at save: {why}")),
+            ("refused", None) => wrong.push(format!("{name}: accepted at save")),
+            ("refused", Some(why)) if !why.contains(because) => wrong.push(format!("{name}: refused, but {why:?} doesn't say {because:?}")),
+            _ => {}
+        }
+        let Some(run) = c.get("run") else { continue };
+        let f = formula::compile(c["formula"].as_str().unwrap()).unwrap();
+        let values: BTreeMap<String, Value> = given.iter().map(|(k, v)| (k.clone(), v["value"].clone())).collect();
+        let items: Vec<Value> = f.selectors.iter().map(|s| found(s).1).collect();
+        let answer = f.run(&values, &items, wants);
+        let again = f.run(&values, &items, wants);
+        match (run.get("answer"), run.get("cant_say"), &answer) {
+            (Some(want), _, Ok(got)) if got.as_f64().zip(want.as_f64()).map_or(got == want, |(a, b)| (a - b).abs() < 1e-9) => {}
+            (None, Some(why), Err(got)) if got.contains(why.as_str().unwrap()) => {}
+            _ => wrong.push(format!("{name}: ran to {answer:?}, and the case says {run}")),
+        }
+        if run.get("twice").is_some() && answer != again {
+            wrong.push(format!("{name}: two runs differ"));
+        }
+        if let (Some(go), Ok(got)) = (c.get("cel_go"), &answer) {
+            let same = got.as_f64().zip(go["answer"].as_f64()).map_or(*got == go["answer"], |(a, b)| (a - b).abs() < 1e-9);
+            if !same {
+                wrong.push(format!("{name}: {got} here, and cel-go gives {}", go["answer"]));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn threshold_answers_true_false_or_cant_say() {
+    // proves: composer/cel.7
+    use agentix_composer::threshold;
+    let at = |f: &str, facts: Value| -> Value { serde_json::from_str(&threshold(f, &facts.to_string())).unwrap() };
+    assert_eq!(at("open_missions > 2 || realized < -100.0", json!({ "open_missions": 3, "realized": 0 }))["result"], true);
+    assert_eq!(at("open_missions > 2", json!({ "open_missions": 1 }))["result"], false);
+    assert_eq!(at("open_missions > 2", json!({}))["result"], "cant_say");
+    assert_eq!(at("open_missions", json!({ "open_missions": 1 }))["result"], "cant_say");
+    let schema: Value = serde_json::from_str(&fs::read_to_string(spec().join("schemas/composer.threshold.schema.json")).unwrap()).unwrap();
+    let (mut schemas, mut compiler) = (boon::Schemas::new(), boon::Compiler::new());
+    compiler.add_resource("s.json", schema).unwrap();
+    let index = compiler.compile("s.json", &mut schemas).unwrap();
+    for a in [at("open_missions > 2", json!({ "open_missions": 3 })), at("x > 1", json!({}))] {
+        assert!(schemas.validate(&a, index).is_ok(), "{a}");
+    }
+}
