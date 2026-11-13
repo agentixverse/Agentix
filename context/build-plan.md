@@ -436,6 +436,7 @@ Gone after this step (all in `host-old/src/`):
 **Finished shape.**
 
 Exists after this step:
+- A connection with a field its kind doesn't know is refused once, naming its kind and the field, not once per connection kind. Today the composer's `check` gives six refusals, one per kind, since connections aren't told apart by a type (6.1e, the master's review).
 - `packages/composer/src/connection.rs`:
   - the four kinds, each read from the file with its JSON Schema type (connections "The four kinds"; rule 5);
   - `set_by` on a value: `written` is fixed, `open` must be filled before deploy, `scout` stays inside its bounds (connections "Who sets a value");
@@ -486,6 +487,7 @@ Gone after this step:
 **Finished shape.**
 
 Exists after this step:
+- A node with no `type` is numbered by where it sits, not as a line's child, as `check` numbers it today (6.1e, the master's review).
 - `packages/composer/src/tree.rs`: the file into an `ego-tree`, each node numbered `1.2`, `1.3a`, `1.4·1` (blocks "Numbers"; rule 1; strategy-file rule 5); duplicate titles refused (strategy-file rule 8); a title that doesn't start with a letter refused (strategy-file rule 10).
 - `packages/composer/src/select.rs`: a node implements `selectors::Element`: element name is the type, `id` the title made lowercase with `-` for spaces, classes the tags, attributes the properties (selectors "How a block looks to the engine"); page states always no (`:hover`, `:active`); matches in tree order (selectors rule 2); on one mission's snapshot (selectors rules 3 and 4).
 - Save checks in `select.rs`: a selector that doesn't parse is refused with the engine's reason (selectors rule 5); every type, title, tag and property named must exist; values are not checked (selectors rules 6 and 7). Each refusal names the block's number.

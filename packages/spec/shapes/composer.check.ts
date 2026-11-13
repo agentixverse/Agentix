@@ -6,7 +6,7 @@
 import { z } from "zod";
 
 const Refusal = z.strictObject({
-  block: z.string().regex(/^[0-9]+([.·][0-9]+[a-z]?)*[a-z]?$/).nullable().describe("The block's or group's number, such as `1.3a`, or null for the file's top."),
+  block: z.string().regex(/^[0-9]+[a-z]?([.·][0-9]+[a-z]?)*$/).nullable().describe("The block's or group's number, such as `1.3a` or `1a.1`, or null for the file's top."),
   pointer: z.string().describe("A JSON Pointer to the part refused, such as `/tree/children/1/fields/qty`."),
   reason: z.string().min(1).describe("Why, in plain words."),
 });

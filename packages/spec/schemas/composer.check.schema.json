@@ -35,13 +35,13 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "pattern": "^[0-9]+([.\\u00B7][0-9]+[a-z]?)*[a-z]?$"
+                    "pattern": "^[0-9]+[a-z]?([.\\u00B7][0-9]+[a-z]?)*$"
                   },
                   {
                     "type": "null"
                   }
                 ],
-                "description": "The block's or group's number, such as `1.3a`, or null for the file's top."
+                "description": "The block's or group's number, such as `1.3a` or `1a.1`, or null for the file's top."
               },
               "pointer": {
                 "type": "string",

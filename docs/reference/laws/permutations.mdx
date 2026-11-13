@@ -99,7 +99,7 @@ Each cell uses a fresh mission in that state, on a venue set up to hold it there
 | the same ask, replayed (runtime rule 8) | 200, no new action | 200, no new action | 200, no new action | 200, no new action |
 | same command id, different content | 409 | 409 | 409 | 409 |
 | detach its thread | 409 | 409 | 409 | 200 |
-| archive its orb | 200: its deployment is undeployed, which closes the exploration (missions rule 9) | 409 | 409 | 200 |
+| archive its orb | 200: the blocks on that lane stop and the exploration goes on; on the strategy's last lane, the deployment is undeployed, which closes it (missions rule 9) | 409 | 409 | 200 |
 
 ## Kills
 

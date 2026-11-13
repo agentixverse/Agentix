@@ -141,7 +141,7 @@ stateDiagram-v2
 
 - An exploration has no money at stake, so nothing holds its coins: the policy's caps decide how many trades a mission may open (missions, rule 5).
 - A resting stop or take profit doesn't make a mission `closing`. When one fills for everything held, the mission goes from `live` to `closed` in the same commit as the fill.
-- An open mission is one that is `live` or `closing`. An exploration holds nothing, so it is not open: whatever stops it (a pause, an undeploy, a kill or a restart) closes it in the same commit (missions, rule 9). Archiving an orb undeploys every deployment with a lane on it, so its exploration closes as an undeploy.
+- An open mission is one that is `live` or `closing`. An exploration holds nothing, so it is not open: whatever stops it (a pause, an undeploy, a kill or a restart) closes it in the same commit (missions, rule 9). Archiving an orb that is a strategy's last lane undeploys it, so its exploration closes as an undeploy; archiving one of several lanes leaves the exploration going.
 - Missions can't be paused. Pausing stops new entries at the deployment, and exits keep running.
 
 ### Action
@@ -498,7 +498,7 @@ A deployment whose values all come from the user and its template skips `fitting
 
 With `explore: "once"`, the schedule starts one exploration in the deployment's life ([missions](/reference/composer/missions), rule 12). When that mission closes, the deployment winds down, and with nothing open it is `stopped` at once.
 
-Archiving an orb with nothing open undeploys, keeping, every deployment with a lane on it, whether that is its only lane or one of several: a strategy can't run with a lane on an archived orb. The app asks first (decision 39), and the route itself doesn't. Each such deployment moves through `winding_down` to `stopped` at once, since nothing is open, and one still awaiting approval goes to `stopped`. A thread that a running deployment trades through can't be detached.
+Archiving an orb with nothing open stops that lane and leaves the rest ([strategies](/concepts/strategies), "Lanes"): the blocks that trade through it stop, as under a kill on the orb, and every mission and exploration goes on through the other lanes. A deployment whose last lane goes is undeployed, keeping: it moves through `winding_down` to `stopped` at once, since nothing is open, and one still awaiting approval goes to `stopped`. The app asks first (decision 39), and the route itself doesn't. A thread that a running deployment trades through can't be detached.
 
 Undeploy with **close** closes only this deployment's missions, through the door. Taking an upgrade or changing values doesn't change the state. It applies to new missions only.
 

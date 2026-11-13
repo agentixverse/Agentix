@@ -79,6 +79,30 @@ fn numbers_come_from_the_place_in_the_tree() {
     assert_eq!(file::number_at(&doc, "/connections/sol"), None);
 }
 
+#[test]
+fn a_refusal_under_an_if_at_the_top_fits_the_answer_schema() {
+    // regime-switch's `if` made the whole tree, so its branches are 1a and 1b, and an unknown field on the
+    // first block of the first branch is refused at 1a.1. The answer must fit composer.check's own schema.
+    fn find_if(node: &Value) -> Option<Value> {
+        if node["type"] == "if" { return Some(node.clone()); }
+        node["children"].as_array()?.iter().find_map(find_if)
+    }
+    let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/strategy-regime-switch.json")).unwrap()).unwrap();
+    let mut strategy = cases.iter().find(|c| c["refused_by"].is_null()).expect("a passing case")["strategy"].clone();
+    strategy["tree"] = find_if(&strategy["tree"]).expect("regime-switch has an if");
+    let first: Value = serde_json::from_str(&check(&strategy.to_string(), "{}")).unwrap();
+    assert_eq!(first["passed"], true, "the if alone passes: {first}");
+    strategy["tree"]["children"][0]["children"][0]["colour"] = json!("red");
+    let answer: Value = serde_json::from_str(&check(&strategy.to_string(), "{}")).unwrap();
+    assert_eq!(answer["passed"], false);
+    assert_eq!(answer["refusals"][0]["block"], "1a.1", "{answer}");
+    let schema: Value = serde_json::from_str(&fs::read_to_string(spec().join("schemas/composer.check.schema.json")).unwrap()).unwrap();
+    let (mut schemas, mut compiler) = (boon::Schemas::new(), boon::Compiler::new());
+    compiler.add_resource("s.json", schema).unwrap();
+    let index = compiler.compile("s.json", &mut schemas).unwrap();
+    assert!(schemas.validate(&answer, index).is_ok(), "check's answer fits its schema: {answer}");
+}
+
 /// The hand-written types accept what their schema accepts, and refuse what a wrong field, tag or missing
 /// field breaks.
 fn agrees<T: serde::de::DeserializeOwned>(schema: &str, samples: &[(Value, bool)]) {

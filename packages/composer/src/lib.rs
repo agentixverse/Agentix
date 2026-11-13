@@ -54,7 +54,10 @@ pub fn threshold(_formula: &str, _facts: &str) -> String {
 /// Memory for the host to write a call's text into.
 #[no_mangle]
 pub extern "C" fn composer_alloc(len: usize) -> *mut u8 {
-    let mut buf = Vec::<u8>::with_capacity(len.max(1));
+    if len == 0 {
+        return std::ptr::NonNull::dangling().as_ptr();
+    }
+    let mut buf = Vec::<u8>::with_capacity(len);
     let ptr = buf.as_mut_ptr();
     std::mem::forget(buf);
     ptr
@@ -66,7 +69,10 @@ pub extern "C" fn composer_alloc(len: usize) -> *mut u8 {
 /// `ptr` and `len` must be exactly what `composer_alloc` or an answer gave.
 #[no_mangle]
 pub unsafe extern "C" fn composer_free(ptr: *mut u8, len: usize) {
-    drop(Vec::from_raw_parts(ptr, 0, len.max(1)));
+    // Nothing was allocated for an empty text or answer.
+    if len > 0 {
+        drop(Vec::from_raw_parts(ptr, 0, len));
+    }
 }
 
 /// # Safety
@@ -76,10 +82,9 @@ unsafe fn text<'a>(ptr: *const u8, len: usize) -> &'a str {
 }
 
 fn give(out: String) -> u64 {
-    let mut bytes = out.into_bytes();
-    bytes.shrink_to_fit();
-    let (ptr, len) = (bytes.as_mut_ptr() as u64, bytes.len() as u64);
-    std::mem::forget(bytes);
+    // A boxed slice's capacity is its length, so `composer_free(ptr, len)` gives back exactly what was taken.
+    let bytes = Box::into_raw(out.into_bytes().into_boxed_slice());
+    let (ptr, len) = (bytes as *mut u8 as u64, bytes.len() as u64);
     (ptr << 32) | len
 }
 
