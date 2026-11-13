@@ -297,10 +297,11 @@ describe("what a real thread says about money on paper", () => {
 describe("an orb's one account", () => {
   test("a network and an extension: one statement each time the clock rechecks, not two", async () => {
     const w = await world({ network: "paper-net", extensions: ["paper-dex"], starting: [{ amount: "1000000", asset: "paper:usdc", decimals: 6 }] });
-    const bus = async () => (await w.call("GET", "/bus")).body.subjects as Record<string, { count: number }>;
-    await until(async () => ((await bus())[`statement.${w.orb.id}`]?.count ?? 0) >= 3, "a few statements", 20_000);
-    const said = await bus();
-    expect(said[`statement.${w.orb.id}`]!.count).toBeLessThanOrEqual(said["schedule.recheck"]!.count);
+    // On the kit since build plan 6.2c: the network's entry says the statement on each clock.1s message.
+    const rooms = async () => (await w.call("GET", "/bus")).body.room_counts as Record<string, number>;
+    await until(async () => ((await rooms())[`statement.${w.orb.id}`] ?? 0) >= 3, "a few statements", 20_000);
+    const said = await rooms();
+    expect(said[`statement.${w.orb.id}`]!).toBeLessThanOrEqual(said["clock.1s"]!);
   }, 30_000);
 
   test("a venue saying wait to one paper orb doesn't hold up another on the same thread", async () => {

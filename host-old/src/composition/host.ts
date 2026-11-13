@@ -33,10 +33,11 @@ import { itemOf, readData } from "../reflex/needs";
 import { Quote } from "../threads/market";
 import { z } from "zod";
 import { createValuation } from "../trading/valuation";
-import { createBus, type Bus } from "../infrastructure/bus";
+import { createBus, type Bus, type Message } from "../infrastructure/bus";
 import { clockFor, startClock, startClockRooms } from "../infrastructure/clock";
 import { createGates } from "../infrastructure/gate";
-import { createRooms, Listener, RoomRefused, type Rooms } from "../infrastructure/rooms";
+import { createRooms, Listener, RoomRefused, type RoomError, type RoomItem, type Rooms } from "../infrastructure/rooms";
+import { assetsSubject } from "../modes/assets";
 import { createTools, type Tools } from "../infrastructure/tools";
 import { declaredRooms, declaredTool, deliverTool } from "../infrastructure/declared";
 import { ThreadError } from "@agentix/spec";
@@ -107,6 +108,8 @@ export function createHost(config: Config, deps: Deps = {}) {
   let bus: Bus | null = null;
   let stopClock: (() => void) | null = null;
   let rooms: Rooms | null = null;
+  /** Joins the rooms the host reads now: set once the units hear (build plan 6.2c). */
+  let roomsChanged: () => void = () => {};
   let tools: Tools | null = null;
   let unlock: (() => void) | null = null;
   let bootId: number | null = null;
@@ -204,18 +207,18 @@ export function createHost(config: Config, deps: Deps = {}) {
         const thread = threadForOrb(d, dep.orb_id);
         const scope = { release_hash: thread.release_hash, thread: thread.name, orb_id: dep.orb_id, sector_id: dep.sector_id };
         log("bars-read", { deployment: dep.id });
-        const seg = await readBars((uri) => sb.read(scope, uri, reading), thread.name, dep.assets, dep.interval, from, to);
+        const seg = await readBars((tool, input) => sb.ask(scope, tool, input, reading), thread.name, dep.assets, dep.interval, from, to);
         return { ...seg, thread: thread.name };
       },
       history: {
         bars: async (dep, interval, from, to) => {
           const thread = threadForOrb(db!, dep.orb_id);
-          return (await readBars((uri) => sb.read({ release_hash: thread.release_hash, thread: thread.name, orb_id: dep.orb_id, sector_id: dep.sector_id }, uri, reading), thread.name, dep.assets, interval, from, to)).bars;
+          return (await readBars((tool, input) => sb.ask({ release_hash: thread.release_hash, thread: thread.name, orb_id: dep.orb_id, sector_id: dep.sector_id }, tool, input, reading), thread.name, dep.assets, interval, from, to)).bars;
         },
         topic: (topic, from, to) => {
           const source = installedThreads(db!).find((x) => x.manifest.capabilities.data?.topics.some((t) => t.name === topic));
           if (!source) throw new Error(`nothing publishes ${topic}`);
-          return readData((uri) => sb.read({ release_hash: source.hash, thread: source.manifest.name, orb_id: 0, sector_id: 0 }, uri, reading), topic, from, to);
+          return readData((tool, input) => sb.ask({ release_hash: source.hash, thread: source.manifest.name, orb_id: 0, sector_id: 0 }, tool, input, reading), topic, from, to);
         },
       },
     });
@@ -352,6 +355,7 @@ export function createHost(config: Config, deps: Deps = {}) {
   // happened on the bus; nothing re-reads on a timer.
   /** Tells each thread what its listeners want, when that changes. */
   function sayWanted(r: Reflex) {
+    roomsChanged();
     const wanted = new Map<string, Wanted[]>(r.wanted());
     for (const [thread, listed] of mcp?.wanted() ?? []) {
       const lists = wanted.get(thread) ?? [];
@@ -388,68 +392,114 @@ export function createHost(config: Config, deps: Deps = {}) {
     b.subscribe("journal.*", () => managers?.tick(), "managers");
     for (const pattern of ["journal.*.kill", "journal.*.kill.lifted"]) b.subscribe(pattern, (m) => syncIssues(d, sectorOf(m.subject)), "issues");
     for (const pattern of ["journal.*.issue.opened", "journal.*.issue.chat", "journal.*.adjustment.rejected"]) b.subscribe(pattern, (m) => officer?.tick(sectorOf(m.subject)), "the compliance officer");
-    // Reconciliation listens to the statement room through a Listener: each statement once, and on a gap
-    // the newest is the whole truth (rooms rule 4). Until 6.2c the shipped threads publish on the old
-    // subject, and the host copies each statement into the room.
+    // The host hears rooms (build plan 6.2c): reconciliation the statement rooms, the door the orders rooms,
+    // the reflex the bar, quote and data rooms its deployments read. Each through a Listener, so each item
+    // is acted on once, and a statement on a gap is the newest whole truth (rooms rule 4).
     const rm = rooms!;
-    const statements = new Listener();
-    const joined = new Set<string>();
-    const hear = (room: string) => {
+    const heard = new Listener();
+    const joined = new Map<string, () => void>();
+    const join = (room: string, name: string, handle: (items: RoomItem[], error: RoomError | null) => Promise<void> | void) => {
       if (joined.has(room)) return;
-      joined.add(room);
-      rm.subscribe(room, { last: 1, who: "host", name: "reconciliation" }, async (msg) => {
-        const { items, error } = statements.take(msg);
-        const newest = items.at(-1);
-        if (!error && !newest) return;
-        const orb = row(OrbIds, d.query("SELECT id, sector_id FROM orbs WHERE id = ? AND state = 'connected'").get(Number(room.split(".")[1])));
-        if (!orb) return;
-        await statementHeard(d, sb, orb, error ? { error: error.error } : newest!.body, (id) => trading?.askAbout(id) ?? Promise.resolve());
-        if (valuation_) await clearDust(d, valuation_, orb);
-      });
-    };
-    // Every connected orb's statement room is heard from the start, as the old subscriber was.
-    const hearAll = () => {
-      for (const orb of rows(OrbIds, d.query("SELECT id, sector_id FROM orbs WHERE state = 'connected'").all())) hear(`statement.${orb.id}`);
-    };
-    hearAll();
-    b.subscribe("statement.*", (m) => {
-      const orb = Number(m.subject.split(".")[1]);
-      if (!Number.isInteger(orb) || orb <= 0) return;
-      const room = `statement.${orb}`;
-      hear(room);
-      const by = { thread: "host", orb, source: m.source };
-      const said = ThreadError.safeParse(m.body);
       try {
-        if (said.success) rm.publishError(by, room, said.data.error);
-        else rm.publish(by, room, [{ id: m.id, time: m.time, body: m.body }]);
+        joined.set(room, rm.subscribe(room, { last: 1, who: "host", name }, async (msg) => {
+          const { items, error } = heard.take(msg);
+          if (items.length || error) await handle(items, error);
+        }));
       } catch (error) {
-        // Rubbish is no statement, as reconciliation always took it.
         if (!(error instanceof RoomRefused)) throw error;
-        log("statement-refused", { orb, reason: error.message });
       }
-    }, "statement room");
-    // Push first: a venue that pushes moves the reflex at once, and the clock is the fallback.
-    b.subscribe("market.*", (m) => {
-      const heard = /^market\.([^.]+)\.([^.]+)\.(bar\.([^.]+)|quote)$/.exec(m.subject);
-      if (!heard) return;
-      const [, venue, subject, what, interval] = heard;
-      if (what === "quote") {
-        const q = Quote.safeParse(m.body);
-        if (q.success) r.quoteHeard(venue!, subject!, { ...(q.data.bid ? { bid: Number(q.data.bid) } : {}), ...(q.data.ask ? { ask: Number(q.data.ask) } : {}) });
-        return;
+    };
+    const orbOf = (room: string) => row(OrbIds, d.query("SELECT id, sector_id FROM orbs WHERE id = ? AND state = 'connected'").get(Number(room.split(".")[1])));
+    /** Joins the rooms the host reads now, and leaves the market rooms nobody reads any more. */
+    const joinRooms = () => {
+      if (!db) return;
+      const want = new Set<string>();
+      for (const [venue, list] of r.wanted()) {
+        for (const w of list) {
+          const word = assetsSubject(w.assets);
+          const bar = `market.${venue}.${word}.bar.${w.interval}`;
+          want.add(bar);
+          join(bar, "reflex", (items) => {
+            for (const i of items) {
+              const b = i.body as { open: number; high: number; low: number; close: number; volume: number };
+              r.barHeard(venue, word, w.interval, [i.time, b.open, b.high, b.low, b.close, b.volume]);
+            }
+          });
+          if (!w.quotes) continue;
+          const quote = `market.${venue}.${word}.quote`;
+          want.add(quote);
+          join(quote, "reflex", (items) => {
+            const q = Quote.safeParse(items.at(-1)?.body);
+            if (q.success) r.quoteHeard(venue, word, { ...(q.data.bid ? { bid: Number(q.data.bid) } : {}), ...(q.data.ask ? { ask: Number(q.data.ask) } : {}) });
+          });
+        }
       }
-      const bar = BarShape.safeParse(m.body);
-      if (bar.success) r.barHeard(venue!, subject!, interval!, bar.data);
-    }, "reflex");
-    b.subscribe("data.*", (m) => {
-      const item = itemOf(m.body);
-      if (item) r.itemHeard(m.subject.split(".")[2]!, item);
-    }, "reflex");
-    b.subscribe("orders.*.report", (m) => trading?.reported(Number(m.subject.split(".")[1]), m.body), "the door");
+      for (const t of installedThreads(d)) {
+        for (const topic of t.manifest.capabilities.data?.topics ?? []) {
+          const room = `data.${t.manifest.name}.${topic.name}`;
+          want.add(room);
+          join(room, "reflex", (items) => {
+            for (const i of items) {
+              const item = itemOf(i);
+              if (item) r.itemHeard(topic.name, item);
+            }
+          });
+        }
+      }
+      for (const [room, off] of joined) {
+        if (want.has(room)) continue;
+        off();
+        joined.delete(room);
+      }
+    };
+    // An orb's statement and its order reports are said whether or not anyone joined: the host watches
+    // every one, from the moment it is said.
+    rm.watch("statement.{orb}", { name: "reconciliation" }, async (msg) => {
+      const { items, error } = heard.take(msg);
+      const newest = items.at(-1);
+      if (!newest && !error) return;
+      const o = orbOf(msg.room);
+      if (!o) return;
+      await statementHeard(d, sb, o, error ? { error: error.error } : newest!.body, (id) => trading?.askAbout(id) ?? Promise.resolve());
+      if (valuation_) await clearDust(d, valuation_, o);
+    });
+    rm.watch("orders.{orb}.report", { name: "the door" }, (msg) => {
+      const orbId = Number(msg.room.split(".")[1]);
+      for (const i of heard.take(msg).items) trading?.reported(orbId, i.body);
+    });
+    joinRooms();
+    roomsChanged = joinRooms;
+    // A thread still on the old kit (the test fixtures, until build plan 6.2e) says these on the old
+    // subjects: each is copied into its room as one item, and heard there like any other.
+    const copyOld = (m: Message) => {
+      const parts = m.subject.split(".");
+      const room = m.subject;
+      const at = m.time;
+      try {
+        if (parts[0] === "statement" || parts[0] === "orders") {
+          const by = { thread: "host", orb: Number(parts[1]), source: m.source };
+          const said = ThreadError.safeParse(m.body);
+          if (said.success) rm.publishError(by, room, said.data.error);
+          else rm.publish(by, room, [{ id: m.id, time: at, body: m.body }]);
+        } else if (parts[0] === "market") {
+          const by = { thread: parts[1]!, orb: 0, source: m.source };
+          const bar = BarShape.safeParse(m.body);
+          if (parts[3] === "bar" && bar.success) {
+            const [t, open, high, low, close, volume] = bar.data;
+            rm.publish(by, room, [{ id: String(t), time: t, visible_at: t + intervalMs(parts[4]!), body: { open, high, low, close, volume } }]);
+          } else if (parts[3] === "quote") rm.publish(by, room, [{ id: m.id, time: at, body: m.body }]);
+        } else if (parts[0] === "data") rm.publish({ thread: parts[1]!, orb: 0, source: m.source }, room, [m.body]);
+      } catch (error) {
+        // Rubbish is no statement, and no bar: as the host always took it.
+        if (!(error instanceof RoomRefused)) throw error;
+        log("old-subject-refused", { subject: m.subject, reason: error.message });
+      }
+    };
+    for (const pattern of ["statement.*", "orders.*.report", "market.*", "data.*"]) b.subscribe(pattern, copyOld, "old subjects");
     // The host's own rechecks hear a clock room (clock rule 4); `schedule.recheck` stays for the shipped threads until 6.2c.
     rm.subscribe(clockFor(recheckMs), { last: 1, who: "host", name: "recheck" }, () => {
       if (!db) return;
-      hearAll();
+      joinRooms();
       r.checkThresholds();
       managers?.tick();
       for (const orb of rows(OrbIds, d.query("SELECT id, sector_id FROM orbs WHERE state = 'connected'").all())) {

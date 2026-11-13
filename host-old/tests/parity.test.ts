@@ -348,7 +348,7 @@ describe("blocks reading what threads broadcast, live", () => {
     // Only a broadcast item carries `heard_live`, so firing proves it was consumed and not read.
     await deploy(w, { news: { data: "news-eth", in_test: "pass" } }, 'data("news", "heard_live") > 0.0');
     await until(async () => (await entries(w, "signal")).length > 0, "a signal from the item", 25_000);
-    expect((await w.call("GET", "/bus")).body.subjects["data.news-feed.news-eth"].count).toBeGreaterThan(0);
+    expect((await w.call("GET", "/bus")).body.room_counts["data.news-feed.news-eth"]).toBeGreaterThan(0);
   }, 45_000);
 
   test("every subject on the bus page has someone speaking and someone listening, in a real run", async () => {

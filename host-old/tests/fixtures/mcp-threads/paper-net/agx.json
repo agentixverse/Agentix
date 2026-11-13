@@ -1,0 +1,15 @@
+{
+  "name": "paper-net",
+  "version": "1.0.0",
+  "author": "agentix",
+  "group": "paper",
+  "network": {
+    "id": "paper",
+    "custody": "thread"
+  },
+  "hosts": [],
+  "permissions": [],
+  "capabilities": {
+    "simulated": true
+  }
+}

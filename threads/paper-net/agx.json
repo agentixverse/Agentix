@@ -11,5 +11,8 @@
   "permissions": [],
   "capabilities": {
     "simulated": true
-  }
+  },
+  "listens": [
+    "clock.1s"
+  ]
 }

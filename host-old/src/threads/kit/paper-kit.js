@@ -4,12 +4,12 @@
  * `statement`, and from the host `open_account`, `deposit` and `drill`, from the paper account in
  * `paper-core.js`; every other tool and every room goes to the thread, unchanged and not told.
  *
- * Prices come from the thread's own `serves`, in this sandbox: no trip through the host. On a paper orb the
- * host drops what the thread itself would publish in `statement.{orb}` and `orders.{orb}.report`: the
- * account here is the one that speaks for money. Publishing this account's statement and fills on the clock
- * comes with the shipped threads, in 6.2c.
+ * Prices come from the thread's own `serves`, in this sandbox: no trip through the host. What the thread
+ * itself would publish in `statement.{orb}` and `orders.{orb}.report` is dropped: the account here speaks
+ * for money. On each clock message the network's entry says its statement and every fill since it last
+ * spoke (build plan 6.2c).
  */
-import { thread, Says } from "agentix:thread";
+import { thread, publish, publishError, Says } from "agentix:thread";
 import inner from "./worker.js";
 import { attempt as paperAttempt, Said } from "./paper-core.js";
 
@@ -51,7 +51,45 @@ async function attempt(env, method, params) {
 const mine = (handlers = {}) => Object.fromEntries(Object.entries(handlers).map(([name, f]) => [name, (input, env) => f(input, threadsEnv(env))]));
 const tool = (name) => (input, env) => attempt(env, "tools/call", { name, arguments: input });
 
+const MONEY_ROOMS = /^(statement\.|orders\.[^.]+\.report$)/;
+let speaking = false;
+let busy = false;
+
+/** The account's statement and its new fills, said once a clock message, one at a time. */
+async function speak(env) {
+  if (busy || !env.PAPER.speaks) return;
+  busy = true;
+  try {
+    const says = (room, items) => {
+      speaking = true;
+      try {
+        publish(room, items);
+      } finally {
+        speaking = false;
+      }
+    };
+    try {
+      const statement = await attempt(env, "resources/read", { uri: "statement://orb" });
+      says("statement.{orb}", [{ id: `${statement.as_of}:${statement.next}`, time: statement.as_of, body: statement }]);
+    } catch (error) {
+      if (error instanceof Says && error.kind) {
+        speaking = true;
+        try {
+          publishError("statement.{orb}", error);
+        } finally {
+          speaking = false;
+        }
+      }
+    }
+    const reports = await attempt(env, "resources/read", { uri: "reports://new" });
+    if (reports.length) says("orders.{orb}.report", reports.map((r) => ({ id: `${r.action_id}:${r.state}`, time: r.at ?? Date.now(), body: r })));
+  } finally {
+    busy = false;
+  }
+}
+
 export default thread({
+  guard: (room) => speaking || !MONEY_ROOMS.test(room),
   tools: { ...mine(own.tools), drill: tool("drill"), open_account: tool("open_account"), deposit: tool("deposit") },
   serves: {
     ...mine(serves),
@@ -61,5 +99,8 @@ export default thread({
     statement: ({ after } = {}, env) => attempt(env, "resources/read", { uri: `statement://orb${after === undefined ? "" : `?after=${after}`}` }),
   },
   onRooms: (rooms, env) => own.onRooms?.(rooms, threadsEnv(env)),
-  on: (room, items, env, error) => own.on?.(room, items, threadsEnv(env), error),
+  on: async (room, items, env, error) => {
+    if (room.startsWith("clock.")) await speak(env).catch(() => {});
+    return own.on?.(room, items, threadsEnv(env), error);
+  },
 });

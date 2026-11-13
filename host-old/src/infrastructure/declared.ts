@@ -40,17 +40,18 @@ export function schemaCheck(schema: object): Check {
   return (value) => (validate(value) ? null : `${validate.errors?.[0]?.instancePath || "/"} ${validate.errors?.[0]?.message ?? "doesn't fit"}`);
 }
 
+const anything: Check = () => null;
+
 /** The host's own rooms. */
 export const HOST_ROOMS: readonly Declared[] = [
   { thread: "host", pattern: "clock.{interval}", check: zodCheck(ClockBody), max: DEFAULT_MAX },
-  // Until 6.2c the shipped threads publish their statement on the old subject `statement.<orb>`, and the
-  // host copies each into this room, one item a message, as its page says (statement room). Reconciliation
-  // listens here. In 6.2c the network thread publishes it itself, as the capability implies.
+  // A thread still on the old kit (the test fixtures, until 6.2e) says its statement and its orders on the
+  // old subjects, and the host copies each into these rooms. A thread on the kit publishes them itself.
   { thread: "host", pattern: "statement.{orb}", check: zodCheck(Statement), max: 1 },
+  { thread: "host", pattern: "orders.{orb}.report", check: anything, max: DEFAULT_MAX },
 ];
 
 const shape = (key: string): Check => zodCheck(SHAPES[key]!);
-const anything: Check = () => null;
 
 /** The rooms a thread's capabilities imply, as patterns, with their body and the tool that serves their past. */
 export function impliedRooms(m: Manifest): { pattern: string; check: Check; history?: string }[] {

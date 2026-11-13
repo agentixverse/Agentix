@@ -620,4 +620,22 @@ export const MIGRATIONS: Migration[] = [
       if (db.query("SELECT 1 FROM sqlite_master WHERE name = 'bus_log'").get()) throw new Error("the bus_log table is still here");
     },
   },
+  {
+    // Build plan 6.2c. A thread's store (docs/reference/threads/bindings/store.mdx): its own files by key,
+    // one store per thread, at most 100 MB (decision 45). Never the record of money.
+    id: "0024-thread-store",
+    sql: `
+      CREATE TABLE thread_store (
+        thread     TEXT NOT NULL,
+        key        TEXT NOT NULL,
+        value      TEXT NOT NULL,
+        size       INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (thread, key)
+      ) STRICT;
+    `,
+    verify(db) {
+      hasColumns(db, "thread_store", ["thread", "key", "value", "size", "updated_at"]);
+    },
+  },
 ];

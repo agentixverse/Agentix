@@ -176,7 +176,7 @@ const ErrorSaid = z.object({ error: z.object({ kind: z.string(), retry_after_ms:
  * A thread broadcast its statement (docs/reference/laws/reconciliation.mdx#the-process). Anything unanswered
  * means the two readings aren't of one moment, so this one is skipped and the next one decides.
  */
-export async function statementHeard(d: Database, sandboxes: Pick<Sandboxes, "statementSaid" | "read">, orb: { id: number; sector_id: number }, body: unknown, askAbout?: (actionId: string) => Promise<void>) {
+export async function statementHeard(d: Database, sandboxes: Pick<Sandboxes, "statementSaid" | "instrument">, orb: { id: number; sector_id: number }, body: unknown, askAbout?: (actionId: string) => Promise<void>) {
   const said = ErrorSaid.safeParse(body);
   if (said.success) {
     sandboxes.statementSaid(orb.id, said.data.error);
@@ -201,7 +201,7 @@ export async function statementHeard(d: Database, sandboxes: Pick<Sandboxes, "st
       if (trade) untouched.add(trade.mode.moves(trade.ticket).asset);
       const t = row(z.object({ name: z.string(), release_hash: z.string() }), d.query("SELECT name, release_hash FROM threads WHERE id = ?").get(a.thread_id));
       if (trade && t) {
-        const i = Instrument.nullable().parse(await sandboxes.read({ thread: t.name, release_hash: t.release_hash, orb_id: orb.id, sector_id: orb.sector_id }, `instruments://${assetsPath(trade.ticket.assets)}`));
+        const i = Instrument.nullable().parse(await sandboxes.instrument({ thread: t.name, release_hash: t.release_hash, orb_id: orb.id, sector_id: orb.sector_id }, trade.ticket.assets));
         if (i) for (const asset of [i.base, i.quote, i.settle]) untouched.add(asset);
       }
     }

@@ -22,6 +22,38 @@ export const BINDINGS = {
   }
 }
 export default (env) => new Storage(env.host);`,
+  /**
+   * The thread's own files, by key, in a format of its choosing: bars it keeps, a cache (store rules 1 and 3).
+   * One store per thread, across its orbs. A write past 100 MB fails, saying so (rule 2).
+   */
+  store: `class Store {
+  #host;
+  constructor(host) { this.#host = host; }
+  #url(key) { return "http://host/store?key=" + encodeURIComponent(key); }
+  /** The text kept under a key, or null. */
+  async get(key) {
+    const r = await this.#host.fetch(this.#url(key));
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error("store read failed: " + r.status);
+    return r.text();
+  }
+  /** Keeps text under a key. Throws when the thread's store would pass its limit. */
+  async put(key, value) {
+    const r = await this.#host.fetch(this.#url(key), { method: "PUT", body: String(value) });
+    if (!r.ok) throw new Error((await r.text()) || "store write failed: " + r.status);
+  }
+  async delete(key) {
+    const r = await this.#host.fetch(this.#url(key), { method: "DELETE" });
+    if (!r.ok) throw new Error("store delete failed: " + r.status);
+  }
+  /** The keys that start with a prefix, in order. */
+  async list(prefix = "") {
+    const r = await this.#host.fetch("http://host/store/keys?prefix=" + encodeURIComponent(prefix));
+    if (!r.ok) throw new Error("store list failed: " + r.status);
+    return r.json();
+  }
+}
+export default (env) => new Store(env.host);`,
   /** What this orb's fills moved, read only. */
   fills: `class Fills {
   #host;

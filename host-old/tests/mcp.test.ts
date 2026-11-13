@@ -1,5 +1,8 @@
-// A thread is a real MCP server (docs/reference/threads/gateway.mdx): the official client, not
-// ours, talks to shipped threads over their real socket, and the host refuses what isn't the shape.
+// A thread on the old kit is a real MCP server (docs/reference/threads/gateway.mdx): the official client,
+// not ours, talks to it over its real socket, and the host refuses what isn't the shape. The shipped threads
+// moved to `agentix:thread` in build plan 6.2c; their old-kit versions are kept in fixtures/mcp-threads for
+// these tests, which go with the old kit in 6.2e.
+import { sandboxesWithKit } from "../src/sandbox/kit-host";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
@@ -12,7 +15,7 @@ import { createSandboxes, ThreadSaysNo, ThreadUnavailable, type Sandboxes, type 
 import { MCP_VERSION } from "../src/threads/mcp";
 import { discoverReleases, installedRelease } from "../src/threads/releases";
 
-const SHIPPED = join(import.meta.dir, "../../threads");
+const SHIPPED = join(import.meta.dir, "fixtures/mcp-threads");
 const FIXTURES = join(import.meta.dir, "fixtures");
 const worlds: { sb: Sandboxes; db: Database; clients: Client[] }[] = [];
 afterEach(async () => {
@@ -44,7 +47,7 @@ function world(extra: Record<string, string> = {}) {
   const log = () => {};
   discoverReleases(db, threads, dataDir, log);
   const bus = createBus({ log });
-  const sb = createSandboxes({ dataDir, db: () => db, log, bus });
+  const sb = sandboxesWithKit({ dataDir, db: () => db, log, bus }).sandboxes;
   const w = { sb, db, clients: [] as Client[] };
   worlds.push(w);
   const scope = (thread: string): Scope => ({ thread, orb_id: 0, sector_id: 0, release_hash: installedRelease(db, thread)!.hash });
@@ -59,7 +62,7 @@ function world(extra: Record<string, string> = {}) {
   return { ...w, scope, client };
 }
 
-describe("the official MCP client, on a shipped thread", () => {
+describe("the official MCP client, on a thread on the old kit", () => {
   test("it connects, lists and reads paper-dex", async () => {
     const c = await world().client("paper-dex");
     expect(c.getNegotiatedProtocolVersion()).toBe(MCP_VERSION);

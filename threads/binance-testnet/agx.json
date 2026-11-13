@@ -8,11 +8,13 @@
     "custody": "thread"
   },
   "hosts": [
-    "https://testnet.binance.vision"
+    "https://testnet.binance.vision",
+    "https://stream.testnet.binance.vision"
   ],
   "permissions": [
     "secrets",
-    "storage::isolated"
+    "storage::isolated",
+    "store"
   ],
   "account": "Reads your Binance Spot testnet account and places orders on it with the key you give it. The money there is fake.",
   "capabilities": {
@@ -40,7 +42,7 @@
       "spot": {
         "order_types": [
           "market",
-          "stop"
+          "stop_loss"
         ]
       }
     },
@@ -53,14 +55,7 @@
       ]
     }
   },
-  "publishes": [
-    "market.binance-testnet.*",
-    "statement.{orb}",
-    "orders.{orb}.report"
-  ],
-  "subscribes": [
-    "bar.*",
-    "schedule.recheck",
-    "wanted.binance-testnet"
+  "listens": [
+    "clock.5s"
   ]
 }

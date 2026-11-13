@@ -104,11 +104,11 @@ export const DATA_WINDOW_MS = 7 * 86_400_000;
 const MOST_PAGES = 1000;
 
 /** A topic's items as they became known, oldest first, keeping only the numbers a block can read. */
-export async function readData(read: (uri: string) => Promise<unknown>, topic: string, from: number, to: number): Promise<Item[]> {
+export async function readData(ask: (tool: string, input: unknown) => Promise<unknown>, topic: string, from: number, to: number): Promise<Item[]> {
   const items: Item[] = [];
   let at = from;
   for (let page = 0; page < MOST_PAGES; page++) {
-    const reply = DataItems.parse(await read(`data://${topic}?from=${at}&to=${to}`));
+    const reply = DataItems.parse(await ask("items", { topic, from: at, to }));
     for (const i of reply.items) {
       const item = itemOf(i);
       if (item) items.push(item);

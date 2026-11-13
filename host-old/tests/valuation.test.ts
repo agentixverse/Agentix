@@ -84,8 +84,8 @@ describe("your price source", () => {
     const v = createValuation({
       db: () => db,
       sandboxes: {
-        async read(scope, uri) {
-          asked.push({ thread: scope.thread, uri });
+        async ask(scope, tool, input) {
+          asked.push({ thread: scope.thread, uri: `${tool} ${JSON.stringify(input)}` });
           const r = replies[scope.thread];
           if (r instanceof Error) throw r;
           return r;
@@ -110,7 +110,7 @@ describe("your price source", () => {
     expect(r.usd.amount).toBe(6000_00000000n);
     expect(r.source).toBe("oracle");
     expect(asked.map((a) => a.thread)).toEqual(["oracle"]);
-    expect(asked[0]!.uri).toBe("market://erc20%3Aeth/fiat%3Ausd/quote");
+    expect(asked[0]!.uri).toBe('quote {"assets":["erc20:eth","fiat:usd"]}');
   });
 
   test("a thread that doesn't serve prices can't be your source", () => {
@@ -177,7 +177,7 @@ describe("your price source", () => {
     setPriceSource(db, "oracle");
     replies.oracle = at("2");
     await v.value(USDC(1n), { mode: "live", at: NOW + 1000 });
-    expect(asked[0]!.uri).toBe(`market://erc20%3Ausdc/fiat%3Ausd/quote?at=${NOW + 1000}`);
+    expect(asked[0]!.uri).toBe(`quote {"assets":["erc20:usdc","fiat:usd"],"at":${NOW + 1000}}`);
   });
 });
 

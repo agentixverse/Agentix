@@ -151,17 +151,17 @@ export function measuredCosts(db: Database, thread: string, assets: AssetList): 
 }
 
 /** Everything a test can read, read here, so its sandbox needs no way out. Touches nothing it reads from. */
-export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "read" | "statementOf">, cel: Pick<Cel, "checked" | "checkedEntry">, setup: TestSetup, version: { blocks: Block[]; entry: Entry; defaults: Defaults; needs: Needs }): Promise<Batch> {
+export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask" | "instrument" | "statementOf">, cel: Pick<Cel, "checked" | "checkedEntry">, setup: TestSetup, version: { blocks: Block[]; entry: Entry; defaults: Defaults; needs: Needs }): Promise<Batch> {
   const manifest = byHash(db, setup.release_hash)?.manifest;
   if (!manifest) throw new Error(`no release ${setup.release_hash}`);
   const opens = readTrade(setup.trade);
   const assets = opens.ticket.assets;
   const scope = { release_hash: setup.release_hash, thread: setup.thread, orb_id: 0, sector_id: 0 };
-  const readThread = (uri: string) => sandboxes.read(scope, uri);
+  const askThread = (tool: string, input: unknown) => sandboxes.ask(scope, tool, input);
 
   // The rules a venue would hold it to. A thread with none can't be tested as a venue.
   if (!manifest.capabilities.instruments) throw new Error(`${setup.thread} declares no instruments, so there are no rules to test against`);
-  const answered = Instrument.nullable().parse(await readThread(`instruments://${assetsPath(assets)}`));
+  const answered = Instrument.nullable().parse(await sandboxes.instrument(scope, assets));
   if (!answered) throw new Error(`${setup.thread} has no ${assetsText(assets)}`);
   const trade = manifest.capabilities.trade ?? null;
   const allowed = { modes: Object.keys(trade ?? {}), stop: !!trade && declaresOrder(trade, "stop"), kinds: manifest.capabilities.instruments.kinds };
@@ -216,7 +216,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "rea
 
   const ms = intervalMs(setup.interval);
   // The warm-up comes first, so a block sees a window of the same length from its first step.
-  const read = await readBars(readThread, setup.thread, assets, setup.interval, setup.from - (warmUp - 1) * ms, setup.to);
+  const read = await readBars(askThread, setup.thread, assets, setup.interval, setup.from - (warmUp - 1) * ms, setup.to);
   const bars = closedBy(read.bars, setup.interval, setup.to + ms);
   const first = bars.findIndex((b) => b[0] >= setup.from);
   if (first < 0) throw new Error("the thread has no bars in that range");
@@ -227,7 +227,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "rea
     const blockedOff = blocks.filter((b) => off.has(b.name)).some((b) => b.reads?.some((r) => r.interval === iv));
     if (blockedOff) continue;
     const ivMs = intervalMs(iv);
-    const other = await readBars(readThread, setup.thread, assets, iv, setup.from - n * ivMs, setup.to);
+    const other = await readBars(askThread, setup.thread, assets, iv, setup.from - n * ivMs, setup.to);
     others[iv] = { ms: ivMs, bars: other.bars };
     fingerprints[iv] = other.fingerprint;
   }
@@ -238,7 +238,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "rea
     const source = dataThreads.find((t) => t.manifest.capabilities.data?.topics.some((x) => x.name === topic))!;
     const days = source.manifest.capabilities.data!.topics.find((x) => x.name === topic)!.history_days;
     if (setup.from - DATA_WINDOW_MS < Date.now() - days * 86_400_000) gaps.push(`${source.manifest.name} keeps ${topic} for ${days} days, so the start of this test has none.`);
-    const items = await readData((uri) => sandboxes.read({ release_hash: source.hash, thread: source.manifest.name, orb_id: 0, sector_id: 0 }, uri), topic, setup.from - DATA_WINDOW_MS, setup.to);
+    const items = await readData((tool, input) => sandboxes.ask({ release_hash: source.hash, thread: source.manifest.name, orb_id: 0, sector_id: 0 }, tool, input), topic, setup.from - DATA_WINDOW_MS, setup.to);
     data[r.role!] = items;
     fingerprints[`data:${topic}`] = canonicalHash(items);
   }
@@ -256,7 +256,7 @@ export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "rea
       const interval = served.includes(setup.interval) ? setup.interval : [...served].sort((a, b) => intervalMs(a) - intervalMs(b))[0];
       if (interval) {
         const every = intervalMs(interval);
-        const history = await readBars((uri) => sandboxes.read({ release_hash: source.hash, thread: source.manifest.name, orb_id: 0, sector_id: 0 }, uri), source.manifest.name, [asset, "fiat:usd"], interval, setup.from - 2 * every, setup.to);
+        const history = await readBars((tool, input) => sandboxes.ask({ release_hash: source.hash, thread: source.manifest.name, orb_id: 0, sector_id: 0 }, tool, input), source.manifest.name, [asset, "fiat:usd"], interval, setup.from - 2 * every, setup.to);
         if (history.bars.length) usd = { asset, ms: every, bars: history.bars };
       }
     } catch {

@@ -103,7 +103,7 @@ export function createRooms(deps: {
     if (l.running) return;
     l.running = true;
     const work = (async () => {
-      while (listening.has(l)) {
+      while (listening.has(l) || watching.has(l)) {
         const m = l.queue.shift();
         if (!m) break;
         try {
@@ -127,9 +127,14 @@ export function createRooms(deps: {
     pump(l);
   }
 
+  const counts = new Map<string, number>();
+  /** The host's own watchers: every room a pattern matches, as it is published (build plan 6.2c). */
+  const watching = new Map<Listening, string>();
   function deliver(m: RoomMessage) {
     newest.set(m.room, m);
+    counts.set(m.room, (counts.get(m.room) ?? 0) + 1);
     for (const l of listening) if (l.room === m.room) hand(l, m);
+    for (const [w, pattern] of watching) if (roomMatch(pattern, m.room)) hand(w, m);
   }
 
   /** The name the message goes under: `{orb}` is the publisher's orb, whatever it wrote there. */
@@ -188,10 +193,23 @@ export function createRooms(deps: {
       };
     },
 
+    /**
+     * The host hears every room a pattern matches, such as `orders.{orb}.report`, from the next message on.
+     * Not a listener a thread is told of: a room a thread publishes whether or not anyone joined, such as
+     * an orb's statement and its order reports, is heard here the moment it is said.
+     */
+    watch(pattern: string, o: { name: string }, handler: Listening["handler"]): () => void {
+      const w: Listening = { room: pattern, last: 1, thread: "host", handler, name: o.name, queue: [], running: false };
+      watching.set(w, pattern);
+      return () => void watching.delete(w);
+    },
+
     /** Which of a thread's rooms have listeners, and the longest `last` each, already capped at `max`. */
     wanted,
     newest: (room: string) => newest.get(room) ?? null,
-    listeners: () => [...listening].map((l) => ({ name: l.name, room: l.room, last: l.last, queued: l.queue.length })),
+    /** How many messages each room has had since the host started: for authors and tests, as the old bus's counts. */
+    counts: () => Object.fromEntries(counts),
+    listeners: () => [...listening, ...watching.keys()].map((l) => ({ name: l.name, room: l.room, last: l.last, queued: l.queue.length })),
     /** Waits for what listeners already hold. */
     drain: () => Promise.allSettled([...running]).then(() => {}),
   };

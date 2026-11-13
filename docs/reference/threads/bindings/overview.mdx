@@ -3,7 +3,7 @@ title: "Bindings"
 description: "What the host gives a thread. One binding per permission, each a module with its own spec."
 ---
 
-<Note>**Settled, partly built.** Built today are `storage`, `secrets`, `journal:fills` and the bus. A thread uses them as `env.storage`, `env.secrets` and `env.fills`, and the bus through [the kit](/reference/threads/kit/overview). `store` is build plan 6.2c, and the wallet is 12.3a. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built today are `storage`, `secrets`, `journal:fills` and the bus. A thread uses them as `env.storage`, `env.secrets` and `env.fills`, and the bus through [the kit](/reference/threads/kit/overview). `store` is built (build plan 6.2c), and the wallet is 12.3a. [How to read the spec](/reference/conventions).</Note>
 
 Each permission in a thread's manifest is one binding: a module with its own spec, scoped to the thread's sector and orb when its sandbox starts. The thread gets only what `permissions` asks for. The host chooses the impl behind each one.
 

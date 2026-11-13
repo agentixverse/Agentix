@@ -32,6 +32,8 @@ export class Says extends Error {
 const KINDS = new Set(["rate_limited", "unauthorized", "venue_down", "refused"]);
 
 let socket = null;
+// What a thread in front may stop: on a paper orb the paper venue speaks for money, not the thread behind it.
+let guard = null;
 let nextId = 1;
 const waiting = new Map();
 
@@ -50,11 +52,13 @@ function said(error) {
 
 /** Sends a list in one of its own rooms, oldest first (kit/publish). The host checks the room and each body. */
 export function publish(room, items) {
+  if (guard && !guard(room)) return;
   send({ t: "publish", room, items });
 }
 
 /** Says, in one of its rooms, why it can't publish a list (rooms "Errors"). */
 export function publishError(room, error) {
+  if (guard && !guard(room)) return;
   send({ t: "publish", room, error: said(error) });
 }
 
@@ -79,6 +83,8 @@ export function call(tool, input) {
  */
 export function thread(definition) {
   const { tools = {}, serves = {}, onRooms, on } = definition;
+  // The last definition made is the worker's: a thread in front is made after the one it imports.
+  guard = definition.guard ?? null;
   const handlers = { ...serves, ...tools };
 
   async function heard(message, env) {
@@ -103,31 +109,54 @@ export function thread(definition) {
     }
   }
 
+  current = { heard };
   return {
     definition,
     async fetch(request, env) {
       const { pathname } = new URL(request.url);
       if (pathname === "/kit/hello") return Response.json({ kit: 1, tools: Object.keys(tools), serves: Object.keys(serves) });
       if (pathname !== "/kit" || request.headers.get("Upgrade") !== "websocket") return new Response("this thread speaks agentix:thread", { status: 404 });
-      const [client, server] = Object.values(new WebSocketPair());
-      server.accept();
-      socket = server;
-      server.addEventListener("message", (event) => {
-        let message;
-        try {
-          message = JSON.parse(String(event.data));
-        } catch {
-          return;
-        }
-        // One message's trouble is that message's: the next still arrives.
-        heard(message, env).catch((error) => console.error(`agentix:thread: ${message.t} failed: ${error?.message ?? error}`));
-      });
-      server.addEventListener("close", () => {
-        if (socket === server) socket = null;
-        for (const w of waiting.values()) w.reject(new Says("the host went away", { kind: "venue_down" }));
-        waiting.clear();
-      });
-      return new Response(null, { status: 101, webSocket: client });
+      // The socket lives in the thread's one Durable Object, which is never evicted: everything the thread
+      // does, a venue's push included, happens there, on the same connection (rules "The transport").
+      if (env.KIT) return env.KIT.get(env.KIT.idFromName("kit")).fetch(request);
+      return accept(env);
     },
   };
+}
+
+let current = null;
+
+function accept(env) {
+  const [client, server] = Object.values(new WebSocketPair());
+  server.accept();
+  socket = server;
+  server.addEventListener("message", (event) => {
+    let message;
+    try {
+      message = JSON.parse(String(event.data));
+    } catch {
+      return;
+    }
+    // One message's trouble is that message's: the next still arrives.
+    current.heard(message, env).catch((error) => console.error(`agentix:thread: ${message.t} failed: ${error?.message ?? error}`));
+  });
+  server.addEventListener("close", () => {
+    if (socket === server) socket = null;
+    for (const w of waiting.values()) w.reject(new Says("the host went away", { kind: "venue_down" }));
+    waiting.clear();
+  });
+  return new Response(null, { status: 101, webSocket: client });
+}
+
+/**
+ * The Durable Object a thread runs in, with `preventEviction`, so it can hold a venue's connection between
+ * messages. The sandbox exports it from its entry; a thread never names it.
+ */
+export class KitObject {
+  constructor(state, env) {
+    this.env = env;
+  }
+  fetch() {
+    return accept(this.env);
+  }
 }

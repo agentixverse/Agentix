@@ -1,10 +1,10 @@
-import { Says, assetsFrom, sameAssets, serve } from "agentix:mcp";
-import { heard } from "agentix:broadcast";
-const SAYS = {"name": "paper-dex", "bars": true, "quotes": true};
+import { thread, publish, Says } from "agentix:thread";
+import { barItem, keep, keptBars, marketRooms, msOf } from "./market.js";
 /**
  * Paper DEX: made-up prices, for working offline and for tests. It serves market data only: the
  * paper venue fills orders over these prices (docs/reference/threads/paper-venue.mdx#simulated-threads).
- *
+ * Written against `agentix:thread` (build plan 6.2c): it serves `instruments`, `quote` and `bars`, and
+ * publishes its bar and quote rooms on the clock, for the rooms somebody joined.
  */
 
 const BASE_PRICES = { ETH: 4200, USDC: 1, WBTC: 98000, SOL: 210 };
@@ -18,8 +18,7 @@ function paperPrice(symbol, at = Date.now()) {
 
 // ── OHLC tape ────────────────────────────────────────────────────────────────
 //
-// Serves `market://{base}/{quote}/ohlc?bars=N&interval=X` per the Agentix Threads
-// Specification: `{base, quote, interval, bars: [[ts, o, h, l, c, v], ...]}`.
+// Serves `bars` for an interval and range, as items of the bar room.
 //
 // NOT the sine wave `paperPrice` uses. A pure sinusoid is degenerate as a tape — an
 // EMA-cross probe fires at the same phase every cycle and posts a near-perfect hit rate
@@ -150,60 +149,51 @@ function paperSymbol(raw) {
 }
 const dollarsPer = (symbol, at) => (symbol === "USD" || symbol === "USDC" ? 1 : paperPrice(symbol, at));
 
-// market://paper%3Aeth/fiat%3Ausd/quote?at=<ms>. A paper venue has no book: one number, so bid = ask.
-function readQuoteResource(uri) {
-  const match = /^market:\/\/([^/]+)\/([^/]+)\/quote(?:\?at=(\d+))?$/.exec(uri);
-  const [base, quote] = match ? [paperSymbol(match[1]), paperSymbol(match[2])] : [];
-  if (!base || !quote) throw new Says(`No quote for: ${uri}`);
-  const at = match[3] ? Number(match[3]) : Date.now();
+// One number, so bid = ask. A paper venue has no book.
+function quoteOf(assets, atAsked) {
+  const [base, quote] = [paperSymbol(String(assets[0])), paperSymbol(String(assets[1]))];
+  if (!base || !quote || assets.length !== 2) throw new Says(`No quote for ${JSON.stringify(assets)}`, { kind: "refused" });
+  const at = atAsked ?? Date.now();
   const price = (dollarsPer(base, at) / dollarsPer(quote, at)).toFixed(12);
   return { bid: price, bid_size: null, ask: price, ask_size: null, as_of: at, simulated: true };
 }
 
-function readOhlcResource(uri) {
-  // market://ETH/USDC/ohlc?interval=1h&from=<ms>&to=<ms>. A "last N bars" read gives a different
-  // answer every hour, and nothing built on it can be repeated, so from and to are required.
-  const match = /^market:\/\/([^/]+)\/([^/]+)\/ohlc(?:\?(.*))?$/.exec(uri);
-  if (!match) throw new Says(`Unsupported resource URI: ${uri}`);
-  const [, rawBase, rawQuote, query] = match;
-  const params = new URLSearchParams(query || "");
-  const interval = params.get("interval") || "1h";
-  if (!(interval in INTERVAL_MINUTES)) throw new Says(`Unsupported interval: ${interval}`);
-  const from = Number(params.get("from"));
-  const to = Number(params.get("to"));
-  if (!params.get("from") || !params.get("to") || !Number.isFinite(from) || !Number.isFinite(to) || to <= from) {
-    throw new Says("from and to are required, in epoch ms");
-  }
+/** The tape between from and to, as items, before the store: the 1m wave, or the seeded walk. */
+function tape(assets, interval, from, to) {
+  if (!(interval in INTERVAL_MINUTES)) throw new Says(`this tape has no ${interval} bars`, { kind: "refused" });
   const stepMs = INTERVAL_MINUTES[interval] * 60_000;
   const count = Math.ceil((to - TAPE_EPOCH) / stepMs);
-  if (count > 500_000) throw new Says("that range is too far from the start of this tape");
+  if (count > 500_000) throw new Says("that range is too far from the start of this tape", { kind: "refused" });
   // An asset's own name reads as its symbol, so a price source's history in USD is the same tape.
-  const base = paperSymbol(rawBase) ?? decodeURIComponent(rawBase).toUpperCase();
-  const quote = paperSymbol(rawQuote) ?? decodeURIComponent(rawQuote).toUpperCase();
-  return {
-    base,
-    quote,
-    interval,
-    simulated: true,
-    provenance: "A seeded regime-switching random walk from the Paper DEX. Synthetic, and the same every time.",
-    // Only what has closed: a bar still forming isn't history.
-    bars: (interval === "1m" ? waveBars(base, quote, from, to) : count <= 0 ? [] : buildOhlc(base, quote, interval, count).filter((b) => b[0] >= from && b[0] < to)).filter((b) => b[0] + stepMs <= Date.now()),
-  };
+  const word = (a) => paperSymbol(String(a)) ?? String(a).toUpperCase();
+  const [base, quote] = [word(assets[0]), word(assets[1])];
+  const rows = interval === "1m" ? waveBars(base, quote, from, to) : count <= 0 ? [] : buildOhlc(base, quote, interval, count).filter((b) => b[0] >= from && b[0] < to);
+  return rows.map(([t, open, high, low, close, volume]) => barItem(t, stepMs, { open, high, low, close, volume }));
 }
 
-export default serve({
+async function bars({ assets, interval, from, to }, env) {
+  if (!(to > from)) throw new Says("from and to are required, in epoch ms, with to after from", { kind: "refused" });
+  // The tape is the venue here: what it fills in isn't worth keeping, only what was published is.
+  return keptBars(env.store, { assets, interval, from, to }, async (lo, hi) => tape(assets, interval, lo, hi), { keepFetched: false });
+}
+
+const market = marketRooms({
   name: "paper-dex",
-  resources: [{ uri: "instruments://", name: "Instruments", mimeType: "application/json" }],
-  templates: [
-    { uriTemplate: "instruments://{+assets}", name: "One instrument", mimeType: "application/json" },
-    { uriTemplate: "market://{base}/{quote}/ohlc{?interval,from,to}", name: "Bars", description: "Simulated bars: a seeded walk, never market history.", mimeType: "application/json" },
-    { uriTemplate: "market://{base}/{quote}/quote{?at}", name: "Quote", mimeType: "application/json" },
-  ],
-  read(uri) {
-    if (uri === "instruments://") return INSTRUMENTS;
-    if (uri.startsWith("instruments://")) return INSTRUMENTS.find((i) => sameAssets(i.assets, assetsFrom(uri.slice("instruments://".length)))) ?? null;
-    if (uri.endsWith("/quote") || uri.includes("/quote?")) return readQuoteResource(uri);
-    return readOhlcResource(uri);
+  bars: async (want, env) => {
+    const items = await bars(want, env);
+    await keep(env.store, want, items);
+    return items;
   },
-  bus: (request, env, ctx, app) => heard(request, env, ctx, app, SAYS),
+  quote: async ({ assets }) => quoteOf(assets),
+  quoteClock: "5s",
+});
+
+export default thread({
+  serves: {
+    instruments: () => INSTRUMENTS,
+    quote: ({ assets, at }) => quoteOf(assets, at),
+    bars: async (input, env) => ({ items: await bars(input, env), simulated: true }),
+  },
+  onRooms: (rooms) => market.onRooms(rooms),
+  on: (room, items, env) => market.on(room, items, env, publish),
 });

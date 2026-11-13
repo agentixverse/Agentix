@@ -9,7 +9,9 @@ const some = <T extends z.ZodType>(item: T) => z.array(item).min(1);
 
 const Capabilities = SpecCapabilities.extend({
   // One key per mode. What's under each is checked by that mode, in `broken`.
-  trade: z.record(z.string(), z.looseObject({ order_types: some(OrderType), brackets: z.boolean().optional() })).optional(),
+  // A manifest names spot's stop as the spot order does, `stop_loss` (build plan 6.2c); this host still calls
+  // it `stop` inside, and a release stored before says `stop`. Both read as the host's `stop`.
+  trade: z.record(z.string(), z.looseObject({ order_types: some(z.preprocess((t) => (t === "stop_loss" ? "stop" : t), OrderType)), brackets: z.boolean().optional() })).optional(),
 });
 export type Capabilities = z.infer<typeof Capabilities>;
 

@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { z } from "zod";
 import { Statement as SpecStatement } from "@agentix/spec";
 import { AssetList, assetsPath } from "../modes/assets";
+import { instrumentIn } from "../threads/market";
 import { BrokenRule } from "@agentix/kernel";
 import { declared, matches, MONEY_READS } from "../threads/gateway";
 import { createSecrets, keychainKey, SecretRefused, type Secrets } from "./secrets";
@@ -95,6 +96,79 @@ function workerdBinary(): string | null {
 // Unix sockets, not ports: nothing listens on TCP, so nothing else on the machine can dial a
 // worker (16 F03). macOS caps a socket path at 104 characters, so they can't live in the data
 // folder. The folder is private; if someone else made it, we refuse rather than use it.
+/** A thread's store holds at most this much, across its keys (store rule 2; decision 45). */
+export const STORE_QUOTA_BYTES = 100 * 1024 * 1024;
+
+/** The store's routes, for one thread: one store per thread, whatever orb its sandbox is for. */
+export async function storeRoute(d: Database, thread: string, req: Request, quota = STORE_QUOTA_BYTES): Promise<Response> {
+  const url = new URL(req.url);
+  if (url.pathname === "/store/keys") {
+    const prefix = url.searchParams.get("prefix") ?? "";
+    const keys = rows(z.object({ key: z.string() }), d.query("SELECT key FROM thread_store WHERE thread = ? AND substr(key, 1, length(?)) = ? ORDER BY key").all(thread, prefix, prefix));
+    return Response.json(keys.map((k) => k.key));
+  }
+  const key = url.searchParams.get("key");
+  if (!key) return new Response("a store key is required", { status: 400 });
+  if (req.method === "GET") {
+    const found = row(z.object({ value: z.string() }), d.query("SELECT value FROM thread_store WHERE thread = ? AND key = ?").get(thread, key));
+    return found ? new Response(found.value) : new Response(null, { status: 404 });
+  }
+  if (req.method === "DELETE") {
+    d.query("DELETE FROM thread_store WHERE thread = ? AND key = ?").run(thread, key);
+    return new Response(null, { status: 204 });
+  }
+  if (req.method === "PUT") {
+    const value = await req.text();
+    const size = Buffer.byteLength(value) + Buffer.byteLength(key);
+    const wrote = d.transaction(() => {
+      const used = row(z.object({ n: z.number() }), d.query("SELECT COALESCE(SUM(size), 0) AS n FROM thread_store WHERE thread = ? AND key != ?").get(thread, key))?.n ?? 0;
+      if (used + size > quota) return false;
+      d.query("INSERT INTO thread_store (thread, key, value, size, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (thread, key) DO UPDATE SET value = excluded.value, size = excluded.size, updated_at = excluded.updated_at").run(thread, key, value, size, Date.now());
+      return true;
+    })();
+    return wrote ? new Response(null, { status: 204 }) : new Response(`${thread}'s store is full: 100 MB a thread`, { status: 507 });
+  }
+  return new Response("method not allowed", { status: 405 });
+}
+
+/** The tools that only read (tools "The tools"): routine, so a thread's shut gate holds them. */
+const READ_TOOLS = new Set(["bars", "quote", "depth", "mark", "funding", "items", "instruments", "status", "statement"]);
+
+const UNIT_MS: Record<string, number> = { s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 };
+const Asked = z.object({ assets: AssetList.optional(), at: z.number().optional(), size: z.string().optional(), interval: z.string().optional(), from: z.number().optional(), to: z.number().optional(), action_id: z.string().optional(), after: z.string().optional(), topic: z.string().optional() });
+const OldBars = z.object({ bars: z.array(z.tuple([z.number(), z.number(), z.number(), z.number(), z.number(), z.number()])) }).passthrough();
+
+/**
+ * A tool's question as the address a thread still on MCP serves (the test fixtures, until build plan 6.2e
+ * moves them to the kit and this goes), and its answer back in the tool's shape.
+ */
+function oldAddress(name: string, input: unknown): { uri: string; answer: (reply: unknown) => unknown } {
+  const a = Asked.parse(input ?? {});
+  const path = a.assets ? assetsPath(a.assets) : "";
+  const query = (q: Record<string, string | number | undefined>) => {
+    const s = new URLSearchParams(Object.entries(q).flatMap(([k, v]): [string, string][] => (v === undefined ? [] : [[k, String(v)]]))).toString();
+    return s ? `?${s}` : "";
+  };
+  const same = { answer: (reply: unknown) => reply };
+  if (name === "instruments") return { uri: "instruments://", ...same };
+  if (name === "quote") return { uri: `market://${path}/quote${query({ at: a.at, size: a.size })}`, ...same };
+  if (name === "depth") return { uri: `market://${path}/depth`, ...same };
+  if (name === "status") return { uri: `status://action/${a.action_id}`, ...same };
+  if (name === "statement") return { uri: `statement://orb${a.after ? `?after=${encodeURIComponent(a.after)}` : ""}`, ...same };
+  if (name === "items") return { uri: `data://${a.topic}${query({ from: a.from, to: a.to })}`, ...same };
+  if (name === "bars") {
+    const ms = Number(a.interval!.slice(0, -1)) * (UNIT_MS[a.interval!.slice(-1)] ?? 0);
+    return {
+      uri: `market://${path}/ohlc${query({ interval: a.interval, from: a.from, to: a.to })}`,
+      answer: (reply) => {
+        const old = OldBars.parse(reply);
+        return { items: old.bars.map(([t, open, high, low, close, volume]) => ({ id: String(t), time: t, visible_at: t + ms, body: { open, high, low, close, volume } })), ...(old.simulated === true ? { simulated: true } : {}) };
+      },
+    };
+  }
+  throw new ThreadUnavailable(`there is no address for the tool ${name}`);
+}
+
 export function socketFolder(dataDir: string): string {
   const dir = join(tmpdir().length < 30 ? tmpdir() : "/tmp", `agx-${sha256(dataDir).slice(0, 12)}`);
   if (!existsSync(dir)) mkdirSync(dir, { mode: 0o700 });
@@ -178,7 +252,7 @@ export function createSandboxes(deps: {
 
   // The only way out of a sandbox. It is bound to one thread on one orb when the sandbox starts,
   // and requests carry no ids, so there is nothing to forge (07 F01).
-  function hostSide(path: string, scope: Scope, can: { storage: boolean; secrets: boolean; networkStorage: boolean; writesNetwork: boolean; fills: boolean; orb: boolean; account: boolean }, publishing: { source: string; subjects: readonly string[] }) {
+  function hostSide(path: string, scope: Scope, can: { storage: boolean; secrets: boolean; networkStorage: boolean; writesNetwork: boolean; fills: boolean; orb: boolean; account: boolean; store: boolean }, publishing: { source: string; subjects: readonly string[] }) {
     const db = () => {
       const d = deps.db();
       if (!d) throw new Error("the database is closed");
@@ -197,6 +271,7 @@ export function createSandboxes(deps: {
           deps.bus.publish({ ...p.data, source: publishing.source });
           return new Response(null, { status: 204 });
         }
+        if ((pathname === "/store" || pathname === "/store/keys") && can.store) return storeRoute(db(), scope.thread, req);
         if (pathname === "/fills" && can.fills && req.method === "GET") {
           // Read-only, and only this orb's: what its trades moved, and nothing else.
           const rows = db()
@@ -335,10 +410,10 @@ export function createSandboxes(deps: {
     const onPaperOrb = scope.orb_id !== 0 && !!deps.db() && onPaper(deps.db()!, scope.orb_id);
     const isNetworkThread = row(z.object({ role: z.string() }), deps.db()?.query("SELECT role FROM threads WHERE orb_id = ? AND name = ?").get(scope.orb_id, scope.thread) ?? null)?.role === "network";
     const asked = { orb: manifest.permissions.includes("read:orb"), bus: !!(manifest.publishes?.length || manifest.subscribes?.length) };
-    const can = { storage: manifest.permissions.includes("storage::isolated"), secrets: manifest.permissions.includes("secrets"), networkStorage: manifest.permissions.includes("storage::network"), writesNetwork: isNetworkThread && manifest.permissions.includes("storage::network"), fills: manifest.permissions.includes("journal:fills"), orb: asked.orb || onPaperOrb, account: onPaperOrb };
+    const can = { storage: manifest.permissions.includes("storage::isolated"), secrets: manifest.permissions.includes("secrets"), networkStorage: manifest.permissions.includes("storage::network"), writesNetwork: isNetworkThread && manifest.permissions.includes("storage::network"), fills: manifest.permissions.includes("journal:fills"), orb: asked.orb || onPaperOrb, account: onPaperOrb, store: manifest.permissions.includes("store") };
     const forOrb = (subjects: readonly string[] = []) => subjects.map((x) => x.replaceAll("{orb}", String(scope.orb_id)));
     const publishes = forOrb([...(manifest.publishes ?? []), ...(onPaperOrb ? ["statement.{orb}", "orders.{orb}.report"] : [])]);
-    const bindings: BindingName[] = [...(can.storage ? (["storage"] as const) : []), ...(can.secrets ? (["secrets"] as const) : []), ...(can.networkStorage ? (["network_storage"] as const) : []), ...(can.fills ? (["fills"] as const) : []), ...(can.orb ? (["orb"] as const) : []), ...(can.account ? (["account"] as const) : []), ...(publishes.length ? (["bus"] as const) : [])];
+    const bindings: BindingName[] = [...(can.storage ? (["storage"] as const) : []), ...(can.secrets ? (["secrets"] as const) : []), ...(can.networkStorage ? (["network_storage"] as const) : []), ...(can.fills ? (["fills"] as const) : []), ...(can.orb ? (["orb"] as const) : []), ...(can.account ? (["account"] as const) : []), ...(can.store ? (["store"] as const) : []), ...(publishes.length ? (["bus"] as const) : [])];
     mkdirSync(join(dir, "ext"), { recursive: true });
     for (const b of bindings) writeFileSync(join(dir, "ext", `${b}.js`), BINDINGS[b]);
     const kit = await threadKit();
@@ -353,9 +428,15 @@ export function createSandboxes(deps: {
       paper = { speaks: isNetworkThread };
       writeFileSync(join(dir, "paper.json"), JSON.stringify({ thread: scope.thread, speaks: paper.speaks, asked, market: manifest.capabilities.market_data ?? null }));
     }
+    // A thread on the kit runs in one Durable Object that is never evicted, so a push venue's connection
+    // lives where the kit's socket does (build plan 6.2c). Its entry exports that object.
+    if (onKit) {
+      writeFileSync(join(dir, "logic", "kit-entry.js"), `export { default } from "./${paper ? "paper-entry.js" : "worker.js"}";\nexport { KitObject } from "agentix:thread";\n`);
+      modules.push("kit-entry.js");
+    }
     const wantsHost = bindings.length > 0;
     writeFileSync(join(dir, "scope.json"), JSON.stringify({ orb_id: scope.orb_id, sector_id: scope.sector_id }));
-    writeFileSync(join(dir, "config.capnp"), workerdConfig({ modules, socket, hostSocket: wantsHost ? hostSocket : null, bindings, kit: Object.keys(kit.modules), paper: !!paper, outbound: manifest.hosts.length && !deps.offline ? (deps.devMode ? "dev" : "public") : null }));
+    writeFileSync(join(dir, "config.capnp"), workerdConfig({ modules, socket, hostSocket: wantsHost ? hostSocket : null, bindings, kit: Object.keys(kit.modules), paper: !!paper, onKit, outbound: manifest.hosts.length && !deps.offline ? (deps.devMode ? "dev" : "public") : null }));
 
     const hostServer = wantsHost ? hostSide(hostSocket, scope, can, { source: `${scope.thread}@${manifest.version}`, subjects: publishes }) : null;
     const proc = Bun.spawn([binary, "serve", join(dir, "config.capnp")], {
@@ -418,7 +499,7 @@ export function createSandboxes(deps: {
 
     if (onKit) {
       try {
-        s.kit = await connectKit({ socket, thread: scope.thread, orb: scope.orb_id, source: `${scope.thread}@${manifest.version}`, manifest, host: { ...deps.kit!, log }, dropMoneyRooms: onPaperOrb });
+        s.kit = await connectKit({ socket, thread: scope.thread, orb: scope.orb_id, source: `${scope.thread}@${manifest.version}`, manifest, host: { ...deps.kit!, log }, paper: onPaperOrb });
       } catch (error) {
         await stop(s);
         throw new ThreadUnavailable(`${scope.thread}: ${error instanceof Error ? error.message : String(error)}`);
@@ -527,7 +608,9 @@ export function createSandboxes(deps: {
     // Routine reads wait, without calling. An action always goes: the door decides what may leave,
     // and a kill has to be able to get out.
     const gate = shut(scope);
-    if (gate && method === "resources/read" && !o.urgent && !o.ungated) {
+    // A read waits, as a URI or as a tool; a tool that moves money, or a paper orb's setup, always goes.
+    const routine = method === "resources/read" || (method === "tools/call" && READ_TOOLS.has(z.object({ name: z.string() }).safeParse(params).data?.name ?? ""));
+    if (gate && routine && !o.urgent && !o.ungated) {
       throw new ThreadSaysNo(`${scope.thread} is rate limited for another ${gate.until - Date.now()} ms`, "rate_limited", gate.until - Date.now(), gate.since);
     }
     const s = await get(scope);
@@ -587,18 +670,63 @@ export function createSandboxes(deps: {
    * The one way any part of Agentix reads a thread (docs/reference/threads/gateway.mdx). It answers
    * plain data, and refuses what the thread's manifest doesn't declare, whatever the thread lists.
    */
+  // 6.2c bridge: URI to tool for kit threads; deleted in 6.2d.
+  // The agents, the MCP endpoint and `agx test` still read at addresses until build plan 6.2d moves them to
+  // tools: a thread on the kit is asked the tool its address names, and answers in the address's old shape.
+  async function bridgeRead(scope: Scope, uri: string, o: { timeoutMs?: number; urgent?: boolean }): Promise<unknown> {
+    const [path = "", query = ""] = uri.split("?");
+    const q = new URLSearchParams(query);
+    const num = (k: string) => (q.has(k) ? Number(q.get(k)) : undefined);
+    const assetsIn = (p: string) => p.split("/").filter(Boolean).map(decodeURIComponent);
+    if (path === "instruments://") return ask(scope, "instruments", {}, o);
+    if (path.startsWith("instruments://")) return instrument(scope, assetsIn(path.slice("instruments://".length)), o);
+    if (path.startsWith("status://action/")) return ask(scope, "status", { action_id: path.slice("status://action/".length) }, o);
+    if (path === "statement://orb") return ask(scope, "statement", q.has("after") ? { after: q.get("after") } : {}, o);
+    const market = /^market:\/\/(.+)\/(quote|depth|ohlc)$/.exec(path);
+    if (!market) throw new ThreadUnavailable(`${scope.thread} is on agentix:thread, and has no ${uri}`);
+    const assets = assetsIn(market[1]!);
+    if (market[2] === "quote") return ask(scope, "quote", { assets, ...(num("at") === undefined ? {} : { at: num("at") }), ...(q.has("size") ? { size: q.get("size") } : {}) }, o);
+    if (market[2] === "depth") return ask(scope, "depth", { assets }, o);
+    const bars = z
+      .object({ items: z.array(z.object({ time: z.number(), body: z.object({ open: z.number(), high: z.number(), low: z.number(), close: z.number(), volume: z.number() }) })), simulated: z.boolean().optional() })
+      .parse(await ask(scope, "bars", { assets, interval: q.get("interval"), from: num("from"), to: num("to") }, o));
+    return { bars: bars.items.map((i) => [i.time, i.body.open, i.body.high, i.body.low, i.body.close, i.body.volume]), ...(bars.simulated ? { simulated: true } : {}) };
+  }
+
   async function read(scope: Scope, uri: string, o: { timeoutMs?: number; urgent?: boolean } = {}): Promise<unknown> {
     const d = deps.db();
     if (!d) throw new ThreadUnavailable("the database is closed");
     const manifest = byHash(d, scope.release_hash)?.manifest;
     const money = scope.orb_id !== 0 && onPaper(d, scope.orb_id) && MONEY_READS.some((r) => matches(r.template, uri));
     if (!manifest || (!money && !declared(manifest, uri))) throw new ThreadUnavailable(`${scope.thread} doesn't declare the read ${uri}`);
+    if ((await get(scope)).kit) return bridgeRead(scope, uri, o);
     return call(scope, "resources/read", { uri }, o.timeoutMs ?? CALL_TIMEOUT_MS, o);
+  }
+
+    /**
+   * Asks one of a thread's tools (tools "A call"), as the host's own readers do (build plan 6.2c): the
+   * answer in the tool's shape, or `ThreadSaysNo` with its kind, through the same gate and health as
+   * before. A thread still on MCP is asked at the address it serves instead, until 6.2e.
+   */
+  async function ask(scope: Scope, name: string, input: unknown, o: { timeoutMs?: number; urgent?: boolean } = {}): Promise<unknown> {
+    const s = await get(scope);
+    if (s.kit) return call(scope, "tools/call", { name, arguments: input }, o.timeoutMs ?? CALL_TIMEOUT_MS, o.urgent ? { urgent: true } : {});
+    const old = oldAddress(name, input);
+    return old.answer(await read(scope, old.uri, o));
+  }
+
+  /** One list's instrument, or null: from the list a kit thread's `instruments` answers, or a thread still on MCP's own address for it (until 6.2e). */
+  async function instrument(scope: Scope, assets: AssetList, o: { timeoutMs?: number; urgent?: boolean } = {}): Promise<unknown> {
+    const s = await get(scope);
+    if (s.kit) return instrumentIn(await ask(scope, "instruments", {}, o), assets);
+    return read(scope, `instruments://${assetsPath(assets)}`, o);
   }
 
   return {
     get,
     read,
+    ask,
+    instrument,
     secrets,
     /** Anything but a read, which goes through `read`: the door's tools, and Agentix's own workers. */
     call(scope: Scope, method: string, params: unknown, timeoutMs?: number) {
@@ -701,7 +829,7 @@ export function createSandboxes(deps: {
       if (!d) throw new ThreadUnavailable("the database is closed");
       const scope = statementScope(d, orbId);
       if (!scope) throw new ThreadUnavailable(`no orb ${orbId}`);
-      const reply = Statement.safeParse(await read(scope, `statement://orb${after ? `?after=${encodeURIComponent(after)}` : ""}`, o));
+      const reply = Statement.safeParse(await ask(scope, "statement", after ? { after } : {}, o));
       if (!reply.success) throw new ThreadUnavailable(`${scope.thread} sent its statement in the wrong shape`);
       return reply.data;
     },
@@ -729,12 +857,12 @@ export function createSandboxes(deps: {
       for (const t of attached) {
         const c = byHash(d, t.release_hash)?.manifest.capabilities;
         if (!c?.instruments || !c.market_data) continue;
-        const listed = z.array(z.object({ assets: AssetList })).safeParse(await read(scopeOf(t), "instruments://"));
+        const listed = z.array(z.object({ assets: AssetList })).safeParse(await ask(scopeOf(t), "instruments", {}));
         const first = listed.success ? listed.data[0]?.assets : undefined;
         if (!first) throw new ThreadUnavailable(`${t.name} lists nothing without a login`);
-        const path = assetsPath(first);
         const now = Date.now();
-        await read(scopeOf(t), c.market_data.quotes ? `market://${path}/quote` : `market://${path}/ohlc?interval=${c.market_data.intervals![0]}&from=${now - 86_400_000}&to=${now}`);
+        if (c.market_data.quotes) await ask(scopeOf(t), "quote", { assets: first });
+        else await ask(scopeOf(t), "bars", { assets: first, interval: c.market_data.intervals![0], from: now - 86_400_000, to: now });
       }
       const orb = row(z.object({ paper: z.string().nullable() }), d.query("SELECT paper FROM orbs WHERE id = ?").get(orbId));
       await call(venue, "tools/call", { name: "open_account", arguments: JSON.parse(orb?.paper ?? "{}") });

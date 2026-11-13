@@ -5,7 +5,7 @@ description: "The room market.<thread>.<assets>.depth carries the order book of 
 
 import Body from "/snippets/schema/room.depth.mdx";
 
-<Note>**Settled, not built.** The router is build plan 6.2a, and threads publishing the room is 6.2c. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** `binance-testnet` serves depth as a tool (build plan 6.2c); no shipped thread publishes the room yet, and nothing listens to it. [How to read the spec](/reference/conventions).</Note>
 
 The depth room carries the order book of one [list of assets](/reference/threads/assets), best price first on each side.
 

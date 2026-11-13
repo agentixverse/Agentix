@@ -3,6 +3,7 @@
  * thread in the real sandbox, in a throwaway world, and asks it what anything would. It never sends
  * an order unless told to, and a check it can't run is reported as that, never as a pass.
  */
+import { sandboxesWithKit } from "../sandbox/kit-host";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { randomBytes } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -13,7 +14,10 @@ import { declaresOrder, modeOf } from "../modes";
 import { AssetList, AssetsRefused, assetsPath, assetsSubject, assetsText, readAssets, sameAssets } from "../modes/assets";
 import { createBus, type Bus } from "../infrastructure/bus";
 import { migrate, openDatabase } from "../infrastructure/database";
-import { BarsReply, intervalMs } from "../reflex/bars";
+import { intervalMs } from "../reflex/bars";
+
+// `agx test` reads a thread at its addresses until build plan 6.2d moves it to tools: the old answer's shape.
+const BarsReply = z.object({ simulated: z.boolean().optional(), provenance: z.string().optional(), bars: z.array(z.tuple([z.number(), z.number(), z.number(), z.number(), z.number(), z.number()])) });
 import { createSandboxes, Statement, ThreadSaysNo, type Sandboxes, type Scope } from "../sandbox/sandboxes";
 import { createSecrets } from "../sandbox/secrets";
 import { MONEY_READS, readsOf } from "../threads/gateway";
@@ -102,7 +106,7 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
     for (const r of listReleases(db)) if (r.state === "scanned") trustRelease(db, r.hash);
     const bus = createBus({ log: () => {} });
     const secrets = createSecrets({ db: () => db, masterKey: async () => randomBytes(32) });
-    const sb = createSandboxes({ dataDir, db: () => db, log: () => {}, bus, secrets, offline });
+    const sb = sandboxesWithKit({ dataDir, db: () => db, log: () => {}, bus, secrets, offline }).sandboxes;
     worlds.push({ sb, close: () => db.close() });
     const needsPaperSector = o.paper || simulated;
     const { sector } = createSector(db, { command_id: "agx-sector", name: "agx", mode: needsPaperSector ? "paper" : "live" });

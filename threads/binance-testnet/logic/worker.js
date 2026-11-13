@@ -1,12 +1,17 @@
 /**
  * Binance Spot, on its testnet: fake money and a real venue. It signs for itself, with the key you
  * gave it in `env.secrets`, and answers as the spec says (docs/reference/threads/manifest.mdx).
+ *
+ * Written against `agentix:thread` (build plan 6.2c). Its bars are pushed: it holds Binance's kline
+ * stream open in its Durable Object, and publishes each bar room when a bar closes, keeping every bar in
+ * its store and serving `bars` from it. Its quotes, statement and order reports go out on `clock.5s`.
  */
-import { heard } from "agentix:broadcast";
-import { Says, assetsFrom, serve } from "agentix:mcp";
+import { thread, publish, publishError, Says } from "agentix:thread";
+import { assetsOfWord, barItem, keep, keptBars } from "./market.js";
 import { assetOf, barsFrom, coinOf, decimalOf, instrumentOf, reportFrom, statementFrom, symbolOf, units, whyFrom } from "./binance.js";
 
 const HOST = "https://testnet.binance.vision";
+const STREAM = "https://stream.testnet.binance.vision";
 const UNITS = { m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 };
 const stepOf = (interval) => Number(interval.slice(0, -1)) * UNITS[interval.slice(-1)];
 const MOST_KLINES = 1000;
@@ -64,11 +69,8 @@ async function exchangeInfo() {
 }
 const symbolInfo = async (symbol) => (await exchangeInfo()).find((s) => s.symbol === symbol) ?? null;
 
-async function instruments(uri) {
-  const asked = uri.slice("instruments://".length);
-  if (!asked) return (await exchangeInfo()).map(instrumentOf).filter(Boolean);
-  const s = await symbolInfo(symbolOf(assetsFrom(asked)));
-  return s ? instrumentOf(s) : null;
+async function instruments() {
+  return (await exchangeInfo()).map(instrumentOf).filter(Boolean);
 }
 
 async function quoteOf(symbol, now) {
@@ -76,8 +78,8 @@ async function quoteOf(symbol, now) {
   return { bid: q.bidPrice, bid_size: q.bidQty, ask: q.askPrice, ask_size: q.askQty, as_of: now, simulated: true };
 }
 
-async function quote(uri, now) {
-  const [base, quoted] = assetsFrom(/^market:\/\/(.+)\/quote/.exec(uri)[1]);
+async function quote({ assets }, now) {
+  const [base, quoted] = assets;
   // A price in USD, for a limit: fake dollars are worth a dollar here, and everything else goes through them.
   if (quoted === "fiat:usd") {
     const coin = coinOf(base);
@@ -90,19 +92,13 @@ async function quote(uri, now) {
   return quoteOf(symbol, now);
 }
 
-async function depth(uri, now) {
-  const assets = assetsFrom(/^market:\/\/(.+)\/depth/.exec(uri)[1]);
+async function depth({ assets }, now) {
   const d = await pub("/api/v3/depth", { symbol: symbolOf(assets), limit: "100" });
   return { bids: d.bids, asks: d.asks, as_of: now, simulated: true };
 }
 
-async function bars(uri, now) {
-  const [path, query] = uri.split("?");
-  const assets = assetsFrom(/^market:\/\/(.+)\/ohlc/.exec(path)[1]);
-  const q = new URLSearchParams(query);
-  const interval = q.get("interval");
-  const [from, to] = [Number(q.get("from")), Number(q.get("to"))];
-  if (!UNITS[interval?.slice(-1)] || !(from < to)) throw new Says("interval, from and to are required");
+/** Closed klines in [from, to), from the venue, as items of the bar room. */
+async function venueBars(assets, interval, from, to) {
   const step = stepOf(interval);
   const out = [];
   let at = from;
@@ -112,7 +108,12 @@ async function bars(uri, now) {
     if (k.length < MOST_KLINES) break;
     at = k.at(-1)[0] + step;
   }
-  return { bars: barsFrom(out, step, from, to, Date.now()), simulated: true };
+  return barsFrom(out, step, from, to, Date.now()).map(([t, open, high, low, close, volume]) => barItem(t, step, { open, high, low, close, volume }));
+}
+
+async function bars({ assets, interval, from, to }, env) {
+  if (!UNITS[interval?.slice(-1)] || !(from < to)) throw new Says("interval, from and to are required", { kind: "refused" });
+  return keptBars(env.store, { assets, interval, from, to }, (lo, hi) => venueBars(assets, interval, lo, hi));
 }
 
 // ── its own record: which orders it placed, and ids it answered as not found ──
@@ -135,8 +136,7 @@ async function reportOf(env, actionId, placed) {
   return reportFrom(actionId, whole, trades, placed.qty);
 }
 
-async function status(uri, env) {
-  const id = uri.slice("status://action/".length);
+async function status({ action_id: id }, env) {
   const r = await recorded(env);
   const placed = r.orders[id];
   if (!placed) {
@@ -175,7 +175,8 @@ async function trade(called, env) {
   const symbol = symbolOf(a.assets);
   const s = await symbolInfo(symbol);
   if (!s) return refused(a, `no ${a.assets.join(" / ")}`);
-  const stop = a.order_type === "stop" || a.effect === "stop";
+  // The spot order calls it `stop_loss`; the old host still sends `stop`.
+  const stop = a.order_type === "stop_loss" || a.order_type === "stop" || a.effect === "stop";
   const placed = { symbol, qty: a.qty, stop };
   // Written first: if the reply is lost, it is still asked about by this id, never sent twice.
   await record(env, (x) => ({ ...x, orders: { ...x.orders, [a.action_id]: placed } }));
@@ -209,43 +210,98 @@ async function cancel(a, env) {
   return { action_id: a.action_id, state: "filled", at: Date.now(), simulated: true };
 }
 
-// ── what it says on the clock: every order that changed since it last spoke ──
-const sayReports = async (_app, env, m) => {
-  if (m.subject !== "schedule.recheck") return;
+// ── what it says on the clock: its statement, its quotes, and every order that changed ──
+async function sayReports(env) {
   const r = await recorded(env);
+  const reports = [];
   for (const [id, placed] of Object.entries(r.orders)) {
     if (placed.done) continue;
     const report = await reportOf(env, id, placed).catch(() => null);
     if (!report || report.state === "resting") continue;
-    await env.bus.publish("orders.{orb}.report", "order.report", report);
+    reports.push(report);
     await record(env, (x) => ({ ...x, orders: { ...x.orders, [id]: { ...x.orders[id], done: true } } }));
   }
-};
-const SAYS = { name: "binance-testnet", bars: true, quotes: true, statement: true, more: sayReports };
+  if (reports.length) publish("orders.{orb}.report", reports.map((x) => ({ id: `${x.action_id}:${x.state}`, time: x.at ?? Date.now(), body: x })));
+}
 
-export default serve({
-  name: "binance-testnet",
-  resources: [
-    { uri: "instruments://", name: "Instruments", mimeType: "application/json" },
-    { uri: "statement://orb", name: "Statement", mimeType: "application/json" },
-  ],
-  templates: [
-    { uriTemplate: "instruments://{+assets}", name: "One instrument", mimeType: "application/json" },
-    { uriTemplate: "market://{+assets}/ohlc{?interval,from,to}", name: "Bars", mimeType: "application/json" },
-    { uriTemplate: "market://{+assets}/quote", name: "Quote", mimeType: "application/json" },
-    { uriTemplate: "market://{+assets}/depth", name: "Depth", mimeType: "application/json" },
-    { uriTemplate: "status://action/{id}", name: "One action", mimeType: "application/json" },
-  ],
-  read(uri, env) {
-    const now = Date.now();
-    if (uri.startsWith("instruments://")) return instruments(uri);
-    if (uri.startsWith("statement://")) return statement(env, now);
-    if (uri.startsWith("status://")) return status(uri, env);
-    if (uri.includes("/quote")) return quote(uri, now);
-    if (uri.includes("/depth")) return depth(uri, now);
-    if (uri.includes("/ohlc")) return bars(uri, now);
-    throw new Says(`no ${uri}`);
+async function sayStatement(env) {
+  const began = Date.now();
+  try {
+    const s = await statement(env, began);
+    publish("statement.{orb}", [{ id: `${s.as_of}:${s.next ?? ""}`, time: s.as_of, body: s }]);
+  } catch (e) {
+    if (e instanceof Says && e.kind) publishError("statement.{orb}", e);
+  }
+}
+
+// ── bars, pushed: one kline stream for every bar room somebody joined ──
+let rooms = [];
+let stream = null;
+let streaming = "";
+
+async function follow(env) {
+  const barRooms = rooms.filter((r) => r.name.startsWith("market.binance-testnet.") && r.name.includes(".bar."));
+  const names = barRooms.map((r) => `${symbolOf(assetsOfWord(r.assets)).toLowerCase()}@kline_${r.interval}`).sort();
+  const key = names.join("/");
+  if (key === streaming) return;
+  streaming = key;
+  try {
+    stream?.close();
+  } catch {}
+  stream = null;
+  if (!names.length) return;
+  const res = await fetch(`${STREAM}/stream?streams=${names.join("/")}`, { headers: { Upgrade: "websocket" } });
+  if (!res.webSocket) return;
+  stream = res.webSocket;
+  stream.accept();
+  stream.addEventListener("message", (event) => heardKline(env, JSON.parse(String(event.data))).catch(() => {}));
+  stream.addEventListener("close", () => {
+    stream = null;
+    streaming = "";
+  });
+}
+
+/** A kline that closed: kept, then each room of its pair and interval publishes its recent bars. */
+async function heardKline(env, message) {
+  const k = message.data?.k ?? message.k;
+  if (!k?.x) return;
+  for (const r of rooms) {
+    const assets = assetsOfWord(r.assets ?? "");
+    if (r.interval !== k.i || symbolOf(assets) !== k.s) continue;
+    const step = stepOf(k.i);
+    const item = barItem(k.t, step, { open: Number(k.o), high: Number(k.h), low: Number(k.l), close: Number(k.c), volume: Number(k.v) });
+    await keep(env.store, { assets, interval: k.i }, [item]);
+    const list = await bars({ assets, interval: k.i, from: k.t - (r.last - 1) * step, to: k.t + step }, env);
+    publish(r.name, list.slice(-r.last));
+  }
+}
+
+async function onClock(env) {
+  await sayStatement(env);
+  for (const r of rooms) {
+    if (!r.name.endsWith(".quote")) continue;
+    const q = await quote({ assets: assetsOfWord(r.assets) }, Date.now()).catch(() => null);
+    if (q) publish(r.name, [{ id: String(q.as_of), time: q.as_of, body: q }]);
+  }
+  await sayReports(env).catch(() => {});
+}
+
+export default thread({
+  serves: {
+    instruments: () => instruments(),
+    quote: (input) => quote(input, Date.now()),
+    depth: (input) => depth(input, Date.now()),
+    bars: async (input, env) => ({ items: await bars(input, env), simulated: true }),
+    status: (input, env) => status(input, env),
+    statement: (_input, env) => statement(env, Date.now()),
+    trade,
+    cancel,
   },
-  tools: { trade, cancel },
-  bus: (request, env, ctx, app) => heard(request, env, ctx, app, SAYS),
+  async onRooms(next, env) {
+    rooms = next;
+    await follow(env);
+  },
+  async on(room, _items, env) {
+    if (room === "clock.5s") await onClock(env);
+  },
 });

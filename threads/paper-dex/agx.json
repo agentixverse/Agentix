@@ -7,7 +7,9 @@
     "network": "paper@^1"
   },
   "hosts": [],
-  "permissions": [],
+  "permissions": [
+    "store"
+  ],
   "capabilities": {
     "simulated": true,
     "market_data": {
@@ -32,18 +34,20 @@
       "spot": {
         "order_types": [
           "market",
-          "stop"
+          "stop_loss"
         ]
       }
     }
   },
-  "publishes": [
-    "market.paper-dex.*"
-  ],
-  "subscribes": [
-    "bar.*",
-    "schedule.recheck",
-    "wanted.paper-dex"
-  ],
-  "account": "Serves made-up prices. Orders on it are simulated, and no money is real."
+  "account": "Serves made-up prices. Orders on it are simulated, and no money is real.",
+  "listens": [
+    "clock.5s",
+    "clock.1m",
+    "clock.5m",
+    "clock.15m",
+    "clock.1h",
+    "clock.4h",
+    "clock.1d",
+    "clock.1w"
+  ]
 }

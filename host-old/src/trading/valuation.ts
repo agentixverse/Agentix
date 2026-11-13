@@ -81,7 +81,7 @@ function paperVenue(db: Database, on: { orbId?: number | undefined; sectorId?: n
 /** Where a USD price comes from: your source for real money; the simulated thread that prices made-up money. */
 export const priceRelease = (db: Database, madeUp: boolean, own?: Release) => (madeUp ? (own && servesQuotes(own.manifest) ? own : paperVenue(db)) : chosenSource(db));
 
-export function createValuation(deps: { db: () => Database | null; sandboxes: Pick<Sandboxes, "read">; maxAgeMs?: number; timeoutMs?: number }) {
+export function createValuation(deps: { db: () => Database | null; sandboxes: Pick<Sandboxes, "ask">; maxAgeMs?: number; timeoutMs?: number }) {
   const maxAgeMs = deps.maxAgeMs ?? 60_000;
 
   return {
@@ -103,10 +103,9 @@ export function createValuation(deps: { db: () => Database | null; sandboxes: Pi
       const on = { orbId: o.orbId, sectorId: o.sectorId };
       const release = o.mode === "paper" ? paperVenue(d, on) : o.mode === "sector" ? (priceSource(d) ? chosenSource(d) : paperVenue(d, on)) : chosenSource(d);
       const source = release.manifest.name;
-      const uri = `market://${encodeURIComponent(asset)}/${encodeURIComponent(USD.asset)}/quote${o.at === undefined ? "" : `?at=${o.at}`}`;
       let reply: unknown;
       try {
-        reply = await deps.sandboxes.read({ release_hash: release.hash, thread: source, orb_id: 0, sector_id: 0 }, uri, { ...(deps.timeoutMs === undefined ? {} : { timeoutMs: deps.timeoutMs }) });
+        reply = await deps.sandboxes.ask({ release_hash: release.hash, thread: source, orb_id: 0, sector_id: 0 }, "quote", { assets: [asset, USD.asset], ...(o.at === undefined ? {} : { at: o.at }) }, { ...(deps.timeoutMs === undefined ? {} : { timeoutMs: deps.timeoutMs }) });
       } catch (error) {
         throw new NoValue(`${source} can't be asked for a price: ${(error as Error).message}`);
       }

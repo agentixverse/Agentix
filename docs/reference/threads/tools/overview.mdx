@@ -3,7 +3,7 @@ title: "Tools"
 description: "A tool is something a thread answers, with input in and one output back. How a call works, and which tools exist."
 ---
 
-<Note>**Settled, partly built.** Built today, for `spot`, are instruments, trading, cancel, an action's status, bars, quotes and the statement, served today as URLs a thread answers. `call` itself is built in the host: the input and output checked, the caller checked, many jobs, and `timeout` (build plan 6.2a). Tools as described here replace the URLs in build plan 6.2c. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** `call` is built in the host: the input and output checked, the caller checked, many jobs, and `timeout` (build plan 6.2a). The shipped threads serve their tools on the kit, and the host's readers call them (6.2c); test threads on the old kit still answer at web addresses until 6.2e, and agents read through `call` in 6.2d. [How to read the spec](/reference/conventions).</Note>
 
 A tool is something a thread answers: one input in, one output back. It is called with `call(tool, input)`.
 

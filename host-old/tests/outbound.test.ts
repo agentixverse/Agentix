@@ -1,5 +1,6 @@
 // A thread's way out (docs/reference/threads/hosts.mdx). Real workerd, against servers on this machine.
 // It is workerd's own rule that decides: these tests hold us to handing it the right one.
+import { sandboxesWithKit } from "../src/sandbox/kit-host";
 import type { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -47,7 +48,7 @@ function world(o: { devMode?: boolean; offline?: boolean; hosts?: string[]; trus
   // A flagged release waits for you; these tests are about what it can reach once you say yes.
   db.run("UPDATE thread_registry SET state = 'installed' WHERE name = 'out-ext'");
   const bus = createBus({ log: () => {} });
-  const sb = createSandboxes({ dataDir, db: () => db, log: () => {}, bus, ...(o.devMode ? { devMode: true } : {}), ...(o.offline ? { offline: true } : {}) });
+  const sb = sandboxesWithKit({ dataDir, db: () => db, log: () => {}, bus, ...(o.devMode ? { devMode: true } : {}), ...(o.offline ? { offline: true } : {}) }).sandboxes;
   const marker = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(req, s) { if (new URL(req.url).pathname === "/ws" && s.upgrade(req)) return; return new Response("LOCAL-MARKER"); }, websocket: { message() {} } });
   const w = { sb, db, stop: () => marker.stop(true) };
   worlds.push(w);

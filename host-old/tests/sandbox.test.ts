@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { migrate, openDatabase } from "../src/infrastructure/database";
 import { mcpRequest } from "../src/threads/mcp";
-import { callSubject, createSandboxes, ThreadUnavailable, type Sandboxes, type Scope } from "../src/sandbox/sandboxes";
+import { callSubject, createSandboxes, STORE_QUOTA_BYTES, storeRoute, ThreadUnavailable, type Sandboxes, type Scope } from "../src/sandbox/sandboxes";
 import { byHash, discoverReleases, installedRelease, listReleases, trustRelease } from "../src/threads/releases";
 import { Manifest } from "../src/threads/manifest";
 import { createOrb } from "../src/tradespace/orbs";
@@ -95,7 +95,7 @@ afterEach(async () => {
   }
 });
 
-function world(extra?: (threads: string) => void): World {
+function world(extra?: (threads: string) => void, opts: { devMode?: boolean } = {}): World {
   const dataDir = mkdtempSync(join(tmpdir(), "agentix-sb-"));
   const threads = mkdtempSync(join(tmpdir(), "agentix-th-"));
   writeThread(threads, "probe-net", { network: { id: "paper", custody: "thread" }, permissions: ["storage::isolated"] });
@@ -113,7 +113,7 @@ function world(extra?: (threads: string) => void): World {
   const rooms = createRooms({ declared: () => declaredRooms(db), log, onWanted: (thread) => sandboxes.roomsChanged(thread) });
   const gates = createGates({ onPaper: () => false, log });
   const tools = createTools({ tool: (name) => declaredTool(db, name), deliver: (t, orb, input, deadline) => deliverTool(db, sandboxes, t, orb, input, deadline), gates, log });
-  sandboxes = createSandboxes({ dataDir, db: () => db, log, bus, gates, kit: { rooms, tools: () => tools, declared: () => declaredRooms(db) } });
+  sandboxes = createSandboxes({ dataDir, db: () => db, log, bus, gates, ...(opts.devMode ? { devMode: true } : {}), kit: { rooms, tools: () => tools, declared: () => declaredRooms(db) } });
   const { sector } = createSector(db, { command_id: "sector-cmd-1", name: "S", mode: "paper" });
   const w: World = {
     dataDir,
@@ -763,5 +763,135 @@ describe("a thread on the kit, on a paper orb", () => {
     expect(statement.balances.find((b: any) => b.asset === "paper:eth").amount).not.toBe("0");
     // Not a money route: the thread answers it.
     expect(await w.tools.call("kit-net.double", { n: 5 }, { host: true, orb: orb.id })).toEqual({ n: 10 });
+  });
+});
+
+// ── Build plan 6.2c: the shipped threads on the kit, the store, and a venue that pushes ──
+
+describe("paper-dex's bars, from its store", () => {
+  const ETH = ["paper:eth", "paper:usdc"];
+  const paperWorld = () => world((t) => cpSync(REPO_THREADS, t, { recursive: true }));
+  const bars = (w: World, input: object) => w.tools.call("paper-dex.bars", input, HOST) as Promise<any>;
+
+  test("from and to are required, from is in and to is out, by open time, and only closed bars", async () => {
+    // proves: threads/tools/bars.1, threads/tools/bars.2, threads/tools/bars.6
+    const w = paperWorld();
+    await expect(bars(w, { assets: ETH, interval: "1h" })).rejects.toMatchObject({ error: { kind: "invalid" } });
+    const H = 3_600_000;
+    const from = Date.UTC(2026, 1, 1);
+    const got = await bars(w, { assets: ETH, interval: "1h", from, to: from + 3 * H });
+    expect(got.items.map((i: any) => i.time)).toEqual([from, from + H, from + 2 * H]);
+    const now = Date.now();
+    const recent = await bars(w, { assets: ETH, interval: "1m", from: now - 5 * 60_000, to: now + 5 * 60_000 });
+    for (const i of recent.items) expect(i.time + 60_000).toBeLessThanOrEqual(Date.now());
+  });
+
+  test("the same range gives the same answer, simulated, in the one history shape", async () => {
+    // proves: threads/tools/bars.3, threads/tools/bars.5, threads/tools/bars.7
+    const w = paperWorld();
+    const input = { assets: ETH, interval: "1h", from: Date.UTC(2026, 1, 1), to: Date.UTC(2026, 1, 2) };
+    const a = await bars(w, input);
+    const b = await bars(w, input);
+    expect(b).toEqual(a);
+    expect(a.simulated).toBe(true);
+    expect(Object.keys(a.items[0]).sort()).toEqual(["body", "id", "time", "visible_at"]);
+  });
+
+  test("it serves bars from its store, every bar it published kept there, and gaps filled from the venue", async () => {
+    // proves: threads/tools/bars.4, threads/rooms/bar.4, threads/bindings/store.1
+    const w = paperWorld();
+    await w.tools.call("paper-dex.instruments", {}, HOST); // it starts
+    const room = "market.paper-dex.paper:eth-paper:usdc.bar.1h";
+    w.rooms.subscribe(room, { last: 3, who: "host" }, () => {});
+    await Bun.sleep(200);
+    const tick = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+    w.rooms.publish({ thread: "host", orb: 0, source: "host" }, "clock.1h", [{ id: String(tick), time: tick, body: { interval: "1h" } }]);
+    await Bun.sleep(500);
+    const kept = w.db.query("SELECT key, value FROM thread_store WHERE thread = 'paper-dex' AND key LIKE 'bars/1h/%'").all() as { key: string; value: string }[];
+    expect(kept.length).toBeGreaterThan(0);
+    // What it keeps is what it serves: change a kept bar, and the next answer is the kept one.
+    const row = kept[0]!;
+    const items = JSON.parse(row.value);
+    const first = items[0];
+    items[0] = { ...first, body: { ...first.body, close: 12345 } };
+    w.db.query("UPDATE thread_store SET value = ? WHERE thread = 'paper-dex' AND key = ?").run(JSON.stringify(items), row.key);
+    const got = await bars(w, { assets: ETH, interval: "1h", from: first.time - 2 * 3_600_000, to: first.time + 3_600_000 });
+    expect(got.items.at(-1)).toMatchObject({ time: first.time, body: { close: 12345 } });
+    // The two before it weren't published: filled from the venue.
+    expect(got.items).toHaveLength(3);
+  });
+
+  test("a bar room publishes on its clock, closed bars only, as long as its longest listener asked", async () => {
+    // proves: threads/rooms/bar.1, threads/rooms/bar.2, threads/rooms/bar.3, threads/kit/thread.1
+    const w = paperWorld();
+    await w.tools.call("paper-dex.instruments", {}, HOST); // it starts
+    const room = "market.paper-dex.paper:eth-paper:usdc.bar.1h";
+    const got: RoomMessage[] = [];
+    w.rooms.subscribe(room, { last: 3, who: "host" }, (m) => void got.push(m));
+    w.rooms.subscribe(room, { last: 5, who: "host" }, () => {});
+    await Bun.sleep(200);
+    const tick = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+    w.rooms.publish({ thread: "host", orb: 0, source: "host" }, "clock.1h", [{ id: String(tick), time: tick, body: { interval: "1h" } }]);
+    await Bun.sleep(500);
+    await w.rooms.drain();
+    const items = "items" in got.at(-1)! ? (got.at(-1) as any).items : [];
+    expect(items).toHaveLength(5);
+    expect(items.at(-1).time).toBe(tick - 3_600_000);
+    for (const i of items) expect(i.time + 3_600_000).toBeLessThanOrEqual(tick);
+  });
+});
+
+describe("the store", () => {
+  const put = (db: Database, key: string, value: string, quota?: number) => storeRoute(db, "rain", new Request(`http://host/store?key=${encodeURIComponent(key)}`, { method: "PUT", body: value }), quota);
+
+  test("keys of the thread's own choosing, one store per thread", async () => {
+    // proves: threads/bindings/store.1
+    const w = world();
+    expect((await put(w.db, "a/1", "one")).status).toBe(204);
+    expect(await (await storeRoute(w.db, "rain", new Request("http://host/store?key=a%2F1"))).text()).toBe("one");
+    expect((await storeRoute(w.db, "other", new Request("http://host/store?key=a%2F1"))).status).toBe(404);
+    expect(await (await storeRoute(w.db, "rain", new Request("http://host/store/keys?prefix=a/"))).json()).toEqual(["a/1"]);
+  });
+
+  test("a write past the thread's limit fails, saying so, and the rest is kept", async () => {
+    // proves: threads/bindings/store.2
+    const w = world();
+    expect((await put(w.db, "a", "x".repeat(60), 100)).status).toBe(204);
+    const over = await put(w.db, "b", "x".repeat(60), 100);
+    expect(over.status).toBe(507);
+    expect(await over.text()).toContain("full");
+    // Rewriting a key counts its new size, not both.
+    expect((await put(w.db, "a", "x".repeat(90), 100)).status).toBe(204);
+    expect(STORE_QUOTA_BYTES).toBe(100 * 1024 * 1024);
+  });
+});
+
+describe("a venue that pushes", () => {
+  test("the thread holds the venue's connection in its Durable Object and publishes through the kit's socket", async () => {
+    let sent = 0;
+    const venue = Bun.serve({ port: 0, fetch: (r, s) => (s.upgrade(r) ? undefined : new Response("no")), websocket: { open(ws) { (ws as any).t = setInterval(() => ws.send(`v${++sent}`), 300); }, message() {}, close(ws) { clearInterval((ws as any).t); } } });
+    toStop.push({ kill: () => venue.stop(true) });
+    const PUSH = `
+import { thread, publish } from "agentix:thread";
+let socket = null;
+export default thread({
+  async onRooms(rooms) {
+    if (socket || !rooms.length) return;
+    socket = (await fetch("http://127.0.0.1:${venue.port}/", { headers: { Upgrade: "websocket" } })).webSocket;
+    socket.accept();
+    socket.addEventListener("message", (e) => publish("data.push-feed.ticks", [{ id: String(e.data), time: 1700000000000, body: { v: String(e.data) } }]));
+  },
+});`;
+    const w = world((t) => writeThread(t, "push-feed", { hosts: [`http://127.0.0.1:${venue.port}`], rooms: { "data.push-feed.ticks": { body: { type: "object" } } } }, PUSH), { devMode: true });
+    const got: string[] = [];
+    // It reaches this machine, so it waits for your trust at install, as any such release does.
+    for (const r of listReleases(w.db)) if (r.name === "push-feed" && r.state === "scanned") trustRelease(w.db, r.hash);
+    await w.sandboxes.get(w.scope("push-feed", 0) as any).catch(() => {});
+    w.rooms.subscribe("data.push-feed.ticks", { last: 1, who: "host" }, (m) => void ("items" in m && got.push(m.items[0]!.id)));
+    await Bun.sleep(1500);
+    await w.rooms.drain();
+    // Nothing from the host after it was told its room had a listener: each push reached the room.
+    expect(got.length).toBeGreaterThanOrEqual(3);
+    expect(got[0]).toBe("v1");
   });
 });

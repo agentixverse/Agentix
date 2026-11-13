@@ -6,7 +6,7 @@ description: "A room is a named place a thread publishes lists in. Items, messag
 import Item from "/snippets/schema/item.mdx";
 import Message from "/snippets/schema/message.mdx";
 
-<Note>**Settled, partly built.** Built (build plan 6.2a): rooms in the router, which keeps the newest list of each room and no history, checks every publish, and tells a room's thread the longest `last`; `subscribe` and `call`; the clock rooms; and the listener's memory, with gaps. The kit that threads publish and call through is built (6.2b), and the shipped threads move onto rooms in 6.2c. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built (build plan 6.2a): rooms in the router, which keeps the newest list of each room and no history, checks every publish, and tells a room's thread the longest `last`; `subscribe` and `call`; the clock rooms; and the listener's memory, with gaps. The kit is built (6.2b), and the shipped threads publish their rooms, which the host hears (6.2c). [How to read the spec](/reference/conventions).</Note>
 
 A room is a named place a thread publishes lists of recent items in. The host routes; it doesn't make data or trade.
 

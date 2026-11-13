@@ -20,7 +20,7 @@ export type Mode<T extends Ticket = Ticket> = {
   name: string;
   /** What each place in one position's list means (docs/modes/assets.mdx). */
   assets: Shape;
-  /** The kind of instrument it trades, as `instruments://` says. */
+  /** The kind of instrument it trades, as its thread's `instruments` tool says. */
   kind: Instrument["kind"];
   /** What a thread may say under `trade`, in its manifest. */
   settings: z.ZodType;

@@ -7,7 +7,7 @@ import { ThreadSaysNo, ThreadUnavailable, type ErrorKind, type Sandboxes, type S
 import { Refusal } from "../tradespace/errors";
 import { atRisk, assetRules, doorQuestion, withBuffer } from "./instruments";
 import { asJson, readTrade, type ReadTrade, TradeRefused } from "../modes";
-import { AssetList, assetsKey, assetsPath, assetsText, sameAssets } from "../modes/assets";
+import { AssetList, assetsKey, assetsText, sameAssets } from "../modes/assets";
 import { Instrument, Quote } from "../threads/market";
 import type { Evaluate } from "../reflex/blocks";
 import { refuseOverThreshold } from "../reflex/step";
@@ -74,7 +74,7 @@ function requireInSector(d: Database, sectorId: number, scope: KillScope) {
 
 export function createTrading(deps: {
   db: () => Database | null;
-  sandboxes: Pick<Sandboxes, "call" | "read" | "statementOf" | "gateOf" | "stopFor" | "stopRelease">;
+  sandboxes: Pick<Sandboxes, "call" | "ask" | "instrument" | "statementOf" | "gateOf" | "stopFor" | "stopRelease">;
   log: (event: string, detail?: Record<string, unknown>) => void;
   callTimeoutMs?: number;
   sweepMs?: number;
@@ -248,7 +248,8 @@ export function createTrading(deps: {
     const t = d.query("SELECT t.release_hash, t.name, o.sector_id FROM threads t JOIN orbs o ON o.id = t.orb_id WHERE t.id = ?").get(threadId) as { release_hash: string; name: string; sector_id: number };
     let reply: unknown;
     try {
-      reply = await deps.sandboxes.read({ release_hash: t.release_hash, thread: t.name, orb_id: orbId, sector_id: t.sector_id }, `instruments://${assetsPath(assets)}`, { timeoutMs: Math.max(callTimeout, INSTRUMENTS_TIMEOUT_MS), ...o });
+      // Its `instruments` tool lists everything it trades; this list is one of them, or none (build plan 6.2c).
+      reply = await deps.sandboxes.instrument({ release_hash: t.release_hash, thread: t.name, orb_id: orbId, sector_id: t.sector_id }, assets, { timeoutMs: Math.max(callTimeout, INSTRUMENTS_TIMEOUT_MS), ...o });
     } catch (error) {
       if (!(error instanceof ThreadUnavailable)) throw error;
       throw new Refused("instrument", `${t.name} can't say what ${assetsText(assets)} is: ${error.message}`);
@@ -265,7 +266,7 @@ export function createTrading(deps: {
     const t = d.query("SELECT t.release_hash, t.name, o.sector_id FROM threads t JOIN orbs o ON o.id = t.orb_id WHERE t.id = ?").get(threadId) as { release_hash: string; name: string; sector_id: number };
     if (!byHash(d, t.release_hash)?.manifest.capabilities.market_data?.quotes) return null;
     try {
-      const reply = await deps.sandboxes.read({ release_hash: t.release_hash, thread: t.name, orb_id: orbId, sector_id: t.sector_id }, `market://${assetsPath(assets)}/quote`, { timeoutMs: Math.max(callTimeout, INSTRUMENTS_TIMEOUT_MS) });
+      const reply = await deps.sandboxes.ask({ release_hash: t.release_hash, thread: t.name, orb_id: orbId, sector_id: t.sector_id }, "quote", { assets }, { timeoutMs: Math.max(callTimeout, INSTRUMENTS_TIMEOUT_MS) });
       const quote = Quote.safeParse(reply);
       if (!quote.success) throw new Refused("instrument", `${t.name} sent the quote for ${assetsText(assets)} in the wrong shape`);
       return quote.data;
@@ -363,7 +364,7 @@ export function createTrading(deps: {
 
   /** Asks about the same id. This is the only way out of `unknown`. */
   async function ask(a: Action, timeoutMs = callTimeout) {
-    const result = await deps.sandboxes.read(scopeFor(a), `status://action/${a.id}`, { timeoutMs });
+    const result = await deps.sandboxes.ask(scopeFor(a), "status", { action_id: a.id }, { timeoutMs });
     apply(a.id, result);
   }
 

@@ -1,5 +1,6 @@
 // The gateway (docs/reference/threads/gateway.mdx): the declared surface is the whole surface, and
 // an agent's tools are generated from it. Real workerd, real manifests, no model needed.
+import { sandboxesWithKit } from "../src/sandbox/kit-host";
 import type { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -124,7 +125,7 @@ function world(extra: Record<string, object> = {}, mode: "paper" | "live" = "pap
   migrate(db);
   discoverReleases(db, threads, dataDir, () => {});
   const bus = createBus({ log: () => {} });
-  const sb = createSandboxes({ dataDir, db: () => db, log: () => {}, bus });
+  const sb = sandboxesWithKit({ dataDir, db: () => db, log: () => {}, bus }).sandboxes;
   worlds.push({ sb, db });
   const { sector } = createSector(db, { command_id: "s", name: "S", mode });
   const { orb } = createOrb(db, { command_id: "o", sector_id: sector.id, name: "o", network, extensions: [...(network === "paper-net" ? ["paper-dex"] : []), ...Object.keys(extra)], starting: [{ amount: "1000", asset: "paper:usdc", decimals: 6 }] });

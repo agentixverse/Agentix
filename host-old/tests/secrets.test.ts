@@ -1,5 +1,6 @@
 // A thread's secure storage (docs/reference/threads/bindings/secrets.mdx). Real workerd, a real host, and one
 // real keychain test, which cleans up after itself: everything else is given a key.
+import { sandboxesWithKit } from "../src/sandbox/kit-host";
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
@@ -187,7 +188,7 @@ function world(mode: "paper" | "live" = "paper") {
   migrate(db);
   discoverReleases(db, threads, dataDir, () => {});
   const bus = createBus({ log: () => {} });
-  const sb = createSandboxes({ dataDir, db: () => db, log: () => {}, bus, secrets: createSecrets({ db: () => db, masterKey: async () => KEY }) });
+  const sb = sandboxesWithKit({ dataDir, db: () => db, log: () => {}, bus, secrets: createSecrets({ db: () => db, masterKey: async () => KEY }) }).sandboxes;
   worlds.push({ sb, db });
   const { sector } = createSector(db, { command_id: "sector-1", name: "S", mode });
   const orb = (name: string) => createOrb(db, { command_id: `orb-cmd-${name}`, sector_id: sector.id, name, network: "keeper-net", extensions: ["keeper-ext", "plain-ext"], starting: [{ amount: "1", asset: "paper:usdc", decimals: 6 }] }).orb.id;

@@ -28,7 +28,7 @@ export type KitLink = {
 
 type Out = { t: "publish"; room: string; items?: unknown[]; error?: { kind: string; message: string; retry_after_ms?: number } } | { t: "call"; id: number; tool: string; input: unknown } | { t: "answer"; id: number; output?: unknown; error?: unknown } | { t: "subscribe"; room: string; last: number };
 
-export async function connectKit(o: { socket: string; thread: string; orb: number; source: string; manifest: Manifest; host: KitHost; openMs?: number; dropMoneyRooms?: boolean }): Promise<KitLink> {
+export async function connectKit(o: { socket: string; thread: string; orb: number; source: string; manifest: Manifest; host: KitHost; openMs?: number; paper?: boolean }): Promise<KitLink> {
   const { host, thread, orb } = o;
   const ws = new WebSocket(`ws+unix://${o.socket}:/kit`);
   await new Promise<void>((resolve, reject) => {
@@ -51,6 +51,9 @@ export async function connectKit(o: { socket: string; thread: string; orb: numbe
     if (!closed) ws.send(JSON.stringify(m));
   };
   const by = { thread, orb, source: o.source };
+  // On a paper orb the paper venue in front of the thread speaks for the account, in these two rooms;
+  // the kit's guard keeps the thread's own words out of them (paper venue page; build plan 6.2c).
+  const paperRoom = (room: string) => !!o.paper && (room === `statement.${orb}` || room === `orders.${orb}.report`);
   const listens = (o.manifest.listens ?? []).map((r) => r.replaceAll("{orb}", String(orb)));
 
   function join(room: string, last: number) {
@@ -68,15 +71,14 @@ export async function connectKit(o: { socket: string; thread: string; orb: numbe
 
   async function heard(m: Out) {
     if (m.t === "publish") {
-      // On a paper orb the paper account speaks for money: what the thread would say there is dropped (paper venue page).
       const room = m.room.replaceAll("{orb}", String(orb));
-      if (o.dropMoneyRooms && (room === `statement.${orb}` || room === `orders.${orb}.report`)) return;
+      const as = paperRoom(room) ? { thread: "host", orb, source: `paper@${o.source}` } : by;
       try {
         if (m.error) {
           const said = ThreadError.shape.error.safeParse(m.error);
           if (!said.success) throw new RoomRefused(`${m.room}'s error isn't in the one error shape`);
-          host.rooms.publishError(by, m.room, said.data);
-        } else host.rooms.publish(by, m.room, m.items ?? []);
+          host.rooms.publishError(as, room, said.data);
+        } else host.rooms.publish(as, room, m.items ?? []);
       } catch (error) {
         if (!(error instanceof RoomRefused)) throw error;
         host.log("kit-publish-refused", { thread, orb, room: m.room, reason: error.message });

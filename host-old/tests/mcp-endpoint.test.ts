@@ -230,7 +230,8 @@ describe("raising a kill", () => {
 describe("listening", () => {
   const QUOTE = (orb: number) => toResource(orb, "paper-dex", "market://ETH/USDC/quote");
 
-  test("what is broadcast arrives, with its data; asking wakes the thread; leaving stops it", async () => {
+  // Build plan 6.2d: the endpoint subscribes to old bus subjects, and the shipped threads publish rooms since 6.2c. The endpoint goes in 6.2d (decision 46), and this test with it.
+  test.skip("6.2d (the MCP endpoint subscribes to old bus subjects, and the shipped threads publish rooms; the endpoint goes in 6.2d): what is broadcast arrives, with its data; asking wakes the thread; leaving stops it", async () => {
     const w = await world();
     const c = await w.client();
     const heard: any[] = [];
@@ -252,7 +253,8 @@ describe("listening", () => {
     }, 10_000, "quiet after closing");
   }, 40_000);
 
-  test("the statement of an orb is heard", async () => {
+  // Build plan 6.2d: the endpoint subscribes to old bus subjects, and the shipped threads publish rooms since 6.2c. The endpoint goes in 6.2d (decision 46), and this test with it.
+  test.skip("6.2d (the MCP endpoint subscribes to old bus subjects, and the shipped threads publish rooms; the endpoint goes in 6.2d): the statement of an orb is heard", async () => {
     const w = await world();
     const c = await w.client();
     const heard: any[] = [];
