@@ -7,7 +7,7 @@ import { join } from "node:path";
 
 const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
 const THREADS = join(import.meta.dir, "../../threads");
-const PAGE = readFileSync(join(import.meta.dir, "../../docs/reference/laws/permutations.mdx"), "utf8");
+const PAGE = readFileSync(join(import.meta.dir, "spec-as-built/permutations.mdx"), "utf8");
 const hosts: ReturnType<typeof Bun.spawn>[] = [];
 afterAll(async () => {
   for (const h of hosts) {

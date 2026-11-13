@@ -39,9 +39,9 @@ The sizes are guesses, measured against what already happened: the old host, eve
 |---|---|---|---|
 | Small | 2 | up to an hour | about 2 hours |
 | Medium | 22 | one to two hours | about 33 hours |
-| Large | 29 | two to four hours | about 87 hours |
+| Large | 28 | two to four hours | about 84 hours |
 
-**Phases 6 to 11, 53 steps, about 122 hours, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
+**Phases 6 to 11, 52 steps, about 119 hours, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
 
 When a step finishes, the history records how long it really took, and the guesses for the steps after it are corrected from that.
 
@@ -51,7 +51,7 @@ When a step finishes, the history records how long it really took, and the guess
 |---|---|
 | Built | sectors, orbs, threads in sandboxes, the door, the kill switch, reconciliation, the paper venue, tests in the studio, and strategies as flat blocks. `spot` is the one built mode, and it has traded on the Binance test network |
 | Written but not built | everything in phase 6: the composer, rooms and tools, the order block, missions with a journal, one scout per mission |
-| Next | step 6.1d |
+| Next | step 6.1e |
 
 | Phase | Is | Steps | Size |
 |---|---|---|---|
@@ -251,51 +251,6 @@ One file per block and per group, so a new block is one new file and nothing els
 Steps 6.1e and 6.3 to 6.6b build the composer itself, in Rust, and can be tested with no host. Steps 6.2a to 6.2d move the old host and its threads onto rooms and tools. Steps 6.7a to 6.10b join the composer to the host.
 
 **The order to build them in.** Mostly by number, with two changes: 6.4a, then 6.5, then 6.3, then 6.4b, since a connection's names are values a formula reads, so formulas come before connections, and both come before blocks run; and 6.7c before 6.7b, since the scout's journal needs the mission's states. 6.1e needs 6.1a's schemas. 6.1d and 6.2a to 6.2d need nothing from the Rust steps, so a second worker can take them side by side with 6.1e to 6.6b.
-
-#### 6.1d The law pages on the new design
-
-**What it is.** The state machine and permutations pages describe missions that explore and go live, blocks with seven states, and one scout, in place of a manager, signals and a mission that is one trade. The old host keeps a frozen copy to be tested against.
-
-**Size.** large
-
-**Read first.** `docs/reference/laws/state-machine.mdx` · `docs/reference/laws/permutations.mdx` · `docs/concepts/failures.mdx` "Why the twelve state rules exist" and "New words" · `docs/reference/composer/missions.mdx` · `docs/reference/composer/blocks/overview.mdx` "States" · `host-old/tests/spec-as-built/README.md` · `host-old/tests/machine.test.ts`, `permutations.test.ts`, `findings.test.ts`, `deployments.test.ts`, `door.test.ts` (each reads these pages)
-
-**Finished shape.**
-
-Exists after this step:
-- `host-old/tests/spec-as-built/state-machine.mdx` and `permutations.mdx`: the two pages as they stand now, and the five host-old tests above reading them from there (as the thread spec was frozen, spec-as-built README).
-- `docs/reference/laws/state-machine.mdx` on the new design. Its machine table loses `Signal` and `Manager`; `Mission` has `exploring`, `live`, `closing`, `closed` (missions "States"); `Block` has the seven states of blocks "States" with the moves on blocks "States", which 6.4b builds; the scout holds no state, and its work is entries in its mission's journal (journal rules 11 to 13). `S11` speaks of asks in flight, not signals. `S5`, one open mission per orb and list of assets, is withdrawn, since a mission holds many trades (6.8a removes its index). `L1` names missions, actions and asks, not signals. The failures table loses "A manager loses its memory". Its note says "Settled. Built for the old host as the frozen copy; the new machines are built in 6.4b, 6.6a and 6.6b and 6.7a to 6.7d."
-- `docs/reference/laws/permutations.mdx` with its `Mission` table's columns `exploring`, `live`, `closing`, `closed`, and rows for "start another on its assets" replaced by a mission's policy caps (missions; 6.7c), and "A signal" in "Every key holds every part of what it names" replaced by "An ask: mission, block, event, try" (runtime rule 8).
-- `docs/concepts/failures.mdx` "Why the twelve state rules exist" names no signal, and "New words" drops `asleep` and `thinking`, which were a manager's states.
-- `state-machine.mdx`'s comment `{/* new words: asleep thinking */}`, under its title, removed.
-
-Gone after this step:
-- `Signal` and `Manager` sections of `docs/reference/laws/state-machine.mdx` (its `### Signal` and `### Manager` sections), and the old `Block` machine in its `### Block` section (`disarmed`, `armed`, `fired`).
-- The `opening` column of `docs/reference/laws/permutations.mdx` "Mission".
-
-**Spikes.** None: this rewrites pages to what other settled pages already say.
-
-**Do.**
-- [ ] Copy both pages into `host-old/tests/spec-as-built/`, point the five tests at the copies, and run them green.
-- [ ] Rewrite the machine table and the mission, block and run-path sections.
-- [ ] Rewrite "What must always be true" and "Failures, mapped to moves" without signals or a manager.
-- [ ] Rewrite the permutations tables for the four mission states.
-- [ ] The two sections of Failures, and the glossary if a state word moves.
-- [ ] `bun test` in `packages/spec` (the machine diagrams carry `%% machine:` names the state machine check reads).
-- [ ] Carry these moves into the rewrite, which the reference pages already assume:
-  - `deployed → winding_down` when `explore` is `"once"` and its one mission closed (missions rule 12).
-  - `fitting → stopped` when the scout failed, gave nothing in 120 seconds, or you cancelled. That writes `deployment.refused`, naming what is still missing. It stops after 120 seconds (decision 33). With no model set, nothing enters `fitting` (decision 26).
-  - A mission `live → closed` when a resting order fills for everything held (missions rule 10).
-  - An orb with a `connect` panel stays `created` until its secret is stored, and says it waits for you.
-  - Archiving an orb with nothing open still stops every strategy whose only lane it is. The app asks first (decision 39); the route itself doesn't.
-  - The rules of what must always be true are checked after every step of [the simulator](../docs/project/state-machine-checks.mdx#the-simulator) (11.1a to 11.1c).
-
-**Waits on you.** Nothing new; the pages follow missions.mdx, which you settled.
-
-**Done when.**
-- `bun run state:check` passes: the six problems it reports today are gone (`judging`, `asleep` and `thinking` as state words; three failures rows the page doesn't cover).
-- `rg -n "%% machine: (manager|signal)|\| \`opening\`|asleep|thinking" docs/reference/laws/state-machine.mdx docs/reference/laws/permutations.mdx docs/concepts/failures.mdx` prints nothing, and L1 on the state machine page names missions, actions and asks, not signals.
-- `cd host-old && bun test tests/machine.test.ts tests/permutations.test.ts tests/findings.test.ts tests/deployments.test.ts tests/door.test.ts` passes against the frozen copies.
 
 #### 6.1e The composer's crate builds to WebAssembly
 
@@ -598,7 +553,7 @@ Gone after this step: nothing.
 
 **Size.** large
 
-**Read first.** `docs/reference/composer/blocks/overview.mdx` · `logic.mdx` · `listen.mdx` · `order.mdx` · `docs/reference/composer/groups/line.mdx`, `if.mdx`, `all.mdx` · `docs/reference/modes/spot/overview.mdx` rules 3, 7, 8, 9 · `docs/reference/composer/runtime.mdx` rules 3, 4, 8, 9 · `docs/reference/composer/overview.mdx` rules 12, 16, 17
+**Read first.** `docs/reference/laws/state-machine.mdx` "Block" (the machine this step builds) · `docs/reference/composer/blocks/overview.mdx` · `logic.mdx` · `listen.mdx` · `order.mdx` · `docs/reference/composer/groups/line.mdx`, `if.mdx`, `all.mdx` · `docs/reference/modes/spot/overview.mdx` rules 3, 7, 8, 9 · `docs/reference/composer/runtime.mdx` rules 3, 4, 8, 9 · `docs/reference/composer/overview.mdx` rules 12, 16, 17
 
 **Finished shape.**
 
@@ -2830,6 +2785,7 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | The strategy's shapes | `packages/spec/shapes/` and `packages/spec/schemas/`: the strategy file, connections, blocks, groups and the composer's call values, held by `bun test` in `packages/spec` | read by the composer (6.1e) and drawn by the studio (9.2e). Three rules only the zod source refuses, which `check` must say again (6.4a, 6.6b, 8.2a). The strategy file page "Settled" once decisions 1, 2, 3 and 17 are answered | 6.1e, 6.4a, 6.6b, 8.2a, 9.2e |
 | The bus's shapes | `packages/spec/shapes/` (`room`, `error`, `manifest`, `rooms/`, `tools/`, `journal`) and their schemas, imported by host-old as `@agentix/spec`: the manifest, the market tools, the report, the statement, the asset list and the journal's writer types | the manifest's old bus fields removed and `order_types` per the page (6.2b, 6.2c); the journal types still written in their old shape moved to the page's (6.7b, 6.7c, 6.8b); host-old's own additions to the report and the statement put on the pages or removed (6.2c) | 6.2b, 6.2c, 6.7b, 6.7c, 6.8b |
 | The docs test themselves | `bun test` in `packages/spec`: `closure.test.ts` (checks 1, 2, 7 and 8, rule numbering, and every page's cases named), `examples.test.ts` (every JSON example in the reference checked against its schema), and a field snippet per shape in `docs/snippets/schema/` | the case files the Cases pages name, each written by the step its page names (6.2a, 6.3, 6.4a, 6.4b, 6.5, 6.6a, 6.7c, 6.7d, 9.2a, 12.3a); field tables beyond the tool pages made from snippets as their shapes gain the tables' words (each owning step) | 6.2a, 6.3, 6.4a, 6.4b, 6.5, 6.6a, 6.7c, 6.7d, 9.2a, 12.3a |
+| The law pages on the new design | `docs/reference/laws/state-machine.mdx` and `permutations.mdx`: missions that explore and go live, blocks with seven states, one scout with no state; `bun run state:check` | the new machines built, each held to its diagram: blocks (6.4b), the runtime's asks (6.6a, 6.6b), missions and the scout (6.7a to 6.7d); S1 to S13 and L1 to L3 checked on the real code by the simulator (11.1a to 11.1c) | 6.4b, 6.6a, 6.6b, 6.7a, 6.7b, 6.7c, 6.7d, 11.1a, 11.1b, 11.1c |
 | Tests in the studio | `POST /tests`, `GET /tests/:id`, `POST /tests/:id/cancel` | a test is the whole deployment, on one pair, in a sandbox: it becomes a replay through the composer. A screen | 6.10a, 9.2e |
 | A host's insides | `GET /bus`, `GET /sandboxes`, `POST /orbs/:id/drills` | nothing: for authors and tests, so no screen | — |
 | Outside assistants | `POST /mcp`, with the token in `mcp.token` | nothing: removed by decision 46 | 6.2d |

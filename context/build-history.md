@@ -579,6 +579,15 @@ Assets in a list, and a trade as its mode's own JSON.
 - **What it found:** ten pages whose note named a step that never mentioned them, fixed in the step or the note; a journal example and an expectations example that didn't fit their own page's shape; host-old's kill-switch tests proving rules 2 to 10 without naming them, now named, so rules named rose from 32 to 40. Check 1 as first written failed 83 row labels, and the manager made it mechanical; a case file per Cases page would have proved nothing, and the manager decided a page names the file and the step that runs it. Both are written on the conventions page, and their tables are in `context/reports/6.1c.md`.
 - **Changed from the plan:** `money.view`'s shape, 8.1a's, was written here, so the valuation page's example is checked. Notes stayed free text: no fixed ending was needed
 
+### 6.1d · The law pages on the new design
+
+*Done 2026-11-13, in about an hour and a half of the worker's time.*
+
+**What was built.** The state machine and permutations pages describe the new design: a mission that is `exploring`, `live`, `closing` and `closed`, holding many trades; a block with the seven states of the blocks page; and a scout that holds no state, its work in its mission's journal. `Signal` and `Manager` are gone, S5 is withdrawn, S11 speaks of asks and L1 of missions, actions and asks, and the failures table covers every row of Failures. The old host is held to frozen copies of both pages in `host-old/tests/spec-as-built/`.
+
+- **What it found:** the state check's executable model encodes the old design, so it is now matched against the frozen copy, the design it models, while every other check reads the new page. Its six problems are gone. Step 6.4b, which builds the Block machine, didn't name the page; it does now.
+- **Changed from the plan:** the deployment's `%% not modelled` marks went from the new page, since it is no longer matched to the model
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.

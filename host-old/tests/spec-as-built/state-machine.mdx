@@ -1,0 +1,602 @@
+---
+title: "State machine"
+description: "Every thing in Agentix that has a state, what moves it, and what must always be true."
+---
+
+{/* new words: asleep thinking */}
+
+<Note>**Built, for the old host.** It still has a manager, signals and a mission that is one trade. Build plan 6.1d rewrites it for missions that explore and go live. [How to read the spec](/reference/conventions).</Note>
+
+<Note>
+Every move here is either **stated** by a concept page or the map, or **filled in**: no page says it, so this page picks the plain default to make the machine complete. The Source column below says which. Questions a default shouldn't answer are in [the decisions log](/project/decisions).
+</Note>
+
+## The shape
+
+Agentix is not one state machine. It is 21 small ones that never share a field. They affect each other in only three ways:
+
+| Link | Meaning | Example |
+|---|---|---|
+| **Guard** | A machine reads another's state before it moves | The door reads the kills over the orb |
+| **Fact** | A machine writes a fact, and others move because of it | A fill lands, then the mission moves |
+| **Derivation** | A state is computed from facts, so it can't disagree with them | A position is the sum of its fills |
+
+Three rules hold across all of them:
+
+1. **Each state is stored, derived or in memory, and never more than one of these.** Status strings anyone could overwrite were a root cause of the old app's failures (RC5). A stored state has one transition function, guarded by its current state. A derived state has no column to overwrite. A state held in memory is rebuilt after a crash.
+2. **Action states record what Agentix knows, not what happened.** A venue can fill an order while the action still says `sent`. Only `requested` proves nothing left the box, and only `done` and `failed` prove the outcome. Most of the recovery rules follow from this.
+3. **Risk goes up slowly and comes down easily.** Everything that adds risk has to pass guards, and when in doubt it stops. Everything that reduces risk gets through unless Agentix can't prove what it would be closing.
+
+```mermaid
+flowchart LR
+  subgraph Setup
+    release[Release] --> attachment[Attachment]
+    attachment --> orb[Orb]
+    template[Template] --> deployment[Deployment]
+    sector[Sector]
+  end
+  subgraph Guards
+    host[Host]
+    kill[Kill]
+    freshness[Freshness]
+    sandbox[Sandbox]
+  end
+  subgraph Run["Run path"]
+    block[Block] --> signal[Signal]
+    signal --> mission[Mission]
+    mission --> door[Door request]
+    door --> action[Action]
+    action --> position[Position]
+    position --> mission
+    mission --> manager[Manager]
+  end
+  deployment --> block
+  orb --> door
+  host -. guards .-> door
+  kill -. guards .-> door
+  freshness -. guards .-> signal
+  sandbox -. guards .-> action
+  position -. raises .-> kill
+```
+
+## All 23 machines
+
+| Machine | One per | Kind | Where it lives | Who moves it | Source |
+|---|---|---|---|---|---|
+| [Signal](#signal) | probe firing | derived | journal entries that cite it | the reflex, door, scout | stated; built in Flows 05 and 06 |
+| [Door request](#door-request) | request | in memory | one transaction | the door | stated; built in Flow 04 |
+| [Mission](#mission) | position on an orb and list of assets | stored | `missions` | one function, on fills | stated; built in Flow 04 |
+| [Action](#action) | thing done to the outside | stored | `actions` | only the door | stated; built in Flow 04 |
+| [Position](#position) | mission | derived | the sum of its fills | nobody | stated |
+| [Manager](#manager) | mission | stored | `managers`, with its conversation in Mastra's memory | events | wake rules stated; states filled in; built in Flow 06 |
+| [Issue](#issue) | kill standing, or fill to review | stored | `issues` | code, from the kills | stated; built in step 2.5 |
+| [Adjustment](#adjustment) | proposed entry | stored | `adjustments` | code, after the user or their limit | stated; built in step 2.5 |
+| [Block](#block) | armed block | in memory | rebuilt from the deployment | the reflex | filled in, from the previous app's `intent-book.ts`; built in Flow 05 |
+| [Threshold](#threshold) | threshold block and scope | derived | latest `policy` entry | the reflex | effects stated; writing on change filled in; built in Flow 05 |
+| [Kill](#kill) | scope | derived | `kill` entries not yet lifted | whoever its reason lists | built in build plan 1.1 |
+| [Reconcile](#reconcile) | orb | derived | balance reports and actions | the reflex | stated; waiting for settled actions filled in; built in Flow 05 |
+| [Host](#host) | machine | in memory | the running process | boot and shutdown | stated; `draining` from the review |
+| [Sandbox](#sandbox) | release, scope and config | in memory | workerd | the spawner | `unhealthy` stated; the rest filled in; built in Flow 03 |
+| [Freshness](#freshness) | thread, assets and interval | derived | `as_of` against the clock | the clock | stated; built in Flow 05 |
+| [Entry](#entry) | journal entry | derived | `visible_at` against the clock | the clock | stated |
+| [Release](#release) | content hash | stored | `thread_registry` | the scan, the user | stated; built in Flow 02 |
+| [Attachment](#attachment) | thread on an orb | stored | `threads` | the user | filled in; built in Flow 02 |
+| [Orb](#orb) | account | stored | `orbs` | a job, the user | `created`, `connected` from the map; `archived` filled in; built in Flow 02 |
+| [Sector](#sector) | sector | stored | `sectors` | the user | filled in; built in Flow 02 |
+| [Template](#template) | template | stored | `templates` | the user | filled in |
+| [Test](#test) | studio run | stored | `tests` | the test runner | filled in; built in Flow 05 |
+| [Deployment](#deployment) | template in a sector | stored | `deployments` | the scout, the user | words from the map and roadmap; meanings filled in |
+
+The tradespace, journal and policy have no lifecycle. The tradespace exists; journal and policy only grow, one entry or version at a time. The scout holds no state: its work shows up as the signal's `judging`, and its decision as a `scout.decided` entry citing the brief it saw.
+
+## One round trip, machine by machine
+
+Each row is one committed step. Only the cells that change are filled in.
+
+| What happens | Signal | Mission | Action | Position | Manager |
+|---|---|---|---|---|---|
+| A bar closes and the probe fires | `fired` | | | | |
+| The pre-check passes and the scout wakes | `judging` | | | | |
+| The scout says go | `go` | | | | |
+| `start_mission` runs | `started` | `opening` | | `flat` | `asleep` |
+| The door admits the entry | | | `requested` | | |
+| Written first, then sent | | | `sent` | | |
+| The fill lands | | `live` | `done` | `held` | `thinking` |
+| The user, a manager or the reflex ask to close | | `closing` | new action: `requested` | | |
+| Written first, then sent | | | `sent` | | |
+| The closing fill lands | | `closed` | `done` | `flat` | `ended` |
+
+If the deployment was winding down and this was its last mission, the same commit moves it to `stopped`.
+
+## The run path
+
+### Signal
+
+A probe firing and what became of it. It has no status column: the state is read from the signal entry and the entries that cite it. A probe fires at most once per deployment, cluster, list of assets and bar, so a restart can't fire the same bar twice.
+
+```mermaid
+stateDiagram-v2
+  %% machine: signal
+  [*] --> fired: probe fires on a new bar
+  fired --> blocked: pre-check fails
+  fired --> judging: scout on
+  fired --> go: scout off
+  fired --> no_go: restart, too old
+  judging --> go: scout says go
+  judging --> no_go: scout says no, late, or stale
+  go --> started: start_mission succeeds
+  go --> blocked: position busy or under a kill
+  go --> no_go: restart, too old
+  blocked --> [*]
+  no_go --> [*]
+  started --> [*]
+```
+
+### Door request
+
+One trip through the [door](/concepts/door). It runs in one transaction, so two requests can't both spend the same room. The pre-check is the same path up to `policy`; it stops there and creates nothing. A close skips `policy`, because closes are never refused by risk limits.
+
+```mermaid
+stateDiagram-v2
+  %% machine: door
+  [*] --> scope
+  scope --> mission: asker, orb and thread belong together
+  scope --> refused
+  mission --> kind: open, and the action is its own
+  mission --> refused
+  kind --> policy: entry or other risk
+  kind --> created: a close
+  kind --> refused: undeclared kind
+  policy --> created: every layer passes
+  policy --> refused: fails, crashes or times out
+  created --> [*]
+  refused --> [*]
+```
+
+### Mission
+
+The life of one position. It only moves forward, and one function moves it, on facts. `(orb, assets)` is held from `opening` until `closed`, which is how a second signal learns the position is busy.
+
+```mermaid
+stateDiagram-v2
+  %% machine: mission
+  [*] --> opening: start_mission
+  opening --> live: first fill
+  opening --> closed: entry refused or failed, no fills
+  opening --> closing: close asked before a fill
+  live --> closing: whole close admitted, a flatten kill, or a fill leaves it flat
+  closing --> closed: flat and nothing in flight
+  closed --> [*]
+```
+
+- A partial close stays `live`. A failed close stays `closing` and is asked again, with a new action id: the old one is proven `failed`, so this isn't a retry of an unknown.
+- `closing` with a position left over and nothing in flight is not stuck. The exit is still armed and fires again.
+- Missions can't be paused. Pausing stops new entries at the deployment, and exits keep running.
+
+### Action
+
+What Agentix knows about one thing done to the outside world. It only moves forward. `done` and `failed` are final.
+
+```mermaid
+stateDiagram-v2
+  %% machine: action
+  [*] --> requested: door admits
+  requested --> sent: written before it goes out
+  requested --> failed: found at boot, it never left
+  sent --> done: fill or final reply
+  sent --> failed: thread says no
+  sent --> unknown: no reply, or a fill that doesn't match
+  sent --> resting: venue holds the order
+  unknown --> done: asked, it happened
+  unknown --> failed: asked, it did not, and the id is burned
+  unknown --> resting: asked, it is waiting at the venue
+  resting --> done: filled or cancelled at the venue
+  done --> [*]
+  failed --> [*]
+```
+
+| State | What Agentix can say | Counts against limits | Who may move it |
+|---|---|---|---|
+| `requested` | It has not left the box | yes | the door, boot recovery |
+| `sent` | It may have left | yes | a reply, a timeout, boot recovery |
+| `unknown` | It may have happened, and nobody has said | yes | only an answer about this id |
+| `resting` | The venue holds it and it can fill at any moment | yes | a report or an answer about this id |
+| `done` | The venue finished it; its fills say how much | no: its fills do | nobody |
+| `failed` | It proved to do nothing | no | nobody |
+
+A stop cancelled at the venue ends `done` with no fills and the reason journaled. A fill for a final action is not applied. It is journaled, and reconciliation will see the money it moved.
+
+### Position
+
+Derived, never stored. It holds its sign: a close is capped so it can't flip a long into a short. Mark prices are read at now and stored nowhere. While the mission has an action in flight, the UI shows the position as pending, never as zero.
+
+```mermaid
+stateDiagram-v2
+  %% machine: position
+  %% no end
+  [*] --> flat
+  flat --> held: entry fill
+  held --> flat: closing fills sum to the position
+```
+
+### Manager
+
+One per mission. When it wakes it reads everything that happened since it last looked, at once, and anything that arrives during the run waits for the next one. Which events it has seen is tracked by journal `seq`, so a crash re-delivers them. A model failure is journaled and changes nothing else, since exits belong to the reflex. **Built in Flow 06.** At boot, a manager that was `thinking` is `asleep` again, since nothing is thinking any more.
+
+```mermaid
+stateDiagram-v2
+  %% machine: manager
+  [*] --> asleep: start_mission
+  asleep --> thinking: fill, exit fired, a kill, chat or check-in
+  thinking --> asleep: queue empty
+  thinking --> thinking: next queued event
+  asleep --> ended: mission closed
+  ended --> [*]
+```
+
+After `ended` it can still answer the user's questions. It can't act, because the door refuses anything on a closed mission.
+
+### Block
+
+An armed block in the reflex. Each evaluation gives one of three outcomes: **fired**, **quiet** or **unknown**. Unknown never reads as quiet. It holds and says why.
+
+```mermaid
+stateDiagram-v2
+  %% machine: block
+  [*] --> disarmed
+  disarmed --> armed: deployment deployed, or mission live for an exit
+  armed --> fired: condition true
+  fired --> armed: the next bar, or the close it asked for failed
+  armed --> disarmed: paused, stale data, or a data block has no value
+  disarmed --> ended: deployment stopped or mission closed
+  ended --> [*]
+```
+
+Entry blocks fire on an edge: one signal per bar. Exit blocks fire on a level: they stay true until the mission is flat, and the door's cap makes firing again harmless.
+
+### Issue
+
+One per kill standing, whichever raised it, except a kill the user pressed. It is what reaches the user. A review has no kill, and ends when the officer or the user closes it.
+
+```mermaid
+stateDiagram-v2
+  %% machine: issue
+  [*] --> open: a kill stands, or a fill looks wrong
+  open --> resolved: the kill lifted, or the review closed
+  resolved --> [*]
+```
+
+### Adjustment
+
+One entry the compliance officer proposed. It writes nothing itself: code checks it, and the user or their size limit posts it.
+
+```mermaid
+stateDiagram-v2
+  %% machine: adjustment
+  [*] --> proposed: code checked it
+  proposed --> posted: the user approves, or it is under their limit
+  proposed --> rejected: the user rejects it
+  proposed --> stale: the money moved, or the issue ended
+  posted --> [*]
+  rejected --> [*]
+  stale --> [*]
+```
+
+## The guards
+
+### Host
+
+The door has no state of its own. It is open when the host is `open`, and the API is read-only until then. **Built in Flow 01.** The current state is in memory, and each run is recorded in `boots`. A move to `down` from `recovering` or `open` is a crash, which the next boot writes, since it is the first to know.
+
+```mermaid
+stateDiagram-v2
+  %% machine: host
+  %% no end
+  %% not modelled: [*]>down
+  %% not modelled: open>draining
+  %% not modelled: draining>down
+  [*] --> down
+  down --> recovering: schema at head
+  recovering --> open: every action resolved, or its orb frozen
+  recovering --> down: crash
+  open --> draining: shutdown, stop admitting
+  draining --> down: thread sandboxes stopped
+  open --> down: crash
+```
+
+`draining` reaches every way in, not only the API: from that moment the reflex and the door open nothing new, while closes and asks still go. **Built in Flow 05.**
+
+Recovery runs in this order. Step 7 is filled in and not modelled.
+
+1. Each `unanswering` kill lifts. No worker survives a restart, so none is unanswering now, and the kill was never yours to lift.
+2. Each `requested` action becomes `failed`, because `sent` is written first and this one never left.
+3. Each `sent` action becomes `unknown`, because the process that would have heard the reply is gone.
+4. Signals still in flight and missions that never tried their entry are dropped. Their moment has passed.
+5. Each `unknown` and `resting` action is asked about. A stop that fired while offline lands here as an ordinary fill.
+6. An orb whose thread can't answer gets a **`freeze`** kill: nothing is sent to it. The door then opens for everything else.
+7. Exits are armed before entries. Bars missed while offline count for exits and don't fire entries.
+
+### Kill
+
+One reason to stop, from [the kill switch](/reference/laws/kill-switch): a scope, a level, a registered reason and its lifter. Kills are a **set, not a flag**: many stand at once, lifting one never ends another, and the strongest level over a thing wins.
+
+```mermaid
+stateDiagram-v2
+  %% machine: kill
+  [*] --> standing: raised by whoever its reason lists
+  standing --> lifted: its lifter, or its condition met
+  lifted --> [*]
+```
+
+The reasons, who raises each and who lifts it, are [the registry](/reference/laws/kill-switch#the-registry). Under `reduce` nothing new opens and closes still pass; under `flatten` everything in scope is closed, as a standing order the sweep keeps until it is lifted; under `freeze` nothing is sent, because the thread can't take it or a position is in dispute.
+
+### Threshold
+
+Evaluated on every fill, tick, beat and balance report, but written only when it changes, so the journal doesn't get an entry per tick.
+
+```mermaid
+stateDiagram-v2
+  %% machine: threshold
+  %% no end
+  [*] --> clear
+  clear --> violated: limit crossed, or the block crashes
+  violated --> clear: back inside, and running again
+```
+
+### Reconcile
+
+Per orb, on each balance report from its network thread.
+
+```mermaid
+stateDiagram-v2
+  %% machine: reconcile
+  %% no end
+  [*] --> matched
+  matched --> unexplained: a change no action or fill explains
+  unexplained --> matched: suspense clears: the user accepts it, or the money comes back
+```
+
+While an action is in flight it may be the explanation, so reconciliation only rules on a change once that orb's actions have answered. A stop waiting at the venue doesn't hold it up: `open_orders` says where it stands. The verdict compares two readings, so they must be of one moment: if any action started while the balance was being read, it waits for the next one.
+
+### Sandbox
+
+One workerd process per release and scope. Respawning makes a new one with the same identity, and spawns are single-flight. The state is in memory, so after a boot nothing is healthy until it answers. **Built in Flow 03.**
+
+```mermaid
+stateDiagram-v2
+  %% machine: sandbox
+  [*] --> starting
+  starting --> ready: answers
+  starting --> stopped: fails to start
+  ready --> unhealthy: timeouts
+  unhealthy --> ready: answers again
+  ready --> stopping: shutdown
+  ready --> stopped: the process died
+  unhealthy --> stopping: shutdown
+  unhealthy --> stopped: the process died
+  stopping --> stopped
+  stopped --> [*]
+```
+
+### Freshness
+
+Derived: `as_of` against the clock, for a thread, list of assets and interval. The check sits in the pre-check, so it holds with the scout off.
+
+```mermaid
+stateDiagram-v2
+  %% machine: freshness
+  %% no end
+  [*] --> fresh
+  fresh --> stale: older than its interval allows
+  stale --> fresh: a new bar
+```
+
+### Entry
+
+Entries never change. What moves is whether a reader can see one, and the clock decides that.
+
+```mermaid
+stateDiagram-v2
+  %% machine: entry
+  %% no end
+  [*] --> hidden: written with visible_at
+  hidden --> visible: clock reaches visible_at
+```
+
+## Setup
+
+These move when the user acts, and every one refuses to erase something money still depends on. [Permutations](/reference/laws/permutations) tries every command in every state.
+
+### Release
+
+Named by its content hash. `declined` is final, so the user is never asked twice about the same hash.
+
+```mermaid
+stateDiagram-v2
+  %% machine: release
+  [*] --> found: local folder or registry
+  found --> scanned: scan finishes
+  scanned --> trusted: the user trusts it, or the update asks for nothing new
+  scanned --> declined: the user declines
+  trusted --> installed: recorded under its hash
+  installed --> superseded: a newer release is installed
+  installed --> revoking: the user revokes trust
+  superseded --> revoking: the user revokes trust
+  revoking --> revoked: nothing is open on any orb running it
+  declined --> [*]
+  revoked --> [*]
+```
+
+Threads that ship with Agentix are trusted by shipping unless the scan flags them or an update asks for more; then they wait in `scanned` for the user, and the old release keeps running. So does a release older than the installed one, which can't be trusted at all. The scan reports what it didn't check. A `superseded` release stays on disk until no attachment pins it and it has no action left to answer about.
+
+### Attachment
+
+A thread on an orb, pinned to a release. The pin only moves to a newer release, and never to one that changes the network. A network thread can't detach: it is fixed for the orb's life.
+
+```mermaid
+stateDiagram-v2
+  %% machine: attachment
+  [*] --> attached: its required network made this orb
+  attached --> detached: no open mission or action in flight uses it
+  detached --> [*]
+```
+
+### Orb
+
+Creating an orb is one transaction, keyed by a command id, so a retry finds the orb instead of making a second one and there is no half-built orb to clean up. Reaching the thread comes after, as a job that can run twice safely. Until it works the orb stays `created` and says why. A job that gives up can be asked again, and every boot asks again for any orb still `created`.
+
+```mermaid
+stateDiagram-v2
+  %% machine: orb
+  [*] --> created: network thread chosen
+  created --> connected: the first balance read answers
+  created --> archived: the user gives up
+  connected --> archived: no open mission or action in flight
+  archived --> [*]
+```
+
+An orb can't change sector or network. A kill over it, or its sandbox being unhealthy, sits on top of `connected`; it isn't a state of the orb.
+
+### Sector
+
+Its mode, `paper` or `live`, is fixed at creation. Turning the scout on or off is a setting, not a state, and it applies from the next signal.
+
+```mermaid
+stateDiagram-v2
+  %% machine: sector
+  [*] --> active
+  active --> archived: no open mission or action in flight
+  archived --> [*]
+```
+
+### Template
+
+`draft` means it doesn't yet yield an entry and an exit; `ready` means it does. Probe tests run in either. Each logic change while `ready` makes a new immutable version. Versions have no states.
+
+```mermaid
+stateDiagram-v2
+  %% machine: template
+  [*] --> draft
+  draft --> ready: yields an entry and an exit
+  ready --> draft: an edit removes one
+  draft --> archived
+  ready --> archived
+  archived --> [*]
+```
+
+Archiving hides a template. Versions a deployment pins stay.
+
+### Test
+
+Pinned to a template version and to the fingerprints of the bars it read, so a run can be repeated exactly. A crash fails the run, and running it again is free.
+
+```mermaid
+stateDiagram-v2
+  %% machine: test
+  [*] --> queued
+  queued --> running
+  queued --> cancelled
+  running --> done: results and fidelity gaps
+  running --> failed: error or restart
+  running --> cancelled
+  done --> [*]
+  failed --> [*]
+  cancelled --> [*]
+```
+
+### Deployment
+
+A template version fitted to one sector, with each of its clusters on a lane. It has no orb of its own. `stopped` is derived from the deployment having no open missions, never written by whoever closed the last one.
+
+```mermaid
+stateDiagram-v2
+  %% machine: deployment
+  %% not modelled: [*]>fitting
+  %% not modelled: [*]>awaiting_approval
+  %% not modelled: fitting>awaiting_approval
+  %% not modelled: fitting>stopped
+  %% not modelled: awaiting_approval>fitting
+  %% not modelled: awaiting_approval>deployed
+  %% not modelled: awaiting_approval>stopped
+  [*] --> fitting
+  [*] --> awaiting_approval: every value given
+  fitting --> awaiting_approval: every value listed, with its source
+  fitting --> stopped: abandoned
+  awaiting_approval --> fitting: the user asks for a change
+  awaiting_approval --> deployed: the user approves
+  awaiting_approval --> stopped: the user declines
+  deployed --> paused: pause
+  paused --> deployed: resume
+  deployed --> winding_down: undeploy, keep or close
+  paused --> winding_down: undeploy, keep or close
+  winding_down --> stopped: no open missions
+  stopped --> [*]
+```
+
+| | Entries | Exits and managers | Can come back |
+|---|---|---|---|
+| `deployed` | yes | yes | |
+| `paused` | no | yes | yes |
+| `winding_down` | no | yes | no |
+| `stopped` | no | none left | no |
+
+A deployment whose values all come from the user and its template skips `fitting`: there is nothing to wait for. `fitting` is the scout at work.
+
+Archiving an orb stops the clusters on that lane, since nothing can be open there by then. A deployment with no lanes left moves through `winding_down` to `stopped` at once, and one still awaiting approval to `stopped`. A thread that a running deployment trades through can't be detached.
+
+Undeploy with **close** closes only this deployment's missions, through the door. Taking an upgrade or changing values doesn't change the state. It applies to new missions only.
+
+## What must always be true
+
+These are checked in every reachable state of the [model](/project/state-machine-checks#method). The numbers match its output. S1 to S13 hold in every state; L1 to L3 are checked across the whole graph.
+
+| | Always true |
+|---|---|
+| **S1** | A venue never holds the opposite side of what a mission opened, and a position never goes negative |
+| **S2** | A `failed` action never executed at the venue |
+| **S3** | A `done` action has recorded everything the venue executed |
+| **S4** | A `closed` mission has flat fills, nothing in flight and no exposure at the venue |
+| **S5** | At most one open mission per orb and list of assets |
+| **S6** | Exposure never passes a limit, even with actions `unknown` |
+| **S7** | No action is ever created on a closed mission |
+| **S8** | The door never opens with an action unresolved, unless its orb is frozen |
+| **S9** | No mission starts behind a `flatten` |
+| **S10** | No mission starts on stale market data |
+| **S11** | Nothing acts on a signal older than the last restart |
+| **S12** | A `stopped` deployment has no open missions |
+| **S13** | With nothing in flight, a mission's fills and the venue agree |
+| **L1** | From any state, once faults stop, every mission, signal and action can settle |
+| **L2** | A hung thread can't keep the door shut |
+| **L3** | A `reduce` kill can't stop an open mission from closing |
+
+Two more are checked on the moves themselves: **final states have no way out**, and **missions and actions only move forward**.
+
+## Failures, mapped to moves
+
+Every row of [Failures](/concepts/failures):
+
+| Failure | The move |
+|---|---|
+| A reply is lost | action `sent → unknown`, then `unknown → done` or `failed` |
+| The host crashes mid-send | host `down → recovering`; action `sent → unknown` |
+| A venue rate limits the account | no state moves, and no kill. A send it refuses is action `sent → failed` |
+| A login stops working | a `login_refused` kill on the orb |
+| A thread answers with garbage | no state moves on a read. On a send, action `sent → unknown` |
+| A thread hangs | sandbox `ready → unhealthy`; its orb gets an `unanswering` kill; at boot, a `freeze` |
+| Market data is stale | freshness `fresh → stale`; signal `fired → blocked` or `judging → no_go` |
+| The scout is late | signal `judging → no_go` |
+| A threshold fails to evaluate | door request `policy → refused`; threshold `clear → violated` in the reflex |
+| A fill doesn't match its action | action `sent → unknown`; the fill isn't applied |
+| A message arrives after "not found" | the thread refuses the burned id; action stays `failed` |
+| A stop fires while Agentix is down | action `resting → done`, asked about at boot |
+| A signal is older than a restart | signal `fired → no_go` or `go → no_go` |
+| The thread's P&L disagrees | no state moves: a `flag` entry beside the thread's number |
+| A manager loses its memory | manager `asleep → thinking`, rebuilt from the journal |
+| An update asks for more | release stays `scanned`; the old one stays `installed` |
+| A balance changes with no action | reconcile `matched → unexplained`; its orb gets an `unexplained_money` kill |
+
+## See also
+
+- [How the state machine was checked](/project/state-machine-checks)
+- [Decisions](/project/decisions)
+- [Why the twelve state rules exist](/concepts/failures#why-the-twelve-state-rules-exist)

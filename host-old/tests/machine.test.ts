@@ -20,7 +20,7 @@ describe("machine", () => {
   });
 
   test("every machine in code is the one drawn on the docs page", () => {
-    const page = readFileSync(join(import.meta.dir, "../../docs/reference/laws/state-machine.mdx"), "utf8");
+    const page = readFileSync(join(import.meta.dir, "spec-as-built/state-machine.mdx"), "utf8");
     const blocks = [...page.matchAll(/```mermaid\n([\s\S]*?)```/g)].map((m) => m[1]!);
     for (const m of [...STORED.map((s) => s.machine), sandboxMachine]) {
       const block = blocks.find((b) => b.includes(`%% machine: ${m.name}\n`))!;

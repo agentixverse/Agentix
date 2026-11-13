@@ -1,7 +1,10 @@
 # The spec as built
 
-**The thread spec and the bus page as they stood when `host-old` was built** (commit 0ae8191). The tests here hold the old host to these two files.
+**The pages as they stood when `host-old` was built**, so the old host is held to the spec it was written to, while `docs/` describes the new design.
 
-`docs/` now describes rooms, tools and the composer, which the old host does not have. So the old host is checked against the spec it was written to, and the new build is checked against `docs/`.
+| File | Frozen | Read by |
+|---|---|---|
+| `spec.mdx`, `bus.mdx` | the thread spec and the bus page, at commit 0ae8191 | the thread tests |
+| `state-machine.mdx`, `permutations.mdx` | the two law pages, before build plan 6.1d rewrote them for missions that explore and go live | `machine.test.ts`, `permutations.test.ts` |
 
-These files go when `host-old` goes (build plan 10.2).
+These files go when `host-old` goes (build plan 10.1b).

@@ -225,6 +225,7 @@ mutate("### Rules the concept pages always stated (proves the checker can catch 
 
 // ── 4. the page ─────────────────────────────────────────────────────────────
 const PAGE = process.env.STATE_PAGE ?? join(root, "docs/reference/laws/state-machine.mdx");
+const FROZEN = join(root, "host-old/tests/spec-as-built/state-machine.mdx");
 say();
 say("## 4. The page against the model and the docs");
 say();
@@ -313,13 +314,17 @@ function checkPage() {
     }
   }
 
-  // The modelled machines match both ways.
+  // The modelled machines match both ways. The model is the design the old host was built to: it is
+  // matched against that design's page, frozen in host-old/tests/spec-as-built (build plan 6.1d). The
+  // new page's machines are built in 6.4b, 6.6a and 6.6b and 6.7a to 6.7d, and the simulator (11.1a to
+  // 11.1c) checks them against the real code. Every other check below reads the new page.
+  const modelled = parseDiagrams(readFileSync(FROZEN, "utf8"));
   say("| Machine | Moves in the model | Drawn only, listed as not modelled | Result |");
   say("|---|---:|---:|---|");
   for (const key of Object.keys(seen)) {
-    const m = machines.get(key);
+    const m = modelled.get(key);
     if (!m) {
-      problems.push(`machine "${key}" is in the model but not on the page`);
+      problems.push(`machine "${key}" is in the model but not on the frozen page`);
       continue;
     }
     const drawn = new Set(m.edges.filter((e) => e.to !== "[*]").map((e) => `${e.from}>${e.to}`));

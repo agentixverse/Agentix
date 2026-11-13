@@ -83,22 +83,23 @@ Each cell starts from a fresh host holding a release in that state. A release in
 
 ## Mission
 
-Each cell uses a fresh mission in that state, on a venue set up to hold it there.
+Each cell uses a fresh mission in that state, on a venue set up to hold it there. An exploration holds nothing, so there is nothing of it to close: it ends when it is stopped ([missions](/reference/composer/missions), rule 9). How many trades a mission opens is the policy's caps (missions, rule 5), refused at the door with step `policy`.
 
 {/* table: mission */}
-| Command | `opening` | `live` | `closing` | `closed` |
+| Command | `exploring` | `live` | `closing` | `closed` |
 |---|---|---|---|---|
 | read it | 200 | 200 | 200 | 200 |
 | read it, no token | 401 | 401 | 401 | 401 |
-| close all of it | 200 | 200 | 200 | 409 |
+| close all of it | 409 | 200 | 200 | 409 |
 | close part of it | 409 | 200 | 409 | 409 |
 | close more than it holds | 409 | 409 | 409 | 409 |
 | arm a stop | 409 | 200 | 409 | 409 |
-| start another on its assets | 409 | 409 | 409 | 201 |
-| retry the start | 200 | 200 | 200 | 200 |
+| a trade past `max_trades_per_run` | 409 | 409 | 409 | 409 |
+| a trade past `max_trades_per_day` | 409 | 409 | 409 | 409 |
+| the same ask, replayed (runtime rule 8) | 200, no new action | 200, no new action | 200, no new action | 200, no new action |
 | same command id, different content | 409 | 409 | 409 | 409 |
 | detach its thread | 409 | 409 | 409 | 200 |
-| archive its orb | 409 | 409 | 409 | 200 |
+| archive its orb | 200, and the exploration closes | 409 | 409 | 200 |
 
 ## Kills
 
@@ -168,7 +169,7 @@ Everything the host commits to is a row, or follows from rows, so the next boot 
 | The user closes a mission | the mission moves to `closing` as the close is admitted | the sweep keeps closing it |
 | The user presses `flatten` | the kill. It is a **standing order**: while it stands, the sweep closes everything in its scope | carried on. A frozen orb only delays it |
 | A threshold with effect `flatten` | one kill, on the record before anything closes. A test kills the host after the kill and before the closes: the kill stands, and the next boot closes | carried on |
-| A signal fires | the signal entry | dropped as too old (rule 11) |
+| A block asks | the ask, in the commit's outbox before it is sent (runtime rule 7) | sent at the next load under the same id, so the door drops a copy (runtime rule 8). An ask already waiting fails (S11) |
 | An action goes out | `sent`, before it is sent | asked about (rules 1 and 2) |
 | A test is queued | a durable job | runs. One that was running fails |
 
@@ -182,7 +183,7 @@ A key that leaves out a part makes two things look like one, and the second goes
 
 | Key | Names, and holds |
 |---|---|
-| A signal | deployment, cluster, assets, bar |
+| An ask | mission, block, event, try |
 | An entry block that can't say | deployment, block, bar |
 | An exit block that can't say | mission, block, bar |
 | An unexplained balance | orb, baseline, asset |
@@ -204,7 +205,7 @@ The API isn't the only way thread code runs.
 |---|---|---|
 | The API | refused | refused |
 | A deployment | stopped with its orb, and its calls refused | finishes its step |
-| A reflex entry | — | ends `no_go`: "the host is stopping" |
+| A block's entry | — | refused at the door: "the host is stopping" |
 | The door | — | opens nothing new; closes still go |
 | Workers for no orb: blocks, and a test's reads | — | end after a minute unused |
 | Detaching a thread | refused while a deployment trades through it | — |
