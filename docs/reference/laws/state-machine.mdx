@@ -60,12 +60,12 @@ flowchart LR
 | Machine | One per | Kind | Where it lives | Who moves it | Source |
 |---|---|---|---|---|---|
 | [Door request](#door-request) | request | in memory | one transaction | the door | stated; built in Flow 04 |
-| [Mission](#mission) | pass of a strategy, from exploring to closed | stored | `missions` | one function, on fills | stated by [missions](/reference/composer/missions); built for the old host as one trade in Flow 04; the four states are 6.7c |
+| [Mission](#mission) | pass of a strategy, from exploring to closed | stored | `missions` | one function, on fills and stops | stated by [missions](/reference/composer/missions); built for the old host as one trade in Flow 04; the four states are 6.7c |
 | [Action](#action) | thing done to the outside | stored | `actions` | only the door | stated; built in Flow 04 |
 | [Position](#position) | mission | derived | the sum of its fills | nobody | stated |
 | [Issue](#issue) | kill standing, or fill to review | stored | `issues` | code, from the kills | stated; built in step 2.5 |
 | [Adjustment](#adjustment) | proposed entry | stored | `adjustments` | code, after the user or their limit | stated; built in step 2.5 |
-| [Block](#block) | block, in one mission | stored | the composer's commit | the runtime | stated by [blocks](/reference/composer/blocks/overview#states); built in 6.4b |
+| [Block](#block) | block, in one mission | stored | the composer's commit | the runtime | stated by [blocks](/reference/composer/blocks/overview#states), with `failed → idle` filled in here; built in 6.4b |
 | [Threshold](#threshold) | threshold block and scope | derived | latest `policy` entry | the reflex | effects stated; writing on change filled in; built in Flow 05 |
 | [Kill](#kill) | scope | derived | `kill` entries not yet lifted | whoever its reason lists | built in build plan 1.1 |
 | [Reconcile](#reconcile) | orb | derived | balance reports and actions | the reflex | stated; waiting for settled actions filled in; built in Flow 05 |
@@ -141,7 +141,7 @@ stateDiagram-v2
 
 - An exploration has no money at stake, so nothing holds its coins: the policy's caps decide how many trades a mission may open (missions, rule 5).
 - A resting stop or take profit doesn't make a mission `closing`. When one fills for everything held, the mission goes from `live` to `closed` in the same commit as the fill.
-- An open mission is one that is `live` or `closing`. An exploration holds nothing, so it is not open: whatever stops it (a pause, an undeploy, a kill, a restart or an archived orb) closes it in the same commit (missions, rule 9).
+- An open mission is one that is `live` or `closing`. An exploration holds nothing, so it is not open: whatever stops it (a pause, an undeploy, a kill or a restart) closes it in the same commit (missions, rule 9). Archiving an orb undeploys every deployment with a lane on it, so its exploration closes as an undeploy.
 - Missions can't be paused. Pausing stops new entries at the deployment, and exits keep running.
 
 ### Action
@@ -207,8 +207,8 @@ stateDiagram-v2
   waiting --> failed: a refusal, an error or the deadline
   passed --> listening: its bound allows another pass and its group starts again
   passed --> spent: its bound is used up
-  failed --> listening: its catch retries it, or goes back to it
-  failed --> idle: its catch ends its group, or fails it upward
+  failed --> listening: its catch retries it
+  failed --> idle: its catch goes back to an earlier block, which listens again; ends its group; or fails it upward
   idle --> locked: a block after it with no_return passed
   listening --> locked: a block after it with no_return passed
   passed --> locked: a block after it with no_return passed
@@ -498,7 +498,7 @@ A deployment whose values all come from the user and its template skips `fitting
 
 With `explore: "once"`, the schedule starts one exploration in the deployment's life ([missions](/reference/composer/missions), rule 12). When that mission closes, the deployment winds down, and with nothing open it is `stopped` at once.
 
-Archiving an orb with nothing open still stops every strategy whose only lane it is: the app asks first (decision 39), and the route itself doesn't. A deployment with no lanes left moves through `winding_down` to `stopped` at once, and one still awaiting approval to `stopped`. A thread that a running deployment trades through can't be detached.
+Archiving an orb with nothing open undeploys, keeping, every deployment with a lane on it, whether that is its only lane or one of several: a strategy can't run with a lane on an archived orb. The app asks first (decision 39), and the route itself doesn't. Each such deployment moves through `winding_down` to `stopped` at once, since nothing is open, and one still awaiting approval goes to `stopped`. A thread that a running deployment trades through can't be detached.
 
 Undeploy with **close** closes only this deployment's missions, through the door. Taking an upgrade or changing values doesn't change the state. It applies to new missions only.
 
