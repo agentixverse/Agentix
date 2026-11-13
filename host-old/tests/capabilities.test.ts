@@ -300,3 +300,32 @@ describe("through the door, with real workerd", () => {
     expect(signer.body.error).toContain("no wallet");
   }, 30_000);
 });
+
+describe("rooms, tools, listens and calls (build plan 6.2b)", () => {
+  const no = (m: object, why: RegExp) => {
+    const r = made(m);
+    expect(r.success).toBe(false);
+    if (!r.success) expect(r.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")).toMatch(why);
+  };
+  const yes = (m: object) => {
+    const r = made(m);
+    expect(r.success ? "ok" : r.error.issues.map((i) => i.message)).toBe("ok");
+  };
+  const BODY = { body: { type: "object" } };
+
+  test("a thread written against the kit declares its rooms, tools, listens and calls", () => {
+    yes({ rooms: { "data.x.rain.{city}": { ...BODY, max: 500, history: "rain_history" } }, tools: { rain_history: { input: {}, output: {}, pure: true } }, listens: ["clock.5m"], calls: ["indicators.sma"] });
+    // Its capabilities imply its rooms, so it names no old subject.
+    yes({ listens: ["clock.1m"], capabilities: { data: { topics: [{ name: "a", history_days: 0 }] } } });
+  });
+
+  test("the page's four refusals", () => {
+    // proves: threads/manifest.2, threads/kit/overview.3, threads/kit/call.2
+    no({ rooms: { "market.other.x": BODY } }, /only under its own name/);
+    no({ rooms: { "data.x.y": { max: 500 } } }, /body/);
+    no({ tools: { trade: { input: {}, output: {} } } }, /a capability owns/);
+    no({ calls: ["binance.trade"] }, /only the door/);
+    no({ calls: ["binance.cancel", "x.transfer"] }, /only the door/);
+    no({ calls: ["sma"] }, /<thread>\.<tool>/);
+  });
+});

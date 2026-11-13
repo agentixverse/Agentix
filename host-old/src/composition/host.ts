@@ -170,10 +170,11 @@ export function createHost(config: Config, deps: Deps = {}) {
     bus = b;
     // The two verbs (build plan 6.2a): rooms, and calls checked on the way in and out, sharing the old calls' gate.
     const gates = createGates({ maxMs: deps.gateMaxMs, log, onPaper: (orbId) => !!db && onPaper(db, orbId) });
-    const rm = createRooms({ declared: () => declaredRooms(db), log });
+    // A thread on the kit hears which of its rooms have listeners whenever that changes (build plan 6.2b).
+    const rm = createRooms({ declared: () => declaredRooms(db), log, onWanted: (thread) => sandboxes?.roomsChanged(thread) });
     rooms = rm;
     if (config.devMode) log("dev-mode", { says: "threads with hosts can reach this machine and its network" });
-    const sb = createSandboxes({ ...(deps.masterKey ? { secrets: createSecrets({ db: () => db, masterKey: deps.masterKey }) } : {}), bus: b, devMode: config.devMode, dataDir: config.dataDir, db: () => db, log, idleMs: deps.blockIdleMs, gates, onHealth: (s, bad) => trading?.healthChanged(s, bad), onThreadSaid: (s, kind, standing) => trading?.threadSaid(s, kind, standing) });
+    const sb = createSandboxes({ ...(deps.masterKey ? { secrets: createSecrets({ db: () => db, masterKey: deps.masterKey }) } : {}), bus: b, devMode: config.devMode, dataDir: config.dataDir, db: () => db, log, idleMs: deps.blockIdleMs, gates, kit: { rooms: rm, tools: () => tools, declared: () => declaredRooms(db) }, onHealth: (s, bad) => trading?.healthChanged(s, bad), onThreadSaid: (s, kind, standing) => trading?.threadSaid(s, kind, standing) });
     sandboxes = sb;
     tools = createTools({ tool: (name) => declaredTool(db, name), deliver: (t, orb, input, deadline) => deliverTool(db, sb, t, orb, input, deadline), gates, log });
     const reading = deps.callTimeoutMs === undefined ? {} : { timeoutMs: deps.callTimeoutMs };

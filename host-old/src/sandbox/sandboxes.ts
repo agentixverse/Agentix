@@ -21,6 +21,7 @@ import { byHash, loadRelease } from "../threads/releases";
 import { onPaper } from "../threads/paper";
 import { createGates, type Gates } from "../infrastructure/gate";
 import { workerdConfig } from "./config";
+import { connectKit, type KitHost, type KitLink } from "./kit";
 
 export class ThreadUnavailable extends Error {}
 
@@ -75,6 +76,8 @@ type Live = {
   stopping: Promise<void> | null;
   calls: number;
   usedAt: number;
+  /** A thread written against `agentix:thread`: its one WebSocket (build plan 6.2b). */
+  kit: KitLink | null;
 };
 
 function workerdBinary(): string | null {
@@ -129,6 +132,8 @@ export function createSandboxes(deps: {
   gateMaxMs?: number;
   /** The gates, shared with `call` (build plan 6.2a). Made here when not given. */
   gates?: Gates;
+  /** The router and `call`, for threads written against the kit (build plan 6.2b). Without them a kit thread can't start. */
+  kit?: Omit<KitHost, "log">;
 }) {
   const { dataDir, log } = deps;
   const secrets = deps.secrets ?? createSecrets({ db: deps.db, masterKey: () => keychainKey(dataDir) });
@@ -323,6 +328,9 @@ export function createSandboxes(deps: {
       modules.push(name);
     }
     if (!modules.includes("worker.js")) throw new ThreadUnavailable(`${scope.thread} has no logic/worker.js`);
+    // A thread written against the kit imports it; the shipped threads still speak MCP until 6.2c.
+    const onKit = Object.entries(files).some(([path, bytes]) => path.startsWith("logic/") && path.endsWith(".js") && new TextDecoder().decode(bytes).includes('"agentix:thread"'));
+    if (onKit && !deps.kit) throw new ThreadUnavailable(`${scope.thread} is written against agentix:thread, and this host has no router for it`);
 
     const onPaperOrb = scope.orb_id !== 0 && !!deps.db() && onPaper(deps.db()!, scope.orb_id);
     const isNetworkThread = row(z.object({ role: z.string() }), deps.db()?.query("SELECT role FROM threads WHERE orb_id = ? AND name = ?").get(scope.orb_id, scope.thread) ?? null)?.role === "network";
@@ -338,12 +346,12 @@ export function createSandboxes(deps: {
     // On a paper orb the sandbox starts here: the money routes are answered, and the rest reach the thread.
     let paper: { speaks: boolean } | null = null;
     if (onPaperOrb) {
-      for (const [name, text] of Object.entries(kit.paper)) {
+      for (const [name, text] of Object.entries(onKit ? kit.paperKit : kit.paper)) {
         writeFileSync(join(dir, "logic", name), text);
         modules.push(name);
       }
       paper = { speaks: isNetworkThread };
-      writeFileSync(join(dir, "paper.json"), JSON.stringify({ thread: scope.thread, speaks: paper.speaks, asked }));
+      writeFileSync(join(dir, "paper.json"), JSON.stringify({ thread: scope.thread, speaks: paper.speaks, asked, market: manifest.capabilities.market_data ?? null }));
     }
     const wantsHost = bindings.length > 0;
     writeFileSync(join(dir, "scope.json"), JSON.stringify({ orb_id: scope.orb_id, sector_id: scope.sector_id }));
@@ -358,7 +366,7 @@ export function createSandboxes(deps: {
     });
     // A thread on no orb has nothing to say for one, unless what it says is its own data.
     const hears = scope.orb_id !== 0 || !!manifest.capabilities.data;
-    const s: Live = { id, scope, state: "starting", proc, socket, dir, hostServer, timeouts: [], stopping: null, calls: 0, usedAt: Date.now(), hearing: hears ? forOrb([...(manifest.subscribes ?? []), ...(paper?.speaks ? ["schedule.recheck"] : [])]) : [], unsubscribe: [] };
+    const s: Live = { id, scope, state: "starting", proc, socket, dir, hostServer, timeouts: [], stopping: null, calls: 0, usedAt: Date.now(), kit: null, hearing: hears ? forOrb([...(manifest.subscribes ?? []), ...(paper?.speaks ? ["schedule.recheck"] : [])]) : [], unsubscribe: [] };
     log("sandbox", { id: id.slice(0, 12), thread: scope.thread, orb: scope.orb_id, state: "starting", pid: proc.pid });
 
     let stderr = "";
@@ -385,6 +393,12 @@ export function createSandboxes(deps: {
         throw new ThreadUnavailable(`${scope.thread} failed to start: ${stderr.trim().slice(0, 300) || "it exited"}`);
       }
       try {
+        if (onKit) {
+          const res = await fetch("http://thread/kit/hello", { signal: AbortSignal.timeout(500), unix: socket });
+          const hello = z.object({ kit: z.literal(1) }).safeParse(await res.json().catch(() => null));
+          if (hello.success) break;
+          throw new ThreadUnavailable(`${scope.thread} doesn't speak agentix:thread`);
+        }
         const res = await post(socket, mcpRequest(0, "server/discover"), 500);
         const body = z.object({ result: z.unknown() }).safeParse(await res.json());
         if (body.success && speaksOurs(body.data.result)) break;
@@ -402,6 +416,14 @@ export function createSandboxes(deps: {
       await Bun.sleep(25);
     }
 
+    if (onKit) {
+      try {
+        s.kit = await connectKit({ socket, thread: scope.thread, orb: scope.orb_id, source: `${scope.thread}@${manifest.version}`, manifest, host: { ...deps.kit!, log }, dropMoneyRooms: onPaperOrb });
+      } catch (error) {
+        await stop(s);
+        throw new ThreadUnavailable(`${scope.thread}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
     setState(s, "ready");
     // The router delivers by calling the worker. A worker that is gone hears nothing more.
     for (const pattern of s.hearing) {
@@ -424,6 +446,8 @@ export function createSandboxes(deps: {
   }
 
   function cleanup(s: Live) {
+    s.kit?.close();
+    s.kit = null;
     for (const off of s.unsubscribe.splice(0)) off();
     s.hostServer?.stop(true);
     s.hostServer = null;
@@ -511,7 +535,13 @@ export function createSandboxes(deps: {
     s.calls++;
     s.usedAt = Date.now();
     try {
-      raw = await deps.bus.request(callSubject(scope), mcpRequest(1, method, params), { source: "host", type: "mcp.call", timeoutMs });
+      // A thread on the kit has no MCP: the host's own tool calls (the door's, a paper orb's setup) go over its link.
+      if (s.kit) {
+        if (method !== "tools/call") throw new ThreadUnavailable(`${scope.thread} is on agentix:thread, and has no ${method}`);
+        const { name, arguments: input } = z.object({ name: z.string(), arguments: z.unknown() }).parse(params);
+        const d = await s.kit.call(name, input, timeoutMs);
+        raw = "error" in d ? { jsonrpc: "2.0", id: 1, error: { message: z.object({ message: z.string() }).safeParse(d.error).data?.message ?? "error", data: d.error } } : { jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: JSON.stringify(d.output) }], structuredContent: d.output } };
+      } else raw = await deps.bus.request(callSubject(scope), mcpRequest(1, method, params), { source: "host", type: "mcp.call", timeoutMs });
     } catch (error) {
       if (error instanceof NoAnswer) {
         const now = Date.now();
@@ -581,12 +611,27 @@ export function createSandboxes(deps: {
      * until the kit, build plan 6.2b.
      */
     async tool(scope: Scope, name: string, input: unknown, timeoutMs: number): Promise<{ output: unknown } | { error: unknown }> {
+      const s = await get(scope);
+      if (s.kit) {
+        s.calls++;
+        s.usedAt = Date.now();
+        try {
+          return await s.kit.call(name, input, timeoutMs);
+        } finally {
+          s.calls--;
+          s.usedAt = Date.now();
+        }
+      }
       try {
         return { output: await call(scope, "tools/call", { name, arguments: input }, timeoutMs, { ungated: true }) };
       } catch (error) {
         if (!(error instanceof ThreadSaysNo)) throw error;
         return { error: { kind: error.kind, message: error.message, ...(error.retryAfterMs !== undefined ? { retry_after_ms: error.retryAfterMs } : {}) } };
       }
+    },
+    /** A thread's rooms with listeners changed: each of its running sandboxes on the kit hears which, for its orb. */
+    roomsChanged(thread: string) {
+      for (const s of live.values()) if (s.scope.thread === thread && s.kit) s.kit.sayRooms();
     },
     /** How long a thread's gate stays shut, and how long it has been. Null while it's open. */
     gateOf: (s: Pick<Scope, "thread" | "orb_id">) => {

@@ -28,6 +28,11 @@ const isOrigin = (h: string) => {
 
 const RESERVED_SCHEMES = ["market", "instruments", "data", "status", "statement", "journal"];
 
+/** The tools capabilities own (capabilities "What each capability must serve"). A tool of its own can't take one of these names. */
+export const CAPABILITY_TOOLS: readonly string[] = ["bars", "quote", "depth", "mark", "funding", "items", "instruments", "trade", "cancel", "status", "statement", "transfer"];
+/** The tools that move money: only the door calls them (tools rule 1). */
+export const MONEY_TOOLS: readonly string[] = ["trade", "cancel", "transfer"];
+
 /** What is wrong with a manifest, per the spec's tables. Each answer is one rule. */
 function broken(m: Manifest): string[] {
   const c = m.capabilities;
@@ -36,6 +41,9 @@ function broken(m: Manifest): string[] {
   const has = (...k: string[]) => k.some((x) => (kinds as string[]).includes(x));
   const can = m.permissions as string[];
   const shape = m.network ? "network" : m.requires ? "extension" : "data";
+  // A thread on the old bus names its subjects. One on the kit (build plan 6.2b) declares its rooms, tools,
+  // listens or calls instead, and has the rooms its capabilities imply, so it needs no old subject.
+  const oldBus = m.rooms === undefined && m.tools === undefined && m.listens === undefined && m.calls === undefined;
   const wrong: [boolean, string][] = [
     // who can declare what
     [shape === "data" && !!(c.trade || c.transfer), "a data thread has no orb, so it can't trade or transfer"],
@@ -64,7 +72,7 @@ function broken(m: Manifest): string[] {
     [!!c.credentials && !can.includes("secrets"), "credentials need the secrets permission"],
     [!!c.sign && !can.includes("wallet"), "sign needs the wallet permission"],
     [m.network?.custody === "thread" && c.simulated !== true && !c.credentials, "a live thread-custody network needs credentials"],
-    [!!c.data && !(m.publishes ?? []).includes(`data.${m.name}.*`), `data must publish under data.${m.name}.*`],
+    [oldBus && !!c.data && !(m.publishes ?? []).includes(`data.${m.name}.*`), `data must publish under data.${m.name}.*`],
     // An origin and nothing else: where a thread says it talks to, which you see at install.
     [m.hosts.some((h) => !isOrigin(h)), "hosts lists origins, such as https://api.example.com: a scheme of http or https, a name, and a port if it isn't the default"],
     // A read of its own can't stand in for a capability, which has its own rules and its own line at install.
@@ -72,13 +80,18 @@ function broken(m: Manifest): string[] {
     [(m.reads ?? []).some((r) => RESERVED_SCHEMES.includes(r.uri_template.split("://")[0]!)), `a read can't use ${RESERVED_SCHEMES.join(", ")}: those come from capabilities`],
     [new Set((m.reads ?? []).map((r) => r.name)).size !== (m.reads ?? []).length, "two reads have the same name"],
     // What it declares, it broadcasts (docs/concepts/rooms-and-tools.mdx#a-thread-broadcasts-and-listeners-consume).
-    [!!c.statement && !((m.publishes ?? []).includes("statement.{orb}") && (m.subscribes ?? []).includes("schedule.recheck")), "statement must publish statement.{orb} and hear schedule.recheck"],
-    [!!md?.intervals?.length && !((m.publishes ?? []).includes(`market.${m.name}.*`) && (m.subscribes ?? []).includes("bar.*") && (m.subscribes ?? []).includes(`wanted.${m.name}`)), `intervals must publish market.${m.name}.* and hear bar.* and wanted.${m.name}`],
+    [oldBus && !!c.statement && !((m.publishes ?? []).includes("statement.{orb}") && (m.subscribes ?? []).includes("schedule.recheck")), "statement must publish statement.{orb} and hear schedule.recheck"],
+    [oldBus && !!md?.intervals?.length && !((m.publishes ?? []).includes(`market.${m.name}.*`) && (m.subscribes ?? []).includes("bar.*") && (m.subscribes ?? []).includes(`wanted.${m.name}`)), `intervals must publish market.${m.name}.* and hear bar.* and wanted.${m.name}`],
     [!!(c.statement || c.trade || c.transfer || c.sign) && !m.account, "it touches your account, so it must say how in account"],
     // the bus
     [[...(m.publishes ?? []), ...(m.subscribes ?? [])].some((s) => ["mcp", "_inbox", "*"].includes(s.split(".")[0]!)), "a thread can't name mcp or _inbox subjects, or begin one with a wildcard"],
     [[...(m.publishes ?? []), ...(m.subscribes ?? [])].some((s) => /^(orders|statement)\./.test(s) && s.split(".")[1] !== "{orb}"), "a thread's orders and statement subjects name {orb}: it can only speak for its own"],
     [!!m.network && !!m.requires, "a thread is a network or an extension, not both"],
+    // rooms, tools, listens and calls (manifest "Refused when"; build plan 6.2b)
+    ...Object.keys(m.rooms ?? {}).map((room): [boolean, string] => [room.split(".")[1] !== m.name, `${room}: a thread publishes only under its own name, as <kind>.${m.name}.…`]),
+    ...Object.keys(m.tools ?? {}).map((tool): [boolean, string] => [CAPABILITY_TOOLS.includes(tool), `${tool}: a tool of its own can't take a name a capability owns`]),
+    ...(m.calls ?? []).map((tool): [boolean, string] => [!/^[a-z0-9][a-z0-9-]*\.[a-z_][a-z0-9_]*$/.test(tool), `${tool}: a call names a tool as <thread>.<tool>`]),
+    ...(m.calls ?? []).map((tool): [boolean, string] => [MONEY_TOOLS.includes(tool.split(".")[1] ?? ""), `${tool}: only the door calls a tool that moves money`]),
   ];
   return wrong.filter(([bad]) => bad).map(([, why]) => why);
 }

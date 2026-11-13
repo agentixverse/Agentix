@@ -1,0 +1,133 @@
+/**
+ * `agentix:thread`, the one module a thread is written against (docs/reference/threads/kit/overview.mdx).
+ * Supplied to every sandbox; a release holds only its author's code.
+ *
+ * It owns the worker's one socket (rooms "The transport"). The host opens one WebSocket on it, at `/kit`,
+ * and both sides send JSON messages on it, each with a `t`:
+ *
+ *   host → thread   `rooms`   which of its rooms have listeners, each with its `last`  → onRooms(rooms, env)
+ *                   `list`    a list (or an error) in a room it listens to             → on(room, items, env)
+ *                   `call`    a call to one of its tools, with an `id`                 → answered with `answer`
+ *                   `answer`  the answer to a call of its own, by `id`
+ *   thread → host   `publish` a list (or an error) in one of its rooms
+ *                   `call`    a call of its own, to a tool in `calls`, with an `id`
+ *                   `answer`  the answer to the host's call, by `id`
+ *                   `subscribe` a raised `last` on a room in `listens`
+ *
+ * The thread never sees the socket. Everything it does happens while it handles a message from the host,
+ * so every send is on the same connection.
+ *
+ * Build plan 6.2b. Spec: kit/overview, kit/thread, kit/publish, kit/subscribe, kit/call, kit/says.
+ */
+
+/** Thrown to say why a thread can't answer, in one of its four kinds (kit/says). */
+export class Says extends Error {
+  constructor(message, { kind, retry_after_ms } = {}) {
+    super(message);
+    this.kind = kind;
+    if (retry_after_ms !== undefined) this.retry_after_ms = retry_after_ms;
+  }
+}
+
+const KINDS = new Set(["rate_limited", "unauthorized", "venue_down", "refused"]);
+
+let socket = null;
+let nextId = 1;
+const waiting = new Map();
+
+function send(message) {
+  if (!socket) throw new Error("agentix:thread: there is no host to send to yet");
+  socket.send(JSON.stringify(message));
+}
+
+/** What a thread said, in the one error shape. Anything but a `Says` of the four kinds has no kind: the host counts it as the thread failing. */
+function said(error) {
+  if (error instanceof Says && KINDS.has(error.kind)) {
+    return { kind: error.kind, message: error.message, ...(error.retry_after_ms !== undefined ? { retry_after_ms: error.retry_after_ms } : {}) };
+  }
+  return { message: error instanceof Error ? error.message : String(error) };
+}
+
+/** Sends a list in one of its own rooms, oldest first (kit/publish). The host checks the room and each body. */
+export function publish(room, items) {
+  send({ t: "publish", room, items });
+}
+
+/** Says, in one of its rooms, why it can't publish a list (rooms "Errors"). */
+export function publishError(room, error) {
+  send({ t: "publish", room, error: said(error) });
+}
+
+/** Raises the `last` it wants on a room in `listens`, joined at start with `last: 1` (kit/subscribe). */
+export function subscribe(room, { last } = { last: 1 }) {
+  send({ t: "subscribe", room, last });
+}
+
+/** Asks a tool named in `calls`, and gives its answer; a failure is thrown as `Says` with its kind (kit/call). */
+export function call(tool, input) {
+  const id = nextId++;
+  return new Promise((resolve, reject) => {
+    waiting.set(id, { resolve, reject });
+    send({ t: "call", id, tool, input });
+  });
+}
+
+/**
+ * The default export: what the thread serves and its handlers (kit/thread). `tools` are its own, `serves`
+ * what its capabilities owe; a call names either. The returned worker keeps the definition, so the paper
+ * venue can stand in front of it on a paper orb.
+ */
+export function thread(definition) {
+  const { tools = {}, serves = {}, onRooms, on } = definition;
+  const handlers = { ...serves, ...tools };
+
+  async function heard(message, env) {
+    if (message.t === "rooms") {
+      await onRooms?.(message.rooms, env);
+    } else if (message.t === "list") {
+      if (on) await on(message.room, message.items ?? [], env, message.error ?? null);
+    } else if (message.t === "call") {
+      const handler = handlers[message.tool];
+      try {
+        if (!handler) throw new Says(`this thread has no tool ${message.tool}`, { kind: "refused" });
+        send({ t: "answer", id: message.id, output: await handler(message.input, env) });
+      } catch (error) {
+        send({ t: "answer", id: message.id, error: said(error) });
+      }
+    } else if (message.t === "answer") {
+      const w = waiting.get(message.id);
+      if (!w) return;
+      waiting.delete(message.id);
+      if (message.error) w.reject(new Says(message.error.message, message.error));
+      else w.resolve(message.output);
+    }
+  }
+
+  return {
+    definition,
+    async fetch(request, env) {
+      const { pathname } = new URL(request.url);
+      if (pathname === "/kit/hello") return Response.json({ kit: 1, tools: Object.keys(tools), serves: Object.keys(serves) });
+      if (pathname !== "/kit" || request.headers.get("Upgrade") !== "websocket") return new Response("this thread speaks agentix:thread", { status: 404 });
+      const [client, server] = Object.values(new WebSocketPair());
+      server.accept();
+      socket = server;
+      server.addEventListener("message", (event) => {
+        let message;
+        try {
+          message = JSON.parse(String(event.data));
+        } catch {
+          return;
+        }
+        // One message's trouble is that message's: the next still arrives.
+        heard(message, env).catch((error) => console.error(`agentix:thread: ${message.t} failed: ${error?.message ?? error}`));
+      });
+      server.addEventListener("close", () => {
+        if (socket === server) socket = null;
+        for (const w of waiting.values()) w.reject(new Says("the host went away", { kind: "venue_down" }));
+        waiting.clear();
+      });
+      return new Response(null, { status: 101, webSocket: client });
+    },
+  };
+}

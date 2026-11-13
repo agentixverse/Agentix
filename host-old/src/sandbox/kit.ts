@@ -1,0 +1,161 @@
+import { ThreadError } from "@agentix/spec";
+import { roomMatch, RoomRefused, type Declared, type RoomMessage, type Rooms } from "../infrastructure/rooms";
+import { CallFailed, CallRefused, type Delivered, type Tools } from "../infrastructure/tools";
+import type { Manifest } from "../threads/manifest";
+
+// The host's side of `agentix:thread` (packages/sandbox/src/kit/thread.js), build plan 6.2b. One WebSocket
+// on the worker's own socket carries everything both ways (rooms "The transport"; spike 2 of 6.2b): the
+// rooms with listeners, a room's list and a call in; a publish, a call of its own, a raised `last` and
+// each answer out. The thread never sees the socket.
+//
+// A thread has only what its manifest declares (kit overview rule 1): its publishes go through the
+// router's checks, its calls through `call`'s, and it joins only the rooms in `listens`.
+
+export type KitHost = {
+  rooms: Rooms;
+  tools: () => Tools | null;
+  declared: () => readonly Declared[];
+  log: (event: string, detail?: Record<string, unknown>) => void;
+};
+
+export type KitLink = {
+  /** A call to one of its tools: its output, or what it said in the one error shape. */
+  call(tool: string, input: unknown, timeoutMs: number): Promise<Delivered>;
+  /** Tells it which of its rooms have listeners now, each with its `last` (kit/thread rule 1). */
+  sayRooms(): void;
+  close(): void;
+};
+
+type Out = { t: "publish"; room: string; items?: unknown[]; error?: { kind: string; message: string; retry_after_ms?: number } } | { t: "call"; id: number; tool: string; input: unknown } | { t: "answer"; id: number; output?: unknown; error?: unknown } | { t: "subscribe"; room: string; last: number };
+
+export async function connectKit(o: { socket: string; thread: string; orb: number; source: string; manifest: Manifest; host: KitHost; openMs?: number; dropMoneyRooms?: boolean }): Promise<KitLink> {
+  const { host, thread, orb } = o;
+  const ws = new WebSocket(`ws+unix://${o.socket}:/kit`);
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${thread} didn't open its kit socket`)), o.openMs ?? 5_000);
+    ws.onopen = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    ws.onerror = () => {
+      clearTimeout(timer);
+      reject(new Error(`${thread}'s kit socket failed to open`));
+    };
+  });
+
+  let nextId = 1;
+  const waiting = new Map<number, (d: Delivered) => void>();
+  const listening = new Map<string, () => void>();
+  let closed = false;
+  const send = (m: unknown) => {
+    if (!closed) ws.send(JSON.stringify(m));
+  };
+  const by = { thread, orb, source: o.source };
+  const listens = (o.manifest.listens ?? []).map((r) => r.replaceAll("{orb}", String(orb)));
+
+  function join(room: string, last: number) {
+    listening.get(room)?.();
+    try {
+      listening.set(
+        room,
+        host.rooms.subscribe(room, { last, who: { orb }, name: `kit:${thread}:${orb}` }, (m: RoomMessage) => send("items" in m ? { t: "list", room: m.room, items: m.items } : { t: "list", room: m.room, error: m.error })),
+      );
+    } catch (error) {
+      if (!(error instanceof RoomRefused)) throw error;
+      host.log("kit-listen-refused", { thread, orb, room, reason: error.message });
+    }
+  }
+
+  async function heard(m: Out) {
+    if (m.t === "publish") {
+      // On a paper orb the paper account speaks for money: what the thread would say there is dropped (paper venue page).
+      const room = m.room.replaceAll("{orb}", String(orb));
+      if (o.dropMoneyRooms && (room === `statement.${orb}` || room === `orders.${orb}.report`)) return;
+      try {
+        if (m.error) {
+          const said = ThreadError.shape.error.safeParse(m.error);
+          if (!said.success) throw new RoomRefused(`${m.room}'s error isn't in the one error shape`);
+          host.rooms.publishError(by, m.room, said.data);
+        } else host.rooms.publish(by, m.room, m.items ?? []);
+      } catch (error) {
+        if (!(error instanceof RoomRefused)) throw error;
+        host.log("kit-publish-refused", { thread, orb, room: m.room, reason: error.message });
+      }
+    } else if (m.t === "call") {
+      const tools = host.tools();
+      try {
+        if (!tools) throw new CallRefused("calls aren't open yet");
+        send({ t: "answer", id: m.id, output: await tools.call(m.tool, m.input, { thread, orb, calls: o.manifest.calls ?? [] }) });
+      } catch (error) {
+        const said = error instanceof CallFailed ? error.error : { kind: "refused", message: error instanceof Error ? error.message : String(error) };
+        send({ t: "answer", id: m.id, error: said });
+      }
+    } else if (m.t === "answer") {
+      const done = waiting.get(m.id);
+      if (!done) return;
+      waiting.delete(m.id);
+      done(m.error !== undefined ? { error: m.error } : { output: m.output });
+    } else if (m.t === "subscribe") {
+      const room = m.room.replaceAll("{orb}", String(orb));
+      if (!listens.includes(room)) host.log("kit-listen-refused", { thread, orb, room, reason: "not in listens" });
+      else join(room, Number(m.last) || 1);
+    }
+  }
+
+  ws.onmessage = (event) => {
+    let m: Out;
+    try {
+      m = JSON.parse(String(event.data));
+    } catch {
+      return;
+    }
+    heard(m).catch((error) => host.log("kit-message-failed", { thread, orb, reason: error instanceof Error ? error.message : String(error) }));
+  };
+  ws.onclose = () => close();
+
+  function close() {
+    if (closed) return;
+    closed = true;
+    for (const off of listening.values()) off();
+    listening.clear();
+    for (const done of waiting.values()) done({ error: { message: `${thread}'s sandbox went away` } });
+    waiting.clear();
+    try {
+      ws.close();
+    } catch {}
+  }
+
+  const link: KitLink = {
+    call(tool, input, timeoutMs) {
+      const id = nextId++;
+      return new Promise<Delivered>((resolve) => {
+        const timer = setTimeout(() => {
+          waiting.delete(id);
+          resolve({ error: { message: `${thread}.${tool} didn't answer within ${timeoutMs} ms` } });
+        }, timeoutMs);
+        waiting.set(id, (d) => {
+          clearTimeout(timer);
+          resolve(d);
+        });
+        send({ t: "call", id, tool, input });
+      });
+    },
+    sayRooms() {
+      const mine = host.declared().filter((d) => d.thread === thread);
+      const rooms = host.rooms
+        .wanted(thread)
+        .map((w) => {
+          const parts = mine.map((d) => roomMatch(d.pattern, w.room)).find((p) => p !== null);
+          return parts && (!("orb" in parts) || parts.orb === String(orb)) ? { name: w.room, last: w.last, ...parts } : null;
+        })
+        .filter((r) => r !== null);
+      send({ t: "rooms", rooms });
+    },
+    close,
+  };
+
+  // A room in `listens` is joined at start, with `last: 1` (kit/thread rule 4).
+  for (const room of listens) join(room, 1);
+  link.sayRooms();
+  return link;
+}

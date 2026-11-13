@@ -1,17 +1,18 @@
 import type { Database } from "bun:sqlite";
-import { ClockBody } from "@agentix/spec";
+import { ClockBody, SHAPES } from "@agentix/spec";
 import Ajv2020, { type ValidateFunction } from "ajv/dist/2020";
 import { z } from "zod";
 import { row } from "@agentix/kernel";
 import { installedThreads } from "../reflex/commands";
+import { MONEY_TOOLS, type Manifest } from "../threads/manifest";
 import { Statement } from "../sandbox/sandboxes";
 import type { Sandboxes } from "../sandbox/sandboxes";
 import { DEFAULT_MAX, type Declared } from "./rooms";
 import type { Check, Delivered, ToolSpec } from "./tools";
 
-// What the router routes (build plan 6.2a): the host's own rooms, and the rooms and tools each installed
-// thread declares in its manifest (`rooms`, `tools`). The rooms and tools a capability implies are made
-// from the capability table in 6.2b, with the kit.
+// What the router routes: the host's own rooms (build plan 6.2a); the rooms and tools each installed
+// thread declares in its manifest (`rooms`, `tools`); and those its capabilities imply, from the table in
+// capabilities "What each capability must serve" (6.2b), so they need no entry.
 
 const zodCheck =
   (shape: z.ZodType): Check =>
@@ -48,26 +49,70 @@ export const HOST_ROOMS: readonly Declared[] = [
   { thread: "host", pattern: "statement.{orb}", check: zodCheck(Statement), max: 1 },
 ];
 
-/** Every room declared now: the host's own, and each installed thread's own `rooms`. */
-export function declaredRooms(d: Database | null): Declared[] {
-  const out: Declared[] = [...HOST_ROOMS];
-  if (!d) return out;
-  for (const t of installedThreads(d)) {
-    for (const [pattern, room] of Object.entries(t.manifest.rooms ?? {})) {
-      out.push({ thread: t.manifest.name, pattern, check: schemaCheck(room.body), max: room.max ?? DEFAULT_MAX, ...(room.history ? { history: room.history } : {}) });
-    }
-  }
-  return out;
+const shape = (key: string): Check => zodCheck(SHAPES[key]!);
+const anything: Check = () => null;
+
+/** The rooms a thread's capabilities imply, as patterns, with their body and the tool that serves their past. */
+export function impliedRooms(m: Manifest): { pattern: string; check: Check; history?: string }[] {
+  const c = m.capabilities;
+  const md = c.market_data;
+  return [
+    ...(md?.intervals?.length ? [{ pattern: `market.${m.name}.{assets}.bar.{interval}`, check: shape("room.bar"), history: "bars" }] : []),
+    ...(md?.quotes ? [{ pattern: `market.${m.name}.{assets}.quote`, check: shape("room.quote") }] : []),
+    ...(md?.depth ? [{ pattern: `market.${m.name}.{assets}.depth`, check: shape("room.depth") }] : []),
+    // A data room's body is the topic's own: the page gives it no schema of ours.
+    ...(c.data?.topics ?? []).map((t) => ({ pattern: `data.${m.name}.${t.name}`, check: anything, history: "items" })),
+    ...(c.trade ? [{ pattern: "orders.{orb}.report", check: shape("room.orders-report") }] : []),
+    ...(c.statement ? [{ pattern: "statement.{orb}", check: shape("room.statement") }] : []),
+  ];
 }
 
-/** A thread's own tool, `<thread>.<tool>`. A tool of its own only reads (manifest "Fields"). */
+/** The tools a thread's capabilities imply, by name. */
+export function impliedTools(m: Manifest): string[] {
+  const c = m.capabilities;
+  const md = c.market_data;
+  const tools = [
+    ...(md?.intervals?.length ? ["bars"] : []),
+    ...(md?.quotes ? ["quote"] : []),
+    ...(md?.depth ? ["depth"] : []),
+    ...(md?.marks ? ["mark"] : []),
+    ...(md?.funding ? ["funding"] : []),
+    ...(c.data ? ["items"] : []),
+    ...(c.instruments ? ["instruments"] : []),
+    ...(c.trade ? ["trade", "cancel", "status"] : []),
+    ...(c.statement ? ["statement"] : []),
+    ...(c.transfer ? ["transfer", "status"] : []),
+  ];
+  return [...new Set(tools)];
+}
+
+/** Every room declared now: each installed thread's, implied and its own, then the host's. A thread's comes first, so its listeners are its. */
+export function declaredRooms(d: Database | null): Declared[] {
+  const out: Declared[] = [];
+  if (d) {
+    for (const t of installedThreads(d)) {
+      const m = t.manifest;
+      for (const r of impliedRooms(m)) out.push({ thread: m.name, pattern: r.pattern, check: r.check, max: DEFAULT_MAX, ...(r.history ? { history: r.history } : {}) });
+      for (const [pattern, room] of Object.entries(m.rooms ?? {})) {
+        out.push({ thread: m.name, pattern, check: schemaCheck(room.body), max: room.max ?? DEFAULT_MAX, ...(room.history ? { history: room.history } : {}) });
+      }
+    }
+  }
+  return [...out, ...HOST_ROOMS];
+}
+
+/** A tool, `<thread>.<tool>`: one a capability implies, or one of its own, which only reads (manifest "Fields"). */
 export function declaredTool(d: Database | null, name: string): ToolSpec | null {
   const dot = name.indexOf(".");
   if (!d || dot <= 0) return null;
   const thread = name.slice(0, dot);
   const tool = name.slice(dot + 1);
   const t = installedThreads(d).find((x) => x.manifest.name === thread);
-  const spec = t?.manifest.tools?.[tool];
+  if (!t) return null;
+  if (impliedTools(t.manifest).includes(tool)) {
+    return { thread, name: tool, input: shape(`tool.${tool}.input`), output: shape(`tool.${tool}.output`), movesMoney: MONEY_TOOLS.includes(tool), pure: tool === "bars" || tool === "items" };
+  }
+  const spec = t.manifest.tools?.[tool];
   if (!spec) return null;
   return { thread, name: tool, input: schemaCheck(spec.input), output: schemaCheck(spec.output), movesMoney: false, pure: spec.pure === true };
 }

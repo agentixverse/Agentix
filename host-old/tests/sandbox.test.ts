@@ -15,6 +15,10 @@ import { Manifest } from "../src/threads/manifest";
 import { createOrb } from "../src/tradespace/orbs";
 import { createSector } from "../src/tradespace/sectors";
 import { createBus, type Bus, type Message } from "../src/infrastructure/bus";
+import { createRooms, type RoomMessage, type Rooms } from "../src/infrastructure/rooms";
+import { CallFailed, CallRefused, createTools, type Tools } from "../src/infrastructure/tools";
+import { createGates } from "../src/infrastructure/gate";
+import { declaredRooms, declaredTool, deliverTool } from "../src/infrastructure/declared";
 
 const REPO_THREADS = join(import.meta.dir, "../../threads");
 
@@ -73,7 +77,7 @@ function writeThread(threads: string, name: string, manifest: object, code = PRO
   );
 }
 
-type World = { dataDir: string; threads: string; db: Database; sandboxes: Sandboxes; bus: Bus; scope(thread: string, orb: number): Scope; scope2(thread: string, orb: number, sectorId: number): Scope; orb(name: string): number; logs: object[] };
+type World = { dataDir: string; threads: string; db: Database; sandboxes: Sandboxes; bus: Bus; rooms: Rooms; tools: Tools; scope(thread: string, orb: number): Scope; scope2(thread: string, orb: number, sectorId: number): Scope; orb(name: string): number; logs: object[] };
 const worlds: World[] = [];
 const toStop: { kill(s?: string | number): void }[] = [];
 const hosts: ReturnType<typeof Bun.spawn>[] = [];
@@ -104,7 +108,12 @@ function world(extra?: (threads: string) => void): World {
   const log = (event: string, detail?: Record<string, unknown>) => void logs.push({ event, ...detail });
   discoverReleases(db, threads, dataDir, log);
   const bus = createBus({ log });
-  const sandboxes = createSandboxes({ dataDir, db: () => db, log, bus });
+  // The router and `call`, as the host wires them (build plan 6.2a and 6.2b).
+  let sandboxes!: Sandboxes;
+  const rooms = createRooms({ declared: () => declaredRooms(db), log, onWanted: (thread) => sandboxes.roomsChanged(thread) });
+  const gates = createGates({ onPaper: () => false, log });
+  const tools = createTools({ tool: (name) => declaredTool(db, name), deliver: (t, orb, input, deadline) => deliverTool(db, sandboxes, t, orb, input, deadline), gates, log });
+  sandboxes = createSandboxes({ dataDir, db: () => db, log, bus, gates, kit: { rooms, tools: () => tools, declared: () => declaredRooms(db) } });
   const { sector } = createSector(db, { command_id: "sector-cmd-1", name: "S", mode: "paper" });
   const w: World = {
     dataDir,
@@ -112,6 +121,8 @@ function world(extra?: (threads: string) => void): World {
     db,
     sandboxes,
     bus,
+    rooms,
+    tools,
     logs,
     orb: (name) => createOrb(db, { command_id: `orb-cmd-${name}`, sector_id: sector.id, name, network: "probe-net", extensions: ["probe-ext"] }).orb.id,
     scope: (thread, orb) => ({ thread, orb_id: orb, sector_id: sector.id, release_hash: installedRelease(db, thread)!.hash }),
@@ -603,5 +614,154 @@ describe("things at the same time", () => {
     const done = trustRelease(w.db, next.hash);
     expect([done.state, done.trusted_by]).toEqual(["installed", "user"]);
     expect(byHash(w.db, old.hash)!.state).toBe("superseded");
+  });
+});
+
+// ── Build plan 6.2b: a thread written only against `agentix:thread` ──
+
+const KIT_THREAD = `
+import { thread, publish, call, Says } from "agentix:thread";
+let wanted = [];
+const heard = [];
+export default thread({
+  tools: {
+    double: ({ n }) => ({ n: n * 2 }),
+    heard: () => ({ rooms: wanted, heard }),
+    via: async ({ tool, input }) => ({ got: await call(tool, input) }),
+    says: () => { throw new Says("the venue says wait", { kind: "rate_limited", retry_after_ms: 1000 }); },
+    boom: () => { throw new Error("broken"); },
+    bad: () => ({ n: "not a number" }),
+    rain: ({ city, mm }) => { publish("data.probe-kit.rain." + city, [{ id: String(mm), time: 1_700_000_000_000, body: mm === undefined ? {} : { mm } }]); return { n: 0 }; },
+    secret: () => ({ n: 1 }),
+  },
+  onRooms(rooms) { wanted = rooms; },
+  // A clock message: it reads its venue afterwards, which here takes 300 ms.
+  async on(room, items) {
+    if (room === "clock.1s") await new Promise((r) => setTimeout(r, 300));
+    heard.push({ room, ids: items.map((i) => i.id) });
+  },
+});`;
+const obj = { type: "object" };
+const num = { type: "object", required: ["n"], properties: { n: { type: "number" } } };
+const KIT_MANIFEST = {
+  rooms: { "data.probe-kit.rain.{city}": { body: { type: "object", required: ["mm"], properties: { mm: { type: "number" } } }, max: 50 } },
+  tools: { double: { input: obj, output: num }, heard: { input: obj, output: obj }, via: { input: obj, output: obj }, says: { input: obj, output: obj }, boom: { input: obj, output: obj }, bad: { input: obj, output: num }, rain: { input: obj, output: num } },
+  listens: ["clock.1s"],
+  calls: ["probe-kit.double"],
+};
+const HOST = { host: true as const, orb: 0 };
+
+function kitWorld() {
+  return world((threads) => writeThread(threads, "probe-kit", KIT_MANIFEST, KIT_THREAD));
+}
+const settle = async (w: World) => {
+  await Bun.sleep(50);
+  await w.rooms.drain();
+};
+
+describe("a thread on the kit", () => {
+  test("publishes a room and answers a tool, in the same host as a shipped thread on the old kit", async () => {
+    // proves: threads/kit/overview.2, threads/kit/publish.3
+    const w = kitWorld();
+    const orb = w.orb("a");
+    // The shipped kind: MCP, on the old kit.
+    expect(((await w.sandboxes.call(w.scope("probe-net", orb), "probe/env", {})) as any).scope.orb_id).toBe(orb);
+    // The kit kind, beside it.
+    expect(await w.tools.call("probe-kit.double", { n: 21 }, HOST)).toEqual({ n: 42 });
+    const got: RoomMessage[] = [];
+    w.rooms.subscribe("data.probe-kit.rain.miami", { last: 5, who: "host" }, (m) => void got.push(m));
+    await w.tools.call("probe-kit.rain", { city: "miami", mm: 3 }, HOST);
+    await settle(w);
+    expect(got.map((m) => ("items" in m ? m.items.map((i) => i.body) : m))).toEqual([[{ mm: 3 }]]);
+    expect(got[0]!.source).toBe("probe-kit@1.0.0");
+  });
+
+  test("a publish outside its rooms, or a body that doesn't fit, is refused by the host and delivered to nobody", async () => {
+    // proves: threads/kit/publish.1, threads/kit/publish.2, threads/kit/overview.1
+    const w = kitWorld();
+    const got: RoomMessage[] = [];
+    w.rooms.subscribe("data.probe-kit.rain.miami", { last: 5, who: "host" }, (m) => void got.push(m));
+    await w.tools.call("probe-kit.rain", { city: "miami" }, HOST); // no mm: doesn't fit
+    await settle(w);
+    expect(got).toEqual([]);
+    expect(w.logs).toContainEqual(expect.objectContaining({ event: "kit-publish-refused", room: "data.probe-kit.rain.miami" }));
+  });
+
+  test("it hears which of its rooms have listeners with each `last`, and joins `listens` at start with last 1", async () => {
+    // proves: threads/kit/thread.1, threads/kit/thread.4, threads/kit/overview.4
+    const w = kitWorld();
+    await w.tools.call("probe-kit.double", { n: 1 }, HOST); // it starts
+    w.rooms.subscribe("data.probe-kit.rain.miami", { last: 7, who: "host" }, () => {});
+    w.rooms.publish({ thread: "host", orb: 0, source: "host" }, "clock.1s", [{ id: "1700000000000", time: 1_700_000_000_000, body: { interval: "1s" } }]);
+    await settle(w);
+    // proves: threads/kit/thread.3
+    // Its read on the clock message takes 300 ms, and the next message doesn't wait for it.
+    const t0 = performance.now();
+    expect(await w.tools.call("probe-kit.double", { n: 2 }, HOST)).toEqual({ n: 4 });
+    expect(performance.now() - t0).toBeLessThan(200);
+    await Bun.sleep(400);
+    const seen = (await w.tools.call("probe-kit.heard", {}, HOST)) as any;
+    expect(seen.rooms).toEqual([{ name: "data.probe-kit.rain.miami", last: 7, city: "miami" }]);
+    expect(seen.heard).toEqual([{ room: "clock.1s", ids: ["1700000000000"] }]);
+    expect(w.rooms.listeners()).toContainEqual(expect.objectContaining({ room: "clock.1s", last: 1 }));
+  });
+
+  test("Says is the one error shape; anything else counts as the thread failing", async () => {
+    // proves: threads/kit/says.1, threads/kit/says.2, threads/kit/overview.4
+    const w = kitWorld();
+    await expect(w.tools.call("probe-kit.boom", {}, HOST)).rejects.toMatchObject({ error: { kind: "invalid" } });
+    await expect(w.tools.call("probe-kit.bad", {}, HOST)).rejects.toMatchObject({ error: { kind: "invalid", message: expect.stringContaining("output") } });
+    await expect(w.tools.call("probe-kit.says", {}, HOST)).rejects.toMatchObject({ error: { kind: "rate_limited", message: "the venue says wait", retry_after_ms: 1000 } });
+    // It said wait: the gate is shut, and a routine read is answered at once, without reaching it.
+    const after = w.tools.call("probe-kit.double", { n: 1 }, HOST);
+    await expect(after).rejects.toBeInstanceOf(CallFailed);
+    await expect(after).rejects.toMatchObject({ error: { kind: "rate_limited" } });
+  });
+
+  test("a call to a tool the manifest doesn't declare never reaches the thread", async () => {
+    // proves: threads/kit/overview.1, threads/kit/call.3
+    const w = kitWorld();
+    // The thread's code has `secret`; its manifest doesn't, so it doesn't exist.
+    await expect(w.tools.call("probe-kit.secret", {}, HOST)).rejects.toBeInstanceOf(CallRefused);
+  });
+
+  test("it calls only what `calls` names, through the host", async () => {
+    // proves: threads/kit/call.1, threads/rooms/overview.11, threads/manifest.2
+    const w = kitWorld();
+    expect(await w.tools.call("probe-kit.via", { tool: "probe-kit.double", input: { n: 4 } }, HOST)).toEqual({ got: { n: 8 } });
+    // `heard` isn't in its `calls`: refused, and the thread passes the refusal on in the same words.
+    await expect(w.tools.call("probe-kit.via", { tool: "probe-kit.heard", input: {} }, HOST)).rejects.toMatchObject({ error: { kind: "refused", message: expect.stringContaining("calls") } });
+  });
+});
+
+const KIT_NET = `
+import { thread, Says } from "agentix:thread";
+const ETH = ["paper:eth", "paper:usdc"];
+export default thread({
+  tools: { double: ({ n }) => ({ n: n * 2 }) },
+  serves: {
+    instruments: () => [{ assets: ETH, display: "ETH/USDC", kind: "spot", base: "paper:eth", quote: "paper:usdc", settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:eth", contract_size: "1", contract_asset: "paper:eth", lot_step: "0.0001", min_qty: "0.0001", tick_size: "0.01" }],
+    quote: ({ assets }) => ({ bid: "1999.00", ask: "2001.00", as_of: Date.now() }),
+    trade: () => { throw new Error("the thread's own trade must never be reached on paper"); },
+  },
+});`;
+
+describe("a thread on the kit, on a paper orb", () => {
+  test("the paper venue answers the money routes; everything else reaches the thread", async () => {
+    const w = world((t) =>
+      writeThread(t, "kit-net", { network: { id: "paper", custody: "thread" }, permissions: ["storage::isolated"], capabilities: { simulated: true, instruments: { kinds: ["spot"] }, market_data: { quotes: true }, trade: { spot: { order_types: ["market"] } } }, tools: { double: { input: obj, output: num } } }, KIT_NET),
+    );
+    const { orb } = createOrb(w.db, { command_id: "orb-cmd-kit", sector_id: 1, name: "k", network: "kit-net", starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] });
+    const venue = w.scope("kit-net", orb.id);
+    await w.sandboxes.call(venue, "tools/call", { name: "open_account", arguments: { starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] } });
+    const qty = { amount: "250000000000000000", asset: "paper:eth", decimals: 18 };
+    const report = (await w.sandboxes.call(venue, "tools/call", { name: "trade", arguments: { action_id: "act_k1", effect: "open", spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty } } })) as any;
+    expect(report).toMatchObject({ action_id: "act_k1", state: "filled", filled: qty, simulated: true });
+    const status = (await w.sandboxes.call(venue, "tools/call", { name: "status", arguments: { action_id: "act_k1" } })) as any;
+    expect(status.state).toBe("filled");
+    const statement = (await w.sandboxes.call(venue, "tools/call", { name: "statement", arguments: {} })) as any;
+    expect(statement.balances.find((b: any) => b.asset === "paper:eth").amount).not.toBe("0");
+    // Not a money route: the thread answers it.
+    expect(await w.tools.call("kit-net.double", { n: 5 }, { host: true, orb: orb.id })).toEqual({ n: 10 });
   });
 });

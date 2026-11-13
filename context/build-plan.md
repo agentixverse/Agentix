@@ -39,9 +39,9 @@ The sizes are guesses, measured against what already happened: the old host, eve
 |---|---|---|---|
 | Small | 2 | up to an hour | about 2 hours |
 | Medium | 21 | one to two hours | about 31 hours |
-| Large | 27 | two to four hours | about 81 hours |
+| Large | 26 | two to four hours | about 78 hours |
 
-**Phases 6 to 11, 50 steps, about 114 hours, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
+**Phases 6 to 11, 49 steps, about 111 hours, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
 
 When a step finishes, the history records how long it really took, and the guesses for the steps after it are corrected from that.
 
@@ -51,7 +51,7 @@ When a step finishes, the history records how long it really took, and the guess
 |---|---|
 | Built | sectors, orbs, threads in sandboxes, the door, the kill switch, reconciliation, the paper venue, tests in the studio, and strategies as flat blocks. `spot` is the one built mode, and it has traded on the Binance test network |
 | Written but not built | everything in phase 6: the composer, rooms and tools, the order block, missions with a journal, one scout per mission |
-| Next | step 6.2b |
+| Next | step 6.2c |
 
 | Phase | Is | Steps | Size |
 |---|---|---|---|
@@ -142,7 +142,7 @@ The docs are already written on the answer shown, so no step waits for your answ
 | 4 | How long may a room's list get? | as long as the longest ask among its listeners, up to the room's own maximum; built so in 6.2a | — |
 | 5 | Must every room have a tool that serves its past? Without one a gap can't be filled | not required | 6.2c |
 | 6 | Each item says when the thread could first know it. Keep that? | yes, so a replay can't see the future; built so in 6.2a | — |
-| 7 | A tool is named for its thread, such as `binance.bars`. Keep that? | yes | 6.2b |
+| 7 | A tool is named for its thread, such as `binance.bars`. Keep that? | yes; built so in 6.2b | — |
 | 8 | Where are the coins written, and what runs once per coin? | on the connection; a group marked `each` runs one copy per coin | 6.3 |
 | 9 | A thread update changes the shape of a room a running strategy reads. What happens? | the deployment keeps the shapes it was checked against, and the update waits for you (connections rule 13) | 6.3, 6.8b |
 | 10 | Two blocks set the same property in one cycle. Which wins? A block is switched off while it waits. What then? A switches B and B switches A. What then? | sets take effect at commit, the later in tree order wins, and a block switched off while waiting keeps its ask (blocks rules 13 to 16) | 6.4b |
@@ -252,46 +252,6 @@ Steps 6.1e and 6.3 to 6.6b build the composer itself, in Rust, and can be tested
 
 **The order to build them in.** Mostly by number, with two changes: 6.4a, then 6.5, then 6.3, then 6.4b, since a connection's names are values a formula reads, so formulas come before connections, and both come before blocks run; and 6.7c before 6.7b, since the scout's journal needs the mission's states. 6.1e needs 6.1a's schemas. 6.1d and 6.2a to 6.2d need nothing from the Rust steps, so a second worker can take them side by side with 6.1e to 6.6b.
 
-#### 6.2b Threads are written against the kit
-
-**What it is.** A thread is no longer an MCP server with addresses. It declares its rooms, tools, `listens` and `calls` in its manifest, and is written against one module, `agentix:thread`, which talks to the host over the sandbox's socket.
-
-**Size.** large
-
-**Read first.** `docs/reference/threads/kit/overview.mdx`, `thread.mdx`, `publish.mdx`, `subscribe.mdx`, `call.mdx`, `says.mdx` · `docs/reference/threads/manifest.mdx` · `docs/reference/threads/capabilities/overview.mdx` "What each capability must serve" · `host-old/src/threads/kit/*` · `host-old/src/threads/manifest.ts` · `host-old/src/sandbox/sandboxes.ts`
-
-**Finished shape.**
-
-Exists after this step:
-- Each thread hears which of its rooms have listeners and the longest `last` of each. 6.2a's router computes these (`wanted`, `onWanted`) but doesn't send them yet, since the old `wanted.*` subject carries the old shape.
-- `packages/sandbox/src/kit/thread.js`, supplied to every sandbox as `agentix:thread`, exporting `thread`, `publish`, `subscribe`, `call` and `Says` (kit overview "Fields"; plan "Where the files go"). It owns the socket; the thread never sees it (rooms "The transport").
-- `thread({ tools, serves, onRooms, on })`: `onRooms(rooms, env)` told which of its rooms have listeners with each `last` (kit/thread rule 1); `on(room, items, env)` handed each list of a room in `listens`, which are joined at start with `last: 1` (kit/thread rule 4; kit/subscribe).
-- `Says(message, { kind, retry_after_ms })` sent as the one error shape; anything else counts as the thread failing (kit/says rules 1 and 2).
-- The manifest shape from 6.1b in force at install: `rooms` each with `body`, `max` and optional `history`; `tools` each with `input`, `output`, `pure`; `listens`; `calls`; and the four refusals of manifest "Refused when" (a room outside its own name, a room with no `body`, a tool named for a capability's tool, `calls` naming a tool that moves money).
-- The rooms and tools a capability implies, made from the capability table, so they need no entry (manifest "Fields"; capabilities "What each capability must serve").
-- A thread can reach another only through `listens` and `calls` (rooms rule 11; manifest rule 2; kit/call rules 1 and 2).
-- `paper-entry.js` rewritten on the kit: on a paper orb it still answers `trade`, `cancel`, `statement` and `status`, and passes every other call and room to the real thread (paper venue page; history 3.1e).
-
-Gone after this step: nothing yet. The old kit modules, the host's MCP client and the old manifest fields stay beside the new kit, since the shipped threads use them until 6.2c rewrites them.
-
-**Spikes.**
-1. *Can a thread stay awake to hold a venue's live connection?* (rooms "The transport" row on `preventEviction`.) Run a worker as a Durable Object with `preventEviction`, hold a WebSocket to a local echo server for 10 minutes with no host traffic, and publish on each message. Decides: if it holds, push venues use it, as rooms "Cases" says; if workerd drops it, the thread reads on its clock room and the case row is changed to say so (sent to you).
-2. *Does one socket carry the three host-to-thread messages and the thread's publish and call back?* Rooms "The transport" says it does: three messages in and two out. Wire the kit and count round trips. Decides: if one socket can't carry the two outbound messages, that section changes, sent to you first.
-
-**Do.**
-- [ ] Spikes 1 and 2.
-- [ ] Failing tests for `threads/kit/overview.1` to `.4`, `threads/kit/thread.1` to `.4`, `threads/kit/publish.1` to `.3`, `threads/kit/call.1` to `.3`, `threads/kit/says.1` and `.2`, `threads/manifest.2`.
-- [ ] The kit module and its supply to every sandbox.
-- [ ] The manifest's new fields and refusals, from the 6.1b shape.
-- [ ] Rooms and tools implied by capabilities.
-- [ ] `paper-entry.js` on the kit.
-
-**Waits on you.** Decision 7 (tools named `<thread>.<tool>`).
-
-**Done when.**
-- `cd host-old && bun test tests/sandbox.test.ts tests/capabilities.test.ts` passes, including: a manifest with `calls: ["binance.trade"]` is refused; a call to a tool the manifest doesn't declare never reaches the thread.
-- A test thread written only against `agentix:thread` publishes a room and answers a tool, in the same sandbox as a shipped thread still on the old kit.
-
 #### 6.2c The shipped threads serve rooms and tools
 
 **What it is.** `paper-net`, `paper-dex` and `binance-testnet` are rewritten on the kit, and everything the host reads from a thread is a call to a tool. The market threads keep the bars they publish in their own store and serve `bars` from it.
@@ -303,6 +263,7 @@ Gone after this step: nothing yet. The old kit modules, the host's MCP client an
 **Finished shape.**
 
 Exists after this step:
+- A thread that pushes, `binance-testnet` here, holds its venue WebSocket in a Durable Object with `preventEviction`, and that object publishes through the kit's socket. 6.2b's spike 1 proved holding the WebSocket, but published through a service binding, not the kit; a test here proves the kit path.
 - The host's own listeners on market, data and orders hear the rooms, not the old subjects. 6.2a's copy of `statement.<orb>` into its room is gone, since the thread publishes the room itself.
 - `threads/paper-net`, `threads/paper-dex`, `threads/binance-testnet` written against `agentix:thread`, each `agx.json` with `listens` (`clock.<interval>` where it doesn't push) and no `publishes` or `subscribes` (kit/thread rules 2 and 3; clock rule 1).
 - Each serves, by `serves`, the tools its capabilities owe: `instruments`, `quote`, `bars`, `status`, `statement`, and on Binance `trade` and `cancel` (capabilities "What each capability must serve"; each tool page).
@@ -2701,7 +2662,7 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | The journal | `GET /sectors/:id/journal`, `GET /sectors/:id/stream` | the mission on every entry, the story entries, a room per mission, and the journal as the scout's only memory. Truthful views over it | 6.7a, 6.7b, 8.1a |
 | Strategies | `POST /templates`, `POST /deployments`, `GET /deployments/:id`, `POST /deployments/:id/approve`, `POST /deployments/:id/decline`, `POST /deployments/:id/pause`, `POST /deployments/:id/resume`, `POST /deployments/:id/undeploy` | the composer: a tree of blocks, connections, selectors, the chart, and missions that explore and go live. No longer under one orb. A trade you ask for. Fitting. An exit that reads a room whose only publisher was revoked holds (composer rule 11). Screens, drawing undeploy's question from its refusal | 6.1a to 6.10b, 7.1, 7.2a, 7.2b, 7.3, 9.2e |
 | The strategy's shapes | `packages/spec/shapes/` and `packages/spec/schemas/`: the strategy file, connections, blocks, groups and the composer's call values, held by `bun test` in `packages/spec` | drawn by the studio (9.2e). Three rules only the zod source refuses, which `check` must say again (6.4a, 6.6b, 8.2a). The strategy file page "Settled" once decisions 1, 2, 3 and 17 are answered | 6.4a, 6.6b, 8.2a, 9.2e |
-| The bus's shapes | `packages/spec/shapes/` (`room`, `error`, `manifest`, `rooms/`, `tools/`, `journal`) and their schemas, imported by host-old as `@agentix/spec`: the manifest, the market tools, the report, the statement, the asset list and the journal's writer types | the manifest's old bus fields removed and `order_types` per the page (6.2b, 6.2c); the journal types still written in their old shape moved to the page's (6.7b, 6.7c, 6.8b); host-old's own additions to the report and the statement put on the pages or removed (6.2c) | 6.2b, 6.2c, 6.7b, 6.7c, 6.8b |
+| The bus's shapes | `packages/spec/shapes/` (`room`, `error`, `manifest`, `rooms/`, `tools/`, `journal`) and their schemas, imported by host-old as `@agentix/spec`: the manifest, the market tools, the report, the statement, the asset list and the journal's writer types | the manifest's old bus fields removed and `order_types` per the page (6.2c); the journal types still written in their old shape moved to the page's (6.7b, 6.7c, 6.8b); host-old's own additions to the report and the statement put on the pages or removed (6.2c) | 6.2c, 6.7b, 6.7c, 6.8b |
 | The docs test themselves | `bun test` in `packages/spec`: `closure.test.ts` (checks 1, 2, 7 and 8, rule numbering, and every page's cases named), `examples.test.ts` (every JSON example in the reference checked against its schema), and a field snippet per shape in `docs/snippets/schema/` | the case files the Cases pages name, each written by the step its page names (6.3, 6.4a, 6.4b, 6.5, 6.6a, 6.7c, 6.7d, 9.2a, 12.3a); field tables beyond the tool pages made from snippets as their shapes gain the tables' words (each owning step) | 6.3, 6.4a, 6.4b, 6.5, 6.6a, 6.7c, 6.7d, 9.2a, 12.3a |
 | The composer's crate | `packages/composer`: one `wasm32-unknown-unknown` module with every library the composer will use, `check` refusing a file its schema refuses with the block's number, its other calls as stubs, structs made from the schemas, and `agx.json` with its four bindings; `cargo test` and `bun run build:composer` | the surface's checks (6.3, 6.4b); the tree and selectors (6.4a); formulas and `threshold` (6.5); the loop behind `load`, `take`, `next` and `answer` (6.6a, 6.6b); the agent channel's binding, named `agentix:agent` here, on its page (6.7d); run by the host in workerd, its manifest read, and the strategy cases run through the built module in `bun run test` (6.8b) | 6.3, 6.4a, 6.4b, 6.5, 6.6a, 6.6b, 6.7d, 6.8b |
 | The law pages on the new design | `docs/reference/laws/state-machine.mdx` and `permutations.mdx`: missions that explore and go live, blocks with seven states, one scout with no state; `bun run state:check` | the new machines built, each held to its diagram: blocks (6.4b), the runtime's asks (6.6a, 6.6b), missions and the scout (6.7a to 6.7d); S1 to S13 and L1 to L3 checked on the real code by the simulator (11.1a to 11.1c) | 6.4b, 6.6a, 6.6b, 6.7a, 6.7b, 6.7c, 6.7d, 11.1a, 11.1b, 11.1c |
@@ -2710,7 +2671,7 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | Outside assistants | `POST /mcp`, with the token in `mcp.token` | nothing: removed by decision 46 | 6.2d |
 | Agents' reads | tools made from a manifest, recorded as `agent.read` | the same two verbs as everyone (6.2d), in the mission's journal (6.7b). Showing them in the views | 6.2d, 6.7b, 8.1a |
 | `agx test` | `bun run agx test` | checks for rooms and tools. A page drawing the same report | 6.2b to 6.2d, 9.3 |
-| A thread's data | reads by URL, published subjects, and MCP inside each thread; rooms and `call` in the host, beside them (6.2a) | the kit threads publish and call through (6.2b); the shipped threads moved onto rooms and tools, the old subjects gone (6.2c); agents on the same two verbs (6.2d) | 6.2b to 6.2d |
+| A thread's data | reads by URL, published subjects, and MCP inside each thread; rooms and `call` in the host, beside them (6.2a); `agentix:thread`, the kit a thread is written against, with the rooms and tools its capabilities imply (6.2b) | the shipped threads rewritten on the kit, the old subjects, the old kit and the MCP client gone, and a kit thread's paper account publishing its statement and fills on the clock (6.2c); agents on the same two verbs (6.2d) | 6.2c, 6.2d |
 | The scout before an opening | `sectors.scout_on`, and `judge()` at the door | one scout per mission, which speaks only when a block asks | 6.7b, 6.8c |
 | Outbound network | `hosts` in the manifest | showing them at install | 9.2d |
 | Paper orbs | `mode: paper` | report what they can't tell you. Limit orders | 8.1a, 9.4b |
@@ -2726,7 +2687,7 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | 64 KB reply cap is a guess | nothing but the `instruments` tool has hit it, and it says it was cut | 10.2 |
 | A thread that can read a key can send it anywhere | accepted, by your call: trust what you install | 12.5 |
 | Dev mode with real keys | no rule, by your call | — |
-| Threads calling threads | opens, declared: a thread lists the rooms it `listens` to and the tools it `calls`, shown at install. Money tools stay the door's | 6.2b, 9.2d |
+| Threads calling threads | opens, declared: a thread lists the rooms it `listens` to and the tools it `calls`, checked by the host, and a `calls` naming a money tool is refused (built in 6.2b); shown at install | 9.2d |
 | A user-data stream | the old route is gone. Decide from 9.6a's numbers | 9.6b |
 | A stop firing, 30 real fills, the officer's real review, a lost reply, a reset | a longer live run | 9.6a and 9.6b |
 | A bare `start_mission` | not built: a trade you ask for is a deployment you approve | 7.1 |
