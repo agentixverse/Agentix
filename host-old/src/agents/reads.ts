@@ -129,6 +129,12 @@ export function readTools(deps: Deps, who: Reader): ToolsInput {
     for (const t of s.tools) {
       const name = toolName(s.thread, t.name);
       const full = `${s.thread}.${t.name}`;
+      // Two tools whose names map to one agent tool name (thread `a-b` tool `c`, thread `a` tool `b_c`):
+      // the first keeps it, and the second is left out, never silently put in its place.
+      if (name in tools) {
+        note({ thread: s.thread, tool: t.name, input: undefined, failed: `left out: its agent tool name ${name} is taken` });
+        continue;
+      }
       tools[name] = createTool({
         id: name,
         description: `${t.description} From ${s.thread}.`,
@@ -147,7 +153,8 @@ export function readTools(deps: Deps, who: Reader): ToolsInput {
           } catch (error) {
             const failed = (error instanceof CallFailed || error instanceof CallRefused || error instanceof Error ? error.message : String(error)).slice(0, 200);
             note({ thread: s.thread, tool: t.name, input, failed });
-            return { failed };
+            // A thread's own words about a failure are the venue's too, so they are marked as evidence (tools rule 9).
+            return error instanceof CallFailed ? evidence({ failed }) : { failed };
           }
         },
       });

@@ -104,7 +104,8 @@ export function call(tool, input) {
 export function thread(definition) {
   const { tools = {}, serves = {}, onRooms, on } = definition;
   // The last definition made is the worker's: a thread in front is made after the one it imports.
-  guard = definition.guard ?? null;
+  // A guard, once set, stays: a thread behind the paper venue can't clear it by making itself again.
+  guard = definition.guard ?? guard;
   const handlers = { ...serves, ...tools };
 
   async function heard(message, env) {

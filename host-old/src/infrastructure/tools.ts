@@ -112,12 +112,18 @@ export function createTools(deps: {
         throw new CallFailed(said.data);
       }
 
+      let shut = false;
       if (jobs.success) {
         const out = JobAnswers.safeParse(answer.output);
         if (!out.success || out.data.jobs.length !== jobs.data.jobs.length) return fail("invalid", `${name} didn't answer each of its ${jobs.data.jobs.length} jobs in order`);
         for (const [i, a] of out.data.jobs.entries()) {
           const said = ThreadError.safeParse(a);
-          if (said.success && ThreadSaid.safeParse(said.data.error).success) continue;
+          if (said.success && ThreadSaid.safeParse(said.data.error).success) {
+            // A job the venue rate limits shuts the gate as a whole call would (errors rule 7: the wait is the venue's).
+            const kind = ThreadSaid.parse(said.data.error);
+            if (kind.kind === "rate_limited") (deps.gates.shutFor(at, kind.retry_after_ms), (shut = true));
+            continue;
+          }
           const why = t.output(a);
           if (why) return fail("invalid", `job ${i} of ${name}'s output doesn't fit: ${why}`);
         }
@@ -125,7 +131,7 @@ export function createTools(deps: {
         const why = t.output(answer.output);
         if (why) return fail("invalid", `${name}'s output doesn't fit: ${why}`);
       }
-      deps.gates.answered(at);
+      if (!shut) deps.gates.answered(at);
       return answer.output;
     },
   };

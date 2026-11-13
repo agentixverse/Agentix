@@ -62,7 +62,6 @@ type Live = {
   socket: string;
   dir: string;
   hostServer: ReturnType<typeof Bun.serve> | null;
-  /** The subjects its manifest subscribes to, for this orb. */
   /** The clock rooms it listens to: a worker for no orb that listens stays up. */
   hearing: string[];
   timeouts: number[];

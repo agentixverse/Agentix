@@ -319,6 +319,16 @@ describe("call", () => {
     await expect(lied.t.call("indicators.sma", { period: 2 }, THREAD)).rejects.toMatchObject({ error: { kind: "invalid" } });
   });
 
+  test("a job answered `rate_limited` shuts the gate too: the next routine read doesn't reach the thread", async () => {
+    // proves: threads/errors.7
+    const now = 1_000_000;
+    const { t, gates, delivered } = toolsWorld(async () => ({ output: { jobs: [20, { error: { kind: "rate_limited", message: "wait", retry_after_ms: 60_000 } }] } }), { now: () => now });
+    await t.call("indicators.sma", { jobs: [{ period: 2 }, { period: 3 }] }, THREAD);
+    expect(gates.shut({ thread: "indicators", orb_id: 7 })).toMatchObject({ until: now + 60_000 });
+    await expect(t.call("indicators.sma", { period: 2 }, THREAD)).rejects.toMatchObject({ error: { kind: "rate_limited" } });
+    expect(delivered).toHaveLength(1);
+  });
+
   test("a `rate_limited` answer shuts the gate on `call`: routine reads wait without reaching the thread, money still goes", async () => {
     // proves: threads/errors.7, threads/errors.8
     let now = 1_000_000;
@@ -424,5 +434,14 @@ describe("what the host keeps", () => {
     const sb = createSandboxes({ dataDir, db: () => db, log: () => {} });
     await sb.reapOrphans(); // what the host runs at start
     expect(readdirSync(folder)).toEqual([]);
+  });
+});
+
+describe("the host's money rooms on a paper orb", () => {
+  test("an order report the paper venue publishes as the host is checked against the room's schema", () => {
+    // proves: threads/rooms/overview.8
+    const { r } = roomsWorld();
+    expect(() => r.publish({ thread: "host", orb: 7, source: "host" }, "orders.{orb}.report", [{ id: "1", time: 1, body: { rubbish: true } }])).toThrow(/doesn't fit the room's schema/);
+    expect(r.newest("orders.7.report")).toBeNull();
   });
 });

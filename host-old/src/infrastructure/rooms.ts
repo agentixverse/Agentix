@@ -7,8 +7,6 @@ import { z } from "zod";
 // publish against what the publisher declared (rule 8), and hands each listener the newest message when
 // it joins (rule 7). It tells a room's thread which of its rooms have listeners, and the longest `last`
 // each asked for, up to the room's `max` (rule 5).
-//
-// The old subjects in bus.ts go on beside it until build plan 6.2c moves the shipped threads here.
 
 export type RoomItem = z.infer<typeof Item>;
 export type RoomMessage = z.infer<typeof SpecMessage>;

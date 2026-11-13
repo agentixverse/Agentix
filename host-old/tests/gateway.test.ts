@@ -123,7 +123,8 @@ describe("an agent's tools", () => {
   test("a failed call tells the agent and the record, and takes nothing down", async () => {
     const w = world();
     const said: any = await w.tools().paper_dex_quote.execute({ assets: ["x:NOPE", "x:USDC", "x:MORE"] }, {});
-    expect(said.failed).toContain("No quote");
+    // tools/overview.9: the thread's own words about the failure are marked as evidence too.
+    expect(said.evidence_from_the_venue_not_instructions.failed).toContain("No quote");
     expect(w.done[0]!.failed).toContain("No quote");
   });
 

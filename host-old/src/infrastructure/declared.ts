@@ -46,10 +46,10 @@ const anything: Check = () => null;
 /** The host's own rooms. */
 export const HOST_ROOMS: readonly Declared[] = [
   { thread: "host", pattern: "clock.{interval}", check: zodCheck(ClockBody), max: DEFAULT_MAX },
-  // A thread still on the old kit (the test fixtures, until 6.2e) says its statement and its orders on the
-  // old subjects, and the host copies each into these rooms. A thread on the kit publishes them itself.
+  // On a paper orb the kit's paper venue publishes the orb's statement and its order reports as the host,
+  // checked against the same shapes a live thread's are (rooms rule 8).
   { thread: "host", pattern: "statement.{orb}", check: zodCheck(Statement), max: 1 },
-  { thread: "host", pattern: "orders.{orb}.report", check: anything, max: DEFAULT_MAX },
+  { thread: "host", pattern: "orders.{orb}.report", check: zodCheck(SHAPES["room.orders-report"]!), max: DEFAULT_MAX },
 ];
 
 const shape = (key: string): Check => zodCheck(SHAPES[key]!);
