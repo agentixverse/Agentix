@@ -88,40 +88,7 @@ fn wrong_kind(e: &boon::ValidationError, tag: &str) -> bool {
     }
 }
 
-/// The number of the deepest block or group a pointer reaches, from its place in the tree: the tree is `1`;
-/// a child of a `line` is `.n`; a branch of an `if` is a letter, `a` first; a child of an `all` is `·n`.
+/// The number of the deepest block, group or branch a pointer reaches: the tree's own numbering (tree.rs).
 pub fn number_at(doc: &Value, pointer: &str) -> Option<String> {
-    let parts: Vec<String> = pointer.split('/').skip(1).map(|p| p.replace("~1", "/").replace("~0", "~")).collect();
-    if parts.first().map(String::as_str) != Some("tree") {
-        return None;
-    }
-    let mut node = doc.get("tree")?;
-    let mut number = String::from("1");
-    let mut i = 1;
-    while i + 1 < parts.len() && parts[i] == "children" {
-        let Ok(at) = parts[i + 1].parse::<usize>() else { break };
-        let Some(child) = node.get("children").and_then(|c| c.get(at)) else { break };
-        match node.get("type").and_then(Value::as_str) {
-            Some("if") => {
-                // A branch: its letter, then its own children, numbered as a line's.
-                number.push((b'a' + at as u8) as char);
-                if i + 3 < parts.len() && parts[i + 2] == "children" {
-                    if let Ok(k) = parts[i + 3].parse::<usize>() {
-                        if let Some(inner) = child.get("children").and_then(|c| c.get(k)) {
-                            number.push_str(&format!(".{}", k + 1));
-                            node = inner;
-                            i += 4;
-                            continue;
-                        }
-                    }
-                }
-                break;
-            }
-            Some("all") => number.push_str(&format!("·{}", at + 1)),
-            _ => number.push_str(&format!(".{}", at + 1)),
-        }
-        node = child;
-        i += 2;
-    }
-    Some(number)
+    crate::tree::number_at(doc, pointer)
 }

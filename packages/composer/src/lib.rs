@@ -1,8 +1,8 @@
 //! The composer: one strategy's runtime. It never talks to the outside: the host hands it an event, and it
 //! answers "I need these answers" or "save this, then send that".
 //!
-//! The six calls are below. Only `check` does anything yet, and only as far as the file's schema: the
-//! surface's checks are build plan 6.3 and 6.4b, the tree and selectors 6.4a, formulas 6.5, and the loop
+//! The six calls are below. Only `check` does anything yet: the file's schema, then the tree's titles and the
+//! selectors its blocks write (6.4a). The surface's checks are build plan 6.3 and 6.4b, formulas 6.5, and the loop
 //! (`load`, `take`, `next`, `answer`) 6.6a. `threshold` is 6.5 with 6.8b.
 //!
 //! The host reaches it through WebAssembly exports that pass JSON text: `composer_alloc` and `composer_free` for memory (not `alloc` and `free`, which would replace the C library's in a native build), and
@@ -11,14 +11,23 @@
 //! Spec: context/build-plan.md, "The composer's shape" and "The composer's calls";
 //! docs/reference/composer/overview.mdx, rule 2.
 pub mod file;
+pub mod select;
 pub mod shapes;
+pub mod tree;
 
 use serde_json::{json, Value};
 
 /// `check(file, surface)`: passed, or each refusal with its block's number and the reason. The surface (each
 /// room's and tool's schemas, and each trading thread's order types) is read from build plan 6.3 on.
 pub fn check(file: &str, _surface: &str) -> String {
-    let refusals = file::check(file);
+    let mut refusals = file::check(file);
+    // The tree's own checks run on a file its schema passed: a title alike, a selector that names nothing.
+    if refusals.is_empty() {
+        if let Some(tree) = serde_json::from_str::<Value>(file).ok().as_ref().and_then(tree::read) {
+            refusals.extend(tree::titles(&tree));
+            refusals.extend(select::check(&tree));
+        }
+    }
     if refusals.is_empty() {
         json!({ "passed": true }).to_string()
     } else {

@@ -38,10 +38,10 @@ The sizes are guesses, measured against what already happened: the old host, eve
 | Size | Steps in phases 6 to 11 | Each | All of them |
 |---|---|---|---|
 | Small | 2 | up to an hour | about 2 hours |
-| Medium | 20 | one to two hours | about 30 hours |
+| Medium | 19 | one to two hours | about 28.5 hours |
 | Large | 25 | two to four hours | about 75 hours |
 
-**Phases 6 to 11, 47 steps, about 107 hours, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
+**Phases 6 to 11, 46 steps, about 105.5 hours, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
 
 When a step finishes, the history records how long it really took, and the guesses for the steps after it are corrected from that.
 
@@ -50,8 +50,8 @@ When a step finishes, the history records how long it really took, and the guess
 | | |
 |---|---|
 | Built | sectors, orbs, threads in sandboxes, the door, the kill switch, reconciliation, the paper venue, tests in the studio, and strategies as flat blocks. `spot` is the one built mode, and it has traded on the Binance test network |
-| Written but not built | everything in phase 6: the composer, rooms and tools, the order block, missions with a journal, one scout per mission |
-| Next | step 6.4a |
+| Written but not built | the composer's connections, formulas and runtime, the order block, mission journals and one scout per mission. Phase 6's foundation and rooms and tools are built; the tree and selector checks are in review |
+| Next | step 6.5 |
 
 | Phase | Is | Steps | Size |
 |---|---|---|---|
@@ -71,8 +71,8 @@ Three roles, as in a firm. The worker builds, the manager decides, and the maste
 
 | Role | Model | Does |
 |---|---|---|
-| **Master** | Fable | Reviews a finished step only, at most three times per step. Each review checks the commit against its finished shape and the spec, tries to break one of the step's rules with a concrete case the spec says must hold, and judges the manager's bundled decisions, keeping or overturning each. Sends the manager one answer: passed, or one clear issue (the rule, the case, and what happened). Never builds, and answers no questions mid-step |
-| **Manager** | Opus | Owns a step. Answers the worker's questions itself and takes a stand, permuting first, thinking the way the section below says. Decides what the docs leave open. Reviews the worker's diff and makes the step's commit. Calls the master only with a finished commit and every decision of the step bundled in one message, at most three times per step, so it reviews its own diff well first. Anything that changes a spec page or a decision in this plan goes to you, not the master |
+| **Master** | Fable | Reviews a finished sub-group bundle, at most three review rounds per sub-group. Each review checks the bundled commits against their finished shapes and the spec, tries to break a rule with a concrete case, and judges the manager's bundled decisions, keeping or overturning each. Sends the manager one answer: passed, or a clear issue. Never builds, and answers no questions mid-step |
+| **Manager** | Opus | Owns each step. Answers the worker's questions itself and takes a stand, permuting first, thinking the way the section below says. Decides what the docs leave open. Reviews the worker's diff, makes the step's commit and merges it; sends the master one bundle after the sub-group is finished, with its commits and decisions, at most three review rounds. Anything that changes a spec page or a decision in this plan goes to you, not the master |
 | **Worker** | Opus, at low effort | Builds the step to its finished shape. Runs the step's spikes first. Asks the manager when a spike contradicts the finished shape, when two options both fit the spec, or when the spec says nothing. **Before any question, it permutes: a table of every option against every case that matters, worked through in its own context, and it asks only the one question the tables can't settle,** with the options it weighed and the one it recommends |
 
 ### How the manager thinks
@@ -109,11 +109,11 @@ These are the owner's own words, and the manager follows them:
 
 1. **Each role writes normally.** There is no limit on a reply's length, because no one else receives it.
 2. **The worker builds on its step's branch and never commits.** One branch per step, named for it. The worker leaves its changes uncommitted and names its files; the manager reviews the diff and makes the step's one commit.
-3. **The manager and the master read the branch and its diff,** not the worker's transcript.
-4. **Messages are sent only at a gate,** with `SendMessage` to the session by its id: the worker when it is blocked or done, the manager when it answers the worker or hands a finished step to the master, the master when it passes a step or sends its issue.
-5. **The master is called at most three times per step.** Each call is one message: the commit, the test results, and every decision the manager made during the step, each with the permutation behind it and why, so the master can keep or overturn it. The master is never asked a question mid-step. An issue goes back to the worker, and the next call bundles the fixes. If the third review still finds an issue, the step goes to you.
+3. **The manager reads each step's branch and diff; the master reads the completed sub-group bundle,** not the worker's transcript.
+4. **Messages are sent only at a gate,** with `SendMessage` to the session by its id: the worker when it is blocked or done, the manager when it answers the worker or hands a finished sub-group to the master, the master when it passes a bundle or sends its issue.
+5. **The master is called at most three times per sub-group.** Each call bundles its commits, test results and every decision the manager made, with the permutations behind them, so the master can keep or overturn them. The master is never asked a question mid-step. An issue goes back to the worker, and the next call bundles the fixes. If the third review still finds an issue, it goes to you.
 6. **Detail goes in a file,** `context/reports/<step>.md`, on the step's branch: the spikes and their results, the questions and the manager's answers with their tables, and each of the master's reviews.
-7. **The gate is the merge.** A step is finished when the master passes its diff and it is merged, not when anyone says it is done.
+7. **The gates are the merges.** The manager reviews, commits and merges each finished step. Once the sub-group is complete, the master reviews its bundle; it is passed only when the master passes it, not when anyone says it is done.
 8. **Each manager has at most three workers at once.**
 9. **A session whose context is full starts again** from its step's branch and report file, not from memory.
 
@@ -302,38 +302,6 @@ Gone after this step:
 - `cd packages/composer && cargo test` runs `packages/spec/cases/connections.json`: a function connection whose output is a list where a number is expected is refused at save; a formula needing 50 bars with 3 in `range` answers "can't say"; a block on one coin reads another coin's connection; a spot order under `each` over a room list of one asset is refused; a trade connection with no `assets` outside `each`, and one with `assets` inside it, are each refused.
 
 ---
-
-#### 6.4a The tree, numbered and searchable by selector
-
-**What it is.** The composer reads a strategy into a tree, numbers every block and group from its place, and finds them with CSS-like selectors through one adapter, refusing at save any selector that doesn't parse or names something absent.
-
-**Size.** medium
-
-**Read first.** `docs/reference/composer/selectors.mdx` · `docs/concepts/strategies.mdx` (the tree of blocks it builds) · `docs/reference/composer/blocks/overview.mdx` "Numbers", "Properties", rules 1 and 2 · `docs/reference/composer/strategy-file.mdx` rules 5 and 8 · the `scraper` crate's `element_ref/element.rs` (the adapter to copy)
-
-**Finished shape.**
-
-Exists after this step:
-- A node with no `type` is numbered by where it sits, not as a line's child, as `check` numbers it today (6.1e, the master's review).
-- `packages/composer/src/tree.rs`: the file into an `ego-tree`, each node numbered `1.2`, `1.3a`, `1.4·1` (blocks "Numbers"; rule 1; strategy-file rule 5); duplicate titles refused (strategy-file rule 8); a title that doesn't start with a letter refused (strategy-file rule 10).
-- `packages/composer/src/select.rs`: a node implements `selectors::Element`: element name is the type, `id` the title made lowercase with `-` for spaces, classes the tags, attributes the properties (selectors "How a block looks to the engine"); page states always no (`:hover`, `:active`); matches in tree order (selectors rule 2); on one mission's snapshot (selectors rules 3 and 4).
-- Save checks in `select.rs`: a selector that doesn't parse is refused with the engine's reason (selectors rule 5); every type, title, tag and property named must exist; values are not checked (selectors rules 6 and 7). Each refusal names the block's number.
-- `packages/spec/cases/selectors.json`: every row of selectors "Schema", "Example" and "Cases", run by `cases.rs`.
-
-Gone after this step: nothing.
-
-**Spikes.** None. Strategy-file rule 10 already makes a title start with a letter, so `#title` always parses.
-
-**Do.**
-- [ ] The case file from the selectors page, with `proves` naming `composer/selectors.1` to `.7`, `.9`, `composer/blocks/overview.1`, and `composer/strategy-file.8` and `.10`. Selectors rule 8, a literal string in `$()`, is 6.5's.
-- [ ] `tree.rs`: reading and numbering.
-- [ ] `select.rs`: the adapter, copying `scraper`.
-- [ ] The save checks, wired into `check`.
-
-**Waits on you.** Nothing.
-
-**Done when.**
-- `cd packages/composer && cargo test` runs `selectors.json`: every selector on the selectors page finds what it says; `#buy-ful`, `order[colour=red]` and `order >` are refused; `order[state=waiting]` on a saved strategy is accepted and finds nothing; two blocks with one title are refused; a title starting with a digit is refused.
 
 #### 6.4b Blocks and groups run, with their seven states
 
@@ -2571,10 +2539,10 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | Values and balances | `POST /sectors/:id/value`, `GET /orbs/:id/balances` | views in USD with `as_of` and coverage (8.1a), and the same sums at the door (8.1b) | 8.1a, 8.1b |
 | The journal | `GET /sectors/:id/journal`, `GET /sectors/:id/stream` | the mission on every entry, the story entries, a room per mission, and the journal as the scout's only memory. Truthful views over it | 6.7a, 6.7b, 8.1a |
 | Strategies | `POST /templates`, `POST /deployments`, `GET /deployments/:id`, `POST /deployments/:id/approve`, `POST /deployments/:id/decline`, `POST /deployments/:id/pause`, `POST /deployments/:id/resume`, `POST /deployments/:id/undeploy` | the composer: a tree of blocks, connections, selectors, the chart, and missions that explore and go live. No longer under one orb. A trade you ask for. Fitting. An exit that reads a room whose only publisher was revoked holds (composer rule 11). Screens, drawing undeploy's question from its refusal | 6.1a to 6.10b, 7.1, 7.2a, 7.2b, 7.3, 9.2e |
-| The strategy's shapes | `packages/spec/shapes/` and `packages/spec/schemas/`: the strategy file, connections, blocks, groups and the composer's call values, held by `bun test` in `packages/spec` | drawn by the studio (9.2e). Three rules only the zod source refuses, which `check` must say again (6.4a, 6.6b, 8.2a). The strategy file page "Settled" once decisions 1, 2, 3 and 17 are answered | 6.4a, 6.6b, 8.2a, 9.2e |
+| The strategy's shapes | `packages/spec/shapes/` and `packages/spec/schemas/`: the strategy file, connections, blocks, groups and the composer's call values, held by `bun test` in `packages/spec` | drawn by the studio (9.2e). Duplicate titles are now refused by `check` (6.4a); the other two rules only the zod source refuses must be said again (6.6b, 8.2a). The strategy file page "Settled" once decisions 1, 2, 3 and 17 are answered | 6.6b, 8.2a, 9.2e |
 | The bus's shapes | `packages/spec/shapes/` (`room`, `error`, `manifest`, `rooms/`, `tools/`, `journal`) and their schemas, imported by host-old as `@agentix/spec`: the manifest, the market tools, the report, the statement, the asset list and the journal's writer types; the manifest's old bus fields gone, the spot order's own `type` and `stop_loss` inside the host, and host-old's own report and statement fields on the pages (6.2e) | the journal types still written in their old shape moved to the page's (6.7b, 6.7c, 6.8b) | 6.7b, 6.7c, 6.8b |
-| The docs test themselves | `bun test` in `packages/spec`: `closure.test.ts` (checks 1, 2, 7 and 8, rule numbering, and every page's cases named), `examples.test.ts` (every JSON example in the reference checked against its schema), and a field snippet per shape in `docs/snippets/schema/` | the case files the Cases pages name, each written by the step its page names (6.3, 6.4a, 6.4b, 6.5, 6.6a, 6.7c, 6.7d, 9.2a, 12.3a); field tables beyond the tool pages made from snippets as their shapes gain the tables' words (each owning step) | 6.3, 6.4a, 6.4b, 6.5, 6.6a, 6.7c, 6.7d, 9.2a, 12.3a |
-| The composer's crate | `packages/composer`: one `wasm32-unknown-unknown` module with every library the composer will use, `check` refusing a file its schema refuses with the block's number, its other calls as stubs, structs made from the schemas, and `agx.json` with its four bindings; `cargo test` and `bun run build:composer` | the surface's checks (6.3, 6.4b); the tree and selectors (6.4a); formulas and `threshold` (6.5); the loop behind `load`, `take`, `next` and `answer` (6.6a, 6.6b); the agent channel's binding, named `agentix:agent` here, on its page (6.7d); run by the host in workerd, its manifest read, and the strategy cases run through the built module in `bun run test` (6.8b) | 6.3, 6.4a, 6.4b, 6.5, 6.6a, 6.6b, 6.7d, 6.8b |
+| The docs test themselves | `bun test` in `packages/spec`: `closure.test.ts` (checks 1, 2, 7 and 8, rule numbering, and every page's cases named), `examples.test.ts` (every JSON example in the reference checked against its schema), and a field snippet per shape in `docs/snippets/schema/` | the case files the Cases pages name, each written by the step its page names (6.3, 6.4b, 6.5, 6.6a, 6.7c, 6.7d, 9.2a, 12.3a); field tables beyond the tool pages made from snippets as their shapes gain the tables' words (each owning step) | 6.3, 6.4b, 6.5, 6.6a, 6.7c, 6.7d, 9.2a, 12.3a |
+| The composer's crate | `packages/composer`: one `wasm32-unknown-unknown` module with every library the composer will use, `check` refusing a file its schema refuses with the block's number, its other calls as stubs, tree numbering and selector matching and save checks (6.4a), structs made from the schemas, and `agx.json` with its four bindings; `cargo test` and `bun run build:composer` | the surface's checks (6.3, 6.4b); formulas and `threshold` (6.5); the loop behind `load`, `take`, `next` and `answer` (6.6a, 6.6b); the agent channel's binding, named `agentix:agent` here, on its page (6.7d); run by the host in workerd, its manifest read, and the strategy cases run through the built module in `bun run test` (6.8b) | 6.3, 6.4b, 6.5, 6.6a, 6.6b, 6.7d, 6.8b |
 | The law pages on the new design | `docs/reference/laws/state-machine.mdx` and `permutations.mdx`: missions that explore and go live, blocks with seven states, one scout with no state; `bun run state:check` | the new machines built, each held to its diagram: blocks (6.4b), the runtime's asks (6.6a, 6.6b), missions and the scout (6.7a to 6.7d); S1 to S13 and L1 to L3 checked on the real code by the simulator (11.1a to 11.1c) | 6.4b, 6.6a, 6.6b, 6.7a, 6.7b, 6.7c, 6.7d, 11.1a, 11.1b, 11.1c |
 | Tests in the studio | `POST /tests`, `GET /tests/:id`, `POST /tests/:id/cancel` | a test is the whole deployment, on one pair, in a sandbox: it becomes a replay through the composer. A screen | 6.10a, 9.2e |
 | A host's insides | `GET /bus`, `GET /sandboxes`, `POST /orbs/:id/drills` | nothing: for authors and tests, so no screen | — |

@@ -651,6 +651,12 @@ Assets in a list, and a trade as its mode's own JSON.
 - **Also found and fixed:** a year's bars into a test, and its report back, are more than one kit message holds, so the kit's transport sends a large message in parts, joined at the other end (`thread.js`, `sandbox/kit.ts`). A thread's statement now comes on `clock.1s` at the soonest, so silence is counted in that, not in the host's faster recheck. A test run that was stopped left its temp folder, and every data folder left an empty socket folder in `/tmp`: the preload now removes a stopped run's folder, and `stopAll` the socket folder.
 - **Changed from the plan:** the paper core keeps its own words inside (`effect`, `order_type`), translated where an order enters it. Binance no longer refuses a sell as a short: the order carries no `effect`, and Binance refuses a sell of what isn't held
 
+### 6.4a · The tree, numbered and searchable by selector
+
+**What was built.** The composer reads a strategy into an `ego-tree`, numbers its blocks, groups and branches from their places, and refuses duplicate titles. Servo's selector engine reads each node through an adapter: type, title, tags and properties; page states are always false. `check` refuses selectors in `on_pass` that do not parse or name unknown types, titles, tags or properties, without checking property values. The selector cases run against the strategy-file example, including mission snapshots and tree-order results (composer/selectors rules 1–7 and 9; blocks/overview rule 1; strategy-file rules 5, 8 and 10).
+
+- **What it found:** an `if` branch has no type, but is still a numbered node whose title may be selected. A node with no type keeps the number its parent gives it. Formula selectors remain with 6.5.
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.

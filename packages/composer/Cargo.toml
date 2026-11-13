@@ -18,6 +18,8 @@ doctest = false
 ego-tree = "0.11"
 selectors = "0.43"
 cssparser = "0.38"
+# The engine's names hash themselves for it (selectors::SelectorImpl), as scraper's do
+precomputed-hash = "0.1"
 cel = "0.15.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

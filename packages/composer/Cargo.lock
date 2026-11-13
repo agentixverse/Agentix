@@ -11,6 +11,7 @@ dependencies = [
  "cssparser",
  "ego-tree",
  "getrandom",
+ "precomputed-hash",
  "prettyplease",
  "regress 0.10.5",
  "schemars",
