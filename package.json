@@ -21,6 +21,7 @@
     "test": "bun run --filter @agentix/kernel --filter @agentix/spec --filter @agentix/host-old test",
     "docs": "cd docs && npx -y mint@4.2.1166 dev --port 3333",
     "docs:check": "cd docs && npx -y mint@4.2.1166 validate && npx -y mint@4.2.1166 broken-links",
-    "state:check": "node --max-old-space-size=6000 context/state-model/check.mjs"
+    "state:check": "node --max-old-space-size=6000 context/state-model/check.mjs",
+    "build:composer": "bun run --filter @agentix/composer build:composer"
   }
 }

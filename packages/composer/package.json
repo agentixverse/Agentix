@@ -1,0 +1,8 @@
+{
+  "name": "@agentix/composer",
+  "private": true,
+  "description": "The composer, a Rust crate built to WebAssembly. Its tests are cargo's.",
+  "scripts": {
+    "build:composer": "RUSTC=$(rustup which rustc --toolchain stable) rustup run stable cargo build --target wasm32-unknown-unknown --release && mkdir -p dist && cp target/wasm32-unknown-unknown/release/agentix_composer.wasm dist/composer.wasm"
+  }
+}

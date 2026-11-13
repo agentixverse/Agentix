@@ -588,6 +588,19 @@ Assets in a list, and a trade as its mode's own JSON.
 - **What it found:** the state check's executable model encodes the old design, so it is now matched against the frozen copy, the design it models, while every other check reads the new page. Its six problems are gone. Step 6.4b, which builds the Block machine, didn't name the page; it does now.
 - **Changed from the plan:** the deployment's `%% not modelled` marks went from the new page, since it is no longer matched to the model
 
+### 6.1e · The composer's crate builds to WebAssembly
+
+*Done 2026-11-13, in about four hours of the worker's time.*
+
+**What was built.** `packages/composer`, a Rust crate that builds to one `wasm32-unknown-unknown` module with `ego-tree`, `selectors`, `cssparser`, `cel` 0.15.0 and `boon` in it: 4.6 MB, 1.1 MB gzipped, importing nothing. `check(file, surface)` refuses a file its schema refuses, each fault with its JSON Pointer, its block's number where it has one, and the reason; the other five calls are stubs. `build.rs` makes structs from six schemas with typify; `Event` and `Answer` are written by hand and held to their schemas by a test. `agx.json` grants `agentix:bus`, `agentix:trade`, `agentix:storage` and `agentix:agent`. `bun run build:composer` gives `dist/composer.wasm`, not committed.
+
+- **Spike 1, the JSON Schema crate:** `boon` 0.6 and `jsonschema` 0.61 (default features off) both build to `wasm32-unknown-unknown` and give all 37 strategy cases their verdict, natively and in the module. Alone with the schema, `boon` is 1.66 MB (0.51 MB gzipped) and `jsonschema` 2.89 MB (0.83 MB gzipped), so `boon` is chosen. Both need getrandom's `custom` source on that target (spike 3), and `boon` needs an absolute name for the schema, since it reads a relative one as a path and WebAssembly has no current folder.
+- **Spike 2, the libraries on one target:** `ego-tree`, `selectors` 0.43, `cssparser` 0.38 and `cel` 0.15.0 build together to `wasm32-unknown-unknown`: 3.8 MB. No WASI needed. Homebrew's Rust can't build for WebAssembly on this machine; rustup's stable 1.96.1 does, and `build:composer` uses it.
+- **Spike 3, in workerd:** the module listed among the worker's own modules, as S2 found, with a small worker passing JSON text through `composer_alloc` and `composer_check`. workerd 2026-08-17, three fresh starts: the first call about 72 ms, 69 of them compiling the schema once; every call after about 0.9 ms, request included. One composer per deployment's sandbox is cheap. Found: getrandom's `wasm_js` source, turned on by both schema crates through `ahash`, imports wasm-bindgen's JavaScript glue, which a workerd module can't be given. The crate fills getrandom itself with fixed bytes: only hash seeds read them, so the module imports nothing and a replay runs the same.
+- **Spike 4, typify on zod's schemas:** unions as `anyOf` came out as untyped values until `build.rs` reads `anyOf` as `oneOf` and `const` as a one-value `enum`; a `not` made typify drop the properties beside it (`asks_scout` and `asks_user`), so `build.rs` leaves `not` out, and `check` enforces it from the real schema. typify 0.6.2 panics on `composer.event` and `composer.answer`, so those two are hand-written `serde` enums, recorded in `src/shapes.rs`'s header.
+- **What it found:** a fault inside a union names only the union, "the tree is wrong". `check` goes into the kinds whose `type` matched, so the unknown-field case is refused once, at block `1.1`, for `colour`. The crate's `alloc` and `free` exports replaced the C library's in a native build and overflowed the test binaries' stack; they are `composer_alloc` and `composer_free`.
+- **Changed from the plan:** `composer.event` and `composer.answer` are hand-written, as spike 4 allows. The agent channel's binding had no name; it is `agentix:agent`, like the others
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.

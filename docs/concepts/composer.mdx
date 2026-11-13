@@ -180,7 +180,7 @@ All of it.
 | A gap leaves blocks unable to say | an entry is blocked and an exit is held; a stop already set at the venue still stands |
 | A panic in wasm kills the program | restart from the last commit |
 | Events arrive faster than cycles finish | rule 13: the mailbox holds at most one message per room, plus the asks still open |
-| `ego-tree`, `selectors`, `cssparser` and a JSON Schema crate must build to wasm | ⚠️ Open. All are plain Rust, and `scraper` already joins the first three; the first build shows it |
+| `ego-tree`, `selectors`, `cssparser`, `cel` and a JSON Schema crate must build to wasm | they do, with `boon`, into one `wasm32-unknown-unknown` module of 4.6 MB (1.1 MB gzipped) that runs in workerd ([runtime](/reference/composer/runtime), "Crates"; build history, 6.1e) |
 
 ### The agent channel
 

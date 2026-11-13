@@ -38,10 +38,10 @@ The sizes are guesses, measured against what already happened: the old host, eve
 | Size | Steps in phases 6 to 11 | Each | All of them |
 |---|---|---|---|
 | Small | 2 | up to an hour | about 2 hours |
-| Medium | 22 | one to two hours | about 33 hours |
+| Medium | 21 | one to two hours | about 31 hours |
 | Large | 28 | two to four hours | about 84 hours |
 
-**Phases 6 to 11, 52 steps, about 119 hours, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
+**Phases 6 to 11, 51 steps, about 117 hours, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
 
 When a step finishes, the history records how long it really took, and the guesses for the steps after it are corrected from that.
 
@@ -51,7 +51,7 @@ When a step finishes, the history records how long it really took, and the guess
 |---|---|
 | Built | sectors, orbs, threads in sandboxes, the door, the kill switch, reconciliation, the paper venue, tests in the studio, and strategies as flat blocks. `spot` is the one built mode, and it has traded on the Binance test network |
 | Written but not built | everything in phase 6: the composer, rooms and tools, the order block, missions with a journal, one scout per mission |
-| Next | step 6.1e |
+| Next | step 6.2a |
 
 | Phase | Is | Steps | Size |
 |---|---|---|---|
@@ -251,47 +251,6 @@ One file per block and per group, so a new block is one new file and nothing els
 Steps 6.1e and 6.3 to 6.6b build the composer itself, in Rust, and can be tested with no host. Steps 6.2a to 6.2d move the old host and its threads onto rooms and tools. Steps 6.7a to 6.10b join the composer to the host.
 
 **The order to build them in.** Mostly by number, with two changes: 6.4a, then 6.5, then 6.3, then 6.4b, since a connection's names are values a formula reads, so formulas come before connections, and both come before blocks run; and 6.7c before 6.7b, since the scout's journal needs the mission's states. 6.1e needs 6.1a's schemas. 6.1d and 6.2a to 6.2d need nothing from the Rust steps, so a second worker can take them side by side with 6.1e to 6.6b.
-
-#### 6.1e The composer's crate builds to WebAssembly
-
-**What it is.** `packages/composer` exists as a Rust crate that builds to WebAssembly with every library the composer will use, and runs in a workerd sandbox. Its structs are made from the JSON Schema files, and it checks a strategy file against `strategy.schema.json`. Nothing else is in it yet.
-
-**Size.** medium
-
-**Read first.** `context/build-plan.md` "The composer's shape" · `docs/reference/composer/cel.mdx` "Fields" · `docs/reference/composer/selectors.mdx` "The crates" · `docs/reference/composer/overview.mdx` rule 2 · `context/build-history.md` S1 and S2 (how a WebAssembly module reaches a workerd worker) · `packages/spec/schemas/strategy.schema.json` (from 6.1a)
-
-**Finished shape.**
-
-Exists after this step:
-- `packages/composer/Cargo.toml` with `ego-tree`, `selectors`, `cssparser`, `cel` (0.15.0, or the newest that builds), `serde_json`, the chosen JSON Schema crate, and `typify` at build time (plan "Where the files go"; cel "Fields"; selectors "The crates").
-- `packages/composer/build.rs`: runs `typify` over `packages/spec/schemas/{strategy,connection,block,group,composer.check,composer.rooms,composer.event,composer.answer}.schema.json` into Rust structs.
-- `packages/composer/src/lib.rs` with the composer's six calls as stubs, and `check(file, surface)` real only as far as `file.rs`: the file against its schema, each refusal with the block's number where it has one, and the reason (strategy-file rule 3; plan "The composer's calls").
-- `packages/composer/agx.json`: the composer's manifest, packaged like a thread (composer rule 2), with the four bindings runtime "Where it runs" lists, `agentix:trade` (the door) among them (composer rule 4).
-- `packages/composer/tests/cases.rs`: runs `packages/spec/cases/strategy-*.json` through `check`.
-- A build script, `bun run build:composer`, giving `packages/composer/dist/composer.wasm`, not committed, as `cel_wasm.wasm` is not (packages README).
-
-Gone after this step:
-- The JSON Schema crate chosen by spike 1, written with its reason into the "Crates" table of [the runtime](../docs/reference/composer/runtime.mdx) (today "not chosen yet") and the open row of [the composer](../docs/concepts/composer.mdx).
-
-**Spikes.**
-1. *Which JSON Schema crate builds to `wasm32-unknown-unknown` with no network or file resolving, and validates draft 2020-12?* Try `jsonschema` with `default-features = false` and `boon`; build each with `cargo build --target wasm32-unknown-unknown --release`, validate the four strategies and the two refused cases. Decides: the first that builds, validates all six correctly and adds least size. If neither builds, validation runs in the host before `check`, and the composer trusts its input (record that as a decision for you, since it moves strategy-file rule 3's enforcer).
-2. *Do `ego-tree`, `selectors`, `cssparser` and `cel` all build to the same WebAssembly target in one crate?* Add each, build, record the `.wasm` size. Decides the target: `wasm32-unknown-unknown` if all build; `wasm32-wasip1` if one needs WASI.
-3. *Does the module load and answer inside workerd?* As spike S2 in the build history found, the module is listed among the worker's own modules. Call `check` on one strategy from a worker under `host-old/src/sandbox/sandboxes.ts`'s spawner, and time the first call and the second. Decides whether a deployment's sandbox can hold one composer instance (composer rule 2), with the numbers written into the history.
-4. *Does `typify` make usable structs from zod's JSON Schema output (unions as `anyOf`)?* Run it on `strategy.schema.json`. If a union comes out as an untyped value, decide per shape: hand-written `serde` enums checked against the schema by a test, recorded in the file's header.
-
-**Do.**
-- [ ] Spikes 1 to 4, each result written into the history; spike 1's crate written into the runtime and composer pages.
-- [ ] The crate, `build.rs`, `lib.rs` stubs, `file.rs`.
-- [ ] `agx.json` for the composer.
-- [ ] `cases.rs` over the strategy cases, and `build:composer`.
-
-**Waits on you.** Only if spike 1 finds no crate that builds.
-
-**Done when.**
-- `cd packages/composer && cargo test` passes: the four strategies pass `check`; the unknown-field case is refused. Two blocks with one title is 6.4a's case, since a schema can't say a title is unique.
-- `cd packages/composer && cargo build --target wasm32-unknown-unknown --release` succeeds.
-
----
 
 #### 6.2a The host routes rooms and tools
 
@@ -997,7 +956,7 @@ Exists after this step:
 Gone after this step: nothing yet. Today's deployments still run on the old engine until 6.8c moves them.
 
 **Spikes.**
-1. *Can a composer program in workerd hold a deployment's rooms open and still be stopped by a kill at once?* Nobody has run the composer in workerd. Run one program with five rooms joined, raise a `flatten` kill on its orb, and time until its next order is refused. Decides: under 1 second, go on; slower, the kill must reach the door, which it already does, and the runtime page says the program's own stop is not what keeps money safe.
+1. *Can a composer program in workerd hold a deployment's rooms open and still be stopped by a kill at once?* 6.1e ran `check` in workerd, but nothing has held rooms open in it. Run one program with five rooms joined, raise a `flatten` kill on its orb, and time until its next order is refused. Decides: under 1 second, go on; slower, the kill must reach the door, which it already does, and the runtime page says the program's own stop is not what keeps money safe.
 
 **Do.**
 - [ ] Spike 1.
@@ -2782,9 +2741,10 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | Values and balances | `POST /sectors/:id/value`, `GET /orbs/:id/balances` | views in USD with `as_of` and coverage (8.1a), and the same sums at the door (8.1b) | 8.1a, 8.1b |
 | The journal | `GET /sectors/:id/journal`, `GET /sectors/:id/stream` | the mission on every entry, the story entries, a room per mission, and the journal as the scout's only memory. Truthful views over it | 6.7a, 6.7b, 8.1a |
 | Strategies | `POST /templates`, `POST /deployments`, `GET /deployments/:id`, `POST /deployments/:id/approve`, `POST /deployments/:id/decline`, `POST /deployments/:id/pause`, `POST /deployments/:id/resume`, `POST /deployments/:id/undeploy` | the composer: a tree of blocks, connections, selectors, the chart, and missions that explore and go live. No longer under one orb. A trade you ask for. Fitting. An exit that reads a room whose only publisher was revoked holds (composer rule 11). Screens, drawing undeploy's question from its refusal | 6.1a to 6.10b, 7.1, 7.2a, 7.2b, 7.3, 9.2e |
-| The strategy's shapes | `packages/spec/shapes/` and `packages/spec/schemas/`: the strategy file, connections, blocks, groups and the composer's call values, held by `bun test` in `packages/spec` | read by the composer (6.1e) and drawn by the studio (9.2e). Three rules only the zod source refuses, which `check` must say again (6.4a, 6.6b, 8.2a). The strategy file page "Settled" once decisions 1, 2, 3 and 17 are answered | 6.1e, 6.4a, 6.6b, 8.2a, 9.2e |
+| The strategy's shapes | `packages/spec/shapes/` and `packages/spec/schemas/`: the strategy file, connections, blocks, groups and the composer's call values, held by `bun test` in `packages/spec` | drawn by the studio (9.2e). Three rules only the zod source refuses, which `check` must say again (6.4a, 6.6b, 8.2a). The strategy file page "Settled" once decisions 1, 2, 3 and 17 are answered | 6.4a, 6.6b, 8.2a, 9.2e |
 | The bus's shapes | `packages/spec/shapes/` (`room`, `error`, `manifest`, `rooms/`, `tools/`, `journal`) and their schemas, imported by host-old as `@agentix/spec`: the manifest, the market tools, the report, the statement, the asset list and the journal's writer types | the manifest's old bus fields removed and `order_types` per the page (6.2b, 6.2c); the journal types still written in their old shape moved to the page's (6.7b, 6.7c, 6.8b); host-old's own additions to the report and the statement put on the pages or removed (6.2c) | 6.2b, 6.2c, 6.7b, 6.7c, 6.8b |
 | The docs test themselves | `bun test` in `packages/spec`: `closure.test.ts` (checks 1, 2, 7 and 8, rule numbering, and every page's cases named), `examples.test.ts` (every JSON example in the reference checked against its schema), and a field snippet per shape in `docs/snippets/schema/` | the case files the Cases pages name, each written by the step its page names (6.2a, 6.3, 6.4a, 6.4b, 6.5, 6.6a, 6.7c, 6.7d, 9.2a, 12.3a); field tables beyond the tool pages made from snippets as their shapes gain the tables' words (each owning step) | 6.2a, 6.3, 6.4a, 6.4b, 6.5, 6.6a, 6.7c, 6.7d, 9.2a, 12.3a |
+| The composer's crate | `packages/composer`: one `wasm32-unknown-unknown` module with every library the composer will use, `check` refusing a file its schema refuses with the block's number, its other calls as stubs, structs made from the schemas, and `agx.json` with its four bindings; `cargo test` and `bun run build:composer` | the surface's checks (6.3, 6.4b); the tree and selectors (6.4a); formulas and `threshold` (6.5); the loop behind `load`, `take`, `next` and `answer` (6.6a, 6.6b); the agent channel's binding, named `agentix:agent` here, on its page (6.7d); run by the host in workerd, its manifest read, and the strategy cases run through the built module in `bun run test` (6.8b) | 6.3, 6.4a, 6.4b, 6.5, 6.6a, 6.6b, 6.7d, 6.8b |
 | The law pages on the new design | `docs/reference/laws/state-machine.mdx` and `permutations.mdx`: missions that explore and go live, blocks with seven states, one scout with no state; `bun run state:check` | the new machines built, each held to its diagram: blocks (6.4b), the runtime's asks (6.6a, 6.6b), missions and the scout (6.7a to 6.7d); S1 to S13 and L1 to L3 checked on the real code by the simulator (11.1a to 11.1c) | 6.4b, 6.6a, 6.6b, 6.7a, 6.7b, 6.7c, 6.7d, 11.1a, 11.1b, 11.1c |
 | Tests in the studio | `POST /tests`, `GET /tests/:id`, `POST /tests/:id/cancel` | a test is the whole deployment, on one pair, in a sandbox: it becomes a replay through the composer. A screen | 6.10a, 9.2e |
 | A host's insides | `GET /bus`, `GET /sandboxes`, `POST /orbs/:id/drills` | nothing: for authors and tests, so no screen | — |

@@ -1,0 +1,152 @@
+//! The composer: one strategy's runtime. It never talks to the outside: the host hands it an event, and it
+//! answers "I need these answers" or "save this, then send that".
+//!
+//! The six calls are below. Only `check` does anything yet, and only as far as the file's schema: the
+//! surface's checks are build plan 6.3 and 6.4b, the tree and selectors 6.4a, formulas 6.5, and the loop
+//! (`load`, `take`, `next`, `answer`) 6.6a. `threshold` is 6.5 with 6.8b.
+//!
+//! The host reaches it through WebAssembly exports that pass JSON text: `composer_alloc` and `composer_free` for memory (not `alloc` and `free`, which would replace the C library's in a native build), and
+//! one export per call. A call's answer is returned as `pointer << 32 | length`, freed by the host.
+//!
+//! Spec: context/build-plan.md, "The composer's shape" and "The composer's calls";
+//! docs/reference/composer/overview.mdx, rule 2.
+pub mod file;
+pub mod shapes;
+
+use serde_json::{json, Value};
+
+/// `check(file, surface)`: passed, or each refusal with its block's number and the reason. The surface (each
+/// room's and tool's schemas, and each trading thread's order types) is read from build plan 6.3 on.
+pub fn check(file: &str, _surface: &str) -> String {
+    let refusals = file::check(file);
+    if refusals.is_empty() {
+        json!({ "passed": true }).to_string()
+    } else {
+        json!({ "passed": false, "refusals": refusals }).to_string()
+    }
+}
+
+/// `load(file, saved)`: the rooms to join. Build plan 6.6a.
+pub fn load(_file: &str, _saved: &str) -> String {
+    json!({ "rooms": [] }).to_string()
+}
+
+/// `take(event)`: the event joins the queue. Build plan 6.6a.
+pub fn take(_event: &str) {}
+
+/// `next()`: one of the three answers. Build plan 6.6a.
+pub fn next() -> String {
+    json!({ "answer": "idle" }).to_string()
+}
+
+/// `answer(answers)`: the tool answers that were asked for, then one of the three answers. Build plan 6.6a.
+pub fn answer(_answers: &str) -> String {
+    json!({ "answer": "idle" }).to_string()
+}
+
+/// `threshold(formula, facts)`: true, false or can't say. Build plan 6.5, for the door in 6.8b.
+pub fn threshold(_formula: &str, _facts: &str) -> String {
+    json!({ "result": "cant_say", "reason": "not built: build plan 6.5" }).to_string()
+}
+
+// ── The WebAssembly exports ──
+
+/// Memory for the host to write a call's text into.
+#[no_mangle]
+pub extern "C" fn composer_alloc(len: usize) -> *mut u8 {
+    let mut buf = Vec::<u8>::with_capacity(len.max(1));
+    let ptr = buf.as_mut_ptr();
+    std::mem::forget(buf);
+    ptr
+}
+
+/// Gives back memory from `alloc`, or from a call's answer.
+///
+/// # Safety
+/// `ptr` and `len` must be exactly what `composer_alloc` or an answer gave.
+#[no_mangle]
+pub unsafe extern "C" fn composer_free(ptr: *mut u8, len: usize) {
+    drop(Vec::from_raw_parts(ptr, 0, len.max(1)));
+}
+
+/// # Safety
+/// `ptr` and `len` must name text the host wrote with `composer_alloc`.
+unsafe fn text<'a>(ptr: *const u8, len: usize) -> &'a str {
+    std::str::from_utf8(std::slice::from_raw_parts(ptr, len)).unwrap_or("")
+}
+
+fn give(out: String) -> u64 {
+    let mut bytes = out.into_bytes();
+    bytes.shrink_to_fit();
+    let (ptr, len) = (bytes.as_mut_ptr() as u64, bytes.len() as u64);
+    std::mem::forget(bytes);
+    (ptr << 32) | len
+}
+
+/// # Safety
+/// Each pointer and length must name text the host wrote with `composer_alloc`.
+#[no_mangle]
+pub unsafe extern "C" fn composer_check(file: *const u8, file_len: usize, surface: *const u8, surface_len: usize) -> u64 {
+    give(check(text(file, file_len), text(surface, surface_len)))
+}
+
+/// # Safety
+/// As `composer_check`.
+#[no_mangle]
+pub unsafe extern "C" fn composer_load(file: *const u8, file_len: usize, saved: *const u8, saved_len: usize) -> u64 {
+    give(load(text(file, file_len), text(saved, saved_len)))
+}
+
+/// # Safety
+/// As `composer_check`.
+#[no_mangle]
+pub unsafe extern "C" fn composer_take(event: *const u8, event_len: usize) {
+    take(text(event, event_len))
+}
+
+#[no_mangle]
+pub extern "C" fn composer_next() -> u64 {
+    give(next())
+}
+
+/// # Safety
+/// As `composer_check`.
+#[no_mangle]
+pub unsafe extern "C" fn composer_answer(answers: *const u8, answers_len: usize) -> u64 {
+    give(answer(text(answers, answers_len)))
+}
+
+/// # Safety
+/// As `composer_check`.
+#[no_mangle]
+pub unsafe extern "C" fn composer_threshold(formula: *const u8, formula_len: usize, facts: *const u8, facts_len: usize) -> u64 {
+    give(threshold(text(formula, formula_len), text(facts, facts_len)))
+}
+
+/// Keeps every library the composer will use in the module now, so its size is known before the steps
+/// that use them (build plan 6.1e, spike 2). Nothing calls it.
+#[no_mangle]
+pub extern "C" fn composer_libraries() -> u32 {
+    let mut tree = ego_tree::Tree::new(1u32);
+    tree.root_mut().append(2);
+    let _ = cssparser::Parser::new("order").next();
+    let _ = std::any::type_name::<selectors::matching::MatchingMode>();
+    let ok = cel::Program::compile("1 + 2 == 3").ok().and_then(|p| p.execute(&cel::Context::default()).ok());
+    let v: Value = json!(ok.is_some());
+    tree.nodes().count() as u32 + v.as_bool().unwrap_or(false) as u32
+}
+
+/// The bytes getrandom asks for on WebAssembly. Only `ahash`'s hash seeds read them, through `boon`,
+/// and nothing the composer answers depends on a map's order, so a fixed fill does: the module imports
+/// nothing, and a replay runs the same (build plan 6.1e, spike 3).
+///
+/// # Safety
+/// `dest` must name `len` writable bytes, as getrandom promises.
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+unsafe extern "Rust" fn __getrandom_v03_custom(dest: *mut u8, len: usize) -> Result<(), getrandom::Error> {
+    for (i, b) in std::slice::from_raw_parts_mut(dest, len).iter_mut().enumerate() {
+        *b = (i as u8).wrapping_mul(151).wrapping_add(17);
+    }
+    Ok(())
+}

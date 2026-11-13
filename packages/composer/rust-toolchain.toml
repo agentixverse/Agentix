@@ -1,0 +1,4 @@
+# The composer builds with rustup's stable toolchain, which carries the WebAssembly target.
+[toolchain]
+channel = "stable"
+targets = ["wasm32-unknown-unknown"]

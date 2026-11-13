@@ -51,6 +51,9 @@
         "typescript": "^6.0.2",
       },
     },
+    "packages/composer": {
+      "name": "@agentix/composer",
+    },
     "packages/harness": {
       "name": "@agentix/harness",
       "dependencies": {
@@ -99,6 +102,8 @@
     "@a2a-js/sdk-v1": ["@a2a-js/sdk@1.0.1", "", { "dependencies": { "jose": "^6.2.3", "uuid": "^11.1.0" }, "peerDependencies": { "@bufbuild/protobuf": "^2.10.2", "@grpc/grpc-js": "^1.11.0", "express": "^4.21.2 || ^5.1.0" }, "optionalPeers": ["@bufbuild/protobuf", "@grpc/grpc-js", "express"] }, "sha512-CJQdh3Wzwo8qIx5UUkSJ7+7BEI16PB+MXMHHNSmx8JQsQed2HlQgvx1ENOiKUfYA3PlcEvxIwv14dBblhDuPmw=="],
 
     "@agentix/app": ["@agentix/app@workspace:app"],
+
+    "@agentix/composer": ["@agentix/composer@workspace:packages/composer"],
 
     "@agentix/harness": ["@agentix/harness@workspace:packages/harness"],
 

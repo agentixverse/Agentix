@@ -1,0 +1,43 @@
+# The composer: one strategy's runtime, built to WebAssembly and run in workerd, one program per deployment.
+# Spec: docs/reference/composer/overview.mdx, rule 2; context/build-plan.md, "The composer's shape".
+[package]
+name = "agentix-composer"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+# The library has no unit tests: its tests are tests/cases.rs. Its empty harness overflowed the stack on
+# the generated types' size, so it isn't built.
+test = false
+doctest = false
+
+[dependencies]
+# The tree, selectors, and CEL (docs/reference/composer/selectors.mdx "The crates"; cel.mdx "Fields")
+ego-tree = "0.11"
+selectors = "0.43"
+cssparser = "0.38"
+cel = "0.15.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# The file against strategy.schema.json, draft 2020-12, resolving no network or file. Chosen by build plan
+# 6.1e's spike 1: `boon` and `jsonschema` both build to wasm32-unknown-unknown and give all 37 strategy cases
+# their verdict; `boon` adds 1.2 MB less.
+boon = "0.6"
+# The patterns typify's structs check
+regress = "0.10"
+
+[build-dependencies]
+typify = "0.6.2"
+schemars = "0.8"
+serde_json = "1"
+prettyplease = "0.2"
+syn = "2"
+
+[profile.release]
+opt-level = "z"
+lto = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = "0.3"
