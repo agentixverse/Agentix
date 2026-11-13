@@ -150,7 +150,7 @@ The docs are already written on the answer shown, so no step waits for your answ
 | 12 | May the scout change a running strategy? | only a value you bound to a range | 6.4b, 6.7d |
 | 13 | How long does the runtime wait for a tool before going on without it? | 2 seconds | 6.6a |
 | 14 | Events arrive faster than they are handled. What is dropped? | waiting messages of one room merge into the newest. Nothing from the door, the scout or you is ever dropped | 6.6a |
-| 15 | Which data tools does the scout get? | every tool that only reads, under its thread's name, plus one tool to listen to a room. The reading part is built so in 6.2d, as recommended; the listening tool waits for 6.7b | 6.7b |
+| 15 | Which data tools does the scout get? | **Decided 2026-11-13: yes, as written:** every tool that only reads, under its thread's name, plus one tool to listen to a room. The reading part is built in 6.2d; the listening tool is 6.7b's | 6.7b |
 | 16 | The scout is down while a block sends it a note. Kept or lost? | kept: the note is a journal entry | 6.7b, 6.7d |
 | 17 | What is in the first version and what waits? | **Decided 2026-11-12: yes,** the "In v1" table on each composer page | — |
 | 18 | Once `POST /missions` is gone, how do tests start a trade? 39 calls in 13 test files use it | replaced by decision 34 | 7.1 |
