@@ -2,25 +2,81 @@
 // and undeploy, on a real host with real workerd, and what each does to entries, exits and kills.
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { migrate } from "../src/infrastructure/database";
+import { socketFolderPath } from "../src/sandbox/sandboxes";
 import { requireEntriesOpen } from "../src/reflex/winding";
 
 const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
 const FIXTURES = join(import.meta.dir, "fixtures");
 const QTY = { amount: "5", asset: "paper:eth", decimals: 0 };
-const procs: { kill(signal?: string | number): void; exited: Promise<number> }[] = [];
+const procs: ReturnType<typeof Bun.spawn>[] = [];
+const dirs: string[] = [];
 let n = 0;
 const cmd = () => `cmd-dep-${Date.now()}-${n++}`;
 
-afterEach(async () => {
-  for (const p of procs.splice(0)) {
+// Match only workerd sandboxes belonging to this test's own data directories.
+function sandboxPids(dir: string): number[] {
+  const ps = Bun.spawnSync(["ps", "-axo", "pid=,command="]);
+  if (ps.exitCode !== 0) throw new Error("could not inspect test sandbox processes");
+  return ps.stdout.toString().split("\n").filter((line) => line.includes(`workerd serve ${dir}/sandboxes/`)).map((line) => Number(line.trim().split(/\s+/)[0]));
+}
+
+// A graceful stop waits for the host's drain (up to two drain windows, 10 s each by default) and for its
+// sandboxes (2 s each): 25 s is past that, so a host that misses it really did not stop.
+async function stopHost(p: ReturnType<typeof Bun.spawn>): Promise<boolean> {
+  if (p.exitCode !== null || p.signalCode !== null) return true;
+  p.kill("SIGTERM");
+  const exited = await Promise.race([p.exited.then(() => true), Bun.sleep(25_000).then(() => false)]);
+  if (!exited) {
     p.kill("SIGKILL");
     await p.exited;
   }
-});
+  return exited;
+}
+
+// Runs after every test, even one that threw or timed out. Each host is stopped; each folder's sandboxes are
+// checked, killed if they're still up, and the folder is removed. A sandbox that survives a graceful stop fails
+// the test, naming it, rather than being quietly swept.
+afterEach(async () => {
+  const failures: string[] = [];
+  for (const p of procs.splice(0)) {
+    try {
+      if (!(await stopHost(p))) failures.push(`host ${p.pid} did not stop on SIGTERM`);
+    } catch (error) {
+      failures.push(`host ${p.pid}: ${String(error)}`);
+    }
+  }
+  for (const dir of dirs.splice(0)) {
+    try {
+      const pids = sandboxPids(dir);
+      if (pids.length) failures.push(`sandbox processes survived in ${dir}: ${pids.join(", ")}`);
+      for (const pid of pids) {
+        try { process.kill(pid, "SIGKILL"); } catch (error: any) { if (error.code !== "ESRCH") throw error; }
+      }
+    } catch (error) {
+      failures.push(`sandbox cleanup for ${dir}: ${String(error)}`);
+    }
+    // A host removes its socket folder when it stops; one still here is a leak, reported and removed.
+    const socket = socketFolderPath(dir);
+    try {
+      if (existsSync(socket)) {
+        failures.push(`socket folder survived in ${dir}: ${socket}`);
+        rmSync(socket, { recursive: true, force: true });
+      }
+    } catch (error) {
+      failures.push(`could not remove ${socket}: ${String(error)}`);
+    }
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch (error) {
+      failures.push(`could not remove ${dir}: ${String(error)}`);
+    }
+  }
+  if (failures.length) throw new Error(failures.join("\n"));
+}, 90_000);
 
 async function until(check: () => Promise<boolean>, what: string, ms = 15_000) {
   const end = Date.now() + ms;
@@ -31,8 +87,8 @@ async function until(check: () => Promise<boolean>, what: string, ms = 15_000) {
   throw new Error(`never: ${what}`);
 }
 
-async function boot(dir: string, threads: string) {
-  const proc = Bun.spawn(["bun", "run", FIXTURE], { env: { ...process.env, AGENTIX_DATA_DIR: dir, AGENTIX_PORT: "0", AGENTIX_THREADS_DIR: threads, CONNECT: "real", CALL_MS: "2000", SWEEP_MS: "50", REFLEX_MS: "100" }, stdout: "pipe", stderr: "ignore" });
+async function boot(dir: string, threads: string, extra: Record<string, string> = {}) {
+  const proc = Bun.spawn(["bun", "run", FIXTURE], { env: { ...process.env, AGENTIX_DATA_DIR: dir, AGENTIX_PORT: "0", AGENTIX_THREADS_DIR: threads, CONNECT: "real", CALL_MS: "2000", SWEEP_MS: "50", REFLEX_MS: "100", ...extra }, stdout: "pipe", stderr: "ignore" });
   procs.push(proc);
   let port = 0;
   const reader = proc.stdout.getReader();
@@ -54,13 +110,15 @@ async function boot(dir: string, threads: string) {
   return { proc, call };
 }
 
-async function world(more: (threads: string) => void = () => {}) {
+async function world(more: (threads: string) => void = () => {}, extra: Record<string, string> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "agentix-dep-"));
+  dirs.push(dir);
   const threads = mkdtempSync(join(tmpdir(), "agentix-dept-"));
+  dirs.push(threads);
   cpSync(join(import.meta.dir, "../../threads"), threads, { recursive: true });
   cpSync(join(FIXTURES, "fault-threads"), threads, { recursive: true });
   more(threads);
-  const h = await boot(dir, threads);
+  const h = await boot(dir, threads, extra);
   const sector = (await h.call("POST", "/sectors", { command_id: cmd(), name: "Desk", mode: "paper" })).body;
   await h.call("PATCH", `/sectors/${sector.id}`, { scout_on: false });
   const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network: "fault-net", extensions: ["fault-dex"] })).body;
@@ -95,6 +153,28 @@ async function world(more: (threads: string) => void = () => {}) {
 }
 
 const post = (w: Awaited<ReturnType<typeof world>>, id: number, what: string, body?: object) => w.call("POST", `/deployments/${id}/${what}`, body);
+
+test("stopping a deployment host also stops its sandbox processes", async () => {
+  const w = await world();
+  await until(async () => sandboxPids(w.dir).length > 0, "a sandbox to start");
+  expect(await stopHost(w.proc)).toBe(true);
+  expect(sandboxPids(w.dir)).toEqual([]);
+}, 60_000);
+
+test("a drain step that throws still stops every sandbox, records the stop as failed, and exits 1", async () => {
+  const w = await world(() => {}, { FAIL_DRAIN: "1" });
+  await until(async () => sandboxPids(w.dir).length > 0, "a sandbox to start");
+  w.proc.kill("SIGTERM");
+  expect(await w.proc.exited).toBe(1);
+  expect(sandboxPids(w.dir)).toEqual([]);
+  expect(existsSync(socketFolderPath(w.dir))).toBe(false);
+  const db = new Database(join(w.dir, "agentix.db"), { readonly: true });
+  const last = db.query("SELECT state, ended, reason FROM boots ORDER BY id DESC LIMIT 1").get() as { state: string; ended: string; reason: string };
+  db.close();
+  expect(last.state).toBe("down");
+  expect(last.ended).toBe("failed");
+  expect(last.reason).toContain("the drain fault the test asked for");
+}, 60_000);
 
 describe("pause and resume", () => {
   test("paused, nothing new opens and exits keep running; resuming opens again, and doesn't replay what it missed", async () => {

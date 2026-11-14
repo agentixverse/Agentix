@@ -1,34 +1,11 @@
 import { createHost, StoppedDuringBoot } from "./composition/host";
+import { wireShutdown } from "./composition/shutdown";
 import { loadConfig } from "./infrastructure/config";
 
-// The only file with side effects, and the only signal handler in the host.
+// The only file with side effects. Its shutdown is shared with the test fixture (composition/shutdown.ts).
 const config = loadConfig(process.env);
 const host = createHost(config);
-
-let firstSignalAt = 0;
-function onSignal(signal: string) {
-  if (firstSignalAt) {
-    // A terminal's Ctrl-C reaches us twice under `bun run`: once from the terminal and once
-    // forwarded by bun. Only a later one is a person asking to leave now.
-    if (Date.now() - firstSignalAt > 1000) process.exit(130);
-    return;
-  }
-  firstSignalAt = Date.now();
-  // Past this the next boot treats us as a crash and recovers, so nothing is lost by leaving.
-  setTimeout(() => {
-    console.error("shutdown took too long; leaving");
-    process.exit(1);
-  }, config.drainMs + 5_000).unref();
-  host.stop(signal).then(
-    () => process.exit(0),
-    (error) => {
-      console.error(error);
-      process.exit(1);
-    }
-  );
-}
-process.on("SIGINT", () => onSignal("SIGINT"));
-process.on("SIGTERM", () => onSignal("SIGTERM"));
+wireShutdown(host, config.drainMs);
 
 try {
   await host.start();

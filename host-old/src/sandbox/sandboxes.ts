@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -125,8 +125,13 @@ export async function storeRoute(d: Database, thread: string, req: Request, quot
 /** The tools that only read (tools "The tools"): routine, so a thread's shut gate holds them. */
 const READ_TOOLS = new Set(["bars", "quote", "depth", "mark", "funding", "items", "instruments", "status", "statement"]);
 
+/** A data folder's socket folder: in the tmp folder when that is short enough for a socket path, else in /tmp (a socket path is capped at 104 characters). */
+export function socketFolderPath(dataDir: string): string {
+  return join(tmpdir().length < 30 ? tmpdir() : "/tmp", `agx-${sha256(dataDir).slice(0, 12)}`);
+}
+
 export function socketFolder(dataDir: string): string {
-  const dir = join(tmpdir().length < 30 ? tmpdir() : "/tmp", `agx-${sha256(dataDir).slice(0, 12)}`);
+  const dir = socketFolderPath(dataDir);
   if (!existsSync(dir)) mkdirSync(dir, { mode: 0o700 });
   const s = lstatSync(dir);
   if (!s.isDirectory() || s.isSymbolicLink() || s.uid !== process.getuid!() || (s.mode & 0o077) !== 0) {
@@ -162,6 +167,22 @@ export function createSandboxes(deps: {
   const secrets = deps.secrets ?? createSecrets({ db: deps.db, masterKey: () => keychainKey(dataDir) });
   const root = join(dataDir, "sandboxes");
   const live = new Map<string, Live>();
+  // Every workerd this host started and hasn't seen exit, including one still starting: a stop must reach all of them.
+  const spawned = new Set<ReturnType<typeof Bun.spawn>>();
+  // Synchronous: whatever is still running goes now. stopAll uses it, and so does the host's exit.
+  const killWorkers = () => {
+    for (const p of spawned) {
+      try { p.kill("SIGKILL"); } catch {}
+    }
+  };
+  // This data folder's own socket folder: a hash of the folder, so ours alone. Removed whole, socket files and all.
+  const removeSocketFolder = () => {
+    const dir = socketFolderPath(dataDir);
+    if (!existsSync(dir)) return;
+    const s = lstatSync(dir);
+    if (!s.isDirectory() || s.isSymbolicLink() || s.uid !== process.getuid!()) return; // not ours: left alone
+    rmSync(dir, { recursive: true, force: true });
+  };
   // One per thread, since a venue limits by account or machine. A paper account is one orb's.
   const gates =
     deps.gates ??
@@ -353,6 +374,8 @@ export function createSandboxes(deps: {
       env: {}, // nothing of the host's environment goes in (RC10)
       cwd: dir,
     });
+    spawned.add(proc);
+    void proc.exited.then(() => spawned.delete(proc));
     // A thread on no orb has nothing to say for one, unless what it says is its own data.
     const hears = scope.orb_id !== 0 || !!manifest.capabilities.data;
     const s: Live = { id, scope, state: "starting", proc, socket, dir, hostServer, timeouts: [], stopping: null, calls: 0, usedAt: Date.now(), kit: null, hearing: hears ? [...(manifest.listens ?? [])] : [] };
@@ -691,15 +714,18 @@ export function createSandboxes(deps: {
       return call(venue, "deposit", { id, money });
     },
 
+    killWorkers,
+
     async stopAll() {
       stopped = true;
       clearInterval(idleTimer);
       await Promise.allSettled([...startingNow.values()]);
       await Promise.all([...live.values()].map(stop));
-      // The sockets' folder is this data folder's alone: once its sandboxes are gone, so is it, if nothing is left in it.
-      try {
-        rmdirSync(join(tmpdir().length < 30 ? tmpdir() : "/tmp", `agx-${sha256(dataDir).slice(0, 12)}`));
-      } catch {}
+      // A start that failed, or one that began after the walk above, is still running: it goes now.
+      killWorkers();
+      await Promise.allSettled([...spawned].map((p) => p.exited));
+      // Once its sandboxes are gone, so are its socket files and the folder that holds them.
+      removeSocketFolder();
     },
 
     /** Stops an orb's workers, or just one thread's. Nothing may run for what was removed. */
@@ -729,8 +755,7 @@ export function createSandboxes(deps: {
         log("sandbox-reaped", { pid });
       }
       rmSync(root, { recursive: true, force: true });
-      const sockets = socketFolder(dataDir);
-      for (const f of readdirSync(sockets)) rmSync(join(sockets, f), { force: true });
+      removeSocketFolder();
     },
   };
 }

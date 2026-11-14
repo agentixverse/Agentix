@@ -3,10 +3,11 @@
 // against what Agentix believes.
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import { cpSync, mkdtempSync, readFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ACTION_IN_FLIGHT } from "../src/lifecycle/machines";
+import { socketFolderPath } from "../src/sandbox/sandboxes";
 import { migrate } from "../src/infrastructure/database";
 import { committedByMission } from "../src/trading/door";
 
@@ -27,11 +28,14 @@ afterEach(async () => {
   }
   // A host killed with -9 leaves its workers, which is what the next boot is for. No next boot
   // comes in a test, so its own workers go here: only those running from this test's folder.
+  // A test that timed out had its host killed before this ran, so the host never removed its socket
+  // folder: that goes here too, after the workers whose sockets are in it.
   const listed = Bun.spawnSync(["ps", "-axo", "pid=,command="]).stdout.toString();
   for (const dir of dirs.splice(0)) {
     for (const line of listed.split("\n")) {
       if (line.includes(`serve ${dir}/sandboxes/`)) process.kill(Number(line.trim().split(/\s+/)[0]), "SIGKILL");
     }
+    rmSync(socketFolderPath(dir), { recursive: true, force: true });
   }
 });
 let n = 0;

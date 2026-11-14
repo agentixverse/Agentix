@@ -3,6 +3,7 @@
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHost, StoppedDuringBoot } from "../../src/composition/host";
+import { wireShutdown } from "../../src/composition/shutdown";
 import { loadConfig } from "../../src/infrastructure/config";
 import type { ThreadCaller } from "../../src/tradespace/connect";
 
@@ -36,6 +37,8 @@ const threads: ThreadCaller | null | undefined = env.CONNECT === "real"
 
 const host = createHost(config, {
   threads,
+  // FAIL_DRAIN: the first drain step throws, as a real one might (the test for a stop that fails).
+  beforeDrain: env.FAIL_DRAIN ? () => { throw new Error("the drain fault the test asked for"); } : undefined,
   connectBackoffMs: 50,
   callTimeoutMs: env.CALL_MS ? Number(env.CALL_MS) : undefined,
   // Never the machine's keychain, which a test run would fill. "none" is a machine with no keychain.
@@ -74,14 +77,8 @@ const host = createHost(config, {
   },
 });
 
-let signalled = false;
-for (const sig of ["SIGINT", "SIGTERM"] as const) {
-  process.on(sig, () => {
-    if (signalled) return;
-    signalled = true;
-    host.stop(sig).then(() => process.exit(0));
-  });
-}
+// The same shutdown as the app's entry (main.ts): one function, so the two can't drift.
+wireShutdown(host, config.drainMs);
 
 try {
   await host.start();

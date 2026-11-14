@@ -54,6 +54,8 @@ export class StoppedDuringBoot extends Error {}
 
 type Deps = {
   recoverers?: Recoverer[];
+  /** A test's hook: runs first in a stop's drain, so a fixture can make the drain fail. */
+  beforeDrain?: () => void | Promise<void>;
   jobs?: Record<string, JobHandler>;
   /** The longest a rate limit is a wait. */
   gateMaxMs?: number;
@@ -487,6 +489,11 @@ export function createHost(config: Config, deps: Deps = {}) {
       return queue;
     },
 
+    /** Synchronous: kills every workerd still running. The process's exit calls it (main.ts). */
+    killWorkers(): void {
+      sandboxes?.killWorkers();
+    },
+
     /** Rejects if boot failed or was stopped. Everything it opened is closed again first. */
     start(): Promise<void> {
       starting ??= boot().catch(async (error: Error) => {
@@ -520,10 +527,28 @@ export function createHost(config: Config, deps: Deps = {}) {
         stopClock?.();
         const units = Promise.allSettled([bus?.drain(), reflex?.drain(), managers?.drain(), officer?.drain()]);
         await Promise.race([units, Bun.sleep(config.drainMs)]);
-        await trading?.stop();
-        await queue?.stop(config.drainMs);
-        queue = null;
-        await sandboxes?.stopAll();
+        // A drain step that throws doesn't skip the rest: the workers stop and the stop is recorded either way,
+        // as `failed`, and the error goes up to whoever asked for the stop.
+        let failure: { error: unknown } | null = null;
+        try {
+          await deps.beforeDrain?.();
+          await trading?.stop();
+          await queue?.stop(config.drainMs);
+          queue = null;
+        } catch (error) {
+          failure = { error };
+        }
+        try {
+          await sandboxes?.stopAll();
+        } catch (error) {
+          failure ??= { error };
+        }
+        if (failure) {
+          const { error } = failure;
+          go("down", { down_at: Date.now(), ended: "failed", reason: `the stop failed: ${error instanceof Error ? error.message : String(error)}` });
+          teardown();
+          throw error;
+        }
         go("down", { down_at: Date.now(), ended: "clean", reason });
         teardown();
       })();

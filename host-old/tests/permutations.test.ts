@@ -521,7 +521,9 @@ describe("host", () => {
         const h = await inState(state);
         expect(ACTIONS[row.label]).toBeDefined();
         const got = await ACTIONS[row.label]!(h);
-        h.proc.kill("SIGTERM");
+        // A draining host's stop is under way already. A second SIGTERM more than a second later means "leave
+        // now" (wireShutdown exits 130), which cut the drain short, so wait for the exit instead.
+        if (state !== "draining") h.proc.kill("SIGTERM");
         await h.proc.exited;
         expect(got).toBe(Number(want));
       }, 20_000);

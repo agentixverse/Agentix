@@ -5,7 +5,7 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { createBus, type Message } from "../src/infrastructure/bus";
 import { migrate } from "../src/infrastructure/database";
-import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { clockFor, clockMs, startClockRooms } from "../src/infrastructure/clock";
@@ -447,7 +447,8 @@ describe("what the host keeps", () => {
     migrate(db);
     const sb = createSandboxes({ dataDir, db: () => db, log: () => {} });
     await sb.reapOrphans(); // what the host runs at start
-    expect(readdirSync(folder)).toEqual([]);
+    // The whole folder goes, socket files with it: a folder with nothing in it would just be the next leftover.
+    expect(existsSync(folder)).toBe(false);
   });
 });
 
