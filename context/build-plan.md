@@ -383,7 +383,7 @@ Gone after this step: nothing. The two-second wait stays until 10.2.
 Exists after this step:
 - The open asks table: each ask to the door or the scout, its id and its deadline (runtime Fields, "Open asks"). A block that asked moves to `waiting` (runtime.9; blocks "States").
 - `clock.1s` always joined, whatever the strategy reads; every open ask checked on each of its messages; one past its deadline fails with `timeout` (runtime.11; [errors](../docs/reference/threads/errors.mdx)).
-- The guards, each a rule of [the composer's rules](../docs/reference/composer/overview.mdx): stale data blocks an entry and lets exits run (10); can't say holds an exit and blocks an entry, and is traced (11); no entry without a stop whose price can be worked out (12); a stop the venue says is gone, on a trade that still holds, is asked for again (13); paused or winding down runs exits only (14). Entry and exit are told apart by the order's side against what the mission holds (order.4), never by a marker.
+- The guards, each a rule of [the composer's rules](../docs/reference/composer/overview.mdx): stale data (10) is not built here: what makes data stale has no measured basis yet, so it waits for 9.6a's measured feed gaps (the owner, 2026-11-14), and the state-machine page's S10 and overview rule 10 stay marked open until then; can't say holds an exit and blocks an entry, and is traced (11); no entry without a stop whose price can be worked out (12); a stop the venue says is gone, on a trade that still holds, is asked for again (13); paused or winding down runs exits only (14). Entry and exit are told apart by the order's side against what the mission holds (order.4), never by a marker.
 - The catch: `{ "retry": n }`, `{ "back": "<title>" }`, `"end_group"` or `"up"` (composer/overview.17; strategy-file "A block"). A retry is a new try with a new id (runtime.8).
 - Errors climb from the block to its group, the strategy, the scout, then you (composer/overview.18). At the top the runtime adds a `block.failed` message to the outbox. A formula that can't say adds `block.cant_say`, and a block of a type it can't read adds `block.unknown` ([the journal room](../docs/reference/threads/rooms/journal.mdx), "The narrative types"; overview.11). 6.7d sends the outbox's messages.
 - A close is retried and never dropped; after 3 failed tries the runtime's commit carries a `close_failed` report for the host to raise (composer/overview.19; the kill reason is `close_failed` in kill-switch's registry, raised by the host in 6.8b).
@@ -407,8 +407,8 @@ Gone after this step: nothing in the running host.
 **Waits on you.** Nothing.
 
 **Done when.**
-- `cargo test` passes the three case files, which prove: the door never answering ends the ask with `timeout` (runtime "Cases", "The door never answers"); an entry with stale data is refused while an exit on the same event goes (overview.10); a close that fails three times reports `close_failed` and is still open in the table (overview.19); a strategy whose `if` has no `else` is refused naming the `if`'s number (runtime.15).
-- `bun test` in `packages/spec` counts runtime.9, runtime.11, runtime.15 and overview.10 to overview.19 as named.
+- `cargo test` passes the three case files, which prove: the door never answering ends the ask with `timeout` (runtime "Cases", "The door never answers"); a close that fails three times reports `close_failed` and is still open in the table (overview.19); a strategy whose `if` has no `else` is refused naming the `if`'s number (runtime.15).
+- `bun test` in `packages/spec` counts runtime.9, runtime.11, runtime.15 and overview.11 to overview.19 as named; overview.10 waits for 9.6a. Every entry needs a stop whose price can be worked out, refused at save as well as held at run (overview.12; the owner, 2026-11-14). A deadline ends up to about 2.5 s late in the worst case (1 s of clock tick plus up to 1.5 s of delivery), accepted and written in runtime.11 (the owner, 2026-11-14).
 
 ---
 
@@ -1568,6 +1568,7 @@ Exists after this step:
 - Thirty live entries on the testnet, so the test's default slippage and delay come from your own fills, each with its fill price beside the quote's middle and ask when it was decided, for decision 22. Source: `strategies.mdx`, "The defaults get better as you trade".
 - A stop that fired at the venue, recorded as an ordinary fill and closing its mission. Source: `door.mdx` rule 22; `state-machine.mdx`, "Host" recovery, the step that asks about each unknown and resting action.
 - A revoke of a release with a real position, ending with the orb archived and the money untouched. Source: `kill-switch.mdx#revoking-trust`.
+- The gaps between messages of each live room the shipped threads publish, over the run, with their spread, so that what makes data stale (composer overview rule 10) has a measured basis; the rule's threshold and whether an exit runs on stale data are then put to you. Source: the owner, 2026-11-14 ("skip this if no empirical evidence").
 - A reply lost on the way back, forced by cutting the network after the send, ending `unknown` and then resolved by `status`. Source: `door.mdx` rules 18 and 20.
 - The gate's waits measured against what Binance sends in `Retry-After`. Source: `errors.mdx` rules 7 to 10.
 - A closed market seen live, and the door's refusal it gives. Source: `door.mdx` rule 6.
