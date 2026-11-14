@@ -1,0 +1,373 @@
+@agentix/kernel test: bun test v1.4.3 (c6da4a4d3)
+@agentix/kernel test: 
+@agentix/kernel test:  20 pass
+@agentix/kernel test:  0 fail
+@agentix/kernel test:  1055 expect() calls
+@agentix/kernel test: Ran 20 tests across 4 files. [180.00ms]
+@agentix/kernel test: Exited with code 0
+@agentix/spec test: bun test v1.4.3 (c6da4a4d3)
+@agentix/spec test: 
+@agentix/spec test: tests/rules.test.ts:
+@agentix/spec test: 189 of 628 rules are named by a test
+@agentix/spec test: 
+@agentix/spec test: tests/examples.test.ts:
+@agentix/spec test: 4 examples marked built in 6.7e, not checked against today's schema
+@agentix/spec test: 75 examples checked against a schema; 0 code blocks still to convert (build plan 6.1c)
+@agentix/spec test: 
+@agentix/spec test:  1323 pass
+@agentix/spec test:  0 fail
+@agentix/spec test:  2059 expect() calls
+@agentix/spec test: Ran 1323 tests across 15 files. [10.05s]
+@agentix/spec test: Exited with code 0
+@agentix/host-old test: bun test v1.4.3 (c6da4a4d3)
+@agentix/host-old test: 
+@agentix/host-old test: tests/parity.test.ts:
+@agentix/host-old test: 105 |       const side = row.side ?? "buy";
+@agentix/host-old test: 106 |       const door = await w.call("POST", "/missions", { command_id: cmd(), orb_id: w.orb.id, trade: { spot: { assets, side, qty: row.qty ?? QTY } } });
+@agentix/host-old test: 107 |       const inTest = await w.runTest(buy.version_id, { assets, side, orb_id: w.orb.id, ...(row.qty ? { qty: row.qty } : {}) });
+@agentix/host-old test: 108 |       expect([row.name, door.status]).toEqual([row.name, 409]);
+@agentix/host-old test: 109 |       expect([row.name, door.body.error]).toEqual([row.name, expect.stringContaining(row.says)]);
+@agentix/host-old test: 110 |       expect([row.name, inTest.report?.refused?.[0]?.reason]).toEqual([row.name, door.body.error]);
+@agentix/host-old test:                                                                     ^
+@agentix/host-old test: error: expect(received).toEqual(expected)
+@agentix/host-old test: 
+@agentix/host-old test: @@ -2,3 +2,3 @@
+@agentix/host-old test:     "a pair the orb doesn't allow",
+@agentix/host-old test: -   "x:OPEN / x:USDC isn't allowed on this orb",
+@agentix/host-old test: +   undefined,
+@agentix/host-old test:   ]
+@agentix/host-old test: 
+@agentix/host-old test: - Expected  - 1
+@agentix/host-old test: + Received  + 1
+@agentix/host-old test: 
+@agentix/host-old test:       at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/parity.test.ts:110:63)
+@agentix/host-old test: (fail) the door and a test give the same answers > every row, through a real door and a real test [3541.01ms]
+@agentix/host-old test: 126 |   test("a reduce threshold stops entries while it is violated, as live", async () => {
+@agentix/host-old test: 127 |     const w = await world();
+@agentix/host-old test: 128 |     const t = await template(w, "buy", { blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "true" }] });
+@agentix/host-old test: 129 |     await w.call("PUT", `/sectors/${w.sector.id}/policy`, { thresholds: [{ id: "two", code: "fills >= 2", effect: "reduce" }] });
+@agentix/host-old test: 130 |     const r = (await w.runTest(t.version_id, { assets: ["x:OPEN", "x:USDC"], orb_id: w.orb.id })).report;
+@agentix/host-old test: 131 |     expect(r.fills.length).toBe(2);
+@agentix/host-old test:                  ^
+@agentix/host-old test: TypeError: null is not an object (evaluating 'r.fills')
+@agentix/host-old test:       at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/parity.test.ts:131:12)
+@agentix/host-old test: (fail) thresholds in a test > a reduce threshold stops entries while it is violated, as live [3427.54ms]
+@agentix/host-old test: 138 |   test("a reduce threshold lifts when it clears", async () => {
+@agentix/host-old test: 139 |     const w = await world();
+@agentix/host-old test: 140 |     const t = await template(w, "buy", { blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "true" }] });
+@agentix/host-old test: 141 |     await w.call("PUT", `/sectors/${w.sector.id}/policy`, { thresholds: [{ id: "busy", code: "fills == 1", effect: "reduce" }] });
+@agentix/host-old test: 142 |     const r = (await w.runTest(t.version_id, { assets: ["x:OPEN", "x:USDC"], orb_id: w.orb.id })).report;
+@agentix/host-old test: 143 |     expect(r.kills.map((k: any) => k.change)).toEqual(["raised", "lifted"]);
+@agentix/host-old test:                  ^
+@agentix/host-old test: TypeError: null is not an object (evaluating 'r.kills')
+@agentix/host-old test:       at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/parity.test.ts:143:12)
+@agentix/host-old test: (fail) thresholds in a test > a reduce threshold lifts when it clears [3650.86ms]
+@agentix/host-old test: 147 |   test("a flatten threshold closes what is open, and stands", async () => {
+@agentix/host-old test: 148 |     const w = await world();
+@agentix/host-old test: 149 |     const t = await template(w, "buy");
+@agentix/host-old test: 150 |     await w.call("PUT", `/sectors/${w.sector.id}/policy`, { thresholds: [{ id: "out", code: "fills > 0", effect: "flatten" }] });
+@agentix/host-old test: 151 |     const r = (await w.runTest(t.version_id, { assets: ["x:OPEN", "x:USDC"], orb_id: w.orb.id })).report;
+@agentix/host-old test: 152 |     expect(r.kills).toEqual([expect.objectContaining({ id: "out", level: "flatten", change: "raised" })]);
+@agentix/host-old test:                  ^
+@agentix/host-old test: TypeError: null is not an object (evaluating 'r.kills')
+@agentix/host-old test:       at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/parity.test.ts:152:12)
+@agentix/host-old test: (fail) thresholds in a test > a flatten threshold closes what is open, and stands [3430.64ms]
+@agentix/host-old test: 156 | 
+@agentix/host-old test: 157 |   test("with no orb named, the report says your rules weren't applied", async () => {
+@agentix/host-old test: 158 |     const w = await world();
+@agentix/host-old test: 159 |     const t = await template(w, "buy");
+@agentix/host-old test: 160 |     const r = (await w.runTest(t.version_id, { assets: ["x:OPEN", "x:USDC"] })).report;
+@agentix/host-old test: 161 |     expect(r.fidelity_gaps.join(" ")).toContain("No orb was named");
+@agentix/host-old test:                  ^
+@agentix/host-old test: TypeError: null is not an object (evaluating 'r.fidelity_gaps')
+@agentix/host-old test:       at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/parity.test.ts:161:12)
+@agentix/host-old test: (fail) thresholds in a test > with no orb named, the report says your rules weren't applied [3425.39ms]
+@agentix/host-old test: 166 |   test("a close sells what fits the lot, and what is smaller stays as dust, as the door does", async () => {
+@agentix/host-old test: 167 |     const w = await world();
+@agentix/host-old test: 168 |     const t = await template(w, "buy", { blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "true" }] });
+@agentix/host-old test: 169 |     // The fee comes out of the coin bought, so 1 ETH leaves 0.999 and a bit: off the 0.001 lot.
+@agentix/host-old test: 170 |     const r = (await w.runTest(t.version_id, { assets: ["x:OPEN", "x:USDC"], costs: { fee_bps: 7 } })).report;
+@agentix/host-old test: 171 |     const close = r.fills.find((f: any) => f.side === "sell");
+@agentix/host-old test:                         ^
+@agentix/host-old test: TypeError: null is not an object (evaluating 'r.fills')
+@agentix/host-old test:       at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/parity.test.ts:171:19)
+@agentix/host-old test: (fail) what a close can sell, in a test > a close sells what fits the lot, and what is smaller stays as dust, as the door does [3356.40ms]
+@agentix/host-old test: 183 |     const w = await world();
+@agentix/host-old test: 184 |     const t = await template(w, "buy");
+@agentix/host-old test: 185 |     await w.call("PUT", `/orbs/${w.orb.id}/policy`, { max_per_trade: { asset: "fiat:usd", amount: "1000000000000" } }); // $10,000
+@agentix/host-old test: 186 |     // No source chosen: it can't be priced, and the door's words say so.
+@agentix/host-old test: 187 |     const none = (await w.runTest(t.version_id, { assets: ["x:OPEN", "x:USDC"], orb_id: w.orb.id })).report;
+@agentix/host-old test: 188 |     expect(none.refused[0].reason).toContain("nothing could price this trade");
+@agentix/host-old test:                  ^
+@agentix/host-old test: TypeError: null is not an object (evaluating 'none.refused')
+@agentix/host-old test:       at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/parity.test.ts:188:12)
+@agentix/host-old test: (fail) a limit in USD > is priced from your source's history, not assumed [3564.04ms]
+@agentix/host-old test: 202 | describe("costs", () => {
+@agentix/host-old test: 203 |   test("a paper orb's fee is named as its setting, not as your account's", async () => {
+@agentix/host-old test: 204 |     const w = await world();
+@agentix/host-old test: 205 |     const t = await template(w, "buy");
+@agentix/host-old test: 206 |     const r = (await w.runTest(t.version_id, { assets: ["x:OPEN", "x:USDC"], orb_id: w.orb.id })).report;
+@agentix/host-old test: 207 |     expect(r.cost_sources.fee_bps).toBe("this paper orb's setting");
+@agentix/host-old test:                  ^
+@agentix/host-old test: TypeError: null is not an object (evaluating 'r.cost_sources')
+@agentix/host-old test:       at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/parity.test.ts:207:12)
+@agentix/host-old test: (fail) costs > a paper orb's fee is named as its setting, not as your account's [3386.15ms]
+@agentix/host-old test: 248 | 
+@agentix/host-old test: 249 |   test("data with a past is replayed as it became known, and data that only exists live is disarmed by name", async () => {
+@agentix/host-old test: 250 |     const w = await world();
+@agentix/host-old test: 251 |     const has = (await w.call("POST", "/templates", { command_id: cmd(), name: "D", needs: { news: { data: "news-eth" } }, blocks: blocks('data("news", "score") >= 0.0') })).body;
+@agentix/host-old test: 252 |     const replayed = (await w.runTest(has.version_id, { assets: ["x:OPEN", "x:USDC"], to: T0 + 300_000 })).report;
+@agentix/host-old test: 253 |     expect(replayed.fills.length).toBeGreaterThan(0);
+@agentix/host-old test:                  ^
+@agentix/host-old test: TypeError: null is not an object (evaluating 'replayed.fills')
+@agentix/host-old test:       at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/parity.test.ts:253:12)
+@agentix/host-old test: (fail) what a strategy needs > data with a past is replayed as it became known, and data that only exists live is disarmed by name [3898.44ms]
+@agentix/host-old test: killed 1 dangling process
+@agentix/host-old test: 
+@agentix/host-old test: # Unhandled error between tests
+@agentix/host-old test: -------------------------------
+@agentix/host-old test: 46 |   void (async () => {
+@agentix/host-old test: 47 |     while (!(await reader.read()).done);
+@agentix/host-old test: 48 |   })();
+@agentix/host-old test: 49 |   const token = readFileSync(join(dir, "api.token"), "utf8");
+@agentix/host-old test: 50 |   const call = async (method: string, path: string, body?: unknown) => {
+@agentix/host-old test: 51 |     const res = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { authorization: `Bearer ${token}` }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+@agentix/host-old test:                            ^
+@agentix/host-old test: TypeError: ECONNREFUSED: Unable to connect. Is the computer able to access the url?
+@agentix/host-old test:   path: "http://127.0.0.1:59213/sandboxes",
+@agentix/host-old test:  errno: 0,
+@agentix/host-old test:   code: "ECONNREFUSED"
+@agentix/host-old test: 
+@agentix/host-old test:       at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/parity.test.ts:51:23)
+@agentix/host-old test:       at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/parity.test.ts:276:35)
+@agentix/host-old test: -------------------------------
+@agentix/host-old test: 
+@agentix/host-old test: (fail) a test in its own sandbox > the host keeps answering while a long test runs, and cancelling stops it [112188.98ms]
+@agentix/host-old test:   ^ this test timed out after 110000ms.
+@agentix/host-old test: 386 | 
+@agentix/host-old test: 387 | describe("a stop in a test", () => {
+@agentix/host-old test: 388 |   test("rests on the tick, on the side that triggers sooner, as the door sets it", async () => {
+@agentix/host-old test: 389 |     const w = await world("agree-net");
+@agentix/host-old test: 390 |     const t = await template(w, "buy", { entry: { stop: "close(0) - 1.234567" } });
+@agentix/host-old test: 391 |     const r = (await w.runTest(t.version_id, { assets: ["x:ETH", "x:USDC"], interval: "1s", from: T0, to: T0 + 30_000, costs: { slippage_bps: 0 } })).report;
+@agentix/host-old test:                                                                                                                                                             ^
+@agentix/host-old test: TypeError: null is not an object (evaluating '(await w.runTest(t.version_id, { assets: ["x:ETH", "x:USDC"], interval: "1s", from: T0, to: T0 + 30000, costs: { slippage_bps: 0 } })).report.fills')
+@agentix/host-old test:       at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/parity.test.ts:391:151)
+@agentix/host-old test: (fail) a stop in a test > rests on the tick, on the side that triggers sooner, as the door sets it [3561.65ms]
+@agentix/host-old test: 413 |     for (let i = 0; i < 400; i++) {
+@agentix/host-old test: 414 |       test_ = (await w.call("GET", `/tests/${asked.id}`)).body;
+@agentix/host-old test: 415 |       if (["done", "failed"].includes(test_.state)) break;
+@agentix/host-old test: 416 |       await Bun.sleep(25);
+@agentix/host-old test: 417 |     }
+@agentix/host-old test: 418 |     expect(test_.state).toBe("done");
+@agentix/host-old test:                               ^
+@agentix/host-old test: error: expect(received).toBe(expected)
+@agentix/host-old test: 
+@agentix/host-old test: Expected: "done"
+@agentix/host-old test: Received: "failed"
+@agentix/host-old test: 
+@agentix/host-old test:       at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/parity.test.ts:418:25)
+@agentix/host-old test: (fail) a test and a paper orb > on the same bars, the same strategy opens at the same price [9363.63ms]
+@agentix/host-old test: 
+@agentix/host-old test: tests/reflex.test.ts:
+@agentix/host-old test: 613 |     // own schedule, so it isn't counted.
+@agentix/host-old test: 614 |     const traces = async () => (await journal(h, sector)).filter((e) => !e.type.startsWith("reconcile")).length;
+@agentix/host-old test: 615 |     const before = await traces();
+@agentix/host-old test: 616 |     const a = await runStudio(h, t.version_id, T0, T0 + 120_000);
+@agentix/host-old test: 617 |     const b = await runStudio(h, t.version_id, T0, T0 + 120_000);
+@agentix/host-old test: 618 |     expect(a.state).toBe("done");
+@agentix/host-old test:                           ^
+@agentix/host-old test: error: expect(received).toBe(expected)
+@agentix/host-old test: 
+@agentix/host-old test: Expected: "done"
+@agentix/host-old test: Received: "failed"
+@agentix/host-old test: 
+@agentix/host-old test:       at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/reflex.test.ts:618:21)
+@agentix/host-old test: (fail) the studio > a test runs, is repeatable to the hash, fills at the next bar's open, and touches no sector [3583.69ms]
+@agentix/host-old test: 628 | 
+@agentix/host-old test: 629 |   test("a cost you leave out takes a default the report names; one you set, you see", async () => {
+@agentix/host-old test: 630 |     const { h } = await setup();
+@agentix/host-old test: 631 |     const t = (await template(h, ALWAYS, ALWAYS)).body;
+@agentix/host-old test: 632 |     const r = (await runStudio(h, t.version_id, T0, T0 + 10_000, ["x:ok-ok", "x:USDC"], { costs: { fee_bps: 25 } })).report;
+@agentix/host-old test: 633 |     expect(r.costs).toEqual({ fee_bps: 25, slippage_bps: 5, delay_ms: 0, volume_share_bps: 10000 });
+@agentix/host-old test:                  ^
+@agentix/host-old test: TypeError: null is not an object (evaluating 'r.costs')
+@agentix/host-old test:       at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/reflex.test.ts:633:12)
+@agentix/host-old test: (fail) the studio > a cost you leave out takes a default the report names; one you set, you see [3486.75ms]
+@agentix/host-old test: 638 | 
+@agentix/host-old test: 639 |   test("a range gives one result per combination, with the same trades in each", async () => {
+@agentix/host-old test: 640 |     const { h } = await setup();
+@agentix/host-old test: 641 |     const t = (await template(h, ALWAYS, ALWAYS)).body;
+@agentix/host-old test: 642 |     const r = (await runStudio(h, t.version_id, T0, T0 + 20_000, ["x:ok-ok", "x:USDC"], { costs: { fee_bps: [0, 50], slippage_bps: [0, 10] } })).report;
+@agentix/host-old test: 643 |     expect(r.results.length).toBe(4);
+@agentix/host-old test:                  ^
+@agentix/host-old test: TypeError: null is not an object (evaluating 'r.results')
+@agentix/host-old test:       at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/reflex.test.ts:643:12)
+@agentix/host-old test: (fail) the studio > a range gives one result per combination, with the same trades in each [3464.68ms]
+@agentix/host-old test: 653 | 
+@agentix/host-old test: 654 |   test("an order waits its delay, and a bar fills only its share of volume", async () => {
+@agentix/host-old test: 655 |     const { h } = await setup();
+@agentix/host-old test: 656 |     const t = (await template(h, ALWAYS, NEVER)).body;
+@agentix/host-old test: 657 |     const r = (await runStudio(h, t.version_id, T0, T0 + 20_000, ["x:ok-ok", "x:USDC"], { costs: { delay_ms: 3000 } })).report;
+@agentix/host-old test: 658 |     expect(r.fills[0].at).toBe(r.signals[0] + 1000 + 3000);
+@agentix/host-old test:                  ^
+@agentix/host-old test: TypeError: null is not an object (evaluating 'r.fills')
+@agentix/host-old test:       at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/reflex.test.ts:658:12)
+@agentix/host-old test: (fail) the studio > an order waits its delay, and a bar fills only its share of volume [3625.09ms]
+@agentix/host-old test: 666 |     const { h } = await setup();
+@agentix/host-old test: 667 |     // A stop far above a long fires on the next bar, and the exit says yes on every close too.
+@agentix/host-old test: 668 |     const body = { command_id: cmd(), name: "S", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: ALWAYS }], entry: { stop: "close(0) * 100.0" } };
+@agentix/host-old test: 669 |     const t = (await h.call("POST", "/templates", body)).body;
+@agentix/host-old test: 670 |     const r = (await runStudio(h, t.version_id, T0, T0 + 10_000)).report;
+@agentix/host-old test: 671 |     expect(r.fills[1].basis).toBe("stop");
+@agentix/host-old test:                  ^
+@agentix/host-old test: TypeError: null is not an object (evaluating 'r.fills')
+@agentix/host-old test:       at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/reflex.test.ts:671:12)
+@agentix/host-old test: (fail) the studio > a stop rests in the engine and fires inside the bar, ahead of an exit that waits for the close [3404.20ms]
+@agentix/host-old test: 674 |   test("a target closes on the close past it", async () => {
+@agentix/host-old test: 675 |     const { h } = await setup();
+@agentix/host-old test: 676 |     const body = { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: NEVER }], entry: { target: "close(0) * 0.5" } };
+@agentix/host-old test: 677 |     const t = (await h.call("POST", "/templates", body)).body;
+@agentix/host-old test: 678 |     const r = (await runStudio(h, t.version_id, T0, T0 + 10_000)).report;
+@agentix/host-old test: 679 |     expect(r.fills[1].side).toBe("sell");
+@agentix/host-old test:                  ^
+@agentix/host-old test: TypeError: null is not an object (evaluating 'r.fills')
+@agentix/host-old test:       at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/reflex.test.ts:679:12)
+@agentix/host-old test: (fail) the studio > a target closes on the close past it [3333.03ms]
+@agentix/host-old test: 682 | 
+@agentix/host-old test: 683 |   test("a test can't spend what it doesn't have, and a starting balance says what it has", async () => {
+@agentix/host-old test: 684 |     const { h } = await setup();
+@agentix/host-old test: 685 |     const t = (await template(h, ALWAYS, NEVER)).body;
+@agentix/host-old test: 686 |     const none = (await runStudio(h, t.version_id, T0, T0 + 5000, ["x:ok-ok", "x:USDC"], { starting: [{ amount: "1", asset: "paper:usdc", decimals: 6 }] })).report;
+@agentix/host-old test: 687 |     expect(none.fills).toEqual([]);
+@agentix/host-old test:                  ^
+@agentix/host-old test: TypeError: null is not an object (evaluating 'none.fills')
+@agentix/host-old test:       at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/reflex.test.ts:687:12)
+@agentix/host-old test: (fail) the studio > a test can't spend what it doesn't have, and a starting balance says what it has [3672.05ms]
+@agentix/host-old test: 695 | 
+@agentix/host-old test: 696 |   test("it refuses what live refuses, read and never touched: a sell spot can't open, a mode your policy doesn't allow, and a limit in USD priced from your source's history", async () => {
+@agentix/host-old test: 697 |     const { h, orb, sector } = await setup();
+@agentix/host-old test: 698 |     const t = (await template(h, ALWAYS, ALWAYS)).body;
+@agentix/host-old test: 699 |     const sell = (await runStudio(h, t.version_id, T0, T0 + 5000, ["x:ok-ok", "x:USDC"], { orb_id: orb.id, side: "sell" })).report;
+@agentix/host-old test: 700 |     expect(sell.fills).toEqual([]);
+@agentix/host-old test:                  ^
+@agentix/host-old test: TypeError: null is not an object (evaluating 'sell.fills')
+@agentix/host-old test:       at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/reflex.test.ts:700:12)
+@agentix/host-old test: (fail) the studio > it refuses what live refuses, read and never touched: a sell spot can't open, a mode your policy doesn't allow, and a limit in USD priced from your source's history [3435.20ms]
+@agentix/host-old test: 716 | 
+@agentix/host-old test: 717 |   test("a gate that reads what a test can't give is disarmed the way its need says, and listed as a gap", async () => {
+@agentix/host-old test: 718 |     const { h } = await setup();
+@agentix/host-old test: 719 |     const make = (needs: any) => h.call("POST", "/templates", { command_id: cmd(), name: "Q", needs, blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: NEVER }, { kind: "condition", name: "spread", code: 'quote("bid") > 1.0' }] });
+@agentix/host-old test: 720 |     const pass = (await runStudio(h, (await make({ book: { quotes: true, in_test: "pass" } })).body.version_id, T0, T0 + 5000)).report;
+@agentix/host-old test: 721 |     expect(pass.fills.length).toBe(1);
+@agentix/host-old test:                  ^
+@agentix/host-old test: TypeError: null is not an object (evaluating 'pass.fills')
+@agentix/host-old test:       at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/reflex.test.ts:721:12)
+@agentix/host-old test: (fail) the studio > a gate that reads what a test can't give is disarmed the way its need says, and listed as a gap [3712.74ms]
+@agentix/host-old test: 748 |     db.query("UPDATE deployments SET state = 'stopped' WHERE id = ?").run(d.id);
+@agentix/host-old test: 749 |     const { append } = await import("../src/trading/journal");
+@agentix/host-old test: 750 |     db.transaction(() => append(db, { sector_id: sector.id, type: "scout.decided", by: { kind: "scout" }, cause: `signal:${d.id}:x:ok%2Dok-x:USDC:${T0}`, content: { key: `signal:${d.id}:x:ok%2Dok-x:USDC:${T0}`, go: false, reason: "no", brief_hash: "x", ms: 1 } })).immediate();
+@agentix/host-old test: 751 |     db.close();
+@agentix/host-old test: 752 |     const r = (await runStudio(h, t.version_id, T0, T0 + 5000, ["x:ok-ok", "x:USDC"], { deployment_id: d.id })).report;
+@agentix/host-old test: 753 |     expect(r.signals[0]).toBe(T0);
+@agentix/host-old test:                  ^
+@agentix/host-old test: TypeError: null is not an object (evaluating 'r.signals')
+@agentix/host-old test:       at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/reflex.test.ts:753:12)
+@agentix/host-old test: (fail) the studio > the scout's recorded no replays over the bar it ran on [3438.50ms]
+@agentix/host-old test: 760 |     const body = { command_id: cmd(), name: "W", values: { n: 2, far: 0.5 }, blocks: [{ kind: "probe", name: "p", code: "close(0) > sma(close, n, 0)" }, { kind: "auto_exit", name: "x", code: "bars_held > n" }], entry: { stop: "close(0) * far" } };
+@agentix/host-old test: 761 |     const t = (await h.call("POST", "/templates", body)).body;
+@agentix/host-old test: 762 |     expect((await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", from: T0, to: T0 + 5000, sweep: { nobody: [1] } })).status).toBe(400);
+@agentix/host-old test: 763 |     expect((await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "fault-dex", trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", from: T0, to: T0 + 5000, sweep: { n: [1.5] } })).status).toBe(400);
+@agentix/host-old test: 764 |     const r = (await runStudio(h, t.version_id, T0, T0 + 60_000, ["x:ok-ok", "x:USDC"], { sweep: { n: [2, 30] } })).report;
+@agentix/host-old test: 765 |     expect(r.values).toEqual({ n: 2, far: 0.5 });
+@agentix/host-old test:                  ^
+@agentix/host-old test: TypeError: null is not an object (evaluating 'r.values')
+@agentix/host-old test:       at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/reflex.test.ts:765:12)
+@agentix/host-old test: (fail) the studio > a sweep runs one strategy over a range of a named value, ranked, with its warm-up right for each [3533.20ms]
+@agentix/host-old test: 811 |     const from = Date.UTC(2025, 0, 1);
+@agentix/host-old test: 812 |     const started = Date.now();
+@agentix/host-old test: 813 |     const run = (await h.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "paper-dex", trade: { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "1000000", asset: "paper:eth", decimals: 18 } } }, interval: "1m", from, to: from + 365 * 86_400_000 })).body;
+@agentix/host-old test: 814 |     await until(async () => ["done", "failed"].includes((await h.call("GET", `/tests/${run.id}`)).body.state), 110_000, "the year");
+@agentix/host-old test: 815 |     const done = (await h.call("GET", `/tests/${run.id}`)).body;
+@agentix/host-old test: 816 |     expect(done.reason ?? null).toBeNull();
+@agentix/host-old test:                                       ^
+@agentix/host-old test: error: expect(received).toBeNull()
+@agentix/host-old test: 
+@agentix/host-old test: Received: "Bundle failed"
+@agentix/host-old test: 
+@agentix/host-old test:       at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/reflex.test.ts:816:33)
+@agentix/host-old test: (fail) the studio > a year of one-minute bars runs in one sandbox, and fast [6898.66ms]
+@agentix/host-old test: 822 |   test("a test refuses what the door refuses, with the door's own reason (build plan 1.2)", async () => {
+@agentix/host-old test: 823 |     const { h, orb } = await setup();
+@agentix/host-old test: 824 |     // Entering on every bar and never exiting: every signal after the first finds the pair busy.
+@agentix/host-old test: 825 |     const t = (await template(h, ALWAYS, NEVER)).body;
+@agentix/host-old test: 826 |     const r = (await runStudio(h, t.version_id, T0, T0 + 10_000)).report;
+@agentix/host-old test: 827 |     expect(r.signals.length).toBeGreaterThan(2);
+@agentix/host-old test:                  ^
+@agentix/host-old test: TypeError: null is not an object (evaluating 'r.signals')
+@agentix/host-old test:       at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/reflex.test.ts:827:12)
+@agentix/host-old test: (fail) the studio > a test refuses what the door refuses, with the door's own reason (build plan 1.2) [3492.65ms]
+@agentix/host-old test: 844 |       return counts;
+@agentix/host-old test: 845 |     };
+@agentix/host-old test: 846 |     const before = rows();
+@agentix/host-old test: 847 |     const tracesBefore = await traces();
+@agentix/host-old test: 848 |     const r = await runStudio(h, t.version_id, T0, T0 + 120_000);
+@agentix/host-old test: 849 |     expect(r.report.fills.length).toBeGreaterThan(1);
+@agentix/host-old test:                    ^
+@agentix/host-old test: TypeError: null is not an object (evaluating 'r.report.fills')
+@agentix/host-old test:       at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/reflex.test.ts:849:14)
+@agentix/host-old test: (fail) the studio > a test leaves no row but its own, and opens no second database (build plan 0.3) [3429.43ms]
+@agentix/host-old test: 867 |     // Over the same bars, the studio must fire on exactly the same ones.
+@agentix/host-old test: 868 |     const from = start - 400_000;
+@agentix/host-old test: 869 |     const to = Math.max(...live) + 1000;
+@agentix/host-old test: 870 |     const report = (await runStudio(h, t.version_id, from, to)).report;
+@agentix/host-old test: 871 |     const firstLive = Math.min(...live);
+@agentix/host-old test: 872 |     const studio = report.signals.filter((t: number) => t >= firstLive && t <= Math.max(...live));
+@agentix/host-old test:                          ^
+@agentix/host-old test: TypeError: null is not an object (evaluating 'report.signals')
+@agentix/host-old test:       at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/reflex.test.ts:872:20)
+@agentix/host-old test: (fail) the studio > history and live give the same signals, with the block unchanged (RC3) [12392.22ms]
+@agentix/host-old test: 66 |   const end = Date.now() + ms;
+@agentix/host-old test: 67 |   while (Date.now() < end) {
+@agentix/host-old test: 68 |     if (await check()) return;
+@agentix/host-old test: 69 |     await Bun.sleep(25);
+@agentix/host-old test: 70 |   }
+@agentix/host-old test: 71 |   throw new Error(`timed out waiting for ${what}`);
+@agentix/host-old test:                  ^
+@agentix/host-old test: error: timed out waiting for done
+@agentix/host-old test:       at until (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/reflex.test.ts:71:13)
+@agentix/host-old test:       at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/reflex.test.ts:899:11)
+@agentix/host-old test: (fail) paper market data > paper-dex refuses a last-N read and serves from/to the same way every time [23348.65ms]
+@agentix/host-old test: 
+@agentix/host-old test: tests/findings.test.ts:
+@agentix/host-old test: 66 |   const end = Date.now() + ms;
+@agentix/host-old test: 67 |   while (Date.now() < end) {
+@agentix/host-old test: 68 |     if (await check()) return;
+@agentix/host-old test: 69 |     await Bun.sleep(25);
+@agentix/host-old test: 70 |   }
+@agentix/host-old test: 71 |   throw new Error(`timed out waiting for ${what}`);
+@agentix/host-old test:                  ^
+@agentix/host-old test: error: timed out waiting for done
+@agentix/host-old test:       at until (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/findings.test.ts:71:13)
+@agentix/host-old test:       at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/findings.test.ts:325:11)
+@agentix/host-old test: (fail) the studio > its workers end when it does [23289.68ms]
+@agentix/host-old test: 66 |   const end = Date.now() + ms;
+@agentix/host-old test: 67 |   while (Date.now() < end) {
+@agentix/host-old test: 68 |     if (await check()) return;
+@agentix/host-old test: 69 |     await Bun.sleep(25);
+@agentix/host-old test: 70 |   }
+@agentix/host-old test: 71 |   throw new Error(`timed out waiting for ${what}`);
+@agentix/host-old test:                  ^
+@agentix/host-old test: error: timed out waiting for done
+@agentix/host-old test:       at until (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/findings.test.ts:71:13)
+@agentix/host-old test:       at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/findings.test.ts:333:11)
+@agentix/host-old test: (fail) the studio > a fill is stamped at the open it filled at [23275.78ms]
+@agentix/host-old test: [orbs] the job file is unwell
+@agentix/host-old test: 
+@agentix/host-old test:  891 pass
+@agentix/host-old test:  30 fail
+@agentix/host-old test:  1 error
+@agentix/host-old test:  2391 expect() calls
+@agentix/host-old test: Ran 921 tests across 32 files. [1880.92s]
+@agentix/host-old test: Exited with code 1
+exit 1

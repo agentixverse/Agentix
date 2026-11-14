@@ -286,14 +286,14 @@ Gone after this step: nothing. The old engine still runs every live deployment u
 3. *Fifty copies of a group's state under `each`*. Build the 50-coin strategy from 6.1a, run 1,000 cycles of 1m bars through `next()`, and measure memory and time per cycle. Decides: copies as full state per coin if under 1 MB and 5 ms per cycle; otherwise the numbers are written down for 10.2.
 
 **Do.**
-- [ ] Spikes 1 and 2.
-- [ ] The mailbox, with merging by room, and the six event kinds, `mission` among them.
-- [ ] The seven steps, the one snapshot, and a pass that goes as far as it can.
-- [ ] Gather, with each function's deadline and the 2-second default.
-- [ ] Commit before send, and ask ids from mission, block, event and try.
-- [ ] One set of block states and stores per mission, all sharing one queue, and a new mission on a `mission` event.
-- [ ] One trace line per block per cycle.
-- [ ] The six calls, as the only way in, and the case files above; then spike 3.
+- [x] Spikes 1 and 2.
+- [x] The mailbox, with merging by room, and the six event kinds, `mission` among them.
+- [x] The seven steps, the one snapshot, and a pass that goes as far as it can.
+- [x] Gather, with each function's deadline and the 2-second default.
+- [x] Commit before send, and ask ids from mission, block, event and try.
+- [x] One set of block states and stores per mission, all sharing one queue, and a new mission on a `mission` event.
+- [x] One trace line per block per cycle.
+- [x] The six calls, as the only way in, and the case files above; then spike 3.
 
 **Waits on you.** Decisions 13 and 14.
 
@@ -327,9 +327,9 @@ Gone after this step: the hand-written zod shapes in `packages/spec/shapes/`.
 1. *Which generator?* Who reads a shape at run time: the host's routes parse with zod today. Try JSON Schema to zod, and JSON Schema to TypeScript types with a JSON Schema validator, on `strategy.schema.json` and `spot.order.schema.json`. Decides: the one whose output refuses exactly what the schema refuses, on the existing cases.
 
 **Do.**
-- [ ] The spike.
-- [ ] List every zod rule the JSON doesn't carry, and move each into the schema or to its owner.
-- [ ] Make the schemas the source; generate the TypeScript; a test that the generated files are current.
+- [x] The spike.
+- [x] List every zod rule the JSON doesn't carry, and move each into the schema or to its owner.
+- [x] Make the schemas the source; generate the TypeScript; a test that the generated files are current.
 
 **Waits on you.** Nothing; decided 2026-11-14.
 
@@ -397,12 +397,13 @@ Gone after this step: nothing in the running host.
 1. *Is a deadline checked on `clock.1s` exact enough?* Runtime.11 says a deadline is only as exact as its clock room. Run a case with a 20-second ask and `clock.1s` messages arriving 0 to 1,500 ms late. Decides: runtime.11 already says a deadline ends up to 1 second late plus that room's own delay; if an ask can end more than 2 seconds late, that delay is measured and named there, sent to you first.
 
 **Do.**
-- [ ] The spike.
-- [ ] The open asks table, `waiting`, and deadlines on `clock.1s`.
-- [ ] The five guards, rules 10 to 14.
-- [ ] The catch, the error climbing to the top, and `block.failed` and `block.cant_say` in the outbox, each fitting `room.journal.schema.json`.
-- [ ] A close retried, and `close_failed` after 3 tries.
-- [ ] `check(file, surface)`: runtime.15's whole table, with the self-read check added, refusing with the block's number and the reason; and `composer.refusal.ts`.
+- [x] The spike.
+- [x] The open asks table, `waiting`, and deadlines on `clock.1s`.
+- [x] The five guards: rules 11 to 14 built (13 and 14 on synthetic events until 6.7d, 6.8a and 6.8b bring their signals); rule 10 waits for 9.6a.
+- [x] The catch, the error climbing to the top, and `block.failed` and `block.cant_say` in the outbox, each fitting `room.journal.schema.json`.
+- [x] A close retried, and `close_failed` after 3 tries.
+- [x] `check(file, surface)`: runtime.15's whole table, with the self-read check added, refusing with the block's number and the reason; and `composer.refusal.schema.json`. A stop is matched coin by coin, refused naming the coin and the test that failed.
+- [x] A full run of kernel, spec and host-old on d3d5f3b: 20, 1,325 and 921 pass, 0 fail, 1,808 s (`context/reports/6.6-full-run.txt`). The first run on e876364 failed 30 backtests: the spec no longer bundled for the browser sandbox, fixed in 20aeb0e (`context/reports/6.6-full-run-1-failed.txt`).
 
 **Waits on you.** Nothing.
 
