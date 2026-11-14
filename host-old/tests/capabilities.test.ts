@@ -1,10 +1,13 @@
 // Build plan 1.5: capabilities, against docs/reference/threads/capabilities/overview.mdx. The valid threads, the
 // refused threads and the updates are read from the page, so the page and the code can't drift.
 import { afterEach, describe, expect, test } from "bun:test";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { asksForNothingNew, Manifest, parseStored } from "../src/threads/manifest";
+import { Database } from "bun:sqlite";
+import { migrate } from "../src/infrastructure/database";
+import { discoverReleases, listReleases } from "../src/threads/releases";
 import { spot } from "../src/modes/spot";
 import { Instrument } from "../src/threads/market";
 
@@ -114,7 +117,7 @@ describe("what must go together", () => {
     no({ ...EXT, capabilities: { simulated: true, statement: {} } });
   });
   test("a data thread can't sign", () => {
-    yes({ capabilities: { data: { topics: [{ name: "a", history_days: 0 }] } } });
+    yes({ capabilities: { data: { topics: [{ name: "a", history_days: 0, body: { type: "object", properties: { score: { type: "number" } } } }] } } });
     no({ ...ACCOUNT, permissions: ["wallet"], capabilities: { sign: { chains: ["eip155:1"], standards: ["eip712"] } } });
   });
   test("the words that left the manifest are refused, and so is an unknown permission", () => {
@@ -310,7 +313,7 @@ describe("rooms, tools, listens and calls (build plan 6.2b)", () => {
   test("a thread written against the kit declares its rooms, tools, listens and calls", () => {
     yes({ rooms: { "data.x.rain.{city}": { ...BODY, max: 500, history: "rain_history" } }, tools: { rain_history: { input: {}, output: {}, pure: true } }, listens: ["clock.5m"], calls: ["indicators.sma"] });
     // Its capabilities imply its rooms, so it names no old subject.
-    yes({ listens: ["clock.1m"], capabilities: { data: { topics: [{ name: "a", history_days: 0 }] } } });
+    yes({ listens: ["clock.1m"], capabilities: { data: { topics: [{ name: "a", history_days: 0, body: { type: "object", properties: { score: { type: "number" } } } }] } } });
   });
 
   test("the page's four refusals", () => {
@@ -323,3 +326,78 @@ describe("rooms, tools, listens and calls (build plan 6.2b)", () => {
     no({ calls: ["sma"] }, /<thread>\.<tool>/);
   });
 });
+
+describe("a room's shape is fixed once released (build plan 6.3b)", () => {
+  const BAR = { type: "object", properties: { close: { type: "number" } }, required: ["close"] };
+  const ROOM = "market.feed.{assets}.bar.{interval}";
+  const world = () => {
+    const root = mkdtempSync(join(tmpdir(), "agx-shape-"));
+    const db = new Database(":memory:", { strict: true });
+    migrate(db);
+    const log: { event: string; detail?: Record<string, unknown> }[] = [];
+    // Each release is the threads folder holding it, as an update ships it.
+    const ship = (version: string, rooms: Record<string, object>, topics?: object[]) => {
+      const dir = join(root, `threads-${version}`, "feed");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "agx.json"), JSON.stringify({ name: "feed", version, author: "t", hosts: [], permissions: [], rooms, ...(topics ? { capabilities: { data: { topics } } } : {}) }));
+      discoverReleases(db, join(root, `threads-${version}`), join(root, "data"), (event, detail) => void log.push({ event, detail }));
+      return log.at(-1)!;
+    };
+    return { db, ship, done: () => rmSync(root, { recursive: true, force: true }) };
+  };
+
+  test("an update changing the bar room's body is refused at install, naming it; under a new name it is accepted; the same again is accepted", () => {
+    // proves: threads/rooms/overview.12
+    const w = world();
+    expect(w.ship("1.0.0", { [ROOM]: { body: BAR } }).event).toBe("thread-installed");
+    const changed = w.ship("1.1.0", { [ROOM]: { body: { ...BAR, properties: { close: { type: "string" } } } } });
+    expect(changed.event).toBe("thread-refused");
+    expect(String(changed.detail?.reason)).toContain(`changes ${ROOM}`);
+    expect(String(changed.detail?.reason)).toContain(`${ROOM}.v2`);
+    // The new shape under a new name, beside the old room kept as it was.
+    expect(w.ship("1.2.0", { [ROOM]: { body: BAR }, [`${ROOM}.v2`]: { body: { ...BAR, properties: { close: { type: "string" } } } } }).event).toBe("thread-installed");
+    // The same room, the same body, again.
+    expect(w.ship("1.3.0", { [ROOM]: { body: BAR } }).event).toBe("thread-installed");
+    expect(listReleases(w.db).filter((r) => r.state === "installed").map((r) => r.version)).toEqual(["1.3.0"]);
+    w.done();
+  });
+
+  test("a topic's body is a room's body: changing it is refused", () => {
+    // proves: threads/rooms/overview.12
+    const w = world();
+    const topic = (body: object) => [{ name: "news-eth", history_days: 0, body }];
+    expect(w.ship("1.0.0", {}, topic({ type: "object", properties: { score: { type: "number" } } })).event).toBe("thread-installed");
+    const changed = w.ship("1.1.0", {}, topic({ type: "object", properties: { score: { type: "string" } } }));
+    expect(String(changed.detail?.reason)).toContain("changes data.feed.news-eth");
+    w.done();
+  });
+
+  test("a thread with an untyped data topic isn't installed", () => {
+    // proves: threads/rooms/overview.13, threads/capabilities/data.3
+    const r = made({ capabilities: { data: { topics: [{ name: "news-eth", history_days: 0 }] } } });
+    expect(r.success).toBe(false);
+    if (!r.success) expect(r.error.issues.map((i) => i.path.join(".")).join(" ")).toContain("capabilities.data.topics.0.body");
+    const w = world();
+    expect(w.ship("1.0.0", {}, [{ name: "news-eth", history_days: 0 }]).event).toBe("thread-refused");
+    w.done();
+  });
+
+  test("an empty schema takes anything, so a new release can't declare one for a topic or a room", () => {
+    // proves: threads/rooms/overview.13
+    const r = made({ capabilities: { data: { topics: [{ name: "news-eth", history_days: 0, body: {} }] } } });
+    expect(r.success ? "ok" : r.error.issues.map((i) => i.message).join("; ")).toContain("data.x.news-eth: an empty schema takes anything: declare the item's shape (rooms rule 13)");
+    const room = made({ rooms: { "data.x.rain": { body: {} } } });
+    expect(room.success ? "ok" : room.error.issues.map((i) => i.message).join("; ")).toContain("an empty schema takes anything");
+    const w = world();
+    const refused = w.ship("1.0.0", {}, [{ name: "news-eth", history_days: 0, body: {} }]);
+    expect(refused.event).toBe("thread-refused");
+    expect(String(refused.detail?.reason)).toContain("an empty schema takes anything");
+    w.done();
+  });
+
+  test("a release stored before this step with an untyped topic still reads, and its first schema is free", () => {
+    const stored = parseStored({ ...base, capabilities: { data: { topics: [{ name: "news-eth", history_days: 0 }] } } });
+    expect(stored.capabilities.data?.topics[0]?.body).toEqual({});
+  });
+});
+

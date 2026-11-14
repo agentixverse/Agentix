@@ -9,11 +9,39 @@
       "topics": [
         {
           "name": "news-eth",
-          "history_days": 3650
+          "history_days": 3650,
+          "body": {
+            "type": "object",
+            "properties": {
+              "score": {
+                "type": "number"
+              },
+              "heard_live": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "score"
+            ]
+          }
         },
         {
           "name": "news-now",
-          "history_days": 0
+          "history_days": 0,
+          "body": {
+            "type": "object",
+            "properties": {
+              "score": {
+                "type": "number"
+              },
+              "heard_live": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "score"
+            ]
+          }
         }
       ]
     }

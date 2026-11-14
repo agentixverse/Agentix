@@ -690,6 +690,14 @@ Assets in a list, and a trade as its mode's own JSON.
 - **The module:** 4,079,571 bytes, down from 5,069,819, importing nothing.
 - **Changed from the plan:** `a || b` where `b` is a number, accepted at save and can't say at run in 6.5, is now refused at save. Text read as a number is refused by the checker, worded "text where a number is expected", where the dry run said "on a sample of what it reads". `sort` takes numbers only.
 
+### 6.3b · A room's shape is fixed once released
+
+*Done 2026-11-14, in about an hour of the worker's time.*
+
+**What was built.** A data topic declares its item's `body` as a JSON Schema (the spec's manifest shape), and a manifest with an untyped one isn't installed. Each data room's items are checked against that schema at publish, in place of `anything` in `declared.ts`, now gone. At install, each room a release declares, its own and its topics', is compared with the same room in every stored release of that thread; a changed body is refused, naming the room and suggesting `.v2`. A new room name and an identical re-install are accepted. A release stored before this step with an untyped topic still reads, its body taken as the empty schema, and its first schema is free.
+
+- **Changed from the plan:** the comparison is with every stored release of the thread, not only the installed one, so a shape released once can't come back changed after an update in between.
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.

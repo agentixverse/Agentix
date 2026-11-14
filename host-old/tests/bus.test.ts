@@ -9,7 +9,8 @@ import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { clockFor, clockMs, startClockRooms } from "../src/infrastructure/clock";
-import { HOST_ROOMS } from "../src/infrastructure/declared";
+import { HOST_ROOMS, impliedRooms } from "../src/infrastructure/declared";
+import { Manifest } from "../src/threads/manifest";
 import { createGates } from "../src/infrastructure/gate";
 import { createRooms, type Declared, lastOf, Listener, RoomRefused, type RoomMessage } from "../src/infrastructure/rooms";
 import { CallRefused, createTools, type Delivered, type ToolSpec } from "../src/infrastructure/tools";
@@ -157,6 +158,19 @@ describe("rooms", () => {
     expect(() => r.publish(BINANCE, SOL, [barItem(1), barItem(2, { open: 1 })])).toThrow(/doesn't fit the room's schema/);
     expect(() => r.publish(BINANCE, SOL, [{ time: 1, body: { close: 1 } }])).toThrow(/isn't an item/);
     expect(r.newest(SOL)).toBeNull();
+  });
+
+  test("a topic's item whose body doesn't fit the topic's schema is refused at publish, and nothing is delivered", () => {
+    // proves: threads/rooms/overview.8, threads/rooms/overview.13
+    const news = Manifest.parse({ name: "news", version: "1.0.0", author: "t", hosts: [], permissions: [], capabilities: { data: { topics: [{ name: "news-eth", history_days: 0, body: { type: "object", properties: { score: { type: "number" } }, required: ["score"] } }] } } });
+    const declared: Declared[] = impliedRooms(news).map((x) => ({ thread: "news", pattern: x.pattern, check: x.check, max: 1000 }));
+    const r = createRooms({ declared: () => declared, log: () => {}, onWanted: () => {} });
+    const NEWS = { thread: "news", orb: 0, source: "news@1.0.0" };
+    r.publish(NEWS, "data.news.news-eth", [{ id: "1", time: 1, body: { score: 0.4 } }]);
+    expect(() => r.publish(NEWS, "data.news.news-eth", [{ id: "2", time: 2, body: { score: "high" } }])).toThrow(/doesn't fit the room's schema/);
+    expect(() => r.publish(NEWS, "data.news.news-eth", [{ id: "3", time: 3, body: {} }])).toThrow(/doesn't fit the room's schema/);
+    const newest = r.newest("data.news.news-eth")!;
+    expect("items" in newest && newest.items.map((i) => i.id)).toEqual(["1"]);
   });
 
   test("{orb} is filled in by the host, and only that orb's listeners may join", async () => {

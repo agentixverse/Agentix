@@ -240,7 +240,7 @@ describe("what a strategy reads", () => {
   const feed = (threads: string, name: string, more: object) => {
     mkdirSync(join(threads, name, "logic"), { recursive: true });
     writeFileSync(join(threads, name, "logic/worker.js"), `import { thread } from "agentix:thread";\nexport default thread({ serves: { items: () => ({ items: [] }) } });\n`);
-    writeFileSync(join(threads, name, "agx.json"), JSON.stringify({ name, version: "1.0.0", author: "t", hosts: [], permissions: [], listens: [], capabilities: { simulated: true, data: { topics: [{ name: "news-eth", history_days: 0 }] } }, ...more }));
+    writeFileSync(join(threads, name, "agx.json"), JSON.stringify({ name, version: "1.0.0", author: "t", hosts: [], permissions: [], listens: [], capabilities: { simulated: true, data: { topics: [{ name: "news-eth", history_days: 0, body: { type: "object", properties: { score: { type: "number" } } } }] } }, ...more }));
   };
   const reading = 'data("news", "score") > 1.0';
 

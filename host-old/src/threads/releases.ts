@@ -4,7 +4,7 @@ import { dirname, join, relative } from "node:path";
 import { canonicalHash, move, sha256, sqlList } from "@agentix/kernel";
 import { Refusal } from "../tradespace/errors";
 import { RELEASE_REVOKED, releaseMachine, type ReleaseState } from "../lifecycle/machines";
-import { Manifest, asksForNothingNew, parseStored } from "./manifest";
+import { Manifest, asksForNothingNew, parseStored, releasedBodies } from "./manifest";
 import { scan, type ScanReport } from "./scan";
 
 type Log = (event: string, detail?: Record<string, unknown>) => void;
@@ -180,6 +180,25 @@ export function discoverReleases(db: Database, threadsDir: string, dataDir: stri
   }
 }
 
+/**
+ * A room released once keeps its body's schema (rooms rule 12): a new shape is a new room name, such as
+ * `….v2`. Compared with the same room in every stored release of this thread, whatever its state.
+ */
+export function changedRooms(db: Database, manifest: Manifest): string[] {
+  const next = releasedBodies(manifest);
+  const changed = new Set<string>();
+  for (const r of listReleases(db).filter((x) => x.name === manifest.name)) {
+    for (const [room, body] of Object.entries(releasedBodies(r.manifest))) {
+      // A new release can't declare an empty schema (manifest.ts, `broken`), so a stored `{}` is only ever
+      // parseStored's default for a topic stored before 6.3b with no schema: it released no shape to keep,
+      // and its first schema is free.
+      const untyped = typeof body === "object" && body !== null && Object.keys(body).length === 0;
+      if (!untyped && room in next && canonicalHash(next[room]) !== canonicalHash(body)) changed.add(room);
+    }
+  }
+  return [...changed].sort();
+}
+
 function admit(
   db: Database,
   manifest: Manifest,
@@ -187,6 +206,10 @@ function admit(
   hash: string,
   log: Log
 ) {
+  const changed = changedRooms(db, manifest);
+  if (changed.length) {
+    throw new Error(`a released room's shape never changes, so this release changes ${changed.join(", ")}: give the new shape a new room name, such as ${changed[0]}.v2 (rooms rule 12)`);
+  }
   const { id } = db
     .query(
       "INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES (?, ?, ?, ?, 'found', ?) RETURNING id"

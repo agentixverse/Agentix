@@ -34,7 +34,7 @@ export const Capabilities = z.strictObject({
     .describe("Market data: bars, quotes, depth, marks and funding."),
   data: z
     .strictObject({
-      topics: some(z.strictObject({ name: z.string().regex(/^[a-z0-9-]+$/).describe("Lowercase letters, digits and `-`."), history_days: days.describe("How many days of past it serves. `0` means it only exists live.") })).describe("At least one topic."),
+      topics: some(z.strictObject({ name: z.string().regex(/^[a-z0-9-]+$/).describe("Lowercase letters, digits and `-`."), history_days: days.describe("How many days of past it serves. `0` means it only exists live."), body: z.record(z.string(), z.unknown()).describe("The JSON Schema of each item's body. Required: an untyped topic isn't installed, and every item is checked against it when it is published. Once released, it never changes: a new shape is a new topic.") })).describe("At least one topic."),
     })
     .optional()
     .describe("Data rooms of its own, by topic."),

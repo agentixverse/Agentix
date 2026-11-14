@@ -30,6 +30,8 @@ export const CAPABILITY_TOOLS: readonly string[] = ["bars", "quote", "depth", "m
 /** The tools that move money: only the door calls them (tools rule 1). */
 export const MONEY_TOOLS: readonly string[] = ["trade", "cancel", "transfer"];
 
+const isEmpty = (schema: unknown) => typeof schema === "object" && schema !== null && Object.keys(schema).length === 0;
+
 /** What is wrong with a manifest, per the spec's tables. Each answer is one rule. */
 function broken(m: Manifest): string[] {
   const c = m.capabilities;
@@ -72,6 +74,10 @@ function broken(m: Manifest): string[] {
     [!!m.network && !!m.requires, "a thread is a network or an extension, not both"],
     // rooms, tools, listens and calls (manifest "Refused when"; build plan 6.2b)
     ...Object.keys(m.rooms ?? {}).map((room): [boolean, string] => [room.split(".")[1] !== m.name, `${room}: a thread publishes only under its own name, as <kind>.${m.name}.…`]),
+    // An empty schema takes anything, so it types nothing (rooms rule 13). Checked here, on a new release
+    // only: a stored release keeps the shape it was released with (parseStored).
+    ...Object.entries(m.rooms ?? {}).map(([room, r]): [boolean, string] => [isEmpty(r.body), `${room}: an empty schema takes anything: declare the item's shape (rooms rule 13)`]),
+    ...(c.data?.topics ?? []).map((t): [boolean, string] => [isEmpty(t.body), `data.${m.name}.${t.name}: an empty schema takes anything: declare the item's shape (rooms rule 13)`]),
     ...Object.keys(m.tools ?? {}).map((tool): [boolean, string] => [CAPABILITY_TOOLS.includes(tool), `${tool}: a tool of its own can't take a name a capability owns`]),
     ...(m.calls ?? []).map((tool): [boolean, string] => [!/^[a-z0-9][a-z0-9-]*\.[a-z_][a-z0-9_]*$/.test(tool), `${tool}: a call names a tool as <thread>.<tool>`]),
     ...(m.calls ?? []).map((tool): [boolean, string] => [MONEY_TOOLS.includes(tool.split(".")[1] ?? ""), `${tool}: only the door calls a tool that moves money`]),
@@ -98,6 +104,10 @@ function withoutOldBus(raw: unknown): unknown {
   const m = z.record(z.string(), z.unknown()).safeParse(raw);
   if (!m.success) return raw;
   const { publishes: _p, subscribes: _s, reads: _r, ...rest } = m.data;
+  // A topic stored before build plan 6.3b may have no body schema. It stays readable; its items are checked
+  // against the empty schema, which takes anything, as they were. A new release must declare one.
+  const data = z.object({ data: z.object({ topics: z.array(z.record(z.string(), z.unknown())) }).passthrough() }).passthrough().safeParse(rest.capabilities);
+  if (data.success) rest.capabilities = { ...data.data, data: { ...data.data.data, topics: data.data.data.topics.map((t) => ({ body: {}, ...t })) } };
   const caps = z.object({ trade: z.record(z.string(), z.looseObject({ order_types: z.array(z.string()) })) }).passthrough().safeParse(rest.capabilities);
   if (!caps.success) return rest;
   const trade = Object.fromEntries(Object.entries(caps.data.trade).map(([mode, settings]) => [mode, { ...settings, order_types: settings.order_types.map((t) => (t === "stop" ? "stop_loss" : t)) }]));
@@ -125,6 +135,14 @@ export function fitsNetwork(extension: Manifest, network: Manifest): boolean {
   const id = extension.requires.network.slice(0, at);
   const range = extension.requires.network.slice(at + 1);
   return id === network.network.id && Bun.semver.satisfies(network.version, range);
+}
+
+/** Each room a manifest releases, by name, with its body's schema: its own rooms and its data topics' (rooms rule 12). */
+export function releasedBodies(m: Manifest): Record<string, unknown> {
+  return {
+    ...Object.fromEntries(Object.entries(m.rooms ?? {}).map(([pattern, room]) => [pattern, room.body])),
+    ...Object.fromEntries((m.capabilities.data?.topics ?? []).map((t) => [`data.${m.name}.${t.name}`, t.body])),
+  };
 }
 
 /** True if this release asks for nothing the installed one didn't have, per the spec's table. */

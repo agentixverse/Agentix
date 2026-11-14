@@ -38,10 +38,10 @@ The sizes are guesses, measured against what already happened: the old host, eve
 | Size | Steps in phases 6 to 11 | Each | All of them |
 |---|---|---|---|
 | Small | 2 | up to an hour | about 2 hours |
-| Medium | 18 | one to two hours | about 27 hours |
+| Medium | 17 | one to two hours | about 25 hours |
 | Large | 25 | two to four hours | about 75 hours |
 
-**Phases 6 to 11, 45 steps, about 104 hours, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
+**Phases 6 to 11, 44 steps, about 102 hours, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
 
 When a step finishes, the history records how long it really took, and the guesses for the steps after it are corrected from that.
 
@@ -51,7 +51,7 @@ When a step finishes, the history records how long it really took, and the guess
 |---|---|
 | Built | sectors, orbs, threads in sandboxes, the door, the kill switch, reconciliation, the paper venue, tests in the studio, and strategies as flat blocks. `spot` is the one built mode, and it has traded on the Binance test network |
 | Written but not built | the composer's connections, formulas and runtime, the order block, mission journals and one scout per mission. Phase 6's foundation and rooms and tools are built; the tree and selector checks are in review |
-| Next | step 6.3b |
+| Next | step 6.4b |
 
 | Phase | Is | Steps | Size |
 |---|---|---|---|
@@ -250,44 +250,7 @@ One file per block and per group, so a new block is one new file and nothing els
 
 Steps 6.1e and 6.3 to 6.6b build the composer itself, in Rust, and can be tested with no host. Steps 6.2a to 6.2e moved the old host and its threads onto rooms and tools (built). Steps 6.7a to 6.10b join the composer to the host.
 
-**The order to build them in.** Mostly by number, with two changes: 6.4a, then 6.5, then 6.3 and 6.3c (all four built), then 6.3b, then 6.4b, since a connection's names are values a formula reads, so formulas come before connections, and both come before blocks run; and 6.7c before 6.7b, since the scout's journal needs the mission's states; 6.2e after 6.2d, which moved the last readers of the old addresses (built), so 6.2e can delete MCP outright. 6.1e needs 6.1a's schemas. 6.1d and 6.2a to 6.2e need nothing from the Rust steps, so a second worker can take them side by side with 6.1e to 6.6b.
-
-#### 6.3b A room's shape is fixed once released
-
-**What it is.** Every room, topic and tool a thread declares has a JSON Schema, so the composer knows the type of every name a strategy reads, and a room's body schema never changes once it is released: a new shape is a new room name. The host refuses at install a thread that breaks either.
-
-**Size.** medium
-
-**Read first.** `docs/reference/threads/rooms/overview.mdx` rules 8, 12 and 13 · `docs/reference/threads/manifest.mdx` "Refused when" · `docs/reference/threads/capabilities/data.mdx` rule 3 · `docs/reference/composer/connections.mdx` rule 13 and "The type of every name" · `host-old/src/threads/manifest.ts` · the release store, `host-old/src/threads/releases.ts` · `host-old/src/infrastructure/declared.ts` (`c.data.topics`, checked today with `anything`)
-
-**Finished shape.**
-
-Exists after this step:
-- At install, host-old compares each room's `body` schema with the same room in every stored release of that thread, and refuses a changed one, naming the room (rooms rule 12). A new room name is accepted, and an identical re-install is.
-- A data topic declares its item's `body` as a JSON Schema in the manifest's `data.topics`, and a manifest with an untyped topic is refused at install (rooms rule 13; data rule 3; manifest "Refused when"). The spec's capabilities shape gains the field.
-- Each data room's items are checked against the topic's schema at publish, in place of today's `anything` in `declared.ts` (rooms rule 8).
-- The fixture threads and shipped threads with data topics declare their schemas: `news-feed`, and any other the tests install.
-
-Gone after this step:
-- `anything` as a data room's check in `host-old/src/infrastructure/declared.ts`.
-
-**Spikes.** None.
-
-**Do.**
-- [ ] Failing tests for each Done-when case, named for their rules.
-- [ ] The topic's `body` in the spec's capabilities shape, and the refusal at install.
-- [ ] The comparison against stored releases, at install.
-- [ ] The publish check from the topic's schema.
-- [ ] Schemas on the fixtures' topics.
-
-**Waits on you.** Nothing: the owner set both rules on 2026-11-13.
-
-**Done when.**
-- An update changing the body of the bar room, `market.<thread>.{assets}.bar.{interval}`, is refused at install, naming it; the same update with the new shape under `….bar.{interval}.v2` is accepted; an identical re-install is accepted.
-- A thread with an untyped data topic is refused at install, and a topic item whose body doesn't fit its schema is refused at publish.
-- The cases of rooms overview rules 12 and 13 pass in `host-old/tests/capabilities.test.ts` and `host-old/tests/bus.test.ts`.
-
----
+**The order to build them in.** Mostly by number, with two changes: 6.4a, then 6.5, then 6.3, 6.3c and 6.3b (all five built), then 6.4b, since a connection's names are values a formula reads, so formulas come before connections, and both come before blocks run; and 6.7c before 6.7b, since the scout's journal needs the mission's states; 6.2e after 6.2d, which moved the last readers of the old addresses (built), so 6.2e can delete MCP outright. 6.1e needs 6.1a's schemas. 6.1d and 6.2a to 6.2e need nothing from the Rust steps, so a second worker can take them side by side with 6.1e to 6.6b.
 
 #### 6.4b Blocks and groups run, with their seven states
 
@@ -2491,7 +2454,7 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | Outside assistants | nothing: the endpoint and `mcp.token` were removed by decision 46 (6.2d) | nothing | — |
 | Agents' reads | every read-only tool on the orb and of each data thread, through `call`, as evidence cut at 64 KB, recorded as `agent.read` with its tool and input in the sector's journal (6.2d) | in the mission's journal with the answer, `agentix.journal`, and a tool to listen to a room (6.7b). Showing them in the views | 6.7b, 8.1a |
 | `agx test` | `bun run agx test`, with `call` and `subscribe`: what answers, a room against its history, a `pure` tool twice (6.2d); orders through `call` as the door, and `fault-dex` on the kit (6.2e) | A page drawing the same report | 9.3 |
-| A thread's data | rooms and `call` in the host (6.2a); `agentix:thread`, with the rooms and tools a capability implies (6.2b); `paper-net`, `paper-dex` and `binance-testnet` on the kit, its pushed bars held in a Durable Object, the host's readers on tools and its listeners on rooms, and a kit paper account speaking on the clock (6.2c); agents and `agx test` on the same two verbs, `sandboxes.read` and the MCP client gone (6.2d); every thread on the kit, test fixtures included, and the old subjects, the old kit, MCP, the address reads and the old manifest fields gone (6.2e) | nothing | — |
+| A thread's data | rooms and `call` in the host (6.2a); each data topic typed by its `body` schema, an untyped one refused at install and every item checked at publish, and a released room's body fixed, a changed one refused at install by name (6.3b); `agentix:thread`, with the rooms and tools a capability implies (6.2b); `paper-net`, `paper-dex` and `binance-testnet` on the kit, its pushed bars held in a Durable Object, the host's readers on tools and its listeners on rooms, and a kit paper account speaking on the clock (6.2c); agents and `agx test` on the same two verbs, `sandboxes.read` and the MCP client gone (6.2d); every thread on the kit, test fixtures included, and the old subjects, the old kit, MCP, the address reads and the old manifest fields gone (6.2e) | nothing | — |
 | A thread's store | `store`, a binding of its own: a thread's keys in `thread_store`, one store per thread, 100 MB (6.2c) | read-only in a test (store rule 4), when a test becomes a replay (6.10a) | 6.10a |
 | The scout before an opening | `sectors.scout_on`, and `judge()` at the door | one scout per mission, which speaks only when a block asks | 6.7b, 6.8c |
 | Outbound network | `hosts` in the manifest | showing them at install | 9.2d |

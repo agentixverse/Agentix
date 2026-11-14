@@ -41,8 +41,6 @@ export function schemaCheck(schema: object): Check {
   return (value) => (validate(value) ? null : `${validate.errors?.[0]?.instancePath || "/"} ${validate.errors?.[0]?.message ?? "doesn't fit"}`);
 }
 
-const anything: Check = () => null;
-
 /** The host's own rooms. */
 export const HOST_ROOMS: readonly Declared[] = [
   { thread: "host", pattern: "clock.{interval}", check: zodCheck(ClockBody), max: DEFAULT_MAX },
@@ -62,8 +60,8 @@ export function impliedRooms(m: Manifest): { pattern: string; check: Check; hist
     ...(md?.intervals?.length ? [{ pattern: `market.${m.name}.{assets}.bar.{interval}`, check: shape("room.bar"), history: "bars" }] : []),
     ...(md?.quotes ? [{ pattern: `market.${m.name}.{assets}.quote`, check: shape("room.quote") }] : []),
     ...(md?.depth ? [{ pattern: `market.${m.name}.{assets}.depth`, check: shape("room.depth") }] : []),
-    // A data room's body is the topic's own: the page gives it no schema of ours.
-    ...(c.data?.topics ?? []).map((t) => ({ pattern: `data.${m.name}.${t.name}`, check: anything, history: "items" })),
+    // A data room's body is the topic's own schema, which every topic declares (rooms rule 13; data rule 3).
+    ...(c.data?.topics ?? []).map((t) => ({ pattern: `data.${m.name}.${t.name}`, check: schemaCheck(t.body), history: "items" })),
     ...(c.trade ? [{ pattern: "orders.{orb}.report", check: shape("room.orders-report") }] : []),
     ...(c.statement ? [{ pattern: "statement.{orb}", check: shape("room.statement") }] : []),
   ];

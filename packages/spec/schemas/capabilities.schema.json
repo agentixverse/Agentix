@@ -68,11 +68,20 @@
                 "minimum": 0,
                 "maximum": 9007199254740991,
                 "description": "How many days of past it serves. `0` means it only exists live."
+              },
+              "body": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {},
+                "description": "The JSON Schema of each item's body. Required: an untyped topic isn't installed, and every item is checked against it when it is published. Once released, it never changes: a new shape is a new topic."
               }
             },
             "required": [
               "name",
-              "history_days"
+              "history_days",
+              "body"
             ],
             "additionalProperties": false
           },
