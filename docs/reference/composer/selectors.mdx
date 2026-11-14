@@ -3,7 +3,7 @@ title: "Selectors"
 description: "How a block is found. CSS-like selectors, matched over the strategy's tree the way a browser matches them over a web page."
 ---
 
-<Note>**Settled, partly built.** Built in the composer (build plan 6.4a): the tree, the adapter, matching on a snapshot in tree order, and the save checks on the selectors a block writes in `on_pass`. A branch of an `if` is a node with no type, found by its title. `$("…")` in a formula is built (6.5). Not built: the scout's `select` (6.7d), and a mission's live snapshot (6.6a). [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built in the composer (build plan 6.4a): the tree, the adapter, matching in tree order on the pass's view, and the save checks on the selectors a block writes in `on_pass`. A branch of an `if` is a node with no type, found by its title. `$("…")` in a formula is built (6.5). Not built: the scout's `select` (6.7d), and a mission's live snapshot (6.6a). [How to read the spec](/reference/conventions).</Note>
 
 A selector finds blocks and groups in a strategy's tree, written as a CSS-like selector. The composer holds the tree as a tree of nodes, and the selector engine of Servo, Mozilla's browser engine, matches over it, as it does over a web page.
 
@@ -74,7 +74,7 @@ The composer's own code is one small adapter, which lets the engine read a node 
 
 1. **A selector matches blocks and groups,** never connections.
 2. **Matches come back in tree order,** the order of their numbers.
-3. **A selector is matched on the cycle's snapshot.** Nothing it reads changes while the cycle runs.
+3. **A selector is matched on the pass's view:** the connections as the cycle began, and the states and stores that the blocks before it in the pass wrote ([the runtime](/reference/composer/runtime#rules), rules 3 and 4). A `set` isn't in that view until the pass commits (blocks rule 13).
 4. **A selector sees one mission.** A property such as `state` is that mission's. In a formula or `on_pass`, it is the mission being run. In the scout's tools, it is the mission the scout belongs to.
 5. **A selector that doesn't parse is refused,** at save or when the scout calls, with the engine's own reason.
 6. **At save, every name a selector uses must exist:** each type is one of the six, each title and tag is on a block, and each property is one of those on Blocks. One that names nothing is refused.

@@ -2,13 +2,20 @@
 //! through `$()` and `self` (blocks rules 5 and 7; strategy-file `keep`). At most 16 values, each at most
 //! 1 KB of JSON (blocks "What is bounded"; decision 43).
 //!
-//! The mission's block states live in `block::Mission` (6.4b); 6.6a gives one per mission, here.
+//! One mission of a program, with its block states and stores (missions.6, missions.8): `Instance`, one per
+//! `mission` event, many per program. Its fills are what the door has said of its orders, so whether it holds
+//! anything is worked out here, from the mission's own door events (runtime Fields, Step).
 //!
-//! Spec: docs/reference/composer/blocks/overview.mdx "Store and properties", "What is bounded", rules 5, 7, 12.
-use crate::block::Run;
+//! Spec: docs/reference/composer/blocks/overview.mdx "Store and properties", "What is bounded", rules 5, 7, 12;
+//! docs/reference/composer/missions.mdx rules 6, 8 and 11.
+use crate::block::{Mission, Run, State};
 use crate::formula::Wants;
-use ego_tree::NodeId;
+use crate::shapes::To;
+use crate::tree::Node;
+use ego_tree::{NodeId, Tree};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 /// A store holds at most this many values.
 pub const STORE_VALUES: usize = 16;
@@ -33,5 +40,48 @@ pub fn keep(run: &mut Run, id: NodeId) {
             }
             Err(why) => run.trace.push(format!("{number} can't keep {key}: {why}")),
         }
+    }
+}
+
+/// What the door has filled for one of the mission's orders, by the ask's id: the order's side, and how much
+/// has filled so far, in the base's smallest unit. The door says the total each time, so it replaces.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct Fill {
+    pub side: String,
+    pub filled: String,
+}
+
+/// One mission's blocks and stores, and its fills.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct Instance {
+    pub mission: Mission,
+    pub fills: BTreeMap<String, Fill>,
+}
+
+/// Every mission of a program, by its id. The ids come from the host's `mission` events, so the order they
+/// were started in is the order they run in.
+pub type Instances = BTreeMap<i64, Instance>;
+
+impl Instance {
+    /// A mission that has started: every block idle, nothing filled.
+    pub fn new(id: i64, tree: &Tree<Node>) -> Self {
+        Instance { mission: Mission::new(id, tree), fills: BTreeMap::new() }
+    }
+
+    /// Whether fills show a holding; an unreadable or overflowing amount is not evidence of being flat.
+    pub fn holds(&self) -> Result<bool, String> {
+        let mut net = 0i128;
+        for (id, fill) in &self.fills {
+            let qty: i128 = fill.filled.parse().map_err(|_| format!("fill {id} has an unreadable amount"))?;
+            let delta = if fill.side == "buy" { qty } else { qty.checked_neg().ok_or("fill amount overflow")? };
+            net = net.checked_add(delta).ok_or("fill total overflow")?;
+        }
+        Ok(net > 0)
+    }
+
+    /// Whether something of the mission's is at the door and not yet settled (runtime Step, "in_flight").
+    pub fn in_flight(&self) -> bool {
+        let waiting = |p: &crate::block::Props| p.state == State::Waiting && p.out.as_ref().is_some_and(|o| o.to == To::Door);
+        self.mission.blocks.values().chain(self.mission.coins.values().flat_map(|coin| coin.blocks.values())).any(|p| waiting(p))
     }
 }

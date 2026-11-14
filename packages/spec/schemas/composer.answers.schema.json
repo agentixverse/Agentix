@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "composer.answers.schema.json",
+  "type": "object",
+  "properties": {
+    "answers": {
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "connection": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The function connection that asked."
+              },
+              "answered_at": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "Milliseconds since the epoch: when the answer arrived, in the same clock as an item's time."
+              },
+              "output": {
+                "description": "The tool's output."
+              }
+            },
+            "required": [
+              "connection",
+              "answered_at",
+              "output"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "connection": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The function connection that asked."
+              },
+              "answered_at": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "Milliseconds since the epoch: when the answer arrived, in the same clock as an item's time."
+              },
+              "error": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "message"
+                ],
+                "additionalProperties": false,
+                "description": "The tool's error, in place of an output."
+              }
+            },
+            "required": [
+              "connection",
+              "answered_at",
+              "error"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "description": "One answer for each call of the gather answer. A call with no answer is one that gave none."
+    }
+  },
+  "required": [
+    "answers"
+  ],
+  "additionalProperties": false,
+  "title": "The tool answers",
+  "description": "The answers to a gather answer's calls."
+}

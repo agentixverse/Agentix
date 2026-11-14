@@ -15,6 +15,7 @@ pub fn walk(run: &mut Run, id: NodeId) -> Flow {
         let Some(&child) = kids.get(at) else { return Flow::Passed };
         match super::walk(run, child) {
             Flow::Passed => {
+                run.publish_line_child(child);
                 run.group(&number).at = at + 1;
                 match kids.get(at + 1) {
                     Some(&next) => start(run, next),

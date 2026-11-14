@@ -33,7 +33,8 @@ fn every_strategy_case() {
         for c in cases {
             n += 1;
             let answer: Value = serde_json::from_str(&check(&c["strategy"].to_string(), "{}")).unwrap();
-            let refused = c["refused_by"] == "schema" || c["step"].as_str().is_some_and(|s| BUILT.contains(&s));
+            let refused = c["refused_by"] == "schema" || c["step"].as_str().is_some_and(|s| BUILT.contains(&s))
+                || c["name"] == "an expectation whose normal is past its limit";
             if answer["passed"] == refused {
                 wrong.push(format!("{}: {}: {answer}", path.file_name().unwrap().to_string_lossy(), c["name"]));
             }
@@ -146,10 +147,29 @@ fn answer_agrees_with_its_schema() {
     agrees::<shapes::Answer>("composer.answer", &[
         (json!({ "answer": "idle" }), true),
         (json!({ "answer": "gather", "calls": [{ "connection": "sma50", "tool": "indicators.sma", "input": {}, "deadline_ms": 2000 }] }), true),
-        (json!({ "answer": "commit", "save": { "any": "thing" }, "outbox": [{ "id": "k", "mission": 1, "block": "1.2", "to": "door", "body": {} }] }), true),
+        (json!({ "answer": "commit", "save": { "any": "thing" }, "outbox": [{ "id": "k", "mission": 1, "block": "1.2", "to": "door", "body": {} }], "trace": trace() }), true),
+        (json!({ "answer": "commit", "save": {}, "outbox": [], "trace": { "event": "e", "lines": [], "notes": [] }, "extra": 1 }), false),
+        (json!({ "answer": "commit", "save": {}, "outbox": [] }), false),
         (json!({ "answer": "idle", "extra": 1 }), false),
-        (json!({ "answer": "commit", "save": {}, "outbox": [{ "id": "k", "mission": 1, "block": "1.2", "to": "nowhere", "body": {} }] }), false),
+        (json!({ "answer": "commit", "save": {}, "outbox": [{ "id": "k", "mission": 1, "block": "1.2", "to": "nowhere", "body": {} }], "trace": trace() }), false),
+        (json!({ "answer": "refused", "error": "commit_too_large", "reason": "too big", "bytes": 5000001, "limit": 5000000 }), true),
+        (json!({ "answer": "refused", "error": "some_other_error", "reason": "too big", "bytes": 5000001, "limit": 5000000 }), false),
         (json!({ "answer": "sleep" }), false),
+    ]);
+}
+
+/// A trace that one block moved, and one note, as a commit carries it.
+fn trace() -> Value {
+    json!({ "event": "e1", "lines": [{ "mission": 1, "block": "1.2", "from": "listening", "to": "waiting" }], "notes": ["1.2 waits: the door says sent"] })
+}
+
+#[test]
+fn answers_agrees_with_its_schema() {
+    agrees::<shapes::Answers>("composer.answers", &[
+        (json!({ "answers": [{ "connection": "sma50", "answered_at": 1793106000500_i64, "output": 101.5 }] }), true),
+        (json!({ "answers": [{ "connection": "sma50", "answered_at": 1793106000500_i64, "error": { "kind": "venue_down", "message": "x" } }] }), true),
+        (json!({ "answers": [{ "connection": "sma50", "output": 101.5 }] }), false),
+        (json!({ "answers": [{ "connection": "sma50", "answered_at": 1, "output": 1, "error": { "kind": "k", "message": "m" } }] }), false),
     ]);
 }
 
@@ -354,7 +374,7 @@ fn every_connection_case() {
                     connection::function_names(g["answer"].as_object().map(|_| &g["answer"]), 0.0, 0.0)
                 } else {
                     let items = g["items"].as_array().cloned().unwrap_or_default();
-                    connection::room_names(&items, g["error"].as_str(), g["last_seen"].as_f64(), g["now"].as_f64().unwrap_or(0.0))
+                    connection::room_names(&items, g["error"].as_str(), g["now"].as_f64().unwrap_or(0.0))
                 };
                 match seen {
                     Ok(v) => {
@@ -547,7 +567,7 @@ fn run_block_cases(file: &str, at_least: usize) {
                     }
                     step.replies.push(serde_json::from_value(reply).unwrap());
                 }
-                group::pass(&doc, &t, &mut m, &step)
+                group::pass(&doc, &t, &agentix_composer::formula::Programs::default(), &mut m, &step)
             };
             let said = format!("{:#?}", passed.trace);
             for (n, want) in e["states"].as_object().into_iter().flatten() {
@@ -616,4 +636,534 @@ fn run_block_cases(file: &str, at_least: usize) {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+// ── runtime-cycle.json: a program run through its calls as a host runs it (runtime "Cases", build plan 6.6a) ──
+
+/// Every case runs twice: the same events give the same answers, byte for byte (overview.20). Then each answer is
+/// what its case expects.
+#[test]
+fn every_runtime_cycle_case() {
+    let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/runtime-cycle.json")).unwrap()).unwrap();
+    assert!(cases.len() >= 10, "{} cases", cases.len());
+    for case in &cases {
+        let name = case["name"].as_str().unwrap();
+        let first = execute(case);
+        assert_eq!(first, execute(case), "{name}: the same events gave different answers");
+        expect(name, case["expect"].as_array().unwrap(), &first);
+    }
+}
+
+/// Runs a case's script through the library's calls, as the host does: `load`, `take`, `next`, `answer`. A
+/// restart calls `load` again with the save of the last commit, or with nothing for a program that starts over.
+/// Returns each answer's text, in order.
+fn execute(case: &Value) -> Vec<String> {
+    use agentix_composer::{answer, load, next, take};
+    let file = case["strategy"].to_string();
+    let name = case["name"].as_str().unwrap();
+    let loaded: Value = serde_json::from_str(&load(&file, "")).unwrap();
+    assert!(loaded.get("refused").is_none(), "{name}: refused {loaded}");
+    let mut answers: Vec<String> = vec![];
+    let mut last_save = String::new();
+    for op in case["script"].as_array().unwrap() {
+        let before = answers.len();
+        if let Some(event) = op.get("take") {
+            let refused = take(&event.to_string());
+            assert!(refused.is_empty(), "{name}: the event was refused: {refused}");
+        } else if op == "next" {
+            answers.push(next());
+        } else if let Some(calls) = op.get("answer") {
+            answers.push(answer(&calls.to_string()));
+        } else if let Some(restart) = op.get("restart") {
+            let saved = if restart == "last" { last_save.clone() } else { String::new() };
+            let loaded: Value = serde_json::from_str(&load(&file, &saved)).unwrap();
+            assert!(loaded.get("refused").is_none(), "{name}: the restart was refused {loaded}");
+            continue;
+        } else {
+            panic!("{name}: an unknown script step {op}");
+        }
+        if answers.len() > before {
+            let got: Value = serde_json::from_str(answers.last().unwrap()).unwrap();
+            if got["answer"] == "commit" {
+                last_save = got["save"].to_string();
+            }
+        }
+    }
+    answers
+}
+
+/// Whether `actual` has every field `expected` names, with the same value.
+fn includes(actual: &Value, expected: &Value) -> bool {
+    expected.as_object().unwrap().iter().all(|(key, value)| actual.get(key) == Some(value))
+}
+
+/// Each answer is what its case says: its kind, its calls, its outbox, its lines and its notes.
+fn expect(name: &str, expected: &[Value], answers: &[String]) {
+    let got: Vec<Value> = answers.iter().map(|a| serde_json::from_str(a).unwrap()).collect();
+    assert_eq!(got.len(), expected.len(), "{name}: {} answers, {} expected: {got:?}", got.len(), expected.len());
+    for (i, (g, e)) in got.iter().zip(expected).enumerate() {
+        assert_eq!(g["answer"], e["answer"], "{name}, answer {i}: {g}");
+        if let Some(calls) = e.get("calls") {
+            let calls = calls.as_array().unwrap();
+            let got_calls = g["calls"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+            assert_eq!(got_calls.len(), calls.len(), "{name}, answer {i}: the calls are {g}");
+            for (c, ec) in got_calls.iter().zip(calls) {
+                assert!(includes(c, ec), "{name}, answer {i}: call {c} isn't {ec}");
+            }
+        }
+        if let Some(outbox) = e.get("outbox") {
+            let outbox = outbox.as_array().unwrap();
+            let got_outbox = g["outbox"].as_array().unwrap();
+            assert_eq!(got_outbox.len(), outbox.len(), "{name}, answer {i}: the outbox is {}", g["outbox"]);
+            for (a, ea) in got_outbox.iter().zip(outbox) {
+                assert!(includes(a, ea), "{name}, answer {i}: outbox entry {a} isn't {ea}");
+            }
+        }
+        if let Some(k) = e.get("outbox_same_as").and_then(Value::as_u64) {
+            assert_eq!(g["outbox"], got[k as usize]["outbox"], "{name}, answer {i}: the outbox isn't answer {k}'s");
+        }
+        for line in e.get("lines").and_then(Value::as_array).into_iter().flatten() {
+            let lines = g["trace"]["lines"].as_array().unwrap();
+            assert!(lines.iter().any(|l| includes(l, line)), "{name}, answer {i}: no line {line} in {}", g["trace"]);
+        }
+        for text in e.get("notes_has").and_then(Value::as_array).into_iter().flatten() {
+            let text = text.as_str().unwrap();
+            let notes = g["trace"]["notes"].as_array().unwrap();
+            assert!(notes.iter().any(|n| n.as_str().unwrap().contains(text)), "{name}, answer {i}: no note with {text:?} in {}", g["trace"]["notes"]);
+        }
+    }
+}
+
+/// Who reads each name is known at load (runtime rule 14): the listeners map, built from the formulas.
+#[test]
+fn the_listeners_are_known_at_load() {
+    use agentix_composer::cycle::Program;
+    let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/runtime-cycle.json")).unwrap()).unwrap();
+    let program = Program::load(&cases[0]["strategy"], &Value::Null).ok().unwrap();
+    let listeners = program.listeners();
+    assert_eq!(listeners["sol"], std::collections::BTreeSet::from(["1.1".to_string()]), "sol is read by block 1.1, and only it");
+    assert_eq!(listeners["sma"], std::collections::BTreeSet::from(["1.1".to_string()]), "sma is read by block 1.1");
+    assert!(!listeners.contains_key("1.0"), "a number read by no formula isn't a name");
+}
+
+/// Door, agent, edit and mission events queue, and none is merged or dropped (runtime rule 13; decision 14). Two
+/// door answers and an agent's call arrive while a gather is out: each is taken after it, in order, and journaled.
+// proves: composer/runtime.13
+#[test]
+fn a_door_or_agent_event_is_never_merged_or_dropped() {
+    use agentix_composer::{answer, load, next, take};
+    let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/runtime-cycle.json")).unwrap()).unwrap();
+    let file = cases[0]["strategy"].to_string();
+    assert!(load(&file, "").contains("\"rooms\""));
+    let bar = |k: i64| json!({ "id": format!("b{k}"), "time": k * 60_000, "body": { "close": 100.0 + k as f64 } });
+    let list = json!({ "kind": "data", "id": "d5", "room": "market.binance.SOL-USDT.bar.1m", "items": (1..=5).map(bar).collect::<Vec<_>>() });
+    assert!(take(&list.to_string()).is_empty());
+    let gather: Value = serde_json::from_str(&next()).unwrap();
+    assert_eq!(gather["answer"], "gather", "{gather}");
+    for door in ["dd", "dd2"] {
+        assert!(take(&json!({ "kind": "door", "id": door, "ask": "ask_nobody", "status": "done" }).to_string()).is_empty());
+    }
+    assert!(take(&json!({ "kind": "agent", "id": "ag", "mission": 1, "tool": "fill", "input": {} }).to_string()).is_empty());
+    let answered: Value = serde_json::from_str(&answer(&json!({ "answers": [{ "connection": "sma", "answered_at": 300_500, "output": 103.0 }] }).to_string())).unwrap();
+    assert_eq!(answered["answer"], "commit", "{answered}");
+    for event in ["dd", "dd2", "ag"] {
+        let kind = if event == "ag" { "agent" } else { "door" };
+        let commit: Value = serde_json::from_str(&next()).unwrap();
+        assert_eq!(commit["answer"], "commit", "{commit}");
+        assert_eq!(commit["outbox"][0]["id"], format!("journal.{event}.{kind}"), "the {event} event is journaled, not dropped: {commit}");
+    }
+    assert_eq!(serde_json::from_str::<Value>(&next()).unwrap()["answer"], "idle");
+}
+
+/// A group under `each` runs a copy per coin; what the composer can't run yet is refused, by its part, at load: several
+/// coins with no group running `each` over them, a function over several coins with no group running `each` over them,
+/// a group that runs `each` over one room, and an `each` inside an `each` (line rule 2; connections rules 8 and 12).
+// proves: composer/groups/line.2
+#[test]
+fn what_a_copy_cannot_run_yet_is_refused_at_load() {
+    use agentix_composer::cycle::Program;
+    let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/runtime-cycle.json")).unwrap()).unwrap();
+    let coin = cases.iter().find(|c| c["name"].as_str().is_some_and(|n| n.contains("one copy per coin"))).unwrap();
+    let refused = |file: &Value| Program::load(file, &Value::Null).err().unwrap_or_default().join("\n");
+    assert!(Program::load(&coin["strategy"], &Value::Null).is_ok(), "the copies load");
+    let mut outside = coin["strategy"].clone();
+    let per_coin = outside["tree"].clone();
+    outside["tree"] = json!({ "type": "line", "title": "top", "children": [per_coin, { "type": "logic", "title": "all at once", "pass": "coins.latest.body.close > 1.0" }] });
+    assert!(Program::load(&outside, &Value::Null).is_ok(), "a block outside a copy sees every coin together (connections rule 8): {}", refused(&outside));
+    let mut no_each = coin["strategy"].clone();
+    no_each["tree"].as_object_mut().unwrap().remove("each");
+    assert!(refused(&no_each).contains("covers 2 coins, which needs a group that runs each over it"), "{}", refused(&no_each));
+    let mut over_one = coin["strategy"].clone();
+    over_one["tree"]["each"] = json!("venue");
+    assert!(refused(&over_one).contains("runs each over venue, which isn't a connection over several coins"), "{}", refused(&over_one));
+    let mut nested = coin["strategy"].clone();
+    nested["tree"] = json!({ "type": "line", "title": "top", "children": [{ "type": "line", "title": "outer", "each": "coins", "children": [{ "type": "line", "title": "inner", "each": "coins", "children": [{ "type": "logic", "title": "b", "pass": "true" }] }] }] });
+    assert!(refused(&nested).contains("runs each inside another each"), "{}", refused(&nested));
+}
+
+/// An order inside a coin's copy trades that coin: its body carries the copy's list, and its ask is the copy's own
+/// (connections rule 10; line rule 2). The same block in another copy is a different ask.
+// proves: composer/connections.10
+#[test]
+fn an_order_in_a_copy_trades_its_own_coin() {
+    use agentix_composer::{answer, load, next, take};
+    let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/runtime-cycle.json")).unwrap()).unwrap();
+    let coin = cases.iter().find(|c| c["name"].as_str().is_some_and(|n| n.contains("one copy per coin"))).unwrap();
+    assert!(load(&coin["strategy"].to_string(), "").contains("\"rooms\""));
+    let bars = |room: &str| json!({ "kind": "data", "id": format!("d-{room}"), "room": room, "items": (1..=5).map(|k: i64| json!({ "id": format!("b{k}"), "time": k * 60_000, "body": { "close": 100.0 + k as f64 } })).collect::<Vec<_>>() });
+    take(&json!({ "kind": "mission", "id": "m1", "mission": 1 }).to_string());
+    next();
+    take(&bars("market.binance.binance:SOL-binance:USDT.bar.1m").to_string());
+    next();
+    let commit: Value = serde_json::from_str(&answer(&json!({ "answers": [{ "connection": "sma", "answered_at": 300_500, "output": { "jobs": [103.0] } }] }).to_string())).unwrap();
+    assert_eq!(commit["answer"], "commit", "{commit}");
+    let order = &commit["outbox"][0];
+    assert_eq!(order["block"], "1.2@binance:SOL-binance:USDT", "{commit}");
+    assert_eq!(order["body"]["coin"], json!(["binance:SOL", "binance:USDT"]), "{commit}");
+    assert_eq!(order["body"]["via"], "venue", "{commit}");
+}
+
+#[test]
+fn outside_each_names_give_the_coin_list() {
+    // proves: composer/connections.8
+    // A block outside a group that runs `each` over a connection reads every coin together, as a list in asset order
+    // (connections rule 8). `check`'s names say so: the connection is the list, each coin's names are under `name[]`,
+    // and inside a copy the same connection is that coin's own names.
+    let surface = json!({ "rooms": { "market.binance.{assets}.bar.1h": { "body": { "type": "object", "properties": { "close": { "type": "number" } }, "required": ["close"] }, "max": 200 } } });
+    let strategy = json!({
+        "agentix": 1,
+        "name": "outside",
+        "directions": "A block outside the copies sees every coin.",
+        "explore": { "every": "1h" },
+        "connections": { "majors": { "room": "market.binance.{assets}.bar.1h", "assets": [["binance:BTC", "binance:USDT"], ["binance:ETH", "binance:USDT"]], "last": 200, "wake": "each" } },
+        "tree": { "type": "line", "title": "outside", "children": [
+            { "type": "line", "title": "per coin", "each": "majors", "children": [{ "type": "logic", "title": "in copy", "pass": "majors.latest.body.close > 0.0" }] },
+            { "type": "logic", "title": "outside view", "pass": "majors.map(c, c.latest.body.close).size() > 0" }
+        ] }
+    });
+    let answer: Value = serde_json::from_str(&check(&strategy.to_string(), &surface.to_string())).unwrap();
+    assert_eq!(answer["passed"], true, "{answer}");
+    let names = &answer["names"];
+    assert_eq!(names["majors"]["type"], "array", "{names}");
+    assert_eq!(names["majors[].latest.body.close"]["type"], "number", "{names}");
+    assert_eq!(names["majors.latest.body.close"]["type"], "number", "the copy's own coin: {names}");
+}
+
+/// Runtime rule 17: a commit over the host's limit on one write is refused by name. The save holds a held answer of
+/// about 5.1 million units, so the commit is over `WRITE_LIMIT`. Nothing is saved or sent, the refusal stays until the
+/// program is loaded again, and a fresh load runs again.
+#[test]
+fn a_commit_over_the_write_limit_is_refused_by_name() {
+    // proves: composer/runtime.17
+    use agentix_composer::{answer, load, next, take};
+    let file = json!({
+        "agentix": 1,
+        "name": "refusal",
+        "directions": "A commit too large for one write.",
+        "explore": { "every": "1h" },
+        "connections": {
+            "bars": { "room": "market.x.bar", "last": 5, "wake": "each" },
+            "sma": { "function": "indicators.sma", "when": "bars", "deadline": "2s", "input": "{'values': bars.range.map(b, b.body.close), 'period': 1}" }
+        },
+        "tree": { "type": "line", "title": "t", "children": [{ "type": "logic", "title": "l", "pass": "sma.latest > 0.0" }] }
+    });
+    let loaded: Value = serde_json::from_str(&load(&file.to_string(), "")).unwrap();
+    assert!(loaded["refused"].is_null(), "{loaded}");
+    let data = json!({ "kind": "data", "id": "d1", "room": "market.x.bar", "items": [{ "id": "1", "time": 100, "body": { "close": 1.0 } }] });
+    assert_eq!(take(&data.to_string()), "");
+    let gather: Value = serde_json::from_str(&next()).unwrap();
+    assert_eq!(gather["answer"], "gather", "{gather}");
+    let big = "a".repeat(5_100_000);
+    let answers = json!({ "answers": [{ "connection": "sma", "answered_at": 500, "output": { "value": big } }] });
+    let refused: Value = serde_json::from_str(&answer(&answers.to_string())).unwrap();
+    assert_eq!(refused["answer"], "refused", "{refused:.200}");
+    assert_eq!(refused["error"], "commit_too_large");
+    assert_eq!(refused["limit"], 5_000_000);
+    assert!(refused["bytes"].as_u64().unwrap() > 5_000_000, "{refused:.200}");
+    assert!(refused.get("save").is_none() && refused.get("outbox").is_none(), "nothing is saved or sent");
+    let again: Value = serde_json::from_str(&next()).unwrap();
+    assert_eq!(again["answer"], "refused", "the refusal stays: {again:.200}");
+    let fresh: Value = serde_json::from_str(&load(&file.to_string(), "")).unwrap();
+    assert!(fresh["refused"].is_null());
+    let idle: Value = serde_json::from_str(&next()).unwrap();
+    assert_eq!(idle["answer"], "idle", "a fresh load runs again: {idle}");
+}
+
+#[test]
+fn unreadable_saved_state_is_refused() {
+    let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/runtime-cycle.json")).unwrap()).unwrap();
+    let file = cases[0]["strategy"].to_string();
+    let result: Value = serde_json::from_str(&agentix_composer::load(&file, "{broken")).unwrap();
+    assert_eq!(result["rooms"], json!([]));
+    assert!(result["refused"][0].as_str().unwrap().contains("the saved state isn't readable"), "{result}");
+}
+
+#[test]
+fn a_function_error_keeps_the_last_good_answer_for_later_cycles() {
+    let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/runtime-cycle.json")).unwrap()).unwrap();
+    let mut case = cases.into_iter().find(|c| c["name"].as_str().unwrap().starts_with("a missed deadline means")).unwrap();
+    case["script"][7] = json!({"answer": {"answers": [{"connection":"sma", "answered_at":360500, "error":{"kind":"venue_down", "message":"unavailable"}}]}});
+    case["expect"][4]["notes_has"] = json!(["answered an error"]);
+    let answers = execute(&case);
+    expect("a function error preserves the last good answer", case["expect"].as_array().unwrap(), &answers);
+    let commits: Vec<Value> = answers.iter().map(|s| serde_json::from_str(s).unwrap()).collect();
+    assert_eq!(commits[2]["save"]["answers"], commits[4]["save"]["answers"], "an error must not replace the held answer");
+}
+
+#[test]
+fn unreadable_fill_does_not_look_flat() {
+    use agentix_composer::instance::{Fill, Instance};
+    let mut inst = Instance { mission: Default::default(), fills: Default::default() };
+    inst.fills.insert("ask-1".into(), Fill { side: "buy".into(), filled: "not-an-amount".into() });
+    assert!(inst.holds().unwrap_err().contains("ask-1"));
+}
+
+#[test]
+fn unknown_holdings_block_entries_but_allow_exits() {
+    use agentix_composer::{block::{Mission, Step}, formula::Programs, group, tree};
+    for (side, expected_asks) in [("buy", 0), ("sell", 1)] {
+        let doc = json!({"tree": {"type":"line", "title":"test", "children":[{
+            "type":"order", "title":"order", "via":"venue", "bound":"once",
+            "fields":{"side":side,"type":"market","qty":{"cel":"1.0"}},
+            "ask":{"deadline":"1h","catch":"up"}
+        }]}});
+        let tree = tree::read(&doc).unwrap();
+        let mut mission = Mission::new(1, &tree);
+        let step = Step { event:"e".into(), holds:true, holds_error:Some("fill is unreadable".into()), ..Default::default() };
+        let result = group::pass(&doc, &tree, &Programs::default(), &mut mission, &step);
+        assert_eq!(result.outbox.len(), expected_asks, "{side}: {:?}", result.trace);
+        if side == "buy" { assert!(result.trace.iter().any(|line| line.contains("fill is unreadable")), "{:?}", result.trace); }
+    }
+}
+
+#[test]
+fn a_job_error_preserves_its_last_good_answer() {
+    let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/runtime-cycle.json")).unwrap()).unwrap();
+    let mut case = cases.into_iter().find(|c| c["name"].as_str().unwrap().starts_with("a missed deadline means")).unwrap();
+    case["script"][7] = json!({"answer":{"answers":[{"connection":"sma","answered_at":360500,"output":{"jobs":[{"error":"unavailable"}]}}]}});
+    case["expect"][4]["notes_has"] = json!(["answered an error"]);
+    let answers = execute(&case);
+    expect("a job error preserves its held answer", case["expect"].as_array().unwrap(), &answers);
+    let answers: Vec<Value> = answers.iter().map(|a| serde_json::from_str(a).unwrap()).collect();
+    assert_eq!(answers[2]["save"]["answers"], answers[4]["save"]["answers"]);
+}
+
+#[test]
+fn unknown_holdings_keep_old_if_branch_and_its_exit_active() {
+    use agentix_composer::{block::{Mission, Step}, formula::Programs, group, tree};
+    let doc = json!({"tree":{"type":"line","children":[{"type":"if","children":[
+        {"guard":"x > 0", "children":[{"type":"order","title":"exit","via":"venue","bound":"once","fields":{"side":"sell","type":"market","qty":{"cel":"1.0"}},"ask":{"deadline":"1h","catch":"up"}}]},
+        {"children":[{"type":"order","title":"entry","via":"venue","bound":"once","fields":{"side":"buy","type":"market","qty":{"cel":"1.0"}},"ask":{"deadline":"1h","catch":"up"}}]}
+    ]}]}});
+    let tree = tree::read(&doc).unwrap();
+    let mut mission = Mission::new(1, &tree);
+    let programs = Programs::default();
+    let first: Step = serde_json::from_value(json!({"event":"one","names":{"x":1},"route":[],"holds":true,"holds_error":"unreadable fill"})).unwrap();
+    let initial = group::pass(&doc, &tree, &programs, &mut mission, &first);
+    assert!(initial.outbox.iter().any(|a| a.body.pointer("/order/side") == Some(&json!("sell"))), "old branch exit must run: {:?}", initial.trace);
+    let second: Step = serde_json::from_value(json!({"event":"two","names":{"x":0},"holds":true,"holds_error":"unreadable fill"})).unwrap();
+    let result = group::pass(&doc, &tree, &programs, &mut mission, &second);
+    assert!(result.trace.iter().any(|s| s.contains("holds its branch")), "{:?}", result.trace);
+    assert!(!result.outbox.iter().any(|a| a.body.get("close").is_some()), "no synthetic close when holdings are unknown");
+    assert!(!result.outbox.iter().any(|a| a.body.pointer("/order/side") == Some(&json!("buy"))), "no new entry");
+}
+
+#[test]
+fn unknown_holdings_do_not_stop_an_all_groups_exit() {
+    use agentix_composer::{block::{Mission, Step}, formula::Programs, group, tree};
+    let doc = json!({"tree":{"type":"all","title":"protect","children":[{"type":"order","title":"exit","via":"venue","bound":"once","fields":{"side":"sell","type":"market","qty":{"cel":"1.0"}},"ask":{"deadline":"1h","catch":"up"}}]}});
+    let tree = tree::read(&doc).unwrap();
+    let mut mission = Mission::new(1, &tree);
+    let step = Step { event:"e".into(), holds:true, holds_error:Some("fill is unreadable".into()), ..Default::default() };
+    let result = group::pass(&doc, &tree, &Programs::default(), &mut mission, &step);
+    assert!(result.outbox.iter().any(|a| a.body.pointer("/order/side") == Some(&json!("sell"))), "exit must run: {:?}", result.trace);
+}
+
+#[test]
+fn unknown_holdings_allow_exit_that_becomes_ready_after_switch_request() {
+    use agentix_composer::{block::{Mission, Step}, formula::Programs, group, tree};
+    let doc = json!({"tree":{"type":"line","children":[{"type":"if","children":[
+        {"guard":"x > 0", "children":[
+            {"type":"logic","title":"wait for exit","pass":"ready"},
+            {"type":"order","title":"exit","via":"venue","bound":"once","fields":{"side":"sell","type":"market","qty":{"cel":"1.0"}},"ask":{"deadline":"1h","catch":"up"}}
+        ]},
+        {"children":[{"type":"order","title":"entry","via":"venue","bound":"once","fields":{"side":"buy","type":"market","qty":{"cel":"1.0"}},"ask":{"deadline":"1h","catch":"up"}}]}
+    ]}]}});
+    let tree = tree::read(&doc).unwrap();
+    let mut mission = Mission::new(1, &tree);
+    let programs = Programs::default();
+    let initial: Step = serde_json::from_value(json!({"event":"one","names":{"x":1,"ready":false},"holds":true,"holds_error":"unreadable fill"})).unwrap();
+    let first = group::pass(&doc, &tree, &programs, &mut mission, &initial);
+    assert!(first.outbox.is_empty(), "exit not yet ready: {:?}", first.outbox);
+    let switched: Step = serde_json::from_value(json!({"event":"two","names":{"x":0,"ready":true},"holds":true,"holds_error":"unreadable fill"})).unwrap();
+    let result = group::pass(&doc, &tree, &programs, &mut mission, &switched);
+    assert!(result.trace.iter().any(|s| s.contains("holds its branch")), "{:?}", result.trace);
+    assert_eq!(result.outbox.len(), 1, "only the old branch exit: {:?}", result.outbox);
+    assert_eq!(result.outbox[0].body.pointer("/order/side"), Some(&json!("sell")), "no synthetic close or new entry: {:?}", result.outbox);
+}
+
+#[test]
+fn expectation_normal_must_not_exceed_limit() {
+    let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/strategy-news-exit.json")).unwrap()).unwrap();
+    let case = cases.iter().find(|c| c["name"] == "an expectation whose normal is past its limit").unwrap();
+    let mut file = case["strategy"].clone();
+    let invalid: Value = serde_json::from_str(&check(&file.to_string(), "{}")).unwrap();
+    assert_eq!(invalid["passed"], false, "{invalid}");
+    let refusal = invalid["refusals"].as_array().unwrap().iter().find(|r| r["pointer"].as_str().unwrap_or("").ends_with("/expect/slippage_bps/normal")).expect("normal range refusal");
+    assert_eq!(refusal["block"], "1.2");
+    assert!(refusal["reason"].as_str().unwrap().contains("exceeds limit"));
+    file["tree"]["children"][1]["expect"]["slippage_bps"]["normal"] = json!(50);
+    let equal: Value = serde_json::from_str(&check(&file.to_string(), "{}")).unwrap();
+    assert!(!equal["refusals"].as_array().is_some_and(|r| r.iter().any(|x| x["reason"].as_str().unwrap_or("").contains("exceeds limit"))), "{equal}");
+}
+
+#[test]
+fn load_repeats_file_only_validation_and_rejects_bad_saved_data() {
+    use agentix_composer::{load, next};
+    let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/runtime-cycle.json")).unwrap()).unwrap();
+    let valid = cases[0]["strategy"].clone();
+    let load_json = |file: &str, saved: &str| -> Value { serde_json::from_str(&load(file, saved)).unwrap() };
+    assert!(load_json(&valid.to_string(), "").get("refused").is_none());
+    let malformed = load_json("{bad", "");
+    assert!(malformed["refused"].to_string().contains("isn't JSON"), "{malformed}");
+    assert_eq!(serde_json::from_str::<Value>(&next()).unwrap()["answer"], "idle", "failed load clears old program");
+    let mut missing = valid.clone();
+    missing.as_object_mut().unwrap().remove("agentix");
+    assert!(load_json(&missing.to_string(), "").get("refused").is_some(), "missing required field");
+    let mut too_many = valid.clone();
+    too_many["tree"]["children"] = Value::Array((0..501).map(|i| json!({"type":"logic","title":format!("item {i}")})).collect());
+    let limited = load_json(&too_many.to_string(), "");
+    assert!(limited["refused"].to_string().contains("over 500"), "{limited}");
+    for saved in ["{broken", r#"{"missions":"wrong"}"#] {
+        let bad = load_json(&valid.to_string(), saved);
+        assert!(bad["refused"].to_string().contains("saved state isn't readable"), "{bad}");
+    }
+}
+
+#[test]
+fn mixed_job_results_keep_failed_coin_and_update_successful_coin() {
+    use agentix_composer::{answer, load, next, take};
+    let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/runtime-cycle.json")).unwrap()).unwrap();
+    let case = cases.iter().find(|c| c["name"].as_str().unwrap().starts_with("a missed deadline means")).unwrap();
+    let loaded: Value = serde_json::from_str(&load(&case["strategy"].to_string(), "")).unwrap();
+    assert!(loaded.get("refused").is_none(), "{loaded}");
+    assert!(take(&case["script"][0]["take"].to_string()).is_empty());
+    next();
+    let mut sol = case["script"][2]["take"].clone();
+    let mut eth = sol.clone();
+    eth["room"] = json!(eth["room"].as_str().unwrap().replace("SOL", "ETH"));
+    eth["id"] = json!("eth5");
+    for event in [&sol, &eth] { assert!(take(&event.to_string()).is_empty()); }
+    let gather: Value = serde_json::from_str(&next()).unwrap();
+    assert_eq!(gather["calls"][0]["input"]["jobs"].as_array().unwrap().len(), 2, "{gather}");
+    let first: Value = serde_json::from_str(&answer(&json!({"answers":[{"connection":"sma","answered_at":300500,"output":{"jobs":[103.0, 203.0]}}]}).to_string())).unwrap();
+    let held = first["save"]["answers"].clone();
+    sol = case["script"][5]["take"].clone();
+    eth = sol.clone();
+    eth["room"] = json!(eth["room"].as_str().unwrap().replace("SOL", "ETH"));
+    eth["id"] = json!("eth6");
+    for event in [&sol, &eth] { assert!(take(&event.to_string()).is_empty()); }
+    let gather: Value = serde_json::from_str(&next()).unwrap();
+    assert_eq!(gather["calls"][0]["input"]["jobs"].as_array().unwrap().len(), 2, "{gather}");
+    let second: Value = serde_json::from_str(&answer(&json!({"answers":[{"connection":"sma","answered_at":360500,"output":{"jobs":[{"error":"unavailable"}, 204.0]}}]}).to_string())).unwrap();
+    let after = &second["save"]["answers"];
+    let keys: Vec<_> = held.as_object().unwrap().keys().cloned().collect();
+    assert_eq!(keys.len(), 2, "{held}");
+    let sol_key = keys.iter().find(|k| k.contains("SOL")).unwrap();
+    let eth_key = keys.iter().find(|k| k.contains("ETH")).unwrap();
+    assert_eq!(after[sol_key], held[sol_key], "failed coin keeps its previous answer");
+    assert_ne!(after[eth_key], held[eth_key], "successful coin gets its new answer");
+    assert!(second["trace"]["notes"].to_string().contains("answered an error"));
+}
+
+#[test]
+fn clock_wakes_and_times_out_an_ask_in_an_each_copy() {
+    use agentix_composer::{answer, load, next, take};
+    let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/runtime-cycle.json")).unwrap()).unwrap();
+    let case = cases.iter().find(|c| c["name"].as_str().is_some_and(|n| n.contains("one copy per coin"))).unwrap();
+    let loaded: Value = serde_json::from_str(&load(&case["strategy"].to_string(), "")).unwrap();
+    assert!(loaded.get("refused").is_none(), "{loaded}");
+    take(&case["script"][0]["take"].to_string()); next();
+    take(&case["script"][2]["take"].to_string());
+    let gather: Value = serde_json::from_str(&next()).unwrap();
+    assert_eq!(gather["answer"], "gather");
+    let first: Value = serde_json::from_str(&answer(&case["script"][4]["answer"].to_string())).unwrap();
+    assert_eq!(first["outbox"].as_array().unwrap().len(), 1, "{first}");
+    take(&json!({"kind":"clock","id":"before-timeout","room":"clock.1s","time":3899999}).to_string());
+    let before: Value = serde_json::from_str(&next()).unwrap();
+    assert_eq!(before["answer"], "idle", "deadline must not fire early: {before}");
+    take(&json!({"kind":"clock","id":"timeout-clock","room":"clock.1s","time":3900000}).to_string());
+    let timed: Value = serde_json::from_str(&next()).unwrap();
+    assert_eq!(timed["answer"], "commit", "a copy's deadline must wake a cycle: {timed}");
+    assert!(timed["trace"].to_string().contains("timeout"), "{timed}");
+}
+
+#[test]
+fn door_answer_reaches_the_coin_copy_that_asked() {
+    use agentix_composer::{answer, load, next, take};
+    let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/runtime-cycle.json")).unwrap()).unwrap();
+    let case = cases.iter().find(|c| c["name"].as_str().is_some_and(|n| n.contains("one copy per coin"))).unwrap();
+    let loaded: Value = serde_json::from_str(&load(&case["strategy"].to_string(), "")).unwrap();
+    assert!(loaded.get("refused").is_none(), "{loaded}");
+    take(&case["script"][0]["take"].to_string()); next();
+    take(&case["script"][2]["take"].to_string()); next();
+    let asked: Value = serde_json::from_str(&answer(&case["script"][4]["answer"].to_string())).unwrap();
+    let id = asked["outbox"][0]["id"].as_str().unwrap();
+    assert!(take(&json!({"kind":"door","id":"reply","ask":id,"status":"done","filled":"1"}).to_string()).is_empty());
+    let replied: Value = serde_json::from_str(&next()).unwrap();
+    assert_eq!(replied["answer"], "commit", "{replied}");
+    assert!(replied["trace"]["lines"].as_array().unwrap().iter().any(|line| line["block"].as_str().unwrap_or("").contains("1.2@") && line["to"] == "passed"), "the copy must settle its answer: {replied}");
+}
+
+/// Staged writes are in memory until commit: a commit refused for size sends nothing from its pass, including the ask
+/// the pass made after an earlier block wrote its store (runtime rules 7 and 17). This is the composer's answer, not a
+/// host rollback: the host's persistence and send are 6.8b's.
+#[test]
+fn a_refused_commit_sends_nothing_from_the_pass() {
+    use agentix_composer::{answer, load, next, take};
+    let file = json!({
+        "agentix": 1, "name": "refusal-staged", "directions": "A pass that stages a write and asks, then is refused.",
+        "explore": { "every": "1h" },
+        "connections": {
+            "bars": { "room": "market.x.bar", "last": 5, "wake": "each" },
+            "sma": { "function": "indicators.sma", "when": "bars", "deadline": "2s", "input": "{'values': bars.range.map(b, b.body.close), 'period': 1}" },
+            "venue": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] }
+        },
+        "tree": { "type": "line", "title": "t", "children": [
+            { "type": "logic", "title": "stage", "pass": "true", "keep": { "peak": "1.0" } },
+            { "type": "order", "title": "buy", "via": "venue", "bound": "once", "fields": { "side": "buy", "type": "market", "qty": { "cel": "1.0" } }, "ask": { "deadline": "1h", "catch": "up" } },
+            { "type": "order", "title": "sell", "via": "venue", "bound": "once", "fields": { "side": "sell", "type": "market", "qty": { "cel": "1.0" } }, "ask": { "deadline": "1h", "catch": "up" } }
+        ] }
+    });
+    assert!(load(&file.to_string(), "").contains("\"rooms\""));
+    take(&json!({ "kind": "mission", "id": "m1", "mission": 1 }).to_string());
+    let started: Value = serde_json::from_str(&next()).unwrap();
+    assert_eq!(started["answer"], "commit", "{started}");
+    let bars = json!({ "kind": "data", "id": "d1", "room": "market.x.bar", "items": [{ "id": "1", "time": 100, "body": { "close": 1.0 } }] });
+    assert!(take(&bars.to_string()).is_empty());
+    assert_eq!(serde_json::from_str::<Value>(&next()).unwrap()["answer"], "gather");
+    let big = "a".repeat(5_100_000);
+    let refused: Value = serde_json::from_str(&answer(&json!({ "answers": [{ "connection": "sma", "answered_at": 500, "output": { "jobs": [{ "value": big }] } }] }).to_string())).unwrap();
+    assert_eq!(refused["answer"], "refused", "{:.200}", refused);
+    assert!(refused.get("outbox").is_none() && refused.get("save").is_none(), "a refused commit carries neither the asks nor the save");
+    assert_eq!(serde_json::from_str::<Value>(&next()).unwrap()["answer"], "refused", "the refusal stays until a load");
+}
+
+/// In memory, a later child's failure leaves the writes its earlier siblings staged in the mission, as the existing
+/// commit does: the pass changes nothing it wasn't already going to (runtime rule 7). No ask goes out for the failed one.
+#[test]
+fn a_failed_child_keeps_the_writes_its_earlier_siblings_staged() {
+    use agentix_composer::{block::{Mission, State, Step}, formula::Programs, group, tree};
+    let doc = json!({ "tree": { "type": "line", "title": "t", "children": [
+        { "type": "logic", "title": "stage", "pass": "true", "keep": { "peak": "1.0" } },
+        { "type": "order", "title": "bad", "via": "venue", "bound": "once", "fields": { "side": "buy", "type": "market", "qty": { "cel": "0.0" } }, "ask": { "deadline": "1h", "catch": "up" } }
+    ] } });
+    let tree = tree::read(&doc).unwrap();
+    let mut mission = Mission::new(1, &tree);
+    let result = group::pass(&doc, &tree, &Programs::default(), &mut mission, &Step { event: "e".into(), ..Default::default() });
+    assert_eq!(mission.blocks["1.1"].store, json!({ "peak": 1.0 }), "the earlier sibling's write is kept: {:?}", result.trace);
+    assert_eq!(mission.state("1.2"), State::Idle, "its catch handed the failure up: {:?}", result.trace);
+    assert!(result.trace.iter().any(|line| line.starts_with("1 failed")), "the failure reaches the top: {:?}", result.trace);
+    assert!(result.outbox.iter().all(|a| format!("{:?}", a.to) == "Scout"), "no door order goes out for the failed child: {:?}", result.outbox);
+    assert_eq!(result.outbox.len(), 1, "only the failure reaches the scout (composer rule 18): {:?}", result.outbox);
 }

@@ -1,0 +1,4346 @@
+[
+  {
+    "name": "a bar with one exploration and two runs alive runs all three, in the order they started, in one cycle",
+    "proves": [
+      "composer/runtime.1",
+      "composer/runtime.4",
+      "composer/runtime.6"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "one-cycle",
+      "directions": "Buy strength on SOL.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "sol": {
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 5,
+          "wake": "each"
+        },
+        "sma": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "sol.latest.body.close > sma.latest"
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "exit after buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          }
+        ]
+      }
+    },
+    "script": [
+      {
+        "take": {
+          "kind": "mission",
+          "id": "m1",
+          "mission": 1
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "mission",
+          "id": "m2",
+          "mission": 2
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "mission",
+          "id": "m3",
+          "mission": 3
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "data",
+          "id": "d5",
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "items": [
+            {
+              "id": "b1",
+              "time": 60000,
+              "body": {
+                "close": 101.0
+              }
+            },
+            {
+              "id": "b2",
+              "time": 120000,
+              "body": {
+                "close": 102.0
+              }
+            },
+            {
+              "id": "b3",
+              "time": 180000,
+              "body": {
+                "close": 103.0
+              }
+            },
+            {
+              "id": "b4",
+              "time": 240000,
+              "body": {
+                "close": 104.0
+              }
+            },
+            {
+              "id": "b5",
+              "time": 300000,
+              "body": {
+                "close": 105.0
+              }
+            }
+          ]
+        }
+      },
+      "next",
+      {
+        "answer": {
+          "answers": [
+            {
+              "connection": "sma",
+              "answered_at": 300500,
+              "output": 103.0
+            }
+          ]
+        }
+      }
+    ],
+    "expect": [
+      {
+        "answer": "commit",
+        "outbox": []
+      },
+      {
+        "answer": "commit",
+        "outbox": []
+      },
+      {
+        "answer": "commit",
+        "outbox": []
+      },
+      {
+        "answer": "gather",
+        "calls": [
+          {
+            "connection": "sma",
+            "deadline_ms": 2000,
+            "input": {
+              "values": [
+                101.0,
+                102.0,
+                103.0,
+                104.0,
+                105.0
+              ],
+              "period": 3
+            }
+          }
+        ]
+      },
+      {
+        "answer": "commit",
+        "outbox": [
+          {
+            "mission": 1,
+            "block": "1.2",
+            "to": "door"
+          },
+          {
+            "mission": 2,
+            "block": "1.2",
+            "to": "door"
+          },
+          {
+            "mission": 3,
+            "block": "1.2",
+            "to": "door"
+          }
+        ],
+        "lines": [
+          {
+            "mission": 1,
+            "block": "1.2",
+            "to": "waiting"
+          },
+          {
+            "mission": 2,
+            "block": "1.2",
+            "to": "waiting"
+          },
+          {
+            "mission": 3,
+            "block": "1.2",
+            "to": "waiting"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a bar that arrives while a cycle gathers replaces the held message, and the next cycle reads it; a list already posted ends at Store",
+    "proves": [
+      "composer/runtime.1",
+      "composer/runtime.2"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "one-cycle",
+      "directions": "Buy strength on SOL.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "sol": {
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 5,
+          "wake": "each"
+        },
+        "sma": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "sol.latest.body.close > sma.latest"
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "exit after buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          }
+        ]
+      }
+    },
+    "script": [
+      {
+        "take": {
+          "kind": "mission",
+          "id": "m1",
+          "mission": 1
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "data",
+          "id": "d5",
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "items": [
+            {
+              "id": "b1",
+              "time": 60000,
+              "body": {
+                "close": 101.0
+              }
+            },
+            {
+              "id": "b2",
+              "time": 120000,
+              "body": {
+                "close": 102.0
+              }
+            },
+            {
+              "id": "b3",
+              "time": 180000,
+              "body": {
+                "close": 103.0
+              }
+            },
+            {
+              "id": "b4",
+              "time": 240000,
+              "body": {
+                "close": 104.0
+              }
+            },
+            {
+              "id": "b5",
+              "time": 300000,
+              "body": {
+                "close": 105.0
+              }
+            }
+          ]
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "data",
+          "id": "d6",
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "items": [
+            {
+              "id": "b2",
+              "time": 120000,
+              "body": {
+                "close": 102.0
+              }
+            },
+            {
+              "id": "b3",
+              "time": 180000,
+              "body": {
+                "close": 103.0
+              }
+            },
+            {
+              "id": "b4",
+              "time": 240000,
+              "body": {
+                "close": 104.0
+              }
+            },
+            {
+              "id": "b5",
+              "time": 300000,
+              "body": {
+                "close": 105.0
+              }
+            },
+            {
+              "id": "b6",
+              "time": 360000,
+              "body": {
+                "close": 106.0
+              }
+            }
+          ]
+        }
+      },
+      {
+        "answer": {
+          "answers": [
+            {
+              "connection": "sma",
+              "answered_at": 300500,
+              "output": 103.0
+            }
+          ]
+        }
+      },
+      "next",
+      {
+        "answer": {
+          "answers": [
+            {
+              "connection": "sma",
+              "answered_at": 360500,
+              "output": 104.0
+            }
+          ]
+        }
+      },
+      {
+        "take": {
+          "kind": "data",
+          "id": "d6-again",
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "items": [
+            {
+              "id": "b2",
+              "time": 120000,
+              "body": {
+                "close": 102.0
+              }
+            },
+            {
+              "id": "b3",
+              "time": 180000,
+              "body": {
+                "close": 103.0
+              }
+            },
+            {
+              "id": "b4",
+              "time": 240000,
+              "body": {
+                "close": 104.0
+              }
+            },
+            {
+              "id": "b5",
+              "time": 300000,
+              "body": {
+                "close": 105.0
+              }
+            },
+            {
+              "id": "b6",
+              "time": 360000,
+              "body": {
+                "close": 106.0
+              }
+            }
+          ]
+        }
+      },
+      "next"
+    ],
+    "expect": [
+      {
+        "answer": "commit",
+        "outbox": []
+      },
+      {
+        "answer": "gather",
+        "calls": [
+          {
+            "connection": "sma",
+            "deadline_ms": 2000,
+            "input": {
+              "values": [
+                101.0,
+                102.0,
+                103.0,
+                104.0,
+                105.0
+              ],
+              "period": 3
+            }
+          }
+        ]
+      },
+      {
+        "answer": "commit",
+        "outbox": [
+          {
+            "mission": 1,
+            "block": "1.2",
+            "to": "door"
+          }
+        ]
+      },
+      {
+        "answer": "gather",
+        "calls": [
+          {
+            "connection": "sma",
+            "deadline_ms": 2000,
+            "input": {
+              "values": [
+                102.0,
+                103.0,
+                104.0,
+                105.0,
+                106.0
+              ],
+              "period": 3
+            }
+          }
+        ]
+      },
+      {
+        "answer": "commit",
+        "outbox": []
+      },
+      {
+        "answer": "idle"
+      }
+    ]
+  },
+  {
+    "name": "a door answer that waits behind a gather is queued: it isn't merged or dropped, and runs after the cycle that is out",
+    "proves": [
+      "composer/runtime.13",
+      "composer/runtime.1"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "one-cycle",
+      "directions": "Buy strength on SOL.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "sol": {
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 5,
+          "wake": "each"
+        },
+        "sma": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "sol.latest.body.close > sma.latest"
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "exit after buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          }
+        ]
+      }
+    },
+    "script": [
+      {
+        "take": {
+          "kind": "mission",
+          "id": "m1",
+          "mission": 1
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "data",
+          "id": "d5",
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "items": [
+            {
+              "id": "b1",
+              "time": 60000,
+              "body": {
+                "close": 101.0
+              }
+            },
+            {
+              "id": "b2",
+              "time": 120000,
+              "body": {
+                "close": 102.0
+              }
+            },
+            {
+              "id": "b3",
+              "time": 180000,
+              "body": {
+                "close": 103.0
+              }
+            },
+            {
+              "id": "b4",
+              "time": 240000,
+              "body": {
+                "close": 104.0
+              }
+            },
+            {
+              "id": "b5",
+              "time": 300000,
+              "body": {
+                "close": 105.0
+              }
+            }
+          ]
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "door",
+          "id": "dd",
+          "ask": "ask_nobody",
+          "status": "done"
+        }
+      },
+      {
+        "answer": {
+          "answers": [
+            {
+              "connection": "sma",
+              "answered_at": 300500,
+              "output": 103.0
+            }
+          ]
+        }
+      },
+      "next",
+      "next"
+    ],
+    "expect": [
+      {
+        "answer": "commit",
+        "outbox": []
+      },
+      {
+        "answer": "gather",
+        "calls": [
+          {
+            "connection": "sma",
+            "deadline_ms": 2000,
+            "input": {
+              "values": [
+                101.0,
+                102.0,
+                103.0,
+                104.0,
+                105.0
+              ],
+              "period": 3
+            }
+          }
+        ]
+      },
+      {
+        "answer": "commit",
+        "outbox": [
+          {
+            "mission": 1,
+            "block": "1.2",
+            "to": "door"
+          }
+        ]
+      },
+      {
+        "answer": "commit",
+        "outbox": [
+          {
+            "block": "-",
+            "to": "journal",
+            "id": "journal.dd.door"
+          }
+        ]
+      },
+      {
+        "answer": "idle"
+      }
+    ]
+  },
+  {
+    "name": "a function that answers after its deadline gives its readers no answer, and the entry is held",
+    "proves": [
+      "composer/runtime.5"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "one-cycle",
+      "directions": "Buy strength on SOL.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "sol": {
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 5,
+          "wake": "each"
+        },
+        "sma": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "sol.latest.body.close > sma.latest"
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "exit after buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          }
+        ]
+      }
+    },
+    "script": [
+      {
+        "take": {
+          "kind": "mission",
+          "id": "m1",
+          "mission": 1
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "data",
+          "id": "d5",
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "items": [
+            {
+              "id": "b1",
+              "time": 60000,
+              "body": {
+                "close": 101.0
+              }
+            },
+            {
+              "id": "b2",
+              "time": 120000,
+              "body": {
+                "close": 102.0
+              }
+            },
+            {
+              "id": "b3",
+              "time": 180000,
+              "body": {
+                "close": 103.0
+              }
+            },
+            {
+              "id": "b4",
+              "time": 240000,
+              "body": {
+                "close": 104.0
+              }
+            },
+            {
+              "id": "b5",
+              "time": 300000,
+              "body": {
+                "close": 105.0
+              }
+            }
+          ]
+        }
+      },
+      "next",
+      {
+        "answer": {
+          "answers": [
+            {
+              "connection": "sma",
+              "answered_at": 302001,
+              "output": 103.0
+            }
+          ]
+        }
+      },
+      "next"
+    ],
+    "expect": [
+      {
+        "answer": "commit",
+        "outbox": []
+      },
+      {
+        "answer": "gather",
+        "calls": [
+          {
+            "connection": "sma",
+            "deadline_ms": 2000,
+            "input": {
+              "values": [
+                101.0,
+                102.0,
+                103.0,
+                104.0,
+                105.0
+              ],
+              "period": 3
+            }
+          }
+        ]
+      },
+      {
+        "answer": "commit",
+        "outbox": [],
+        "notes_has": [
+          "sma answered after its deadline"
+        ]
+      },
+      {
+        "answer": "idle"
+      }
+    ]
+  },
+  {
+    "name": "a composer that dies between Commit and Send sends its outbox again after load, and the door drops a copy by its id",
+    "proves": [
+      "composer/runtime.7",
+      "composer/runtime.8"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "one-cycle",
+      "directions": "Buy strength on SOL.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "sol": {
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 5,
+          "wake": "each"
+        },
+        "sma": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "sol.latest.body.close > sma.latest"
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "exit after buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          }
+        ]
+      }
+    },
+    "script": [
+      {
+        "take": {
+          "kind": "mission",
+          "id": "m1",
+          "mission": 1
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "data",
+          "id": "d5",
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "items": [
+            {
+              "id": "b1",
+              "time": 60000,
+              "body": {
+                "close": 101.0
+              }
+            },
+            {
+              "id": "b2",
+              "time": 120000,
+              "body": {
+                "close": 102.0
+              }
+            },
+            {
+              "id": "b3",
+              "time": 180000,
+              "body": {
+                "close": 103.0
+              }
+            },
+            {
+              "id": "b4",
+              "time": 240000,
+              "body": {
+                "close": 104.0
+              }
+            },
+            {
+              "id": "b5",
+              "time": 300000,
+              "body": {
+                "close": 105.0
+              }
+            }
+          ]
+        }
+      },
+      "next",
+      {
+        "answer": {
+          "answers": [
+            {
+              "connection": "sma",
+              "answered_at": 300500,
+              "output": 103.0
+            }
+          ]
+        }
+      },
+      {
+        "restart": "last"
+      },
+      "next",
+      "next"
+    ],
+    "expect": [
+      {
+        "answer": "commit",
+        "outbox": []
+      },
+      {
+        "answer": "gather",
+        "calls": [
+          {
+            "connection": "sma",
+            "deadline_ms": 2000,
+            "input": {
+              "values": [
+                101.0,
+                102.0,
+                103.0,
+                104.0,
+                105.0
+              ],
+              "period": 3
+            }
+          }
+        ]
+      },
+      {
+        "answer": "commit",
+        "outbox": [
+          {
+            "mission": 1,
+            "block": "1.2",
+            "to": "door",
+            "id": "ask_234083cc39e2dd6d"
+          }
+        ]
+      },
+      {
+        "answer": "commit",
+        "outbox": [
+          {
+            "mission": 1,
+            "block": "1.2",
+            "to": "door"
+          }
+        ],
+        "outbox_same_as": 2,
+        "notes_has": [
+          "sent again"
+        ]
+      },
+      {
+        "answer": "idle"
+      }
+    ]
+  },
+  {
+    "name": "a composer that dies before Commit takes the same event again and makes the same asks, with the same ids",
+    "proves": [
+      "composer/runtime.8",
+      "composer/overview.20"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "one-cycle",
+      "directions": "Buy strength on SOL.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "sol": {
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 5,
+          "wake": "each"
+        },
+        "sma": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "sol.latest.body.close > sma.latest"
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "exit after buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          }
+        ]
+      }
+    },
+    "script": [
+      {
+        "take": {
+          "kind": "mission",
+          "id": "m1",
+          "mission": 1
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "data",
+          "id": "d5",
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "items": [
+            {
+              "id": "b1",
+              "time": 60000,
+              "body": {
+                "close": 101.0
+              }
+            },
+            {
+              "id": "b2",
+              "time": 120000,
+              "body": {
+                "close": 102.0
+              }
+            },
+            {
+              "id": "b3",
+              "time": 180000,
+              "body": {
+                "close": 103.0
+              }
+            },
+            {
+              "id": "b4",
+              "time": 240000,
+              "body": {
+                "close": 104.0
+              }
+            },
+            {
+              "id": "b5",
+              "time": 300000,
+              "body": {
+                "close": 105.0
+              }
+            }
+          ]
+        }
+      },
+      "next",
+      {
+        "restart": "last"
+      },
+      {
+        "take": {
+          "kind": "data",
+          "id": "d5",
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "items": [
+            {
+              "id": "b1",
+              "time": 60000,
+              "body": {
+                "close": 101.0
+              }
+            },
+            {
+              "id": "b2",
+              "time": 120000,
+              "body": {
+                "close": 102.0
+              }
+            },
+            {
+              "id": "b3",
+              "time": 180000,
+              "body": {
+                "close": 103.0
+              }
+            },
+            {
+              "id": "b4",
+              "time": 240000,
+              "body": {
+                "close": 104.0
+              }
+            },
+            {
+              "id": "b5",
+              "time": 300000,
+              "body": {
+                "close": 105.0
+              }
+            }
+          ]
+        }
+      },
+      "next",
+      {
+        "answer": {
+          "answers": [
+            {
+              "connection": "sma",
+              "answered_at": 300500,
+              "output": 103.0
+            }
+          ]
+        }
+      }
+    ],
+    "expect": [
+      {
+        "answer": "commit",
+        "outbox": []
+      },
+      {
+        "answer": "gather",
+        "calls": [
+          {
+            "connection": "sma",
+            "deadline_ms": 2000,
+            "input": {
+              "values": [
+                101.0,
+                102.0,
+                103.0,
+                104.0,
+                105.0
+              ],
+              "period": 3
+            }
+          }
+        ]
+      },
+      {
+        "answer": "gather",
+        "calls": [
+          {
+            "connection": "sma",
+            "deadline_ms": 2000,
+            "input": {
+              "values": [
+                101.0,
+                102.0,
+                103.0,
+                104.0,
+                105.0
+              ],
+              "period": 3
+            }
+          }
+        ]
+      },
+      {
+        "answer": "commit",
+        "outbox": [
+          {
+            "mission": 1,
+            "block": "1.2",
+            "to": "door",
+            "id": "ask_234083cc39e2dd6d"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a clock tick wakes a connection that waits every 5 seconds, and the composer's time comes from the tick",
+    "proves": [
+      "composer/runtime.2",
+      "composer/runtime.10"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "one-cycle",
+      "directions": "Buy strength on SOL.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "sol": {
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 5,
+          "wake": {
+            "every": "5s"
+          }
+        },
+        "sma": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "sol.latest.body.close > sma.latest"
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "exit after buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          }
+        ]
+      }
+    },
+    "script": [
+      {
+        "take": {
+          "kind": "mission",
+          "id": "m1",
+          "mission": 1
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "data",
+          "id": "d5",
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "items": [
+            {
+              "id": "b1",
+              "time": 60000,
+              "body": {
+                "close": 101.0
+              }
+            },
+            {
+              "id": "b2",
+              "time": 120000,
+              "body": {
+                "close": 102.0
+              }
+            },
+            {
+              "id": "b3",
+              "time": 180000,
+              "body": {
+                "close": 103.0
+              }
+            },
+            {
+              "id": "b4",
+              "time": 240000,
+              "body": {
+                "close": 104.0
+              }
+            },
+            {
+              "id": "b5",
+              "time": 300000,
+              "body": {
+                "close": 105.0
+              }
+            }
+          ]
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "clock",
+          "id": "c5",
+          "room": "clock.5s",
+          "time": 300000
+        }
+      },
+      "next",
+      {
+        "answer": {
+          "answers": [
+            {
+              "connection": "sma",
+              "answered_at": 300500,
+              "output": 103.0
+            }
+          ]
+        }
+      },
+      "next"
+    ],
+    "expect": [
+      {
+        "answer": "commit",
+        "outbox": []
+      },
+      {
+        "answer": "idle"
+      },
+      {
+        "answer": "gather",
+        "calls": [
+          {
+            "connection": "sma",
+            "deadline_ms": 2000,
+            "input": {
+              "values": [
+                101.0,
+                102.0,
+                103.0,
+                104.0,
+                105.0
+              ],
+              "period": 3
+            }
+          }
+        ]
+      },
+      {
+        "answer": "commit",
+        "outbox": [
+          {
+            "mission": 1,
+            "block": "1.2",
+            "to": "door"
+          }
+        ]
+      },
+      {
+        "answer": "idle"
+      }
+    ]
+  },
+  {
+    "name": "a function with no deadline waits 2 seconds",
+    "proves": [
+      "composer/runtime.16"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "one-cycle",
+      "directions": "Buy strength on SOL.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "sol": {
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 5,
+          "wake": "each"
+        },
+        "sma": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "sol.latest.body.close > sma.latest"
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "exit after buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          }
+        ]
+      }
+    },
+    "script": [
+      {
+        "take": {
+          "kind": "mission",
+          "id": "m1",
+          "mission": 1
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "data",
+          "id": "d5",
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "items": [
+            {
+              "id": "b1",
+              "time": 60000,
+              "body": {
+                "close": 101.0
+              }
+            },
+            {
+              "id": "b2",
+              "time": 120000,
+              "body": {
+                "close": 102.0
+              }
+            },
+            {
+              "id": "b3",
+              "time": 180000,
+              "body": {
+                "close": 103.0
+              }
+            },
+            {
+              "id": "b4",
+              "time": 240000,
+              "body": {
+                "close": 104.0
+              }
+            },
+            {
+              "id": "b5",
+              "time": 300000,
+              "body": {
+                "close": 105.0
+              }
+            }
+          ]
+        }
+      },
+      "next"
+    ],
+    "expect": [
+      {
+        "answer": "commit",
+        "outbox": []
+      },
+      {
+        "answer": "gather",
+        "calls": [
+          {
+            "connection": "sma",
+            "deadline_ms": 2000,
+            "input": {
+              "values": [
+                101.0,
+                102.0,
+                103.0,
+                104.0,
+                105.0
+              ],
+              "period": 3
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a burst of 6 bars behind a gather is never seen bar by bar: one cycle reads the newest, and its blocks can still say",
+    "proves": [
+      "composer/runtime.12",
+      "composer/runtime.13"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "one-cycle",
+      "directions": "Buy strength on SOL.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "sol": {
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 5,
+          "wake": "each"
+        },
+        "sma": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "sol.latest.body.close > sma.latest"
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "exit after buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          }
+        ]
+      }
+    },
+    "script": [
+      {
+        "take": {
+          "kind": "mission",
+          "id": "m1",
+          "mission": 1
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "data",
+          "id": "d5",
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "items": [
+            {
+              "id": "b1",
+              "time": 60000,
+              "body": {
+                "close": 101.0
+              }
+            },
+            {
+              "id": "b2",
+              "time": 120000,
+              "body": {
+                "close": 102.0
+              }
+            },
+            {
+              "id": "b3",
+              "time": 180000,
+              "body": {
+                "close": 103.0
+              }
+            },
+            {
+              "id": "b4",
+              "time": 240000,
+              "body": {
+                "close": 104.0
+              }
+            },
+            {
+              "id": "b5",
+              "time": 300000,
+              "body": {
+                "close": 105.0
+              }
+            }
+          ]
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "data",
+          "id": "d6",
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "items": [
+            {
+              "id": "b2",
+              "time": 120000,
+              "body": {
+                "close": 102.0
+              }
+            },
+            {
+              "id": "b3",
+              "time": 180000,
+              "body": {
+                "close": 103.0
+              }
+            },
+            {
+              "id": "b4",
+              "time": 240000,
+              "body": {
+                "close": 104.0
+              }
+            },
+            {
+              "id": "b5",
+              "time": 300000,
+              "body": {
+                "close": 105.0
+              }
+            },
+            {
+              "id": "b6",
+              "time": 360000,
+              "body": {
+                "close": 106.0
+              }
+            }
+          ]
+        }
+      },
+      {
+        "take": {
+          "kind": "data",
+          "id": "d7",
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "items": [
+            {
+              "id": "b3",
+              "time": 180000,
+              "body": {
+                "close": 103.0
+              }
+            },
+            {
+              "id": "b4",
+              "time": 240000,
+              "body": {
+                "close": 104.0
+              }
+            },
+            {
+              "id": "b5",
+              "time": 300000,
+              "body": {
+                "close": 105.0
+              }
+            },
+            {
+              "id": "b6",
+              "time": 360000,
+              "body": {
+                "close": 106.0
+              }
+            },
+            {
+              "id": "b7",
+              "time": 420000,
+              "body": {
+                "close": 107.0
+              }
+            }
+          ]
+        }
+      },
+      {
+        "take": {
+          "kind": "data",
+          "id": "d8",
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "items": [
+            {
+              "id": "b4",
+              "time": 240000,
+              "body": {
+                "close": 104.0
+              }
+            },
+            {
+              "id": "b5",
+              "time": 300000,
+              "body": {
+                "close": 105.0
+              }
+            },
+            {
+              "id": "b6",
+              "time": 360000,
+              "body": {
+                "close": 106.0
+              }
+            },
+            {
+              "id": "b7",
+              "time": 420000,
+              "body": {
+                "close": 107.0
+              }
+            },
+            {
+              "id": "b8",
+              "time": 480000,
+              "body": {
+                "close": 108.0
+              }
+            }
+          ]
+        }
+      },
+      {
+        "take": {
+          "kind": "data",
+          "id": "d9",
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "items": [
+            {
+              "id": "b5",
+              "time": 300000,
+              "body": {
+                "close": 105.0
+              }
+            },
+            {
+              "id": "b6",
+              "time": 360000,
+              "body": {
+                "close": 106.0
+              }
+            },
+            {
+              "id": "b7",
+              "time": 420000,
+              "body": {
+                "close": 107.0
+              }
+            },
+            {
+              "id": "b8",
+              "time": 480000,
+              "body": {
+                "close": 108.0
+              }
+            },
+            {
+              "id": "b9",
+              "time": 540000,
+              "body": {
+                "close": 109.0
+              }
+            }
+          ]
+        }
+      },
+      {
+        "take": {
+          "kind": "data",
+          "id": "d10",
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "items": [
+            {
+              "id": "b6",
+              "time": 360000,
+              "body": {
+                "close": 106.0
+              }
+            },
+            {
+              "id": "b7",
+              "time": 420000,
+              "body": {
+                "close": 107.0
+              }
+            },
+            {
+              "id": "b8",
+              "time": 480000,
+              "body": {
+                "close": 108.0
+              }
+            },
+            {
+              "id": "b9",
+              "time": 540000,
+              "body": {
+                "close": 109.0
+              }
+            },
+            {
+              "id": "b10",
+              "time": 600000,
+              "body": {
+                "close": 110.0
+              }
+            }
+          ]
+        }
+      },
+      {
+        "take": {
+          "kind": "data",
+          "id": "d11",
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "items": [
+            {
+              "id": "b7",
+              "time": 420000,
+              "body": {
+                "close": 107.0
+              }
+            },
+            {
+              "id": "b8",
+              "time": 480000,
+              "body": {
+                "close": 108.0
+              }
+            },
+            {
+              "id": "b9",
+              "time": 540000,
+              "body": {
+                "close": 109.0
+              }
+            },
+            {
+              "id": "b10",
+              "time": 600000,
+              "body": {
+                "close": 110.0
+              }
+            },
+            {
+              "id": "b11",
+              "time": 660000,
+              "body": {
+                "close": 111.0
+              }
+            }
+          ]
+        }
+      },
+      {
+        "answer": {
+          "answers": [
+            {
+              "connection": "sma",
+              "answered_at": 300500,
+              "output": 110.0
+            }
+          ]
+        }
+      },
+      "next",
+      {
+        "answer": {
+          "answers": [
+            {
+              "connection": "sma",
+              "answered_at": 660500,
+              "output": 109.0
+            }
+          ]
+        }
+      },
+      "next"
+    ],
+    "expect": [
+      {
+        "answer": "commit",
+        "outbox": []
+      },
+      {
+        "answer": "gather",
+        "calls": [
+          {
+            "connection": "sma",
+            "deadline_ms": 2000,
+            "input": {
+              "values": [
+                101.0,
+                102.0,
+                103.0,
+                104.0,
+                105.0
+              ],
+              "period": 3
+            }
+          }
+        ]
+      },
+      {
+        "answer": "commit",
+        "outbox": []
+      },
+      {
+        "answer": "gather",
+        "calls": [
+          {
+            "connection": "sma",
+            "deadline_ms": 2000,
+            "input": {
+              "values": [
+                107.0,
+                108.0,
+                109.0,
+                110.0,
+                111.0
+              ],
+              "period": 3
+            }
+          }
+        ]
+      },
+      {
+        "answer": "commit",
+        "outbox": [
+          {
+            "mission": 1,
+            "block": "1.2",
+            "to": "door"
+          }
+        ],
+        "lines": [
+          {
+            "mission": 1,
+            "block": "1.1",
+            "to": "passed"
+          },
+          {
+            "mission": 1,
+            "block": "1.2",
+            "to": "waiting"
+          }
+        ]
+      },
+      {
+        "answer": "idle"
+      }
+    ]
+  },
+  {
+    "name": "a burst of 8 bars behind a gather is never seen bar by bar: one cycle reads the newest, and its blocks can still say",
+    "proves": [
+      "composer/runtime.12",
+      "composer/runtime.13"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "one-cycle",
+      "directions": "Buy strength on SOL.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "sol": {
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 5,
+          "wake": "each"
+        },
+        "sma": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "sol.latest.body.close > sma.latest"
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "exit after buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          }
+        ]
+      }
+    },
+    "script": [
+      {
+        "take": {
+          "kind": "mission",
+          "id": "m1",
+          "mission": 1
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "data",
+          "id": "d5",
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "items": [
+            {
+              "id": "b1",
+              "time": 60000,
+              "body": {
+                "close": 101.0
+              }
+            },
+            {
+              "id": "b2",
+              "time": 120000,
+              "body": {
+                "close": 102.0
+              }
+            },
+            {
+              "id": "b3",
+              "time": 180000,
+              "body": {
+                "close": 103.0
+              }
+            },
+            {
+              "id": "b4",
+              "time": 240000,
+              "body": {
+                "close": 104.0
+              }
+            },
+            {
+              "id": "b5",
+              "time": 300000,
+              "body": {
+                "close": 105.0
+              }
+            }
+          ]
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "data",
+          "id": "d6",
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "items": [
+            {
+              "id": "b2",
+              "time": 120000,
+              "body": {
+                "close": 102.0
+              }
+            },
+            {
+              "id": "b3",
+              "time": 180000,
+              "body": {
+                "close": 103.0
+              }
+            },
+            {
+              "id": "b4",
+              "time": 240000,
+              "body": {
+                "close": 104.0
+              }
+            },
+            {
+              "id": "b5",
+              "time": 300000,
+              "body": {
+                "close": 105.0
+              }
+            },
+            {
+              "id": "b6",
+              "time": 360000,
+              "body": {
+                "close": 106.0
+              }
+            }
+          ]
+        }
+      },
+      {
+        "take": {
+          "kind": "data",
+          "id": "d7",
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "items": [
+            {
+              "id": "b3",
+              "time": 180000,
+              "body": {
+                "close": 103.0
+              }
+            },
+            {
+              "id": "b4",
+              "time": 240000,
+              "body": {
+                "close": 104.0
+              }
+            },
+            {
+              "id": "b5",
+              "time": 300000,
+              "body": {
+                "close": 105.0
+              }
+            },
+            {
+              "id": "b6",
+              "time": 360000,
+              "body": {
+                "close": 106.0
+              }
+            },
+            {
+              "id": "b7",
+              "time": 420000,
+              "body": {
+                "close": 107.0
+              }
+            }
+          ]
+        }
+      },
+      {
+        "take": {
+          "kind": "data",
+          "id": "d8",
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "items": [
+            {
+              "id": "b4",
+              "time": 240000,
+              "body": {
+                "close": 104.0
+              }
+            },
+            {
+              "id": "b5",
+              "time": 300000,
+              "body": {
+                "close": 105.0
+              }
+            },
+            {
+              "id": "b6",
+              "time": 360000,
+              "body": {
+                "close": 106.0
+              }
+            },
+            {
+              "id": "b7",
+              "time": 420000,
+              "body": {
+                "close": 107.0
+              }
+            },
+            {
+              "id": "b8",
+              "time": 480000,
+              "body": {
+                "close": 108.0
+              }
+            }
+          ]
+        }
+      },
+      {
+        "take": {
+          "kind": "data",
+          "id": "d9",
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "items": [
+            {
+              "id": "b5",
+              "time": 300000,
+              "body": {
+                "close": 105.0
+              }
+            },
+            {
+              "id": "b6",
+              "time": 360000,
+              "body": {
+                "close": 106.0
+              }
+            },
+            {
+              "id": "b7",
+              "time": 420000,
+              "body": {
+                "close": 107.0
+              }
+            },
+            {
+              "id": "b8",
+              "time": 480000,
+              "body": {
+                "close": 108.0
+              }
+            },
+            {
+              "id": "b9",
+              "time": 540000,
+              "body": {
+                "close": 109.0
+              }
+            }
+          ]
+        }
+      },
+      {
+        "take": {
+          "kind": "data",
+          "id": "d10",
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "items": [
+            {
+              "id": "b6",
+              "time": 360000,
+              "body": {
+                "close": 106.0
+              }
+            },
+            {
+              "id": "b7",
+              "time": 420000,
+              "body": {
+                "close": 107.0
+              }
+            },
+            {
+              "id": "b8",
+              "time": 480000,
+              "body": {
+                "close": 108.0
+              }
+            },
+            {
+              "id": "b9",
+              "time": 540000,
+              "body": {
+                "close": 109.0
+              }
+            },
+            {
+              "id": "b10",
+              "time": 600000,
+              "body": {
+                "close": 110.0
+              }
+            }
+          ]
+        }
+      },
+      {
+        "take": {
+          "kind": "data",
+          "id": "d11",
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "items": [
+            {
+              "id": "b7",
+              "time": 420000,
+              "body": {
+                "close": 107.0
+              }
+            },
+            {
+              "id": "b8",
+              "time": 480000,
+              "body": {
+                "close": 108.0
+              }
+            },
+            {
+              "id": "b9",
+              "time": 540000,
+              "body": {
+                "close": 109.0
+              }
+            },
+            {
+              "id": "b10",
+              "time": 600000,
+              "body": {
+                "close": 110.0
+              }
+            },
+            {
+              "id": "b11",
+              "time": 660000,
+              "body": {
+                "close": 111.0
+              }
+            }
+          ]
+        }
+      },
+      {
+        "take": {
+          "kind": "data",
+          "id": "d12",
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "items": [
+            {
+              "id": "b8",
+              "time": 480000,
+              "body": {
+                "close": 108.0
+              }
+            },
+            {
+              "id": "b9",
+              "time": 540000,
+              "body": {
+                "close": 109.0
+              }
+            },
+            {
+              "id": "b10",
+              "time": 600000,
+              "body": {
+                "close": 110.0
+              }
+            },
+            {
+              "id": "b11",
+              "time": 660000,
+              "body": {
+                "close": 111.0
+              }
+            },
+            {
+              "id": "b12",
+              "time": 720000,
+              "body": {
+                "close": 112.0
+              }
+            }
+          ]
+        }
+      },
+      {
+        "take": {
+          "kind": "data",
+          "id": "d13",
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "items": [
+            {
+              "id": "b9",
+              "time": 540000,
+              "body": {
+                "close": 109.0
+              }
+            },
+            {
+              "id": "b10",
+              "time": 600000,
+              "body": {
+                "close": 110.0
+              }
+            },
+            {
+              "id": "b11",
+              "time": 660000,
+              "body": {
+                "close": 111.0
+              }
+            },
+            {
+              "id": "b12",
+              "time": 720000,
+              "body": {
+                "close": 112.0
+              }
+            },
+            {
+              "id": "b13",
+              "time": 780000,
+              "body": {
+                "close": 113.0
+              }
+            }
+          ]
+        }
+      },
+      {
+        "answer": {
+          "answers": [
+            {
+              "connection": "sma",
+              "answered_at": 300500,
+              "output": 110.0
+            }
+          ]
+        }
+      },
+      "next",
+      {
+        "answer": {
+          "answers": [
+            {
+              "connection": "sma",
+              "answered_at": 780500,
+              "output": 111.0
+            }
+          ]
+        }
+      },
+      "next"
+    ],
+    "expect": [
+      {
+        "answer": "commit",
+        "outbox": []
+      },
+      {
+        "answer": "gather",
+        "calls": [
+          {
+            "connection": "sma",
+            "deadline_ms": 2000,
+            "input": {
+              "values": [
+                101.0,
+                102.0,
+                103.0,
+                104.0,
+                105.0
+              ],
+              "period": 3
+            }
+          }
+        ]
+      },
+      {
+        "answer": "commit",
+        "outbox": []
+      },
+      {
+        "answer": "gather",
+        "calls": [
+          {
+            "connection": "sma",
+            "deadline_ms": 2000,
+            "input": {
+              "values": [
+                109.0,
+                110.0,
+                111.0,
+                112.0,
+                113.0
+              ],
+              "period": 3
+            }
+          }
+        ]
+      },
+      {
+        "answer": "commit",
+        "outbox": [
+          {
+            "mission": 1,
+            "block": "1.2",
+            "to": "door"
+          }
+        ],
+        "lines": [
+          {
+            "mission": 1,
+            "block": "1.1",
+            "to": "passed"
+          }
+        ]
+      },
+      {
+        "answer": "idle"
+      }
+    ]
+  },
+  {
+    "name": "a block that held runs again once what it reads changes, and passes",
+    "proves": [
+      "composer/runtime.14",
+      "composer/runtime.1"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "one-cycle",
+      "directions": "Buy strength on SOL.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "sol": {
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 5,
+          "wake": "each"
+        },
+        "sma": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "sol.latest.body.close > sma.latest"
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "exit after buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          }
+        ]
+      }
+    },
+    "script": [
+      {
+        "take": {
+          "kind": "mission",
+          "id": "m1",
+          "mission": 1
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "data",
+          "id": "d5",
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "items": [
+            {
+              "id": "b1",
+              "time": 60000,
+              "body": {
+                "close": 101.0
+              }
+            },
+            {
+              "id": "b2",
+              "time": 120000,
+              "body": {
+                "close": 102.0
+              }
+            },
+            {
+              "id": "b3",
+              "time": 180000,
+              "body": {
+                "close": 103.0
+              }
+            },
+            {
+              "id": "b4",
+              "time": 240000,
+              "body": {
+                "close": 104.0
+              }
+            },
+            {
+              "id": "b5",
+              "time": 300000,
+              "body": {
+                "close": 105.0
+              }
+            }
+          ]
+        }
+      },
+      "next",
+      {
+        "answer": {
+          "answers": [
+            {
+              "connection": "sma",
+              "answered_at": 300500,
+              "output": 110.0
+            }
+          ]
+        }
+      },
+      {
+        "take": {
+          "kind": "data",
+          "id": "d6",
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "items": [
+            {
+              "id": "b2",
+              "time": 120000,
+              "body": {
+                "close": 102.0
+              }
+            },
+            {
+              "id": "b3",
+              "time": 180000,
+              "body": {
+                "close": 103.0
+              }
+            },
+            {
+              "id": "b4",
+              "time": 240000,
+              "body": {
+                "close": 104.0
+              }
+            },
+            {
+              "id": "b5",
+              "time": 300000,
+              "body": {
+                "close": 105.0
+              }
+            },
+            {
+              "id": "b6",
+              "time": 360000,
+              "body": {
+                "close": 106.0
+              }
+            }
+          ]
+        }
+      },
+      "next",
+      {
+        "answer": {
+          "answers": [
+            {
+              "connection": "sma",
+              "answered_at": 360500,
+              "output": 104.0
+            }
+          ]
+        }
+      }
+    ],
+    "expect": [
+      {
+        "answer": "commit",
+        "outbox": []
+      },
+      {
+        "answer": "gather",
+        "calls": [
+          {
+            "connection": "sma",
+            "deadline_ms": 2000,
+            "input": {
+              "values": [
+                101.0,
+                102.0,
+                103.0,
+                104.0,
+                105.0
+              ],
+              "period": 3
+            }
+          }
+        ]
+      },
+      {
+        "answer": "commit",
+        "outbox": []
+      },
+      {
+        "answer": "gather",
+        "calls": [
+          {
+            "connection": "sma",
+            "deadline_ms": 2000,
+            "input": {
+              "values": [
+                102.0,
+                103.0,
+                104.0,
+                105.0,
+                106.0
+              ],
+              "period": 3
+            }
+          }
+        ]
+      },
+      {
+        "answer": "commit",
+        "outbox": [
+          {
+            "mission": 1,
+            "block": "1.2",
+            "to": "door"
+          }
+        ],
+        "lines": [
+          {
+            "mission": 1,
+            "block": "1.2",
+            "to": "waiting"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a later block in a line sees the state an earlier block wrote in the same pass: the watch passes on the breakout's pass, and the buy asks",
+    "proves": [
+      "composer/runtime.3",
+      "composer/runtime.4"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "one-cycle",
+      "directions": "Buy strength on SOL.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "sol": {
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ]
+          ],
+          "last": 5,
+          "wake": "each"
+        },
+        "sma": {
+          "function": "indicators.sma",
+          "when": "sol",
+          "deadline": "2s",
+          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "sol.latest.body.close > sma.latest"
+          },
+          {
+            "type": "logic",
+            "title": "watch",
+            "pass": "$(\"#breakout\")[0].state == \"passed\""
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "exit after buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          }
+        ]
+      }
+    },
+    "script": [
+      {
+        "take": {
+          "kind": "mission",
+          "id": "m1",
+          "mission": 1
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "data",
+          "id": "d5",
+          "room": "market.binance.SOL-USDT.bar.1m",
+          "items": [
+            {
+              "id": "b1",
+              "time": 60000,
+              "body": {
+                "close": 101.0
+              }
+            },
+            {
+              "id": "b2",
+              "time": 120000,
+              "body": {
+                "close": 102.0
+              }
+            },
+            {
+              "id": "b3",
+              "time": 180000,
+              "body": {
+                "close": 103.0
+              }
+            },
+            {
+              "id": "b4",
+              "time": 240000,
+              "body": {
+                "close": 104.0
+              }
+            },
+            {
+              "id": "b5",
+              "time": 300000,
+              "body": {
+                "close": 105.0
+              }
+            }
+          ]
+        }
+      },
+      "next",
+      {
+        "answer": {
+          "answers": [
+            {
+              "connection": "sma",
+              "answered_at": 300500,
+              "output": 103.0
+            }
+          ]
+        }
+      }
+    ],
+    "expect": [
+      {
+        "answer": "commit",
+        "outbox": []
+      },
+      {
+        "answer": "gather",
+        "calls": [
+          {
+            "connection": "sma",
+            "deadline_ms": 2000,
+            "input": {
+              "values": [
+                101.0,
+                102.0,
+                103.0,
+                104.0,
+                105.0
+              ],
+              "period": 3
+            }
+          }
+        ]
+      },
+      {
+        "answer": "commit",
+        "outbox": [
+          {
+            "mission": 1,
+            "block": "1.3",
+            "to": "door"
+          }
+        ],
+        "lines": [
+          {
+            "mission": 1,
+            "block": "1.2",
+            "to": "passed"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a group under each runs one copy per coin: a coin's new message runs its copy, and the other coin's copy keeps its own state",
+    "proves": [
+      "composer/groups/line.2",
+      "composer/connections.8",
+      "composer/connections.10",
+      "composer/connections.12"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "one-cycle-per-coin",
+      "directions": "Buy strength, per coin.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "coins": {
+          "room": "market.binance.{assets}.bar.1m",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ],
+            [
+              "binance:ETH",
+              "binance:USDT"
+            ]
+          ],
+          "last": 5,
+          "wake": "each"
+        },
+        "sma": {
+          "function": "indicators.sma",
+          "when": "coins",
+          "deadline": "2s",
+          "input": "{'values': coins.range.map(b, b.body.close), 'period': 3}"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot"
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "per coin",
+        "each": "coins",
+        "children": [
+          {
+            "type": "logic",
+            "title": "breakout",
+            "pass": "coins.latest.body.close > sma.latest"
+          },
+          {
+            "type": "order",
+            "title": "buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "exit after buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          }
+        ]
+      }
+    },
+    "script": [
+      {
+        "take": {
+          "kind": "mission",
+          "id": "m1",
+          "mission": 1
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "data",
+          "id": "sol5",
+          "room": "market.binance.binance:SOL-binance:USDT.bar.1m",
+          "items": [
+            {
+              "id": "b1",
+              "time": 60000,
+              "body": {
+                "close": 101.0
+              }
+            },
+            {
+              "id": "b2",
+              "time": 120000,
+              "body": {
+                "close": 102.0
+              }
+            },
+            {
+              "id": "b3",
+              "time": 180000,
+              "body": {
+                "close": 103.0
+              }
+            },
+            {
+              "id": "b4",
+              "time": 240000,
+              "body": {
+                "close": 104.0
+              }
+            },
+            {
+              "id": "b5",
+              "time": 300000,
+              "body": {
+                "close": 105.0
+              }
+            }
+          ]
+        }
+      },
+      "next",
+      {
+        "answer": {
+          "answers": [
+            {
+              "connection": "sma",
+              "answered_at": 300500,
+              "output": {
+                "jobs": [
+                  103.0
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "take": {
+          "kind": "data",
+          "id": "eth5",
+          "room": "market.binance.binance:ETH-binance:USDT.bar.1m",
+          "items": [
+            {
+              "id": "b1",
+              "time": 60000,
+              "body": {
+                "close": 101.0
+              }
+            },
+            {
+              "id": "b2",
+              "time": 120000,
+              "body": {
+                "close": 102.0
+              }
+            },
+            {
+              "id": "b3",
+              "time": 180000,
+              "body": {
+                "close": 103.0
+              }
+            },
+            {
+              "id": "b4",
+              "time": 240000,
+              "body": {
+                "close": 104.0
+              }
+            },
+            {
+              "id": "b5",
+              "time": 300000,
+              "body": {
+                "close": 105.0
+              }
+            }
+          ]
+        }
+      },
+      "next",
+      {
+        "answer": {
+          "answers": [
+            {
+              "connection": "sma",
+              "answered_at": 300500,
+              "output": {
+                "jobs": [
+                  50.0
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "next"
+    ],
+    "expect": [
+      {
+        "answer": "commit",
+        "outbox": []
+      },
+      {
+        "answer": "gather",
+        "calls": [
+          {
+            "connection": "sma",
+            "deadline_ms": 2000,
+            "input": {
+              "jobs": [
+                {
+                  "values": [
+                    101.0,
+                    102.0,
+                    103.0,
+                    104.0,
+                    105.0
+                  ],
+                  "period": 3
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "answer": "commit",
+        "outbox": [
+          {
+            "mission": 1,
+            "block": "1.2@binance:SOL-binance:USDT",
+            "to": "door"
+          }
+        ],
+        "lines": [
+          {
+            "mission": 1,
+            "block": "1.1@binance:SOL-binance:USDT",
+            "to": "passed"
+          },
+          {
+            "mission": 1,
+            "block": "1.2@binance:SOL-binance:USDT",
+            "to": "waiting"
+          }
+        ]
+      },
+      {
+        "answer": "gather",
+        "calls": [
+          {
+            "connection": "sma",
+            "deadline_ms": 2000,
+            "input": {
+              "jobs": [
+                {
+                  "values": [
+                    101.0,
+                    102.0,
+                    103.0,
+                    104.0,
+                    105.0
+                  ],
+                  "period": 3
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "answer": "commit",
+        "outbox": [
+          {
+            "mission": 1,
+            "block": "1.2@binance:ETH-binance:USDT",
+            "to": "door"
+          }
+        ],
+        "lines": [
+          {
+            "mission": 1,
+            "block": "1.1@binance:ETH-binance:USDT",
+            "to": "passed"
+          }
+        ]
+      },
+      {
+        "answer": "idle"
+      }
+    ]
+  },
+  {
+    "name": "a coin with no new bar still exits on its held answer: the answer's age is what the exit reads, and the clock wakes the cycle",
+    "proves": [
+      "composer/runtime.5",
+      "composer/groups/line.2"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "exit-on-held-answer",
+      "directions": "Sell a coin whose signal is over a minute old.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "coins": {
+          "room": "market.binance.{assets}.bar.1m",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ],
+            [
+              "binance:ETH",
+              "binance:USDT"
+            ]
+          ],
+          "last": 5,
+          "wake": "each"
+        },
+        "sma": {
+          "function": "indicators.sma",
+          "when": "coins",
+          "deadline": "2s",
+          "input": "{'values': coins.range.map(b, b.body.close), 'period': 3}"
+        },
+        "tick": {
+          "room": "clock.1s",
+          "last": 1,
+          "wake": {
+            "every": "1s"
+          }
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot"
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "per coin",
+        "each": "coins",
+        "children": [
+          {
+            "type": "logic",
+            "title": "stale signal",
+            "pass": "sma.age > 60000"
+          },
+          {
+            "type": "order",
+            "title": "sell",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          }
+        ]
+      }
+    },
+    "script": [
+      {
+        "take": {
+          "kind": "mission",
+          "id": "m1",
+          "mission": 1
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "data",
+          "id": "sol5",
+          "room": "market.binance.binance:SOL-binance:USDT.bar.1m",
+          "items": [
+            {
+              "id": "b1",
+              "time": 60000,
+              "body": {
+                "close": 101.0
+              }
+            },
+            {
+              "id": "b2",
+              "time": 120000,
+              "body": {
+                "close": 102.0
+              }
+            },
+            {
+              "id": "b3",
+              "time": 180000,
+              "body": {
+                "close": 103.0
+              }
+            },
+            {
+              "id": "b4",
+              "time": 240000,
+              "body": {
+                "close": 104.0
+              }
+            },
+            {
+              "id": "b5",
+              "time": 300000,
+              "body": {
+                "close": 105.0
+              }
+            }
+          ]
+        }
+      },
+      "next",
+      {
+        "answer": {
+          "answers": [
+            {
+              "connection": "sma",
+              "answered_at": 300500,
+              "output": {
+                "jobs": [
+                  103.0
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "take": {
+          "kind": "clock",
+          "id": "tick362",
+          "room": "clock.1s",
+          "time": 362000
+        }
+      },
+      "next"
+    ],
+    "expect": [
+      {
+        "answer": "commit",
+        "outbox": []
+      },
+      {
+        "answer": "gather",
+        "calls": [
+          {
+            "connection": "sma",
+            "deadline_ms": 2000,
+            "input": {
+              "jobs": [
+                {
+                  "values": [
+                    101.0,
+                    102.0,
+                    103.0,
+                    104.0,
+                    105.0
+                  ],
+                  "period": 3
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "answer": "commit",
+        "outbox": []
+      },
+      {
+        "answer": "commit",
+        "outbox": [
+          {
+            "mission": 1,
+            "block": "1.2@binance:SOL-binance:USDT",
+            "to": "door"
+          }
+        ],
+        "lines": [
+          {
+            "mission": 1,
+            "block": "1.1@binance:SOL-binance:USDT",
+            "to": "passed"
+          },
+          {
+            "mission": 1,
+            "block": "1.2@binance:SOL-binance:USDT",
+            "to": "waiting"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a missed deadline means can't say for that cycle only: the older answer stays held, and its age still lets the exit run",
+    "proves": [
+      "composer/runtime.5"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "exit-on-held-answer",
+      "directions": "Sell a coin whose signal is over a minute old.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "coins": {
+          "room": "market.binance.{assets}.bar.1m",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ],
+            [
+              "binance:ETH",
+              "binance:USDT"
+            ]
+          ],
+          "last": 5,
+          "wake": "each"
+        },
+        "sma": {
+          "function": "indicators.sma",
+          "when": "coins",
+          "deadline": "2s",
+          "input": "{'values': coins.range.map(b, b.body.close), 'period': 3}"
+        },
+        "tick": {
+          "room": "clock.1s",
+          "last": 1,
+          "wake": {
+            "every": "1s"
+          }
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot"
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "per coin",
+        "each": "coins",
+        "children": [
+          {
+            "type": "logic",
+            "title": "stale signal",
+            "pass": "sma.age > 60000"
+          },
+          {
+            "type": "order",
+            "title": "sell",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          }
+        ]
+      }
+    },
+    "script": [
+      {
+        "take": {
+          "kind": "mission",
+          "id": "m1",
+          "mission": 1
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "data",
+          "id": "sol5",
+          "room": "market.binance.binance:SOL-binance:USDT.bar.1m",
+          "items": [
+            {
+              "id": "b1",
+              "time": 60000,
+              "body": {
+                "close": 101.0
+              }
+            },
+            {
+              "id": "b2",
+              "time": 120000,
+              "body": {
+                "close": 102.0
+              }
+            },
+            {
+              "id": "b3",
+              "time": 180000,
+              "body": {
+                "close": 103.0
+              }
+            },
+            {
+              "id": "b4",
+              "time": 240000,
+              "body": {
+                "close": 104.0
+              }
+            },
+            {
+              "id": "b5",
+              "time": 300000,
+              "body": {
+                "close": 105.0
+              }
+            }
+          ]
+        }
+      },
+      "next",
+      {
+        "answer": {
+          "answers": [
+            {
+              "connection": "sma",
+              "answered_at": 300500,
+              "output": {
+                "jobs": [
+                  103.0
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "take": {
+          "kind": "data",
+          "id": "sol6",
+          "room": "market.binance.binance:SOL-binance:USDT.bar.1m",
+          "items": [
+            {
+              "id": "b2",
+              "time": 120000,
+              "body": {
+                "close": 102.0
+              }
+            },
+            {
+              "id": "b3",
+              "time": 180000,
+              "body": {
+                "close": 103.0
+              }
+            },
+            {
+              "id": "b4",
+              "time": 240000,
+              "body": {
+                "close": 104.0
+              }
+            },
+            {
+              "id": "b5",
+              "time": 300000,
+              "body": {
+                "close": 105.0
+              }
+            },
+            {
+              "id": "b6",
+              "time": 360000,
+              "body": {
+                "close": 106.0
+              }
+            }
+          ]
+        }
+      },
+      "next",
+      {
+        "answer": {
+          "answers": [
+            {
+              "connection": "sma",
+              "answered_at": 362001,
+              "output": {
+                "jobs": [
+                  104.0
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "take": {
+          "kind": "clock",
+          "id": "tick362b",
+          "room": "clock.1s",
+          "time": 362500
+        }
+      },
+      "next"
+    ],
+    "expect": [
+      {
+        "answer": "commit",
+        "outbox": []
+      },
+      {
+        "answer": "gather",
+        "calls": [
+          {
+            "connection": "sma",
+            "deadline_ms": 2000,
+            "input": {
+              "jobs": [
+                {
+                  "values": [
+                    101.0,
+                    102.0,
+                    103.0,
+                    104.0,
+                    105.0
+                  ],
+                  "period": 3
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "answer": "commit",
+        "outbox": []
+      },
+      {
+        "answer": "gather",
+        "calls": [
+          {
+            "connection": "sma",
+            "deadline_ms": 2000,
+            "input": {
+              "jobs": [
+                {
+                  "values": [
+                    102.0,
+                    103.0,
+                    104.0,
+                    105.0,
+                    106.0
+                  ],
+                  "period": 3
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "answer": "commit",
+        "outbox": [],
+        "notes_has": [
+          "answered after its deadline"
+        ]
+      },
+      {
+        "answer": "commit",
+        "outbox": [
+          {
+            "mission": 1,
+            "block": "1.2@binance:SOL-binance:USDT",
+            "to": "door"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a block outside a copy sees every coin together: its list holds each coin's newest close, once both coins have a message",
+    "proves": [
+      "composer/connections.8",
+      "composer/groups/line.2"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "outside-view",
+      "directions": "Every coin together, outside the copies.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "coins": {
+          "room": "market.binance.{assets}.bar.1m",
+          "assets": [
+            [
+              "binance:SOL",
+              "binance:USDT"
+            ],
+            [
+              "binance:ETH",
+              "binance:USDT"
+            ]
+          ],
+          "last": 5,
+          "wake": "each"
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "top",
+        "children": [
+          {
+            "type": "logic",
+            "title": "all at once",
+            "bound": "once",
+            "pass": "coins.map(c, c.latest.body.close).size() == 2"
+          },
+          {
+            "type": "line",
+            "title": "per coin",
+            "each": "coins",
+            "children": [
+              {
+                "type": "logic",
+                "title": "breakout",
+                "pass": "coins.latest.body.close > 0.0"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "script": [
+      {
+        "take": {
+          "kind": "mission",
+          "id": "m1",
+          "mission": 1
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "data",
+          "id": "sol5",
+          "room": "market.binance.binance:SOL-binance:USDT.bar.1m",
+          "items": [
+            {
+              "id": "b1",
+              "time": 60000,
+              "body": {
+                "close": 101.0
+              }
+            },
+            {
+              "id": "b2",
+              "time": 120000,
+              "body": {
+                "close": 102.0
+              }
+            },
+            {
+              "id": "b3",
+              "time": 180000,
+              "body": {
+                "close": 103.0
+              }
+            },
+            {
+              "id": "b4",
+              "time": 240000,
+              "body": {
+                "close": 104.0
+              }
+            },
+            {
+              "id": "b5",
+              "time": 300000,
+              "body": {
+                "close": 105.0
+              }
+            }
+          ]
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "data",
+          "id": "eth5",
+          "room": "market.binance.binance:ETH-binance:USDT.bar.1m",
+          "items": [
+            {
+              "id": "b1",
+              "time": 60000,
+              "body": {
+                "close": 101.0
+              }
+            },
+            {
+              "id": "b2",
+              "time": 120000,
+              "body": {
+                "close": 102.0
+              }
+            },
+            {
+              "id": "b3",
+              "time": 180000,
+              "body": {
+                "close": 103.0
+              }
+            },
+            {
+              "id": "b4",
+              "time": 240000,
+              "body": {
+                "close": 104.0
+              }
+            },
+            {
+              "id": "b5",
+              "time": 300000,
+              "body": {
+                "close": 105.0
+              }
+            }
+          ]
+        }
+      },
+      "next"
+    ],
+    "expect": [
+      {
+        "answer": "commit",
+        "outbox": []
+      },
+      {
+        "answer": "commit",
+        "outbox": []
+      },
+      {
+        "answer": "commit",
+        "outbox": [],
+        "notes_has": [
+          "1.1 listening → passed: it passed"
+        ]
+      }
+    ]
+  }
+]

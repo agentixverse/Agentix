@@ -37,6 +37,7 @@ Use an `all` to guard one open trade with a stop, a time exit and a news listene
 2. The `all` ends when the trade it guards is out: the mission's fills show it holds nothing of the assets it traded, and nothing is in flight. Its children still listening then stop, and move to `idle`. An `all` whose mission holds nothing and has nothing in flight when it starts never ends this way: it passes when any one of its children passes.
 3. When one child sells everything, the others keep listening until the fill lands. A sell of theirs for what is already gone is refused by the door ([the door](/reference/laws/door), rule 13).
 4. When the `all` ends, it passes, and the block after it in its `line` runs.
+5. Its children don't see one another's writes while it runs: each starts from the states and stores the `all` began its pass with. Once it passes, the blocks after it in their `line` see what its children wrote ([the runtime](/reference/composer/runtime#rules), rule 4).
 
 ## See also
 

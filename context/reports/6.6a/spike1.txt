@@ -1,0 +1,27 @@
+== As specified: three messages, last 5 (the list is the listener's last)
+waiting 3, list 5: newest holds [-1, 0, 1, 2, 3]; lost []; lost even from all messages []; gap no
+all three messages hold bars [1, 2, 3]
+items the listener hasn't seen that the merged message drops: 0
+
+== Sweep: a list of 5 (as built), waiting 1 to 8
+waiting 1, list 5: newest holds [-3, -2, -1, 0, 1]; lost []; lost even from all messages []; gap no
+waiting 2, list 5: newest holds [-2, -1, 0, 1, 2]; lost []; lost even from all messages []; gap no
+waiting 3, list 5: newest holds [-1, 0, 1, 2, 3]; lost []; lost even from all messages []; gap no
+waiting 4, list 5: newest holds [0, 1, 2, 3, 4]; lost []; lost even from all messages []; gap no
+waiting 5, list 5: newest holds [1, 2, 3, 4, 5]; lost []; lost even from all messages []; gap yes (can't say)
+waiting 6, list 5: newest holds [2, 3, 4, 5, 6]; lost [1]; lost even from all messages []; gap yes (can't say)
+waiting 7, list 5: newest holds [3, 4, 5, 6, 7]; lost [1, 2]; lost even from all messages []; gap yes (can't say)
+waiting 8, list 5: newest holds [4, 5, 6, 7, 8]; lost [1, 2, 3]; lost even from all messages []; gap yes (can't say)
+
+== The rule the manager named: list of last + waiting (5 + waiting)
+waiting 1, list 6: newest holds [-4, -3, -2, -1, 0, 1]; lost []; lost even from all messages []; gap no
+waiting 2, list 7: newest holds [-4, -3, -2, -1, 0, 1, 2]; lost []; lost even from all messages []; gap no
+waiting 3, list 8: newest holds [-4, -3, -2, -1, 0, 1, 2, 3]; lost []; lost even from all messages []; gap no
+waiting 4, list 9: newest holds [-4, -3, -2, -1, 0, 1, 2, 3, 4]; lost []; lost even from all messages []; gap no
+waiting 5, list 10: newest holds [-4, -3, -2, -1, 0, 1, 2, 3, 4, 5]; lost []; lost even from all messages []; gap no
+waiting 6, list 11: newest holds [-4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6]; lost []; lost even from all messages []; gap no
+waiting 7, list 12: newest holds [-4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7]; lost []; lost even from all messages []; gap no
+waiting 8, list 13: newest holds [-4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8]; lost []; lost even from all messages []; gap no
+
+== Threshold, list of 5: the first waiting count with a gap, and with a loss
+gap from 5 waiting; loss from 6 waiting

@@ -53,6 +53,11 @@ pub fn walk(run: &mut Run, id: NodeId) -> Flow {
             start(run, branches[picked]);
         }
         Some(old) if old != picked => {
+            // Unknown holdings cannot establish that switching is safe. Keep walking the old branch so its exits run.
+            if let Some(why) = &run.step.holds_error {
+                run.trace.push(format!("{number} holds its branch: can't say holdings: {why}"));
+                return super::walk(run, branches[old]);
+            }
             // An entry may still fill. Keep the old branch selected until the door settles it,
             // then close any resulting holding before starting the new branch.
             if run.step.in_flight {

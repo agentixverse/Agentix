@@ -1,0 +1,25 @@
+{/* Made by packages/spec/build.ts from the shape "composer.commit". Don't edit: run `bun run build` there. */}
+
+<ResponseField name="answer" type={"\"commit\""} required>
+  Save this, then send that: the host saves, sends, then calls `next`.
+</ResponseField>
+<ResponseField name="save" type={"any"} required>
+  What to save, in one write: every mission's states and stores, the last item posted per connection, the outbox still to send. The host doesn't read inside it.
+</ResponseField>
+<ResponseField name="outbox" type={"object[]"} required>
+  What to send once it is saved.
+</ResponseField>
+<ResponseField name="trace" type={"object"} required>
+  The cycle's trace.
+  <Expandable title="fields">
+    <ResponseField name="event" type={"string"} required>
+      The event this cycle took.
+    </ResponseField>
+    <ResponseField name="lines" type={"object[]"} required>
+      One line for each block that moved in this cycle, in mission order and then tree order.
+    </ResponseField>
+    <ResponseField name="notes" type={"string[]"} required>
+      What the runtime said this cycle: a block that held and why, a group that ended, an answer that came too late, a connection that can't say.
+    </ResponseField>
+  </Expandable>
+</ResponseField>

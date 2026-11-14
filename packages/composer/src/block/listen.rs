@@ -22,7 +22,7 @@ pub fn turn(run: &mut Run, id: NodeId) -> Act {
     if block.get("notify") == Some(&Value::Bool(true)) {
         let number = run.node(id).number.clone();
         let tries = run.props(&number).runs as u32;
-        let ask = Ask { id: run.ask_id(&number, tries), mission: run.m.id, block: number, to: To::Scout, body: json!({ "notify": true, "on": on, "directions": block.get("directions").cloned().unwrap_or(Value::Null) }) };
+        let ask = Ask { id: run.ask_id(&number, tries), mission: run.m.id, block: run.block_key(&number), to: To::Scout, body: json!({ "notify": true, "on": on, "directions": block.get("directions").cloned().unwrap_or(Value::Null) }) };
         run.outbox.push(ask);
     }
     Act::Pass

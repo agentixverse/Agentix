@@ -118,3 +118,21 @@ fn schemas_cel_types_unions_recursion_and_open_keys() {
     let both = json!({ "allOf": [{ "type": "object", "properties": { "a": { "type": "number" } } }, { "type": "object", "properties": { "b": { "type": "string" } } }] });
     assert_eq!(formula::refused("n.a > 0.0 && n.b == 'x'", &names(both), &none, Wants::Bool), None);
 }
+
+#[test]
+fn self_reads_and_selector_self_matches_use_existing_snapshot_rules() {
+    let (mut doc, surface) = trend();
+    doc["tree"]["children"][0]["pass"] = json!("self.runs >= 0");
+    let own = checked(&doc, &surface);
+    assert_eq!(own["passed"], true, "self properties are documented: {own}");
+    doc["tree"]["children"][0]["pass"] = json!("$(\"#breakout\").exists(b, b.runs >= 0)");
+    let selector = checked(&doc, &surface);
+    assert_eq!(selector["passed"], true, "selector matching this block reads a snapshot: {selector}");
+    doc["tree"]["children"][0]["pass"] = json!("true");
+    doc["tree"]["children"][0]["keep"] = json!({"n": "has(self.store.n) ? self.store.n + 1.0 : 0.0"});
+    let anchored = checked(&doc, &surface);
+    assert_eq!(anchored["passed"], true, "initialized self.store cycle is documented: {anchored}");
+    doc["tree"]["children"][0]["keep"] = json!({"n": "self.store.n + 1.0"});
+    let unanchored = checked(&doc, &surface);
+    assert_eq!(unanchored["passed"], false, "an uninitialized store dependency cannot produce a first value: {unanchored}");
+}

@@ -153,11 +153,84 @@ pub struct Gather {
     pub calls: Vec<Call>,
 }
 
+/// One block that moved in a cycle (composer.trace).
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Line {
+    pub mission: i64,
+    pub block: String,
+    pub from: crate::block::State,
+    pub to: crate::block::State,
+}
+
+/// The trace of one cycle (composer.trace): the blocks that moved, and what the runtime said.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Trace {
+    pub event: String,
+    pub lines: Vec<Line>,
+    pub notes: Vec<String>,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Commit {
     pub save: Value,
     pub outbox: Vec<Ask>,
+    pub trace: Trace,
+}
+
+/// The answer when a commit is over the host's limit on one write (`cycle::WRITE_LIMIT`). Nothing is saved or sent,
+/// and the program gives this answer until it is loaded again. The host stops the strategy with `error` named; a
+/// restart resumes from the last save (runtime rule 17).
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Refused {
+    pub error: RefusedError,
+    pub reason: String,
+    pub bytes: u64,
+    pub limit: u64,
+}
+
+/// The named errors a refusal can give (composer.answer). One for now: a commit too large to save.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum RefusedError {
+    CommitTooLarge,
+}
+
+/// A call's answer that came back with its output.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Returned {
+    pub connection: String,
+    pub answered_at: i64,
+    pub output: Value,
+}
+
+/// A call's answer that came back as an error, in place of its output.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Failed {
+    pub connection: String,
+    pub answered_at: i64,
+    pub error: EventError,
+}
+
+/// One answer to a gather's call: its output, or its error, and when it arrived (composer.answers). Each variant
+/// refuses the other's field, so an answer with both is refused, as the schema refuses it.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(untagged)]
+pub enum Gathered {
+    Output(Returned),
+    Error(Failed),
+}
+
+/// What `answer(answers)` takes (composer.answers).
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Answers {
+    pub answers: Vec<Gathered>,
 }
 
 /// What `next()` and `answer()` give back.
@@ -167,4 +240,5 @@ pub enum Answer {
     Idle(Idle),
     Gather(Gather),
     Commit(Commit),
+    Refused(Refused),
 }

@@ -1,0 +1,17 @@
+{/* Made by packages/spec/build.ts from the shape "composer.answer", refused. Don't edit: run `bun run build` there. */}
+
+<ResponseField name="answer" type={"\"refused\""} required>
+  The commit is over the host's limit on one write, so nothing is saved or sent. The host stops the strategy with the error named here; a restart resumes from the last save.
+</ResponseField>
+<ResponseField name="error" type={"\"commit_too_large\""} required>
+  The named error.
+</ResponseField>
+<ResponseField name="reason" type={"string"} required>
+  What is over, in words.
+</ResponseField>
+<ResponseField name="bytes" type={"integer"} required>
+  The save's size, in UTF-16 code units, as the host counts a write.
+</ResponseField>
+<ResponseField name="limit" type={"integer"} required>
+  The most one write holds.
+</ResponseField>

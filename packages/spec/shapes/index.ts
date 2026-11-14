@@ -5,6 +5,9 @@
 import type { z } from "zod";
 import { Block, Range } from "./block";
 import { Answer } from "./composer.answer";
+import { Answers } from "./composer.answers";
+import { Commit } from "./composer.commit";
+import { Trace } from "./composer.trace";
 import { CheckResult } from "./composer.check";
 import { Event } from "./composer.event";
 import { Rooms } from "./composer.rooms";
@@ -45,6 +48,9 @@ export const SHAPES: Record<string, z.ZodType> = {
   "composer.rooms": Rooms,
   "composer.event": Event,
   "composer.answer": Answer,
+  "composer.answers": Answers,
+  "composer.commit": Commit,
+  "composer.trace": Trace,
   "composer.threshold": ThresholdResult,
   item: Item,
   message: Message,

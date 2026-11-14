@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "composer.trace.schema.json",
+  "type": "object",
+  "properties": {
+    "event": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The event this cycle took."
+    },
+    "lines": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "mission": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "The mission the block is in."
+          },
+          "block": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The block's number."
+          },
+          "from": {
+            "type": "string",
+            "enum": [
+              "idle",
+              "listening",
+              "waiting",
+              "passed",
+              "spent",
+              "locked",
+              "failed"
+            ],
+            "title": "block state",
+            "description": "Its state when the cycle began."
+          },
+          "to": {
+            "type": "string",
+            "enum": [
+              "idle",
+              "listening",
+              "waiting",
+              "passed",
+              "spent",
+              "locked",
+              "failed"
+            ],
+            "title": "block state",
+            "description": "Its state when the cycle committed."
+          }
+        },
+        "required": [
+          "mission",
+          "block",
+          "from",
+          "to"
+        ],
+        "additionalProperties": false
+      },
+      "description": "One line for each block that moved in this cycle, in mission order and then tree order."
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "What the runtime said this cycle: a block that held and why, a group that ended, an answer that came too late, a connection that can't say."
+    }
+  },
+  "required": [
+    "event",
+    "lines",
+    "notes"
+  ],
+  "additionalProperties": false,
+  "title": "The trace of a cycle",
+  "description": "The blocks that moved, and what the runtime said, for one event."
+}

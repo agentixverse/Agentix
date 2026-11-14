@@ -1,0 +1,66 @@
+# Spike 2 (6.6a): one commit as one storage value. Run 2026-11-14T12:06:41Z, workerd 2026-08-17, Bun 1.4.3
+## The commit: 50 missions, 50 asks, the composer's own save (payload.ts)
+## Value A: the commit as the composer wrote it
+{
+ "value_bytes": 23781,
+ "stored_version": 600,
+ "stored_bytes": 23781,
+ "rounds": [
+  {
+   "round": 1,
+   "writes": 200,
+   "client_ms_per_write": 0.639,
+   "host_median_ms": 0.193,
+   "host_p95_ms": 0.728,
+   "host_max_ms": 1.766
+  },
+  {
+   "round": 2,
+   "writes": 200,
+   "client_ms_per_write": 0.519,
+   "host_median_ms": 0.16,
+   "host_p95_ms": 0.532,
+   "host_max_ms": 1.079
+  },
+  {
+   "round": 3,
+   "writes": 200,
+   "client_ms_per_write": 0.435,
+   "host_median_ms": 0.144,
+   "host_p95_ms": 0.442,
+   "host_max_ms": 1.085
+  }
+ ]
+}
+## Value B: the same commit padded to just under 64 KB (stored bytes 62,224; the bound is 64 KB)
+{
+ "value_bytes": 65483,
+ "stored_version": 600,
+ "stored_bytes": 62224,
+ "rounds": [
+  {
+   "round": 1,
+   "writes": 200,
+   "client_ms_per_write": 0.654,
+   "host_median_ms": 0.185,
+   "host_p95_ms": 0.794,
+   "host_max_ms": 13.525
+  },
+  {
+   "round": 2,
+   "writes": 200,
+   "client_ms_per_write": 0.497,
+   "host_median_ms": 0.17,
+   "host_p95_ms": 0.519,
+   "host_max_ms": 1.363
+  },
+  {
+   "round": 3,
+   "writes": 200,
+   "client_ms_per_write": 0.887,
+   "host_median_ms": 0.246,
+   "host_p95_ms": 1.132,
+   "host_max_ms": 3.154
+  }
+ ]
+}

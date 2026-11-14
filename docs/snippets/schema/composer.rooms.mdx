@@ -3,3 +3,6 @@
 <ResponseField name="rooms" type={"object[]"} required>
   Every room to join. `clock.1s` is always among them.
 </ResponseField>
+<ResponseField name="refused" type={"string[]"}>
+  Why the file can't run here, when it can't: a group that runs `each` (6.6b's copies, after spike 3) or a connection that waits `all`. Its rooms are not joined.
+</ResponseField>

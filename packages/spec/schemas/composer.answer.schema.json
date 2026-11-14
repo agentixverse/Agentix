@@ -78,7 +78,7 @@
           "description": "Save this, then send that: the host saves, sends, then calls `next`."
         },
         "save": {
-          "description": "What to save, in one write: states, stores, last ids, the outbox. The host doesn't read inside it."
+          "description": "What to save, in one write: every mission's states and stores, the last item posted per connection, the outbox still to send. The host doesn't read inside it."
         },
         "outbox": {
           "type": "array",
@@ -99,7 +99,7 @@
               "block": {
                 "type": "string",
                 "minLength": 1,
-                "description": "The block's number."
+                "description": "The block's number, or `-` for a journal entry no block made."
               },
               "to": {
                 "type": "string",
@@ -124,17 +124,140 @@
             "additionalProperties": false
           },
           "description": "What to send once it is saved."
+        },
+        "trace": {
+          "type": "object",
+          "properties": {
+            "event": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The event this cycle took."
+            },
+            "lines": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "mission": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991,
+                    "description": "The mission the block is in."
+                  },
+                  "block": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The block's number."
+                  },
+                  "from": {
+                    "type": "string",
+                    "enum": [
+                      "idle",
+                      "listening",
+                      "waiting",
+                      "passed",
+                      "spent",
+                      "locked",
+                      "failed"
+                    ],
+                    "title": "block state",
+                    "description": "Its state when the cycle began."
+                  },
+                  "to": {
+                    "type": "string",
+                    "enum": [
+                      "idle",
+                      "listening",
+                      "waiting",
+                      "passed",
+                      "spent",
+                      "locked",
+                      "failed"
+                    ],
+                    "title": "block state",
+                    "description": "Its state when the cycle committed."
+                  }
+                },
+                "required": [
+                  "mission",
+                  "block",
+                  "from",
+                  "to"
+                ],
+                "additionalProperties": false
+              },
+              "description": "One line for each block that moved in this cycle, in mission order and then tree order."
+            },
+            "notes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What the runtime said this cycle: a block that held and why, a group that ended, an answer that came too late, a connection that can't say."
+            }
+          },
+          "required": [
+            "event",
+            "lines",
+            "notes"
+          ],
+          "additionalProperties": false,
+          "title": "The trace of a cycle",
+          "description": "The cycle's trace."
         }
       },
       "required": [
         "answer",
         "save",
-        "outbox"
+        "outbox",
+        "trace"
       ],
       "additionalProperties": false,
-      "title": "commit"
+      "title": "commit",
+      "description": "Save this, then send that."
+    },
+    {
+      "type": "object",
+      "properties": {
+        "answer": {
+          "type": "string",
+          "const": "refused",
+          "description": "The commit is over the host's limit on one write, so nothing is saved or sent. The host stops the strategy with the error named here; a restart resumes from the last save."
+        },
+        "error": {
+          "type": "string",
+          "const": "commit_too_large",
+          "description": "The named error."
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What is over, in words."
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "The save's size, in UTF-16 code units, as the host counts a write."
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "The most one write holds."
+        }
+      },
+      "required": [
+        "answer",
+        "error",
+        "reason",
+        "bytes",
+        "limit"
+      ],
+      "additionalProperties": false,
+      "title": "refused"
     }
   ],
   "title": "An answer",
-  "description": "Idle, gather these tool answers, or save this and then send that."
+  "description": "Idle, gather these tool answers, save this and then send that, or refuse a commit too large to save."
 }

@@ -44,6 +44,21 @@ pub fn check(doc: &Value, tree: &Tree<Node>) -> Vec<Refusal> {
     for (i, n) in nodes.iter().enumerate() {
         let node = n.value();
         let kind = node.kind.as_deref();
+        // Expectations rule 9: every normal range must fit within its limit.
+        if let Some(expectations) = field(node, "expect").and_then(|v| v.as_object().cloned()) {
+            for (measure, range) in expectations {
+                if let (Some(normal), Some(limit)) = (range.get("normal"), range.get("limit")) {
+                    // Compare integer limits exactly; converting two large integers to f64 can collapse their difference.
+                    let exceeds = match (normal.as_u64(), limit.as_u64()) {
+                        (Some(a), Some(b)) => a > b,
+                        _ => matches!((normal.as_f64(), limit.as_f64()), (Some(a), Some(b)) if a > b),
+                    };
+                    if exceeds {
+                        out.push(refuse(node, &format!("expect/{measure}/normal"), format!("{measure}: normal {normal} exceeds limit {limit}")));
+                    }
+                }
+            }
+        }
         // `on_pass` sets only `active`, to true or false (set "Fields"; blocks rule 6).
         for (j, set) in field(node, "on_pass").and_then(|v| v.as_array().cloned()).unwrap_or_default().iter().enumerate() {
             let property = set.get(1).and_then(Value::as_str).unwrap_or("");

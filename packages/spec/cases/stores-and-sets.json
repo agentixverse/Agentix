@@ -11221,10 +11221,11 @@
   "passed": true
  },
  {
-  "name": "a block keeps values in its own store when it passes, and any block reads them from the next event, since a pass sees one snapshot",
+  "name": "a block keeps values in its own store when it passes, and a later block in the same line reads them in the same pass",
   "proves": [
    "composer/blocks/overview.5",
-   "composer/blocks/overview.7"
+   "composer/blocks/overview.7",
+   "composer/runtime.3"
   ],
   "run": {
    "tree": {
@@ -11259,7 +11260,8 @@
      "expect": {
       "states": {
        "1.1": "passed",
-       "1.2": "listening"
+       "1.2": "passed",
+       "1.3": "listening"
       },
       "stores": {
        "1.1": {
@@ -11267,16 +11269,6 @@
         "trade": "t-1"
        },
        "1.2": {}
-      }
-     }
-    },
-    {
-     "names": {
-      "x": 5
-     },
-     "expect": {
-      "states": {
-       "1.2": "passed"
       }
      }
     }
@@ -11481,6 +11473,300 @@
       "runs": {
        "1·1": 1,
        "1·2": 1
+      }
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "a block that comes before the block it reads sees that block's store as it was when the pass began",
+  "proves": [
+   "composer/runtime.3"
+  ],
+  "run": {
+   "tree": {
+    "type": "line",
+    "children": [
+     {
+      "type": "logic",
+      "title": "watch",
+      "pass": "true",
+      "keep": {
+       "seen": "has($(\"#entry\")[0].store.peak) ? $(\"#entry\")[0].store.peak : -1.0"
+      }
+     },
+     {
+      "type": "logic",
+      "title": "entry",
+      "pass": "x > 1.0",
+      "keep": {
+       "peak": "x"
+      }
+     },
+     {
+      "type": "logic",
+      "title": "last",
+      "pass": "x > 100.0"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "names": {
+      "x": 5
+     },
+     "expect": {
+      "states": {
+       "1.1": "passed",
+       "1.2": "passed",
+       "1.3": "listening"
+      },
+      "stores": {
+       "1.1": {
+        "seen": -1
+       },
+       "1.2": {
+        "peak": 5
+       }
+      }
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "a block reads its own store as it stood before its pass, and its keep writes after it reads",
+  "proves": [
+   "composer/blocks/overview.5",
+   "composer/blocks/overview.7"
+  ],
+  "run": {
+   "tree": {
+    "type": "line",
+    "children": [
+     {
+      "type": "logic",
+      "title": "count",
+      "pass": "true",
+      "bound": {
+       "cooldown": "1s"
+      },
+      "keep": {
+       "n": "has(self.store.n) ? self.store.n + 1.0 : 5.0"
+      }
+     }
+    ]
+   },
+   "steps": [
+    {
+     "now": 0,
+     "names": {},
+     "expect": {
+      "states": {
+       "1.1": "listening"
+      },
+      "stores": {
+       "1.1": {
+        "n": 5
+       }
+      }
+     }
+    },
+    {
+     "now": 2000,
+     "names": {},
+     "expect": {
+      "states": {
+       "1.1": "listening"
+      },
+      "stores": {
+       "1.1": {
+        "n": 6
+       }
+      }
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "siblings of an all do not see each other's writes; a later line block sees the all's writes once it passes",
+  "proves": [
+   "composer/runtime.3",
+   "composer/groups/line.2"
+  ],
+  "run": {
+   "tree": {
+    "type": "line",
+    "children": [
+     {
+      "type": "all",
+      "title": "pair",
+      "children": [
+       {
+        "type": "logic",
+        "title": "writer",
+        "pass": "x > 1.0",
+        "keep": {
+         "peak": "x"
+        }
+       },
+       {
+        "type": "logic",
+        "title": "reader",
+        "pass": "$(\"#writer\")[0].store.peak > 4.0"
+       }
+      ]
+     },
+     {
+      "type": "logic",
+      "title": "after",
+      "pass": "$(\"#writer\")[0].store.peak > 4.0"
+     },
+     {
+      "type": "logic",
+      "title": "last",
+      "pass": "x > 100.0"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "names": {
+      "x": 5
+     },
+     "expect": {
+      "states": {
+       "1.1·1": "passed",
+       "1.1·2": "idle",
+       "1.2": "passed",
+       "1.3": "listening"
+      },
+      "stores": {
+       "1.1·1": {
+        "peak": 5
+       }
+      }
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "a group that stays running keeps the writes its children made, and the blocks after it wait",
+  "proves": [
+   "composer/runtime.4"
+  ],
+  "run": {
+   "tree": {
+    "type": "line",
+    "children": [
+     {
+      "type": "all",
+      "title": "hold",
+      "children": [
+       {
+        "type": "logic",
+        "title": "writer",
+        "pass": "x > 1.0",
+        "keep": {
+         "peak": "x"
+        }
+       }
+      ]
+     },
+     {
+      "type": "logic",
+      "title": "after",
+      "pass": "true"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "names": {
+      "x": 5
+     },
+     "holds": true,
+     "expect": {
+      "states": {
+       "1.1·1": "passed",
+       "1.2": "idle"
+      },
+      "stores": {
+       "1.1·1": {
+        "peak": 5
+       }
+      }
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "a nested line sees its own earlier writes, and the block after the nested line sees them too",
+  "proves": [
+   "composer/runtime.3",
+   "composer/groups/line.1"
+  ],
+  "run": {
+   "tree": {
+    "type": "line",
+    "children": [
+     {
+      "type": "line",
+      "title": "inner",
+      "children": [
+       {
+        "type": "logic",
+        "title": "entry",
+        "pass": "x > 1.0",
+        "keep": {
+         "peak": "x"
+        }
+       },
+       {
+        "type": "logic",
+        "title": "watch",
+        "pass": "$(\"#entry\")[0].store.peak > 4.0",
+        "keep": {
+         "seen": "$(\"#entry\")[0].store.peak"
+        }
+       }
+      ]
+     },
+     {
+      "type": "logic",
+      "title": "after",
+      "pass": "$(\"#watch\")[0].store.seen > 4.0"
+     },
+     {
+      "type": "logic",
+      "title": "last",
+      "pass": "x > 100.0"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "names": {
+      "x": 5
+     },
+     "expect": {
+      "states": {
+       "1.1.1": "passed",
+       "1.1.2": "passed",
+       "1.2": "passed",
+       "1.3": "listening"
+      },
+      "stores": {
+       "1.1.1": {
+        "peak": 5
+       },
+       "1.1.2": {
+        "seen": 5
+       }
       }
      }
     }

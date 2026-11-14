@@ -1,0 +1,156 @@
+{
+ "strategy": {
+  "agentix": 1,
+  "name": "line-example",
+  "explore": {
+   "every": "1h"
+  },
+  "connections": {
+   "majors": {
+    "room": "market.binance.{assets}.bar.1h",
+    "assets": [
+     [
+      "binance:BTC",
+      "binance:USDT"
+     ],
+     [
+      "binance:ETH",
+      "binance:USDT"
+     ],
+     [
+      "binance:SOL",
+      "binance:USDT"
+     ]
+    ],
+    "wake": "each",
+    "last": 200
+   }
+  },
+  "tree": {
+   "type": "line",
+   "title": "outside",
+   "children": [
+    {
+     "type": "line",
+     "title": "per coin",
+     "each": "majors",
+     "children": [
+      {
+       "type": "logic",
+       "title": "in copy",
+       "pass": "majors.latest.body.close > 0.0"
+      }
+     ]
+    },
+    {
+     "type": "logic",
+     "title": "outside view",
+     "pass": "majors.map(c, c.latest.body.close).size() > 0"
+    }
+   ]
+  }
+ },
+ "surface": {
+  "rooms": {
+   "market.binance.{assets}.bar.{interval}": {
+    "body": {
+     "type": "object",
+     "properties": {
+      "open": {
+       "type": "number"
+      },
+      "high": {
+       "type": "number"
+      },
+      "low": {
+       "type": "number"
+      },
+      "close": {
+       "type": "number"
+      },
+      "volume": {
+       "type": "number"
+      }
+     },
+     "required": [
+      "open",
+      "high",
+      "low",
+      "close",
+      "volume"
+     ]
+    },
+    "max": 1000
+   },
+   "data.cryptonews.news-sol": {
+    "body": {
+     "type": "object",
+     "properties": {
+      "score": {
+       "type": "number"
+      }
+     }
+    },
+    "max": 100
+   }
+  },
+  "tools": {
+   "indicators.sma": {
+    "input": {
+     "type": "object",
+     "properties": {
+      "values": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       }
+      },
+      "period": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "values",
+      "period"
+     ]
+    },
+    "output": {
+     "type": "number"
+    },
+    "pure": true
+   },
+   "indicators.atr": {
+    "input": {
+     "type": "object",
+     "properties": {
+      "bars": {
+       "type": "array"
+      },
+      "period": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "bars",
+      "period"
+     ]
+    },
+    "output": {
+     "type": "number"
+    },
+    "pure": true
+   }
+  },
+  "trading": {
+   "binance": {
+    "spot": {
+     "order_types": [
+      "market",
+      "stop_loss"
+     ],
+     "brackets": false
+    }
+   }
+  }
+ }
+}

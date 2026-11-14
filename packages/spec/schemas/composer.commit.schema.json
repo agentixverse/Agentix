@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "composer.commit.schema.json",
+  "type": "object",
+  "properties": {
+    "answer": {
+      "type": "string",
+      "const": "commit",
+      "description": "Save this, then send that: the host saves, sends, then calls `next`."
+    },
+    "save": {
+      "description": "What to save, in one write: every mission's states and stores, the last item posted per connection, the outbox still to send. The host doesn't read inside it."
+    },
+    "outbox": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A hash of the mission, the block's address, the event's id and the try."
+          },
+          "mission": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "The mission that asked."
+          },
+          "block": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The block's number, or `-` for a journal entry no block made."
+          },
+          "to": {
+            "type": "string",
+            "enum": [
+              "door",
+              "scout",
+              "journal"
+            ],
+            "description": "The door for an order; the scout for a note or a question; the journal for a report such as `block.failed`."
+          },
+          "body": {
+            "description": "The order, the message, or the entry."
+          }
+        },
+        "required": [
+          "id",
+          "mission",
+          "block",
+          "to",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "description": "What to send once it is saved."
+    },
+    "trace": {
+      "type": "object",
+      "properties": {
+        "event": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The event this cycle took."
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "mission": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "The mission the block is in."
+              },
+              "block": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The block's number."
+              },
+              "from": {
+                "type": "string",
+                "enum": [
+                  "idle",
+                  "listening",
+                  "waiting",
+                  "passed",
+                  "spent",
+                  "locked",
+                  "failed"
+                ],
+                "title": "block state",
+                "description": "Its state when the cycle began."
+              },
+              "to": {
+                "type": "string",
+                "enum": [
+                  "idle",
+                  "listening",
+                  "waiting",
+                  "passed",
+                  "spent",
+                  "locked",
+                  "failed"
+                ],
+                "title": "block state",
+                "description": "Its state when the cycle committed."
+              }
+            },
+            "required": [
+              "mission",
+              "block",
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          "description": "One line for each block that moved in this cycle, in mission order and then tree order."
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What the runtime said this cycle: a block that held and why, a group that ended, an answer that came too late, a connection that can't say."
+        }
+      },
+      "required": [
+        "event",
+        "lines",
+        "notes"
+      ],
+      "additionalProperties": false,
+      "title": "The trace of a cycle",
+      "description": "The cycle's trace."
+    }
+  },
+  "required": [
+    "answer",
+    "save",
+    "outbox",
+    "trace"
+  ],
+  "additionalProperties": false,
+  "title": "commit",
+  "description": "Save this, then send that."
+}

@@ -104,7 +104,7 @@ describe("check 1: every word is defined, in the glossary or on its own page", (
 
 describe("check 2: every schema a page names is a file", () => {
   for (const page of PAGES) {
-    const named = [...page.text.matchAll(/\{\/\* schema: (\S+) \*\/\}/g)].map((m) => m[1]!);
+    const named = [...page.text.matchAll(/\{\/\* schema: (\S+?)(?:, built in [0-9]+\.[0-9]+[a-z]?)? \*\/\}/g)].map((m) => m[1]!);
     if (!named.length) continue;
     test(page.path, () => expect(named.filter((f) => !existsSync(join(SCHEMAS, f.replace(/\.json$/, ".schema.json"))))).toEqual([]));
   }

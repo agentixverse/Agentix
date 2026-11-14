@@ -35,10 +35,20 @@ pub fn turn(run: &mut Run, id: NodeId) -> Act {
         Err(Problem::CantSay(why)) => return Act::Hold(format!("can't say: {why}")),
         Err(Problem::Bad(why)) => return Act::Fail(why),
     };
+    if order.get("side").and_then(Value::as_str) == Some("buy") {
+        if let Some(why) = &run.step.holds_error {
+            return Act::Hold(format!("can't say: {why}"));
+        }
+    }
     if let Err(why) = validate_resolved(&order) {
         return Act::Fail(why);
     }
-    Act::Ask(To::Door, json!({ "via": block.get("via").cloned().unwrap_or(Value::Null), "order": order }))
+    let mut body = json!({ "via": block.get("via").cloned().unwrap_or(Value::Null), "order": order });
+    // Inside a coin's copy, the order trades that coin's assets: its copy's list (connections rule 10).
+    if let Some(coin) = &run.coin {
+        body["coin"] = coin.assets.clone();
+    }
+    Act::Ask(To::Door, body)
 }
 
 /// Validate a temporary door-shaped copy against the canonical spot order schema. Numeric quantities and

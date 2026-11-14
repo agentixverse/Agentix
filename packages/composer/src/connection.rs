@@ -117,19 +117,14 @@ pub fn fits_pattern(pattern: &str, room: &str) -> bool {
 pub type Item = Json;
 
 /// What a block reads of one room connection, from the items the runtime holds: `latest`, `range` (oldest
-/// first, ending in `latest`), `as_of` and `age`. Can't say when the list holds an error, is empty, or
-/// doesn't reach back to the last item seen, a gap (rules 6 and 7; errors rule 6; runtime rule 12).
-pub fn room_names(items: &[Item], error: Option<&str>, last_seen: Option<f64>, now: f64) -> Result<Json, String> {
+/// first, ending in `latest`), `as_of` and `age`. Can't say when the list holds an error or is empty (rules 6
+/// and 7; errors rule 6). A message replaced before a cycle reads it is never seen, and there is no gap to check
+/// (runtime rule 12).
+pub fn room_names(items: &[Item], error: Option<&str>, now: f64) -> Result<Json, String> {
     if let Some(e) = error {
         return Err(format!("the room said an error in place of its list: {e}"));
     }
     let latest = items.last().ok_or("the room has no items yet")?;
-    // The list must reach back to the last item seen, by its time: one that starts after it has lost what came between.
-    if let Some(seen) = last_seen {
-        if items.first().and_then(|i| i.get("time")).and_then(Json::as_f64).is_some_and(|first| first > seen) {
-            return Err(format!("a gap: the list starts after {seen}, the last item seen"));
-        }
-    }
     let as_of = latest.get("time").and_then(Json::as_f64).unwrap_or(0.0);
     Ok(json!({ "latest": latest, "range": items, "as_of": as_of, "age": now - as_of }))
 }
@@ -219,6 +214,38 @@ pub fn names(connections: &BTreeMap<String, Connection>, surface: &Json) -> BTre
         out.insert(name.clone(), n);
     }
     out
+}
+
+/// The connections a group runs `each` over: the coin sets that a formula outside a copy reads as every coin together.
+pub fn coin_sets_run_each(tree: &Tree<Node>) -> BTreeSet<String> {
+    crate::tree::in_order(tree).filter_map(|n| n.value().each.clone()).collect()
+}
+
+/// What a formula outside a copy of an `each` group sees: for a connection a group runs `each` over, every coin's four
+/// names together, as a list in the order of the assets; a function over one is the same, one answer per coin (connections
+/// rule 8). Any other connection keeps its own names. Inside a copy, the same name is the copy's own coin (`names`).
+pub fn names_outside(connections: &BTreeMap<String, Connection>, surface: &Json, each_over: &BTreeSet<String>) -> BTreeMap<String, Name> {
+    let mut out = names(connections, surface);
+    for (name, c) in connections {
+        let listed = match &c.kind {
+            Kind::Room { .. } => each_over.contains(name),
+            Kind::Function { when, .. } => each_over.contains(when),
+            Kind::Value { .. } | Kind::Trade { .. } => false,
+        };
+        if let (true, Some(n)) = (listed, out.get_mut(name)) {
+            n.schema = json!({ "type": "array", "items": n.schema.clone() });
+        }
+    }
+    out
+}
+
+/// Whether a formula sits in a copy of an `each` group, where a connection over several coins is one coin (connections
+/// rule 8). A formula of a connection, such as a function's input, is evaluated once per coin, so it counts as one.
+fn in_copy(doc: &Json, tree: &Tree<Node>, pointer: &str) -> bool {
+    match crate::tree::number_at(doc, pointer) {
+        None => true,
+        Some(number) => crate::tree::in_order(tree).find(|n| n.value().number == number).is_some_and(|n| n.ancestors().any(|a| a.value().each.is_some())),
+    }
 }
 
 fn four_names(item: Json) -> Json {
@@ -464,6 +491,7 @@ pub fn check(doc: &Json, tree: &Tree<Node>, surface: &Json) -> Vec<Refusal> {
     // fitting its tool's input schema.
     if has_surface(surface) {
         let seen = names(&connections, surface);
+        let outside = names_outside(&connections, surface, &coin_sets_run_each(tree));
         let (kept, cycles) = stores(doc, tree, &seen);
         out.extend(cycles);
         let blocks = |s: &str| -> (u64, Json) {
@@ -477,8 +505,9 @@ pub fn check(doc: &Json, tree: &Tree<Node>, surface: &Json) -> Vec<Refusal> {
                 continue;
             }
             let wants = if wants == Wants::Any && NUMBER_FIELDS.iter().any(|f| pointer.contains(&format!("/fields/{f}/cel"))) { Wants::Number } else { wants };
+            // The names it sees: a copy's coin inside an `each`, every coin together outside one.
+            let mut seen = if in_copy(doc, tree, &pointer) { seen.clone() } else { outside.clone() };
             // `self` is the block the formula sits in, with what it keeps.
-            let mut seen = seen.clone();
             if let Some(store) = crate::tree::number_at(doc, &pointer).and_then(|b| kept.get(&b)) {
                 seen.insert("self".into(), Name { schema: formula::block_schema(store), last: None });
             }
@@ -593,7 +622,8 @@ fn named(doc: &Json, tree: &Tree<Node>, connections: &BTreeMap<String, Connectio
     for n in crate::tree::in_order(tree) {
         let node = n.value();
         let v = doc.pointer(&node.pointer).unwrap_or(&Json::Null);
-        let fields: [(&str, &str, fn(&Kind) -> bool); 4] = [
+        type NamedField = (&'static str, &'static str, fn(&Kind) -> bool);
+        let fields: [NamedField; 4] = [
             ("via", "trade", |k| matches!(k, Kind::Trade { .. })),
             ("on", "room or function", |k| matches!(k, Kind::Room { .. } | Kind::Function { .. })),
             ("asks_scout", "value", |k| matches!(k, Kind::Value { .. })),
@@ -735,20 +765,34 @@ pub fn typed_names(doc: &Json, tree: &Tree<Node>, surface: &Json) -> BTreeMap<St
         flatten_type(path, schema, schema, out, &mut BTreeSet::new());
     };
     let connections = read(doc);
+    // Outside a copy, a connection a group runs `each` over is the list of every coin's names, in asset order
+    // (connections rule 8). Inside a copy, the same name is the coin's own names, so both views are named: the
+    // list under `name`, the coin's names under `name[]`, and under `name` alone when no group runs `each` over it.
+    let outside = names_outside(&connections, surface, &coin_sets_run_each(tree));
     for (name, n) in names(&connections, surface) {
-        flatten(&name, &n.schema, &mut out);
-        // The room body and tool output are independent schema documents. Their local
-        // references are relative to that document, not to the four-names wrapper.
-        match &connections[&name].kind {
-            Kind::Room { room, .. } => if let Some(body) = room_entry(surface, room).and_then(|r| r.get("body")) {
-                flatten(&format!("{name}.latest.body"), body, &mut out);
-                flatten(&format!("{name}.range[].body"), body, &mut out);
-            },
-            Kind::Function { function, .. } => if let Some(output) = surface.get("tools").and_then(|t| t.get(function)).and_then(|t| t.get("output")) {
-                flatten(&format!("{name}.latest"), output, &mut out);
-                flatten(&format!("{name}.range[]"), output, &mut out);
-            },
-            _ => {}
+        let listed = outside.get(&name).is_some_and(|o| o.schema.get("type") == Some(&json!("array")));
+        let mut bases = vec![name.clone()];
+        if listed {
+            bases.push(format!("{name}[]"));
+        }
+        for base in &bases {
+            flatten(base, &n.schema, &mut out);
+            // The room body and tool output are independent schema documents. Their local
+            // references are relative to that document, not to the four-names wrapper.
+            match &connections[&name].kind {
+                Kind::Room { room, .. } => if let Some(body) = room_entry(surface, room).and_then(|r| r.get("body")) {
+                    flatten(&format!("{base}.latest.body"), body, &mut out);
+                    flatten(&format!("{base}.range[].body"), body, &mut out);
+                },
+                Kind::Function { function, .. } => if let Some(output) = surface.get("tools").and_then(|t| t.get(function)).and_then(|t| t.get("output")) {
+                    flatten(&format!("{base}.latest"), output, &mut out);
+                    flatten(&format!("{base}.range[]"), output, &mut out);
+                },
+                _ => {}
+            }
+        }
+        if let (true, Some(list)) = (listed, outside.get(&name)) {
+            out.insert(name.clone(), list.schema.clone());
         }
     }
     // `self`, each selector's blocks and each titled block's store, with what each block keeps typed (6.3c).

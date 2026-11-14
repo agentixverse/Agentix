@@ -13,5 +13,9 @@ export const Rooms = z
         last: z.int().min(1).describe("How many items to ask for: the longest any connection on it wants."),
       }))
       .describe("Every room to join. `clock.1s` is always among them."),
+    refused: z
+      .array(z.string().min(1))
+      .optional()
+      .describe("Why the file can't run here, when it can't: a group that runs `each` (6.6b's copies, after spike 3) or a connection that waits `all`. Its rooms are not joined."),
   })
   .meta({ title: "The rooms to join", description: "What load gives back." });

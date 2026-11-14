@@ -1,0 +1,961 @@
+//! One cycle, end to end (runtime rules 1 to 8): a cycle starts from a queued event (door, agent, edit or
+//! mission) or from what the connections hold (room data, clock ticks). It gathers the tool answers that the new
+//! items need, routes and passes every mission once on one snapshot of the table, and commits. Only then does
+//! the host send. A program is one per deployment, made by `load`. What survives a restart is what the last
+//! commit saved; the rooms are joined again and hand over their newest messages.
+//!
+//! Hold: each room holds the newest message its room delivered, and a clock room holds its newest tick. A message
+//! replaces the one held (runtime rules 12 and 13).
+//!
+//! Coins: a connection over several coins (its room has `{assets}`) holds one room per coin. A group under `each`
+//! on it runs one copy per coin, each with the coin's own names; a function over such a connection is called once,
+//! as `{ jobs }`, with one job per coin that has a new message (connections rules 8 and 12).
+//!
+//! Route: a block listening since before the cycle runs only if it reads a name that changed since the last pass,
+//! or it always runs (it selects blocks, reads `self`, or has a `cooldown`). Such a block held last time on the
+//! same names, so skipping it can't change its answer. A block that starts in this cycle always runs.
+//!
+//! Spec: docs/reference/composer/runtime.mdx rules 1 to 8, 11, 12, 14 and 16; missions.mdx rules 6, 8 and 11;
+//! connections.mdx rules 8, 10 and 12; context/build-plan.md, 6.6a "Finished shape".
+use crate::block::{self, CoinCopy, Mission, Reply, Step};
+use crate::connection::{self, Connection, Kind, Wake};
+use crate::formula::{self, Wants};
+use crate::group;
+use crate::instance::{Fill, Instance, Instances};
+use crate::mailbox::{Mailbox, Queued};
+use crate::shapes::{Answer, Answers, Ask, Call, ClockEvent, Commit, DataEvent, DoorEvent, Event, Gather, Gathered, Idle, MissionEvent, Refused, RefusedError, To, Trace};
+use crate::trace;
+use crate::tree::{self, Node};
+use ego_tree::Tree;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value as Json};
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
+
+/// The deadline a function gets when its connection gives none: 2 seconds (decision 13, owner, 2026-11-14).
+const DEFAULT_DEADLINE_MS: i64 = 2_000;
+
+/// What one block reads, from its formulas (runtime rule 14): the names, and whether it must run every cycle.
+/// A block that selects other blocks, reads `self`, or has a `cooldown` depends on more than its names.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Reads {
+    pub names: BTreeSet<String>,
+    pub always: bool,
+}
+
+/// The formulas a block holds: its `pass`, its `keep` values, and each `{ "cel": … }` in its fields.
+fn formulas(block: &Json) -> Vec<String> {
+    fn cels(v: &Json, out: &mut Vec<String>) {
+        match v {
+            Json::Object(o) => {
+                if let Some(cel) = o.get("cel").and_then(Json::as_str) {
+                    out.push(cel.to_string());
+                }
+                o.values().for_each(|x| cels(x, out));
+            }
+            Json::Array(a) => a.iter().for_each(|x| cels(x, out)),
+            _ => {}
+        }
+    }
+    let mut out: Vec<String> = block.get("pass").and_then(Json::as_str).map(str::to_string).into_iter().collect();
+    out.extend(block.get("keep").and_then(Json::as_object).into_iter().flat_map(|keep| keep.values().filter_map(Json::as_str).map(str::to_string)));
+    if let Some(fields) = block.get("fields") {
+        cels(fields, &mut out);
+    }
+    out
+}
+
+/// What every block of the tree reads, by its number, from the formulas the file holds (runtime rule 14).
+pub fn references(file: &Json, tree: &Tree<Node>, programs: &formula::Programs) -> BTreeMap<String, Reads> {
+    let mut out = BTreeMap::new();
+    for n in tree::in_order(tree) {
+        let node = n.value();
+        if !block::is_block(node) {
+            continue;
+        }
+        let block = file.pointer(&node.pointer).cloned().unwrap_or(Json::Null);
+        let mut reads = Reads { names: BTreeSet::new(), always: block.get("bound").and_then(|b| b.get("cooldown")).is_some() };
+        if let Some(on) = block.get("on").and_then(Json::as_str) {
+            reads.names.insert(on.to_string());
+        }
+        for text in formulas(&block) {
+            match programs.get(&text) {
+                Ok(f) => {
+                    reads.always |= !f.selectors.is_empty() || f.reads.contains("self");
+                    reads.names.extend(f.reads.iter().cloned());
+                }
+                // A formula that doesn't compile was refused at save; if one reaches here, it runs every cycle.
+                Err(_) => reads.always = true,
+            }
+        }
+        out.insert(node.number.clone(), reads);
+    }
+    out
+}
+
+/// A room's held message: its list, or its error, the id of the message that brought it, and the composer's clock
+/// when it arrived.
+#[derive(Clone, Debug, Default)]
+struct Row {
+    items: Vec<Json>,
+    error: Option<String>,
+    event: String,
+    arrived: i64,
+}
+
+impl Row {
+    /// What identifies the message for posting: its newest item's id (oldest first until 6.7e), or, for a message with no items, its own id.
+    fn key(&self) -> String {
+        self.items.last().and_then(|item| item.get("id")).and_then(Json::as_str).map(str::to_string).unwrap_or_else(|| self.event.clone())
+    }
+}
+
+/// A function's answer, held like a message: per job (per coin), replaced when a new answer arrives. `at` is when it
+/// arrived, so its readers' `age` shows how old it is (rule 5).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Held {
+    pub value: Json,
+    pub at: i64,
+}
+
+/// The message a room's last cycle read: its id and when it arrived (runtime rule 2). The commit records it, as the
+/// record of what each cycle read; the composer compares a held message with it, and nothing else (rule 12).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Posted {
+    pub id: String,
+    pub arrived: i64,
+}
+
+/// What is saved at each commit, and read back by `load`: every mission, the posted messages, the clock, and the
+/// outbox, which stays saved until the host has sent it (runtime "The composer dies between Commit and Send").
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct Save {
+    missions: Instances,
+    posted: BTreeMap<String, Posted>,
+    now: i64,
+    outbox: Vec<Ask>,
+    #[serde(default)]
+    answers: BTreeMap<String, Held>,
+}
+
+/// `Save`, written from the state by reference: the same fields in the same order, without copying the state each cycle.
+#[derive(Serialize)]
+struct SaveRef<'a> {
+    missions: &'a Instances,
+    posted: &'a BTreeMap<String, Posted>,
+    now: i64,
+    outbox: &'a [Ask],
+    answers: &'a BTreeMap<String, Held>,
+}
+
+/// The held messages by room. A cycle's snapshot is a shared pointer to this table: a message that arrives later
+/// copies the table only if a snapshot still holds it, and the messages are shared, never copied.
+type Snapshot = Rc<BTreeMap<String, Rc<Row>>>;
+
+/// One coin of a connection over several coins: its word, its room, its list, and its four names as the snapshot
+/// gives them (or why it can't say). Shared: a cycle makes each coin's names once, for its gather and its copies.
+struct CoinOf {
+    word: String,
+    room: String,
+    assets: Json,
+    names: Result<Rc<Json>, String>,
+}
+
+/// One cycle, from the event that started it to its commit. It works on `snapshot`, the table as it stood when it
+/// started (rule 3): a message that arrives while it gathers is for the next cycle.
+struct Cycle {
+    event: String,
+    now: i64,
+    snapshot: Snapshot,
+    /// Connections that woke and have a new message (`new`, for `listen`'s `on`), and the rooms whose new message
+    /// this cycle posts (`fresh`).
+    new: BTreeSet<String>,
+    fresh: BTreeSet<String>,
+    woke: BTreeSet<String>,
+    /// Each connection over several coins, coin by coin: made by the gather, which every cycle runs.
+    coins: Rc<BTreeMap<String, Vec<CoinOf>>>,
+    /// The door's answers, for the blocks that wait on them.
+    replies: Vec<Reply>,
+    /// The tool calls out, each with its deadline in milliseconds. A function over a set of coins is called once with
+    /// `{ jobs }`; its answers are keyed `function@word`, one for each coin.
+    calls: Vec<Call>,
+    due: BTreeMap<String, i64>,
+    job_words: BTreeMap<String, Vec<String>>,
+    /// The answers this cycle's calls didn't bring in time: their readers can't say this cycle. What they held stays held.
+    missed: BTreeSet<String>,
+    /// What the runtime said that isn't a block's move: a late answer, a block that can't say.
+    notes: Vec<String>,
+    /// Journal entries that no block made: a door answer no block waits on, an event this composer can't run.
+    journal: Vec<Ask>,
+}
+
+impl Cycle {
+    fn new(event: String, now: i64, snapshot: Snapshot) -> Self {
+        Cycle {
+            event,
+            now,
+            snapshot,
+            new: BTreeSet::new(),
+            fresh: BTreeSet::new(),
+            woke: BTreeSet::new(),
+            coins: Rc::default(),
+            replies: vec![],
+            calls: vec![],
+            due: BTreeMap::new(),
+            job_words: BTreeMap::new(),
+            missed: BTreeSet::new(),
+            notes: vec![],
+            journal: vec![],
+        }
+    }
+}
+
+/// One deployment's program: the strategy, its mailbox, the held messages, and every mission.
+pub struct Program {
+    file: Json,
+    tree: Tree<Node>,
+    connections: BTreeMap<String, Connection>,
+    mailbox: Mailbox,
+    /// Each room's held message, replaced on arrival.
+    rows: Snapshot,
+    /// Each clock room's newest tick, until a cycle takes it.
+    ticks: BTreeMap<String, String>,
+    posted: BTreeMap<String, Posted>,
+    instances: Instances,
+    now: i64,
+    resend: Vec<Ask>,
+    gathering: Option<Cycle>,
+    /// Who reads each name (the listeners map, runtime rule 14), and the blocks that run every cycle.
+    listeners: BTreeMap<String, BTreeSet<String>>,
+    always: BTreeSet<String>,
+    /// The names as the last pass saw them: what changed since is what the route runs for (runtime rule 4).
+    last_names: BTreeMap<String, Json>,
+    /// Each formula compiled once (runtime Fields, "Programs").
+    programs: formula::Programs,
+    /// The functions' answers, held per job (rule 5): replaced when a new answer arrives, kept while nothing new comes.
+    answers: BTreeMap<String, Held>,
+    /// The connections a group runs `each` over: a formula outside a copy reads each of them as every coin together.
+    each_over: BTreeSet<String>,
+    /// The names a block outside every copy reads: only these are built as every coin together, so a strategy with no
+    /// such block copies no coin's record for its outside view.
+    outside_reads: BTreeSet<String>,
+    /// Set when a commit was over `WRITE_LIMIT`: the program gives this answer from then on.
+    refused: Option<Refused>,
+}
+
+impl Program {
+    /// Reads the file, and the save of the last commit (`Json::Null` for a program that starts now). Each refusal
+    /// names its part; the file runs nowhere it is refused. `all` is built later (6.6b).
+    pub fn load(file: &Json, saved: &Json) -> Result<Program, Vec<String>> {
+        // Repeat check's file-only validation. The host must still check the installed surface at deployment (6.8b).
+        let checked: Json = serde_json::from_str(&crate::check(&file.to_string(), "{}"))
+            .expect("check returns JSON");
+        if checked["passed"] != true {
+            let mut errors: Vec<String> = checked["refusals"].as_array().into_iter().flatten().map(|r| {
+                let block = r["block"].as_str().map(|b| format!("{b}: ")).unwrap_or_default();
+                format!("{block}{}: {}", r["pointer"].as_str().unwrap_or(""), r["reason"].as_str().unwrap_or("refused"))
+            }).collect();
+            if let Some(tree) = tree::read(file) {
+                errors.extend(refusals(&tree, &connection::read(file)));
+            }
+            return Err(errors);
+        }
+        let tree = tree::read(file).ok_or_else(|| vec!["the file has no tree".to_string()])?;
+        let connections = connection::read(file);
+        let programs = formula::Programs::default();
+        let refused = refusals(&tree, &connections);
+        if !refused.is_empty() {
+            return Err(refused);
+        }
+        for conn in connections.values() {
+            if let Kind::Function { input, .. } = &conn.kind {
+                programs.preload(input);
+            }
+        }
+        let save: Save = if saved.is_null() { Save::default() } else { serde_json::from_value(saved.clone()).map_err(|e| vec![format!("the saved state isn't readable: {e}")])? };
+        let reads = references(file, &tree, &programs);
+        let mut outside_reads = BTreeSet::new();
+        for n in tree::in_order(&tree) {
+            if block::is_block(n.value()) && !n.ancestors().any(|a| a.value().each.is_some()) {
+                outside_reads.extend(reads.get(&n.value().number).into_iter().flat_map(|r| r.names.iter().cloned()));
+            }
+        }
+        let mut listeners: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        let mut always = BTreeSet::new();
+        for (number, reads) in reads {
+            for name in reads.names {
+                listeners.entry(name).or_default().insert(number.clone());
+            }
+            if reads.always {
+                always.insert(number);
+            }
+        }
+        let each_over = crate::connection::coin_sets_run_each(&tree);
+        Ok(Program {
+            file: file.clone(),
+            tree,
+            connections,
+            mailbox: Mailbox::default(),
+            rows: Snapshot::default(),
+            ticks: BTreeMap::new(),
+            posted: save.posted,
+            instances: save.missions,
+            now: save.now,
+            resend: save.outbox,
+            gathering: None,
+            listeners,
+            always,
+            last_names: BTreeMap::new(),
+            programs,
+            answers: save.answers,
+            each_over,
+            outside_reads,
+            refused: None,
+        })
+    }
+
+    /// Which blocks read each name (runtime rule 14): the listeners map, built at load from the formulas.
+    pub fn listeners(&self) -> &BTreeMap<String, BTreeSet<String>> {
+        &self.listeners
+    }
+
+    /// The rooms to join, each with the items to ask for: the longest any connection on it wants. `clock.1s`
+    /// is always among them (runtime rule 11), and each clock a `wake: every` connection reads (connections).
+    pub fn rooms(&self) -> Vec<(String, u64)> {
+        let mut rooms: BTreeMap<String, u64> = BTreeMap::from([("clock.1s".to_string(), 1)]);
+        for c in self.connections.values() {
+            match &c.kind {
+                Kind::Room { last, wake, .. } => {
+                    for room in connection::rooms(c) {
+                        let want = rooms.entry(room).or_insert(0);
+                        *want = (*want).max(*last);
+                    }
+                    if let Wake::Every(d) = wake {
+                        let want = rooms.entry(format!("clock.{d}")).or_insert(0);
+                        *want = (*want).max(1);
+                    }
+                }
+                Kind::Value { .. } | Kind::Function { .. } | Kind::Trade { .. } => {}
+            }
+        }
+        rooms.into_iter().collect()
+    }
+
+    /// `take(event)`: a queued event joins the mailbox; room data and clock ticks are held, the newest of each.
+    pub fn take(&mut self, event: Event) {
+        match event {
+            Event::Data(d) => crate::profile::span("store", || self.hold_data(d)),
+            Event::Clock(c) => self.hold_tick(c),
+            Event::Door(d) => self.mailbox.push(Queued::Door(d)),
+            Event::Agent(e) => self.mailbox.push(Queued::Agent(e)),
+            Event::Edit(e) => self.mailbox.push(Queued::Edit(e)),
+            Event::Mission(m) => self.mailbox.push(Queued::Mission(m)),
+        }
+    }
+
+    /// `next()`: the answer for the next thing to do. A saved outbox goes first. Then the queue, in order; then, when
+    /// it is empty, the held messages, if they wake a cycle. Each answer is a gather, a commit, or idle.
+    // `next` is the name of the composer's public call, not an iterator.
+    #[allow(clippy::should_implement_trait)]
+    pub fn next(&mut self) -> Answer {
+        if let Some(refused) = &self.refused {
+            return Answer::Refused(refused.clone());
+        }
+        if let Some(cycle) = &self.gathering {
+            return Answer::Gather(Gather { calls: cycle.calls.clone() });
+        }
+        if !self.resend.is_empty() {
+            return self.resend_outbox();
+        }
+        let cycle = match self.mailbox.take() {
+            Some(event) => self.queued(event),
+            None => match crate::profile::span("triggered", || self.triggered()) {
+                Some(cycle) => cycle,
+                None => return Answer::Idle(Idle {}),
+            },
+        };
+        crate::profile::span("gather", || self.gather(cycle))
+    }
+
+    /// `answer(answers)`: the tool answers of the gather the program asked for, then the cycle goes on. An answer
+    /// that came after its call's deadline is dropped, and the blocks reading it can't say (runtime rule 5).
+    pub fn answer(&mut self, answers: Answers) -> Answer {
+        if let Some(refused) = &self.refused {
+            return Answer::Refused(refused.clone());
+        }
+        let Some(mut cycle) = self.gathering.take() else { return self.next() };
+        let mut accepted = BTreeSet::new();
+        for gathered in answers.answers {
+            let (connection, at, value) = match gathered {
+                Gathered::Output(returned) => (returned.connection, returned.answered_at, returned.output),
+                Gathered::Error(failed) => {
+                    cycle.notes.push(format!("{} answered an error: {:?}; last good answer remains held", failed.connection, failed.error));
+                    continue;
+                },
+            };
+            match cycle.due.get(&connection).copied() {
+                None => cycle.notes.push(format!("an answer for {connection}, which wasn't asked for: dropped")),
+                Some(due) if at > due => cycle.notes.push(format!("{connection} answered after its deadline: dropped, so its readers can't say this cycle")),
+                Some(_) => accepted.extend(self.hold_answer(&mut cycle, &connection, value, at)),
+            }
+        }
+        for call in &cycle.calls {
+            let keys = answer_keys(&call.connection, &cycle.job_words);
+            if keys.iter().all(|key| !accepted.contains(key)) {
+                cycle.notes.push(format!("{} gave no answer in time", call.connection));
+            }
+            cycle.missed.extend(keys.into_iter().filter(|key| !accepted.contains(key)));
+        }
+        self.finish(cycle)
+    }
+
+    /// Holds a call's answer, if it came in time: for a function over a set of coins, one answer per coin's job, and
+    /// an error leaves that job's previous answer held. Returns only the keys it held.
+    fn hold_answer(&mut self, cycle: &mut Cycle, connection: &str, value: Json, at: i64) -> Vec<String> {
+        let keys = answer_keys(connection, &cycle.job_words);
+        let values = match cycle.job_words.get(connection) {
+            None => vec![value],
+            Some(words) => match value.get("jobs") {
+                Some(Json::Array(jobs)) if jobs.len() == words.len() => jobs.clone(),
+                _ if value.get("error").is_some() => vec![value.clone(); words.len()],
+                _ => {
+                    cycle.notes.push(format!("{connection} answered something other than one job per coin: dropped"));
+                    return vec![];
+                }
+            },
+        };
+        let mut accepted = Vec::new();
+        for (key, value) in keys.into_iter().zip(values) {
+            if value.as_object().is_some_and(|o| o.len() == 1 && o.contains_key("error")) {
+                cycle.notes.push(format!("{key} answered an error: {}; last good answer remains held", value["error"]));
+                continue;
+            }
+            self.answers.insert(key.clone(), Held { value, at });
+            accepted.push(key);
+        }
+        accepted
+    }
+
+    /// A message from a room. It replaces what the room held, if a connection reads the room.
+    fn hold_data(&mut self, d: DataEvent) {
+        let items: Vec<Json> = d.items.unwrap_or_default().into_iter().map(item_json).collect();
+        if let Some(t) = items.last().map(knows_at) {
+            self.now = self.now.max(t);
+        }
+        let row = Row { items, error: d.error.map(|e| format!("{}: {}", e.kind, e.message)), event: d.id, arrived: self.now };
+        if self.connections.values().any(|c| connection::rooms(c).contains(&d.room)) {
+            Rc::make_mut(&mut self.rows).insert(d.room, Rc::new(row));
+        }
+    }
+
+    /// A `clock` tick replaces its room's held tick, and moves the clock.
+    fn hold_tick(&mut self, c: ClockEvent) {
+        self.now = self.now.max(c.time);
+        self.ticks.insert(c.room, c.id);
+    }
+
+    /// Whether a room's held message is one it hasn't posted (rule 2).
+    fn is_new(&self, room: &str, row: &Row) -> bool {
+        self.posted.get(room).map(|p| p.id.as_str()) != Some(row.key().as_str())
+    }
+
+    /// The cycle that the held messages wake (rule 2): a `wake: each` connection with a message its room hasn't
+    /// posted, and a `wake: every` connection on a clock room that ticked. The ticks are taken whether or not anything
+    /// waits on them. `None` when nothing wakes and no ask's deadline has passed: the cycle ends at Store.
+    fn triggered(&mut self) -> Option<Cycle> {
+        let ticks = std::mem::take(&mut self.ticks);
+        let mut cycle = Cycle::new(String::new(), self.now, Rc::clone(&self.rows));
+        for (name, conn) in &self.connections {
+            let Kind::Room { wake, .. } = &conn.kind else { continue };
+            let fresh: Vec<String> = connection::rooms(conn).into_iter().filter(|room| self.rows.get(room).is_some_and(|row| self.is_new(room, row))).collect();
+            let (woken, event) = match wake {
+                Wake::Each if !fresh.is_empty() => (true, self.rows.get(&fresh[0]).map(|row| row.event.clone())),
+                Wake::Every(d) => match ticks.get(&format!("clock.{d}")) {
+                    Some(tick) => (true, Some(tick.clone())),
+                    None => (false, None),
+                },
+                Wake::Each | Wake::All(_) => (false, None),
+            };
+            if woken {
+                cycle.woke.insert(name.clone());
+                cycle.new.insert(name.clone());
+                cycle.fresh.extend(fresh);
+                if cycle.event.is_empty() {
+                    cycle.event = event.unwrap_or_default();
+                }
+            }
+        }
+        let timed_out = self.instances.values().any(|i| {
+            i.mission.blocks.values().chain(i.mission.coins.values().flat_map(|coin| coin.blocks.values()))
+                .any(|p| p.out.as_ref().and_then(|o| o.deadline_at).is_some_and(|d| d <= self.now))
+        });
+        if cycle.woke.is_empty() && !timed_out {
+            return None;
+        }
+        if cycle.event.is_empty() {
+            cycle.event = format!("deadline.{}", self.now);
+        }
+        Some(cycle)
+    }
+
+    /// A queued event's cycle. A door answer fills its mission's order, and goes to the block that waits on it; one
+    /// no block waits on is journaled. A mission starts once: an id already in use is the same mission.
+    fn queued(&mut self, event: Queued) -> Cycle {
+        match event {
+            Queued::Door(d) => self.door(d),
+            Queued::Mission(m) => self.mission(m),
+            Queued::Agent(e) => self.unhandled("agent", e.id),
+            Queued::Edit(e) => self.unhandled("edit", e.id),
+        }
+    }
+
+    fn door(&mut self, d: DoorEvent) -> Cycle {
+        let mut cycle = Cycle::new(d.id.clone(), self.now, Rc::clone(&self.rows));
+        let owner = self.instances.iter().find_map(|(id, inst)| owning_block(&inst.mission, &d.ask).map(|number| (*id, number)));
+        match owner {
+            Some((mission, number)) => {
+                if let Some(filled) = &d.filled {
+                    let side = self.side_of(&number);
+                    if let Some(inst) = self.instances.get_mut(&mission) {
+                        inst.fills.insert(d.ask.clone(), Fill { side, filled: filled.clone() });
+                    }
+                }
+                cycle.replies.push(Reply::Door { ask: d.ask, status: d.status, filled: d.filled, reason: d.reason });
+            }
+            None => cycle.journal.push(journal(&d.id, "door", json!({ "ask": d.ask, "status": d.status, "why": "no block waits on this answer" }))),
+        }
+        cycle
+    }
+
+    fn mission(&mut self, m: MissionEvent) -> Cycle {
+        let tree = &self.tree;
+        self.instances.entry(m.mission).or_insert_with(|| Instance::new(m.mission, tree));
+        Cycle::new(m.id, self.now, Rc::clone(&self.rows))
+    }
+
+    fn unhandled(&mut self, kind: &str, id: String) -> Cycle {
+        let mut cycle = Cycle::new(id.clone(), self.now, Rc::clone(&self.rows));
+        cycle.journal.push(journal(&id, kind, json!({ "why": "not run here: the scout's tools come with the scout's channel (6.7b)" })));
+        cycle
+    }
+
+    /// The gather: the calls for each function whose `when` woke, each input formula run on the snapshot's names. A
+    /// function over a set of coins is called once, with one job per coin that has a new message (rule 12). A
+    /// function whose input can't say makes no call, and its readers can't say. No calls: straight to the pass.
+    fn gather(&mut self, mut cycle: Cycle) -> Answer {
+        cycle.coins = Rc::new(crate::profile::span("coins", || self.coins_of(&cycle.snapshot, cycle.now)));
+        let coins = Rc::clone(&cycle.coins);
+        // With no woken function there is nothing to gather; build names once in finish instead.
+        if !self.connections.values().any(|conn| matches!(&conn.kind, Kind::Function { when, .. } if cycle.woke.contains(when))) {
+            return self.finish(cycle);
+        }
+        let names = crate::profile::span("names", || self.names(&cycle.snapshot, &coins, cycle.now, &cycle.event, &cycle.missed, &mut Vec::new()));
+        for (name, conn) in &self.connections {
+            let Kind::Function { function, when, input, deadline } = &conn.kind else { continue };
+            if !cycle.woke.contains(when) {
+                continue;
+            }
+            let deadline_ms = connection::ms_of(deadline).map(|ms| ms as i64).unwrap_or(DEFAULT_DEADLINE_MS);
+            let call = match coins.get(when) {
+                Some(set) => {
+                    let (mut words, mut jobs) = (vec![], vec![]);
+                    for coin in set.iter().filter(|coin| cycle.fresh.contains(&coin.room)) {
+                        let Ok(record) = &coin.names else {
+                            cycle.notes.push(format!("{name} has no job for {}: {}", coin.word, coin.names.as_ref().err().cloned().unwrap_or_default()));
+                            continue;
+                        };
+                        // The coin's record is looked up, not copied: the job's names are the pass's, with this coin's room.
+                        let mut own: BTreeMap<&str, &Json> = names.iter().map(|(name, value)| (name.as_str(), value)).collect();
+                        own.insert(when.as_str(), record);
+                        match self.programs.get(input).and_then(|f| f.run_refs(&own, &[], Wants::Any)) {
+                            Ok(job) => {
+                                words.push(coin.word.clone());
+                                crate::profile::count("jobs", 1);
+                                jobs.push(job);
+                            }
+                            Err(why) => cycle.notes.push(format!("{name} has no job for {}: its input can't say: {why}", coin.word)),
+                        }
+                    }
+                    if jobs.is_empty() {
+                        continue;
+                    }
+                    cycle.job_words.insert(name.clone(), words);
+                    Call { connection: name.clone(), tool: function.clone(), input: json!({ "jobs": jobs }), deadline_ms }
+                }
+                None => match self.programs.get(input).and_then(|f| f.run(&names, &[], Wants::Any)) {
+                    Ok(value) => Call { connection: name.clone(), tool: function.clone(), input: value, deadline_ms },
+                    Err(why) => {
+                        cycle.notes.push(format!("{name} can't say its input: {why}"));
+                        continue;
+                    }
+                },
+            };
+            cycle.due.insert(name.clone(), cycle.now + deadline_ms);
+            crate::profile::count("calls", 1);
+            cycle.calls.push(call);
+        }
+        if cycle.calls.is_empty() {
+            return self.finish(cycle);
+        }
+        let calls = cycle.calls.clone();
+        self.gathering = Some(cycle);
+        Answer::Gather(Gather { calls })
+    }
+
+    /// The pass and the commit. Every mission runs once, in the order they started, on the one snapshot. Then each
+    /// room that had a new message posts it, the outbox is taken, and the save and the trace are made.
+    fn finish(&mut self, mut cycle: Cycle) -> Answer {
+        let coins = Rc::clone(&cycle.coins);
+        let names = Rc::new(crate::profile::span("names", || self.names(&cycle.snapshot, &coins, cycle.now, &cycle.event, &cycle.missed, &mut cycle.notes)));
+        let route = crate::profile::span("route", || self.route(&names));
+        let copies = Rc::new(crate::profile::span("copies", || self.copies(&coins, &cycle)));
+        let mut lines = vec![];
+        let mut outbox = vec![];
+        for inst in self.instances.values_mut() {
+            let before = crate::profile::span("clone", || inst.mission.clone());
+            let holds = inst.holds();
+            let step = Step {
+                event: cycle.event.clone(),
+                now: cycle.now,
+                names: Rc::clone(&names),
+                new: cycle.new.clone(),
+                replies: replies_of(&inst.mission, &cycle.replies),
+                coins: Rc::clone(&copies),
+                route: Some(route.clone()),
+                holds: holds.as_ref().copied().unwrap_or(true),
+                holds_error: holds.err(),
+                in_flight: inst.in_flight(),
+            };
+            let passed = crate::profile::span("pass", || group::pass(&self.file, &self.tree, &self.programs, &mut inst.mission, &step));
+            crate::profile::span("trace", || trace::lines(&before, &inst.mission, &mut lines));
+            outbox.extend(passed.outbox);
+            cycle.notes.extend(passed.trace);
+        }
+        for room in &cycle.fresh {
+            if let Some(row) = cycle.snapshot.get(room) {
+                self.posted.insert(room.clone(), Posted { id: row.key(), arrived: row.arrived });
+            }
+        }
+        outbox.extend(cycle.journal);
+        let save = crate::profile::span("save", || self.save(&outbox));
+        self.commit(save, outbox, Trace { event: cycle.event, lines, notes: cycle.notes })
+    }
+
+    /// The outbox a restart found: sent again, in one commit whose save still holds it. The door drops a copy by
+    /// its ask id (runtime rule 8).
+    fn resend_outbox(&mut self) -> Answer {
+        let outbox = std::mem::take(&mut self.resend);
+        let save = self.save(&outbox);
+        let notes = vec!["sent again: the composer restarted before its outbox was sent".to_string()];
+        self.commit(save, outbox, Trace { event: String::new(), lines: vec![], notes })
+    }
+
+    /// The blocks to run this cycle (runtime rule 4, Route): those that always run, and those that read a name that
+    /// changed since the last pass. Set and remembered here, so the next cycle compares against this one.
+    fn route(&mut self, names: &BTreeMap<String, Json>) -> BTreeSet<String> {
+        let changed: Vec<&str> = names
+            .iter()
+            .filter(|(name, value)| self.last_names.get(*name) != Some(*value))
+            .map(|(name, _)| name.as_str())
+            .chain(self.last_names.keys().filter(|name| !names.contains_key(*name)).map(String::as_str))
+            .collect();
+        let mut route = self.always.clone();
+        for name in changed {
+            if let Some(blocks) = self.listeners.get(name) {
+                route.extend(blocks.iter().cloned());
+            }
+        }
+        self.last_names = names.clone();
+        route
+    }
+
+    /// The four names of every connection over one room that can say (connections "The four names"), its function's
+    /// answer, each written value, and the `event` being run. A connection that can't say has no name, so a formula
+    /// reading it can't say either. A connection over several coins has no name of its own: a group under `each` gives
+    /// each of its copies the coin's names (`copies`).
+    fn names(&self, snapshot: &Snapshot, coins: &BTreeMap<String, Vec<CoinOf>>, now: i64, event: &str, missed: &BTreeSet<String>, notes: &mut Vec<String>) -> BTreeMap<String, Json> {
+        let mut out = BTreeMap::from([("event".to_string(), json!({ "id": event, "time": now }))]);
+        for (name, conn) in &self.connections {
+            match &conn.kind {
+                // Outside a copy, a connection a group runs `each` over reads every coin together, in the order of the
+                // assets (connections rule 8). Any other connection over one coin reads that coin's four names.
+                Kind::Room { .. } if is_coins(conn) => {
+                    let of = coins.get(name).map(Vec::as_slice).unwrap_or_default();
+                    if !self.outside_reads.contains(name) {
+                        // Nothing outside a copy reads it: no coin's record is copied for it.
+                    } else if self.each_over.contains(name) {
+                        let lists: Vec<Json> = of.iter().filter_map(|coin| coin.names.as_ref().ok()).map(|record| (**record).clone()).collect();
+                        out.insert(name.clone(), Json::Array(lists));
+                    } else if let [only] = of {
+                        if let Ok(record) = &only.names {
+                            out.insert(name.clone(), (**record).clone());
+                        }
+                    }
+                }
+                Kind::Room { .. } => {
+                    let room = connection::rooms(conn).remove(0);
+                    match room_names(snapshot, &room, now) {
+                        Ok(v) => {
+                            out.insert(name.clone(), v);
+                        }
+                        Err(why) => notes.push(format!("{name} can't say: {why}")),
+                    }
+                }
+                // A function over the coins: each coin's held answer. A group that runs `each` over the coins reads them
+                // together; otherwise the one coin's answer is read as it is.
+                Kind::Function { when, .. } if self.is_coin_set(when) => {
+                    let answers = coins.get(when).map(Vec::as_slice).unwrap_or_default().iter().filter_map(|coin| {
+                        let key = format!("{name}@{}", coin.word);
+                        let held = self.answers.get(&key).filter(|_| !missed.contains(&key))?;
+                        connection::function_names(Some(&held.value), held.at as f64, now as f64).ok()
+                    });
+                    if self.each_over.contains(when) {
+                        if self.outside_reads.contains(name) {
+                            out.insert(name.clone(), Json::Array(answers.collect()));
+                        }
+                    } else if let [only] = answers.collect::<Vec<_>>().as_slice() {
+                        out.insert(name.clone(), only.clone());
+                    }
+                }
+                Kind::Function { .. } => {
+                    if let Some(held) = self.answers.get(name).filter(|_| !missed.contains(name)) {
+                        let (answer, at) = (&held.value, held.at);
+                        match connection::function_names(Some(answer), at as f64, now as f64) {
+                            Ok(v) => {
+                                out.insert(name.clone(), v);
+                            }
+                            Err(why) => notes.push(format!("{name} can't say: {why}")),
+                        }
+                    }
+                }
+                Kind::Value { set_by, is: Some(v), .. } if set_by == "written" => {
+                    out.insert(name.clone(), v.clone());
+                }
+                Kind::Value { .. } | Kind::Trade { .. } => {}
+            }
+        }
+        out
+    }
+
+    /// Whether a connection is over a set of coins: a room with `{assets}`.
+    fn is_coin_set(&self, name: &str) -> bool {
+        self.connections.get(name).is_some_and(is_coins)
+    }
+
+    /// Each coin of each connection over several coins: its word, room and list, and its four names.
+    fn coins_of(&self, snapshot: &Snapshot, now: i64) -> BTreeMap<String, Vec<CoinOf>> {
+        let mut out = BTreeMap::new();
+        for (name, conn) in &self.connections {
+            let Some(assets) = assets_of(conn) else { continue };
+            let rooms = connection::rooms(conn);
+            let coins = assets
+                .iter()
+                .zip(rooms)
+                .map(|(list, room)| CoinOf { word: connection::word_of(list), names: room_names(snapshot, &room, now).map(Rc::new), room, assets: list.clone() })
+                .collect();
+            out.insert(name.clone(), coins);
+        }
+        out
+    }
+
+    /// The copies a pass gives: for each connection over several coins, each coin's own names, which are its four
+    /// names as the snapshot gives them and the answer of each function over the connection (for that coin).
+    fn copies(&self, coins: &BTreeMap<String, Vec<CoinOf>>, cycle: &Cycle) -> BTreeMap<String, Vec<Rc<CoinCopy>>> {
+        coins
+            .iter()
+            .map(|(set, of)| {
+                let copies = of
+                    .iter()
+                    .map(|coin| {
+                        let mut names = BTreeMap::new();
+                        if let Ok(record) = &coin.names {
+                            names.insert(set.clone(), Rc::clone(record));
+                        }
+                        for (name, conn) in &self.connections {
+                            let Kind::Function { when, .. } = &conn.kind else { continue };
+                            if when != set {
+                                continue;
+                            }
+                            let key = format!("{name}@{}", coin.word);
+                            if let Some(held) = self.answers.get(&key).filter(|_| !cycle.missed.contains(&key)) {
+                                if let Ok(v) = connection::function_names(Some(&held.value), held.at as f64, cycle.now as f64) {
+                                    names.insert(name.clone(), Rc::new(v));
+                                }
+                            }
+                        }
+                        Rc::new(CoinCopy { word: coin.word.clone(), names, assets: coin.assets.clone() })
+                    })
+                    .collect();
+                (set.clone(), copies)
+            })
+            .collect()
+    }
+
+    /// The side the strategy gives the order of a block (`fields.side`).
+    fn side_of(&self, number: &str) -> String {
+        tree::in_order(&self.tree)
+            .find(|n| n.value().number == number)
+            .and_then(|n| self.file.pointer(&format!("{}/fields/side", n.value().pointer)).and_then(Json::as_str))
+            .unwrap_or_default()
+            .to_string()
+    }
+
+    /// The commit: the save and the outbox, if the save fits one write. Over `WRITE_LIMIT` it is refused, with its
+    /// size and limit named, and nothing is sent (runtime rule 17). The size is counted as the host counts a write:
+    /// in UTF-16 code units, which is what `JSON.stringify(...).length` gives in the host.
+    fn commit(&mut self, save: Json, outbox: Vec<Ask>, trace: Trace) -> Answer {
+        let bytes = serde_json::to_string(&save).map(|text| text.encode_utf16().count()).unwrap_or(0);
+        if bytes > WRITE_LIMIT {
+            let refused = Refused {
+                error: RefusedError::CommitTooLarge,
+                reason: format!("the commit is {bytes} units, over the {WRITE_LIMIT} one storage write holds: nothing is saved or sent"),
+                bytes: bytes as u64,
+                limit: WRITE_LIMIT as u64,
+            };
+            self.refused = Some(refused.clone());
+            return Answer::Refused(refused);
+        }
+        Answer::Commit(Commit { save, outbox, trace })
+    }
+
+    fn save(&self, outbox: &[Ask]) -> Json {
+        serde_json::to_value(SaveRef { missions: &self.instances, posted: &self.posted, now: self.now, outbox, answers: &self.answers }).expect("serializing the save must succeed; trap rather than overwrite the last good save")
+    }
+}
+
+/// An item as a room's list holds it: `id`, `time`, `visible_at` when it has one, and `body`. The body moves into the
+/// row, so the event's body is not copied again.
+fn item_json(item: crate::shapes::Item) -> Json {
+    let mut out = serde_json::Map::new();
+    out.insert("id".into(), Json::String(item.id));
+    out.insert("time".into(), Json::from(item.time));
+    if let Some(at) = item.visible_at {
+        out.insert("visible_at".into(), Json::from(at));
+    }
+    out.insert("body".into(), item.body);
+    Json::Object(out)
+}
+
+/// The most one storage write holds, in UTF-16 code units: the host's `MAX_STORAGE` for a `/storage` body
+/// (host-old/src/sandbox/sandboxes.ts). A commit over it is refused, by name (runtime rule 17).
+pub const WRITE_LIMIT: usize = 5_000_000;
+
+/// A connection over several coins: its room has `{assets}`, so each coin has a room of its own.
+fn is_coins(conn: &Connection) -> bool {
+    assets_of(conn).is_some()
+}
+
+/// The asset lists of a connection over several coins, or `None` for one that isn't.
+fn assets_of(conn: &Connection) -> Option<&Vec<Json>> {
+    match &conn.kind {
+        Kind::Room { room, assets, .. } if room.contains("{assets}") => Some(assets),
+        _ => None,
+    }
+}
+
+/// A room's names from the snapshot: its newest list. There is no gap to check: a message replaced before a cycle read
+/// it is never seen, and that is not a gap (rule 12).
+fn room_names(snapshot: &Snapshot, room: &str, now: i64) -> Result<Json, String> {
+    let row = snapshot.get(room).ok_or_else(|| "the room has no items yet".to_string())?;
+    connection::room_names(&row.items, row.error.as_deref(), now as f64)
+}
+
+/// The keys a call's answers are held under: `function` for one answer, `function@word` for each coin's job.
+fn answer_keys(connection: &str, job_words: &BTreeMap<String, Vec<String>>) -> Vec<String> {
+    match job_words.get(connection) {
+        Some(words) => words.iter().map(|word| format!("{connection}@{word}")).collect(),
+        None => vec![connection.to_string()],
+    }
+}
+
+/// The block of a mission that waits on an ask: in the mission itself, or in one of its coins' copies.
+fn owning_block(mission: &Mission, ask: &str) -> Option<String> {
+    let waits = |blocks: &BTreeMap<String, Rc<block::Props>>| blocks.iter().find(|(_, p)| p.out.as_ref().is_some_and(|o| o.id == ask)).map(|(number, _)| number.clone());
+    waits(&mission.blocks).or_else(|| mission.coins.values().find_map(|coin| waits(&coin.blocks)))
+}
+
+/// Why a file can't run here, by its part. `all` is built in 6.6b. A group runs `each` only over a connection over
+/// several coins; a function over one is called once, as `{ jobs }`, so a group must run `each` over it (connections
+/// rule 12). A block outside a copy sees every coin together (connections rule 8).
+fn refusals(tree: &Tree<Node>, connections: &BTreeMap<String, Connection>) -> Vec<String> {
+    let mut refused = vec![];
+    for (name, conn) in connections {
+        match &conn.kind {
+            Kind::Room { wake: Wake::All(_), .. } => refused.push(format!("{name} waits all: the all wake rule is built in 6.6b")),
+            Kind::Room { assets, .. } if is_coins(conn) && assets.is_empty() => refused.push(format!("{name} has no coins to run a copy over")),
+            _ => {}
+        }
+    }
+    let mut each_over = BTreeSet::new();
+    for n in tree::in_order(tree) {
+        let Some(over) = &n.value().each else { continue };
+        if n.ancestors().any(|a| a.value().each.is_some()) {
+            refused.push(format!("{} runs each inside another each: nested copies are built later", n.value().number));
+        }
+        match connections.get(over) {
+            Some(conn) if is_coins(conn) => {
+                each_over.insert(over.clone());
+            }
+            _ => refused.push(format!("{} runs each over {over}, which isn't a connection over several coins", n.value().number)),
+        }
+    }
+    for (name, conn) in connections {
+        if let Kind::Room { assets, .. } = &conn.kind {
+            if is_coins(conn) && assets.len() > 1 && !each_over.contains(name) {
+                refused.push(format!("{name} covers {} coins, which needs a group that runs each over it", assets.len()));
+            }
+        }
+        if let Kind::Function { when, .. } = &conn.kind {
+            if connections.get(when).is_some_and(|w| is_coins(w) && matches!(&w.kind, Kind::Room { assets, .. } if assets.len() > 1)) && !each_over.contains(when) {
+                refused.push(format!("{name} is called over {when}, which covers several coins and no group runs each over"));
+            }
+        }
+    }
+    refused
+}
+
+/// The door's answers that a mission's blocks wait on: each mission gets only its own.
+fn replies_of(mission: &Mission, replies: &[Reply]) -> Vec<Reply> {
+    let waits: BTreeSet<&str> = mission.blocks.values()
+        .chain(mission.coins.values().flat_map(|coin| coin.blocks.values()))
+        .filter_map(|p| p.out.as_ref()).map(|o| o.id.as_str()).collect();
+    replies.iter().filter(|r| waits.contains(reply_ask(r))).cloned().collect()
+}
+
+fn reply_ask(reply: &Reply) -> &str {
+    match reply {
+        Reply::Door { ask, .. } | Reply::Scout { ask, .. } => ask,
+    }
+}
+
+/// A journal entry that no block made: `-` for its block, and an id from its event, so a replay makes the same one.
+fn journal(event: &str, kind: &str, body: Json) -> Ask {
+    Ask { id: format!("journal.{event}.{kind}"), mission: 0, block: "-".into(), to: To::Journal, body }
+}
+
+/// An item's time: when the room says it happened.
+fn time_of(item: &Json) -> i64 {
+    item.get("time").and_then(Json::as_i64).unwrap_or(0)
+}
+
+/// When the thread could first know an item: `visible_at`, or its `time` when it has none (decision 6). The
+/// composer's clock moves to it, so deadlines and ages are read against the moment the item was known.
+fn knows_at(item: &Json) -> i64 {
+    item.get("visible_at").and_then(Json::as_i64).unwrap_or_else(|| time_of(item))
+}
+
+/// The answer from `next()` or `answer()` as the host's text.
+pub fn to_text(answer: &Answer) -> String {
+    let text = crate::profile::span("serialize", || serde_json::to_string(answer).expect("serializing the answer must succeed; trap rather than lose a commit"));
+    if let Answer::Commit(c) = answer {
+        crate::profile::commit_bytes(&c.save, &c.trace);
+    }
+    crate::profile::count("bytes.answer", text.len() as u64);
+    text
+}
+
+/// Parses the host's answers. Text that doesn't read as answers gives none, so every call is unanswered and its
+/// readers can't say, with a note in the trace (the same as a late answer).
+pub fn answers_of(text: &str) -> Answers {
+    serde_json::from_str(text).unwrap_or(Answers { answers: vec![] })
+}

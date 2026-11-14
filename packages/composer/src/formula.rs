@@ -63,6 +63,32 @@ impl std::fmt::Debug for Formula {
     }
 }
 
+/// The formulas a program evaluates, each compiled once and reused (runtime Fields, "Programs"): a formula is compiled
+/// at load, or at its first use if load didn't see it, and every later use is the same compiled formula. A compile
+/// error is kept too, so a formula that can't compile fails the same way every time.
+#[derive(Default)]
+pub struct Programs {
+    compiled: std::cell::RefCell<BTreeMap<String, Result<std::rc::Rc<Formula>, String>>>,
+}
+
+impl Programs {
+    /// Compiles `text` now, if it hasn't been: at load, so a formula is compiled once before any pass runs it.
+    pub fn preload(&self, text: &str) {
+        let _ = self.get(text);
+    }
+
+    /// The compiled formula for `text`, compiled now if it hasn't been.
+    pub fn get(&self, text: &str) -> Result<std::rc::Rc<Formula>, String> {
+        if let Some(found) = self.compiled.borrow().get(text) {
+            return found.clone();
+        }
+        crate::profile::count("compile", 1);
+        let made = compile(text).map(std::rc::Rc::new);
+        self.compiled.borrow_mut().insert(text.to_string(), made.clone());
+        made
+    }
+}
+
 /// Reads each `$("…")` out of the text, outside its string literals: a literal selector becomes `__blocks_<n>`.
 fn take_selectors(text: &str) -> Result<(String, Vec<String>), String> {
     let chars: Vec<char> = text.chars().collect();
@@ -436,14 +462,26 @@ impl Formula {
     /// Runs it on what it sees: `names` holds each connection's value (its four names), `self` and `event`;
     /// `blocks` the items each of its selectors finds, in order. The answer, or why it can't say (rule 7).
     pub fn run(&self, names: &BTreeMap<String, Json>, blocks: &[Json], wants: Wants) -> Result<Json, String> {
-        let mut act = MapActivation::new();
-        for (name, value) in names {
-            act.insert(name.clone(), to_value(value));
-        }
+        let refs: BTreeMap<&str, &Json> = names.iter().map(|(name, value)| (name.as_str(), value)).collect();
+        self.run_refs(&refs, blocks, wants)
+    }
+
+    /// `run`, with the names by reference: only the names it reads are converted, so a name no formula reads costs nothing.
+    pub fn run_refs(&self, names: &BTreeMap<&str, &Json>, blocks: &[Json], wants: Wants) -> Result<Json, String> {
+        crate::profile::count("run_refs", 1);
+        let mut act = crate::profile::span("in", || {
+            let mut act = MapActivation::new();
+            for name in &self.reads {
+                if let Some(value) = names.get(name.as_str()) {
+                    act.insert(name.clone(), to_value(value));
+                }
+            }
+            act
+        });
         for (n, items) in blocks.iter().enumerate() {
             act.insert(format!("__blocks_{n}"), to_value(items));
         }
-        let value = self.program.eval(&act);
+        let value = crate::profile::span("eval", || self.program.eval(&act));
         if let Value::Error(e) = &value {
             let said = e.to_string();
             return Err(match said.strip_prefix("no such key: ") {
@@ -459,7 +497,7 @@ impl Formula {
         if !ok {
             return Err(format!("it answered {}, and {} is wanted here", kind(&value), wanted(wants)));
         }
-        from_value(&value)
+        crate::profile::span("out", || from_value(&value))
     }
 
     /// Its type, checked by cel-core with every name it reads typed (types.rs): `names` each connection's
@@ -553,10 +591,8 @@ fn fits_type(e: &SpannedExpr, info: Option<&cel_core::CheckResult>, types: &Type
         let mut first = None;
         for b in &branches {
             let w = types.of(b, at);
-            match fits_type(e, info, types, &w, Some(b), at) {
-                None => return None,
-                Some(why) => first = first.or(Some(why)),
-            }
+            let why = fits_type(e, info, types, &w, Some(b), at)?;
+            first = first.or(Some(why));
         }
         return Some(format!("{at} fits none of the types its tool takes: {}", first.unwrap_or_default()));
     }
@@ -600,14 +636,13 @@ fn fits_type(e: &SpannedExpr, info: Option<&cel_core::CheckResult>, types: &Type
 fn union_branches(schema: &Json) -> Option<Vec<Json>> {
     let branches: Vec<Json> = if let Some(b) = schema.get("anyOf").or_else(|| schema.get("oneOf")).and_then(Json::as_array) {
         b.iter().filter(|x| x.get("type") != Some(&Json::from("null"))).cloned().collect()
-    } else if let Some(kinds) = schema.get("type").and_then(Json::as_array) {
+    } else {
+        let kinds = schema.get("type").and_then(Json::as_array)?;
         kinds.iter().filter(|k| k.as_str() != Some("null")).map(|k| {
             let mut one = schema.clone();
             one["type"] = k.clone();
             one
         }).collect()
-    } else {
-        return None;
     };
     let kind = |b: &Json| b.get("type").map(|t| t.to_string()).unwrap_or_else(|| b.to_string());
     let first = branches.first().map(kind);
@@ -727,7 +762,7 @@ fn said(e: &CompileError, types: &Types, text: &str) -> String {
                 "it reads a list where a number is expected (connections rule 3)".into()
             } else if numeric && arg_types.iter().any(|t| matches!(t, CelType::Map(..) | CelType::Message(_))) {
                 "it reads an object where a number is expected (connections rule 3)".into()
-            } else if numeric && arg_types.iter().any(|t| *t == CelType::String) && arg_types.iter().any(number) {
+            } else if numeric && arg_types.contains(&CelType::String) && arg_types.iter().any(number) {
                 "it reads text where a number is expected (connections rule 3)".into()
             } else if arithmetic(function) && arg_types.contains(&CelType::Int) && arg_types.contains(&CelType::Double) && text.contains("size(") {
                 "size() is a whole number: write double(size(…)) (rule 9)".into()

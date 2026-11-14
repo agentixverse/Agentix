@@ -1,12 +1,9 @@
 //! The composer: one strategy's runtime. It never talks to the outside: the host hands it an event, and it
 //! answers "I need these answers" or "save this, then send that".
 //!
-//! The six calls are below. Only `check` does anything yet: the file's schema, then the tree's titles and the
-//! selectors its blocks write (6.4a), and its formulas (6.5). The surface's checks are build plan 6.3 and 6.4b, and the loop
-//! (`load`, `take`, `next`, `answer`) 6.6a. `threshold` is 6.5 with 6.8b.
-//!
-//! One pass of a mission over the tree, with the blocks' seven states, is `group::pass` (6.4b); the loop hands
-//! it its events from 6.6a.
+//! The six calls are below: `check` (the file's schema, its tree and formulas, and the surface's checks), `load`,
+//! `take`, `next` and `answer` (the loop, 6.6a), and `threshold` (6.5). One program per deployment holds the
+//! loop's state (`cycle::Program`); a pass of one mission over the tree is `group::pass` (6.4b).
 //!
 //! The host reaches it through WebAssembly exports that pass JSON text: `composer_alloc` and `composer_free` for memory (not `alloc` and `free`, which would replace the C library's in a native build), and
 //! one export per call. A call's answer is returned as `pointer << 32 | length`, freed by the host.
@@ -16,12 +13,16 @@
 pub mod block;
 pub mod check;
 pub mod connection;
+pub mod cycle;
 pub mod file;
 pub mod formula;
 pub mod group;
 pub mod instance;
+pub mod mailbox;
+pub mod profile;
 pub mod select;
 pub mod shapes;
+pub mod trace;
 pub mod tree;
 pub mod types;
 
@@ -69,22 +70,73 @@ pub fn check(file: &str, surface: &str) -> String {
     }
 }
 
-/// `load(file, saved)`: the rooms to join. Build plan 6.6a.
-pub fn load(_file: &str, _saved: &str) -> String {
-    json!({ "rooms": [] }).to_string()
+thread_local! {
+    /// The deployment's program, made by `load`. WebAssembly runs one thread, so one program is the whole state.
+    static PROGRAM: std::cell::RefCell<Option<cycle::Program>> = const { std::cell::RefCell::new(None) };
 }
 
-/// `take(event)`: the event joins the queue. Build plan 6.6a.
-pub fn take(_event: &str) {}
+/// `load(file, saved)`: the rooms to join, or why the file can't run here. Build plan 6.6a.
+pub fn load(file: &str, saved: &str) -> String {
+    let doc: Value = match serde_json::from_str(file) {
+        Ok(doc) => doc,
+        Err(e) => {
+            PROGRAM.with(|p| *p.borrow_mut() = None);
+            return json!({ "rooms": [], "refused": [format!("the file isn't JSON: {e}")] }).to_string();
+        }
+    };
+    let saved: Value = if saved.trim().is_empty() { Value::Null } else {
+        match serde_json::from_str(saved) {
+            Ok(saved) => saved,
+            Err(e) => {
+                PROGRAM.with(|p| *p.borrow_mut() = None);
+                return json!({ "rooms": [], "refused": [format!("the saved state isn't readable: {e}")] }).to_string();
+            }
+        }
+    };
+    match cycle::Program::load(&doc, &saved) {
+        Ok(program) => {
+            let rooms: Vec<Value> = program.rooms().into_iter().map(|(room, last)| json!({ "room": room, "last": last })).collect();
+            PROGRAM.with(|p| *p.borrow_mut() = Some(program));
+            json!({ "rooms": rooms }).to_string()
+        }
+        Err(refused) => {
+            PROGRAM.with(|p| *p.borrow_mut() = None);
+            json!({ "rooms": [], "refused": refused }).to_string()
+        }
+    }
+}
 
-/// `next()`: one of the three answers. Build plan 6.6a.
+/// `take(event)`: a door, agent, edit or mission event joins the mailbox; room data and clock ticks are held, the
+/// newest of each. Returns nothing when it was taken, else why it wasn't.
+pub fn take(event: &str) -> String {
+    let event: shapes::Event = match profile::span("parse", || serde_json::from_str(event)) {
+        Ok(event) => event,
+        Err(e) => return format!("not an event: {e}"),
+    };
+    PROGRAM.with(|p| match p.borrow_mut().as_mut() {
+        Some(program) => {
+            profile::span("take", || program.take(event));
+            String::new()
+        }
+        None => "no strategy is loaded".into(),
+    })
+}
+
+/// `next()`: one of the four answers (`refused` is a commit too large to save: runtime rule 17). With no program loaded there is nothing to do.
 pub fn next() -> String {
-    json!({ "answer": "idle" }).to_string()
+    PROGRAM.with(|p| match p.borrow_mut().as_mut() {
+        Some(program) => cycle::to_text(&profile::span("next", || program.next())),
+        None => json!({ "answer": "idle" }).to_string(),
+    })
 }
 
-/// `answer(answers)`: the tool answers that were asked for, then one of the three answers. Build plan 6.6a.
-pub fn answer(_answers: &str) -> String {
-    json!({ "answer": "idle" }).to_string()
+/// `answer(answers)`: the tool answers of the gather, then one of the four answers. Unreadable answers count as
+/// none, so every call goes unanswered and its readers can't say (cycle::answers_of).
+pub fn answer(answers: &str) -> String {
+    PROGRAM.with(|p| match p.borrow_mut().as_mut() {
+        Some(program) => cycle::to_text(&profile::span("answer", || program.answer(cycle::answers_of(answers)))),
+        None => json!({ "answer": "idle" }).to_string(),
+    })
 }
 
 /// `threshold(formula, facts)`: true, false or can't say (cel rule 7), the facts being each name the formula
@@ -164,8 +216,8 @@ pub unsafe extern "C" fn composer_load(file: *const u8, file_len: usize, saved: 
 /// # Safety
 /// As `composer_check`.
 #[no_mangle]
-pub unsafe extern "C" fn composer_take(event: *const u8, event_len: usize) {
-    take(text(event, event_len))
+pub unsafe extern "C" fn composer_take(event: *const u8, event_len: usize) -> u64 {
+    give(take(text(event, event_len)))
 }
 
 #[no_mangle]
@@ -185,6 +237,19 @@ pub unsafe extern "C" fn composer_answer(answers: *const u8, answers_len: usize)
 #[no_mangle]
 pub unsafe extern "C" fn composer_threshold(formula: *const u8, formula_len: usize, facts: *const u8, facts_len: usize) -> u64 {
     give(threshold(text(formula, formula_len), text(facts, facts_len)))
+}
+
+/// The profile build's spans and counts, as JSON text, and their reset: spike 3 only (profile.rs).
+#[cfg(feature = "profile")]
+#[no_mangle]
+pub extern "C" fn composer_profile() -> u64 {
+    give(profile::report())
+}
+
+#[cfg(feature = "profile")]
+#[no_mangle]
+pub extern "C" fn composer_profile_reset() {
+    profile::reset()
 }
 
 /// Keeps every library the composer will use in the module now, so its size is known before the steps

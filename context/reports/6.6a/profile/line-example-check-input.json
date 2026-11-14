@@ -1,0 +1,185 @@
+{
+ "strategy": {
+  "agentix": 1,
+  "name": "line-example",
+  "explore": {
+   "every": "1h"
+  },
+  "connections": {
+   "majors": {
+    "room": "market.binance.{assets}.bar.1h",
+    "assets": [
+     [
+      "binance:BTC",
+      "binance:USDT"
+     ],
+     [
+      "binance:ETH",
+      "binance:USDT"
+     ],
+     [
+      "binance:SOL",
+      "binance:USDT"
+     ]
+    ],
+    "wake": "each"
+   },
+   "sma50": {
+    "function": "indicators.sma",
+    "when": "majors",
+    "deadline": "2s",
+    "input": "{'values': majors.body.bars.map(b, b.close), 'period': 50}"
+   },
+   "size": {
+    "value": {
+     "type": "number",
+     "minimum": 25,
+     "maximum": 75
+    },
+    "set_by": "scout"
+   },
+   "venue": {
+    "trade": "binance",
+    "mode": "spot",
+    "assets": [
+     "binance:BTC",
+     "binance:USDT"
+    ]
+   }
+  },
+  "tree": {
+   "type": "line",
+   "title": "trend trade",
+   "each": "majors",
+   "children": [
+    {
+     "type": "logic",
+     "title": "breakout",
+     "pass": "majors.body.bars[0].close > sma50.body"
+    },
+    {
+     "type": "order",
+     "title": "buy",
+     "via": "venue",
+     "bound": "once",
+     "fields": {
+      "side": "buy",
+      "type": "market",
+      "qty": {
+       "cel": "size"
+      }
+     },
+     "ask": {
+      "deadline": "30s",
+      "catch": {
+       "retry": 3
+      }
+     }
+    }
+   ]
+  }
+ },
+ "surface": {
+  "rooms": {
+   "market.binance.{assets}.bar.{interval}": {
+    "body": {
+     "type": "object",
+     "properties": {
+      "open": {
+       "type": "number"
+      },
+      "high": {
+       "type": "number"
+      },
+      "low": {
+       "type": "number"
+      },
+      "close": {
+       "type": "number"
+      },
+      "volume": {
+       "type": "number"
+      }
+     },
+     "required": [
+      "open",
+      "high",
+      "low",
+      "close",
+      "volume"
+     ]
+    },
+    "max": 1000
+   },
+   "data.cryptonews.news-sol": {
+    "body": {
+     "type": "object",
+     "properties": {
+      "score": {
+       "type": "number"
+      }
+     }
+    },
+    "max": 100
+   }
+  },
+  "tools": {
+   "indicators.sma": {
+    "input": {
+     "type": "object",
+     "properties": {
+      "values": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       }
+      },
+      "period": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "values",
+      "period"
+     ]
+    },
+    "output": {
+     "type": "number"
+    },
+    "pure": true
+   },
+   "indicators.atr": {
+    "input": {
+     "type": "object",
+     "properties": {
+      "bars": {
+       "type": "array"
+      },
+      "period": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "bars",
+      "period"
+     ]
+    },
+    "output": {
+     "type": "number"
+    },
+    "pure": true
+   }
+  },
+  "trading": {
+   "binance": {
+    "spot": {
+     "order_types": [
+      "market",
+      "stop_loss"
+     ],
+     "brackets": false
+    }
+   }
+  }
+ }
+}

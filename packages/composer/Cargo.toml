@@ -23,7 +23,7 @@ precomputed-hash = "0.1"
 # One CEL engine parses, checks and runs every formula (build plan 6.3c): cel-core, vendored at PR 75's
 # revision with chrono's default features off, so the module imports nothing (vendor/cel-core/README.md).
 cel-core = { path = "vendor/cel-core" }
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 # The file against strategy.schema.json, draft 2020-12, resolving no network or file. Chosen by build plan
 # 6.1e's spike 1: `boon` and `jsonschema` both build to wasm32-unknown-unknown and give all 37 strategy cases
@@ -38,6 +38,10 @@ schemars = "0.8"
 serde_json = "1"
 prettyplease = "0.2"
 syn = "2"
+
+[features]
+# Spans and counts for spike 3 (build plan 6.6a): not in the module the host runs, which imports nothing.
+profile = []
 
 [profile.release]
 opt-level = "z"

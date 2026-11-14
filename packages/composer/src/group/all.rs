@@ -22,13 +22,17 @@ pub fn walk(run: &mut Run, id: NodeId) -> Flow {
     let number = run.node(id).number.clone();
     let kids: Vec<NodeId> = run.tree.get(id).unwrap().children().map(|c| c.id()).collect();
     let mut any_passed = false;
+    // Each sibling begins from the same staged view; nested lines retain their own ordered visibility.
+    let baseline = run.visible_blocks.clone();
     for k in kids {
+        run.visible_blocks = baseline.clone();
         match walk_node(run, k) {
-            Flow::Failed => return Flow::Failed,
+            Flow::Failed => { run.visible_blocks = baseline; return Flow::Failed; },
             Flow::Passed => any_passed = true,
             Flow::Running => {}
         }
     }
+    run.visible_blocks = baseline;
     let any = run.group(&number).any;
     let out = !run.step.holds && !run.step.in_flight;
     if (any && any_passed) || (!any && out) {

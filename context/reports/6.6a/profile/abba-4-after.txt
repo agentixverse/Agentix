@@ -1,0 +1,48 @@
+coins: 50, copies of the group: 50, cycles: 1000, window: 50 bars, rooms joined: 51
+jobs in each gather: 50, buys sent in all: 50
+
+time per cycle, ms (a cycle: 50 messages, a gather, an answer, a commit, and the idle call)
+  total      median 18.98  p95 33.13  max 193.61  mean 21.40
+  in the module (the calls)   median 18.24  p95 32.01  mean 20.54
+  process CPU (user + system) median 19.10  p95 30.03  mean 20.86
+  building the messages in JS median 0.50
+  machine load (1 min) at start 4.5, at end 4.6; this machine has 8 cores, so wall time is only as steady as the load
+  module time over the run: 20.54 s
+
+state each coin keeps (the commit's save, in bytes of JSON)
+  after cycle 1: save 28144 bytes (563 per coin), wasm memory 9 MB, process RSS 62 MB
+  after cycle 100: save 29398 bytes (588 per coin), wasm memory 9 MB, process RSS 61 MB
+  after cycle 500: save 29497 bytes (590 per coin), wasm memory 9 MB, process RSS 70 MB
+  after cycle 1000: save 29558 bytes (591 per coin), wasm memory 9 MB, process RSS 80 MB
+
+under 1 MB of state: yes; median under 5 ms per cycle: no; median CPU under 5 ms: no
+
+profile per cycle over 1000 cycles (spans are inclusive; CPU from process.cpuUsage, wall from performance.now)
+  span            calls      CPU µs     wall µs
+  next              2.0       10204       10603
+  gather            1.0       10002       10400
+  eval             51.1        4428        4613
+  take             50.0        4308        4458
+  store            50.0        4213        4379
+  parse            50.0        2271        2378
+  in               51.1        2234        2335
+  answer            1.0        2097        1926
+  coins             1.0        1748        1782
+  serialize         3.0         485         496
+  pass              1.0         443         332
+  save              1.0         294         270
+  triggered         2.0         193         197
+  out              51.1         174         183
+  copies            1.0          73          70
+  trace             1.0          23          21
+  clone             1.0          21          21
+  names             2.0          17          17
+  route             1.0           7           6
+counts per cycle
+  bytes.answer       76397.2
+  bytes.save         29321.3
+  bytes.trace           59.2
+  calls                  1.0
+  jobs                  50.0
+  run_refs              51.1
+exit 0

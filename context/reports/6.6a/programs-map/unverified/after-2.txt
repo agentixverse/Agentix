@@ -1,0 +1,18 @@
+coins: 50, copies of the group: 50, cycles: 1000, window: 50 bars, rooms joined: 51
+jobs in each gather: 50, buys sent in all: 50
+
+time per cycle, ms (a cycle: 50 messages, a gather, an answer, a commit, and the idle call)
+  total      median 20.87  p95 28.92  max 95.15  mean 21.02
+  in the module (the calls)   median 20.10  p95 27.89  mean 20.24
+  process CPU (user + system) median 20.91  p95 28.89  mean 21.47
+  building the messages in JS median 0.52
+  machine load (1 min) at start 9.5, at end 8.3; this machine has 8 cores, so wall time is only as steady as the load
+  module time over the run: 20.24 s
+
+state each coin keeps (the commit's save, in bytes of JSON)
+  after cycle 1: save 28144 bytes (563 per coin), wasm memory 9 MB, process RSS 54 MB
+  after cycle 100: save 29398 bytes (588 per coin), wasm memory 9 MB, process RSS 57 MB
+  after cycle 500: save 29497 bytes (590 per coin), wasm memory 9 MB, process RSS 56 MB
+  after cycle 1000: save 29558 bytes (591 per coin), wasm memory 9 MB, process RSS 58 MB
+
+under 1 MB of state: yes; median under 5 ms per cycle: no; median CPU under 5 ms: no

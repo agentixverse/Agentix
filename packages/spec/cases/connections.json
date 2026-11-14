@@ -5274,41 +5274,30 @@
   "cant_say": "an error in place of its list"
  },
  {
-  "name": "a gap: the list doesn't reach back to the last item seen",
+  "name": "a burst of three bars before a cycle reads: the slot holds only the newest, so the block reads it and can say, with no gap",
   "proves": [
-   "composer/connections.7"
+   "composer/connections.7",
+   "composer/runtime.12"
   ],
   "names": {
    "sol": {
     "items": [
      {
-      "id": "1",
-      "time": 60000,
+      "id": "3",
+      "time": 180000,
       "body": {
-       "open": 100,
-       "high": 101,
-       "low": 99,
-       "close": 101,
-       "volume": 5
-      }
-     },
-     {
-      "id": "2",
-      "time": 120000,
-      "body": {
-       "open": 100,
-       "high": 101,
-       "low": 99,
-       "close": 102,
+       "open": 102,
+       "high": 104,
+       "low": 101,
+       "close": 103,
        "volume": 5
       }
      }
-    ],
-    "last_seen": -60000
+    ]
    }
   },
   "formula": "sol.latest.body.close > 0.0",
-  "cant_say": "a gap"
+  "answer": true
  },
  {
   "name": "a news item arrives with score < -0.5: the listen block's guard passes",
