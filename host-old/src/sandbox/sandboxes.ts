@@ -21,6 +21,7 @@ import { createGates, type Gates } from "../infrastructure/gate";
 import { workerdConfig } from "./config";
 import { connectKit, type KitHost, type KitLink } from "./kit";
 import type { Delivered } from "../infrastructure/tools";
+import { declaredLength, readCapped } from "./capped";
 
 export class ThreadUnavailable extends Error {}
 
@@ -47,7 +48,9 @@ export type Statement = z.infer<typeof Statement>;
 const PAPER_ACCOUNT = "paper";
 const NETWORK_STORAGE = "network";
 const SecretCall = z.object({ op: z.enum(["get", "put", "delete", "list"]), name: z.string().optional(), value: z.string().optional() });
-const MAX_STORAGE = 5_000_000;
+// The most one write to a thread's storage holds, in bytes of its UTF-8 body (decision 43). A write over it is refused
+// with 413 before the rest of it is read (capped.ts).
+const STORAGE_MAX_BYTES = 128 * 1024 * 1024;
 const CALL_TIMEOUT_MS = 10_000;
 const START_TIMEOUT_MS = 10_000;
 const STOP_WAIT_MS = 2_000;
@@ -281,8 +284,8 @@ export function createSandboxes(deps: {
           // which is how the old whole-blob storage lost trades (07 F07).
           const match = req.headers.get("if-match");
           if (!match) return new Response("a write needs If-Match", { status: 428 });
-          const text = await req.text();
-          if (text.length > MAX_STORAGE) return new Response("too large", { status: 413 });
+          const text = await readCapped(req.body, declaredLength(req.headers), STORAGE_MAX_BYTES);
+          if (text === null) return new Response(`too large: a write holds at most ${STORAGE_MAX_BYTES} bytes (128 MiB)`, { status: 413 });
           try {
             JSON.parse(text);
           } catch {

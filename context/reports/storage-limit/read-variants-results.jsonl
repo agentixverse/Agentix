@@ -1,0 +1,6 @@
+{"variant":"pieces","status":200,"ms":164,"rss_at_start_mb":4.9,"peak_rss_mb":449.3}
+{"variant":"transform","status":200,"ms":122,"rss_at_start_mb":4.8,"peak_rss_mb":393}
+{"variant":"text","status":200,"ms":100,"rss_at_start_mb":4.9,"peak_rss_mb":446.5}
+{"variant":"pieces","status":200,"ms":100,"rss_at_start_mb":4.9,"peak_rss_mb":444.5}
+{"variant":"transform","status":200,"ms":101,"rss_at_start_mb":4.8,"peak_rss_mb":392.4}
+{"variant":"text","status":200,"ms":103,"rss_at_start_mb":4.9,"peak_rss_mb":441.6}

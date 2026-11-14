@@ -25,7 +25,7 @@ Storage is private state for a thread on one orb. It never holds the record of m
 
 1. `storage::isolated` is versioned: a write sends the version it read.
 2. `storage::network` has one writer. It is one orb's, never another's.
-3. Each thread's storage on each orb holds at most 16 MiB.
+3. One write holds at most 128 MiB: 134,217,728 bytes of its UTF-8 body. A write over that is refused with 413 before the rest of it is read. Since the host answers while the thread is still sending, the thread may see the refusal as a lost connection instead of a 413; nothing is stored either way. A write replaces the whole value, so the value is the thread's storage on that orb, and it holds at most 128 MiB.
 4. It never holds the record of money.
 
 ## See also

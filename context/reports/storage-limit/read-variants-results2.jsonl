@@ -1,0 +1,4 @@
+{"variant":"raw","status":200,"ms":180,"rss_at_start_mb":5,"peak_rss_mb":280.9}
+{"variant":"pull","status":200,"ms":203,"rss_at_start_mb":4.7,"peak_rss_mb":393.1}
+{"variant":"raw","status":200,"ms":133,"rss_at_start_mb":4.7,"peak_rss_mb":271.4}
+{"variant":"pull","status":200,"ms":235,"rss_at_start_mb":4.9,"peak_rss_mb":392.5}

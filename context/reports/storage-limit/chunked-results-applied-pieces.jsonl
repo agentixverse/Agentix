@@ -1,0 +1,6 @@
+{"case":"control_refuse_now_128mib","status":413,"answer":"too large","ms":10,"rss_at_start_mb":4.8,"peak_rss_mb":5.8}
+{"case":"applied_chunked_128mib","status":200,"answer":"134217728","ms":96,"rss_at_start_mb":5,"peak_rss_mb":319.5}
+{"case":"applied_chunked_128mib_plus_1","status":413,"answer":"","ms":90,"rss_at_start_mb":5,"peak_rss_mb":189.5}
+{"case":"applied_chunked_128mib_plus_1","status":413,"answer":"","ms":89,"rss_at_start_mb":5,"peak_rss_mb":183.5}
+{"case":"applied_declared_129mib","status":413,"answer":"","ms":18,"rss_at_start_mb":5,"peak_rss_mb":135.5}
+{"case":"applied_declared_129mib","status":413,"answer":"","ms":18,"rss_at_start_mb":5,"peak_rss_mb":135.6}

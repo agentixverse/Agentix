@@ -44,6 +44,14 @@ export default thread({
     },
     probe_delivered: () => heard,
     probe_sleep: async ({ ms }) => { await new Promise((r) => setTimeout(r, ms)); return {}; },
+    probe_fill: async ({ bytes }, env) => {
+      const current = await env.storage.read();
+      return { wrote: await env.storage.write({ pad: "x".repeat(bytes - 10) }, current.version) };
+    },
+    probe_pad: async ({ bytes }, env) => {
+      const r = await env.storage.read();
+      return { intact: r.data.pad === "x".repeat(bytes - 10) };
+    },
   },
   serves: { statement: (params) => ({ as_of: 1, balances: [{ amount: params?.bad ? "1e18" : "5", asset: "paper:usdc", decimals: 6 }] }) },
   on(room) { heard.push(room); },
@@ -221,6 +229,16 @@ describe("permissions bound what a thread can reach (16 F03)", () => {
     expect(seen).not.toContain("s3cret-marker");
     expect(((await w.sandboxes.call(s, "probe_env", {})) as any).process).toBe("undefined");
   });
+});
+
+describe("a thread's storage holds a write of up to 128 MiB (decision 43)", () => {
+  test("a 20 MiB write is stored and reads back intact", async () => {
+    const w = world();
+    const s = w.scope("probe-net", w.orb("a"));
+    const bytes = 20 * 1024 * 1024;
+    expect(await w.sandboxes.call(s, "probe_fill", { bytes }, 60_000)).toEqual({ wrote: true });
+    expect(await w.sandboxes.call(s, "probe_pad", { bytes }, 60_000)).toEqual({ intact: true });
+  }, 120_000);
 });
 
 describe("the process lifecycle (16 F02)", () => {
