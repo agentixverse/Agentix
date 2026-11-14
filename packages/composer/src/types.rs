@@ -81,6 +81,32 @@ impl Types {
         Some((names("properties"), required))
     }
 
+    /// Whether an object type's schema closes it: `additionalProperties: false`.
+    pub fn closed(&self, message: &str) -> bool {
+        self.schema_of_message(message).is_some_and(|s| s.get("additionalProperties") == Some(&Json::Bool(false)))
+    }
+
+    /// A field's own schema in an object type, its `$ref`s followed.
+    pub fn field_schema(&self, message: &str, field: &str) -> Option<Json> {
+        let n: usize = message.strip_prefix("agx.T")?.parse().ok()?;
+        let (root, pointer) = match self.entries.lock().ok()?.get(n)?.clone() {
+            Entry::Object { root, pointer, .. } => (root, pointer),
+            Entry::Refused { .. } => return None,
+        };
+        let (at, _) = self.resolve(&root, &pointer, 0);
+        let (_, schema) = self.resolve(&root, &format!("{at}/properties/{}", escape(field)), 0);
+        (!schema.is_null()).then_some(schema)
+    }
+
+    fn schema_of_message(&self, message: &str) -> Option<Json> {
+        let n: usize = message.strip_prefix("agx.T")?.parse().ok()?;
+        let (root, pointer) = match self.entries.lock().ok()?.get(n)?.clone() {
+            Entry::Object { root, pointer, .. } => (root, pointer),
+            Entry::Refused { .. } => return None,
+        };
+        Some(self.resolve(&root, &pointer, 0).1)
+    }
+
     /// A refused type whose reason is `reason`.
     pub fn refused(&self, reason: String) -> CelType {
         let n = self.push(Entry::Refused { reason });
@@ -152,17 +178,30 @@ impl Types {
             let mut merged = schema.clone();
             merged.as_object_mut().expect("an object schema").remove("allOf");
             let mut props = merged.get("properties").cloned().unwrap_or(json!({}));
+            let mut required: Vec<Json> = merged.get("required").and_then(Json::as_array).cloned().unwrap_or_default();
             for (i, branch) in all.iter().enumerate() {
                 let here = format!("{pointer}/allOf/{i}");
                 let resolved = self.resolve(root, &here, depth);
                 for (k, _) in resolved.1.get("properties").and_then(Json::as_object).into_iter().flatten() {
                     props[k] = json!({ "$ref": format!("#{}/properties/{}", resolved.0, escape(k)) });
                 }
+                // What each branch requires, and a branch that closes the object, hold for the whole (the master's review 3).
+                for k in resolved.1.get("required").and_then(Json::as_array).into_iter().flatten() {
+                    if !required.contains(k) {
+                        required.push(k.clone());
+                    }
+                }
+                if resolved.1.get("additionalProperties") == Some(&Json::Bool(false)) {
+                    merged["additionalProperties"] = json!(false);
+                }
                 if branch.get("type").and_then(Json::as_str).is_some_and(|t| t != "object") {
                     return self.refused(format!("{path} is all of several types"));
                 }
             }
             merged["properties"] = props;
+            if !required.is_empty() {
+                merged["required"] = Json::Array(required);
+            }
             merged["type"] = json!("object");
             // The merged schema keeps its `$ref`s pointing into the original document.
             let mut doc = (**root).clone();

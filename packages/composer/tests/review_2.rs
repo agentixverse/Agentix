@@ -15,13 +15,6 @@ fn answer(doc: &Value, surface: &Value) -> Value {
     serde_json::from_str(&check(&doc.to_string(), &surface.to_string())).unwrap()
 }
 
-/// The example with block 1.1's `pass` replaced.
-fn guard(pass: &str) -> Value {
-    let (mut doc, surface) = example();
-    doc["tree"]["children"][0]["pass"] = json!(pass);
-    answer(&doc, &surface)
-}
-
 fn refused(a: &Value, because: &str) -> bool {
     a["passed"] == false && a["refusals"].as_array().unwrap().iter().any(|r| r["reason"].as_str().unwrap().contains(because))
 }
@@ -30,8 +23,6 @@ fn refused(a: &Value, because: &str) -> bool {
 fn assert_refused(a: &Value, because: &str) {
     assert!(refused(a, because), "wants a refusal saying {because:?}: {a}");
 }
-
-#[test]
 
 #[test]
 fn issue_6_3c_an_input_is_checked_by_its_full_type() {

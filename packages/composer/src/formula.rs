@@ -418,7 +418,12 @@ impl Formula {
             Ok(a) => a,
             Err(why) => return Some(why),
         };
-        fits_type(ast.expr(), ast.type_info(), &types, schema, "the input")
+        // The tool's input schema is read by types.rs, as every name a formula reads is (the master's review 3).
+        let wanted = types.of(schema, "the input");
+        if let Some(why) = types.reason(&wanted).filter(|_| union_branches(schema).is_none()) {
+            return Some(format!("its tool's input schema can't be typed: {why}"));
+        }
+        fits_type(ast.expr(), ast.type_info(), &types, &wanted, Some(schema), "the input")
     }
 
     /// The formula checked by cel-core with every name it reads typed.
@@ -460,79 +465,140 @@ fn mixed(e: &SpannedExpr, info: Option<&cel_core::CheckResult>) -> bool {
 
 /// Why a value of this expression doesn't fit a JSON Schema, by its type, following each branch of a
 /// ternary and each field of a map literal, or nothing.
-fn fits_type(e: &SpannedExpr, info: Option<&cel_core::CheckResult>, types: &Types, schema: &Json, at: &str) -> Option<String> {
+fn fits_type(e: &SpannedExpr, info: Option<&cel_core::CheckResult>, types: &Types, wanted: &CelType, schema: Option<&Json>, at: &str) -> Option<String> {
     // A ternary and a map literal are walked for a better reason: which branch, which field.
     if let Expr::Ternary { then_expr, else_expr, .. } = &e.node {
-        return fits_type(then_expr, info, types, schema, at).or_else(|| fits_type(else_expr, info, types, schema, at));
+        return fits_type(then_expr, info, types, wanted, schema, at).or_else(|| fits_type(else_expr, info, types, wanted, schema, at));
     }
-    let wants = schema.get("type").and_then(Json::as_str);
-    if let Expr::Map(entries) = &e.node {
-        if wants.is_some_and(|w| w != "object") {
-            return Some(format!("{at} is an object, and its tool takes {}", wants.unwrap_or("")));
+    // A union of different types in an input fits if its value fits any branch (the manager's review of
+    // review 3). A formula reading such a value is still refused: CEL can't type it.
+    if let Some(branches) = schema.and_then(union_branches) {
+        let mut first = None;
+        for b in &branches {
+            let w = types.of(b, at);
+            match fits_type(e, info, types, &w, Some(b), at) {
+                None => return None,
+                Some(why) => first = first.or(Some(why)),
+            }
         }
-        let props = schema.get("properties").and_then(Json::as_object);
+        return Some(format!("{at} fits none of the types its tool takes: {}", first.unwrap_or_default()));
+    }
+    // An empty list has no items to be wrong (the master's review 3).
+    if matches!(&e.node, Expr::List(l) if l.is_empty()) && matches!(wanted, CelType::List(_)) {
+        return None;
+    }
+    if let Some(why) = schema.and_then(|s| literal_in(e, s, at)) {
+        return Some(why);
+    }
+    if let (Expr::Map(entries), CelType::Message(wm)) = (&e.node, wanted) {
         let mut given = BTreeSet::new();
         for entry in entries {
             let Expr::String(key) = &entry.key.node else { return Some(format!("{at} has a key that isn't written as text, so its fields can't be checked")) };
             given.insert(key.clone());
-            match props.and_then(|p| p.get(key)) {
-                Some(s) => {
-                    if let Some(why) = fits_type(&entry.value, info, types, s, &format!("{at}'s {key}")) {
+            match types.field(wm, key) {
+                Some(fty) => {
+                    if let Some(why) = fits_type(&entry.value, info, types, &fty, types.field_schema(wm, key).as_ref(), &format!("{at}'s {key}")) {
                         return Some(why);
                     }
                 }
-                None if schema.get("additionalProperties") == Some(&Json::Bool(false)) || props.is_some() => return Some(format!("{at} gives {key}, which its tool doesn't take")),
+                // An extra key is allowed unless the schema closes the object (the master's review 3).
+                None if types.closed(wm) => return Some(format!("{at} gives {key}, which its tool doesn't take")),
                 None => {}
             }
         }
-        return missing(schema, &given, at);
+        let required = types.fields_of(wm).map(|f| f.1).unwrap_or_default();
+        let missing: Vec<&String> = required.iter().filter(|k| !given.contains(*k)).collect();
+        return (!missing.is_empty()).then(|| format!("{at} leaves out {}, which its tool needs", missing.iter().map(|k| k.as_str()).collect::<Vec<_>>().join(", ")));
     }
-    // Anything else, by the checker's type of the whole expression (the master's review 2).
+    if let (Expr::Map(entries), CelType::Map(_, w)) = (&e.node, wanted) {
+        return entries.iter().find_map(|x| fits_type(&x.value, info, types, w, None, &format!("{at}'s values")));
+    }
+    // Anything else, by the checker's type of the whole expression.
     let ty = info.and_then(|i| i.get_type(e.id)).cloned().unwrap_or(CelType::Dyn);
-    fits_ty(&ty, types, schema, at)
+    fits_ty(&ty, wanted, types, at)
 }
 
-/// The fields a schema requires that weren't given.
-fn missing(schema: &Json, given: &BTreeSet<String>, at: &str) -> Option<String> {
-    let missing: Vec<&str> = schema.get("required").and_then(Json::as_array).into_iter().flatten().filter_map(Json::as_str).filter(|k| !given.contains(*k)).collect();
-    (!missing.is_empty()).then(|| format!("{at} leaves out {}, which its tool needs", missing.join(", ")))
+/// The branches of a union of different types: `anyOf`, `oneOf`, or a `type` list, `null` left out, when
+/// more than one type is left. A union of one type is typed by types.rs as that type.
+fn union_branches(schema: &Json) -> Option<Vec<Json>> {
+    let branches: Vec<Json> = if let Some(b) = schema.get("anyOf").or_else(|| schema.get("oneOf")).and_then(Json::as_array) {
+        b.iter().filter(|x| x.get("type") != Some(&Json::from("null"))).cloned().collect()
+    } else if let Some(kinds) = schema.get("type").and_then(Json::as_array) {
+        kinds.iter().filter(|k| k.as_str() != Some("null")).map(|k| {
+            let mut one = schema.clone();
+            one["type"] = k.clone();
+            one
+        }).collect()
+    } else {
+        return None;
+    };
+    let kind = |b: &Json| b.get("type").map(|t| t.to_string()).unwrap_or_else(|| b.to_string());
+    let first = branches.first().map(kind);
+    (branches.len() > 1 && branches.iter().any(|b| Some(kind(b)) != first)).then_some(branches)
 }
 
-/// Why a value of this CEL type doesn't fit a JSON Schema, or nothing: a list's item type against `items`,
-/// an object's fields against `properties` and `required`, recursively, through types.rs.
-fn fits_ty(ty: &CelType, types: &Types, schema: &Json, at: &str) -> Option<String> {
-    let Some(wants) = schema.get("type").and_then(Json::as_str) else { return None };
-    match (wants, ty) {
-        ("number" | "integer", CelType::Double | CelType::Int | CelType::UInt) => None,
-        ("string", CelType::String) | ("boolean", CelType::Bool) | ("null", CelType::Null) => None,
-        ("array", CelType::List(item)) => schema.get("items").and_then(|i| fits_ty(item, types, i, &format!("{at}'s items"))),
-        ("object", CelType::Message(name)) => {
-            let (fields, _) = types.fields_of(name)?;
-            let props = schema.get("properties").and_then(Json::as_object);
-            for f in &fields {
-                match props.and_then(|p| p.get(f)) {
-                    Some(s) => {
-                        let fty = types.field(name, f).unwrap_or(CelType::Dyn);
-                        if let Some(why) = fits_ty(&fty, types, s, &format!("{at}'s {f}")) {
-                            return Some(why);
-                        }
-                    }
-                    None if schema.get("additionalProperties") == Some(&Json::Bool(false)) || props.is_some() => return Some(format!("{at} gives {f}, which its tool doesn't take")),
-                    None => {}
+/// A literal where the schema lists its values (`enum`, `const`) must be one of them.
+fn literal_in(e: &SpannedExpr, schema: &Json, at: &str) -> Option<String> {
+    let values = schema.get("enum").and_then(Json::as_array).cloned().or_else(|| schema.get("const").map(|c| vec![c.clone()]))?;
+    let given = match &e.node {
+        Expr::Int(i) => Json::from(*i),
+        Expr::UInt(u) => Json::from(*u),
+        Expr::Float(f) => Json::from(*f),
+        Expr::String(t) => Json::from(t.clone()),
+        Expr::Bool(b) => Json::from(*b),
+        _ => return None,
+    };
+    let same = |v: &Json| v.as_f64().zip(given.as_f64()).map_or(*v == given, |(a, b)| a == b);
+    (!values.iter().any(same)).then(|| format!("{at} is {given}, which isn't one of {}", Json::Array(values.clone())))
+}
+
+/// Why a value of the type `given` doesn't fit the type `wanted`, both made by types.rs: a list's items, and
+/// an object's fields, recursively. A field counts as given only if its own schema requires it.
+fn fits_ty(given: &CelType, wanted: &CelType, types: &Types, at: &str) -> Option<String> {
+    let number = |t: &CelType| matches!(t, CelType::Double | CelType::Int | CelType::UInt);
+    match (wanted, given) {
+        // An empty list's items have no type, so they fit any (the master's review 3).
+        (_, CelType::TypeVar(_) | CelType::TypeParam(_)) => None,
+        (_, CelType::Dyn) => Some(format!("{at}'s type can't be known at save, so it can't be checked against its tool's")),
+        (w, g) if number(w) && number(g) => None,
+        (CelType::String, CelType::String) | (CelType::Bool, CelType::Bool) | (CelType::Null, CelType::Null) => None,
+        (CelType::List(w), CelType::List(g)) => fits_ty(g, w, types, &format!("{at}'s items")),
+        (CelType::Message(wm), CelType::Message(gm)) => {
+            let (wanted_fields, wanted_required) = types.fields_of(wm).unwrap_or_default();
+            let (given_fields, given_required) = types.fields_of(gm).unwrap_or_default();
+            for f in &wanted_required {
+                if !given_fields.contains(f) {
+                    return Some(format!("{at} leaves out {f}, which its tool needs"));
+                }
+                if !given_required.contains(f) {
+                    return Some(format!("{at}'s {f} may be missing, since its own schema doesn't require it, and its tool needs it"));
                 }
             }
-            missing(schema, &fields.into_iter().collect(), at)
+            for f in &given_fields {
+                if wanted_fields.contains(f) {
+                    let g = types.field(gm, f).unwrap_or(CelType::Dyn);
+                    let here = format!("{at}'s {f}");
+                    let why = match types.field_schema(wm, f).as_ref().and_then(union_branches) {
+                        Some(branches) => (!branches.iter().any(|b| fits_ty(&g, &types.of(b, &here), types, &here).is_none())).then(|| format!("{here} fits none of the types its tool takes")),
+                        None => fits_ty(&g, &types.field(wm, f).unwrap_or(CelType::Dyn), types, &here),
+                    };
+                    if why.is_some() {
+                        return why;
+                    }
+                } else if types.closed(wm) {
+                    return Some(format!("{at} gives {f}, which its tool doesn't take"));
+                }
+            }
+            None
         }
-        // A map's keys aren't known by its type, so its fields can't be checked against the tool's.
-        ("object", CelType::Map(..)) if schema.get("properties").is_some() || schema.get("required").is_some() => {
-            Some(format!("{at} is an object whose fields can't be known at save: write it as a map literal, {{'field': …}}"))
+        // A map's keys aren't known by its type, so the fields its tool needs can't be checked.
+        (CelType::Message(wm), CelType::Map(..)) => {
+            let required = types.fields_of(wm).map(|f| f.1).unwrap_or_default();
+            (!required.is_empty()).then(|| format!("{at} is an object whose fields can't be known at save: write it as a map literal, {{'field': …}}"))
         }
-        ("object", CelType::Map(_, v)) => match schema.get("additionalProperties") {
-            Some(s @ Json::Object(_)) => fits_ty(v, types, s, &format!("{at}'s values")),
-            _ => None,
-        },
-        (_, CelType::Dyn) => Some(format!("{at}'s type can't be known at save, so it can't be checked against its tool's")),
-        _ => Some(format!("{at} is {}, and its tool takes {wants}", type_kind(ty))),
+        (CelType::Map(_, w), CelType::Message(gm)) => types.fields_of(gm).unwrap_or_default().0.iter().find_map(|f| fits_ty(&types.field(gm, f).unwrap_or(CelType::Dyn), w, types, &format!("{at}'s {f}"))),
+        (CelType::Map(_, w), CelType::Map(_, v)) => fits_ty(v, w, types, &format!("{at}'s values")),
+        (w, g) => Some(format!("{at} is {}, and its tool takes {}", type_kind(g), type_kind(w))),
     }
 }
 
