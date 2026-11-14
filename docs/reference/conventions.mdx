@@ -42,7 +42,7 @@ Capability pages, room pages and tool pages each follow one fixed form. A page f
 3. A test names the rules it proves, in a comment: `// proves: composer/runtime.7, composer/runtime.8`. A case file, which holds inputs and what is expected of them, names them in its `proves` list.
 4. A test that names a rule which doesn't exist fails. `packages/spec/tests/rules.test.ts` checks it, and prints how many rules a test names.
 5. A case is data: an input, and what is expected of it. The page shows it, and the test runs it. Every JSON example on a page whose schema is a file is checked against that schema. Data is shown as `json`, naming its schema; code, such as a call or a thread written against the kit, as `ts`. No example is `js`. Only a decided change that isn't built yet may mark an example `, built in <step>` on its schema line, which the test then checks against that step rather than today's schema.
-6. A schema is a file, in `packages/spec/schemas`. The page names it, and the code imports the same file.
+6. A schema is a file, in `packages/spec/schemas`. The page names it, and the code reads the same file, through `runtime/schemas.ts`, which `build.ts` writes from it.
 7. A page says what it is, never what it hopes to be. What is built and what is not are both said in the note at the top.
 8. A page is marked Settled only when it is closed, as the next section says.
 

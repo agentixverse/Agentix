@@ -2,18 +2,19 @@
 // adjustment the JSON can't carry, made here and nowhere else: an `x-strip` object is opened for the converter,
 // then made to strip its unknown keys, as zod's `z.object` did before the schemas were JSON. Its JSON stays closed
 // (`additionalProperties: false`), for ajv and the composer, as zod wrote it.
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { z } from "zod";
 import { convertJsonSchemaToZod } from "zod-from-json-schema";
-import { SCHEMAS_DIR } from "../generate/types";
+import { SCHEMA_JSON } from "./schemas";
 import { cloneWith, defOf, mapZod, type Def } from "./zod-tree";
 
 export type Json = { [key: string]: unknown };
 
-/** The committed JSON Schema of an id, as it is on disk. */
+/** The committed JSON Schema of an id: a copy, so a caller can't change the one the runtime holds. The copy is made
+ * from runtime/schemas.ts, which build.ts writes from the schema files. */
 export function readSchema(id: string): Json {
-  return JSON.parse(readFileSync(join(SCHEMAS_DIR, `${id}.schema.json`), "utf8")) as Json;
+  const schema = SCHEMA_JSON[id];
+  if (schema === undefined) throw new Error(`no committed schema ${id}`);
+  return JSON.parse(JSON.stringify(schema)) as Json;
 }
 
 /** The schema as the converter reads it: each `x-strip` object open to unknown keys, and the marker removed. */

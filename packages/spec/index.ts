@@ -10,7 +10,7 @@
  * Spec: docs/reference/conventions.mdx, rule 5
  */
 import type { z } from "zod";
-import { schemaIds } from "./generate/types";
+import { SCHEMA_JSON } from "./runtime/schemas";
 import { load, loadDef } from "./runtime/load";
 import { BY_KINDS, CONTENT, KILL_LEVELS, NARRATIVE, UNWRITTEN, WRITTEN, type EntryType } from "./runtime/journal";
 import { typed } from "./runtime/typed";
@@ -72,7 +72,7 @@ import type { ToolTransferOutput as TransferReportT } from "./types/tool.transfe
 const shapeOf = (id: string): z.ZodType => (id === "assets" ? AssetListValue : load(id));
 
 /** Every committed schema as a zod schema, by id. The host passes these to `z.toJSONSchema` and to its checks. */
-export const SHAPES: Record<string, z.ZodType> = Object.fromEntries(schemaIds().map((id) => [id, shapeOf(id)]));
+export const SHAPES: Record<string, z.ZodType> = Object.fromEntries(Object.keys(SCHEMA_JSON).sort().map((id) => [id, shapeOf(id)]));
 
 // ── Values, and the journal's groups ──
 

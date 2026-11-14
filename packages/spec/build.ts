@@ -1,5 +1,6 @@
 /**
- * Makes everything that comes from a schema: its TypeScript type, in types/, and the fields the docs show.
+ * Makes everything that comes from a schema: its TypeScript type, in types/, the fields the docs show, and the
+ * runtime's copy of the schemas, in runtime/schemas.ts.
  *
  *   bun run build     writes them
  *   bun test          fails if a written file no longer matches its schema
@@ -9,9 +10,12 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SCHEMAS_DIR, TYPES_DIR, schemaIds, schemaTextOf, typesOf } from "./generate/types";
+import { schemaJsonModule } from "./generate/schema-json";
 
 export { SCHEMAS_DIR as SCHEMAS, TYPES_DIR as TYPES, schemaIds, typesOf };
 export const SNIPPETS = join(import.meta.dir, "../../docs/snippets/schema");
+/** The runtime's copy of every schema, as one module the browser bundle can read. */
+export const RUNTIME_SCHEMAS = join(import.meta.dir, "runtime/schemas.ts");
 
 type Json = { [k: string]: any };
 
@@ -160,7 +164,8 @@ async function main(): Promise<void> {
       writeFileSync(join(SNIPPETS, file), text);
     }
   }
-  console.log(`${ids.length} schemas: types and fields written`);
+  writeFileSync(RUNTIME_SCHEMAS, schemaJsonModule());
+  console.log(`${ids.length} schemas: types, fields and runtime/schemas.ts written`);
 }
 
 if (import.meta.main) await main();

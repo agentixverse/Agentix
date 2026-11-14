@@ -1,13 +1,20 @@
 // Every schema is the source of its generated files: its TypeScript type (types/) and the fields the docs show
-// (docs/snippets/schema), both made from it by build.ts and committed. This fails when a committed file no longer
+// (docs/snippets/schema), and the runtime's copy (runtime/schemas.ts), all made from it by build.ts and committed. This fails when a committed file no longer
 // matches its schema, so a schema can't drift from its type or its docs. The generated types use no `any`.
 // proves: conventions.6
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { SNIPPETS, TYPES, schemaIds, snippetFiles, typesOf } from "../build";
+import { RUNTIME_SCHEMAS, SNIPPETS, TYPES, schemaIds, snippetFiles, typesOf } from "../build";
+import { schemaJsonModule } from "../generate/schema-json";
 
 const ids = schemaIds();
+
+describe("the runtime's copy of the schemas matches the schema files", () => {
+  test("runtime/schemas.ts", () => {
+    expect(existsSync(RUNTIME_SCHEMAS) ? readFileSync(RUNTIME_SCHEMAS, "utf8") : "missing: run `bun run build`").toBe(schemaJsonModule());
+  });
+});
 
 describe("every schema's generated files match it", () => {
   for (const id of ids) {
