@@ -233,7 +233,7 @@ One file per block and per group, so a new block is one new file and nothing els
 |---|---|---|
 | `check(file, surface)` | a strategy file, and the surface: each room's `body` schema, each tool's `input`, `output` and `pure`, and each trading thread's modes, order types and `brackets`, as the installed manifests declare them | passed, or each refusal with its block's number and the reason |
 | `load(file, saved)` | a strategy file, and what was last saved | the rooms to join |
-| `take(event)` | one event | nothing: it joins the queue |
+| `take(event)` | one event | nothing when it is taken (a door, agent, edit or mission event joins the queue; room data and a clock tick replace what their connection holds), or why it wasn't |
 | `next()` | nothing | one of the three answers below |
 | `answer(answers)` | the tool answers that were asked for | one of the three answers below |
 | `threshold(formula, facts)` | one policy threshold and the sector's facts, with no strategy (decision 30) | true, false, or can't say |
