@@ -35,7 +35,52 @@ pub fn turn(run: &mut Run, id: NodeId) -> Act {
         Err(Problem::CantSay(why)) => return Act::Hold(format!("can't say: {why}")),
         Err(Problem::Bad(why)) => return Act::Fail(why),
     };
+    if let Err(why) = validate_resolved(&order) {
+        return Act::Fail(why);
+    }
     Act::Ask(To::Door, json!({ "via": block.get("via").cloned().unwrap_or(Value::Null), "order": order }))
+}
+
+/// Validate a temporary door-shaped copy against the canonical spot order schema. Numeric quantities and
+/// prices are already checked positive by `resolve`; the host converts them to Amounts and tick decimals
+/// later, so use shape-only placeholders here and never send those placeholders to the door.
+fn validate_resolved(v: &Value) -> Result<(), String> {
+    use std::sync::OnceLock;
+    static VALIDATOR: OnceLock<(boon::Schemas, boon::SchemaIndex)> = OnceLock::new();
+    let (schemas, index) = VALIDATOR.get_or_init(|| {
+        let schema: Value = serde_json::from_str(include_str!("../../../spec/schemas/spot.order.schema.json"))
+            .expect("spot order schema is JSON");
+        let (mut schemas, mut compiler) = (boon::Schemas::new(), boon::Compiler::new());
+        let url = "https://agentix.invalid/schemas/spot.order.schema.json";
+        compiler.add_resource(url, schema).expect("one spot schema");
+        let index = compiler.compile(url, &mut schemas).expect("spot schema compiles");
+        (schemas, index)
+    });
+    fn normalized(v: &mut Value) -> Result<(), String> {
+        if let Some(o) = v.as_object_mut() {
+            for (key, value) in o.iter_mut() {
+                if value.is_number() && matches!(key.as_str(), "qty" | "quote_qty" | "price" | "trigger_price") && !value.as_f64().is_some_and(|n| n.is_finite() && n > 0.0) {
+                    return Err(format!("{key} must be above 0, got {value}"));
+                }
+                if value.is_number() && matches!(key.as_str(), "qty" | "quote_qty") {
+                    *value = json!({"amount": "1", "asset": "validation", "decimals": 0});
+                } else if value.is_number() && matches!(key.as_str(), "price" | "trigger_price") {
+                    *value = json!("1");
+                } else {
+                    normalized(value)?;
+                }
+            }
+        }
+        Ok(())
+    }
+    let mut order = v.clone();
+    normalized(&mut order)?;
+    if let Some(o) = order.as_object_mut() {
+        // Assets come from `via` and are not part of the block's fields.
+        o.insert("assets".into(), json!(["validation:base", "validation:quote"]));
+    }
+    schemas.validate(&json!({"spot": order}), *index)
+        .map_err(|e| format!("resolved order {v} does not match the spot schema: {e}"))
 }
 
 enum Problem {

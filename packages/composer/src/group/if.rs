@@ -53,6 +53,12 @@ pub fn walk(run: &mut Run, id: NodeId) -> Flow {
             start(run, branches[picked]);
         }
         Some(old) if old != picked => {
+            // An entry may still fill. Keep the old branch selected until the door settles it,
+            // then close any resulting holding before starting the new branch.
+            if run.step.in_flight {
+                super::stop(run, branches[old], "its if waits for the old branch's order to settle");
+                return Flow::Running;
+            }
             // The old branch's blocks still listening stop: they move to `idle` (the manager's call, 6.4b).
             let from = run.node(branches[old]).number.clone();
             super::stop(run, branches[old], &format!("its if {number} took another branch than {from}"));

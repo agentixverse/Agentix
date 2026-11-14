@@ -6,8 +6,8 @@
 //!   - every block that asks has an `ask`, and a block that asks nothing carries none;
 //!   - a `back` catch names a block earlier in the same `line`;
 //!   - `on_pass` sets only `active`, to true or false (set "Fields");
-//!   - a cycle of a block's stores, anchored from outside, where no formula can answer before the others
-//!     hold a value: none tests one with `has()`, so none ever gets a first value (the master's review 3);
+//!   - a cycle of stores, including stores on different blocks, must have a formula that can give a first
+//!     value before the other stores in the cycle hold one;
 //!   - at most 500 blocks and groups, and 16 deep. 1,000 lists on one connection and 16 values in a store
 //!     are the file's schema's.
 //!
@@ -65,7 +65,7 @@ pub fn check(doc: &Value, tree: &Tree<Node>) -> Vec<Refusal> {
         }
         // A `back` catch names a block earlier in the same line.
         if let Some(title) = ask.as_ref().and_then(|a| a.pointer("/catch/back")).and_then(Value::as_str) {
-            let earlier = n.prev_siblings().any(|s| s.value().title.as_deref().map(crate::tree::id_of) == Some(crate::tree::id_of(title)));
+            let earlier = n.prev_siblings().any(|s| crate::block::is_block(s.value()) && s.value().title.as_deref().map(crate::tree::id_of) == Some(crate::tree::id_of(title)));
             let in_line = n.parent().is_some_and(|p| !matches!(p.value().kind.as_deref(), Some("all") | Some("if")));
             if !earlier || !in_line {
                 out.push(refuse(node, "ask/catch/back", format!("its catch goes back to \"{title}\", which isn't a block earlier in its line")));
@@ -74,7 +74,26 @@ pub fn check(doc: &Value, tree: &Tree<Node>) -> Vec<Refusal> {
         // Every order that opens a trade can reach one that gets out, or carries a stop (composer rule 7).
         if kind == Some("order") && field(node, "fields/side").and_then(|v| v.as_str().map(str::to_string)).as_deref() == Some("buy") {
             let stop = field(node, "fields/stop_loss").is_some();
-            let out_later = nodes[i + 1..].iter().any(|m| m.value().kind.as_deref() == Some("order") && doc.pointer(&format!("{}/fields/side", m.value().pointer)).and_then(Value::as_str) == Some("sell"));
+            let out_later = nodes[i + 1..].iter().any(|m| {
+                let exit = m.value();
+                if exit.kind.as_deref() != Some("order") || doc.pointer(&format!("{}/fields/side", exit.pointer)).and_then(Value::as_str) != Some("sell") { return false; }
+                let connection = |v: &Option<String>| v.as_ref().and_then(|name| doc.get("connections")?.get(name));
+                let (Some(entry_trade), Some(exit_trade)) = (connection(&node.via), connection(&exit.via)) else { return false };
+                if ["trade", "mode"].iter().any(|key| entry_trade.get(key) != exit_trade.get(key)) { return false; }
+                // The assets each one trades: its nearest group's `each`, else its connection's own.
+                let assets = |at: &str, own: &Value| tree.nodes().find(|t| t.value().pointer == at)
+                    .and_then(|t| t.ancestors().find_map(|a| a.value().each.as_ref().and_then(|e| doc.get("connections")?.get(e)?.get("assets").cloned())))
+                    .or_else(|| own.get("assets").cloned());
+                if assets(&node.pointer, entry_trade) != assets(&exit.pointer, exit_trade) { return false; }
+                // Separate if branches are exclusive; separate all children can run in either order.
+                for parent in n.ancestors().filter(|a| matches!(a.value().kind.as_deref(), Some("if" | "all"))) {
+                    let branch = |path: &str| parent.children().find(|child| path.starts_with(&format!("{}/", child.value().pointer)) || path == child.value().pointer).map(|child| child.id());
+                    if let (Some(a), Some(b)) = (branch(&node.pointer), branch(&exit.pointer)) {
+                        if a != b { return false; }
+                    }
+                }
+                true
+            });
             if !stop && !out_later {
                 out.push(refuse(node, "", format!("{} opens a trade with no way out: no sell after it, and no stop attached", node.number)));
             }
@@ -83,29 +102,59 @@ pub fn check(doc: &Value, tree: &Tree<Node>) -> Vec<Refusal> {
     out
 }
 
-/// A block's stores that read each other through `self.store`, and are anchored from outside (an unanchored
-/// cycle is refused by the connection checks), where no formula tests a store with `has()`: each needs the
-/// other's value before it has one, so none ever gets a first value.
+/// Find store cycles across blocks and check whether a formula can start while its cycle is absent.
 fn no_first_value(doc: &Value, tree: &Tree<Node>) -> Vec<Refusal> {
-    let mut out = vec![];
+    let mut kept = vec![];
     for n in in_order(tree) {
         let node = n.value();
-        let Some(keep) = doc.pointer(&format!("{}/keep", node.pointer)).and_then(Value::as_object) else { continue };
-        let keys: Vec<&String> = keep.keys().collect();
-        let formulas: Vec<Option<crate::formula::Formula>> = keep.values().map(|v| v.as_str().and_then(|t| crate::formula::compile(t).ok())).collect();
-        let edges: Vec<Vec<usize>> = formulas.iter().map(|f| f.as_ref().map(|f| f.own_store_reads().iter().filter_map(|k| keys.iter().position(|x| *x == k)).collect()).unwrap_or_default()).collect();
-        for group in crate::connection::strongly_connected(&edges) {
-            let cycle = group.len() > 1 || edges[group[0]].contains(&group[0]);
-            let anchored = group.iter().any(|i| formulas[*i].as_ref().is_some_and(|f| f.anchored()));
-            let starts = group.iter().any(|i| formulas[*i].as_ref().is_some_and(|f| f.tests_presence()));
-            if cycle && anchored && !starts {
-                let named: Vec<String> = group.iter().map(|i| format!("{} {}", node.number, keys[*i])).collect();
-                out.push(Refusal {
-                    block: Some(node.number.clone()),
-                    pointer: format!("{}/keep/{}", node.pointer, keys[group[0]]),
-                    reason: format!("{} need each other's value before they have one, so none ever gets a first value: test one with has(), such as has(self.store.{}) ? … : 0.0", named.join(", "), keys[group[0]]),
-                });
+        if let Some(keep) = doc.pointer(&format!("{}/keep", node.pointer)).and_then(Value::as_object) {
+            for (key, value) in keep {
+                if let Some(formula) = value.as_str().and_then(|s| crate::formula::compile(s).ok()) {
+                    kept.push((node.number.clone(), node.pointer.clone(), key.clone(), formula));
+                }
             }
+        }
+    }
+    let found = |selector: &str| crate::select::parse(selector).map(|p| crate::select::find(tree, &p, &Default::default())).unwrap_or_default();
+    let edges: Vec<Vec<usize>> = kept.iter().map(|(block, _, _, formula)| {
+        let mut on = vec![];
+        for key in formula.own_store_reads() {
+            on.extend(kept.iter().enumerate().filter(|(_, (b, _, k, _))| b == block && *k == key).map(|(i, _)| i));
+        }
+        for ((selector, item), keys) in formula.selected_store_reads() {
+            let blocks = found(&formula.selectors[selector]);
+            let targets: Vec<_> = match item { Some(i) => blocks.get(i).into_iter().cloned().collect(), None => blocks };
+            on.extend(kept.iter().enumerate().filter(|(_, (b, _, k, _))| targets.contains(b) && keys.contains(k)).map(|(i, _)| i));
+        }
+        on.sort(); on.dedup(); on
+    }).collect();
+    let mut out = vec![];
+    for group in crate::connection::strongly_connected(&edges) {
+        if group.len() == 1 && !edges[group[0]].contains(&group[0]) { continue; }
+        let anchored = group.iter().any(|i| kept[*i].3.anchored() || edges[*i].iter().any(|j| !group.contains(j)));
+        if !anchored { continue; } // The connection type check already refuses unanchored cycles.
+        let mut missing = group.clone();
+        loop {
+            let ready: Vec<usize> = missing.iter().copied().filter(|i| {
+                let (block, _, _, formula) = &kept[*i];
+                let own = missing.iter().filter(|j| kept[**j].0 == *block).map(|j| kept[*j].2.clone()).collect();
+                let mut selected = std::collections::BTreeMap::new();
+                for ((n, item), _) in formula.selected_store_reads() {
+                    let blocks = found(&formula.selectors[n]);
+                    let targets: Vec<_> = match item { Some(i) => blocks.get(i).into_iter().cloned().collect(), None => blocks };
+                    let keys = missing.iter().filter(|j| targets.contains(&kept[**j].0)).map(|j| kept[*j].2.clone()).collect();
+                    selected.insert((n, item), keys);
+                }
+                formula.starts_without_stores(&own, &selected)
+            }).collect();
+            if ready.is_empty() { break; }
+            missing.retain(|i| !ready.contains(i));
+        }
+        if !missing.is_empty() {
+            let first = &kept[missing[0]];
+            let names: Vec<_> = missing.iter().map(|i| format!("{} {}", kept[*i].0, kept[*i].2)).collect();
+            let why = if missing.len() == group.len() { "none ever gets a first value" } else { "they cannot get a first value" };
+            out.push(Refusal { block: Some(first.0.clone()), pointer: format!("{}/keep/{}", first.1, first.2), reason: format!("{} need values that are still missing, so {why}", names.join(", ")) });
         }
     }
     out

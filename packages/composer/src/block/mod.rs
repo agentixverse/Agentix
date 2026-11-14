@@ -389,7 +389,8 @@ impl<'a> Run<'a> {
                     let (group, back) = (self.node(parent).number.clone(), self.node(kids[at]).number.clone());
                     self.moved(&number, State::Idle, &format!("back to {back}"));
                     self.group(&group).at = at;
-                    self.moved(&back, State::Listening, &format!("{number} went back to it"));
+                    self.start_block(kids[at]);
+                    self.rested.insert(back);
                     return;
                 }
             }
@@ -449,6 +450,12 @@ pub fn settle(run: &mut Run) {
         if !run.m.blocks[&number].active {
             run.props(&number).out = None;
             run.moved(&number, State::Idle, "answered while switched off: recorded");
+            run.rested.insert(number);
+            continue;
+        }
+        if matches!(reply, Reply::Scout { .. }) && run.m.blocks[&number].out.as_ref().and_then(|o| o.deadline_at).is_some_and(|d| run.step.now >= d) {
+            run.props(&number).out = None;
+            run.moved(&number, State::Listening, "the scout didn't answer in time");
             run.rested.insert(number);
             continue;
         }

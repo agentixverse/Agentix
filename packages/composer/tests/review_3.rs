@@ -70,6 +70,148 @@ fn no_wrong_refusals_an_extra_key_and_an_empty_list() {
 }
 
 #[test]
+fn a_buy_cannot_exit_through_a_different_connection() {
+    // proves: composer/overview.7
+    let (mut doc, surface) = example();
+    doc["connections"]["other_venue"] = doc["connections"]["venue"].clone();
+    doc["connections"]["other_venue"]["assets"][0] = json!("binance:BTC");
+    doc["tree"]["children"][2]["via"] = json!("other_venue");
+    let a = answer(&doc, &surface);
+    assert!(refused(&a, "no way out"), "the later sells name a different trade connection: {}", a["refusals"]);
+    doc["connections"]["other_venue"]["assets"][0] = json!("binance:SOL");
+    let a = answer(&doc, &surface);
+    assert_eq!(a["passed"], true, "equivalent trade connections have the same exit: {}", a["refusals"]);
+}
+
+#[test]
+fn an_exit_in_an_exclusive_branch_is_not_reachable() {
+    // proves: composer/overview.7
+    let (mut doc, surface) = example();
+    let buy = doc["tree"]["children"][2].clone();
+    let sell = doc["tree"]["children"][3]["children"][0].clone();
+    doc["tree"] = json!({"type":"if", "title":"choose", "children":[
+        {"title":"buy branch", "guard":"true", "children":[buy]},
+        {"title":"sell branch", "children":[sell]}
+    ]});
+    let a = answer(&doc, &surface);
+    assert!(refused(&a, "no way out"), "a sell in the other branch cannot exit: {}", a["refusals"]);
+}
+
+#[test]
+fn an_exit_needs_an_ordered_path_out_of_an_all() {
+    // proves: composer/overview.7, composer/groups/all.2, composer/groups/all.4
+    let (mut doc, surface) = example();
+    let buy = doc["tree"]["children"][2].clone();
+    let sell = doc["tree"]["children"][3]["children"][0].clone();
+    let all = |children: Vec<Value>| json!({"type":"all", "title":"parallel", "children":children});
+    let line = |children: Vec<Value>| json!({"type":"line", "title":"ordered", "children":children});
+
+    doc["tree"] = all(vec![buy.clone(), sell.clone()]);
+    let a = answer(&doc, &surface);
+    assert!(refused(&a, "no way out"), "a concurrent sibling can sell before the buy: {}", a["refusals"]);
+
+    doc["tree"] = all(vec![line(vec![buy.clone(), sell.clone()]), json!({"type":"logic", "title":"wait", "pass":"false"})]);
+    let a = answer(&doc, &surface);
+    assert_eq!(a["passed"], true, "a sell later in the same line has an eligible path: {}", a["refusals"]);
+
+    doc["tree"] = line(vec![all(vec![buy, json!({"type":"logic", "title":"wait", "pass":"false"})]), sell]);
+    let a = answer(&doc, &surface);
+    assert_eq!(a["passed"], true, "an all starting flat can end after the buy passes, reaching the later sell: {}", a["refusals"]);
+}
+
+#[test]
+fn every_store_in_a_cycle_needs_a_path_to_its_first_value() {
+    // proves: composer/connections.3
+    let (mut doc, surface) = example();
+    doc["tree"]["children"][0]["keep"] = json!({
+        "a": "has(self.store.b) ? self.store.b : 0.0",
+        "b": "self.store.a + self.store.c",
+        "c": "self.store.b + 1.0"
+    });
+    let a = answer(&doc, &surface);
+    assert!(refused(&a, "first value"), "initializing a alone leaves b and c stuck: {}", a["refusals"]);
+}
+
+#[test]
+fn an_exit_must_match_each_groups_effective_assets() {
+    // proves: composer/overview.7, composer/connections.10
+    let (mut doc, surface) = example();
+    let buy = doc["tree"]["children"][2].clone();
+    let sell = doc["tree"]["children"][3]["children"][0].clone();
+    doc["connections"]["eth"] = doc["connections"]["sol"].clone();
+    doc["connections"]["eth"]["assets"] = json!([["binance:ETH", "binance:USDT"]]);
+    doc["connections"]["sol"]["assets"] = json!([["binance:SOL", "binance:USDT"]]);
+    doc["connections"]["venue"].as_object_mut().unwrap().remove("assets");
+    doc["tree"] = json!({"type":"line", "title":"sequence", "children":[
+        {"type":"line", "title":"buy sol", "each":"sol", "children":[buy.clone()]},
+        {"type":"line", "title":"sell eth", "each":"eth", "children":[sell.clone()]}
+    ]});
+    let a = answer(&doc, &surface);
+    assert!(refused(&a, "no way out"), "ETH cannot exit a SOL buy: {}", a["refusals"]);
+    doc["tree"] = json!({"type":"line", "title":"same copy", "each":"sol", "children":[buy, sell]});
+    let a = answer(&doc, &surface);
+    assert_eq!(a["passed"], true, "buy and sell in one copy trade the same list: {}", a["refusals"]);
+}
+
+#[test]
+fn a_selector_index_reads_only_its_chosen_block() {
+    // proves: composer/connections.3, composer/cel.2
+    let (mut doc, surface) = example();
+    let buy = doc["tree"]["children"][2].clone();
+    let sell = doc["tree"]["children"][3]["children"][0].clone();
+    doc["tree"] = json!({"type":"line", "title":"sequence", "children":[
+        {"type":"logic", "title":"first", "pass":"true", "keep":{"a":"$(\"logic\")[1].store.a + sol.latest.body.close"}},
+        {"type":"logic", "title":"second", "pass":"true", "keep":{"a":"1.0"}}, buy, sell
+    ]});
+    let a = answer(&doc, &surface);
+    assert_eq!(a["passed"], true, "index 1 reads the independently initialized second block: {}", a["refusals"]);
+    doc["tree"]["children"][0]["keep"]["a"] = json!("$(\"logic\")[0].store.a + sol.latest.body.close");
+    let a = answer(&doc, &surface);
+    assert!(refused(&a, "first value"), "index 0 reads itself: {}", a["refusals"]);
+}
+
+#[test]
+fn a_negated_presence_test_can_initialize_a_store() {
+    // proves: composer/connections.3
+    let (mut doc, surface) = example();
+    doc["tree"]["children"][0]["keep"] = json!({ "n": "!has(self.store.n) ? 0.0 : self.store.n + 1.0" });
+    let a = answer(&doc, &surface);
+    assert_eq!(a["passed"], true, "the absent branch supplies zero: {}", a["refusals"]);
+}
+
+#[test]
+fn a_presence_test_must_produce_a_first_value() {
+    // proves: composer/connections.3
+    let (mut doc, surface) = example();
+    doc["tree"]["children"][0]["keep"] = json!({ "n": "has(self.store.n) ? self.store.n + 1.0 : self.store.n + 2.0" });
+    let a = answer(&doc, &surface);
+    assert!(refused(&a, "first value"), "an absent n is read in both branches: {a}");
+}
+
+#[test]
+fn a_cross_block_cycle_needs_a_first_value() {
+    // proves: composer/connections.3
+    let (mut doc, surface) = example();
+    doc["tree"]["children"][0]["keep"] = json!({ "a": "$(\"#pick-size\")[0].store.b + 1.0" });
+    doc["tree"]["children"][1]["keep"] = json!({ "b": "$(\"#breakout\")[0].store.a + sol.latest.body.close" });
+    let a = answer(&doc, &surface);
+    assert!(refused(&a, "first value"), "neither block has the other's initial store: {}", a["refusals"]);
+    doc["tree"]["children"][0]["keep"] = json!({ "a": "has($(\"#pick-size\")[0].store.b) ? $(\"#pick-size\")[0].store.b + 1.0 : 0.0" });
+    let a = answer(&doc, &surface);
+    assert_eq!(a["passed"], true, "a guarded cross-block cycle can initialize: {}", a["refusals"]);
+}
+
+#[test]
+fn a_back_catch_cannot_target_a_group() {
+    // proves: composer/runtime.15
+    let (mut doc, surface) = example();
+    doc["tree"]["children"][0] = json!({"type":"line", "title":"earlier group", "children":[{"type":"logic", "title":"inside", "pass":"true"}]});
+    doc["tree"]["children"][1]["ask"]["catch"] = json!({"back":"earlier group"});
+    let a = answer(&doc, &surface);
+    assert!(refused(&a, "isn't a block earlier"), "groups cannot be back targets: {a}");
+}
+
+#[test]
 fn a_mixed_union_in_an_input_fits_any_branch() {
     // proves: composer/connections.5
     let mixed = json!({ "anyOf": [{ "type": "number" }, { "type": "string" }] });

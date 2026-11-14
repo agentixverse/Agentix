@@ -5906,5 +5906,655 @@
     }
    ]
   }
+ },
+{
+ "name": "a scout yes at its deadline is late",
+ "proves": [
+  "composer/blocks/logic.4"
+ ],
+ "run": {
+  "tree": {
+   "type": "line",
+   "children": [
+    {
+     "type": "logic",
+     "title": "a",
+     "pass": "x > 100.0"
+    },
+    {
+     "type": "logic",
+     "title": "go",
+     "asks_scout": "go",
+     "ask": {
+      "deadline": "20s",
+      "catch": "up"
+     }
+    }
+   ]
+  },
+  "steps": [
+   {
+    "now": 0,
+    "names": {
+     "x": 500
+    },
+    "expect": {
+     "states": {
+      "1.2": "waiting"
+     }
+    }
+   },
+   {
+    "now": 20000,
+    "names": {
+     "x": 0
+    },
+    "expect": {
+     "states": {
+      "1.2": "listening"
+     },
+     "trace": [
+      "didn't answer in time"
+     ],
+     "runs": {
+      "1.2": 0
+     }
+    },
+    "replies": [
+     {
+      "from": "scout",
+      "ask": "@1.2",
+      "yes": true
+     }
+    ]
+   }
+  ]
  }
+},
+{
+ "name": "back respects max and never passes a second time",
+ "proves": [
+  "composer/overview.17"
+ ],
+ "run": {
+  "tree": {
+   "type": "line",
+   "children": [
+    {
+     "type": "logic",
+     "title": "setup",
+     "pass": "x > 1.0",
+     "bound": {
+      "max": 1
+     }
+    },
+    {
+     "type": "order",
+     "title": "buy",
+     "via": "venue",
+     "fields": {
+      "side": "buy",
+      "type": "market",
+      "qty": {
+       "cel": "size"
+      }
+     },
+     "ask": {
+      "deadline": "30s",
+      "catch": {
+       "back": "setup"
+      }
+     }
+    }
+   ]
+  },
+  "steps": [
+   {
+    "names": {
+     "size": 1,
+     "x": 5
+    },
+    "expect": {
+     "states": {
+      "1.1": "passed",
+      "1.2": "waiting"
+     }
+    }
+   },
+   {
+    "names": {
+     "size": 1,
+     "x": 5
+    },
+    "replies": [
+     {
+      "from": "door",
+      "ask": "@1.2",
+      "status": "failed"
+     }
+    ],
+    "expect": {
+     "states": {
+      "1.1": "spent",
+      "1.2": "idle"
+     },
+     "runs": {
+      "1.1": 1
+     }
+    }
+   }
+  ]
+ }
+},
+{
+ "name": "back defers its target until the next event",
+ "proves": [
+  "composer/overview.17"
+ ],
+ "run": {
+  "tree": {
+   "type": "line",
+   "children": [
+    {
+     "type": "logic",
+     "title": "setup",
+     "pass": "x > 1.0",
+     "bound": {
+      "max": 5
+     }
+    },
+    {
+     "type": "order",
+     "title": "buy",
+     "via": "venue",
+     "fields": {
+      "side": "buy",
+      "type": "market",
+      "qty": {
+       "cel": "size"
+      }
+     },
+     "ask": {
+      "deadline": "30s",
+      "catch": {
+       "back": "setup"
+      }
+     }
+    }
+   ]
+  },
+  "steps": [
+   {
+    "names": {
+     "size": 1,
+     "x": 5
+    },
+    "expect": {
+     "states": {
+      "1.1": "passed",
+      "1.2": "waiting"
+     }
+    }
+   },
+   {
+    "names": {
+     "size": 1,
+     "x": 5
+    },
+    "replies": [
+     {
+      "from": "door",
+      "ask": "@1.2",
+      "status": "failed"
+     }
+    ],
+    "expect": {
+     "states": {
+      "1.1": "listening",
+      "1.2": "idle"
+     },
+     "runs": {
+      "1.1": 1
+     }
+    }
+   }
+  ]
+ }
+},
+{
+ "name": "an if waits for an in-flight entry before closing the fill",
+ "proves": [
+  "composer/groups/if.4",
+  "composer/blocks/overview.10"
+ ],
+ "run": {
+  "tree": {
+   "type": "line",
+   "children": [
+    {
+     "type": "if",
+     "children": [
+      {
+       "guard": "x > 10.0",
+       "children": [
+        {
+         "type": "order",
+         "title": "buy",
+         "via": "venue",
+         "fields": {
+          "side": "buy",
+          "type": "market",
+          "qty": {
+           "cel": "size"
+          }
+         },
+         "ask": {
+          "deadline": "30s",
+          "catch": {
+           "retry": 1
+          }
+         }
+        },
+        {
+         "type": "logic",
+         "title": "hold",
+         "pass": "x > 1000.0"
+        }
+       ]
+      },
+      {
+       "children": [
+        {
+         "type": "logic",
+         "title": "wait",
+         "pass": "x > 1000.0"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "steps": [
+   {
+    "names": {
+     "size": 1,
+     "x": 20
+    },
+    "expect": {
+     "states": {
+      "1.1a.1": "waiting",
+      "1.1b.1": "idle"
+     }
+    }
+   },
+   {
+    "names": {
+     "size": 1,
+     "x": 5
+    },
+    "in_flight": true,
+    "expect": {
+     "states": {
+      "1.1b.1": "idle"
+     },
+     "asks": []
+    }
+   },
+   {
+    "names": {
+     "size": 1,
+     "x": 5
+    },
+    "holds": true,
+    "replies": [
+     {
+      "from": "door",
+      "ask": "@1.1a.1",
+      "status": "done",
+      "filled": "1"
+     }
+    ],
+    "expect": {
+     "states": {
+      "1.1b.1": "idle"
+     },
+     "asks": [
+      {
+       "block": "1.1",
+       "to": "door",
+       "body": {
+        "close": "1.1a"
+       }
+      }
+     ]
+    }
+   }
+  ]
+ }
+},
+{
+ "name": "an order rejects a resolved non-boolean post_only",
+ "proves": [
+  "composer/blocks/order.2",
+  "modes/spot/overview.9"
+ ],
+ "run": {
+  "tree": {
+   "type": "line",
+   "children": [
+    {
+     "type": "line",
+     "children": [
+      {
+       "type": "order",
+       "title": "buy",
+       "via": "venue",
+       "fields": {
+        "side": "buy",
+        "type": "limit",
+        "qty": 1,
+        "price": 2,
+        "post_only": {
+         "cel": "size"
+        }
+       },
+       "ask": {
+        "deadline": "30s",
+        "catch": "end_group"
+       }
+      }
+     ]
+    },
+    {
+     "type": "logic",
+     "title": "after",
+     "pass": "x > 100.0"
+    }
+   ]
+  },
+  "steps": [
+   {
+    "names": {
+     "size": 100,
+     "x": 0
+    },
+    "expect": {
+     "states": {
+      "1.1.1": "idle",
+      "1.2": "listening"
+     },
+     "asks": [],
+     "trace": [
+      "post_only",
+      "1.1 ends"
+     ]
+    }
+   }
+  ]
+ }
+},
+{
+ "name": "an order rejects a resolved invalid time in force",
+ "proves": [
+  "composer/blocks/order.2",
+  "modes/spot/overview.9"
+ ],
+ "run": {
+  "tree": {
+   "type": "line",
+   "children": [
+    {
+     "type": "line",
+     "children": [
+      {
+       "type": "order",
+       "title": "buy",
+       "via": "venue",
+       "fields": {
+        "side": "buy",
+        "type": "limit",
+        "qty": 1,
+        "price": 2,
+        "time_in_force": {
+         "cel": "'invalid'"
+        }
+       },
+       "ask": {
+        "deadline": "30s",
+        "catch": "end_group"
+       }
+      }
+     ]
+    },
+    {
+     "type": "logic",
+     "title": "after",
+     "pass": "x > 100.0"
+    }
+   ]
+  },
+  "steps": [
+   {
+    "names": {
+     "size": 100,
+     "x": 0
+    },
+    "expect": {
+     "states": {
+      "1.1.1": "idle",
+      "1.2": "listening"
+     },
+     "asks": [],
+     "trace": [
+      "time_in_force",
+      "1.1 ends"
+     ]
+    }
+   }
+  ]
+ }
+},
+{
+ "name": "back cannot unlock a no_return target",
+ "proves": [
+  "composer/overview.17"
+ ],
+ "run": {
+  "tree": {
+   "type": "line",
+   "children": [
+    {
+     "type": "logic",
+     "title": "setup",
+     "pass": "x > 1.0",
+     "bound": {
+      "max": 5
+     }
+    },
+    {
+     "type": "logic",
+     "title": "lock",
+     "no_return": true
+    },
+    {
+     "type": "order",
+     "title": "buy",
+     "via": "venue",
+     "fields": {
+      "side": "buy",
+      "type": "market",
+      "qty": {
+       "cel": "size"
+      }
+     },
+     "ask": {
+      "deadline": "30s",
+      "catch": {
+       "back": "setup"
+      }
+     }
+    }
+   ]
+  },
+  "steps": [
+   {
+    "names": {
+     "size": 1,
+     "x": 5
+    },
+    "expect": {
+     "states": {
+      "1.1": "locked",
+      "1.3": "waiting"
+     }
+    }
+   },
+   {
+    "names": {
+     "size": 1,
+     "x": 0
+    },
+    "replies": [
+     {
+      "from": "door",
+      "ask": "@1.3",
+      "status": "failed"
+     }
+    ],
+    "expect": {
+     "states": {
+      "1.1": "locked",
+      "1.3": "idle"
+     },
+     "runs": {
+      "1.1": 1
+     }
+    }
+   }
+  ]
+ }
+},
+{
+ "name": "an order rejects a malformed resolved attachment",
+ "proves": [
+  "composer/blocks/order.2",
+  "modes/spot/overview.9"
+ ],
+ "run": {
+  "tree": {
+   "type": "line",
+   "children": [
+    {
+     "type": "line",
+     "children": [
+      {
+       "type": "order",
+       "title": "buy",
+       "via": "venue",
+       "fields": {
+        "side": "buy",
+        "type": "limit",
+        "qty": 1,
+        "price": 2,
+        "stop_loss": {
+         "cel": "{'price': '10'}"
+        }
+       },
+       "ask": {
+        "deadline": "30s",
+        "catch": "end_group"
+       }
+      }
+     ]
+    },
+    {
+     "type": "logic",
+     "title": "after",
+     "pass": "x > 100.0"
+    }
+   ]
+  },
+  "steps": [
+   {
+    "names": {
+     "size": 100,
+     "x": 0
+    },
+    "expect": {
+     "states": {
+      "1.1.1": "idle",
+      "1.2": "listening"
+     },
+     "asks": [],
+     "trace": [
+      "stop_loss",
+      "1.1 ends"
+     ]
+    }
+   }
+  ]
+ }
+},
+{
+ "name": "an order rejects a sell with a resolved attached stop",
+ "proves": [
+  "composer/blocks/order.2",
+  "modes/spot/overview.9"
+ ],
+ "run": {
+  "tree": {
+   "type": "line",
+   "children": [
+    {
+     "type": "line",
+     "children": [
+      {
+       "type": "order",
+       "title": "buy",
+       "via": "venue",
+       "fields": {
+        "side": "sell",
+        "type": "limit",
+        "qty": 1,
+        "price": 2,
+        "stop_loss": {
+         "cel": "{'trigger_price': '10'}"
+        }
+       },
+       "ask": {
+        "deadline": "30s",
+        "catch": "end_group"
+       }
+      }
+     ]
+    },
+    {
+     "type": "logic",
+     "title": "after",
+     "pass": "x > 100.0"
+    }
+   ]
+  },
+  "steps": [
+   {
+    "names": {
+     "size": 100,
+     "x": 0
+    },
+    "expect": {
+     "states": {
+      "1.1.1": "idle",
+      "1.2": "listening"
+     },
+     "asks": [],
+     "trace": [
+      "resolved order",
+      "1.1 ends"
+     ]
+    }
+   }
+  ]
+ }
+}
 ]

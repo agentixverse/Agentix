@@ -312,6 +312,19 @@ fn cost_of(e: &SpannedExpr, sizes: &BTreeMap<String, u64>, blocks: &[u64]) -> u6
     }
 }
 
+/// A selector occurrence and its literal list index, or an unknown dynamic index.
+fn selected_index(e: &SpannedExpr) -> Option<(usize, Option<usize>)> {
+    let Expr::Index { expr, index, .. } = &e.node else { return None };
+    let Expr::Ident(name) = &expr.node else { return None };
+    let selector = name.strip_prefix("__blocks_")?.parse().ok()?;
+    let item = match &index.node {
+        Expr::Int(i) => usize::try_from(*i).ok(),
+        Expr::UInt(i) => usize::try_from(*i).ok(),
+        _ => None,
+    };
+    Some((selector, item))
+}
+
 impl Formula {
     /// Its cost, with each connection's list size (`last`, or the room's `max`) and how many blocks each of its selectors finds.
     pub fn cost(&self, sizes: &BTreeMap<String, u64>, blocks: &[u64]) -> u64 {
@@ -339,12 +352,68 @@ impl Formula {
         !self.selectors.is_empty() || self.reads.iter().any(|n| n != "self") || walk(&self.expression)
     }
 
-    /// Whether it tests a field with `has()`, so it can answer before that field holds a value.
-    pub fn tests_presence(&self) -> bool {
-        fn walk(e: &SpannedExpr) -> bool {
-            matches!(e.node, Expr::MemberTestOnly { .. }) || kids(e).into_iter().any(walk)
+    /// Store keys read through each selector (including presence tests).
+    pub fn selected_store_reads(&self) -> BTreeMap<(usize, Option<usize>), BTreeSet<String>> {
+        fn walk(e: &SpannedExpr, out: &mut BTreeMap<(usize, Option<usize>), BTreeSet<String>>) {
+            if let Expr::Member { expr, field, .. } | Expr::MemberTestOnly { expr, field } = &e.node {
+                if let Expr::Member { expr: target, field: store, .. } = &expr.node {
+                    if store == "store" {
+                        if let Some(n) = selected_index(target) { out.entry(n).or_default().insert(field.clone()); }
+                    }
+                }
+            }
+            kids(e).into_iter().for_each(|child| walk(child, out));
         }
-        walk(&self.expression)
+        let mut out = BTreeMap::new();
+        walk(&self.expression, &mut out);
+        out
+    }
+
+    /// Whether a formula can evaluate while the named own-store fields are absent. An explicit
+    /// presence test chooses its absent branch; unknown conditions must have two viable branches.
+    pub fn starts_without_stores(&self, missing: &BTreeSet<String>, selected: &BTreeMap<(usize, Option<usize>), BTreeSet<String>>) -> bool {
+        fn own_store(e: &SpannedExpr) -> bool {
+            matches!(&e.node, Expr::Member { expr, field, .. } if field == "store" && matches!(&expr.node, Expr::Ident(n) if n == "self"))
+        }
+        fn absent(expr: &SpannedExpr, field: &str, missing: &BTreeSet<String>, selected: &BTreeMap<(usize, Option<usize>), BTreeSet<String>>) -> bool {
+            if own_store(expr) { return missing.contains(field); }
+            if let Expr::Member { expr: target, field: store, .. } = &expr.node {
+                if store == "store" {
+                    if let Some(index) = selected_index(target) {
+                        return selected.get(&index).is_some_and(|keys| keys.contains(field));
+                    }
+                }
+            }
+            false
+        }
+        fn definitely_absent(expr: &SpannedExpr, field: &str, missing: &BTreeSet<String>, selected: &BTreeMap<(usize, Option<usize>), BTreeSet<String>>) -> bool {
+            if !absent(expr, field, missing, selected) { return false; }
+            if own_store(expr) { return true; }
+            matches!(&expr.node, Expr::Member { expr: target, .. } if selected_index(target).is_some_and(|(_, item)| item.is_some()))
+        }
+        fn safe(e: &SpannedExpr, missing: &BTreeSet<String>, selected: &BTreeMap<(usize, Option<usize>), BTreeSet<String>>) -> bool {
+            match &e.node {
+                Expr::MemberTestOnly { expr, field } if absent(expr, field, missing, selected) => true,
+                Expr::Member { expr, field, .. } if absent(expr, field, missing, selected) => false,
+                Expr::Ternary { cond, then_expr, else_expr } => {
+                    if let Expr::MemberTestOnly { expr, field } = &cond.node {
+                        if definitely_absent(expr, field, missing, selected) {
+                            return safe(else_expr, missing, selected);
+                        }
+                    }
+                    if let Expr::Unary { op: cel_core::UnaryOp::Not, expr } = &cond.node {
+                        if let Expr::MemberTestOnly { expr, field } = &expr.node {
+                            if definitely_absent(expr, field, missing, selected) {
+                                return safe(then_expr, missing, selected);
+                            }
+                        }
+                    }
+                    safe(cond, missing, selected) && safe(then_expr, missing, selected) && safe(else_expr, missing, selected)
+                }
+                _ => kids(e).into_iter().all(|child| safe(child, missing, selected)),
+            }
+        }
+        safe(&self.expression, missing, selected)
     }
 
     /// The names it reads in a store, as `self.store.<key>`: what a store's type waits on (6.3c).
