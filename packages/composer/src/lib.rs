@@ -10,6 +10,7 @@
 //!
 //! Spec: context/build-plan.md, "The composer's shape" and "The composer's calls";
 //! docs/reference/composer/overview.mdx, rule 2.
+pub mod connection;
 pub mod file;
 pub mod formula;
 pub mod select;
@@ -18,20 +19,32 @@ pub mod tree;
 
 use serde_json::{json, Value};
 
-/// `check(file, surface)`: passed, or each refusal with its block's number and the reason. The surface (each
-/// room's and tool's schemas, and each trading thread's order types) is read from build plan 6.3 on.
-pub fn check(file: &str, _surface: &str) -> String {
+/// `check(file, surface)`: passed, or each refusal with its block's number and the reason. The surface is each
+/// room's and tool's schemas and each trading thread's order types, from the installed manifests (connection.rs).
+pub fn check(file: &str, surface: &str) -> String {
     let mut refusals = file::check(file);
+    let surface: Value = match serde_json::from_str(surface) {
+        Ok(Value::Object(object)) => Value::Object(object),
+        _ => {
+            return json!({ "passed": false, "refusals": [{ "block": null, "pointer": "/surface", "reason": "the surface must be a JSON object" }] }).to_string();
+        }
+    };
     // The tree's own checks run on a file its schema passed: a title alike, a selector that names nothing.
     if refusals.is_empty() {
         if let Some(tree) = serde_json::from_str::<Value>(file).ok().as_ref().and_then(tree::read) {
             refusals.extend(tree::titles(&tree));
             refusals.extend(select::check(&tree));
-            refusals.extend(formula::check(&serde_json::from_str(file).unwrap_or_default(), &tree));
+            let doc: Value = serde_json::from_str(file).unwrap_or_default();
+            refusals.extend(formula::check(&doc, &tree));
+            // The surface's checks, and those JSON Schema can't follow through `each` (6.3).
+            refusals.extend(connection::check(&doc, &tree, &surface));
         }
     }
     if refusals.is_empty() {
-        json!({ "passed": true }).to_string()
+        // The type of every name a formula can read, for an editor and the scout (6.3).
+        let doc: Value = serde_json::from_str(file).unwrap_or_default();
+        let names = tree::read(&doc).map(|t| connection::typed_names(&doc, &t, &surface)).unwrap_or_default();
+        json!({ "passed": true, "names": names }).to_string()
     } else {
         json!({ "passed": false, "refusals": refusals }).to_string()
     }

@@ -49,7 +49,7 @@ What `next()` and `answer()` give back, made from `composer.answer.schema.json`:
 
 <Answer />
 
-What the composer's other calls give back: `check(file, surface)`, from `composer.check.schema.json`; `load(file, saved)`, the rooms to join, from `composer.rooms.schema.json`; and `threshold(formula, facts)`, from `composer.threshold.schema.json`.
+What the composer's other calls give back: `check(file, surface)`, from `composer.check.schema.json`, which when it passes carries `names`, the type of every name a formula can read ([connections](/reference/composer/connections#the-type-of-every-name)). Today `names` types direct paths, local references and array items; stores computed from formulas and selector stores are typed in build plan 6.3c; `load(file, saved)`, the rooms to join, from `composer.rooms.schema.json`; and `threshold(formula, facts)`, from `composer.threshold.schema.json`.
 
 <CheckResult />
 

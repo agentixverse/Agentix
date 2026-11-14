@@ -1,0 +1,53 @@
+# 6.3 full serial bun run test, 2026-11-14 01:40 WAT, 1,759 s, exit 0
+
+@agentix/kernel test:  20 pass
+@agentix/kernel test:  0 fail
+@agentix/kernel test: Ran 20 tests across 4 files. [611.00ms]
+@agentix/kernel test: Exited with code 0
+@agentix/spec test:  1004 pass
+@agentix/spec test:  0 fail
+@agentix/spec test: Ran 1004 tests across 8 files. [4.48s]
+@agentix/spec test: Exited with code 0
+@agentix/host-old test:  898 pass
+@agentix/host-old test:  0 fail
+@agentix/host-old test: Ran 898 tests across 31 files. [1753.08s]
+@agentix/host-old test: Exited with code 0
+
+Afterwards: 31 workerd serve left with parent 1, all from this run's agentix-dep-* sandboxes; killed and the run's temp folder removed.
+
+## tail
+$ bun run --filter @agentix/kernel --filter @agentix/spec --filter @agentix/host-old test
+@agentix/kernel test: bun test v1.4.3 (c6da4a4d3)
+@agentix/kernel test: 
+@agentix/kernel test:  20 pass
+@agentix/kernel test:  0 fail
+@agentix/kernel test:  1055 expect() calls
+@agentix/kernel test: Ran 20 tests across 4 files. [611.00ms]
+@agentix/kernel test: Exited with code 0
+@agentix/spec test: bun test v1.4.3 (c6da4a4d3)
+@agentix/spec test: 
+@agentix/spec test: tests/rules.test.ts:
+@agentix/spec test: 117 of 624 rules are named by a test
+@agentix/spec test: 
+@agentix/spec test: tests/examples.test.ts:
+@agentix/spec test: 79 examples checked against a schema; 0 code blocks still to convert (build plan 6.1c)
+@agentix/spec test: 
+@agentix/spec test:  1004 pass
+@agentix/spec test:  0 fail
+@agentix/spec test:  1351 expect() calls
+@agentix/spec test: Ran 1004 tests across 8 files. [4.48s]
+@agentix/spec test: Exited with code 0
+@agentix/host-old test: bun test v1.4.3 (c6da4a4d3)
+@agentix/host-old test: 
+@agentix/host-old test: tests/parity.test.ts:
+@agentix/host-old test: the host's longest pause during a year's test, about 50,000 fills: 923 ms
+@agentix/host-old test: 
+@agentix/host-old test: tests/reflex.test.ts:
+@agentix/host-old test: a year of 1m bars: 11224 ms, 44300 fills
+@agentix/host-old test: [orbs] the job file is unwell
+@agentix/host-old test: 
+@agentix/host-old test:  898 pass
+@agentix/host-old test:  0 fail
+@agentix/host-old test:  2520 expect() calls
+@agentix/host-old test: Ran 898 tests across 31 files. [1753.08s]
+@agentix/host-old test: Exited with code 0

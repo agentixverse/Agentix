@@ -47,11 +47,48 @@ pub fn check(text: &str) -> Vec<Refusal> {
     }
     let mut out: Vec<Refusal> = flat
         .into_iter()
-        .map(|(pointer, reason)| Refusal { block: number_at(&doc, &pointer), pointer, reason })
+        .map(|(pointer, reason)| {
+            // A connection's own fault names its kind (build plan 6.3).
+            let reason = match connection_kind(&doc, &pointer) {
+                Some(kind) => format!("a {kind} connection: {reason}"),
+                None => reason,
+            };
+            Refusal { block: number_at(&doc, &pointer), pointer, reason }
+        })
         .collect();
     out.sort_by(|a, b| a.pointer.cmp(&b.pointer).then(a.reason.cmp(&b.reason)));
     out.dedup();
     out
+}
+
+/// The kinds a connection is told apart by: the key it has, and for a value its `set_by`.
+const CONNECTION_KINDS: [&str; 4] = ["value", "room", "function", "trade"];
+
+/// The kind of the connection a pointer is at or in: `room`, `function`, `trade`, or `value` with its `set_by`.
+fn connection_kind(doc: &Value, pointer: &str) -> Option<String> {
+    let name = pointer.strip_prefix("/connections/")?.split('/').next()?;
+    let c = doc.get("connections")?.get(name)?;
+    let kind = CONNECTION_KINDS.iter().find(|k| c.get(**k).is_some())?;
+    Some(match (*kind, c.get("set_by").and_then(Value::as_str)) {
+        ("value", Some(by)) => format!("value ({by})"),
+        (k, _) => k.to_string(),
+    })
+}
+
+/// A connection is one of six kinds with no `type` to tell them apart, so a fault under its union holds one
+/// per kind. A kind it isn't says so at the connection: its key is missing, the connection's own key is not
+/// allowed, or its `set_by` is another (build plan 6.3; 6.1e's review). Only the kind it is speaks.
+fn other_connection_kind(e: &boon::ValidationError, at: &str) -> bool {
+    let reason = e.kind.to_string();
+    let here = e.instance_location.to_string();
+    let names_kind = CONNECTION_KINDS.iter().any(|k| reason.contains(&format!("'{k}'")));
+    if here == at && (reason.starts_with("missing properties") || reason.starts_with("additionalProperties")) && names_kind {
+        return true;
+    }
+    if here == format!("{at}/set_by") && reason.starts_with("value must be") {
+        return true;
+    }
+    e.causes.iter().any(|c| other_connection_kind(c, at))
 }
 
 /// boon gives one fault holding the others. Its leaves are the reasons. A fault under `anyOf` or `oneOf`
@@ -62,6 +99,13 @@ fn flatten(e: &boon::ValidationError, out: &mut Vec<(String, String)>) {
     use boon::ErrorKind as K;
     let pointer = e.instance_location.to_string();
     match &e.kind {
+        K::AnyOf | K::OneOf(None) if pointer.split('/').count() == 3 && pointer.starts_with("/connections/") => {
+            let mine: Vec<_> = e.causes.iter().filter(|b| !other_connection_kind(b, &pointer)).collect();
+            if mine.is_empty() {
+                out.push((pointer, "it is none of the four kinds: give exactly one of value, room, function or trade".into()));
+            }
+            mine.into_iter().for_each(|b| flatten(b, out));
+        }
         K::AnyOf | K::OneOf(None) => {
             let tag = format!("{pointer}/type");
             let matched: Vec<_> = e.causes.iter().filter(|b| !wrong_kind(b, &tag)).collect();

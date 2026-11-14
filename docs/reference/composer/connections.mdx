@@ -3,7 +3,7 @@ title: "Connections"
 description: "How a strategy plugs in. A connection is a named, typed source that blocks read."
 ---
 
-<Note>**Settled, not built.** Build plan 6.3. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built in the composer (build plan 6.3): the four kinds, read from the file; the surface, checked at save with its schemas, and a name it doesn't hold refused (rule 11); a room per list; the four names, with can't say for an error, a short list, a missing answer and a gap; the wake rules and an `all` round, journaling `connection.missed`; one call of `{ jobs }` for `each`; and the trade connection's checks through `each`. The runtime that wakes and runs them is 6.6a; a deployment keeping its shapes (rule 13) is 6.8b. [How to read the spec](/reference/conventions).</Note>
 
 A connection is a name a strategy gives to something it takes from outside: a value, a room, a tool's answer, or the thread its orders go to. Blocks read the names, never the threads.
 
@@ -51,6 +51,14 @@ A field of a block is a value or a formula. A value connection can feed it, and 
 | `as_of` | the `time` of `latest` |
 | `age` | how long ago that was, in milliseconds: the time of the newest `clock.1s` message the runtime has taken, less `as_of` |
 
+### The type of every name
+
+<Note>**Settled, partly built.** Typed today: direct paths into each schema, local `$ref`s and array items. Stores computed from formulas, selector stores (what `$()` finds), and recursive, union or dynamic-key schemas come in build plan 6.3c, when one CEL engine checks every formula. Until then a passing check is not proof that every readable path is typed.</Note>
+
+Every room, topic and tool has a JSON Schema ([rooms](/reference/threads/rooms/overview#rules), rule 13), so every name a formula can read has a type known at save. When `check` passes, its answer carries `names`: each name by its path, such as `sol.latest.body.close`, with its JSON Schema from the surface. That is each connection's four names, `self`, `event`, what each `$()` reads, and each block's store. An editor and the scout complete and type-check from it, with no second source. A formula that reads a name not among them is refused at save, naming it.
+
+A caller may pass `{}` to check a file without installed manifests. This file-only check does not validate installed names or dry-run formulas against room and tool schemas; its `names` cannot establish the full types of those connections. It is not a deployment check. Malformed surfaces and nonempty surfaces missing a named schema are refused.
+
 ### In a test
 
 Any connection may say `in_test`: `"pass"` or `"block"`. It decides what a block that reads it does in a test that can't supply it. Left out, such a test is refused, by name.
@@ -77,7 +85,7 @@ Any connection may say `in_test`: `"pass"` or `"block"`. It decides what a block
 10. **An `order` block connects to a trading thread through the door, with `via`.** Its mode and coins come from that connection. Inside a group with `each`, its coins are that copy's list.
 11. **The host hands the composer the surface at every save:** the schemas of every room and tool the file names, and every trading thread's order types, read from the installed manifests. A name the surface doesn't hold is refused at save, by name.
 12. **A function connection whose `when` is a room a group runs `each` over is called once per list, as one call with `{ jobs }`,** one job per list that has a new item, in the order of `assets`. Each copy of the group reads its own job's answer.
-13. **A deployment keeps the shapes it was checked against.** At deploy, each connection keeps the hash of its room's `body` schema or its tool's schemas. An update of the thread that changes one of them doesn't reach that deployment: it keeps the release it has until it is deployed again and passes its checks. The update waits for the user, as an update that asks for more does ([trust](/reference/threads/trust)).
+13. **A deployment keeps the shapes it was checked against.** A released room's shape never changes ([rooms](/reference/threads/rooms/overview#rules), rule 12), so the shapes a deployment was checked against hold. What still waits for the user is an update that removes or renames a room a running strategy reads: it doesn't reach that deployment, which keeps the release it has until it is deployed again and passes its checks, as an update that asks for more does ([trust](/reference/threads/trust)).
 
 ## Example
 
@@ -109,4 +117,7 @@ These cases are `packages/spec/cases/connections.json`, written and run by build
 | A function's output is a list where a number is expected | refused when the connection is added: rules 3 and 5 |
 | Three blocks should use the same size | one value connection, read by all three |
 | A backtest | a mock trading thread that follows the spec answers, and the strategy can't tell |
+| `check` passes trend-trade | its `names` lists `sol.latest.body.close` as a number |
+| A formula reads `sol.latest.body.clos` | refused at save, naming `clos` |
+| An update removes a room a running strategy reads | it waits for the user: rule 13 (6.8b) |
 

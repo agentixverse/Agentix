@@ -27,6 +27,10 @@ pub struct Node {
     pub pointer: String,
     /// The selectors in its `on_pass`, each `[selector, property, value]`.
     pub on_pass: Vec<String>,
+    /// An order's trade connection.
+    pub via: Option<String>,
+    /// A group's `each`: the room connection it runs one copy of itself over, per list.
+    pub each: Option<String>,
 }
 
 /// A title as a selector's `id`: lowercased, with `-` for spaces (selectors "How a block looks to the engine").
@@ -63,6 +67,8 @@ fn node(v: &Value, number: String, pointer: String, branch: bool) -> Node {
             .and_then(Value::as_array)
             .map(|a| a.iter().filter_map(|s| s.get(0).and_then(Value::as_str)).map(str::to_string).collect())
             .unwrap_or_default(),
+        via: v.get("via").and_then(Value::as_str).map(str::to_string),
+        each: if branch { None } else { v.get("each").and_then(Value::as_str).map(str::to_string) },
     }
 }
 

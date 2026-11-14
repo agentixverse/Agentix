@@ -1,0 +1,571 @@
+//! A strategy's connections (docs/reference/composer/connections.mdx): the four kinds, read from the file with
+//! their types from the surface; a room's name for each of its lists; the four names a block reads; the
+//! three wake rules and an `all` round's deadline; `each`, with one call of `{ jobs }`; and the checks at
+//! save that need the surface or that JSON Schema can't make.
+//!
+//! The surface is what the host hands `check` at every save, read from the installed manifests (rule 11):
+//!
+//!   { "rooms":   { "<pattern>": { "body": <schema>, "max": <n> } },
+//!     "tools":   { "<thread>.<tool>": { "input": <schema>, "output": <schema>, "pure": <bool> } },
+//!     "trading": { "<thread>": { "<mode>": { "order_types": [...], "brackets": <bool> } } } }
+//!
+//! It carries no tick or lot step: the host fits a quantity and a price just before the door (6.8a). An
+//! empty surface, `{}`, is a check of the file alone, as the case files make it.
+//!
+//! Spec: connections.mdx; strategy-file.mdx "A connection"; runtime.mdx rules 2, 5, 12, 14; errors.mdx rule 6;
+//! threads/tools/overview.mdx rule 3; threads/assets.mdx.
+use crate::file::Refusal;
+use crate::formula::{self, Name, Wants};
+use crate::tree::Node;
+use ego_tree::Tree;
+use serde_json::{json, Value as Json};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// When a connection's messages wake a block (connections "The wake rules").
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Wake {
+    /// Every new item: a room connection with no `wake` wakes so.
+    Each,
+    /// So often, from `clock.<interval>`, with the lists as they stand then.
+    Every(String),
+    /// When every coin has an item for the same `time`, or this long after the first coin's item for it.
+    All(String),
+}
+
+/// One connection, by its kind (connections "The four kinds").
+#[derive(Clone, Debug)]
+pub enum Kind {
+    /// `set_by`: `written` is fixed and holds `is`; `open` is filled before deploy; `scout` is picked inside the schema's bounds.
+    Value { schema: Json, set_by: String, is: Option<Json> },
+    Room { room: String, assets: Vec<Json>, last: u64, wake: Wake },
+    Function { function: String, when: String, input: String, deadline: String },
+    Trade { trade: String, mode: String, assets: Option<Json> },
+}
+
+#[derive(Clone, Debug)]
+pub struct Connection {
+    pub name: String,
+    pub kind: Kind,
+    /// How a block that reads it behaves in a test that can't supply it, kept for 6.10a (connections "In a test").
+    pub in_test: Option<String>,
+}
+
+/// Every connection in the file, by name. A file that its schema passed has only these four kinds.
+pub fn read(doc: &Json) -> BTreeMap<String, Connection> {
+    let mut out = BTreeMap::new();
+    for (name, c) in doc.get("connections").and_then(Json::as_object).into_iter().flatten() {
+        let text = |k: &str| c.get(k).and_then(Json::as_str).map(str::to_string);
+        let kind = if let Some(schema) = c.get("value") {
+            Kind::Value { schema: schema.clone(), set_by: text("set_by").unwrap_or_default(), is: c.get("is").cloned() }
+        } else if let Some(room) = text("room") {
+            let wake = match c.get("wake") {
+                Some(w) if w.get("every").is_some() => Wake::Every(w["every"].as_str().unwrap_or_default().into()),
+                Some(w) if w.get("all").is_some() => Wake::All(w["all"].as_str().unwrap_or_default().into()),
+                _ => Wake::Each,
+            };
+            Kind::Room { room, assets: c.get("assets").and_then(Json::as_array).cloned().unwrap_or_default(), last: c.get("last").and_then(Json::as_u64).unwrap_or(0), wake }
+        } else if let Some(function) = text("function") {
+            Kind::Function { function, when: text("when").unwrap_or_default(), input: text("input").unwrap_or_default(), deadline: text("deadline").unwrap_or_else(|| "2s".into()) }
+        } else if let Some(trade) = text("trade") {
+            Kind::Trade { trade, mode: text("mode").unwrap_or_default(), assets: c.get("assets").cloned() }
+        } else {
+            continue;
+        };
+        out.insert(name.clone(), Connection { name: name.clone(), kind, in_test: text("in_test") });
+    }
+    out
+}
+
+// ── Room names (strategy-file "A connection"; threads/assets) ──
+
+/// A list of assets as one word of a room's name: each asset with `%`, `-`, `.` and `*` escaped, joined by
+/// `-`; a list nested inside, by `+` (threads/assets.mdx).
+pub fn word_of(list: &Json) -> String {
+    let esc = |a: &str| a.replace('%', "%25").replace('-', "%2D").replace('.', "%2E").replace('*', "%2A");
+    match list {
+        Json::Array(parts) => parts
+            .iter()
+            .map(|p| match p {
+                Json::Array(inner) => inner.iter().filter_map(Json::as_str).map(esc).collect::<Vec<_>>().join("+"),
+                other => esc(other.as_str().unwrap_or_default()),
+            })
+            .collect::<Vec<_>>()
+            .join("-"),
+        other => esc(other.as_str().unwrap_or_default()),
+    }
+}
+
+/// A room connection's rooms: its name with `{assets}` filled from each list, one room per list.
+pub fn rooms(c: &Connection) -> Vec<String> {
+    match &c.kind {
+        Kind::Room { room, assets, .. } if room.contains("{assets}") => assets.iter().map(|list| room.replace("{assets}", &word_of(list))).collect(),
+        Kind::Room { room, .. } => vec![room.clone()],
+        _ => vec![],
+    }
+}
+
+/// A room pattern of the surface and a connection's room agree word for word, a `{…}` in either matching
+/// any one word (rooms "Naming").
+pub fn fits_pattern(pattern: &str, room: &str) -> bool {
+    let (p, r): (Vec<&str>, Vec<&str>) = (pattern.split('.').collect(), room.split('.').collect());
+    p.len() == r.len() && p.iter().zip(&r).all(|(a, b)| a == b || a.starts_with('{') || b.starts_with('{'))
+}
+
+// ── The four names (connections "The four names") ──
+
+/// One item of a room: `{ id, time, body }`, oldest first in `range`.
+pub type Item = Json;
+
+/// What a block reads of one room connection, from the items the runtime holds: `latest`, `range` (oldest
+/// first, ending in `latest`), `as_of` and `age`. Can't say when the list holds an error, is empty, or
+/// doesn't reach back to the last item seen, a gap (rules 6 and 7; errors rule 6; runtime rule 12).
+pub fn room_names(items: &[Item], error: Option<&str>, last_seen: Option<f64>, now: f64) -> Result<Json, String> {
+    if let Some(e) = error {
+        return Err(format!("the room said an error in place of its list: {e}"));
+    }
+    let latest = items.last().ok_or("the room has no items yet")?;
+    // The list must reach back to the last item seen, by its time: one that starts after it has lost what came between.
+    if let Some(seen) = last_seen {
+        if items.first().and_then(|i| i.get("time")).and_then(Json::as_f64).is_some_and(|first| first > seen) {
+            return Err(format!("a gap: the list starts after {seen}, the last item seen"));
+        }
+    }
+    let as_of = latest.get("time").and_then(Json::as_f64).unwrap_or(0.0);
+    Ok(json!({ "latest": latest, "range": items, "as_of": as_of, "age": now - as_of }))
+}
+
+/// What a block reads of one function connection: its newest answer, `range` being `[latest]`. Can't say
+/// when it gave none in time, or answered an error (rule 6; runtime rule 5).
+pub fn function_names(answer: Option<&Json>, answered_at: f64, now: f64) -> Result<Json, String> {
+    let answer = answer.ok_or("it gave no answer before its deadline")?;
+    if answer.get("error").is_some() && answer.as_object().is_some_and(|o| o.len() == 1) {
+        return Err(format!("it answered an error: {}", answer["error"]));
+    }
+    Ok(json!({ "latest": answer, "range": [answer], "as_of": answered_at, "age": now - answered_at }))
+}
+
+// ── The wake rules (connections "The wake rules"; rule 9) ──
+
+/// An `all` round: one `time`, the coins that have an item for it, and its deadline from the first.
+#[derive(Clone, Debug)]
+pub struct AllRound {
+    pub time: f64,
+    pub deadline_at: f64,
+    pub arrived: BTreeSet<String>,
+}
+
+impl AllRound {
+    /// The first coin's item for `time` opens the round, which closes `wait_ms` later at the latest.
+    pub fn open(time: f64, first: &str, arrived_at: f64, wait_ms: f64) -> Self {
+        AllRound { time, deadline_at: arrived_at + wait_ms, arrived: BTreeSet::from([first.to_string()]) }
+    }
+    pub fn arrive(&mut self, coin: &str) {
+        self.arrived.insert(coin.to_string());
+    }
+    /// Whether the round wakes its blocks now: every coin is in, or the deadline has passed.
+    pub fn ready(&self, coins: &[String], now: f64) -> bool {
+        coins.iter().all(|c| self.arrived.contains(c)) || now >= self.deadline_at
+    }
+    /// The coins that sit the round out, and their journal entry: `connection.missed` (rule 9).
+    pub fn missed(&self, connection: &str, coins: &[(String, Json)]) -> Option<Json> {
+        let out: Vec<Json> = coins.iter().filter(|(w, _)| !self.arrived.contains(w)).map(|(_, list)| list.clone()).collect();
+        (!out.is_empty()).then(|| json!({ "type": "connection.missed", "content": { "connection": connection, "coins": out } }))
+    }
+}
+
+/// A duration as milliseconds: a whole number of at least 1 and `s`, `m`, `h`, `d` or `w` (strategy-file rule 7).
+pub fn ms_of(d: &str) -> Option<f64> {
+    let (n, unit) = d.split_at(d.len().checked_sub(1)?);
+    let n: f64 = n.parse().ok()?;
+    Some(n * match unit { "s" => 1e3, "m" => 6e4, "h" => 3.6e6, "d" => 8.64e7, "w" => 6.048e8, _ => return None })
+}
+
+// ── `each` (rules 8 and 12; tools rule 3) ──
+
+/// A function connection following a room a group runs `each` over is called once, as `{ jobs }`: one job
+/// per list with a new item, in the order of `assets`. `inputs` is each list's input, from its formula.
+pub fn jobs(lists: &[Json], new: &BTreeSet<String>, inputs: &dyn Fn(&Json) -> Json) -> (Vec<String>, Json) {
+    let picked: Vec<&Json> = lists.iter().filter(|l| new.contains(&word_of(l))).collect();
+    (picked.iter().map(|l| word_of(l)).collect(), json!({ "jobs": picked.iter().map(|l| inputs(l)).collect::<Vec<_>>() }))
+}
+
+/// Each copy's own answer, back from one `{ jobs }` call, by its list's word.
+pub fn answers(words: &[String], output: &Json) -> BTreeMap<String, Json> {
+    let jobs = output.get("jobs").and_then(Json::as_array).cloned().unwrap_or_default();
+    words.iter().cloned().zip(jobs).collect()
+}
+
+// ── At save ──
+
+/// What a formula sees of each connection, with the surface's schemas where it has them (cel "Our three
+/// checks"; rules 3 and 5). A trade connection is read by `via`, not by a formula.
+pub fn names(connections: &BTreeMap<String, Connection>, surface: &Json) -> BTreeMap<String, Name> {
+    let mut out = BTreeMap::new();
+    for (name, c) in connections {
+        let n = match &c.kind {
+            Kind::Value { schema, .. } => Name { schema: schema.clone(), last: None },
+            Kind::Room { room, last, .. } => {
+                let body = room_entry(surface, room).and_then(|r| r.get("body")).map(inline_local_refs).unwrap_or(json!({}));
+                let item = json!({ "type": "object", "properties": { "id": { "type": "string" }, "time": { "type": "number" }, "body": body } });
+                let limit = if *last == 0 { room_entry(surface, room).and_then(|r| r.get("max")).and_then(Json::as_u64).unwrap_or(1000) } else { *last };
+                Name { schema: four_names(item), last: Some(limit) }
+            }
+            Kind::Function { function, .. } => {
+                let output = surface.get("tools").and_then(|t| t.get(function)).and_then(|t| t.get("output")).map(inline_local_refs).unwrap_or(json!({}));
+                Name { schema: four_names(output), last: Some(1) }
+            }
+            Kind::Trade { .. } => continue,
+        };
+        out.insert(name.clone(), n);
+    }
+    out
+}
+
+fn four_names(item: Json) -> Json {
+    json!({ "type": "object", "properties": { "latest": item, "range": { "type": "array", "items": item }, "as_of": { "type": "number" }, "age": { "type": "number" } } })
+}
+
+fn room_entry<'a>(surface: &'a Json, room: &str) -> Option<&'a Json> {
+    surface.get("rooms")?.as_object()?.iter().find(|(p, _)| fits_pattern(p, room)).map(|(_, v)| v)
+}
+
+fn block_sample(tree: &Tree<Node>, number: &str) -> Json {
+    let node = crate::tree::in_order(tree).find(|n| n.value().number == number);
+    let node = node.as_ref().map(|n| n.value());
+    json!({ "number": number, "title": node.and_then(|n| n.title.as_deref()).unwrap_or(""),
+        "type": node.and_then(|n| n.kind.as_deref()).unwrap_or(""),
+        "tags": node.map(|n| n.tags.clone()).unwrap_or_default(), "state": "idle", "active": true,
+        "runs": 0.0, "passed_at": 0.0, "store": {} })
+}
+
+/// Whether a surface was handed in: `{}` checks the file alone.
+pub fn has_surface(surface: &Json) -> bool {
+    surface.as_object().is_some_and(|o| !o.is_empty())
+}
+
+/// The fields of an order that are a number, where a formula must answer one.
+const NUMBER_FIELDS: [&str; 4] = ["qty", "quote_qty", "price", "trigger_price"];
+
+/// Every check at save that needs the surface, or that JSON Schema can't make because it can't follow
+/// `each` to a room's lists. Each refusal names the block's number, or the connection.
+pub fn check(doc: &Json, tree: &Tree<Node>, surface: &Json) -> Vec<Refusal> {
+    let connections = read(doc);
+    let mut out = vec![];
+    let refuse = |block: Option<String>, pointer: String, reason: String| Refusal { block, pointer, reason };
+
+    // Rule 11: every room, tool and trading thread the file names is on the surface.
+    if has_surface(surface) {
+        for (name, c) in &connections {
+            let pointer = format!("/connections/{name}");
+            match &c.kind {
+                Kind::Room { room, .. } => match room_entry(surface, room) {
+                    None => out.push(refuse(None, pointer, format!("{name}: no installed thread has the room {room}"))),
+                    Some(entry) => {
+                        if entry.get("max").and_then(Json::as_u64).filter(|n| *n > 0).is_none() {
+                            out.push(refuse(None, pointer.clone(), format!("{name}: room {room} has no valid max")));
+                        }
+                        if let Some(why) = schema_problem(entry.get("body")) {
+                            out.push(refuse(None, pointer, format!("{name}: room {room} body schema {why}")));
+                        }
+                    }
+                },
+                Kind::Function { function, .. } => match surface.get("tools").and_then(|t| t.get(function)) {
+                    None => out.push(refuse(None, pointer, format!("{name}: no installed thread has the tool {function}"))),
+                    Some(entry) => for field in ["input", "output"] {
+                        if let Some(why) = schema_problem(entry.get(field)) {
+                            out.push(refuse(None, pointer.clone(), format!("{name}: tool {function} {field} schema {why}")));
+                        }
+                    },
+                },
+                Kind::Trade { trade, mode, .. } if surface.get("trading").and_then(|t| t.get(trade)).and_then(|t| t.get(mode)).is_none() => {
+                    out.push(refuse(None, pointer, format!("{name}: no installed thread trades {mode} as {trade}")))
+                }
+                _ => {}
+            }
+        }
+    }
+    if !out.is_empty() {
+        return out;
+    }
+
+    // A function's `when` is a room connection.
+    for (name, c) in &connections {
+        if let Kind::Function { when, .. } = &c.kind {
+            if !matches!(connections.get(when).map(|w| &w.kind), Some(Kind::Room { .. })) {
+                out.push(refuse(None, format!("/connections/{name}/when"), format!("{name} follows {when}, which is no room connection here")));
+            }
+        }
+    }
+
+    // Rules 3 and 5, with the surface: each formula's dry run and its answer's type, and a function's input
+    // fitting its tool's input schema.
+    if has_surface(surface) {
+        let seen = names(&connections, surface);
+        let blocks = |s: &str| -> (u64, Json) {
+            let found = crate::select::parse(s).map(|p| crate::select::find(tree, &p, &Default::default())).unwrap_or_default();
+            (found.len().max(1) as u64, Json::Array(found.iter().map(|n| block_sample(tree, n)).collect()))
+        };
+        for (pointer, text, wants) in formula::in_file(doc) {
+            let wants = if wants == Wants::Any && NUMBER_FIELDS.iter().any(|f| pointer.contains(&format!("/fields/{f}/cel"))) { Wants::Number } else { wants };
+            if let Some(why) = formula::refused(&text, &seen, &blocks, wants) {
+                out.push(refuse(crate::tree::number_at(doc, &pointer), pointer.clone(), format!("the formula \"{text}\": {why}")));
+                continue;
+            }
+            // A function's input, from a sample, fits what its tool takes (rule 5).
+            if let Some(name) = pointer.strip_prefix("/connections/").and_then(|p| p.strip_suffix("/input")) {
+                if let Some(Kind::Function { function, .. }) = connections.get(name).map(|c| &c.kind) {
+                    let input_schema = surface["tools"][function]["input"].clone();
+                    let values: BTreeMap<String, Json> = seen.iter().map(|(k, v)| (k.clone(), formula::sample(&v.schema, v.last.unwrap_or(1)))).collect();
+                    if let Ok(f) = formula::compile(&text) {
+                        if let Ok(given) = f.run(&values, &[], Wants::Any) {
+                            if let Some(why) = fits(&input_schema, &given) {
+                                out.push(refuse(None, pointer.clone(), format!("{name}'s input doesn't fit {function}'s: {why}")));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // The three checks on a trade connection's list, which JSON Schema can't follow through `each`.
+    for n in crate::tree::in_order(tree) {
+        let node = n.value();
+        let Some(via) = node.via.as_deref() else { continue };
+        let Some(Kind::Trade { mode, assets, .. }) = connections.get(via).map(|c| &c.kind) else { continue };
+        let each = n.ancestors().find_map(|a| a.value().each.clone());
+        let pointer = format!("{}/via", node.pointer);
+        match (&each, assets) {
+            (None, None) => out.push(refuse(Some(node.number.clone()), pointer, format!("{via} names no assets, and this order is under no `each` group to give its list"))),
+            (Some(e), Some(_)) => out.push(refuse(Some(node.number.clone()), pointer, format!("{via} names its assets, and this order is under `each: {e}`, whose copy gives the list: leave `assets` off"))),
+            (Some(e), None) => {
+                // Spot trades `[base, quote]` (spot rule 11): each list of the room it runs over must be two.
+                if mode == "spot" {
+                    if let Some(Kind::Room { assets: lists, .. }) = connections.get(e).map(|c| &c.kind) {
+                        for list in lists {
+                            let size = list.as_array().map(Vec::len).unwrap_or(0);
+                            if size != 2 {
+                                out.push(refuse(Some(node.number.clone()), pointer.clone(), format!("a spot order trades [base, quote], and {e} has a list of {size}: {list}")));
+                            }
+                        }
+                    }
+                }
+            }
+            (None, Some(_)) => {}
+        }
+    }
+    out
+}
+
+fn schema_problem(schema: Option<&Json>) -> Option<String> {
+    let Some(schema) = schema else { return Some("is missing".into()) };
+    let (mut schemas, mut compiler) = (boon::Schemas::new(), boon::Compiler::new());
+    if let Err(e) = compiler.add_resource("https://agentix.invalid/surface.json", schema.clone()) {
+        return Some(format!("is invalid: {e}"));
+    }
+    compiler.compile("https://agentix.invalid/surface.json", &mut schemas).err().map(|e| format!("is invalid: {e}"))
+}
+
+/// Why a value doesn't fit a JSON Schema, or nothing.
+fn fits(schema: &Json, value: &Json) -> Option<String> {
+    let (mut schemas, mut compiler) = (boon::Schemas::new(), boon::Compiler::new());
+    if let Err(e) = compiler.add_resource("https://agentix.invalid/tool-input.json", schema.clone()) { return Some(format!("invalid schema: {e}")); }
+    let index = match compiler.compile("https://agentix.invalid/tool-input.json", &mut schemas) {
+        Ok(index) => index,
+        Err(e) => return Some(format!("invalid schema: {e}")),
+    };
+    schemas.validate(value, index).err().map(|e| e.to_string())
+}
+
+// ── The type of every name (connections "The type of every name") ──
+
+/// Inline acyclic local JSON Pointer references in one schema document. Unresolved,
+/// external, recursive and validation-sibling references remain intact; composition is
+/// retained rather than approximated. The root must be the original schema document.
+pub fn inline_local_refs(schema: &Json) -> Json {
+    fn walk(node: &Json, root: &Json, active: &mut BTreeSet<String>) -> Json {
+        match node {
+            Json::Object(map) => {
+                if map.keys().all(|k| matches!(k.as_str(), "$ref" | "$defs" | "definitions" | "$schema" | "$id" | "title" | "description")) {
+                    if let Some(reference) = map.get("$ref").and_then(Json::as_str) {
+                        if let Some(pointer) = reference.strip_prefix('#') {
+                            if let Some(target) = root.pointer(pointer) {
+                                if active.insert(reference.to_string()) {
+                                    let result = walk(target, root, active);
+                                    active.remove(reference);
+                                    return result;
+                                }
+                            }
+                        }
+                    }
+                }
+                Json::Object(map.iter().map(|(k, v)| {
+                    let value = if matches!(k.as_str(), "default" | "examples" | "example" | "const" | "enum") { v.clone() } else { walk(v, root, active) };
+                    (k.clone(), value)
+                }).collect())
+            }
+            Json::Array(a) => Json::Array(a.iter().map(|v| walk(v, root, active)).collect()),
+            _ => node.clone(),
+        }
+    }
+    walk(schema, schema, &mut BTreeSet::new())
+}
+
+// Paths ending in `[]` describe an arbitrary array item, not a concrete index.
+fn flatten_type(path: &str, schema: &Json, root: &Json, out: &mut BTreeMap<String, Json>, refs: &mut BTreeSet<String>) {
+    out.insert(path.to_string(), schema.clone());
+    if let Some(reference) = schema.get("$ref").and_then(Json::as_str) {
+        if let Some(pointer) = reference.strip_prefix('#') {
+            if refs.insert(reference.to_string()) {
+                if let Some(target) = root.pointer(pointer) {
+                    flatten_type(path, target, root, out, refs);
+                }
+                refs.remove(reference);
+            }
+        }
+    }
+    if let Some(properties) = schema.get("properties").and_then(Json::as_object) {
+        for (name, child) in properties {
+            flatten_type(&format!("{path}.{name}"), child, root, out, refs);
+        }
+    }
+    if let Some(items) = schema.get("items").filter(|v| v.is_object() || v.is_boolean()) {
+        flatten_type(&format!("{path}[]"), items, root, out, refs);
+    }
+    if let Some(parts) = schema.get("allOf").and_then(Json::as_array) {
+        for part in parts {
+            let mut found = BTreeMap::new();
+            flatten_type(path, part, root, &mut found, refs);
+            found.remove(path);
+            for (key, value) in found {
+                match out.get(&key) {
+                    Some(previous) if previous != &value => { out.insert(key, json!({"allOf": [previous, value]})); }
+                    _ => { out.insert(key, value); }
+                }
+            }
+        }
+    }
+    for keyword in ["anyOf", "oneOf"] {
+        if let Some(parts) = schema.get(keyword).and_then(Json::as_array).filter(|p| !p.is_empty()) {
+            let branches: Vec<_> = parts.iter().map(|part| {
+                let mut found = BTreeMap::new();
+                flatten_type(path, part, root, &mut found, refs);
+                found
+            }).collect();
+            for (key, first) in &branches[0] {
+                if key == path { continue; }
+                let values: Option<Vec<_>> = branches.iter().map(|b| b.get(key).cloned()).collect();
+                if let Some(values) = values {
+                    let value = if values.iter().all(|v| v == first) { first.clone() } else { json!({ (keyword): values }) };
+                    out.insert(key.clone(), value);
+                }
+            }
+        }
+    }
+}
+
+fn value_type(value: &Json) -> Json {
+    match value {
+        Json::Null => json!({"type": "null"}),
+        Json::Bool(_) => json!({"type": "boolean"}),
+        Json::Number(_) => json!({"type": "number"}),
+        Json::String(_) => json!({"type": "string"}),
+        Json::Array(items) => {
+            let types: Vec<_> = items.iter().map(value_type).collect();
+            let item = types.first().filter(|t| types.iter().all(|x| x == *t)).cloned().unwrap_or(json!({}));
+            json!({"type": "array", "items": item})
+        }
+        Json::Object(fields) => json!({"type": "object", "properties": fields.iter().map(|(k, v)| (k.clone(), value_type(v))).collect::<serde_json::Map<_, _>>()}),
+    }
+}
+
+/// Every name a formula in this file can read, by its path, each with its JSON Schema from the surface: what
+/// `check` gives back when it passes, for an editor and the scout to complete and type-check from.
+pub fn typed_names(doc: &Json, tree: &Tree<Node>, surface: &Json) -> BTreeMap<String, Json> {
+    let mut out = BTreeMap::new();
+    let flatten = |path: &str, schema: &Json, out: &mut BTreeMap<String, Json>| {
+        flatten_type(path, schema, schema, out, &mut BTreeSet::new());
+    };
+    let connections = read(doc);
+    for (name, n) in names(&connections, surface) {
+        flatten(&name, &n.schema, &mut out);
+        // The room body and tool output are independent schema documents. Their local
+        // references are relative to that document, not to the four-names wrapper.
+        match &connections[&name].kind {
+            Kind::Room { room, .. } => if let Some(body) = room_entry(surface, room).and_then(|r| r.get("body")) {
+                flatten(&format!("{name}.latest.body"), body, &mut out);
+                flatten(&format!("{name}.range[].body"), body, &mut out);
+            },
+            Kind::Function { function, .. } => if let Some(output) = surface.get("tools").and_then(|t| t.get(function)).and_then(|t| t.get("output")) {
+                flatten(&format!("{name}.latest"), output, &mut out);
+                flatten(&format!("{name}.range[]"), output, &mut out);
+            },
+            _ => {}
+        }
+    }
+    let block = json!({ "type": "object", "properties": {
+        "number": { "type": "string" }, "title": { "type": "string" }, "type": { "type": "string" }, "tags": { "type": "array", "items": { "type": "string" } },
+        "state": { "type": "string", "enum": ["idle", "listening", "waiting", "passed", "spent", "locked", "failed"] },
+        "active": { "type": "boolean" }, "runs": { "type": "number" }, "passed_at": { "type": "number" }, "store": { "type": "object" } } });
+    flatten("self", &block, &mut out);
+    flatten("event", &json!({ "type": "object", "properties": { "kind": { "type": "string" }, "room": { "type": "string" }, "id": { "type": "string" }, "time": { "type": "number" } } }), &mut out);
+    for (_, text, _) in formula::in_file(doc) {
+        if let Ok(f) = formula::compile(&text) {
+            for s in &f.selectors {
+                flatten(&format!("$({s:?})"), &json!({ "type": "array", "items": block }), &mut out);
+            }
+        }
+    }
+    // Each titled block's store, by what its `keep` names.
+    for n in crate::tree::in_order(tree) {
+        let Some(title) = &n.value().title else { continue };
+        let at = doc.pointer(&n.value().pointer).and_then(|v| v.get("keep")).and_then(Json::as_object).cloned().unwrap_or_default();
+        for (k, expression) in &at {
+            let schema = expression.as_str().and_then(|text| formula::compile(text).ok())
+                .filter(|f| f.reads.is_empty() && f.selectors.is_empty())
+                .and_then(|f| f.run(&BTreeMap::new(), &[], Wants::Any).ok())
+                .map(|v| value_type(&v)).unwrap_or(json!({}));
+            let path = format!("$(\"#{}\").store.{k}", crate::tree::id_of(title));
+            flatten(&path, &schema, &mut out);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn schema_paths_cover_refs_composition_and_arrays() {
+        let schema = json!({"$defs": {"item": {"type": "object", "properties": {"price": {"type": "number"}}}},
+            "type": "object", "properties": {"data": {"type": "array", "items": {"$ref": "#/$defs/item"}}},
+            "allOf": [{"properties": {"side": {"type": "string"}}}],
+            "anyOf": [{"properties": {"common": {"type": "string"}, "only_a": {"type": "number"}}},
+                      {"properties": {"common": {"type": "number"}}}]});
+        let mut paths = BTreeMap::new();
+        flatten_type("x", &schema, &schema, &mut paths, &mut BTreeSet::new());
+        assert_eq!(paths["x.data[].price"]["type"], "number");
+        assert_eq!(paths["x.side"]["type"], "string");
+        assert_eq!(paths["x.common"]["anyOf"].as_array().unwrap().len(), 2);
+        assert!(!paths.contains_key("x.only_a"));
+        let expanded = inline_local_refs(&schema);
+        assert_eq!(expanded["properties"]["data"]["items"]["properties"]["price"]["type"], "number");
+    }
+
+    #[test]
+    fn names_and_selector_sample_include_block_and_constant_store_types() {
+        let doc = json!({"tree": {"type": "group", "title": "Root", "tags": ["a"],
+            "keep": {"count": "1.0", "unknown": "event.time"}}});
+        let tree = crate::tree::read(&doc).unwrap();
+        let paths = typed_names(&doc, &tree, &json!({}));
+        assert_eq!(paths["$(\"#root\").store.count"]["type"], "number");
+        assert_eq!(paths["$(\"#root\").store.unknown"], json!({}));
+        let sample = block_sample(&tree, "1");
+        assert_eq!(sample["title"], "Root");
+        assert_eq!(sample["type"], "group");
+        assert_eq!(sample["tags"], json!(["a"]));
+        assert_eq!(sample["passed_at"], 0.0);
+        assert_eq!(sample["store"], json!({}));
+    }
+}

@@ -669,6 +669,17 @@ Assets in a list, and a trade as its mode's own JSON.
 - **What it found:** `$` isn't a CEL identifier, so the crate can't parse `$("order")`: each `$("…")` is read out before compiling and becomes a name of its own.
 - **Decided by the owner:** "A, go with your recommendation". Every number a formula reads is a decimal, and a whole number beside a decimal in arithmetic is refused at save, saying to write `2.0` (cel rule 9, new). The examples' stop is now `sol.latest.body.close - 2.0 * atr14.latest`, in the pages and the strategy cases. The `$(` rewrite was approved as proposed.
 
+### 6.3 · A strategy's connections are typed and checked at save
+
+*Done 2026-11-13, in about three hours of the worker's time.*
+
+**What was built.** `packages/composer/src/connection.rs`: the four kinds read from the file, with `set_by` and `in_test` kept (connections "The four kinds", "Who sets a value", "In a test"); the surface `check(file, surface)` takes, each room pattern's body, each tool's input, output and `pure`, each trading thread's modes, and a room, tool or trading thread it doesn't hold refused by name (rule 11); a room's `{assets}` filled from each list, one room per list (threads/assets); the four names, with can't say for an error, an empty list, a missing or failed answer, and a gap (rules 6 and 7; errors rule 6; runtime rule 12); the three wake rules and an `all` round, a coin that misses its deadline sitting out in `connection.missed` (rule 9); `each` as one call of `{ jobs }`, a job per list with a new item, in the order of `assets`, each copy reading its own answer (rules 8 and 12; tools rule 3); the trade connection's three checks through `each` (spot rule 11; strategy-file "A connection"); and CEL's dry run and answer type on every formula with the surface's schemas, a function's input checked against its tool's (rules 3 and 5). A connection with a field its kind doesn't know is refused once, naming its kind. `packages/spec/cases/connections.json` holds the page's cases that need no host, and the four strategy cases that waited for 6.3, moved there.
+
+- **Spike 1, an indicator thread for 50 coins each closed bar, through 6.2a's router:** 50 calls each to `sma` and `atr` one after another took 20.2 ms a cycle, all at once 17.1 ms, and one call each with 50 jobs 5.8 ms. All are under 100 ms, so nothing goes to 10.2.
+- **The type of every name:** a passed `check` now gives back `names`, every name a formula can read by its path, each with its JSON Schema from the surface (connections "The type of every name"; the `composer.check` shape). The owner: "all connection shapes should be known at composer time, ALL, so we can ship a type system of sorts."
+- **Decided by the owner:** decisions 8 and 9, "8 yes 9 yes". And a released room's shape never changes, a new shape being a new room name, with every room, topic and tool typed: "we enforce it in the next few rounds, no need to wait for the future; spec it clearly and add that info into the documentation". The rules are on the rooms, manifest, data and connections pages, and step 6.3b enforces them.
+- **Changed from the plan:** an empty surface, `{}`, checks the file alone, as the case files call `check`; the host always hands one
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.

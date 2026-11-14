@@ -58,6 +58,8 @@ A manifest is refused when it breaks a rule on [capabilities](/reference/threads
 |---|---|
 | `rooms: { "market.other.x": { … } }` | a thread publishes only under its own name |
 | `rooms: { "data.me.x": { max: 500 } }` with no `body` | a room needs a `body` schema |
+| a room's `body` that differs from the same room in a release already installed | a released room's shape never changes: a new shape is a new name ([rooms](/reference/threads/rooms/overview#rules), rule 12). *Settled, not built: build plan 6.3b* |
+| a data topic with no body schema | every room, topic and tool has a JSON Schema ([rooms](/reference/threads/rooms/overview#rules), rule 13). *Settled, not built: build plan 6.3b* |
 | `tools: { trade: { … } }` | a tool of its own can't take a name a capability owns |
 | `calls: ["binance.trade"]` | only the door calls a tool that moves money |
 

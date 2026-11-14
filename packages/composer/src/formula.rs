@@ -187,11 +187,30 @@ fn calls(e: &IdedExpr, out: &mut BTreeSet<String>) {
     kids(e).into_iter().for_each(|k| calls(k, out));
 }
 
+/// 2^53: past it, a decimal can't hold every whole number, so a comparison mixing the two may be wrong.
+const EXACT: u64 = 1 << 53;
+
+/// The first whole-number literal whose magnitude is above 2^53 (rule 9).
+fn too_large(e: &IdedExpr) -> Option<String> {
+    use cel::common::ast::LiteralValue;
+    let big = match &e.expr {
+        Expr::Literal(LiteralValue::Int(i)) => i.unsigned_abs() > EXACT,
+        Expr::Literal(LiteralValue::UInt(u)) => *u > EXACT.into(),
+        _ => false,
+    };
+    if big {
+        let n = match &e.expr { Expr::Literal(LiteralValue::Int(i)) => i.to_string(), Expr::Literal(LiteralValue::UInt(u)) => u.to_string(), _ => unreachable!() };
+        return Some(format!("it writes the whole number {n}, too large to compare exactly: above 2^53 (rule 9)"));
+    }
+    kids(e).into_iter().find_map(too_large)
+}
+
 /// What one formula reads is compiled once, at save (rule 6).
 pub fn compile(text: &str) -> Result<Formula, String> {
     let (rewritten, selectors) = take_selectors(text)?;
     let program = Program::compile(&rewritten).map_err(|e| e.to_string().replace("<input>", "formula"))?;
     let expression = program.expression().clone();
+    if let Some(why) = too_large(&expression) { return Err(why); }
     let mut reads = BTreeSet::new();
     free(&expression, &mut vec![], &mut reads);
     reads.retain(|n| !n.starts_with("__blocks_"));
@@ -257,7 +276,13 @@ impl Formula {
             let said = e.to_string();
             // The crate won't mix a whole number with a decimal in arithmetic (spike 1). Every number from data is a
             // decimal, so only a literal written whole meets this: the owner's choice A (build plan 6.5).
-            if said.starts_with("Unsupported binary operator") && said.contains("Int(") && said.contains("Float(") {
+            if let Some(field) = said.strip_prefix("No such key: ") {
+                format!("it reads {field}, which is no field of what it reads: see the names check gives back")
+            } else             if said.starts_with("Unsupported binary operator") && (said.contains("List(") || said.contains("Map(")) {
+                "it reads a list where a number is expected (connections rule 3)".to_string()
+            } else if said.starts_with("Unsupported binary operator") && said.contains("String(") {
+                "it reads text where a number is expected (connections rule 3)".to_string()
+            } else if said.starts_with("Unsupported binary operator") && said.contains("Int(") && said.contains("Float(") {
                 "it mixes a whole number with a decimal in arithmetic, which CEL doesn't do: write a whole number as a decimal, such as 2.0 for 2".to_string()
             } else {
                 said.replace("__blocks_", "$#")
@@ -429,10 +454,62 @@ pub fn sample(schema: &Json, last: u64) -> Json {
         Some("string") => Json::from(""),
         Some("boolean") => Json::from(false),
         Some("array") => Json::Array((0..last.min(1_000)).map(|_| sample(schema.get("items").unwrap_or(&Json::Null), last)).collect()),
-        Some("object") | None if schema.get("properties").is_some() => Json::Object(
+        Some("object") => Json::Object(schema.get("properties").and_then(Json::as_object).into_iter().flatten().map(|(k, v)| (k.clone(), sample(v, last))).collect()),
+        None if schema.get("properties").is_some() => Json::Object(
             schema["properties"].as_object().into_iter().flatten().map(|(k, v)| (k.clone(), sample(v, last))).collect(),
         ),
         _ => Json::Null,
+    }
+}
+
+fn member(schema: &Json, field: &str) -> Result<Option<Json>, String> {
+    if let Some(props) = schema.get("properties").and_then(Json::as_object) {
+        if let Some(value) = props.get(field) { return Ok(Some(value.clone())); }
+        return match schema.get("additionalProperties") {
+            Some(Json::Bool(true)) => Ok(None),
+            Some(Json::Object(_)) => Ok(schema.get("additionalProperties").cloned()),
+            _ => Err(format!("it reads {field}, which is no field of what it reads")),
+        };
+    }
+    Ok(None)
+}
+
+/// Check member selections throughout the AST, not just the branch the sample executes.
+/// Schemas without declared properties are deliberately left open (for example, `self.store`).
+fn members(e: &IdedExpr, schemas: &BTreeMap<String, Json>) -> Result<Option<Json>, String> {
+    match &e.expr {
+        Expr::Ident(name) => Ok(schemas.get(name).cloned()),
+        Expr::Select(s) => {
+            let Some(schema) = members(&s.operand, schemas)? else { return Ok(None) };
+            member(&schema, &s.field)
+        }
+        Expr::Comprehension(c) => {
+            let range = members(&c.iter_range, schemas)?;
+            members(&c.accu_init, schemas)?;
+            let mut nested = schemas.clone();
+            nested.remove(&c.iter_var);
+            nested.remove(&c.accu_var);
+            if let Some(item) = range.as_ref().and_then(|s| s.get("items")) {
+                nested.insert(c.iter_var.clone(), item.clone());
+            }
+            if let Some(var) = &c.iter_var2 { nested.remove(var); }
+            for child in [&c.loop_cond, &c.loop_step, &c.result] {
+                members(child, &nested)?;
+            }
+            Ok(None)
+        }
+        Expr::Call(c) if c.func_name == "_[_]" && c.args.len() == 2 => {
+            let container = members(&c.args[0], schemas)?;
+            members(&c.args[1], schemas)?;
+            if let (Some(schema), Expr::Literal(cel::common::ast::LiteralValue::String(key))) = (&container, &c.args[1].expr) {
+                return member(schema, key.inner());
+            }
+            Ok(container.and_then(|s| s.get("items").cloned()))
+        }
+        _ => {
+            for child in kids(e) { members(child, schemas)?; }
+            Ok(None)
+        }
     }
 }
 
@@ -452,6 +529,18 @@ pub fn refused(text: &str, names: &BTreeMap<String, Name>, blocks: &dyn Fn(&str)
     if !unknown.is_empty() {
         return Some(format!("it calls {}, which CEL doesn't have: only standard CEL, $() and {} (rule 1)", unknown.join(", "), ADDED.join(", ")));
     }
+    let mut schemas: BTreeMap<String, Json> = names.iter().map(|(k, v)| (k.clone(), v.schema.clone())).collect();
+    schemas.entry("self".into()).or_insert_with(|| serde_json::json!({ "type": "object", "properties": {
+        "number": { "type": "string" }, "title": { "type": "string" }, "type": { "type": "string" },
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "state": { "type": "string", "enum": ["idle", "listening", "waiting", "passed", "spent", "locked", "failed"] },
+        "active": { "type": "boolean" }, "runs": { "type": "number" }, "passed_at": { "type": "number" },
+        "store": { "type": "object" }
+    }}));
+    schemas.entry("event".into()).or_insert_with(|| serde_json::json!({ "type": "object", "properties": {
+        "kind": { "type": "string" }, "room": { "type": "string" }, "id": { "type": "string" }, "time": { "type": "number" }
+    }}));
+    if let Err(why) = members(&f.expression, &schemas) { return Some(why); }
     // The cost, at save (rule 8).
     let sizes: BTreeMap<String, u64> = names.iter().filter_map(|(k, v)| v.last.map(|l| (k.clone(), l))).collect();
     let found: Vec<(u64, Json)> = f.selectors.iter().map(|s| blocks(s)).collect();
@@ -461,7 +550,7 @@ pub fn refused(text: &str, names: &BTreeMap<String, Name>, blocks: &dyn Fn(&str)
     }
     // Check 2: a dry run on a sample of each name.
     let mut values: BTreeMap<String, Json> = names.iter().map(|(k, v)| (k.clone(), sample(&v.schema, v.last.unwrap_or(1)))).collect();
-    values.entry("self".into()).or_insert(Json::Object(Default::default()));
+    values.entry("self".into()).or_insert_with(|| sample(&schemas["self"], 1));
     values.entry("event".into()).or_insert(serde_json::json!({ "kind": "room", "room": "", "id": "", "time": 0.0 }));
     let items: Vec<Json> = found.into_iter().map(|(_, j)| j).collect();
     f.run(&values, &items, wants).err().map(|why| format!("on a sample of what it reads, {why}"))
@@ -517,7 +606,8 @@ pub fn check(doc: &Json, tree: &ego_tree::Tree<crate::tree::Node>) -> Vec<crate:
     let connections = doc.get("connections").and_then(Json::as_object).cloned().unwrap_or_default();
     let last = |name: &str| -> Option<u64> {
         let c = connections.get(name)?;
-        c.get("last").and_then(Json::as_u64).or_else(|| c.get("when").and_then(Json::as_str).and_then(|w| connections.get(w)).and_then(|w| w.get("last")).and_then(Json::as_u64))
+        // A function's `range` is `[latest]` (connections "The four names").
+        c.get("last").and_then(Json::as_u64).or_else(|| c.get("function").map(|_| 1))
     };
     let sizes: BTreeMap<String, u64> = connections.keys().filter_map(|k| last(k).map(|l| (k.clone(), l))).collect();
     let mut out = vec![];
@@ -560,4 +650,33 @@ pub fn check(doc: &Json, tree: &ego_tree::Tree<crate::tree::Node>) -> Vec<crate:
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn checks_members_in_untaken_branches_and_macros() {
+        let names = BTreeMap::from([("feed".into(), Name { schema: json!({"type":"object", "properties": {
+            "latest": {"type":"object", "properties": {"body": {"type":"object", "properties": {"price": {"type":"number"}}}}},
+            "range": {"type":"array", "items": {"type":"object", "properties": {"price": {"type":"number"}}}}
+        }}), last: Some(1) })]);
+        let blocks = |_: &str| (0, json!([]));
+        for text in ["true ? 1.0 : feed.latest.body.missing", "true ? 1.0 : feed.range[0].missing", "true || feed.range.exists(x, x.missing > 0.0)"] {
+            assert!(refused(text, &names, &blocks, Wants::Any).is_some(), "{text}");
+        }
+        assert!(refused("true ? feed.latest.body.price : 1.0", &names, &blocks, Wants::Number).is_none());
+    }
+
+    #[test]
+    fn self_has_a_block_sample() {
+        let names = BTreeMap::new();
+        let blocks = |_: &str| (0, json!([]));
+        for text in ["self.active", "self.state == 'idle'", "self.runs >= 0.0", "size(self.store) == 0"] {
+            assert_eq!(refused(text, &names, &blocks, Wants::Bool), None, "{text}");
+        }
+        assert!(refused("true || self.missing", &names, &blocks, Wants::Bool).is_some());
+    }
 }

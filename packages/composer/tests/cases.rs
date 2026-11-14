@@ -12,7 +12,7 @@ use std::fs;
 use std::path::PathBuf;
 
 /// The steps whose checks `check` makes now.
-const BUILT: [&str; 1] = ["6.4a"];
+const BUILT: [&str; 2] = ["6.4a", "6.3"];
 
 fn spec() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../spec")
@@ -39,7 +39,7 @@ fn every_strategy_case() {
             }
         }
     }
-    assert!(n >= 37, "{n} cases");
+    assert!(n >= 33, "{n} cases: four moved to connections.json in 6.3");
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
@@ -305,4 +305,170 @@ fn threshold_answers_true_false_or_cant_say() {
     for a in [at("open_missions > 2", json!({ "open_missions": 3 })), at("x > 1", json!({}))] {
         assert!(schemas.validate(&a, index).is_ok(), "{a}");
     }
+}
+
+/// Every row of connections "Cases" that needs no host, and the checks 6.3 makes at save
+/// (packages/spec/cases/connections.json): a file checked on its surface, the four names a block reads,
+/// an `all` round, a room per list, and one call of `{ jobs }`.
+// proves: composer/connections.1, composer/connections.2, composer/connections.3, composer/connections.4, composer/connections.5, composer/connections.6, composer/connections.7, composer/connections.8, composer/connections.9, composer/connections.10, composer/connections.11, composer/connections.12, modes/spot/overview.11
+#[test]
+fn every_connection_case() {
+    use agentix_composer::{connection, formula};
+    use std::collections::{BTreeMap, BTreeSet};
+    let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/connections.json")).unwrap()).unwrap();
+    assert!(cases.len() >= 25, "{} cases", cases.len());
+    let mut wrong = vec![];
+    for c in &cases {
+        let name = c["name"].as_str().unwrap();
+        if let Some(k) = c.get("check") {
+            let answer: Value = serde_json::from_str(&check(&k["strategy"].to_string(), &k["surface"].to_string())).unwrap();
+            let because = c["because"].as_str().unwrap_or("");
+            let refusals = answer["refusals"].as_array().cloned().unwrap_or_default();
+            let ok = if c["passed"] == true {
+                answer["passed"] == true
+            } else {
+                answer["passed"] == false
+                    && refusals.iter().any(|r| r["reason"].as_str().unwrap().contains(because) && (c.get("block").is_none() || r["block"] == c["block"]))
+                    && (!name.contains("refused once") || refusals.len() == 1)
+            };
+            if !ok {
+                wrong.push(format!("{name}: {answer}"));
+            }
+        } else if let Some(given) = c.get("names") {
+            let mut values = BTreeMap::new();
+            let mut cant = None;
+            for (n, g) in given.as_object().unwrap() {
+                let seen = if g.get("value").is_some() {
+                    Ok(g["value"].clone())
+                } else if g.get("answer").is_some() {
+                    connection::function_names(g["answer"].as_object().map(|_| &g["answer"]), 0.0, 0.0)
+                } else {
+                    let items = g["items"].as_array().cloned().unwrap_or_default();
+                    connection::room_names(&items, g["error"].as_str(), g["last_seen"].as_f64(), g["now"].as_f64().unwrap_or(0.0))
+                };
+                match seen {
+                    Ok(v) => {
+                        values.insert(n.clone(), v);
+                    }
+                    Err(why) => cant = Some(why),
+                }
+            }
+            let result = match cant {
+                Some(why) => Err(why),
+                None => formula::compile(c["formula"].as_str().unwrap()).and_then(|f| f.run(&values, &[], formula::Wants::Bool)),
+            };
+            let ok = match (c.get("answer"), c.get("cant_say"), &result) {
+                (Some(a), _, Ok(v)) => a == v,
+                (None, Some(why), Err(e)) => e.contains(why.as_str().unwrap()),
+                _ => false,
+            };
+            if !ok {
+                wrong.push(format!("{name}: {result:?}"));
+            }
+        } else if let Some(a) = c.get("all") {
+            let coins: Vec<(String, Value)> = (0..a["coins"].as_u64().unwrap()).map(|i| (format!("x:C{i}-x:USDT"), json!([format!("x:C{i}"), "x:USDT"]))).collect();
+            let words: Vec<String> = coins.iter().map(|(w, _)| w.clone()).collect();
+            let wait = connection::ms_of(a["wait"].as_str().unwrap()).unwrap();
+            let mut round = connection::AllRound::open(3_600_000.0, &words[0], 1_000.0, wait);
+            for w in words.iter().take(a["arrived"].as_u64().unwrap() as usize) {
+                round.arrive(w);
+            }
+            let now = if a["at_deadline"] == true { 1_000.0 + wait } else { 1_500.0 };
+            let missed = round.missed("majors", &coins);
+            let n = missed.as_ref().map(|m| m["content"]["coins"].as_array().unwrap().len()).unwrap_or(0) as u64;
+            if !round.ready(&words, now) || n != c["missed"].as_u64().unwrap() || missed.as_ref().is_some_and(|m| m["type"] != "connection.missed") {
+                wrong.push(format!("{name}: ready {} missed {missed:?}", round.ready(&words, now)));
+            }
+            if a["at_deadline"] == true && round.ready(&words, now - 1.0) {
+                wrong.push(format!("{name}: woke before its deadline"));
+            }
+        } else if let Some(r) = c.get("rooms") {
+            let doc = json!({ "connections": { "majors": { "room": r["room"], "assets": r["assets"], "last": 1 } } });
+            let found = connection::rooms(&connection::read(&doc)["majors"]);
+            if json!(found) != c["want"] {
+                wrong.push(format!("{name}: {found:?}"));
+            }
+        } else if let Some(j) = c.get("jobs") {
+            let lists = j["assets"].as_array().unwrap().clone();
+            let new: BTreeSet<String> = j["new"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect();
+            let (words, call) = connection::jobs(&lists, &new, &|l| json!({ "values": [1.0], "for": l }));
+            let back = connection::answers(&words, &json!({ "jobs": words.iter().map(|w| json!({ "value": w })).collect::<Vec<_>>() }));
+            if json!(words) != c["want_words"] || call["jobs"].as_array().unwrap().len() != words.len() || back.iter().any(|(w, a)| a["value"] != *w) {
+                wrong.push(format!("{name}: {words:?} {call}"));
+            }
+        } else if let Some(t) = c.get("in_test") {
+            let kept = connection::read(&json!({ "connections": t }))["sol"].in_test.clone();
+            if json!(kept) != c["want"] {
+                wrong.push(format!("{name}: {kept:?}"));
+            }
+        } else {
+            wrong.push(format!("{name}: a case of no kind this runner knows"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn a_passed_check_gives_the_type_of_every_name() {
+    // proves: composer/connections.3
+    let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/connections.json")).unwrap()).unwrap();
+    let trend = cases.iter().find(|c| c["name"] == "trend-trade, the strategy file page's example, on its surface").unwrap()["check"].clone();
+    let answer: Value = serde_json::from_str(&check(&trend["strategy"].to_string(), &trend["surface"].to_string())).unwrap();
+    assert_eq!(answer["passed"], true, "{answer}");
+    let names = &answer["names"];
+    assert_eq!(names["sol.latest.body.close"]["type"], "number", "{}", names);
+    assert_eq!(names["sma50.latest"]["type"], "number");
+    assert_eq!(names["sol.range"]["type"], "array");
+    assert_eq!(names["size"]["type"], "number");
+    assert_eq!(names["self.state"]["type"], "string");
+    assert!(names.get("venue").is_none(), "a trade connection is read by `via`, not by a formula");
+    let schema: Value = serde_json::from_str(&fs::read_to_string(spec().join("schemas/composer.check.schema.json")).unwrap()).unwrap();
+    let (mut schemas, mut compiler) = (boon::Schemas::new(), boon::Compiler::new());
+    compiler.add_resource("s.json", schema).unwrap();
+    let index = compiler.compile("s.json", &mut schemas).unwrap();
+    assert!(schemas.validate(&answer, index).is_ok(), "the passed answer fits its schema");
+    // A formula reading a name that isn't among them is refused at save, naming it.
+    let mut doc = trend["strategy"].clone();
+    doc["tree"]["children"][0]["pass"] = json!("sol.latest.body.clos > sma50.latest");
+    let refused: Value = serde_json::from_str(&check(&doc.to_string(), &trend["surface"].to_string())).unwrap();
+    assert_eq!(refused["passed"], false);
+    assert!(refused["refusals"][0]["reason"].as_str().unwrap().contains("it reads clos"), "{refused}");
+    assert_eq!(refused["refusals"][0]["block"], "1.1");
+}
+
+#[test]
+fn invalid_or_incomplete_surfaces_are_refused() {
+    let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/connections.json")).unwrap()).unwrap();
+    let trend = &cases.iter().find(|c| c["name"] == "trend-trade, the strategy file page's example, on its surface").unwrap()["check"];
+    for surface in ["not json", "null", "[]"] {
+        let answer: Value = serde_json::from_str(&check(&trend["strategy"].to_string(), surface)).unwrap();
+        assert_eq!(answer["passed"], false, "{surface}: {answer}");
+    }
+    let mut surface = trend["surface"].clone();
+    let rooms = surface["rooms"].as_object_mut().unwrap();
+    let (_, entry) = rooms.iter_mut().next().unwrap();
+    entry.as_object_mut().unwrap().remove("body");
+    let answer: Value = serde_json::from_str(&check(&trend["strategy"].to_string(), &surface.to_string())).unwrap();
+    assert_eq!(answer["passed"], false, "{answer}");
+    assert!(answer["refusals"].to_string().contains("schema is missing"), "{answer}");
+}
+
+#[test]
+fn omitted_room_last_uses_surface_max() {
+    use agentix_composer::connection;
+    let doc = json!({"connections": {"bars": {"room": "market.x.bar"}}});
+    let surface = json!({"rooms": {"market.x.bar": {"body": {"type": "number"}, "max": 200}}});
+    assert_eq!(connection::names(&connection::read(&doc), &surface)["bars"].last, Some(200));
+}
+
+#[test]
+fn room_schema_local_refs_are_used_for_formula_checks() {
+    use agentix_composer::{connection, formula};
+    let doc = json!({"connections": {"bars": {"room": "market.x.bar", "last": 1}}});
+    let surface = json!({"rooms": {"market.x.bar": {"body": {"$defs": {"bar": {"type": "object", "properties": {"close": {"type": "number"}}}}, "$ref": "#/$defs/bar"}, "max": 200}}});
+    let names = connection::names(&connection::read(&doc), &surface);
+    let blocks = |_: &str| (0, json!([]));
+    let why = formula::refused("true || bars.latest.body.clos > 0.0", &names, &blocks, formula::Wants::Bool);
+    assert!(why.as_deref().is_some_and(|s| s.contains("clos")), "{why:?}");
+    assert!(formula::refused("bars.latest.body.close >= 0.0", &names, &blocks, formula::Wants::Bool).is_none());
 }

@@ -26,6 +26,7 @@ Made from `capabilities.schema.json`.
 
 1. Each topic has a room, `data.<thread>.<topic>`, and a history in `items`.
 2. Each item carries `visible_at`, the time it became known.
+3. **Each topic declares its item's `body` as a JSON Schema,** and every item is checked against it when it is published. A topic with none isn't installed ([rooms](/reference/threads/rooms/overview#rules), rule 13). *Settled, not built: build plan 6.3b.*
 
 ## What the user sees at install
 

@@ -3114,5 +3114,304 @@
    "formula": "close(0) - 2 * atr(14)",
    "answer": 3561.4285714285716
   }
+ },
+ {
+  "name": "a whole number above 2^53 is refused at save: too large to compare exactly",
+  "proves": [
+   "composer/cel.9"
+  ],
+  "formula": "sol.latest.body.close > 9007199254740993",
+  "wants": "bool",
+  "names": {
+   "sol": {
+    "schema": {
+     "type": "object",
+     "properties": {
+      "latest": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "time": {
+         "type": "number"
+        },
+        "body": {
+         "type": "object",
+         "properties": {
+          "open": {
+           "type": "number"
+          },
+          "high": {
+           "type": "number"
+          },
+          "low": {
+           "type": "number"
+          },
+          "close": {
+           "type": "number"
+          },
+          "volume": {
+           "type": "number"
+          }
+         }
+        }
+       }
+      },
+      "range": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "time": {
+          "type": "number"
+         },
+         "body": {
+          "type": "object",
+          "properties": {
+           "open": {
+            "type": "number"
+           },
+           "high": {
+            "type": "number"
+           },
+           "low": {
+            "type": "number"
+           },
+           "close": {
+            "type": "number"
+           },
+           "volume": {
+            "type": "number"
+           }
+          }
+         }
+        }
+       }
+      },
+      "as_of": {
+       "type": "number"
+      },
+      "age": {
+       "type": "number"
+      }
+     }
+    },
+    "last": 200,
+    "value": {
+     "latest": {
+      "id": "x",
+      "time": 1,
+      "body": {
+       "open": 3593,
+       "high": 3604,
+       "low": 3590,
+       "close": 3598,
+       "volume": 900
+      }
+     },
+     "range": [
+      {
+       "id": "0",
+       "time": 0,
+       "body": {
+        "open": 3593,
+        "high": 3604,
+        "low": 3590,
+        "close": 3598,
+        "volume": 900
+       }
+      }
+     ],
+     "as_of": 1,
+     "age": 0
+    }
+   },
+   "atr14": {
+    "schema": {
+     "type": "object",
+     "properties": {
+      "latest": {
+       "type": "number"
+      },
+      "range": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       }
+      },
+      "as_of": {
+       "type": "number"
+      },
+      "age": {
+       "type": "number"
+      }
+     }
+    },
+    "last": 1,
+    "value": {
+     "latest": 18.285714285714285,
+     "range": [
+      18.285714285714285
+     ],
+     "as_of": 1,
+     "age": 0
+    }
+   }
+  },
+  "save": "refused",
+  "because": "too large to compare exactly"
+ },
+ {
+  "name": "2^53 itself is accepted",
+  "proves": [
+   "composer/cel.9"
+  ],
+  "formula": "sol.latest.body.close < 9007199254740992",
+  "wants": "bool",
+  "names": {
+   "sol": {
+    "schema": {
+     "type": "object",
+     "properties": {
+      "latest": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "time": {
+         "type": "number"
+        },
+        "body": {
+         "type": "object",
+         "properties": {
+          "open": {
+           "type": "number"
+          },
+          "high": {
+           "type": "number"
+          },
+          "low": {
+           "type": "number"
+          },
+          "close": {
+           "type": "number"
+          },
+          "volume": {
+           "type": "number"
+          }
+         }
+        }
+       }
+      },
+      "range": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "time": {
+          "type": "number"
+         },
+         "body": {
+          "type": "object",
+          "properties": {
+           "open": {
+            "type": "number"
+           },
+           "high": {
+            "type": "number"
+           },
+           "low": {
+            "type": "number"
+           },
+           "close": {
+            "type": "number"
+           },
+           "volume": {
+            "type": "number"
+           }
+          }
+         }
+        }
+       }
+      },
+      "as_of": {
+       "type": "number"
+      },
+      "age": {
+       "type": "number"
+      }
+     }
+    },
+    "last": 200,
+    "value": {
+     "latest": {
+      "id": "x",
+      "time": 1,
+      "body": {
+       "open": 3593,
+       "high": 3604,
+       "low": 3590,
+       "close": 3598,
+       "volume": 900
+      }
+     },
+     "range": [
+      {
+       "id": "0",
+       "time": 0,
+       "body": {
+        "open": 3593,
+        "high": 3604,
+        "low": 3590,
+        "close": 3598,
+        "volume": 900
+       }
+      }
+     ],
+     "as_of": 1,
+     "age": 0
+    }
+   },
+   "atr14": {
+    "schema": {
+     "type": "object",
+     "properties": {
+      "latest": {
+       "type": "number"
+      },
+      "range": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       }
+      },
+      "as_of": {
+       "type": "number"
+      },
+      "age": {
+       "type": "number"
+      }
+     }
+    },
+    "last": 1,
+    "value": {
+     "latest": 18.285714285714285,
+     "range": [
+      18.285714285714285
+     ],
+     "as_of": 1,
+     "age": 0
+    }
+   }
+  },
+  "save": "accepted"
  }
 ]

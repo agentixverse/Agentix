@@ -1,5 +1,6 @@
 /**
- * What `check(file, surface)` gives back: passed, or each refusal with its block's number and reason.
+ * What `check(file, surface)` gives back: passed, with the type of every name a formula can read, or each
+ * refusal with its block's number and reason.
  *
  * Spec: context/build-plan.md, "The composer's calls"; docs/reference/composer/runtime.mdx, rule 15
  */
@@ -13,7 +14,16 @@ const Refusal = z.strictObject({
 
 export const CheckResult = z
   .union([
-    z.strictObject({ passed: z.literal(true).describe("The file passed every check.") }).meta({ title: "passed" }),
+    z
+      .strictObject({
+        passed: z.literal(true).describe("The file passed every check."),
+        names: z
+          .record(z.string(), z.record(z.string(), z.unknown()))
+          .describe(
+            "Every name a formula in this file can read, by its path, such as `sol.latest.body.close`, each with its JSON Schema from the surface: each connection's `latest`, `range`, `as_of` and `age`, `self`, `event`, what each `$()` reads, and each block's store. What an editor and the scout complete and type-check from ([connections](/reference/composer/connections#the-type-of-every-name)).",
+          ),
+      })
+      .meta({ title: "passed" }),
     z.strictObject({ passed: z.literal(false).describe("Refused."), refusals: z.array(Refusal).min(1).describe("Every refusal, each with its block's number and the reason.") }).meta({ title: "refused" }),
   ])
   .meta({ title: "What check gives back", description: "Passed, or every refusal with its block's number and the reason." });

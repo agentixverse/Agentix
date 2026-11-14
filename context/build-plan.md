@@ -39,9 +39,9 @@ The sizes are guesses, measured against what already happened: the old host, eve
 |---|---|---|---|
 | Small | 2 | up to an hour | about 2 hours |
 | Medium | 18 | one to two hours | about 27 hours |
-| Large | 25 | two to four hours | about 75 hours |
+| Large | 26 | two to four hours | about 78 hours |
 
-**Phases 6 to 11, 45 steps, about 104 hours, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
+**Phases 6 to 11, 46 steps, about 107 hours, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
 
 When a step finishes, the history records how long it really took, and the guesses for the steps after it are corrected from that.
 
@@ -51,7 +51,7 @@ When a step finishes, the history records how long it really took, and the guess
 |---|---|
 | Built | sectors, orbs, threads in sandboxes, the door, the kill switch, reconciliation, the paper venue, tests in the studio, and strategies as flat blocks. `spot` is the one built mode, and it has traded on the Binance test network |
 | Written but not built | the composer's connections, formulas and runtime, the order block, mission journals and one scout per mission. Phase 6's foundation and rooms and tools are built; the tree and selector checks are in review |
-| Next | step 6.3 |
+| Next | step 6.3c |
 
 | Phase | Is | Steps | Size |
 |---|---|---|---|
@@ -143,8 +143,8 @@ The docs are already written on the answer shown, so no step waits for your answ
 | 5 | Must every room have a tool that serves its past? Without one a gap can't be filled | not required; built so in 6.2c | — |
 | 6 | Each item says when the thread could first know it. Keep that? | yes, so a replay can't see the future; built so in 6.2a | — |
 | 7 | A tool is named for its thread, such as `binance.bars`. Keep that? | yes; built so in 6.2b | — |
-| 8 | Where are the coins written, and what runs once per coin? | on the connection; a group marked `each` runs one copy per coin | 6.3 |
-| 9 | A thread update changes the shape of a room a running strategy reads. What happens? | the deployment keeps the shapes it was checked against, and the update waits for you (connections rule 13) | 6.3, 6.8b |
+| 8 | Where are the coins written, and what runs once per coin? | **Decided 2026-11-13: yes,** as written: on the connection; a group marked `each` runs one copy per coin. Built so in 6.3 | — |
+| 9 | A thread update changes the shape of a room a running strategy reads. What happens? | **Decided 2026-11-13: yes,** as written: the deployment keeps the shapes it was checked against, and an update that removes or renames a room it reads waits for you (connections rule 13). A released room's shape never changes (6.3b). The surface is built (6.3); keeping its hash is 6.8b's | 6.8b |
 | 10 | Two blocks set the same property in one cycle. Which wins? A block is switched off while it waits. What then? A switches B and B switches A. What then? | sets take effect at commit, the later in tree order wins, and a block switched off while waiting keeps its ask (blocks rules 13 to 16) | 6.4b |
 | 11 | "No return" and "drain" both mean "when this passes, switch those off". Do they become plain `set`? | `no_return` stays its own field, since a selector can't say "every block before this one". There is no `drain` | 6.4b |
 | 12 | May the scout change a running strategy? | only a value you bound to a range | 6.4b, 6.7d |
@@ -250,57 +250,83 @@ One file per block and per group, so a new block is one new file and nothing els
 
 Steps 6.1e and 6.3 to 6.6b build the composer itself, in Rust, and can be tested with no host. Steps 6.2a to 6.2e moved the old host and its threads onto rooms and tools (built). Steps 6.7a to 6.10b join the composer to the host.
 
-**The order to build them in.** Mostly by number, with two changes: 6.4a, then 6.5, then 6.3, then 6.4b, since a connection's names are values a formula reads, so formulas come before connections, and both come before blocks run; and 6.7c before 6.7b, since the scout's journal needs the mission's states; 6.2e after 6.2d, which moved the last readers of the old addresses (built), so 6.2e can delete MCP outright. 6.1e needs 6.1a's schemas. 6.1d and 6.2a to 6.2e need nothing from the Rust steps, so a second worker can take them side by side with 6.1e to 6.6b.
+**The order to build them in.** Mostly by number, with two changes: 6.4a, then 6.5, then 6.3 (all three built), then 6.3c, then 6.3b, then 6.4b, since a connection's names are values a formula reads, so formulas come before connections, and both come before blocks run; and 6.7c before 6.7b, since the scout's journal needs the mission's states; 6.2e after 6.2d, which moved the last readers of the old addresses (built), so 6.2e can delete MCP outright. 6.1e needs 6.1a's schemas. 6.1d and 6.2a to 6.2e need nothing from the Rust steps, so a second worker can take them side by side with 6.1e to 6.6b.
 
-#### 6.3 A strategy's connections are typed and checked at save
+#### 6.3c One CEL engine checks and runs every formula
 
-**What it is.** The composer reads a strategy's connections, knows the type of every name a formula can read, refuses at save a connection whose shape doesn't fit what it feeds, and gives each block a connection's four names, or "can't say" when the list is too short or holds an error.
+**What it is.** The owner wants one engine ("yes one engine"): `cel-core` replaces the `cel` crate completely, for parsing, checking and running every formula, so the composer has a real type checker and `names` gives the type of every name a formula can read, with none left out.
 
-**Size.** medium
+**Size.** large
 
-**Read first.** `docs/reference/composer/connections.mdx` · `docs/reference/composer/strategy-file.mdx` "A connection" · `docs/reference/composer/runtime.mdx` rules 2, 5, 12, 14 · `docs/reference/threads/tools/overview.mdx` rule 3 · `docs/reference/threads/assets.mdx` (how a list of assets is one word in a room name)
+**Read first.** `.cel-core-spike/` (the harness, folded into this step) · `context/reports/6.3.md` (the checker research, PR 75 and the numeric trace) · `packages/composer/src/formula.rs` · `packages/composer/src/connection.rs` (`typed_names`) · `docs/reference/composer/cel.mdx` · `docs/reference/composer/connections.mdx` "The type of every name"
 
 **Finished shape.**
 
 Exists after this step:
-- A connection with a field its kind doesn't know is refused once, naming its kind and the field, not once per connection kind. Today the composer's `check` gives six refusals, one per kind, since connections aren't told apart by a type (6.1e, the master's review).
-- `packages/composer/src/connection.rs`:
-  - the four kinds, each read from the file with its JSON Schema type (connections "The four kinds"; rule 5);
-  - `set_by` on a value: `written` is fixed, `open` must be filled before deploy, `scout` stays inside its bounds (connections "Who sets a value");
-  - a room name's `{assets}` filled from `assets`, one room per list (strategy-file "A connection"; assets page);
-  - the four names `latest`, `range`, `as_of`, `age` per room and function connection (connections "The four names");
-  - the three wake rules `each`, `{ every }`, `{ all }`, and the `all` round's deadline, with a coin that misses it sitting out and journaled as `connection.missed` (connections "The wake rules"; rule 9; journal "The narrative types");
-  - "can't say" when a formula takes more of `range` than there is, when a connection holds an error, or when a list doesn't reach back (connections rules 6 and 7; errors rule 6; runtime rule 12).
-  - `check` making CEL's dry run and answer-type check on every formula with each connection's schema from the surface, through `formula::refused` (cel "Our three checks"): 6.5 built them and runs them on the case file's schemas, and `check` makes only the checks a file can make alone until the surface is read.
-- The surface a check needs: `check(file, surface)` where `surface` holds each room pattern's body schema, each tool's input, output and `pure`, and each trading thread's modes, order types and `brackets`, handed in by the host from installed manifests (needed by connections rules 3, 5 and 11, and order rule 1). It carries no tick or lot step: the host puts a quantity on the lot step and a price on the tick just before the door (6.8a), so the composer passes numbers through.
-- `each` on a group: one copy per list on its room connection, each with its own state; a function connection whose `when` is that room is called once per list, as one call with `{ jobs }` (connections rules 8 and 12; tools rule 3).
-  - Three checks at save that JSON Schema can't make, since it can't follow `each` to a room's lists: an order under `each` whose room list isn't the mode's own list, such as a spot list of one asset or three (spot rule 11); a trade connection with no `assets` when an order reads it outside any `each` group; and a trade connection with `assets` when an order reads it inside one (strategy-file "A connection", the `trade` row). Each is refused with the block's number.
-- A block may read any connection, so one coin can gate another (connections rule 8, last sentence).
-- `in_test` read and kept for 6.10a (connections "In a test").
-- Connections rule 13, a deployment keeping the shapes it was checked against, is 6.8b's: it stores the surface's hash per deployment and compares it on each update.
-- `packages/spec/cases/connections.json`: every row of connections "Cases" that needs no host, run by `cases.rs`.
+- `cel-core` pinned to the PR 75 revision `c0ae6f9`, an unreleased pin on the ledger, moved to a release by the step that follows its merge. Its MIT notice is kept.
+- `formula.rs` on `cel-core`: compile, check, run, the five list functions, the `$("…")` rewrite, the cost limit, rules 7 to 9 as today.
+- A general JSON Schema to CEL type bridge: unions, recursion and dynamic keys are typed or refused by name, never typed `dyn`.
+- Store types worked out by ordering the stores by what each reads; a cycle it can't settle is refused, naming its stores.
+- Selector stores typed across every block a selector can match.
+- `names` complete: every name a formula can read, with its type.
 
 Gone after this step:
-- Nothing in code: today's `host-old/src/reflex/needs.ts` (what a strategy wants to hear) keeps running until 6.8c moves today's deployments onto the composer.
+- The `cel` crate, from `Cargo.toml` and the dependency tree.
+- `.cel-core-spike/`.
 
 **Spikes.**
-1. *Is one call to an indicator thread per bar affordable?* A toy data thread with `sma` and `atr`, called once per closed 1m bar for 50 coins: once as 50 calls, once as one call with 50 jobs, through 6.2a's router. Measure the time per cycle. Connections rule 12 already makes one call with jobs the default for an `each` group. Decides: whether that is fast enough. If it is over 100 ms per cycle, the number is written down for 10.2.
+1. *Does `cel-core`'s evaluator run our formulas, fast enough?* Run all of `packages/spec/cases/cel.json`, the five list functions and the `$()` rewrite through it, and time one cycle against 6.5's 9,740 µs a cycle. If it fails, stop and report to the manager before anything else.
 
 **Do.**
-- [ ] Spike 1.
-- [ ] Case file first, from connections "Cases", with `proves` naming `composer/connections.1` to `.12`.
-- [ ] Read the four kinds, with types from their schemas and the surface.
-- [ ] `{assets}` filled in; one room per list.
-- [ ] The four names, with "can't say" for a short list, an error and a gap.
-- [ ] The three wake rules and the `all` deadline.
-- [ ] `each`: copies, and jobs in one call.
-- [ ] The three `each` checks on a trade connection's list, as cases in `packages/spec/cases/connections.json`: the 6.1a strategy cases marked `refused_by: "check"`, step 6.3, moved there.
-- [ ] Reading another coin's connection, and keeping `in_test` for 6.10a.
+- [ ] Spike 1, with its numbers in the report.
+- [ ] Failing tests for each Done-when case.
+- [ ] The pin, `formula.rs` on `cel-core`, `cel` dropped.
+- [ ] The schema-to-type bridge, store ordering, selector stores.
+- [ ] The composer wasm's size before and after, with no stubbed imports in the real build.
 
-**Waits on you.** Decision 8 (coins written on the connection, `each` runs a copy per coin). Decision 9 (a thread update changes a room's shape under a running strategy): the deployment keeps the shapes it was checked against, and the update waits for you (connections rule 13).
+**Waits on you.** Nothing: the owner chose one engine on 2026-11-14.
 
 **Done when.**
-- `cd packages/composer && cargo test` runs `packages/spec/cases/connections.json`: a function connection whose output is a list where a number is expected is refused at save; a formula needing 50 bars with 3 in `range` answers "can't say"; a block on one coin reads another coin's connection; a spot order under `each` over a room list of one asset is refused; a trade connection with no `assets` outside `each`, and one with `assets` inside it, are each refused.
+- Every `cel.json` and `connections.json` case passes on `cel-core`.
+- `keep: {peak: "sol.latest.body.close + 1.0"}` types `peak` as a number in `names`; `$("#b").exists(b, b.store.peak > 0.0)` checks; a store cycle is refused naming its stores.
+- `cargo tree` has no `cel`.
+
+---
+
+#### 6.3b A room's shape is fixed once released
+
+**What it is.** Every room, topic and tool a thread declares has a JSON Schema, so the composer knows the type of every name a strategy reads, and a room's body schema never changes once it is released: a new shape is a new room name. The host refuses at install a thread that breaks either.
+
+**Size.** medium
+
+**Read first.** `docs/reference/threads/rooms/overview.mdx` rules 8, 12 and 13 · `docs/reference/threads/manifest.mdx` "Refused when" · `docs/reference/threads/capabilities/data.mdx` rule 3 · `docs/reference/composer/connections.mdx` rule 13 and "The type of every name" · `host-old/src/threads/manifest.ts` · the release store, `host-old/src/threads/releases.ts` · `host-old/src/infrastructure/declared.ts` (`c.data.topics`, checked today with `anything`)
+
+**Finished shape.**
+
+Exists after this step:
+- At install, host-old compares each room's `body` schema with the same room in every stored release of that thread, and refuses a changed one, naming the room (rooms rule 12). A new room name is accepted, and an identical re-install is.
+- A data topic declares its item's `body` as a JSON Schema in the manifest's `data.topics`, and a manifest with an untyped topic is refused at install (rooms rule 13; data rule 3; manifest "Refused when"). The spec's capabilities shape gains the field.
+- Each data room's items are checked against the topic's schema at publish, in place of today's `anything` in `declared.ts` (rooms rule 8).
+- The fixture threads and shipped threads with data topics declare their schemas: `news-feed`, and any other the tests install.
+
+Gone after this step:
+- `anything` as a data room's check in `host-old/src/infrastructure/declared.ts`.
+
+**Spikes.** None.
+
+**Do.**
+- [ ] Failing tests for each Done-when case, named for their rules.
+- [ ] The topic's `body` in the spec's capabilities shape, and the refusal at install.
+- [ ] The comparison against stored releases, at install.
+- [ ] The publish check from the topic's schema.
+- [ ] Schemas on the fixtures' topics.
+
+**Waits on you.** Nothing: the owner set both rules on 2026-11-13.
+
+**Done when.**
+- An update changing the body of the bar room, `market.<thread>.{assets}.bar.{interval}`, is refused at install, naming it; the same update with the new shape under `….bar.{interval}.v2` is accepted; an identical re-install is accepted.
+- A thread with an untyped data topic is refused at install, and a topic item whose body doesn't fit its schema is refused at publish.
+- The cases of rooms overview rules 12 and 13 pass in `host-old/tests/capabilities.test.ts` and `host-old/tests/bus.test.ts`.
 
 ---
 
@@ -383,7 +409,7 @@ Gone after this step: nothing.
 
 **Size.** large
 
-**Read first.** [The runtime](../docs/reference/composer/runtime.mdx) · [the composer's rules](../docs/reference/composer/overview.mdx) · [missions](../docs/reference/composer/missions.mdx), rules 6 and 8 · [the composer's shape](#the-composers-shape)
+**Read first.** [The runtime](../docs/reference/composer/runtime.mdx), running each formula ([CEL](../docs/reference/composer/cel.mdx)) on every event · [the composer's rules](../docs/reference/composer/overview.mdx) · [missions](../docs/reference/composer/missions.mdx), rules 6 and 8 · [the composer's shape](#the-composers-shape)
 
 **Finished shape.**
 
@@ -2499,7 +2525,7 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | The strategy's shapes | `packages/spec/shapes/` and `packages/spec/schemas/`: the strategy file, connections, blocks, groups and the composer's call values, held by `bun test` in `packages/spec` | drawn by the studio (9.2e). Duplicate titles are now refused by `check` (6.4a); the other two rules only the zod source refuses must be said again (6.6b, 8.2a). The strategy file page "Settled" once decisions 1, 2, 3 and 17 are answered | 6.6b, 8.2a, 9.2e |
 | The bus's shapes | `packages/spec/shapes/` (`room`, `error`, `manifest`, `rooms/`, `tools/`, `journal`) and their schemas, imported by host-old as `@agentix/spec`: the manifest, the market tools, the report, the statement, the asset list and the journal's writer types; the manifest's old bus fields gone, the spot order's own `type` and `stop_loss` inside the host, and host-old's own report and statement fields on the pages (6.2e) | the journal types still written in their old shape moved to the page's (6.7b, 6.7c, 6.8b) | 6.7b, 6.7c, 6.8b |
 | The docs test themselves | `bun test` in `packages/spec`: `closure.test.ts` (checks 1, 2, 7 and 8, rule numbering, and every page's cases named), `examples.test.ts` (every JSON example in the reference checked against its schema), and a field snippet per shape in `docs/snippets/schema/` | the case files the Cases pages name, each written by the step its page names (6.3, 6.4b, 6.5, 6.6a, 6.7c, 6.7d, 9.2a, 12.3a); field tables beyond the tool pages made from snippets as their shapes gain the tables' words (each owning step) | 6.3, 6.4b, 6.5, 6.6a, 6.7c, 6.7d, 9.2a, 12.3a |
-| The composer's crate | `packages/composer`: one `wasm32-unknown-unknown` module with every library the composer will use, `check` refusing a file its schema refuses with the block's number, its other calls as stubs, tree numbering and selector matching and save checks (6.4a), formulas compiled and run with `$()`, the five list functions, the three checks, the cost limit and the names each reads, and `threshold` (6.5), structs made from the schemas, and `agx.json` with its four bindings; `cargo test` and `bun run build:composer` | the surface's checks (6.3, 6.4b), the dry run on a connection's schema among them (6.3); the loop behind `load`, `take`, `next` and `answer` (6.6a, 6.6b); the agent channel's binding, named `agentix:agent` here, on its page (6.7d); run by the host in workerd, its manifest read, and the strategy cases run through the built module in `bun run test` (6.8b) | 6.3, 6.4b, 6.6a, 6.6b, 6.7d, 6.8b |
+| The composer's crate | `packages/composer`: one `wasm32-unknown-unknown` module with every library the composer will use, `check` refusing a file its schema refuses with the block's number, its other calls as stubs, tree numbering and selector matching and save checks (6.4a), formulas compiled and run with `$()`, the five list functions, the three checks, the cost limit and the names each reads, and `threshold` (6.5), the connections read with the surface, their four names, the wake rules, `each` with `{ jobs }`, and the trade connection's checks (6.3), a whole-number literal above 2^53 refused (6.3), structs made from the schemas, and `agx.json` with its four bindings; `cargo test` and `bun run build:composer` | one engine, `cel-core` pinned to unreleased PR 75 revision `c0ae6f9`, and complete `names` (6.3c); the pin moved to a release once PR 75 merges (6.3c's follow-up, written when it merges); the surface's order checks (6.4b); the loop behind `load`, `take`, `next` and `answer` (6.6a, 6.6b); the agent channel's binding, named `agentix:agent` here, on its page (6.7d); run by the host in workerd, its manifest read, and the strategy cases run through the built module in `bun run test` (6.8b) | 6.3c, 6.4b, 6.6a, 6.6b, 6.7d, 6.8b |
 | The law pages on the new design | `docs/reference/laws/state-machine.mdx` and `permutations.mdx`: missions that explore and go live, blocks with seven states, one scout with no state; `bun run state:check` | the new machines built, each held to its diagram: blocks (6.4b), the runtime's asks (6.6a, 6.6b), missions and the scout (6.7a to 6.7d); S1 to S13 and L1 to L3 checked on the real code by the simulator (11.1a to 11.1c) | 6.4b, 6.6a, 6.6b, 6.7a, 6.7b, 6.7c, 6.7d, 11.1a, 11.1b, 11.1c |
 | Tests in the studio | `POST /tests`, `GET /tests/:id`, `POST /tests/:id/cancel` | a test is the whole deployment, on one pair, in a sandbox: it becomes a replay through the composer. A screen | 6.10a, 9.2e |
 | A host's insides | `GET /bus`, `GET /sandboxes`, `POST /orbs/:id/drills` | nothing: for authors and tests, so no screen | — |
@@ -2511,7 +2537,7 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | The scout before an opening | `sectors.scout_on`, and `judge()` at the door | one scout per mission, which speaks only when a block asks | 6.7b, 6.8c |
 | Outbound network | `hosts` in the manifest | showing them at install | 9.2d |
 | Paper orbs | `mode: paper` | report what they can't tell you. Limit orders | 8.1a, 9.4b |
-| Portfolio modes | `modes/`, and `trade` in a manifest. `spot` is built, and 16 others are specs | A mode's test part: the test engine and the paper venue still simulate spot's fields, and `agx test`'s order checks speak spot. A trade per coin on a connection (6.3). Showing a thread's modes at install (9.2d). Each mode as trading needs it, with its reads per kind (`marks`, `funding`, `sized_quotes`), `trade` gaining `mode` when a kind has two, its order types checked, and a kill's `flatten` for a mode that can't close at once, such as `stake` (12.1) | 6.3, 6.10b, 9.2d, 12.1 |
+| Portfolio modes | `modes/`, and `trade` in a manifest. `spot` is built, and 16 others are specs; a trade per coin on a connection, a spot list of two checked through `each` (6.3) | A mode's test part: the test engine and the paper venue still simulate spot's fields, and `agx test`'s order checks speak spot. Showing a thread's modes at install (9.2d). Each mode as trading needs it, with its reads per kind (`marks`, `funding`, `sized_quotes`), `trade` gaining `mode` when a kind has two, its order types checked, and a kill's `flatten` for a mode that can't close at once, such as `stake` (12.1) | 6.10b, 9.2d, 12.1 |
 | `binance-testnet` | shipped with Agentix, attached only when you make an orb on it | the rows in 9.6a and 9.6b. Whether a testnet thread ships to everyone, or moves to the store (decision 24, 9.6b). Its key typed through a `connect` panel (13.4) | 9.6a, 9.6b, 13.4 |
 | Reconciliation | runs by itself | adopting a foreign position | 9.4a |
 

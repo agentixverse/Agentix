@@ -108,6 +108,8 @@ Each worker has one private Unix socket, which the kit owns. The host sends thre
 9. A room with `{orb}` in its name is private. The host fills it in, and only that orb's listeners may join. A journal room is private to its sector in the same way.
 10. The host keeps the newest message per room and no history. The past is the thread's `history` tool.
 11. A thread reaches another thread only through the host, with the same two verbs, and only the rooms and tools its manifest names.
+12. **A released room's body schema never changes.** A new shape is a new room name, such as `data.cryptonews.news-sol.v2`. An update of a thread that changes the `body` of a room it already released is refused at install, naming the room. *Settled, not built: build plan 6.3b.*
+13. **Every room, topic and tool a thread declares has a JSON Schema,** so the composer knows the type of every name a strategy reads. A thread with an untyped one isn't installed. *Settled, not built: build plan 6.3b.*
 
 ## Example
 
@@ -149,6 +151,10 @@ These cases are run by `host-old/tests/bus.test.ts`, written by build plan 6.2a.
 | A venue pushes | it runs as a Durable Object with `preventEviction` |
 | A tool doesn't answer in time | the caller gets `timeout` |
 | A venue is down | the room's message is `venue_down`, until a list can be published again |
+| An update changes the `body` of `market.binance.{assets}.bar.{interval}` | refused at install, naming the room: rule 12 (6.3b) |
+| The same update publishes the new shape as `….bar.{interval}.v2` | installed: a new room. Old deployments keep reading the old one |
+| A data topic with no body schema | the thread isn't installed: rule 13 (6.3b) |
+| A topic's item whose body doesn't fit its schema | refused at publish, delivered to nobody: rules 8 and 13 (6.3b) |
 
 ## Errors
 

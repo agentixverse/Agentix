@@ -3,7 +3,7 @@ title: "CEL"
 description: "The formulas that decide what may pass. A formula gives an answer, and the block decides what to do with it."
 ---
 
-<Note>**Settled, partly built.** Built in the composer (build plan 6.5): compiling and running, `$("…")` with a literal selector, the five list functions, the three checks, the cost limit, and the names each formula reads. `check` makes the checks a file can make alone; the dry run on a connection's schema waits for the surface (6.3). A formula is run by the loop from 6.6a. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built in the composer (build plan 6.5): compiling and running, `$("…")` with a literal selector, the five list functions, the three checks, the cost limit, and the names each formula reads. `check` makes the dry run on each connection's schema from the surface (6.3). A formula is run by the loop from 6.6a. [How to read the spec](/reference/conventions).</Note>
 
 ## Fields
 
@@ -42,7 +42,7 @@ description: "The formulas that decide what may pass. A formula gives an answer,
 6. **A formula is parsed once and run many times.** `Program::compile(text)` at save; `program.execute(&context)` on each event.
 7. **A formula that can't give an answer of the right type is can't say.** It is journaled, it blocks an entry, and it holds an exit.
 8. **Every formula is under a cost limit of 100,000, counted at save.** Cost is the formula's size times the sizes of the lists it nests through, a list's size being its connection's `last`, or the room's `max` when `last` is left out. Over the limit, it is refused with its cost and the limit.
-9. **A number is a decimal, and a whole number is not mixed with one in arithmetic.** Every number a formula reads from a connection, `self` or a store is a decimal, however the JSON wrote it. A whole number written in a formula is refused at save when arithmetic puts it beside a decimal, with the reason to write it as a decimal: `2.0 * atr14.latest`, not `2 * atr14.latest`. A comparison mixes them freely: `3 > 2.5` and `2 == 2.0` are true.
+9. **A number is a decimal, and a whole number is not mixed with one in arithmetic.** Every number a formula reads from a connection, `self` or a store is a decimal, however the JSON wrote it. A whole number written in a formula is refused at save when arithmetic puts it beside a decimal, with the reason to write it as a decimal: `2.0 * atr14.latest`, not `2 * atr14.latest`. A comparison mixes them freely: `3 > 2.5` and `2 == 2.0` are true. A whole number written in a formula above 2^53 (9007199254740992) in magnitude is refused at save as too large to compare exactly, since a decimal can't hold every whole number past it; money, which can be larger, stays a whole-number string handled by the door, not by a formula.
 
 ## Money too big for a number
 
@@ -69,5 +69,6 @@ These cases are `packages/spec/cases/cel.json`, written and run by build plan 6.
 | `sol.latest.body.close - 2.0 * atr14.latest` | accepted |
 | A bar's close written `3598` in the JSON | read as `3598.0`: rule 9 |
 | `3 > 2.5`, `2 == 2.0` | true: a comparison mixes them |
+| `sol.latest.body.close > 9007199254740993` | refused at save: too large to compare exactly. Rule 9 |
 | `"$("` inside a string | left alone: only `$("…")` outside a string is a selector |
 
