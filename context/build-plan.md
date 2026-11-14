@@ -148,8 +148,8 @@ The docs are already written on the answer shown, so no step waits for your answ
 | 10 | Two blocks set the same property in one cycle. Which wins? A block is switched off while it waits. What then? A switches B and B switches A. What then? | **Decided 2026-11-14: yes,** as written: sets take effect at commit, the later in tree order wins, and a block switched off while waiting keeps its ask (blocks rules 13 to 16). Built so in 6.4b | — |
 | 11 | "No return" and "drain" both mean "when this passes, switch those off". Do they become plain `set`? | **Decided 2026-11-14: yes,** as written: `no_return` stays its own field, since a selector can't say "every block before this one". There is no `drain`. Built so in 6.4b | — |
 | 12 | May the scout change a running strategy? | **Decided 2026-11-14: yes,** as written: only a value you bound to a range. Built so in 6.4b, where nothing but a `set` of `active` changes a running block | 6.7d |
-| 13 | How long does the runtime wait for a tool before going on without it? | 2 seconds | 6.6a |
-| 14 | Events arrive faster than they are handled. What is dropped? | waiting messages of one room merge into the newest. Nothing from the door, the scout or you is ever dropped | 6.6a |
+| 13 | How long does the runtime wait for a tool before going on without it? | **Decided 2026-11-14: yes, as written,** 2 seconds | 6.6a |
+| 14 | Events arrive faster than they are handled. What is dropped? | **Decided 2026-11-14: yes, as written,** waiting messages of one room merge into the newest. Nothing from the door, the scout or you is ever dropped | 6.6a |
 | 15 | Which data tools does the scout get? | **Decided 2026-11-13: yes, as written:** every tool that only reads, under its thread's name, plus one tool to listen to a room. The reading part is built in 6.2d; the listening tool is 6.7b's | 6.7b |
 | 16 | The scout is down while a block sends it a note. Kept or lost? | kept: the note is a journal entry | 6.7b, 6.7d |
 | 17 | What is in the first version and what waits? | **Decided 2026-11-12: yes,** the "In v1" table on each composer page | — |
