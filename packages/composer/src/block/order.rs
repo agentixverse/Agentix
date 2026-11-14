@@ -1,0 +1,113 @@
+//! `order`: asks the door for the mode's order, and never acts itself (order rule 7). Its fields are a value
+//! or `{ cel }`, each formula run when it asks and the values checked then (order rule 2; spot rule 9). A
+//! quantity or a price is passed as the number its formula gives, for the host to put on the lot step and
+//! the tick (order rules 9 and 11, build plan 6.8a). It passes on the door's first answer that the order
+//! stands (order rule 10).
+//!
+//! At save: only the order types its thread declares (order rule 1), and an attachment only with `brackets`
+//! (order rule 6; spot rule 7). That `via` names a trade connection is connections rule 14's check.
+//!
+//! Spec: docs/reference/composer/blocks/order.mdx; docs/reference/modes/spot/overview.mdx rules 3, 7, 8, 9.
+use super::{Act, Run};
+use crate::connection::{self, Kind};
+use crate::file::Refusal;
+use crate::formula::Wants;
+use crate::shapes::{DoorStatus, To};
+use crate::tree::Node;
+use ego_tree::{NodeId, Tree};
+use serde_json::{json, Map, Value};
+
+/// The fields whose formulas give a number: a quantity or a price.
+const NUMBERS: [&str; 4] = ["qty", "quote_qty", "price", "trigger_price"];
+const ATTACHMENTS: [&str; 2] = ["stop_loss", "take_profit"];
+
+/// Whether an order of this type rests at the venue: every type but `market`.
+pub fn rests(order_type: &str) -> bool {
+    order_type != "market"
+}
+
+pub fn turn(run: &mut Run, id: NodeId) -> Act {
+    let block = run.json(id);
+    let fields = block.get("fields").cloned().unwrap_or(json!({}));
+    let order = match resolve(run, id, &fields, "") {
+        Ok(v) => v,
+        // A formula that can't say holds the order: no entry goes out (logic rule 1).
+        Err(Problem::CantSay(why)) => return Act::Hold(format!("can't say: {why}")),
+        Err(Problem::Bad(why)) => return Act::Fail(why),
+    };
+    Act::Ask(To::Door, json!({ "via": block.get("via").cloned().unwrap_or(Value::Null), "order": order }))
+}
+
+enum Problem {
+    CantSay(String),
+    Bad(String),
+}
+
+/// Each field's value: a formula run, a value as written. A quantity or a price must be a number above 0.
+fn resolve(run: &Run, id: NodeId, v: &Value, key: &str) -> Result<Value, Problem> {
+    match v {
+        Value::Object(o) if o.len() == 1 && o.get("cel").is_some_and(Value::is_string) => {
+            let wants = if NUMBERS.contains(&key) { Wants::Number } else { Wants::Any };
+            let got = run.formula(id, o["cel"].as_str().unwrap(), wants).map_err(Problem::CantSay)?;
+            if NUMBERS.contains(&key) && !got.as_f64().is_some_and(|n| n.is_finite() && n > 0.0) {
+                return Err(Problem::Bad(format!("{key} is {got}: a quantity or a price must be a number above 0")));
+            }
+            Ok(got)
+        }
+        Value::Object(o) => {
+            let mut out = Map::new();
+            for (k, x) in o {
+                out.insert(k.clone(), resolve(run, id, x, k)?);
+            }
+            Ok(Value::Object(out))
+        }
+        Value::Number(n) if NUMBERS.contains(&key) && n.as_f64().is_none_or(|n| n <= 0.0) => Err(Problem::Bad(format!("{key} is {n}: a quantity must be above 0"))),
+        other => Ok(other.clone()),
+    }
+}
+
+/// The door's answer: `Some(true)` the order stands (filled, in whole or in part, for a type that doesn't
+/// rest; resting, or filled, for one that does), `Some(false)` it failed, `None` not yet (order rule 10).
+pub fn stands(block: &Value, status: DoorStatus, filled: Option<&str>) -> Option<bool> {
+    let resting_type = block.get("fields").and_then(|f| f.get("type")).and_then(Value::as_str).is_some_and(rests);
+    let some_filled = filled.and_then(|f| f.parse::<f64>().ok()).is_some_and(|f| f > 0.0);
+    match status {
+        DoorStatus::Done => Some(true),
+        DoorStatus::Resting if resting_type || some_filled => Some(true),
+        DoorStatus::Sent | DoorStatus::Resting if some_filled => Some(true),
+        DoorStatus::Refused | DoorStatus::Failed => Some(false),
+        _ => None,
+    }
+}
+
+/// The checks at save that need the surface (order "Refused when").
+pub fn check(doc: &Value, tree: &Tree<Node>, surface: &Value) -> Vec<Refusal> {
+    let connections = connection::read(doc);
+    let mut out = vec![];
+    for n in crate::tree::in_order(tree) {
+        let node = n.value();
+        if node.kind.as_deref() != Some("order") {
+            continue;
+        }
+        let block = doc.pointer(&node.pointer).unwrap_or(&Value::Null);
+        let refuse = |field: &str, reason: String| Refusal { block: Some(node.number.clone()), pointer: format!("{}/{field}", node.pointer), reason };
+        let via = block.get("via").and_then(Value::as_str).unwrap_or("");
+        // A `via` that names no trade connection is refused by connections rule 14 (connection.rs, `named`).
+        let Some(Kind::Trade { trade, mode, .. }) = connections.get(via).map(|c| &c.kind) else { continue };
+        if !connection::has_surface(surface) {
+            continue;
+        }
+        let declared = &surface["trading"][trade][mode];
+        let order_type = block.pointer("/fields/type").and_then(Value::as_str).unwrap_or("");
+        let types: Vec<&str> = declared.get("order_types").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+        if !types.contains(&order_type) {
+            out.push(refuse("fields/type", format!("{trade} doesn't declare the order type {order_type} for {mode}: it serves {}", types.join(", "))));
+        }
+        if declared.get("brackets") != Some(&Value::Bool(true)) {
+            for a in ATTACHMENTS.iter().filter(|a| block.pointer(&format!("/fields/{a}")).is_some()) {
+                out.push(refuse(&format!("fields/{a}"), format!("an attached {a} needs a thread that declares brackets, and {trade} doesn't: make it its own order block")));
+            }
+        }
+    }
+    out
+}

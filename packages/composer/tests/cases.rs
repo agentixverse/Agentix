@@ -3,7 +3,7 @@
 //!
 //! A case `refused_by: "schema"` is refused here. A case refused by the zod source alone, or by a check a
 //! later step makes (`refused_by: "source"` or `"check"`), passes the schema, so it passes here until the
-//! step it names is built: two titles alike is 6.4a's (built), an `if` with no `else` 6.6b's, the `each`
+//! step it names is built: two titles alike is 6.4a's (built), an `if` with no `else` 6.4b's (built), the `each`
 //! checks 6.3's.
 // proves: composer/strategy-file.3, composer/strategy-file.4, composer/strategy-file.5
 use agentix_composer::{check, file, shapes};
@@ -12,7 +12,7 @@ use std::fs;
 use std::path::PathBuf;
 
 /// The steps whose checks `check` makes now.
-const BUILT: [&str; 2] = ["6.4a", "6.3"];
+const BUILT: [&str; 3] = ["6.4a", "6.3", "6.4b"];
 
 fn spec() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../spec")
@@ -477,4 +477,119 @@ fn room_schema_local_refs_are_used_for_formula_checks() {
     let why = formula::refused("true || bars.latest.body.clos > 0.0", &names, &blocks, formula::Wants::Bool);
     assert!(why.as_deref().is_some_and(|s| s.contains("clos")), "{why:?}");
     assert!(formula::refused("bars.latest.body.close >= 0.0", &names, &blocks, formula::Wants::Bool).is_none());
+}
+
+/// Every row of blocks "Cases", logic, listen, order "Refused when", and the line, if and all rules
+/// (packages/spec/cases/blocks.json). A `check` case is a file on its surface; a `run` case steps one
+/// mission through events, each pass checked against what it `expect`s. A reply's `"@1.2"` is the ask
+/// block 1.2 has out.
+// proves: composer/blocks/overview.3, composer/blocks/overview.6, composer/blocks/overview.8, composer/blocks/overview.13, composer/blocks/overview.16, composer/groups/if.2, composer/blocks/order.10
+#[test]
+fn every_block_case() {
+    use agentix_composer::block::{Mission, Step};
+    use agentix_composer::{group, tree};
+    let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/blocks.json")).unwrap()).unwrap();
+    assert!(cases.len() >= 30, "{} cases", cases.len());
+    let mut wrong = vec![];
+    for c in &cases {
+        let name = c["name"].as_str().unwrap();
+        if let Some(k) = c.get("check") {
+            let answer: Value = serde_json::from_str(&check(&k["strategy"].to_string(), &k["surface"].to_string())).unwrap();
+            let because = c["because"].as_str().unwrap_or("");
+            let ok = if c["passed"] == true {
+                answer["passed"] == true
+            } else {
+                answer["passed"] == false
+                    && answer["refusals"].as_array().unwrap().iter().any(|r| r["reason"].as_str().unwrap().contains(because) && (c.get("block").is_none() || r["block"] == c["block"]))
+            };
+            if !ok {
+                wrong.push(format!("{name}: {answer}"));
+            }
+            continue;
+        }
+        let r = &c["run"];
+        let doc = json!({ "tree": r["tree"] });
+        let t = tree::read(&doc).unwrap();
+        let mut m = Mission::new(1, &t);
+        let mut last_ids: std::collections::BTreeMap<String, String> = Default::default();
+        for (i, s) in r["steps"].as_array().unwrap().iter().enumerate() {
+            let at = format!("{name}, step {}", i + 1);
+            let e = &s["expect"];
+            let passed = if s["close"] == true {
+                group::close(&mut m);
+                group::Passed::default()
+            } else {
+                let mut step: Step = serde_json::from_value(json!({
+                    "event": format!("e{}", i + 1), "now": s["now"].as_i64().unwrap_or(i as i64 * 1000),
+                    "names": s.get("names").cloned().unwrap_or(json!({})), "new": s.get("new").cloned().unwrap_or(json!([])),
+                    "holds": s["holds"] == true, "in_flight": s["in_flight"] == true,
+                })).unwrap();
+                for reply in s["replies"].as_array().into_iter().flatten() {
+                    let mut reply = reply.clone();
+                    if let Some(block) = reply["ask"].as_str().and_then(|a| a.strip_prefix('@')) {
+                        reply["ask"] = json!(m.blocks[block].out.as_ref().map(|o| o.id.clone()).unwrap_or_default());
+                    }
+                    step.replies.push(serde_json::from_value(reply).unwrap());
+                }
+                group::pass(&doc, &t, &mut m, &step)
+            };
+            let said = format!("{:#?}", passed.trace);
+            for (n, want) in e["states"].as_object().into_iter().flatten() {
+                if m.state(n).word() != want.as_str().unwrap() {
+                    wrong.push(format!("{at}: {n} is {}, wants {want}; trace {said}", m.state(n).word()));
+                }
+            }
+            for (n, want) in e["runs"].as_object().into_iter().flatten() {
+                if Some(m.blocks[n].runs) != want.as_u64() {
+                    wrong.push(format!("{at}: {n} ran {}, wants {want}", m.blocks[n].runs));
+                }
+            }
+            for (n, want) in e["active"].as_object().into_iter().flatten() {
+                if Some(m.blocks[n].active) != want.as_bool() {
+                    wrong.push(format!("{at}: {n} active {}, wants {want}; trace {said}", m.blocks[n].active));
+                }
+            }
+            for want in e["trace"].as_array().into_iter().flatten() {
+                if !passed.trace.iter().any(|l| l.contains(want.as_str().unwrap())) {
+                    wrong.push(format!("{at}: no trace line says {want}: {said}"));
+                }
+            }
+            if let Some(asks) = e["asks"].as_array() {
+                let out = serde_json::to_value(&passed.outbox).unwrap();
+                let fits = |want: &Value, got: &Value| -> bool {
+                    fn sub(w: &Value, g: &Value) -> bool {
+                        match (w, g) {
+                            (Value::Object(w), Value::Object(g)) => w.iter().all(|(k, v)| g.get(k).is_some_and(|x| sub(v, x))),
+                            (Value::Number(a), Value::Number(b)) => (a.as_f64().unwrap() - b.as_f64().unwrap()).abs() < 1e-9,
+                            _ => w == g,
+                        }
+                    }
+                    got["block"] == want["block"] && got["to"] == want["to"] && sub(&want.get("body").cloned().unwrap_or(json!({})), &got["body"])
+                };
+                if out.as_array().unwrap().len() != asks.len() || !asks.iter().all(|w| out.as_array().unwrap().iter().any(|g| fits(w, g))) {
+                    wrong.push(format!("{at}: the outbox is {out}, wants {}", Value::Array(asks.clone())));
+                }
+            }
+            for (n, keys) in e["body_keys"].as_object().into_iter().flatten() {
+                let body = passed.outbox.iter().find(|a| a.block == *n).map(|a| a.body.clone()).unwrap_or_default();
+                let mut got: Vec<&String> = body.as_object().map(|o| o.keys().collect()).unwrap_or_default();
+                got.sort();
+                if json!(got) != *keys {
+                    wrong.push(format!("{at}: {n}'s ask carries {got:?}, wants {keys}"));
+                }
+            }
+            if let Some(n) = e["new_ask_id"].as_str() {
+                let now = m.blocks[n].out.as_ref().map(|o| o.id.clone());
+                if now.is_none() || now.as_ref() == last_ids.get(n) {
+                    wrong.push(format!("{at}: {n}'s retry kept the id {now:?}"));
+                }
+            }
+            for (n, p) in &m.blocks {
+                if let Some(o) = &p.out {
+                    last_ids.insert(n.clone(), o.id.clone());
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

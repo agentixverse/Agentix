@@ -5,14 +5,19 @@
 //! selectors its blocks write (6.4a), and its formulas (6.5). The surface's checks are build plan 6.3 and 6.4b, and the loop
 //! (`load`, `take`, `next`, `answer`) 6.6a. `threshold` is 6.5 with 6.8b.
 //!
+//! One pass of a mission over the tree, with the blocks' seven states, is `group::pass` (6.4b); the loop hands
+//! it its events from 6.6a.
+//!
 //! The host reaches it through WebAssembly exports that pass JSON text: `composer_alloc` and `composer_free` for memory (not `alloc` and `free`, which would replace the C library's in a native build), and
 //! one export per call. A call's answer is returned as `pointer << 32 | length`, freed by the host.
 //!
 //! Spec: context/build-plan.md, "The composer's shape" and "The composer's calls";
 //! docs/reference/composer/overview.mdx, rule 2.
+pub mod block;
 pub mod connection;
 pub mod file;
 pub mod formula;
+pub mod group;
 pub mod select;
 pub mod shapes;
 pub mod tree;
@@ -35,13 +40,15 @@ pub fn check(file: &str, surface: &str) -> String {
         if let Some(tree) = serde_json::from_str::<Value>(file).ok().as_ref().and_then(tree::read) {
             refusals.extend(tree::titles(&tree));
             refusals.extend(select::check(&tree));
+            refusals.extend(group::when::check(&tree, &serde_json::from_str::<Value>(file).unwrap_or_default()));
             let doc: Value = serde_json::from_str(file).unwrap_or_default();
             let in_file = formula::check(&doc, &tree);
-            // The surface's checks, and those JSON Schema can't follow through `each` (6.3). One refusal per
-            // cause: a formula the file check refused isn't refused again (the master's review 1).
+            // The surface's checks, and those JSON Schema can't follow through `each` (6.3), then an order's
+            // type and attachments (6.4b). One refusal per cause: a formula the file check refused isn't
+            // refused again (the master's review 1).
             let refused: std::collections::BTreeSet<String> = in_file.iter().map(|r| r.pointer.clone()).collect();
             refusals.extend(in_file);
-            for r in connection::check(&doc, &tree, &surface) {
+            for r in connection::check(&doc, &tree, &surface).into_iter().chain(block::order::check(&doc, &tree, &surface)) {
                 if !refused.contains(&r.pointer) && !refusals.contains(&r) {
                     refusals.push(r);
                 }

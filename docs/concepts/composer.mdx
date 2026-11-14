@@ -3,7 +3,7 @@ title: "The composer"
 description: "One Rust program, built to WebAssembly, that runs a strategy as a tree of blocks kept as data. Threads carry data in and orders out, CEL decides what may pass, and money moves only through the door."
 ---
 
-<Note>**Settled, partly built.** Build plan 6.4b to 6.10b; its connections, formulas, tree and selectors are built in the composer (6.3, 6.5, 6.4a). What runs today is the simpler engine it replaces, the reflex: blocks written as CEL formulas, run on each closed bar ([roadmap](/project/roadmap)). [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Build plan 6.4c to 6.10b; its connections, formulas, tree, selectors, blocks and groups are built in the composer (6.3, 6.5, 6.4a, 6.4b). What runs today is the simpler engine it replaces, the reflex: blocks written as CEL formulas, run on each closed bar ([roadmap](/project/roadmap)). [How to read the spec](/reference/conventions).</Note>
 
 **A strategy is a tree of blocks, the way a web page is a tree of elements.** Each block has a type, fields and a place in the tree, and any block can be found, read or changed by a selector. The composer is the one program that runs every strategy. Nobody writes a strategy as a program: you, or an agent, fill in blocks.
 

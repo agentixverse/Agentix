@@ -3,7 +3,7 @@ title: "Blocks"
 description: "What a strategy is made of. A tree of three kinds of block, held in three kinds of group."
 ---
 
-<Note>**Settled, not built.** Build plan 6.4b. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built in the composer (build plan 6.4b): the properties, the seven states and every move, `bound`, the sets made at commit (rules 13 to 16), `no_return` (rule 8) and the catches, over one pass of a mission. Not built: the store's `keep` and the checks on `set` and `ask` (6.4c), and the loop that hands a pass its events (6.6a). [How to read the spec](/reference/conventions).</Note>
 
 A strategy is a tree. Its leaves are blocks. Its other nodes are groups. Each block can be found by a selector.
 
@@ -69,14 +69,14 @@ A field of a block is a value or a formula. A value connection is `written`, `op
 | State | Means | Moves to, and on what |
 |---|---|---|
 | `idle` | its turn hasn't come | `listening`, when the block before it in its `line` passes, or its group starts |
-| `listening` | it reads events | `passed`, when its formula passes and it asks nothing; `waiting`, when it passes and asks the door or the scout; `spent`, when its `ttl` runs out |
+| `listening` | it reads events | `passed`, when its formula passes and it asks nothing; `waiting`, when it passes and asks the door or the scout; `spent`, when its `ttl` runs out; `idle`, when its `all` ends or its `if` takes another branch, since it won't be run |
 | `waiting` | it asked the door or the scout | `passed`, on a yes, a fill or the door's acceptance ([the order block](/reference/composer/blocks/order), rule 10); `listening`, on a no from the scout; `failed`, on a refusal, an error or the deadline |
 | `passed` | done, for this pass of its group | `listening` again, when its `bound` allows another pass and its group starts again; else `spent` |
 | `spent` | its bound is used up | nothing: a new deployment starts it `idle` |
 | `locked` | a block after it with `no_return` passed | `idle`, when its mission is closed |
 | `failed` | an ask failed | by its catch: `listening` again for `retry`; the named block `listening` for `back`; its group ends for `end_group`; its group `failed` for `up`, and so on up to the scout and you |
 
-A group starts again when its last child has passed, only if it is the top of the tree or inside a `line` that starts it again. A new mission starts every block `idle`.
+A group starts again when its last child has passed, only if it is the top of the tree or inside a `line` that starts it again. A new mission starts every block `idle`. A top that starts again runs its blocks on the next event, so a pass always ends. An answer that sends a block back to `listening` or `idle` doesn't run it again in that pass: it waits for its next event, so a no is not asked again at once.
 
 ### Numbers
 
@@ -167,7 +167,7 @@ Clicking a block shows its fields, its properties, its store, its directions, an
 
 ### Cases
 
-These cases are `packages/spec/cases/blocks.json`, written and run by build plan 6.4b.
+These cases are `packages/spec/cases/blocks.json`, written and run by build plan 6.4b, with each rule's own cases.
 
 Each thing a strategy needs to say, and the block that says it.
 

@@ -698,6 +698,15 @@ Assets in a list, and a trade as its mode's own JSON.
 
 - **Changed from the plan:** the comparison is with every stored release of the thread, not only the installed one, so a shape released once can't come back changed after an update in between.
 
+### 6.4b · Blocks and groups run, with their seven states
+
+*Done 2026-11-14, in about two and a half hours of the worker's time.*
+
+**What was built.** One pass of one mission over the tree, in the composer: `block/` holds the properties, the seven states and every move of the blocks page's States table, `bound` (`once`, `max`, `ttl`, `cooldown`, none meaning once), the catches (`retry`, `back`, `end_group`, `up`), ask ids hashed from mission, block, event and try, and the three blocks (`logic`, `listen`, `order`); `group/` holds `line`, `if` and `all`, and the commit, where sets apply in tree order, the later winning and both traced, and `no_return` locks every block before it. An order block passes on the door's first answer that the order stands. At save, an `if` must end in an `else`, and an order must name a trade connection, a type its thread declares, and an attachment only with `brackets`. `packages/spec/cases/blocks.json` holds 43 cases, 12 at save and 31 that step a mission through events.
+
+- **Decided by the owner:** decisions 10, 11, 12, 40 and 41, "Yes, all as written" (2026-11-14).
+- **Changed from the plan:** the scout's deadline sends its block back to `listening`, as logic rule 4 says, not to `failed`. A block an answer sends back to `listening` or `idle` waits for its next event, and a top that starts again runs on the next event, so a pass always ends; the blocks page says both. Blocks rules 5 (the store) and line rule 2 (copies under `each`) are proven by 6.4c and 6.6a, which build them.
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.

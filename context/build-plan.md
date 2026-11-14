@@ -39,9 +39,9 @@ The sizes are guesses, measured against what already happened: the old host, eve
 |---|---|---|---|
 | Small | 2 | up to an hour | about 2 hours |
 | Medium | 17 | one to two hours | about 25 hours |
-| Large | 25 | two to four hours | about 75 hours |
+| Large | 24 | two to four hours | about 72 hours |
 
-**Phases 6 to 11, 44 steps, about 102 hours, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
+**Phases 6 to 11, 43 steps, about 99 hours, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
 
 When a step finishes, the history records how long it really took, and the guesses for the steps after it are corrected from that.
 
@@ -50,8 +50,8 @@ When a step finishes, the history records how long it really took, and the guess
 | | |
 |---|---|
 | Built | sectors, orbs, threads in sandboxes, the door, the kill switch, reconciliation, the paper venue, tests in the studio, and strategies as flat blocks. `spot` is the one built mode, and it has traded on the Binance test network |
-| Written but not built | the composer's connections, formulas and runtime, the order block, mission journals and one scout per mission. Phase 6's foundation and rooms and tools are built; the tree and selector checks are in review |
-| Next | step 6.4b |
+| Written but not built | the composer's connections, formulas and runtime, the order block, mission journals and one scout per mission. Phase 6's foundation and rooms and tools are built; in the composer, the tree, selectors, formulas, connections, blocks and groups are built |
+| Next | step 6.4c |
 
 | Phase | Is | Steps | Size |
 |---|---|---|---|
@@ -145,9 +145,9 @@ The docs are already written on the answer shown, so no step waits for your answ
 | 7 | A tool is named for its thread, such as `binance.bars`. Keep that? | yes; built so in 6.2b | — |
 | 8 | Where are the coins written, and what runs once per coin? | **Decided 2026-11-13: yes,** as written: on the connection; a group marked `each` runs one copy per coin. Built so in 6.3 | — |
 | 9 | A thread update changes the shape of a room a running strategy reads. What happens? | **Decided 2026-11-13: yes,** as written: the deployment keeps the shapes it was checked against, and an update that removes or renames a room it reads waits for you (connections rule 13). A released room's shape never changes (6.3b). The surface is built (6.3); keeping its hash is 6.8b's | 6.8b |
-| 10 | Two blocks set the same property in one cycle. Which wins? A block is switched off while it waits. What then? A switches B and B switches A. What then? | sets take effect at commit, the later in tree order wins, and a block switched off while waiting keeps its ask (blocks rules 13 to 16) | 6.4b |
-| 11 | "No return" and "drain" both mean "when this passes, switch those off". Do they become plain `set`? | `no_return` stays its own field, since a selector can't say "every block before this one". There is no `drain` | 6.4b |
-| 12 | May the scout change a running strategy? | only a value you bound to a range | 6.4b, 6.7d |
+| 10 | Two blocks set the same property in one cycle. Which wins? A block is switched off while it waits. What then? A switches B and B switches A. What then? | **Decided 2026-11-14: yes,** as written: sets take effect at commit, the later in tree order wins, and a block switched off while waiting keeps its ask (blocks rules 13 to 16). Built so in 6.4b | — |
+| 11 | "No return" and "drain" both mean "when this passes, switch those off". Do they become plain `set`? | **Decided 2026-11-14: yes,** as written: `no_return` stays its own field, since a selector can't say "every block before this one". There is no `drain`. Built so in 6.4b | — |
+| 12 | May the scout change a running strategy? | **Decided 2026-11-14: yes,** as written: only a value you bound to a range. Built so in 6.4b, where nothing but a `set` of `active` changes a running block | 6.7d |
 | 13 | How long does the runtime wait for a tool before going on without it? | 2 seconds | 6.6a |
 | 14 | Events arrive faster than they are handled. What is dropped? | waiting messages of one room merge into the newest. Nothing from the door, the scout or you is ever dropped | 6.6a |
 | 15 | Which data tools does the scout get? | **Decided 2026-11-13: yes, as written:** every tool that only reads, under its thread's name, plus one tool to listen to a room. The reading part is built in 6.2d; the listening tool is 6.7b's | 6.7b |
@@ -173,8 +173,8 @@ The docs are already written on the answer shown, so no step waits for your answ
 | 37 | With one user and one token, is there a profile at all, and which notifications exist inside the app? | no profile; in-app notifications for issues and a block's question to you only | 9.1, 12.4c |
 | 38 | Which settings does the compliance officer have, and what is a role's model budget? | its model budget only: 200 model calls a day per sector, which you change | 9.2c |
 | 39 | When an orb with no trades open is archived and strategies still run there, does the app ask first? | yes | 9.2d |
-| 40 | When does a block's state move, and what is "its group starts again"? | the moves in the blocks page's States table | 6.4b |
-| 41 | When does an order block pass, so a resting stop doesn't time out? | on the door's first answer that the order stands: filled, or resting at the venue (order rule 10) | 6.4b |
+| 40 | When does a block's state move, and what is "its group starts again"? | **Decided 2026-11-14: yes,** as written: the moves in the blocks page's States table. Built so in 6.4b | — |
+| 41 | When does an order block pass, so a resting stop doesn't time out? | **Decided 2026-11-14: yes,** as written: on the door's first answer that the order stands: filled, or resting at the venue (order rule 10). Built so in 6.4b | — |
 | 42 | A price from a formula is rarely on the tick. Round it, or refuse it? | round it, toward the side that is safer (order rule 11) | 6.8a |
 | 43 | How big may a strategy grow? | 500 blocks and groups, 16 deep, 1,000 lists on one connection; a store holds 16 values of up to 1 KB each | 6.4c |
 | 44 | A formula's cost limit? | 100,000 (CEL rule 8). Built so in 6.5 | — |
@@ -250,45 +250,7 @@ One file per block and per group, so a new block is one new file and nothing els
 
 Steps 6.1e and 6.3 to 6.6b build the composer itself, in Rust, and can be tested with no host. Steps 6.2a to 6.2e moved the old host and its threads onto rooms and tools (built). Steps 6.7a to 6.10b join the composer to the host.
 
-**The order to build them in.** Mostly by number, with two changes: 6.4a, then 6.5, then 6.3, 6.3c and 6.3b (all five built), then 6.4b, since a connection's names are values a formula reads, so formulas come before connections, and both come before blocks run; and 6.7c before 6.7b, since the scout's journal needs the mission's states; 6.2e after 6.2d, which moved the last readers of the old addresses (built), so 6.2e can delete MCP outright. 6.1e needs 6.1a's schemas. 6.1d and 6.2a to 6.2e need nothing from the Rust steps, so a second worker can take them side by side with 6.1e to 6.6b.
-
-#### 6.4b Blocks and groups run, with their seven states
-
-**What it is.** The three blocks and the three groups behave as their pages say over one pass of the tree: `logic` and `listen` pass on their formula, `order` asks the door with fields that are values or formulas, a `line` runs in order, an `if` picks a branch, an `all` listens at once. Each block moves through its seven states.
-
-**Size.** large
-
-**Read first.** `docs/reference/laws/state-machine.mdx` "Block" (the machine this step builds) · `docs/reference/composer/blocks/overview.mdx` · `logic.mdx` · `listen.mdx` · `order.mdx` · `docs/reference/composer/groups/line.mdx`, `if.mdx`, `all.mdx` · `docs/reference/modes/spot/overview.mdx` rules 3, 7, 8, 9 · `docs/reference/composer/runtime.mdx` rules 3, 4, 8, 9 · `docs/reference/composer/overview.mdx` rules 12, 16, 17
-
-**Finished shape.**
-
-Exists after this step:
-- `packages/composer/src/block/logic.rs`, `listen.rs`, `order.rs`, one file each (plan "Where the files go"):
-  - `logic`: runs `pass`; `true` passes; a guard that isn't true or false is "can't say" (logic rules 1 and 2); `asks_scout` makes it ask and wait (logic "Fields");
-  - `listen`: reacts to new items on `on`; `notify` adds a note to the outbox (listen rules 1 and 2, sending is 6.7d);
-  - `order`: its fields are the mode's order, each a value or `{ cel }`, the spot schema checked on the values each time it asks (order rule 2; spot rule 9); only order types the trading thread declares, from the surface (order rule 1); an attachment only with `brackets` (order rule 6; spot rule 7); a quantity and a price passed as the numbers the formulas give, for the host to put on the lot step and the tick (order rules 9 and 11, built in 6.8a); it asks the door and never acts itself (order rule 7).
-- `packages/composer/src/group/line.rs`, `if.rs`, `all.rs`: `line` runs on in the same pass until a block doesn't pass or must ask (line rule 1; runtime rule 4); `if` picks the first branch whose guard is true, must end in `else`, and closes an old branch's trade before a new one wakes (if rules 2 to 4); `all` starts every child at once and ends when its trade holds nothing with nothing in flight (all rules 1 to 4).
-- Each block's properties `number`, `title`, `type`, `state`, `tags`, `active`, `runs`, `passed_at`, `bound`, `directions` (blocks "Properties"); the seven states with each move and its trigger, as the blocks "States" table gives them, with sets applied at commit and a block switched off while waiting keeping its ask (blocks rules 13 to 16); `bound` as `once`, `max`, `ttl`, `cooldown` (composer rule 16); `no_return` locking every block before it (blocks rule 8).
-- An order block passes on the door's first answer that the order stands (order rule 10).
-- `packages/spec/cases/blocks.json`: the rows of blocks "Cases", logic, order "Refused when", if and all rules, run by `cases.rs`.
-
-Gone after this step:
-- Nothing in code yet. Today's `host-old/src/reflex/blocks.ts` (flat CEL blocks: probe, condition, entry, exit, threshold) and `step.ts` keep running until 6.8c moves today's deployments onto the composer, and 6.10a removes them.
-
-**Spikes.** None. The cost of fifty copies under `each` is measured in 6.6a, once `next()` runs.
-
-**Do.**
-- [ ] The case file first, `proves` naming `composer/blocks/overview.3`, `.5` to `.10` and `.13` to `.16`, `composer/blocks/logic.1`, `.2` and `.4`, `composer/blocks/listen.2`, `composer/blocks/order.1` to `.8` and `.10`, `composer/groups/line.1` and `.2`, `composer/groups/if.1` to `.4`, `composer/groups/all.1` to `.4`.
-- [ ] Properties and the seven states, with every move.
-- [ ] `logic` and `listen`.
-- [ ] `order`: fields, types and attachments; passing on the door's first answer.
-- [ ] `line` and `if`.
-- [ ] `all`, and `no_return`.
-
-**Waits on you.** Decision 10 (blocks rules 13 to 16 answer it), decision 11 (`no_return` is its own field), decision 12 (only a range lets the scout change a running strategy), decision 40 (the moves of the States table), and decision 41 (when an order block passes).
-
-**Done when.**
-- `cd packages/composer && cargo test` runs `blocks.json`, including: an `if` with no `else` is refused; an order block of a type its thread didn't declare is refused at save; a stop attached on a thread without `brackets` is refused; after `no_return` passes, every block before it is `locked`; a resting stop passes on the door saying it rests.
+**The order to build them in.** Mostly by number, with two changes: 6.4a, then 6.5, then 6.3, 6.3c and 6.3b (all five built), then 6.4b (built), since a connection's names are values a formula reads, so formulas come before connections, and both come before blocks run; and 6.7c before 6.7b, since the scout's journal needs the mission's states; 6.2e after 6.2d, which moved the last readers of the old addresses (built), so 6.2e can delete MCP outright. 6.1e needs 6.1a's schemas. 6.1d and 6.2a to 6.2e need nothing from the Rust steps, so a second worker can take them side by side with 6.1e to 6.6b.
 
 #### 6.4c Stores, `set`, limits, and no dead ends
 
@@ -340,7 +302,9 @@ Exists after this step:
 - `packages/composer/src/cycle.rs`: the seven steps, take, store, gather, route, pass, commit, send (runtime.1), ending at Store when nothing is new or the wake rule isn't met (runtime.2), one snapshot per pass (runtime.3), a pass that goes as far as it can (runtime.4).
 - Gather: every function connection that depends on what is new, each with its deadline, 2 seconds when the connection gives none (runtime.1 step 3, runtime.5, runtime.6, runtime.16; decision 13). A late answer is dropped and its readers can't say.
 - Commit: one write holding every changed store and state, the last id posted per connection, and the outbox (runtime.1 step 6, runtime.7).
-- Ask ids: a hash of the mission, the block's address, the event's id and the try number (runtime.8).
+- Ask ids: a hash of the mission, the block's address, the event's id and the try number (runtime.8). 6.4b built the hash in `block::Run::ask_id`; this step keeps it.
+- A pass's `Step` (6.4b, `block/mod.rs`) given from the cycle: the event's id and time, the snapshot, the connections with new items, the answers, and the mission's holdings and in-flight, worked out from its own `door` events (all rule 2; if rule 4).
+- A group under `each` runs one copy per list, each with its own block states (line rule 2), as spike 3 decides.
 - `packages/composer/src/instance.rs`: one mission's block states and stores; many per program; a `mission` event makes a new one, with the id the event carries (missions.6, missions.8; runtime "Events", the `mission` row).
 - The snapshot table, the programs map, and the listeners map, built from the names 6.5 reads out of each formula (runtime Fields; runtime.14).
 - `packages/composer/src/trace.rs`: one line per block per cycle (runtime Fields, "Trace").
@@ -380,7 +344,7 @@ Gone after this step: nothing. The old engine still runs every live deployment u
 
 **Size.** large
 
-**Read first.** [The runtime](../docs/reference/composer/runtime.mdx), rules 9, 11 and 15 · [the composer's rules](../docs/reference/composer/overview.mdx), rules 7 and 10 to 19 · [blocks](../docs/reference/composer/blocks/overview.mdx), "States" · [logic](../docs/reference/composer/blocks/logic.mdx) and [order](../docs/reference/composer/blocks/order.mdx), the `ask` field
+**Read first.** [The runtime](../docs/reference/composer/runtime.mdx), rules 9, 11 and 15 · [the composer's rules](../docs/reference/composer/overview.mdx), rules 7 and 10 to 19 · [blocks](../docs/reference/composer/blocks/overview.mdx), "States" · [logic](../docs/reference/composer/blocks/logic.mdx) and [order](../docs/reference/composer/blocks/order.mdx), the `ask` field · [the state machine](../docs/reference/laws/state-machine.mdx) "Block" (the moves 6.4b built, which the waiting asks drive)
 
 **Finished shape.**
 
@@ -597,7 +561,7 @@ Gone after this step: nothing in the running host.
 
 **Size.** large
 
-**Read first.** [The door](../docs/reference/laws/door.mdx) · [about the door](../docs/concepts/door.mdx) · [reconciliation](../docs/reference/laws/reconciliation.mdx), "Double entry" · [the spot order](../docs/reference/modes/spot/overview.mdx#the-order) · [order](../docs/reference/composer/blocks/order.mdx), rules 4, 6 and 9
+**Read first.** [The door](../docs/reference/laws/door.mdx) · [about the door](../docs/concepts/door.mdx) · [reconciliation](../docs/reference/laws/reconciliation.mdx), "Double entry" · [the spot order](../docs/reference/modes/spot/overview.mdx#the-order) · [order](../docs/reference/composer/blocks/order.mdx), rules 4, 6 and 9 · [the `if` group](../docs/reference/composer/groups/if.mdx), rule 4 (an old branch's close, asked by 6.4b's composer)
 
 **Finished shape.**
 
@@ -607,6 +571,7 @@ Exists after this step:
 - A close never sends more than its trade holds, nor more than the venue holds, less every sell already in flight on that coin; several resting stops on one coin together never lock more than is held (door.13, door.14; composer/overview.8; policy "Getting out is never refused").
 - Reconciliation adds every trade's holding on a coin before comparing with the statement, so a second trade isn't a stranger's position (reconciliation "Double entry", `position:<mission>`; the note at the top of the page).
 - Every spot order type at the door: `market`, `limit`, `stop_loss`, `stop_loss_limit`, `take_profit`, `take_profit_limit`, `oco`, and the `stop_loss` and `take_profit` attachments where the thread declares `brackets` (door.4; [spot](../docs/reference/modes/spot/overview.mdx#the-order); order.6).
+- An `if`'s ask to the door `{ close: <branch>, sell: "everything it holds" }`, from 6.4b: the door sells what that branch's trades hold, as one close per trade (if rule 4).
 - `resting → failed` when the venue rejects or expires an order with no fill (door "Fields", `resting` row; this is fault 4, which 6.8c's test confirms).
 - `toQuantity(mode, instrument, number)` and `toPrice(mode, instrument, number, side)`: a plain number becomes the mode's own amount on the lot step, and a price goes on the tick, a stop's trigger rounded up and every other price toward the side that fills less, just before the door, from the thread's `instruments` (order.9, order.11; decisions 28 and 42). The composer passes numbers; 6.8b's binding calls these two.
 
@@ -2446,9 +2411,9 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | Strategies | `POST /templates`, `POST /deployments`, `GET /deployments/:id`, `POST /deployments/:id/approve`, `POST /deployments/:id/decline`, `POST /deployments/:id/pause`, `POST /deployments/:id/resume`, `POST /deployments/:id/undeploy` | the composer: a tree of blocks, connections, selectors, the chart, and missions that explore and go live. No longer under one orb. A trade you ask for. Fitting. An exit that reads a room whose only publisher was revoked holds (composer rule 11). Screens, drawing undeploy's question from its refusal | 6.1a to 6.10b, 7.1, 7.2a, 7.2b, 7.3, 9.2e |
 | The strategy's shapes | `packages/spec/shapes/` and `packages/spec/schemas/`: the strategy file, connections, blocks, groups and the composer's call values, held by `bun test` in `packages/spec` | drawn by the studio (9.2e). Duplicate titles are now refused by `check` (6.4a); the other two rules only the zod source refuses must be said again (6.6b, 8.2a). The strategy file page "Settled" once decisions 1, 2, 3 and 17 are answered | 6.6b, 8.2a, 9.2e |
 | The bus's shapes | `packages/spec/shapes/` (`room`, `error`, `manifest`, `rooms/`, `tools/`, `journal`) and their schemas, imported by host-old as `@agentix/spec`: the manifest, the market tools, the report, the statement, the asset list and the journal's writer types; the manifest's old bus fields gone, the spot order's own `type` and `stop_loss` inside the host, and host-old's own report and statement fields on the pages (6.2e) | the journal types still written in their old shape moved to the page's (6.7b, 6.7c, 6.8b) | 6.7b, 6.7c, 6.8b |
-| The docs test themselves | `bun test` in `packages/spec`: `closure.test.ts` (checks 1, 2, 7 and 8, rule numbering, and every page's cases named), `examples.test.ts` (every JSON example in the reference checked against its schema), and a field snippet per shape in `docs/snippets/schema/` | the case files the Cases pages name, each written by the step its page names (6.3, 6.4b, 6.5, 6.6a, 6.7c, 6.7d, 9.2a, 12.3a); field tables beyond the tool pages made from snippets as their shapes gain the tables' words (each owning step) | 6.3, 6.4b, 6.5, 6.6a, 6.7c, 6.7d, 9.2a, 12.3a |
-| The composer's crate | `packages/composer`: one `wasm32-unknown-unknown` module with every library the composer will use, `check` refusing a file its schema refuses with the block's number, its other calls as stubs, tree numbering and selector matching and save checks (6.4a), formulas with `$()`, the five list functions, the cost limit and the names each reads, and `threshold` (6.5), on one engine, vendored cel-core c0ae6f9 + chrono default-features off, with its type checker, every name typed from its schema, stores typed in the order they read each other with unsettled cycles refused, selector stores typed across the blocks found, comparisons mixing whole numbers and decimals exactly, and a module that imports nothing, checked at each build (6.3c), the connections read with the surface, their four names, the wake rules, `each` with `{ jobs }`, and the trade connection's checks (6.3), a whole-number literal above 2^53 refused (6.3), structs made from the schemas, and `agx.json` with its four bindings; `cargo test` and `bun run build:composer` | vendored cel-core c0ae6f9 + chrono default-features off; moves to a released cel-core once PR 75 and the chrono change are upstream (a phase 12 step, written when both are released); the surface's order checks (6.4b); the loop behind `load`, `take`, `next` and `answer` (6.6a, 6.6b); the agent channel's binding, named `agentix:agent` here, on its page (6.7d); run by the host in workerd, its manifest read, and the strategy cases run through the built module in `bun run test` (6.8b) | 6.4b, 6.6a, 6.6b, 6.7d, 6.8b, 12 |
-| The law pages on the new design | `docs/reference/laws/state-machine.mdx` and `permutations.mdx`: missions that explore and go live, blocks with seven states, one scout with no state; `bun run state:check` | the new machines built, each held to its diagram: blocks (6.4b), the runtime's asks (6.6a, 6.6b), missions and the scout (6.7a to 6.7d); S1 to S13 and L1 to L3 checked on the real code by the simulator (11.1a to 11.1c) | 6.4b, 6.6a, 6.6b, 6.7a, 6.7b, 6.7c, 6.7d, 11.1a, 11.1b, 11.1c |
+| The docs test themselves | `bun test` in `packages/spec`: `closure.test.ts` (checks 1, 2, 7 and 8, rule numbering, and every page's cases named), `examples.test.ts` (every JSON example in the reference checked against its schema), and a field snippet per shape in `docs/snippets/schema/` | the case files the Cases pages name, each written by the step its page names (6.3, 6.4b (built), 6.5, 6.6a, 6.7c, 6.7d, 9.2a, 12.3a); field tables beyond the tool pages made from snippets as their shapes gain the tables' words (each owning step) | 6.3, 6.5, 6.6a, 6.7c, 6.7d, 9.2a, 12.3a |
+| The composer's crate | `packages/composer`: one `wasm32-unknown-unknown` module with every library the composer will use, `check` refusing a file its schema refuses with the block's number, its other calls as stubs, tree numbering and selector matching and save checks (6.4a), formulas with `$()`, the five list functions, the cost limit and the names each reads, and `threshold` (6.5), on one engine, vendored cel-core c0ae6f9 + chrono default-features off, with its type checker, every name typed from its schema, stores typed in the order they read each other with unsettled cycles refused, selector stores typed across the blocks found, comparisons mixing whole numbers and decimals exactly, and a module that imports nothing, checked at each build (6.3c), the connections read with the surface, their four names, the wake rules, `each` with `{ jobs }`, and the trade connection's checks (6.3), a whole-number literal above 2^53 refused (6.3), blocks and groups run over one pass of a mission with their seven states, `bound`, sets at commit, `no_return`, the catches, and the order and `if` checks at save (6.4b), structs made from the schemas, and `agx.json` with its four bindings; `cargo test` and `bun run build:composer` | vendored cel-core c0ae6f9 + chrono default-features off; moves to a released cel-core once PR 75 and the chrono change are upstream (a phase 12 step, written when both are released); a pass's holdings and in-flight, from the mission's door events, and the copies of a group under `each` (line rule 2) (6.6a); the door taking an `if`'s ask to close an old branch's trades (6.8a); the loop behind `load`, `take`, `next` and `answer` (6.6a, 6.6b); the agent channel's binding, named `agentix:agent` here, on its page (6.7d); run by the host in workerd, its manifest read, and the strategy cases run through the built module in `bun run test` (6.8b) | 6.6a, 6.6b, 6.7d, 6.8a, 6.8b, 12 |
+| The law pages on the new design | `docs/reference/laws/state-machine.mdx` and `permutations.mdx`: missions that explore and go live, blocks with seven states, one scout with no state; `bun run state:check` | the new machines built, each held to its diagram: blocks (6.4b, built), the runtime's asks (6.6a, 6.6b), missions and the scout (6.7a to 6.7d); S1 to S13 and L1 to L3 checked on the real code by the simulator (11.1a to 11.1c) | 6.6a, 6.6b, 6.7a, 6.7b, 6.7c, 6.7d, 11.1a, 11.1b, 11.1c |
 | Tests in the studio | `POST /tests`, `GET /tests/:id`, `POST /tests/:id/cancel` | a test is the whole deployment, on one pair, in a sandbox: it becomes a replay through the composer. A screen | 6.10a, 9.2e |
 | A host's insides | `GET /bus`, `GET /sandboxes`, `POST /orbs/:id/drills` | nothing: for authors and tests, so no screen | — |
 | Outside assistants | nothing: the endpoint and `mcp.token` were removed by decision 46 (6.2d) | nothing | — |
