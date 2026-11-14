@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { migrate } from "../src/infrastructure/database";
 import { socketFolderPath } from "../src/sandbox/sandboxes";
 import { requireEntriesOpen } from "../src/reflex/winding";
+import { sandboxPids, stopHost } from "./fixtures/stop";
 
 const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
 const FIXTURES = join(import.meta.dir, "fixtures");
@@ -16,26 +17,6 @@ const procs: ReturnType<typeof Bun.spawn>[] = [];
 const dirs: string[] = [];
 let n = 0;
 const cmd = () => `cmd-dep-${Date.now()}-${n++}`;
-
-// Match only workerd sandboxes belonging to this test's own data directories.
-function sandboxPids(dir: string): number[] {
-  const ps = Bun.spawnSync(["ps", "-axo", "pid=,command="]);
-  if (ps.exitCode !== 0) throw new Error("could not inspect test sandbox processes");
-  return ps.stdout.toString().split("\n").filter((line) => line.includes(`workerd serve ${dir}/sandboxes/`)).map((line) => Number(line.trim().split(/\s+/)[0]));
-}
-
-// A graceful stop waits for the host's drain (up to two drain windows, 10 s each by default) and for its
-// sandboxes (2 s each): 25 s is past that, so a host that misses it really did not stop.
-async function stopHost(p: ReturnType<typeof Bun.spawn>): Promise<boolean> {
-  if (p.exitCode !== null || p.signalCode !== null) return true;
-  p.kill("SIGTERM");
-  const exited = await Promise.race([p.exited.then(() => true), Bun.sleep(25_000).then(() => false)]);
-  if (!exited) {
-    p.kill("SIGKILL");
-    await p.exited;
-  }
-  return exited;
-}
 
 // Runs after every test, even one that threw or timed out. Each host is stopped; each folder's sandboxes are
 // checked, killed if they're still up, and the folder is removed. A sandbox that survives a graceful stop fails

@@ -3,11 +3,12 @@
 // against what Agentix believes.
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ACTION_IN_FLIGHT } from "../src/lifecycle/machines";
 import { socketFolderPath } from "../src/sandbox/sandboxes";
+import { sandboxPids, stopHost } from "./fixtures/stop";
 import { migrate } from "../src/infrastructure/database";
 import { committedByMission } from "../src/trading/door";
 
@@ -19,25 +20,38 @@ import { fillLegs, post } from "../src/trading/books";
 const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
 const THREADS = join(import.meta.dir, "../../threads");
 const FAULT = join(import.meta.dir, "fixtures/fault-threads");
-const hosts: ReturnType<typeof Bun.spawn>[] = [];
+const hosts: { proc: ReturnType<typeof Bun.spawn>; dir: string }[] = [];
 const dirs: string[] = [];
+// Runs after every test, even one that threw or timed out. A host still up is stopped the way the app stops:
+// SIGTERM, then its exit, and any worker or socket folder it left fails the test, naming it. A host that is already
+// dead was killed, by the test (kill()) or by Bun when the test timed out. It never ran its stop, so its leftovers
+// are cleaned up here without a report. The timeout covers a graceful stop of two hosts (see stopHost).
 afterEach(async () => {
-  for (const h of hosts.splice(0)) {
-    h.kill("SIGTERM");
-    await h.exited;
+  const failures: string[] = [];
+  const stopped = new Set<string>();
+  for (const { proc, dir } of hosts.splice(0)) {
+    if (proc.signalCode !== null) continue; // killed: its leftovers are cleaned below, quietly
+    stopped.add(dir);
+    if (!(await stopHost(proc))) failures.push(`host ${proc.pid} did not stop on SIGTERM`);
   }
-  // A host killed with -9 leaves its workers, which is what the next boot is for. No next boot
-  // comes in a test, so its own workers go here: only those running from this test's folder.
-  // A test that timed out had its host killed before this ran, so the host never removed its socket
-  // folder: that goes here too, after the workers whose sockets are in it.
-  const listed = Bun.spawnSync(["ps", "-axo", "pid=,command="]).stdout.toString();
   for (const dir of dirs.splice(0)) {
-    for (const line of listed.split("\n")) {
-      if (line.includes(`serve ${dir}/sandboxes/`)) process.kill(Number(line.trim().split(/\s+/)[0]), "SIGKILL");
+    const pids = sandboxPids(dir);
+    if (pids.length && stopped.has(dir)) failures.push(`workers survived a graceful stop in ${dir}: ${pids.join(", ")}`);
+    for (const pid of pids) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch (error: any) {
+        if (error.code !== "ESRCH") throw error;
+      }
     }
-    rmSync(socketFolderPath(dir), { recursive: true, force: true });
+    const socket = socketFolderPath(dir);
+    if (existsSync(socket)) {
+      if (stopped.has(dir)) failures.push(`socket folder survived a graceful stop in ${dir}: ${socket}`);
+      rmSync(socket, { recursive: true, force: true });
+    }
   }
-});
+  if (failures.length) throw new Error(failures.join("\n"));
+}, 60_000);
 let n = 0;
 const cmd = () => `cmd-door-${Date.now()}-${n++}`;
 const QTY = (amount = "10") => ({ amount, asset: "paper:eth", decimals: 0 });
@@ -55,7 +69,7 @@ async function host(dir: string, threads: string, env: Record<string, string> = 
     stdout: "pipe",
     stderr: "ignore",
   });
-  hosts.push(proc);
+  hosts.push({ proc, dir });
   let port = 0;
   const events: any[] = [];
   let onOpen!: () => void;
@@ -111,6 +125,14 @@ async function setup(env: Record<string, string> = {}, extensions = ["fault-dex"
 }
 const start = (h: Host, orb: any, assets: readonly string[], amount = "10", command_id = cmd()) =>
   h.call("POST", "/missions", { command_id, orb_id: orb.id, trade: { spot: { assets, side: "buy", qty: QTY(amount) } } });
+// A stop is armed on a position, so it is refused while the mission is still opening (decideStop). An entry whose
+// reply comes after the host's call budget leaves the mission opening when start() returns, so a test that arms a
+// stop waits for the fill first, instead of racing it.
+const started = async (h: Host, orb: any, assets: readonly string[]) => {
+  const m = (await start(h, orb, assets)).body;
+  await settled(h, m.id, "live");
+  return m;
+};
 // You press the kill switch on something in a sector.
 const press = (h: Host, sector: any, scope: unknown, level: string, why: string) => h.call("POST", `/sectors/${sector.id}/kill`, { scope, level, why });
 const mission = async (h: Host, id: number) => (await h.call("GET", `/missions/${id}`)).body;
@@ -119,6 +141,12 @@ const settled = (h: Host, id: number, state: string, ms = 8000) =>
     const m = await mission(h, id);
     return m.state === state && !m.pending;
   }, ms, `mission ${id} to be ${state} and settled`);
+
+// Bun's default is 5 s, and a host test waits longer by design. setup() waits up to 15 s for the host to open and
+// 8 s for the orb to connect; each settled(), started() or until() waits up to 8 s more; a host booted again waits up
+// to 15 s; a call given a budget (CALL_MS) can wait that long. A test's timeout is the sum of what it can wait for,
+// rounded up to 5 s, so under load a slow host ends the test by its own wait, not by Bun's default.
+const budget = (waits: number, { boots = 0, callMs = 0 } = {}) => Math.ceil((23_000 + 8_000 * waits + 15_000 * boots + callMs) / 5_000) * 5_000;
 
 /** The venue's own book, straight from the thread's storage. */
 function venue(dir: string, orbId: number, thread = "fault-dex") {
@@ -192,7 +220,7 @@ describe("a round trip", () => {
     const types = (await h.call("GET", `/sectors/${sector.id}/journal`)).body.map((e: any) => e.type).filter((t: string) => !t.startsWith("reconcile"));
     expect(types).toEqual(["mission.started", "fill", "fill", "mission.closed"]);
     checkInvariants(dir, orb.id);
-  });
+  }, budget(0));
 
   test("a report the thread publishes settles the action, with no reply and no sweep (build plan 1.3)", async () => {
     const { h, orb, dir } = await setup({ SWEEP_MS: "100000000", CALL_MS: "600" });
@@ -202,7 +230,7 @@ describe("a round trip", () => {
     expect(now.position).toBe("10");
     expect(now.actions[0].state).toBe("done");
     checkInvariants(dir, orb.id);
-  });
+  }, budget(0, { callMs: 600 }));
 
   test("with the real paper-dex: a fill carries units, a fee and the venue's own P&L", async () => {
     const { h, orb, sector } = await setup({ CALL_MS: "3000" }, ["paper-dex"]);
@@ -217,7 +245,7 @@ describe("a round trip", () => {
     expect(fills[0].content.simulated).toBe(true);
     expect(fills[1].content.pnl.asset).toBe("paper:usdc");
     expect(fills[0].content.fee.amount).toMatch(/^\d+$/);
-  }, 20_000);
+  }, budget(2, { callMs: 3000 }));
 
   test("a huge trade on paper-dex can't turn into a number the door refuses", async () => {
     const { h, sector } = await setup({ CALL_MS: "3000" }, ["paper-dex"]);
@@ -228,7 +256,7 @@ describe("a round trip", () => {
     await settled(h, m.id, "live");
     await h.call("POST", `/missions/${m.id}/close`, {});
     await settled(h, m.id, "closed");
-  }, 20_000);
+  }, budget(3, { callMs: 3000 }));
 });
 
 describe("what can go wrong at the venue", () => {
@@ -241,7 +269,7 @@ describe("what can go wrong at the venue", () => {
     expect(now.position).toBe("10");
     expect(venue(dir, orb.id).positions[JSON.stringify(["x:lost_reply-ok", "x:USDC"])]).toBe("10");
     checkInvariants(dir, orb.id);
-  });
+  }, budget(1));
 
   test("the request is lost: asked, not found, failed, the mission ends and frees the pair", async () => {
     const { h, orb, dir } = await setup();
@@ -251,7 +279,7 @@ describe("what can go wrong at the venue", () => {
     expect(venue(dir, orb.id).positions[JSON.stringify(["x:lost_request-ok", "x:USDC"])]).toBeUndefined();
     expect((await start(h, orb, ["x:lost_request-ok", "x:USDC"])).status).toBe(201);
     checkInvariants(dir, orb.id);
-  });
+  }, budget(1));
 
   test("a slow message, answered not found, then arrives: refused by the burned id", async () => {
     const { h, orb, dir } = await setup();
@@ -260,7 +288,7 @@ describe("what can go wrong at the venue", () => {
     await Bun.sleep(900);
     expect(venue(dir, orb.id).executed[(await mission(h, m.id)).actions[0].id]).toBeUndefined();
     checkInvariants(dir, orb.id);
-  });
+  }, budget(1));
 
   test("the venue rejects the entry: the mission ends with no fills and frees the pair", async () => {
     const { h, orb, dir } = await setup();
@@ -268,7 +296,7 @@ describe("what can go wrong at the venue", () => {
     expect(m.state).toBe("closed");
     expect(m.position).toBe("0");
     checkInvariants(dir, orb.id);
-  });
+  }, budget(0));
 
   test("close 10, the venue fills 5: stays closing, and closes the rest (11 F02)", async () => {
     const { h, orb, dir } = await setup();
@@ -279,7 +307,7 @@ describe("what can go wrong at the venue", () => {
     expect(end.actions.filter((a: any) => a.effect === "close").map((a: any) => a.filled)).toEqual(["5", "5"]);
     expect(venue(dir, orb.id).positions[JSON.stringify(["x:ok-partial", "x:USDC"])]).toBe("0");
     checkInvariants(dir, orb.id);
-  });
+  }, budget(1));
 
   test("the venue rejects a close: the mission keeps trying until flat", async () => {
     const { h, orb, dir } = await setup();
@@ -288,7 +316,7 @@ describe("what can go wrong at the venue", () => {
     expect(after.state).toBe("closing");
     await settled(h, m.id, "closed");
     checkInvariants(dir, orb.id);
-  });
+  }, budget(1));
 
   test("a reply with the wrong side isn't applied; asking gets the truth (failures.mdx)", async () => {
     const { h, orb, dir, sector } = await setup();
@@ -298,7 +326,7 @@ describe("what can go wrong at the venue", () => {
     expect(journal.some((e: any) => e.type === "fill.not_applied")).toBe(true);
     expect(journal.filter((e: any) => e.type === "fill").length).toBe(1);
     checkInvariants(dir, orb.id);
-  });
+  }, budget(1));
 
   test("a reply about other assets isn't applied either; asking gets the truth", async () => {
     const { h, orb, dir, sector } = await setup();
@@ -308,7 +336,7 @@ describe("what can go wrong at the venue", () => {
     expect(journal.find((e: any) => e.type === "fill.not_applied")?.content.reason).toContain("the report names x:other / x:USDC");
     expect(journal.filter((e: any) => e.type === "fill").length).toBe(1);
     checkInvariants(dir, orb.id);
-  });
+  }, budget(1));
 
   test("a thread that keeps reporting wrongly gets its orb a reduce kill after three times, and says so", async () => {
     const { h, orb, sector } = await setup();
@@ -318,7 +346,7 @@ describe("what can go wrong at the venue", () => {
     expect(now.position).toBe("0");
     expect(now.actions[0].state).toBe("unknown");
     expect((await start(h, orb, ["x:ok-ok", "x:USDC"])).status).toBe(409);
-  });
+  }, budget(1));
 
   test("a report of more than was asked isn't applied", async () => {
     const { h, orb, dir } = await setup();
@@ -326,7 +354,7 @@ describe("what can go wrong at the venue", () => {
     await settled(h, m.id, "live");
     expect((await mission(h, m.id)).position).toBe("10");
     checkInvariants(dir, orb.id);
-  });
+  }, budget(1));
 });
 
 describe("closing safely", () => {
@@ -337,7 +365,7 @@ describe("closing safely", () => {
     await settled(h, m.id, "closed");
     expect(venue(dir, orb.id).positions[JSON.stringify(["x:ok-ok", "x:USDC"])]).toBe("0");
     checkInvariants(dir, orb.id);
-  });
+  }, budget(1));
 
   test("a close with one still out only covers what's left", async () => {
     const { h, orb, dir } = await setup({ SWEEP_MS: "100000" });
@@ -347,7 +375,7 @@ describe("closing safely", () => {
     expect(again.closable).toBe("0");
     expect(again.actions.filter((a: any) => a.effect === "close").length).toBe(1);
     expect(venue(dir, orb.id).positions[JSON.stringify(["x:ok-lost_reply", "x:USDC"])]).toBe("0");
-  });
+  }, budget(0));
 
   test("a close can't be more than is held, and a partial stays live", async () => {
     const { h, orb, dir } = await setup();
@@ -356,11 +384,11 @@ describe("closing safely", () => {
     const part = (await h.call("POST", `/missions/${m.id}/close`, { qty: "4" })).body;
     expect([part.state, part.position]).toEqual(["live", "6"]);
     checkInvariants(dir, orb.id);
-  });
+  }, budget(0));
 
   test("a resting stop is cancelled before closing, so both can't fire", async () => {
     const { h, orb, dir } = await setup();
-    const m = (await start(h, orb, ["x:ok-ok", "x:USDC"])).body;
+    const m = await started(h, orb, ["x:ok-ok", "x:USDC"]);
     const armed = (await h.call("POST", `/missions/${m.id}/stop`, { trigger_price: "0" })).body;
     expect(armed.actions.find((a: any) => a.effect === "stop").state).toBe("resting");
     await h.call("POST", `/missions/${m.id}/close`, {});
@@ -370,34 +398,34 @@ describe("closing safely", () => {
     expect(end.actions.find((a: any) => a.effect === "stop").state).toBe("done");
     expect(venue(dir, orb.id).positions[JSON.stringify(["x:ok-ok", "x:USDC"])]).toBe("0");
     checkInvariants(dir, orb.id);
-  });
+  }, budget(2));
 
   test("closing around a stop finishes in one request, without waiting for a sweep", async () => {
     const { h, orb, dir } = await setup({ SWEEP_MS: "100000000", CALL_MS: "2000" });
-    const m = (await start(h, orb, ["x:ok-ok", "x:USDC"])).body;
+    const m = await started(h, orb, ["x:ok-ok", "x:USDC"]);
     await h.call("POST", `/missions/${m.id}/stop`, { trigger_price: "0" });
     const closed = (await h.call("POST", `/missions/${m.id}/close`, {})).body;
     expect(closed.state).toBe("closed");
     expect(venue(dir, orb.id).positions[JSON.stringify(["x:ok-ok", "x:USDC"])]).toBe("0");
     checkInvariants(dir, orb.id);
-  });
+  }, budget(1, { callMs: 2000 }));
 
   test("a stop that fires at the venue lands as a fill, and the mission closes", async () => {
     const { h, orb, dir } = await setup();
-    const m = (await start(h, orb, ["x:ok-ok", "x:USDC"])).body;
+    const m = await started(h, orb, ["x:ok-ok", "x:USDC"]);
     await h.call("POST", `/missions/${m.id}/stop`, { trigger_price: "1" });
     await settled(h, m.id, "closed");
     expect(venue(dir, orb.id).positions[JSON.stringify(["x:ok-ok", "x:USDC"])]).toBe("0");
     checkInvariants(dir, orb.id);
-  });
+  }, budget(2));
 
   test("no reduce or second stop around a resting stop", async () => {
     const { h, orb } = await setup();
-    const m = (await start(h, orb, ["x:ok-ok", "x:USDC"])).body;
+    const m = await started(h, orb, ["x:ok-ok", "x:USDC"]);
     await h.call("POST", `/missions/${m.id}/stop`, { trigger_price: "0" });
     expect((await h.call("POST", `/missions/${m.id}/close`, { qty: "2" })).status).toBe(409);
     expect((await h.call("POST", `/missions/${m.id}/stop`, { trigger_price: "0" })).status).toBe(409);
-  });
+  }, budget(1));
 });
 
 describe("policy and kills", () => {
@@ -413,7 +441,7 @@ describe("policy and kills", () => {
     expect(b.status).toBe(409);
     expect(b.body.error).toContain("limit");
     expect(venue(dir, orb.id).positions[JSON.stringify(["x:ok-ok", "x:USDC"])]).toBeUndefined();
-  });
+  }, budget(0));
 
   test("twenty at once against a limit: exposure never passes it", async () => {
     const { h, orb, dir } = await setup();
@@ -424,7 +452,7 @@ describe("policy and kills", () => {
     // that opened meanwhile can't be priced and refuses the rest: more say no, never more say yes.
     expect(held).toBeGreaterThan(0n);
     expect(held).toBeLessThanOrEqual(3n);
-  });
+  }, budget(0));
 
   test("the policy says which pairs, and how much per trade", async () => {
     const { h, orb } = await setup();
@@ -432,14 +460,14 @@ describe("policy and kills", () => {
     expect((await start(h, orb, ["x:other", "x:USDC"], "1")).status).toBe(409);
     expect((await start(h, orb, ["x:ok-ok", "x:USDC"], "6")).status).toBe(409);
     expect((await start(h, orb, ["x:ok-ok", "x:USDC"], "5")).status).toBe(201);
-  });
+  }, budget(0));
 
   test("a sector's limit on open missions", async () => {
     const { h, orb, sector } = await setup();
     await h.call("PUT", `/sectors/${sector.id}/policy`, { max_open_missions: 1 });
     expect((await start(h, orb, ["x:ok-ok", "x:USDC"], "1")).status).toBe(201);
     expect((await start(h, orb, ["x:ok-other", "x:USDC"], "1")).status).toBe(409);
-  });
+  }, budget(0));
 
   test("a reduce kill stops new missions, and closes still pass", async () => {
     const { h, orb, dir, sector } = await setup();
@@ -450,7 +478,7 @@ describe("policy and kills", () => {
     await h.call("POST", `/sectors/${sector.id}/lift`, { id: k.id });
     expect((await start(h, orb, ["x:ok-b", "x:USDC"])).status).toBe(201);
     checkInvariants(dir, orb.id);
-  });
+  }, budget(0));
 
   test("two reasons: lifting one doesn't clear the other", async () => {
     const { h, orb, sector } = await setup();
@@ -459,7 +487,7 @@ describe("policy and kills", () => {
     await h.call("POST", `/sectors/${sector.id}/lift`, { id: first.id });
     expect((await h.call("GET", `/sectors/${sector.id}/kills`)).body.length).toBe(1);
     expect((await start(h, orb, ["x:ok-ok", "x:USDC"])).status).toBe(409);
-  });
+  }, budget(0));
 
   test("flatten closes everything, and nothing opens behind it", async () => {
     const { h, orb, dir, sector } = await setup();
@@ -470,7 +498,7 @@ describe("policy and kills", () => {
     await settled(h, b.id, "closed");
     expect((await start(h, orb, ["x:ok-three", "x:USDC"])).status).toBe(409);
     checkInvariants(dir, orb.id);
-  });
+  }, budget(2));
 
   test("one mission per pair; the second is blocked, on the record", async () => {
     const { h, orb, sector } = await setup();
@@ -478,14 +506,16 @@ describe("policy and kills", () => {
     expect((await start(h, orb, ["x:ok-ok", "x:USDC"])).status).toBe(409);
     const types = (await h.call("GET", `/sectors/${sector.id}/journal`)).body.map((e: any) => e.type);
     expect(types).toContain("blocked");
-  });
+  }, budget(0));
 
   test("twenty starts on one pair at once: one mission", async () => {
     const { dir, h, orb } = await setup();
     const results = await Promise.all(Array.from({ length: 20 }, () => start(h, orb, ["x:ok-ok", "x:USDC"])));
     expect(results.filter((r) => r.status === 201).length).toBe(1);
+    // The one mission's entry is still on its way to the venue: the book shows it once it has filled.
+    await settled(h, results.find((r) => r.status === 201)!.body.id, "live");
     expect(venue(dir, orb.id).positions[JSON.stringify(["x:ok-ok", "x:USDC"])]).toBe("10");
-  });
+  }, budget(1));
 
   test("an orb that isn't connected can't act, and a thread with no trade kind can't", async () => {
     const { h, sector } = await setup();
@@ -494,7 +524,7 @@ describe("policy and kills", () => {
     const r = await start(h, none, ["x:ok-ok", "x:USDC"]);
     expect(r.status).toBe(409);
     expect(r.body.error).toContain("declares trade");
-  });
+  }, budget(1));
 
   test("the journal can't be edited, and final states stay final, even by raw SQL", async () => {
     const { dir, h, orb } = await setup();
@@ -507,7 +537,7 @@ describe("policy and kills", () => {
     expect(() => db.run("UPDATE actions SET state = 'failed'")).toThrow("final");
     expect(() => db.run("UPDATE missions SET state = 'live'")).toThrow("closed");
     db.close();
-  });
+  }, budget(0));
 
   test("money still depends on it: no detach or archive with a mission open", async () => {
     const { h, orb } = await setup();
@@ -517,7 +547,7 @@ describe("policy and kills", () => {
     expect((await h.call("POST", `/orbs/${orb.id}/archive`)).status).toBe(409);
     await h.call("POST", `/missions/${m.id}/close`, {});
     expect((await h.call("POST", `/orbs/${orb.id}/archive`)).status).toBe(200);
-  });
+  }, budget(0));
 });
 
 describe("crashes", () => {
@@ -537,7 +567,7 @@ describe("crashes", () => {
     expect(m.position).toBe("10");
     expect(m.actions.length).toBe(1);
     checkInvariants(dir, orb.id);
-  });
+  }, budget(0, { boots: 1, callMs: 5000 }));
 
   test("kill -9 with a request lost: asked at boot, failed, the mission ends", async () => {
     const { dir, threads, h, orb } = await setup({ SWEEP_MS: "100000", CALL_MS: "5000" });
@@ -549,11 +579,11 @@ describe("crashes", () => {
     expect(m.state).toBe("closed");
     expect(m.actions[0].state).toBe("failed");
     checkInvariants(dir, orb.id);
-  });
+  }, budget(0, { boots: 1, callMs: 5000 }));
 
   test("a stop fires while the host is down: the next boot finds the fill", async () => {
     const { dir, threads, h, orb } = await setup({ SWEEP_MS: "100000" });
-    const m = (await start(h, orb, ["x:ok-ok", "x:USDC"])).body;
+    const m = await started(h, orb, ["x:ok-ok", "x:USDC"]);
     await h.call("POST", `/missions/${m.id}/stop`, { trigger_price: "1" });
     await h.kill();
     const b = await host(dir, threads);
@@ -561,7 +591,7 @@ describe("crashes", () => {
     expect(end.state).toBe("closed");
     expect(venue(dir, orb.id).positions[JSON.stringify(["x:ok-ok", "x:USDC"])]).toBe("0");
     checkInvariants(dir, orb.id);
-  });
+  }, budget(1, { boots: 1 }));
 
   test("a requested action found at boot is failed, and never sent", async () => {
     const { dir, threads, h, orb } = await setup({ SWEEP_MS: "100000" });
@@ -577,7 +607,7 @@ describe("crashes", () => {
     expect(m.state).toBe("closed");
     expect(m.actions[0].state).toBe("failed");
     expect(venue(dir, orb.id).executed?.act_never).toBeUndefined();
-  });
+  }, budget(0, { boots: 1 }));
 
   test("a mission that never tried its entry ends at boot and frees the pair", async () => {
     const { dir, threads, h, orb } = await setup({ SWEEP_MS: "100000" });
@@ -589,7 +619,7 @@ describe("crashes", () => {
     const b = await host(dir, threads);
     expect((await b.call("GET", "/missions/1")).body.state).toBe("closed");
     expect((await start(b, orb, ["x:ok-ok", "x:USDC"])).status).toBe(201);
-  });
+  }, budget(0, { boots: 1 }));
 });
 
 describe("a thread that can't answer at boot", () => {
@@ -628,7 +658,7 @@ describe("a thread that can't answer at boot", () => {
     await until(async () => !(await b.call("GET", `/sectors/${sector.id}/kills`)).body.some((x: any) => x.reason === "unresolved_at_boot"), 8000, "the freeze to lift");
     expect((await b.call("GET", `/missions/${stuck.id}`)).body.state).toBe("live");
     checkInvariants(dir, orb.id);
-  }, 40_000);
+  }, budget(2, { boots: 1, callMs: 100 }));
 
   test("you can write off an unknown, on the record; only an unknown", async () => {
     const { h, orb, sector } = await setup({ SWEEP_MS: "100000" });
@@ -641,7 +671,7 @@ describe("a thread that can't answer at boot", () => {
     expect((await h.call("POST", `/actions/${id}/write_off`, { note: "again" })).status).toBe(409);
     const journal = (await h.call("GET", `/sectors/${sector.id}/journal`)).body;
     expect(journal.find((e: any) => e.type === "action.written_off").by.kind).toBe("user");
-  });
+  }, budget(0));
 });
 
 describe("the fuzzer", () => {
@@ -656,6 +686,8 @@ describe("the fuzzer", () => {
 
   // Random commands, faults and kills, then everything is asked to finish. Every property is
   // checked after every crash, and against the venue's book at the end.
+  // Its waits: setup (23 s), a host booted again after each kill (up to 15 s, a handful per seed), and a settle of up to
+  // 25 s per mission at the end. Quiet runs took 4 to 12 s; 90 s leaves room for a loaded machine.
   for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
     test(`seed ${seed}`, async () => {
       const r = rng(seed * 7919);
