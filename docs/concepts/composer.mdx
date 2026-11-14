@@ -3,17 +3,17 @@ title: "The composer"
 description: "One Rust program, built to WebAssembly, that runs a strategy as a tree of blocks kept as data. Threads carry data in and orders out, CEL decides what may pass, and money moves only through the door."
 ---
 
-<Note>**Settled, partly built.** Build plan 6.6a to 6.10b; its connections, formulas, tree, selectors, blocks, groups and stores are built in the composer (6.3, 6.5, 6.4a to 6.4c). What runs today is the simpler engine it replaces, the reflex: blocks written as CEL formulas, run on each closed bar ([roadmap](/project/roadmap)). [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Build plan 6.6a to 6.10b; its connections, formulas, tree, selectors, blocks, groups and stores are built in the composer (6.3, 6.5, 6.4a to 6.4c). What runs today is the simpler engine it replaces, the reflex: blocks written as CEL formulas, run on each closed bar ([roadmap](/project/roadmap)). The bar room's exact field names are 6.7e's spike table. Decided 2026-11-14 and not built yet: a connection gives `body`, `as_of` and `age`, and a room's message is one body with no item ids, `last` or gaps; built in 6.7e. [How to read the spec](/reference/conventions).</Note>
 
 **A strategy is a tree of blocks, the way a web page is a tree of elements.** Each block has a type, fields and a place in the tree, and any block can be found, read or changed by a selector. The composer is the one program that runs every strategy. Nobody writes a strategy as a program: you, or an agent, fill in blocks.
 
 ```text
-connection "sol"      room: market.binance.{assets}.bar.1h     assets: [[binance:SOL, binance:USDT]]   last: 200
+connection "sol"      room: market.binance.{assets}.bar.1h     assets: [[binance:SOL, binance:USDT]]
 connection "sma50"    function: indicators.sma                 when: sol
 connection "size"     value: number, 50..150, set_by: scout
 
 1      line "trend trade"
-1.1      logic  "breakout"      sol.latest.body.close > sma50.latest
+1.1      logic  "breakout"      sol.body.bars[0].close > sma50.body
 1.2      order  "buy"           type: market, qty: size
 1.3      all
 1.3·1      order  "stop 2 atr"       type: stop_loss
@@ -62,7 +62,7 @@ One section per part of the composer. Rule numbers in a Costs table refer to tha
 
 #### Why
 
-A block should say `sol.latest.body.close`, and never name a thread, a room or a schema. You plug in the threads a strategy uses, name what you take from each, and blocks read those names. This is the connection pane. Swapping a venue, or a real thread for a mock one in a test, changes a connection and no block.
+A block should say `sol.body.bars[0].close`, and never name a thread, a room or a schema. You plug in the threads a strategy uses, name what you take from each, and blocks read those names. This is the connection pane. Swapping a venue, or a real thread for a mock one in a test, changes a connection and no block.
 
 #### What is in v1
 
@@ -72,7 +72,7 @@ All of it, for one mode: `spot`.
 
 | Cost | Handled by |
 |---|---|
-| A tool is called for every new item | one call may carry many jobs ([tools](/reference/threads/tools/overview#rules), rule 3) |
+| A tool is called for every new message | one call may carry many jobs ([tools](/reference/threads/tools/overview#rules), rule 3) |
 | The answer and the bar could come from different moments | rule 6 |
 | A list can be shorter than a formula needs | rule 7 |
 | `{ "all": "30s" }` makes a ranking wait up to 30 seconds | the deadline caps it; without waiting, the first coins to arrive would win |
@@ -177,7 +177,7 @@ All of it.
 | The composer dies between saving and sending | rules 7 and 8 |
 | The door or the scout never answers | rule 11 |
 | A deadline is only as exact as its clock room | a finer room, such as `clock.1s`, at the price of more events |
-| A gap leaves blocks unable to say | an entry is blocked and an exit is held; a stop already set at the venue still stands |
+| A room with no list in its shape and no history tool leaves blocks unable to say for the past | an entry is blocked and an exit is held; a stop already set at the venue still stands |
 | A panic in wasm kills the program | restart from the last commit |
 | Events arrive faster than cycles finish | rule 13: the mailbox holds at most one message per room, plus the asks still open |
 | `ego-tree`, `selectors`, `cssparser`, `cel` and a JSON Schema crate must build to wasm | they do, with `boon`, into one `wasm32-unknown-unknown` module of 4.6 MB (1.1 MB gzipped) that runs in workerd ([runtime](/reference/composer/runtime), "Crates"; build history, 6.1e) |
@@ -204,7 +204,7 @@ The composer is always on. The scout is a model in a conversation. A coding harn
 | A venue's text could try to trick the scout | values arrive marked as evidence; rule 9 |
 | A tool call waits its turn in the mailbox | by design: rule 6, and a test can replay it |
 | The scout is down while notes are sent | kept: every message is a journal entry, read on the scout's next turn |
-| What the scout's data tools look like under two verbs | ⚠️ Open. As written here: each tool passed through under its thread's name, plus `subscribe(room, { last })` |
+| What the scout's data tools look like under two verbs | ⚠️ Open. As written here: each tool passed through under its thread's name, plus `subscribe(room)` |
 
 ### Missions
 
@@ -253,7 +253,7 @@ A web page is one document: a tree of elements, each with a type and attributes.
 - **In the agent channel,** every tool call becomes an event in the mailbox and waits its turn like a bar does, so nothing changes in the middle of a cycle.
 - **In CEL,** a selector is a literal string, so the runtime knows what every formula reads before anything runs.
 - **In connections,** CEL passes JSON between connections, so a room's list can be shaped into a function's input. CEL shapes a function's input but never makes the call, because the answer takes time.
-- **In the runtime,** gathering only reads, so making a gathered call again after a crash is harmless. The composer never reads the wall clock, so a replay gives the same result. A room's message is a list that repeats recent items, so the newest message stands for the older ones still in the mailbox.
+- **In the runtime,** gathering only reads, so making a gathered call again after a crash is harmless. The composer never reads the wall clock, so a replay gives the same result. A connection holds its newest message, so a replay of the same messages gives the same result.
 - **In the strategy file,** a field the schema doesn't know refuses the file, because a key nobody reads is a promise nobody keeps.
 - **In missions,** a second explorer would only repeat the first. The same strategy on the same data does the same thing, so one is enough.
 
@@ -267,7 +267,7 @@ A web page is one document: a tree of elements, each with a type and attributes.
 | 4 | A selector is used inside standard CEL through one function, `$("selector")` |
 | 5 | Indicators live in a data thread, never in a block and never as a CEL function |
 | 6 | Data moves by two verbs: `subscribe` to a room, `call` a tool. No URLs |
-| 7 | A room carries a list of recent items, each with an id |
+| 7 | A room carries its newest message, one body in a fixed envelope with no item ids; a list is in the body's shape only where a room needs one |
 | 8 | A thread is a server with handlers. It is not an MCP server |
 | 9 | Mode and coins come from the thread a block connects to |
 | 10 | Three groups: `line`, `if`, `all`. Three blocks: `logic`, `listen`, `order`. A stop, a take profit or a close is an order block |

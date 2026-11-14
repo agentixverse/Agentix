@@ -1,30 +1,30 @@
 ---
 title: "data room"
-description: "The room data.<thread>.<topic> carries the recent items of one topic of a data thread."
+description: "The room data.<thread>.<topic> carries the newest message of one topic of a data thread."
 ---
 
-<Note>**Settled, not built.** Build plan 6.2a. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** Build plan 6.2a. Decided 2026-11-14 and not built yet: the room holds the newest message, and its past is the [`items`](/reference/threads/tools/items) tool. Built in 6.7e. [How to read the spec](/reference/conventions).</Note>
 
-The data room carries the recent items of one topic a thread declares.
+The data room carries the newest message of one topic a thread declares.
 
 ## Schema
 
 Room: `data.<thread>.<topic>`
 
-Item body: a shape the thread defines and documents.
+Body: a shape the thread defines and documents.
 
 ## Fields
 
 | Field | Is |
 |---|---|
-| `id`, `time` | as in an [item](/reference/threads/rooms/overview#item) |
-| `visible_at` | the time the item became known |
+| `time` | as in the [envelope](/reference/threads/rooms/overview#the-envelope) |
+| `visible_at` | the time the message became known |
 | `body` | a shape the thread defines and documents |
 
 ## Rules
 
-1. Each item carries the time it became known.
-2. The thread publishes its recent items in the room.
+1. Each message carries the time it became known.
+2. The thread publishes its newest message in the room.
 3. History is served by [`items`](/reference/threads/tools/items).
 
 ## Example

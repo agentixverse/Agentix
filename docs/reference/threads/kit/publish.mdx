@@ -1,16 +1,16 @@
 ---
 title: "publish"
-description: "publish(room, items) sends a list in one of the thread's own rooms."
+description: "publish(room, body) sends a message in one of the thread's own rooms."
 ---
 
-<Note>**Settled, partly built.** Built in the old host (build plan 6.2b), beside the old kit that the shipped threads use until they are rewritten on this one. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built in the old host (build plan 6.2b), beside the old kit that the shipped threads use until they are rewritten on this one. Decided 2026-11-14 and not built yet: a publish sends one body in the room's envelope, and each new message replaces the last. Built in 6.7e. [How to read the spec](/reference/conventions).</Note>
 
-`publish(room, items)` sends a list in one of the thread's own rooms.
+`publish(room, body)` sends a message in one of the thread's own rooms.
 
 ## Schema
 
 ```ts
-publish("data.noaa.rainfall.miami", items)
+publish("data.noaa.rainfall.miami", body)
 ```
 
 ## Fields
@@ -18,12 +18,12 @@ publish("data.noaa.rainfall.miami", items)
 | Argument | Is |
 |---|---|
 | `room` | the room's name |
-| `items` | a list of [items](/reference/threads/rooms/overview#item), oldest first |
+| `body` | the data, fitting the room's schema. The host adds the envelope: see [rooms](/reference/threads/rooms/overview#the-envelope) |
 
 ## Rules
 
 1. A thread publishes only in rooms it declared. The host refuses any other.
-2. Each body is checked against the room's schema.
+2. The body is checked against the room's schema.
 3. The host delivers the message to every listener, and keeps it as the room's newest.
 
 ## Refused when

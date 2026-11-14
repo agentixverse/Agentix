@@ -5,7 +5,7 @@ description: "The room market.<thread>.<assets>.bar.<interval> carries the close
 
 import Body from "/snippets/schema/room.bar.mdx";
 
-<Note>**Settled, partly built.** Published on the kit by the shipped threads, every bar kept in the thread's store: `paper-dex` on its clock rooms, `binance-testnet` as Binance pushes (build plan 6.2c). [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Published on the kit by the shipped threads, every bar kept in the thread's store: `paper-dex` on its clock rooms, `binance-testnet` as Binance pushes (build plan 6.2c). Its shape under the 2026-11-14 decision waits for build plan 6.7e's spike table; the shape here is the one built today. [How to read the spec](/reference/conventions).</Note>
 
 The bar room carries the closed bars of one [list of assets](/reference/threads/assets) at one interval.
 
@@ -13,7 +13,7 @@ The bar room carries the closed bars of one [list of assets](/reference/threads/
 
 Room: `market.<thread>.<assets>.bar.<interval>`
 
-Item body:
+Body:
 
 {/* schema: room.bar.json */}
 ```json A bar's body
@@ -26,11 +26,10 @@ The body, made from `room.bar.schema.json`. Prices are plain numbers.
 
 <Body />
 
-The item's own fields, in this room:
+The envelope's fields, in this room:
 
 | Field | In this room |
 |---|---|
-| `id` | the time the bar opened, in epoch ms |
 | `time` | the time the bar opened |
 | `visible_at` | the time the bar closed |
 
@@ -40,7 +39,7 @@ A bar is one candle over one interval, such as one minute.
 
 1. Only a bar that has closed is published. A bar still forming is not history.
 2. A thread publishes when a bar closes: when the venue pushes it, or when the host's [`clock.<interval>`](/reference/threads/rooms/clock) arrives and the thread reads it.
-3. The message is the list of recent bars, as long as the room's longest listener asked for.
+3. The message is the list of recent bars, as long as the room's longest listener asked for. This rule waits for build plan 6.7e's spike table: under the 2026-11-14 decision a list is in the body's shape, not asked for.
 4. A thread keeps its history in [its store](/reference/threads/bindings/store), every bar it publishes included, and serves [`bars`](/reference/threads/tools/bars) from it, filling gaps from the venue.
 5. Bars from a simulated thread are made up. Its manifest says so with `simulated: true`, and the item carries nothing more: a listener knows from the room's thread.
 6. Agentix doesn't keep a thread's bars. A decision keeps a fingerprint of what it read: a short hash, so the same bars can be checked later.

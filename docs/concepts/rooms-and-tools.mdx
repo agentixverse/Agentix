@@ -1,28 +1,30 @@
 ---
 title: "Rooms and tools"
-description: "Why data moves as lists in rooms and answers from tools, what the design costs, and what it copies."
+description: "Why data moves as messages in rooms and answers from tools, what the design costs, and what it copies."
 ---
+
+<Note>**Settled, partly built.** The message as one body, in a fixed envelope, with no item ids, `last` or gaps, is decided 2026-11-14 and built in build plan 6.7e. [How to read the spec](/reference/conventions).</Note>
 
 **The host is the government. Threads build on its roads.** The host doesn't make data or trade. It builds the roads, keeps them safe and fast, and enforces who may use which. Everything else is a thread or a strategy built on top. The facts of the roads are in [rooms](/reference/threads/rooms/overview) and [tools](/reference/threads/tools/overview).
 
 ## Why
 
-Every room works the way a bank statement does. Each statement repeats the last lines of the one before, and the overlap proves nothing is missing. So a room's message is a list of recent items, a reader takes in each item once, and a list that doesn't reach back to the reader's last item is a gap the reader can see.
+A room works the way a bank's closing statement does. The newest one is the whole account as of its date, so a reader needs nothing older to read it. So a room's message is one body in a fixed envelope, and each new message replaces the last. A reader takes in each message once, and nothing it reads can have a part missing.
 
-That one idea covers bars, quotes, news, fills and the statement itself. A thread that never trades is declared the same way a venue is.
+A room that needs a list puts one in its shape, with its longest length in the schema. A room that needs its past declares a `history` tool. That one idea covers bars, quotes, news, fills and the statement itself. A thread that never trades is declared the same way a venue is.
 
-## Why an item has two times
+## Why a message has two times
 
-An item's `visible_at` is when the thread could first know it. A replay hands items over in this order, so a test can't see the future.
+A message's `visible_at` is when the thread could first know it. A replay hands messages over in this order, so a test can't see the future.
 
 ## A thread broadcasts, and listeners consume
 
 **The host doesn't poll a thread for news.** A thread whose venue pushes publishes at once. Any other listens to a clock room, reads its venue, and publishes. How it gets the news is its own business.
 
-- **The host says which rooms have listeners.** A venue with thousands of pairs publishes only the rooms somebody joined, each with as many recent items as its most demanding listener asked for.
+- **The host says which rooms have listeners.** A venue with thousands of pairs publishes only the rooms somebody joined.
 - **A venue that pushes keeps its thread awake,** so it runs as a Durable Object with `preventEviction`.
 - **A thread answers quickly when a clock message arrives,** and does the reading afterwards, so a slow venue doesn't delay its next message.
-- **A statement is a room like any other.** Its lines repeat from one statement to the next, and Agentix posts each once. Its `as_of` is no later than when the read began, so one read before a fill is never compared with the record after it.
+- **A statement is a room like any other.** Its lines can repeat from one statement to the next, and Agentix records each once. Its `as_of` is no later than when the read began, so one read before a fill is never compared with the record after it.
 - **Silence is noticed.** A thread that declares `statement` and publishes none for 3 minutes leaves its orb [unverified](/reference/laws/reconciliation#what-each-case-becomes).
 - **The door's sweep still asks** about anything in flight that has gone quiet.
 
@@ -34,14 +36,14 @@ Every room shows its rate and every listener its lag, so you can watch data move
 
 | Cost | Handled by |
 |---|---|
-| Every message repeats items a listener already has | [rooms](/reference/threads/rooms/overview#rules) rule 3: a repeat does nothing |
-| One listener asking for a long list lengthens everyone's message | the room's `max`, and rule 6 |
-| A listener away longer than the list reaches misses items | rule 4 |
+| A listener is handed a message it already has | [rooms](/reference/threads/rooms/overview#rules) rule 3: a repeat does nothing |
+| One listener can't lengthen a room's message, since a list has one length in the schema | [rooms](/reference/threads/rooms/overview#rules) rule 4 |
+| A listener away a long time sees only the newest message | rules 4 and 6: the past is the `history` tool |
 | A thread could send a body that doesn't fit | rule 8 |
 | 50 coins × 4 indicators is 200 calls a bar | [tools](/reference/threads/tools/overview#rules) rule 3: one call |
 | A tool that can't answer, or a room whose venue is down | [one error shape](/reference/threads/errors) |
+| A room with no list in its shape and no `history` tool holds only its newest body | rules 4 and 10 |
 | A thread could send a wrong value that fits the schema | ⚠️ Open. The host can't know the true price. Trusting what you install is the model |
-| A room with no `history` tool can't fill a gap | ⚠️ Open. Whether `history` is required is not decided |
 | The bytes of long lists on busy rooms | ⚠️ Open. Not measured |
 | A thread holding a venue's socket open | ⚠️ Open. workerd allows it; nobody has tried it |
 
@@ -49,7 +51,7 @@ Every room shows its rate and every listener its lag, so you can watch data move
 
 | System | Taken from it |
 |---|---|
-| A bank statement | each one overlaps the last, so a missing line shows |
+| A bank's closing statement | the newest statement is the whole account at its date, and the past is asked for |
 | workerd and Cloudflare bindings | a module with an impl behind it, scoped when the worker starts. KV, D1 and Queues are bindings with an impl behind them. Agentix writes its own impls, so it runs its own small Cloudflare on your machine |
 | kdb+/tick, banks' market data | a feed handler publishes to a ticker plant that fans out; history lives on disk. The market thread is the feed handler, the bus the ticker plant, its store the history |
 | NATS, MQTT | named subjects, the newest value kept on a subject, and permissions per subject |

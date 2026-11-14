@@ -8,7 +8,7 @@ import Connection from "/snippets/schema/connection.mdx";
 import Group from "/snippets/schema/group.mdx";
 import Block from "/snippets/schema/block.mdx";
 
-<Note>**Settled, not built.** Decisions 1, 2, 3 and 17 approved this page on 2026-11-12. The tree and its numbers, and rules 5, 8 and 10, are built in the composer's `check` (build plan 6.4a). [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, not built.** Decisions 1, 2, 3 and 17 approved this page on 2026-11-12. The tree and its numbers, and rules 5, 8 and 10, are built in the composer's `check` (build plan 6.4a). Decided 2026-11-14 and not built yet: a room connection has no `last`, and a function's input reads the room's `body`. The example follows that decision, so it fails `strategy.json` until 6.7e rewrites the schema. The bar room's exact field names are 6.7e's spike table. [How to read the spec](/reference/conventions).</Note>
 
 A strategy is stored as one JSON file holding its connections and its tree of blocks.
 
@@ -61,7 +61,7 @@ A branch of an `if` is `{ "guard": "<CEL>", "children": [...] }`, with an option
 
 ## Example
 
-{/* schema: strategy.json */}
+{/* schema: strategy.json, built in 6.7e */}
 ```json trend-trade
 {
   "agentix": 1,
@@ -70,12 +70,12 @@ A branch of an `if` is `{ "guard": "<CEL>", "children": [...] }`, with an option
   "explore": { "every": "1h" },
 
   "connections": {
-    "sol":   { "room": "market.binance.{assets}.bar.1h", "assets": [["binance:SOL", "binance:USDT"]], "last": 200, "wake": "each" },
+    "sol":   { "room": "market.binance.{assets}.bar.1h", "assets": [["binance:SOL", "binance:USDT"]], "wake": "each" },
     "sma50": { "function": "indicators.sma", "when": "sol", "deadline": "2s",
-               "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}" },
+               "input": "{'values': sol.body.bars.map(b, b.close), 'period': 50}" },
     "atr14": { "function": "indicators.atr", "when": "sol", "deadline": "2s",
-               "input": "{'bars': sol.range.map(b, b.body), 'period': 14}" },
-    "news":  { "room": "data.cryptonews.news-sol", "last": 20, "wake": "each" },
+               "input": "{'bars': sol.body.bars, 'period': 14}" },
+    "news":  { "room": "data.cryptonews.news-sol", "wake": "each" },
     "size":  { "value": { "type": "number", "minimum": 50, "maximum": 150 }, "set_by": "scout" },
     "venue": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] }
   },
@@ -84,7 +84,7 @@ A branch of an `if` is `{ "guard": "<CEL>", "children": [...] }`, with an option
     "type": "line", "title": "trend trade",
     "children": [
       { "type": "logic", "title": "breakout",
-        "pass": "sol.latest.body.close > sma50.latest" },
+        "pass": "sol.body.bars[0].close > sma50.body" },
 
       { "type": "logic", "title": "pick size", "asks_scout": "size",
         "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
@@ -99,19 +99,19 @@ A branch of an `if` is `{ "guard": "<CEL>", "children": [...] }`, with an option
         "children": [
           { "type": "order", "title": "stop 2 atr", "via": "venue",
             "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "size" },
-                        "trigger_price": { "cel": "sol.latest.body.close - 2.0 * atr14.latest" } },
+                        "trigger_price": { "cel": "sol.body.bars[0].close - 2.0 * atr14.body" } },
             "ask": { "deadline": "30s", "catch": { "retry": 3 } } },
 
           { "type": "line", "children": [
             { "type": "logic", "title": "lost trend",
-              "pass": "sol.latest.body.close < sma50.latest" },
+              "pass": "sol.body.bars[0].close < sma50.body" },
             { "type": "order", "title": "sell", "via": "venue",
               "fields": { "side": "sell", "type": "market", "qty": { "cel": "size" } },
               "ask": { "deadline": "30s", "catch": { "retry": 3 } } } ] },
 
           { "type": "line", "children": [
             { "type": "listen", "title": "bad news", "on": "news", "notify": true,
-              "pass": "news.latest.body.score < -0.5",
+              "pass": "news.body.score < -0.5",
               "directions": "Tell me what the news was." },
             { "type": "order", "title": "sell on news", "via": "venue",
               "fields": { "side": "sell", "type": "market", "qty": { "cel": "size" } },

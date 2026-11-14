@@ -6,14 +6,14 @@ description: "The closed bars of one list over a time range."
 import Input from "/snippets/schema/tool.bars.input.mdx";
 import Output from "/snippets/schema/tool.bars.output.mdx";
 
-<Note>**Settled, partly built.** Served as a tool by the shipped threads on `agentix:thread`, and called by the host (build plan 6.2c). [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Served as a tool by the shipped threads on `agentix:thread`, and called by the host (build plan 6.2c). Decided 2026-11-14 and not built yet: the answer's bars carry no item `id`, since a message has none. The output schema still has it until 6.7e. [How to read the spec](/reference/conventions).</Note>
 
 `bars` answers the closed bars of one [list of assets](/reference/threads/assets) at one interval, between `from` and `to`. It is `pure`.
 
 ## Schema
 
 ```ts
-call("binance.bars", { assets, interval: "1m", from, to })   // closed bars, oldest first
+call("binance.bars", { assets, interval: "1m", from, to })   // closed bars, newest first
 ```
 
 ## Fields
@@ -36,7 +36,7 @@ The input and the answer are made from their schemas, `tool.bars.input.json` and
 4. The thread serves `bars` from its store, filling gaps from the venue.
 5. Simulated data is marked `simulated: true`.
 6. `from` is included and `to` is not. Both apply to the bar's open time.
-7. Every history tool answers in the same shape: `items`, `next` and `simulated`. So the items a tool returns are the same items its room publishes.
+7. Every history tool answers in the same shape: `items`, `next` and `simulated`. So the messages a tool returns are the same messages its room publishes. Its items are newest first, `items[0]` is the latest, and `next` pages back in time.
 
 ## Example
 
@@ -44,11 +44,11 @@ The input and the answer are made from their schemas, `tool.bars.input.json` and
 call("binance.bars", { assets: ["binance:SOL", "binance:USDT"], interval: "1h", from: 1793102400000, to: 1793109600000 })
 ```
 
-{/* schema: tool.bars.output.json */}
+{/* schema: tool.bars.output.json, built in 6.7e */}
 ```json Two closed hourly bars
 { "items": [
-    { "id": "1793102400000", "time": 1793102400000, "visible_at": 1793106000000, "body": { "open": 144.2, "high": 145.3, "low": 143.9, "close": 145.1, "volume": 8421 } },
-    { "id": "1793106000000", "time": 1793106000000, "visible_at": 1793109600000, "body": { "open": 145.1, "high": 146.0, "low": 144.8, "close": 145.7, "volume": 6130 } }
+    { "time": 1793106000000, "visible_at": 1793109600000, "body": { "open": 145.1, "high": 146.0, "low": 144.8, "close": 145.7, "volume": 6130 } },
+    { "time": 1793102400000, "visible_at": 1793106000000, "body": { "open": 144.2, "high": 145.3, "low": 143.9, "close": 145.1, "volume": 8421 } }
   ] }
 ```
 

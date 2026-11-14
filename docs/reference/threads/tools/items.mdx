@@ -1,14 +1,14 @@
 ---
 title: "items"
-description: "The items of one data topic over a time range."
+description: "The past messages of one data topic over a time range."
 ---
 
 import Input from "/snippets/schema/tool.items.input.mdx";
 import Output from "/snippets/schema/tool.items.output.mdx";
 
-<Note>**Settled, partly built.** The host calls it for a data topic (build plan 6.2c); no shipped thread has data. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** The host calls it for a data topic (build plan 6.2c); no shipped thread has data. Decided 2026-11-14 and not built yet: the answer's messages carry no item `id`, since a message has none. The output schema still has it until 6.7e. [How to read the spec](/reference/conventions).</Note>
 
-`items` answers the items of one topic of a data thread, between `from` and `to`. It is `pure`.
+`items` answers the past messages of one topic of a data thread, between `from` and `to`. It is `pure`.
 
 ## Schema
 
@@ -16,9 +16,9 @@ import Output from "/snippets/schema/tool.items.output.mdx";
 call("cryptonews.items", { topic: "news-eth", from, to })
 ```
 
-{/* schema: tool.items.output.json */}
+{/* schema: tool.items.output.json, built in 6.7e */}
 ```json One news item
-{ "items": [{ "id": "n-88121", "time": 1793105940000, "visible_at": 1793106000000, "body": { "title": "ETH ETF flows turn positive", "score": 0.4 } }] }
+{ "items": [{ "time": 1793105940000, "visible_at": 1793106000000, "body": { "title": "ETH ETF flows turn positive", "score": 0.4 } }] }
 ```
 
 ## Fields
@@ -36,7 +36,7 @@ The input and the answer are made from their schemas, `tool.items.input.json` an
 ## Rules
 
 1. `from` and `to` are required.
-2. The thread documents the shape of `body`.
+2. The thread documents the shape of `body`. The items are newest first: `items[0]` is the latest.
 3. Nothing is visible before its `visible_at`.
 
 ## Errors

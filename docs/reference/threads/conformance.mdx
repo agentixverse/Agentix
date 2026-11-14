@@ -3,7 +3,7 @@ title: "Conformance"
 description: "What agx test checks of a thread, and its flags."
 ---
 
-<Note>**Settled, partly built.** `agx test` and the paper venue run today, with the two verbs: tools through `call` and rooms through `subscribe` (build plan 6.2d). Orders go through `call` as the door sends them, in the tool's shape (6.2e); and "a list it doesn't have answering `null`" has no tool input to ask with, so it isn't checked. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** `agx test` and the paper venue run today, with the two verbs: tools through `call` and rooms through `subscribe` (build plan 6.2d). Orders go through `call` as the door sends them, in the tool's shape (6.2e); and "a list it doesn't have answering `null`" has no tool input to ask with, so it isn't checked. Decided 2026-11-14 and not built yet: a room's messages are checked for one body each, with no item ids; built in 6.7e. [How to read the spec](/reference/conventions).</Note>
 
 `agx test` starts a thread in the same sandbox it will run in, sends it calls and joins its rooms on the real bus, with the [two verbs](/reference/threads/rooms/overview#the-two-verbs), and reports what passed, what failed, and what it couldn't check. A check it can't run is never counted as a pass.
 
@@ -20,11 +20,11 @@ bun run agx test ./my-thread
 | It checks | On a thread that declares |
 |---|---|
 | Every room and tool its manifest declares exists, and nothing else answers | anything |
-| A room's lists agree with its `history` tool, and no id's body changes | any room with `history` |
+| A room's messages agree with its `history` tool, and no message's body changes | any room with `history` |
 | The same input twice gives the same answer | any `pure` tool |
 | Everything it lists within its `kinds`, and a list it doesn't have answering `null` | `instruments` |
 | A quote not crossed, with `as_of`, not old | `quotes` |
-| Only closed bars, `from` and `to` honoured, oldest first, and the same past bars when asked twice | `intervals` |
+| Only closed bars, `from` and `to` honoured, newest first, and the same past bars when asked twice | `intervals` |
 | Nothing visible before `visible_at` | `data` |
 | A statement that agrees with itself, with no line repeating | `statement` |
 | What it declares, published in its own rooms when the clock arrives | what it publishes |

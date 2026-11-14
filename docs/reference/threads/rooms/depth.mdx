@@ -5,7 +5,7 @@ description: "The room market.<thread>.<assets>.depth carries the order book of 
 
 import Body from "/snippets/schema/room.depth.mdx";
 
-<Note>**Settled, partly built.** `binance-testnet` serves depth as a tool (build plan 6.2c); no shipped thread publishes the room yet, and nothing listens to it. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** `binance-testnet` serves depth as a tool (build plan 6.2c); no shipped thread publishes the room yet, and nothing listens to it. Its shape under the 2026-11-14 decision waits for build plan 6.7e's spike table. [How to read the spec](/reference/conventions).</Note>
 
 The depth room carries the order book of one [list of assets](/reference/threads/assets), best price first on each side.
 
@@ -13,7 +13,7 @@ The depth room carries the order book of one [list of assets](/reference/threads
 
 Room: `market.<thread>.<assets>.depth`
 
-Item body:
+Body:
 
 {/* schema: room.depth.json */}
 ```json The book's body

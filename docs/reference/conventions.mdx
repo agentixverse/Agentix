@@ -3,6 +3,8 @@ title: "How to read the spec"
 description: "How every reference page is laid out, how a rule is cited, and how far along each page is."
 ---
 
+<Note>**Settled, partly built.** Decided 2026-11-14 and not built yet: every shape is written as JSON Schema, which is the source, and the TypeScript is made from it (build plan 6.6c). Until then the zod files in `packages/spec/shapes` are the source.</Note>
+
 **The docs are the spec, and the tests are written against them.** A reference page states its rules as numbered sentences, a test names the rule it proves, and a page is only called proven when every rule on it has a passing test.
 
 ## The kinds of page
@@ -39,7 +41,7 @@ Capability pages, room pages and tool pages each follow one fixed form. A page f
 2. A rule's number never changes. A new rule goes at the end. A withdrawn rule keeps its number and says "withdrawn", as a repealed section of a law does.
 3. A test names the rules it proves, in a comment: `// proves: composer/runtime.7, composer/runtime.8`. A case file, which holds inputs and what is expected of them, names them in its `proves` list.
 4. A test that names a rule which doesn't exist fails. `packages/spec/tests/rules.test.ts` checks it, and prints how many rules a test names.
-5. A case is data: an input, and what is expected of it. The page shows it, and the test runs it. Every JSON example on a page whose schema is a file is checked against that schema. Data is shown as `json`, naming its schema; code, such as a call or a thread written against the kit, as `ts`. No example is `js`.
+5. A case is data: an input, and what is expected of it. The page shows it, and the test runs it. Every JSON example on a page whose schema is a file is checked against that schema. Data is shown as `json`, naming its schema; code, such as a call or a thread written against the kit, as `ts`. No example is `js`. Only a decided change that isn't built yet may mark an example `, built in <step>` on its schema line, which the test then checks against that step rather than today's schema.
 6. A schema is a file, in `packages/spec/schemas`. The page names it, and the code imports the same file.
 7. A page says what it is, never what it hopes to be. What is built and what is not are both said in the note at the top.
 8. A page is marked Settled only when it is closed, as the next section says.
@@ -51,7 +53,7 @@ A page doesn't say how to build itself. But everything it says must exist has to
 | # | Check | Fails when |
 |---|---|---|
 | 1 | Every word is defined, in [the glossary](/reference/glossary) or on its own page | a word means something only to its author |
-| 2 | Every shape has a schema, made from its one source in `packages/spec/shapes` | an example's fields can't be checked |
+| 2 | Every shape has a schema, and the schema is its one source: a JSON Schema file in `packages/spec/schemas`, with the TypeScript made from it | an example's fields can't be checked |
 | 3 | Every state has its moves, and each move says what triggers it | something can enter a state with no way out |
 | 4 | Every rule says who enforces it, the door, the runtime, the host or a thread, and can be tested | a rule holds only by hope |
 | 5 | Every limit has a number | a timeout, a cap or a size is left as "a while" or "some" |
@@ -96,7 +98,7 @@ A page can be settled and partly built. Its note then says which part runs.
 | [Portfolio modes](/modes/overview) | Built for `spot` | every other mode is settled |
 | [Assets](/modes/assets) | Built | for `spot` |
 | [Manifest](/reference/threads/manifest) and [capabilities](/reference/threads/capabilities/overview) | Settled, partly built | capabilities, trading and the statement run. The kit is built (6.2a to 6.2e), and every thread is written against it |
-| [Rooms](/reference/threads/rooms/overview), [tools](/reference/threads/tools/overview) and [the kit](/reference/threads/kit/overview) | Settled | the router runs. The two verbs, `subscribe` and `call`, are built (6.2a to 6.2d) |
+| [Rooms](/reference/threads/rooms/overview), [tools](/reference/threads/tools/overview) and [the kit](/reference/threads/kit/overview) | Settled | the router runs. The two verbs, `subscribe` and `call`, are built (6.2a to 6.2d). A message as one body, with no item ids, `last` or gaps, is 6.7e |
 | [Trust](/reference/threads/trust) | Built | |
 | [Panels](/reference/threads/panels) | Settled | phase 13 |
 | [The wallet](/reference/threads/bindings/wallet) | Settled | |

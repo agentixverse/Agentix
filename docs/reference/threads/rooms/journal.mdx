@@ -6,7 +6,7 @@ description: "The room journal.<sector>.<mission> carries one mission's journal,
 import Head from "/snippets/schema/journal.head.mdx";
 import Entry from "/snippets/schema/room.journal.mdx";
 
-<Note>**Settled, partly built.** Today there is one journal per sector. An entry's mission is inside its content or cause, and there is no room. A mission on every entry, the narrative entry types and the room are build plan 6.7a. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Today there is one journal per sector. An entry's mission is inside its content or cause, and there is no room. A mission on every entry, the narrative entry types and the room are build plan 6.7a. Its shape under the 2026-11-14 decision waits for build plan 6.7e's spike table: the room holds the newest entry, and its past is the `agentix.journal` tool. [How to read the spec](/reference/conventions).</Note>
 
 A journal room carries the entries of one mission, in the order they were written. A second room carries the entries that belong to no mission.
 
@@ -17,7 +17,7 @@ A journal room carries the entries of one mission, in the order they were writte
 | `journal.<sector>.<mission>` | every entry whose `mission_id` is that mission |
 | `journal.<sector>` | every entry with no `mission_id` |
 
-Item body, the entry as written:
+Body, the entry as written:
 
 {/* schema: room.journal.json */}
 ```json An entry: the user writes to the mission's scout
@@ -33,13 +33,12 @@ What every entry carries, made from `journal.head.schema.json`:
 
 <Head />
 
-The room's name and the item's own fields, in this room:
+The room's name and the envelope's fields, in this room:
 
 | Field | In this room |
 |---|---|
 | `<sector>` | the sector's id |
 | `<mission>` | the mission's id |
-| `id` (the item's) | the entry's `id` |
 | `time` | the entry's `at` |
 | `visible_at` | the entry's `visible_at` |
 
@@ -119,11 +118,11 @@ Each type's fields, made from `room.journal.schema.json`. The narrative table ab
 3. An entry with no `mission_id` belongs to the sector.
 4. The record is stored once, per sector, in `seq` order. A mission's journal is the entries with its `mission_id`.
 5. An entry is published once it is written, never before. An entry that failed its type's schema is never published.
-6. An entry never changes, so an item's body never changes.
+6. An entry never changes, so a message's body never changes.
 7. A closed mission's journal stays readable, and takes no new entry except `chat`, `scout.said` and `user.feedback`.
 8. The room is private to its sector. Only that sector's listeners may join.
 9. A kill over a mission is written in that mission's journal. A kill on anything wider is written once, with no `mission_id`.
-10. A gap is filled from the journal itself, by `seq`, with the `agentix.journal` tool.
+10. A listener that missed entries reads them from the journal itself, by `seq`, with the `agentix.journal` tool. The room holds only the newest entry.
 11. The journal is the only record of what an agent said and did. No agent memory is kept anywhere else.
 12. An agent never writes its own entries with a tool. The agent harness writes one entry for the model's text and one for each tool call with its result, in the turn they happen.
 13. An agent's conversation for a turn is built from its mission's journal: the latest 200 entries, oldest first. The window is measured in build plan 6.7b, and this number changes with it. It reads anything older with the [`agentix.journal`](/reference/threads/tools/journal) tool.
@@ -161,7 +160,7 @@ The block's question, as written:
   "type": "block.asked", "at": 1793106000500, "visible_at": 1793106000500,
   "by": { "kind": "composer" }, "cause": "e-1793106000000",
   "content": { "block": "1.2", "title": "pick size", "directions": "Pick a size between 50 and 150.",
-               "values": { "news.latest.body.score": -0.1 }, "deadline": 1793106020500, "to": "scout" } }
+               "values": { "news.body.score": -0.1 }, "deadline": 1793106020500, "to": "scout" } }
 ```
 
 ## See also

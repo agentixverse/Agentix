@@ -1,31 +1,32 @@
 ---
 title: "Rooms"
-description: "A room is a named place a thread publishes lists in. Items, messages, names, and the rules of the bus."
+description: "A room is a named place a thread publishes its newest message in. The message's envelope and body, names, and the rules of the bus."
 ---
 
 import Item from "/snippets/schema/item.mdx";
 import Message from "/snippets/schema/message.mdx";
 
-<Note>**Settled, partly built.** Built (build plan 6.2a): rooms in the router, which keeps the newest list of each room and no history, checks every publish, and tells a room's thread the longest `last`; `subscribe` and `call`; the clock rooms; and the listener's memory, with gaps. The kit is built (6.2b), and the shipped threads publish their rooms, which the host hears (6.2c). A released room's body never changes and every room and topic is typed, at install (6.3b). [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built (build plan 6.2a and 6.2b): rooms in the router, which keeps the newest message of each room and no history, checks every publish, and tells a thread which of its rooms have listeners; `subscribe` and `call`; the kit; the clock rooms; the shipped threads publishing their rooms, which the host hears (6.2c); and every room and topic typed, at install (6.3b). Decided 2026-11-14 and not built yet: a message is one body in a fixed envelope, and each new message replaces the last, with no item ids, no listener `last` and no gaps. Built in 6.7e, which also writes each shipped room's shape from its spike table. [How to read the spec](/reference/conventions).</Note>
 
-A room is a named place a thread publishes lists of recent items in. The host routes; it doesn't make data or trade.
+A room is a named place a thread publishes its newest message in. The host routes; it doesn't make data or trade.
 
 ## Schema
 
-A message:
+A message is one body in a fixed envelope. Each new message replaces the last.
 
-{/* schema: message.json */}
-```json A message of two hourly bars
+{/* schema: message.json, built in 6.7e */}
+```json A message with a bar as its body
 {
   "room": "market.binance.binance:SOL-binance:USDT.bar.1h",
   "source": "binance@1.2.0",
   "sent": 1793109600412,
-  "items": [
-    { "id": "1793102400000", "time": 1793102400000, "visible_at": 1793106000000, "body": { "open": 144.2, "high": 145.3, "low": 143.9, "close": 145.1, "volume": 8421 } },
-    { "id": "1793106000000", "time": 1793106000000, "visible_at": 1793109600000, "body": { "open": 145.1, "high": 146.0, "low": 144.8, "close": 145.7, "volume": 6130 } }
-  ]
+  "time": 1793106000000,
+  "visible_at": 1793109600000,
+  "body": { "open": 145.1, "high": 146.0, "low": 144.8, "close": 145.7, "volume": 6130 }
 }
 ```
+
+The bar in the body is the bar room's shape as it is built today. Its shape under the decision waits for build plan 6.7e's spike table.
 
 ## Fields
 
@@ -33,11 +34,35 @@ A message:
 
 | Part | Is |
 |---|---|
-| Room | a named place a thread publishes lists in, such as `market.binance.binance:SOL-binance:USDT.bar.1h` or `data.noaa.rainfall.miami`. The host publishes in clock rooms, such as `clock.5s` |
-| Item | one entry in a list: `{ id, time, visible_at, body }` |
+| Room | a named place a thread publishes its newest message in, such as `market.binance.binance:SOL-binance:USDT.bar.1h` or `data.noaa.rainfall.miami`. The host publishes in clock rooms, such as `clock.5s` |
+| Message | one body in the envelope below. A room holds its newest message |
+| Body | the data, fitting the room's JSON Schema. It never changes once sent: a correction is a new message |
 | Tool | something a thread answers: input in, one output back. See [tools](/reference/threads/tools/overview) |
 | Kit | `agentix:thread`, the module [a thread is written against](/reference/threads/kit/overview) |
 | Module | a piece of the host with its own spec, given to a thread's sandbox as a binding. See [bindings](/reference/threads/bindings/overview) |
+
+### The envelope
+
+Every message has these fields. The envelope's schema file is rewritten in 6.7e; until then, this table is the decided shape.
+
+| Field | Is |
+|---|---|
+| `room` | the room's name |
+| `source` | the release that published it |
+| `sent` | when it was published, in epoch ms |
+| `time` | when it was true at its source, in epoch ms |
+| `visible_at` | when the thread could first know it. Left out when it is the same as `time`. A replay hands messages over in this order |
+| `body` | the data, fitting the room's schema |
+
+A message with an error in place of a body is covered under [errors](#errors).
+
+### Built today
+
+Until 6.7e, the router takes the shape below: a list of items, each with an `id`. It is made from the schemas, `message.schema.json` and `item.schema.json`, and the listeners' `last` is what asks for the length of that list.
+
+<Message />
+
+<Item />
 
 ### The two verbs
 
@@ -45,20 +70,8 @@ The composer, an agent, a panel and a thread use the same two.
 
 | Verb | Does |
 |---|---|
-| `subscribe(room, { last })` | joins a room as a listener. Each message is a list |
+| `subscribe(room)` | joins a room as a listener. Each new message is handed to it |
 | `call(tool, input)` | asks one thread, gets one answer |
-
-### Item
-
-Made from `item.schema.json`.
-
-<Item />
-
-### Message
-
-Made from `message.schema.json`.
-
-<Message />
 
 ### Room names
 
@@ -69,7 +82,7 @@ Names have dots, read from left to right. In this table, `<thread>` and the like
 | [`market.<thread>.<assets>.bar.<interval>`](/reference/threads/rooms/bar) | the thread that serves those bars |
 | [`market.<thread>.<assets>.quote`](/reference/threads/rooms/quote) | the same thread |
 | [`market.<thread>.<assets>.depth`](/reference/threads/rooms/depth) | the same thread |
-| [`orders.{orb}.report`](/reference/threads/rooms/orders-report) | the trading thread, one item per report |
+| [`orders.{orb}.report`](/reference/threads/rooms/orders-report) | the trading thread, a message per report |
 | [`statement.{orb}`](/reference/threads/rooms/statement) | the network thread, or the paper venue on a paper orb |
 | [`data.<thread>.<topic>`](/reference/threads/rooms/data) | a data thread, such as `data.cryptonews.news-eth` |
 | [`journal.<sector>.<mission>`](/reference/threads/rooms/journal) | the host, after each entry of that mission is written |
@@ -82,13 +95,13 @@ A [list of assets](/reference/threads/assets) is one word in a name.
 
 | Event | The host |
 |---|---|
-| `subscribe` | finds the room's thread. Hands over the newest message. Tells the thread when the rooms with listeners change, or how long a list a listener wants |
-| `publish` | checks the room and each body. Keeps the message as the room's newest. Delivers it to every listener |
+| `subscribe` | finds the room's thread. Hands over the newest message. Tells the thread when the rooms with listeners change |
+| `publish` | checks the room and the body. Keeps the message as the room's newest. Delivers it to every listener |
 | `call` | checks the input. Checks who is calling. Delivers it. Checks the output |
 
 ### The transport
 
-Each worker has one private Unix socket, which the kit owns. The host sends three things through it: which rooms have listeners, a room's list, and a call. The thread sends two back: a list to publish, and a call of its own, with each call's answer. The thread itself never sees the socket.
+Each worker has one private Unix socket, which the kit owns. The host sends three things through it: which rooms have listeners, a room's newest message, and a call. The thread sends two back: a message to publish, and a call of its own, with each call's answer. The thread itself never sees the socket.
 
 | Fact from `workerd.capnp` (1.20260817.1) | Line |
 |---|---|
@@ -97,19 +110,19 @@ Each worker has one private Unix socket, which the kit owns. The host sends thre
 
 ## Rules
 
-1. A message is a list of recent items, oldest first. A list may be one item long: the statement room's list holds one item, the newest statement.
-2. Every item has an id, and an id's body never changes. A correction is a new item.
-3. A listener acts on each id once. It keeps the id of the last item it acted on.
-4. A list that doesn't reach back to that id is a gap, and the listener knows. It asks for a longer list by raising its `last`, or fetches what it missed with the room's `history` tool, when the room declares one. A room with no `history` can't fill a gap: a block reading it can't say until a list reaches back, and a reader such as reconciliation takes the newest item as the whole truth.
-5. A room serves the longest `last` any listener asked for, up to its `max`. A shorter ask is ignored. A room a capability implies has a `max` of 1,000 items, unless its own page says otherwise.
-6. A list can be longer or shorter than asked, so nothing may depend on its length. Take what is needed from the end, and fall back if there is less.
+1. A room's message is one body in the envelope, fitting the room's JSON Schema. Each new message replaces the last.
+2. A message's body never changes once sent. A correction is a new message.
+3. A listener holds the newest message. A message whose `sent` is not later than the one it holds is ignored, so a late, out-of-order message never replaces a newer one.
+4. A room that needs a list puts one in its shape, with its longest length in the schema, or declares a `history` tool for the past. A room with neither holds only its newest body, and a reader takes that body as the whole truth. Every list is newest first: index 0 is the latest, index 1 the one before. A room whose readers need its past and its newest item carries one list, such as `bars`, and `bars[0]` is the newest. A conversation handed to a model, such as the scout's, is the one exception: it reads in time order, oldest first, as a model reads a chat.
+5. **Withdrawn.** A listener asks for no length. There is no `last`, and no room serves a longer or a shorter list on request.
+6. **Withdrawn.** There are no gaps. A listener away a long time sees the newest message, and reads what it missed from the room's `history` tool, if the room declares one (rules 4 and 10).
 7. A new listener is handed the room's newest message at once.
 8. A thread publishes only in rooms it declared, and every body is checked against the room's schema.
 9. A room with `{orb}` in its name is private. The host fills it in, and only that orb's listeners may join. A journal room is private to its sector in the same way.
 10. The host keeps the newest message per room and no history. The past is the thread's `history` tool.
 11. A thread reaches another thread only through the host, with the same two verbs, and only the rooms and tools its manifest names.
 12. **A released room's body schema never changes.** A new shape is a new room name, such as `data.cryptonews.news-sol.v2`. An update of a thread that changes the `body` of a room it already released, in any release stored, is refused at install, naming the room. A topic stored before topics declared a body released no shape, so its first schema is free. Rooms are compared by shape, not text: a hole is a hole whatever its name, so `{assets}` and `{asset}` are one room. The rooms a thread's capabilities imply count, with the spec's bodies: an own room that can name one of them with another body is refused. Two patterns that can name one room, word by word equal or either a hole, are one room too: declaring them with different bodies, in one release or across a thread's releases, is refused, naming both.
-13. **Every room, topic and tool a thread declares has a JSON Schema,** so the composer knows the type of every name a strategy reads. A thread with an untyped one isn't installed, nor one whose schema is empty, `{}`, which takes anything: a room's or topic's body, or a tool's `input` or `output`.
+13. **Every room, topic and tool a thread declares has a JSON Schema,** so the composer knows the type of every name a strategy reads. A thread with an untyped one isn't installed, nor one whose schema is empty, `{}`, which takes anything: a room's or topic's body, or a tool's `input` or `output`. A release whose room has no schema, or an empty one, is refused at install, naming the room.
 
 ## Example
 
@@ -120,45 +133,43 @@ import { thread, publish } from "agentix:thread";
 
 let mine = [];
 
-// agx.json declares the room "data.noaa.rainfall.{city}" with max 500 and history "rainfall_history",
+// agx.json declares the room "data.noaa.rainfall.{city}" with its body's schema, history "rainfall_history",
 // the pure tool "rainfall_history", and listens: ["clock.5m"].
 export default thread({
   tools: { rainfall_history: ({ city, from, to }) => history(city, from, to) },
 
-  onRooms(rooms) { mine = rooms },                       // [{ name, city, last }]
-  async on(room, items) {
+  onRooms(rooms) { mine = rooms },                       // [{ name, city }]
+  async on(room, body) {
     if (room === "clock.5m")
-      for (const r of mine) publish(r.name, await recent(r.city, r.last));
+      for (const r of mine) publish(r.name, await reading(r.city));
   },
 });
 ```
 
 ### Cases
 
-These cases are run by `host-old/tests/bus.test.ts`, written by build plan 6.2a.
+These cases are run by `host-old/tests/bus.test.ts`, written by build plan 6.2a. The rows marked 6.7e are not run until 6.7e.
 
 | Case | What happens |
 |---|---|
-| A listener wants 50 bars and the list has 200 | it takes the last 50 |
-| It wants 50 and a new coin has 3 | a formula that needs 50 can't give an answer, so an entry is blocked |
-| Its last id is in the list | it posts the items after it |
-| Its last id is not in the list | a gap: rule 4 |
-| A listener joins for the first time | everything in the newest message is new |
-| The same list arrives twice | nothing is new, so nothing wakes |
-| It was away an hour on a room of fills | a gap: rule 4. The door's sweep still asks about anything in flight that went quiet |
-| It restarts | the same as a first join, with its saved last id |
+| A new message arrives in a room | it replaces the room's last, and every listener is handed it: rules 1 and 3. 6.7e |
+| A listener joins for the first time | it is handed the room's newest message at once: rule 7 |
+| The same message arrives twice | nothing is new, so nothing wakes: rule 3. 6.7e |
+| It was away an hour on a room of fills | it sees the newest message. What it missed is read from the room's `history` tool, if it declares one: rules 4 and 6. The door's sweep still asks about anything in flight that went quiet. 6.7e |
+| A formula needs 50 bars and the body's list has 3 | it can't say, so an entry is blocked and an exit is held. 6.7e |
+| It restarts | the same as a first join. It keeps nothing saved: rule 7 |
 | A thread listens to another thread's room | the same, through `listens` |
 | A venue pushes | it runs as a Durable Object with `preventEviction` |
 | A tool doesn't answer in time | the caller gets `timeout` |
-| A venue is down | the room's message is `venue_down`, until a list can be published again |
+| A venue is down | the room's message is `venue_down`, until a message can be published again |
 | An update changes the `body` of `market.binance.{assets}.bar.{interval}` | refused at install, naming the room: rule 12 (6.3b) |
 | The same update publishes the new shape as `….bar.{interval}.v2` | installed: a new room. Old deployments keep reading the old one |
 | A data topic with no body schema | the thread isn't installed: rule 13 (6.3b) |
-| A topic's item whose body doesn't fit its schema | refused at publish, delivered to nobody: rules 8 and 13 (6.3b) |
+| A topic's message whose body doesn't fit its schema | refused at publish, delivered to nobody: rules 8 and 13 (6.3b) |
 
 ## Errors
 
-A room that can't publish sends [an error](/reference/threads/errors) in place of `items`.
+A room that can't publish sends [an error](/reference/threads/errors) in place of a body.
 
 ## See also
 

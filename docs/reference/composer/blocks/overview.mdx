@@ -47,7 +47,7 @@ A field of a block is a value or a formula. A value connection is `written`, `op
 | A field is | Means | While the strategy runs |
 |---|---|---|
 | a value | a JSON value written in the file, such as `qty: 100`, or a value connection set `written` | can't change. A change is a new version and needs the user's approval |
-| a formula | CEL, run each time: `trigger_price: sol.latest.body.close - 2.0 * atr14.latest` | the same |
+| a formula | CEL, run each time: `trigger_price: sol.body.bars[0].close - 2.0 * atr14.body` | the same |
 | `open` | a value connection left empty, for the user or the scout to fill before deploy | the strategy can't deploy until none is left |
 | `scout` | a value connection the scout picks when a block asks. A range is `scout` with bounds: `qty: 50..150` | the scout picks inside the bounds. Each pick is journaled |
 
@@ -155,7 +155,7 @@ Clicking a block shows its fields, its properties, its store, its directions, an
 1.1      logic  "breakout"
 1.2      logic  "volume"
 1.3      if
-1.3a       branch "calm"      guard: vol.latest < 2
+1.3a       branch "calm"      guard: vol.body < 2
 1.3a.1       order "buy full"     type: market
 1.3b       else
 1.3b.1       order "buy half"     type: market

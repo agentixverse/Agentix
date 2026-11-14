@@ -5,7 +5,7 @@ description: "The room clock.<interval> is the host's clock."
 
 import Body from "/snippets/schema/room.clock.mdx";
 
-<Note>**Settled, partly built.** The host publishes the clock rooms, and its own rechecks listen to one (build plan 6.2a). A thread names them in `listens` through the kit, build plan 6.2b. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** The host publishes the clock rooms, and its own rechecks listen to one (build plan 6.2a). A thread names them in `listens` through the kit, build plan 6.2b. Its shape under the 2026-11-14 decision waits for build plan 6.7e's spike table. [How to read the spec](/reference/conventions).</Note>
 
 A clock room carries the passing of an interval. The host publishes it.
 
@@ -15,7 +15,7 @@ Room: `clock.<interval>`
 
 Examples: `clock.5s`, `clock.1m`, `clock.5m`, `clock.1h`.
 
-Item body:
+Body:
 
 {/* schema: room.clock.json */}
 ```json A tick's body
@@ -28,12 +28,11 @@ The body, made from `room.clock.schema.json`.
 
 <Body />
 
-The room's name and the item's own fields, in this room:
+The room's name and the envelope's fields, in this room:
 
 | Field | In this room |
 |---|---|
 | `<interval>`, in the room's name | the same as `body.interval` |
-| `id` | the tick's time, in epoch ms |
 | `time` | the same: the boundary the interval ended on, never when the message was sent |
 
 The host publishes a clock room for every interval a listener names. An interval nobody listens to is not published.
@@ -47,7 +46,7 @@ The host publishes a clock room for every interval a listener names. An interval
 5. A deadline is checked each time a clock message arrives.
 6. A tick falls on a whole multiple of its interval since the epoch, in UTC. `clock.1h` ticks on the hour.
 7. The shortest interval is `1s`.
-8. A message holds the room's recent ticks, as any room's does. A listener that was away sees which ticks it missed.
+8. A message is the room's newest tick. A listener that was away sees the newest tick, and no others.
 9. A late tick keeps its own boundary as its `time`.
 
 ## Example

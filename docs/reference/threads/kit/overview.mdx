@@ -3,7 +3,7 @@ title: "The kit"
 description: "The one module a thread is written against, agentix:thread."
 ---
 
-<Note>**Settled, partly built.** Built in the old host (build plan 6.2b), beside the old kit that the shipped threads use until they are rewritten on this one. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built in the old host (build plan 6.2b), beside the old kit that the shipped threads use until they are rewritten on this one. Decided 2026-11-14 and not built yet: `publish` and `on` take one body, and `subscribe` takes no `last`. Built in 6.7e. [How to read the spec](/reference/conventions).</Note>
 
 A thread is a server with handlers. It is written against one module, `agentix:thread`, and declares what it serves as plain data.
 
@@ -19,8 +19,8 @@ export default thread({
     quote: async ({ assets, at, size }, env) => quote,
     trade: async (order, env) => report,
   },
-  onRooms(rooms, env) { … },        // which of its rooms have listeners now, each with its `last`
-  async on(room, items, env) { … }, // a list arrived in a room it listens to
+  onRooms(rooms, env) { … },        // which of its rooms have listeners now
+  async on(room, body, env) { … },  // a message arrived in a room it listens to
 });
 ```
 
@@ -29,8 +29,8 @@ export default thread({
 | Name | Page | Is |
 |---|---|---|
 | `thread(definition)` | [thread](/reference/threads/kit/thread) | the default export: what the thread serves and its handlers |
-| `publish(room, items)` | [publish](/reference/threads/kit/publish) | sends a list in one of its own rooms |
-| `subscribe(room, { last })` | [subscribe](/reference/threads/kit/subscribe) | joins a room named in `listens` |
+| `publish(room, body)` | [publish](/reference/threads/kit/publish) | sends a message in one of its own rooms |
+| `subscribe(room)` | [subscribe](/reference/threads/kit/subscribe) | joins a room named in `listens` |
 | `call(tool, input)` | [call](/reference/threads/kit/call) | asks a tool named in `calls`, and gives its answer |
 | `Says` | [says](/reference/threads/kit/says) | thrown to say why it can't answer |
 | `env` | [thread](/reference/threads/kit/thread#fields) | its bindings, as its `permissions` ask |

@@ -1,19 +1,19 @@
 ---
 title: "orders report room"
-description: "The room orders.{orb}.report carries one item per report of the orb's orders."
+description: "The room orders.{orb}.report carries one message per report of the orb's orders."
 ---
 
 import Body from "/snippets/schema/room.orders-report.mdx";
 
-<Note>**Settled, partly built.** Published on the kit by `binance-testnet`, and by the paper venue on a paper orb, and heard by the door (build plan 6.2c). [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Published on the kit by `binance-testnet`, and by the paper venue on a paper orb, and heard by the door (build plan 6.2c). Its shape under the 2026-11-14 decision waits for build plan 6.7e's spike table. [How to read the spec](/reference/conventions).</Note>
 
-The orders report room carries one item for each new report of an order on one orb. It is private to that orb.
+The orders report room carries one message for each new report of an order on one orb. It is private to that orb.
 
 ## Schema
 
 Room: `orders.{orb}.report`
 
-Item body: [a report](/reference/threads/tools/trade#fields).
+Body: [a report](/reference/threads/tools/trade#fields).
 
 {/* schema: room.orders-report.json */}
 ```json A report: a stop resting
@@ -29,7 +29,7 @@ The body is a report, as `trade` answers, made from `room.orders-report.schema.j
 
 ## Rules
 
-1. Each new report from `trade`, `cancel` or `status` is also an item in this room.
+1. Each new report from `trade`, `cancel` or `status` is also a message in this room.
 2. The room is private: only that orb's listeners may join.
 3. A report that doesn't match its trade, as the trade's [mode](/modes/overview) reads it, isn't applied.
 

@@ -5,7 +5,7 @@ description: "The room market.<thread>.<assets>.quote carries the best bid and a
 
 import Body from "/snippets/schema/room.quote.mdx";
 
-<Note>**Settled, partly built.** Published on the kit by the shipped threads on `clock.5s`, for the rooms somebody joined (build plan 6.2c). [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Published on the kit by the shipped threads on `clock.5s`, for the rooms somebody joined (build plan 6.2c). Its shape under the 2026-11-14 decision waits for build plan 6.7e's spike table; the shape here is the one built today. [How to read the spec](/reference/conventions).</Note>
 
 The quote room carries a quote for one [list of assets](/reference/threads/assets): one unit of the base, the coin being priced, is worth this much of `price_asset`, the asset it is priced in, according to the thread, at this moment.
 
@@ -13,7 +13,7 @@ The quote room carries a quote for one [list of assets](/reference/threads/asset
 
 Room: `market.<thread>.<assets>.quote`
 
-Item body: [a quote](/reference/threads/tools/quote#fields).
+Body: [a quote](/reference/threads/tools/quote#fields).
 
 {/* schema: room.quote.json */}
 ```json A quote's body
@@ -32,7 +32,7 @@ The fields are those of the quote the [`quote`](/reference/threads/tools/quote) 
 2. `as_of` is required.
 3. An empty side is `null`, never `0`.
 4. `bid` is never above `ask`. A crossed quote is refused.
-5. The rules of [`quote`](/reference/threads/tools/quote#rules) apply to each item.
+5. The rules of [`quote`](/reference/threads/tools/quote#rules) apply to each message.
 
 ## Example
 

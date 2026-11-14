@@ -5,7 +5,7 @@ description: "A block that sits beside the line and reacts when its event arrive
 
 import Fields from "/snippets/schema/block/listen.mdx";
 
-<Note>**Settled, partly built.** Built in the composer (build plan 6.4b): reacting to new items on `on`, and a note for the scout put in the outbox. Sending it, and merging waiting notes (rule 2), is the agent channel's, 6.7d. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built in the composer (build plan 6.4b): reacting to new messages on `on`, and a note for the scout put in the outbox. Sending it, and merging waiting notes (rule 2), is the agent channel's, 6.7d. [How to read the spec](/reference/conventions).</Note>
 
 A `listen` block reacts when its event arrives: it notifies the scout, lets the next block in its `line` run, or both.
 
@@ -14,7 +14,7 @@ A `listen` block reacts when its event arrives: it notifies the scout, lets the 
 {/* schema: block.json */}
 ```json A news exit that tells the scout
 { "type": "listen", "title": "bad news", "on": "news", "notify": true,
-  "pass": "news.latest.body.score < -0.5",
+  "pass": "news.body.score < -0.5",
   "directions": "Tell me what the news was." }
 ```
 

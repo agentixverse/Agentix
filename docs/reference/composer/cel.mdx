@@ -3,7 +3,7 @@ title: "CEL"
 description: "The formulas that decide what may pass. A formula gives an answer, and the block decides what to do with it."
 ---
 
-<Note>**Settled, partly built.** Built in the composer (build plans 6.5 and 6.3c): parsing, type checking and running on one engine, `$("…")` with a literal selector, the five list functions, the checks, the cost limit, and the names each formula reads, each typed from its schema on the surface (6.3). A formula is run by the loop from 6.6a. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built in the composer (build plans 6.5 and 6.3c): parsing, type checking and running on one engine, `$("…")` with a literal selector, the five list functions, the checks, the cost limit, and the names each formula reads, each typed from its schema on the surface (6.3). A formula is run by the loop from 6.6a. The bar room's exact field names are 6.7e's spike table. Decided 2026-11-14 and not built yet: a connection's names are `body`, `as_of` and `age`, and `range` and `last` go. Built in 6.7e. [How to read the spec](/reference/conventions).</Note>
 
 ## Fields
 
@@ -18,7 +18,7 @@ description: "The formulas that decide what may pass. A formula gives an answer,
 
 | Name | Is |
 |---|---|
-| a connection's name, such as `sol` or `sma50` | its `latest`, `range`, `as_of`, `age` ([connections](/reference/composer/connections)) |
+| a connection's name, such as `sol` or `sma50` | its `body`, `as_of`, `age` ([connections](/reference/composer/connections)) |
 | `self` | this block's own store and properties |
 | `$("selector")` | a list, in tree order, one item per block found: `{ number, title, type, tags, state, active, runs, passed_at, store }`. Read only |
 | `event` | the event being handled: `{ kind, room, id, time }`. `room` is absent on a `door`, `agent` or `edit` event |
@@ -40,8 +40,8 @@ description: "The formulas that decide what may pass. A formula gives an answer,
 5. **CEL doesn't write.**
 6. **A formula is parsed once and run many times.** It is parsed and checked at save, and its program is run on each event.
 7. **A formula that can't give an answer of the right type is can't say.** It is journaled, it blocks an entry, and it holds an exit.
-8. **Every formula is under a cost limit of 100,000, counted at save.** Cost is the formula's size times the sizes of the lists it nests through, a list's size being its connection's `last`, or the room's `max` when `last` is left out. Over the limit, it is refused with its cost and the limit. Two lists joined with `+` are as long as both; a flattened list is as long as its outer list times its inner lists.
-9. **A number is a decimal, and a whole number is not mixed with one in arithmetic.** Every number a formula reads from a connection, `self` or a store is a decimal, however the JSON wrote it. A whole number written in a formula is refused at save when arithmetic puts it beside a decimal, with the reason to write it as a decimal: `2.0 * atr14.latest`, not `2 * atr14.latest`. A comparison mixes them, exactly: `3 > 2.5` and `2 == 2.0` are true, and `9007199254740991 < x` is true when `x` is `9007199254740992.0`. A whole number written in a formula above 2^53 (9007199254740992) in magnitude is refused at save as too large to compare exactly, since a decimal can't hold every whole number past it; money, which can be larger, stays a whole-number string handled by the door, not by a formula.
+8. **Every formula is under a cost limit of 100,000, counted at save.** Cost is the formula's size times the sizes of the lists it nests through, a list's size being the longest its room's schema allows. Over the limit, it is refused with its cost and the limit. Two lists joined with `+` are as long as both; a flattened list is as long as its outer list times its inner lists.
+9. **A number is a decimal, and a whole number is not mixed with one in arithmetic.** Every number a formula reads from a connection, `self` or a store is a decimal, however the JSON wrote it. A whole number written in a formula is refused at save when arithmetic puts it beside a decimal, with the reason to write it as a decimal: `2.0 * atr14.body`, not `2 * atr14.body`. A comparison mixes them, exactly: `3 > 2.5` and `2 == 2.0` are true, and `9007199254740991 < x` is true when `x` is `9007199254740992.0`. A whole number written in a formula above 2^53 (9007199254740992) in magnitude is refused at save as too large to compare exactly, since a decimal can't hold every whole number past it; money, which can be larger, stays a whole-number string handled by the door, not by a formula.
 
 ## Money too big for a number
 
@@ -50,7 +50,7 @@ Not built: build plan 12.3b. A formula can't yet hold an amount in the smallest 
 ## Example
 
 ```
-$("#breakout").exists(b, b.runs > 0) && sol.latest.body.close > sma50.latest && !$("order").exists(e, e.state == "waiting")
+$("#breakout").exists(b, b.runs > 0) && sol.body.bars[0].close > sma50.body && !$("order").exists(e, e.state == "waiting")
 ```
 
 ### Cases
@@ -59,15 +59,15 @@ These cases are `packages/spec/cases/cel.json`, written and run by build plan 6.
 
 | Case | What happens |
 |---|---|
-| A guard is written as `sol.latest.body.close`, with no comparison | the checker refuses it at save: a guard must be true or false |
+| A guard is written as `sol.body.bars[0].close`, with no comparison | the checker refuses it at save: a guard must be true or false |
 | A formula names a connection that isn't plugged in | refused at save |
-| `sol.latest.body.close > 1.0 \|\| sol.latest.body.close`, whose other side is a number | refused at save: `\|\|` takes true or false, on both sides, taken or not |
-| `bars.range.map(a, bars.range.filter(b, b.body.close > a.body.close).size())` on a list of 1,000 | a million steps; refused at save if over the limit |
+| `sol.body.bars[0].close > 1.0 \|\| sol.body.bars[0].close`, whose other side is a number | refused at save: `\|\|` takes true or false, on both sides, taken or not |
+| `sol.body.bars.map(a, sol.body.bars.filter(b, b.close > a.close).size())` on a list of 1,000 | a million steps; refused at save if over the limit |
 | A formula needs "the best 2 of 50" | `sort` ranks the coins' numbers, and the formula takes the first two |
-| `sol.latest.body.close - 2 * atr14.latest` | refused at save: write `2.0`. Rule 9 |
-| `sol.latest.body.close - 2.0 * atr14.latest` | accepted |
+| `sol.body.bars[0].close - 2 * atr14.body` | refused at save: write `2.0`. Rule 9 |
+| `sol.body.bars[0].close - 2.0 * atr14.body` | accepted |
 | A bar's close written `3598` in the JSON | read as `3598.0`: rule 9 |
 | `3 > 2.5`, `2 == 2.0` | true: a comparison mixes them |
-| `sol.latest.body.close > 9007199254740993` | refused at save: too large to compare exactly. Rule 9 |
+| `sol.body.bars[0].close > 9007199254740993` | refused at save: too large to compare exactly. Rule 9 |
 | `"$("` inside a string | left alone: only `$("…")` outside a string is a selector |
 
