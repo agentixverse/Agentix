@@ -147,7 +147,7 @@ One WebAssembly program runs per deployment, in workerd. Inside it, each mission
     | Every `$("…")` is a plain string, and every type, title, tag and property it names exists | a selector naming a block that isn't there. A property's value isn't checked: `order[state=waiting]` is allowed ([selectors](/reference/composer/selectors), rules 6 and 7) |
     | A store cycle that can't get a first value, or can't settle to one type | a store that never holds a value, or holds two types at once. Reads of `self` and of selectors are allowed: a store may read its own value, as the store rules allow |
     | Every connection's shape fits the input it feeds | a number sent where a list is expected |
-    | Every entry (a buy) has a stop whose price can be worked out: its `stop_loss` attachment, or else the first `stop_loss` order after it that protects it (the same trade and assets, not in another branch), with a `trigger_price` | an entry with no way out. A sell after it, or a stop on another coin or in another branch, doesn't count |
+    | Every entry (a buy) has a stop for each coin it trades: its `stop_loss` attachment, which covers them all, or else the first `stop_loss` order after it that covers the coin, on the same trade and mode, in the same branch as the entry of every `if` or `all` they share and in no `if` the entry isn't in, with a `trigger_price` | a coin with no way out. A sell after it doesn't count; `no stop`, `stop on another coin (<coin>)` and `stop in another branch` name the test that failed |
     | Every `if` ends in an `else` | no branch alive |
     | Every ask has a deadline and a catch | a block stuck in `waiting` |
     | A `back` catch names a block earlier in the same `line` | a catch that jumps forward, or out of its group |

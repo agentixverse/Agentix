@@ -506,7 +506,7 @@
    }
   },
   "passed": false,
-  "because": "opens a trade with no stop",
+  "because": "no stop",
   "block": "1.3"
  },
  {

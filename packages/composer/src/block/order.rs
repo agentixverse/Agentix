@@ -43,10 +43,19 @@ pub fn turn(run: &mut Run, id: NodeId) -> Act {
         if let Some(why) = &run.step.holds_error {
             return Act::Hold(format!("can't say: {why}"));
         }
-        // An entry needs a stop whose price can be worked out, checked before it is sent (overview rule 12). Its stop is
-        // its `stop_loss` attachment, already resolved above, or else the first `stop_loss` order block after it.
+        // An entry needs a stop whose price can be worked out, checked before it is sent (overview rule 12), for the coin it trades:
+        // its copy's coin from the run's coins, or else its own pair. Its stop is its `stop_loss` attachment, already resolved above,
+        // or else the first `stop_loss` order after it that covers that coin (check::find_stop).
         if fields.get("stop_loss").is_none() {
-            let Some(stop) = stop_after(run, id) else { return Act::Hold("no stop protects this entry: a stop_loss on its own trade and assets, after it and not in another branch".into()) };
+            let Some(entry) = run.tree.get(id) else { return Act::Fail("the entry is not in the tree".into()) };
+            let coin = match &run.coin {
+                Some(copy) => Some(copy.assets.clone()),
+                None => crate::check::coins(run.doc, entry).into_iter().next(),
+            };
+            let stop = match crate::check::find_stop(run.doc, run.tree, id, coin.as_ref()) {
+                crate::check::Found::Stop(stop) => stop.id(),
+                found => return Act::Hold(crate::check::gap(&found, coin.as_ref()).unwrap_or_default()),
+            };
             let price = run.json(stop).get("fields").and_then(|f| f.get("trigger_price")).cloned().unwrap_or(Value::Null);
             match resolve(run, stop, &price, "trigger_price") {
                 Ok(_) => {}
@@ -64,20 +73,6 @@ pub fn turn(run: &mut Run, id: NodeId) -> Act {
         body["coin"] = coin.assets.clone();
     }
     Act::Ask(To::Door, body)
-}
-
-/// The first `stop_loss` order block after an entry in tree order that protects it (overview rule 12): the stop that guards it.
-fn stop_after(run: &Run, id: NodeId) -> Option<NodeId> {
-    let entry = run.tree.get(id)?;
-    crate::tree::in_order(run.tree)
-        .skip_while(|n| n.id() != id)
-        .skip(1)
-        .find(|n| {
-            n.value().kind.as_deref() == Some("order")
-                && run.json(n.id()).get("fields").and_then(|f| f.get("type")).and_then(Value::as_str) == Some("stop_loss")
-                && crate::check::protects(run.doc, entry, *n)
-        })
-        .map(|n| n.id())
 }
 
 /// Validate a temporary door-shaped copy against the canonical spot order schema. Numeric quantities and

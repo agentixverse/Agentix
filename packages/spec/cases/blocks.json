@@ -4683,7 +4683,7 @@
         "to": "scout",
         "body": {
          "type": "block.failed",
-         "content": {"block": "1.1", "to": "scout"}
+         "content": {"block": "1.1", "error": {"kind": "door", "message": "the door: kill switch"}, "to": "scout"}
         }
        }
       ]
@@ -6904,7 +6904,7 @@
    "surface": {}
   },
   "passed": false,
-  "because": "opens a trade with no stop",
+  "because": "no stop",
   "block": "1.1"
  },
  {
@@ -6963,7 +6963,7 @@
    "surface": {}
   },
   "passed": false,
-  "because": "opens a trade with no stop",
+  "because": "stop on another coin (binance:SOL/binance:USDT)",
   "block": "1.1.1"
  },
  {
@@ -6983,7 +6983,7 @@
    "surface": {}
   },
   "passed": false,
-  "because": "opens a trade with no stop",
+  "because": "stop in another branch",
   "block": "1.1a.1"
  },
  {
@@ -7023,10 +7023,85 @@
      "expect": {
       "states": {"1.1a.1": "listening"},
       "asks": [],
-      "trace": ["no stop protects this entry"]
+      "trace": ["stop in another branch"]
      }
     }
    ]
   }
+ },
+ {
+  "name": "a buy under an each over one coin passes with a stop on that coin after it (overview rule 12)",
+  "proves": ["composer/overview.12", "composer/groups/line.2"],
+  "check": {
+   "strategy": {"agentix": 1, "name": "one-coin-copy", "directions": "Buy strength on SOL.", "explore": {"every": "1h"}, "connections": {
+    "sol": {"room": "market.binance.{assets}.bar.1h", "assets": [["binance:SOL", "binance:USDT"]], "last": 200, "wake": "each"},
+    "copy": {"trade": "binance", "mode": "spot"},
+    "venue": {"trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"]}
+   }, "tree": {"type": "line", "title": "trade", "children": [
+    {"type": "line", "title": "sol copy", "each": "sol", "children": [
+     {"type": "order", "title": "buy", "via": "copy", "bound": "once", "fields": {"side": "buy", "type": "market", "qty": {"cel": "1.0"}}, "ask": {"deadline": "1h", "catch": "up"}}
+    ]},
+    {"type": "order", "title": "stop", "via": "venue", "bound": "once", "fields": {"side": "sell", "type": "stop_loss", "qty": {"cel": "1.0"}, "trigger_price": {"cel": "1.0"}}, "ask": {"deadline": "1h", "catch": "up"}}
+   ]}},
+   "surface": {}
+  },
+  "passed": true
+ },
+ {
+  "name": "a buy under an each over SOL and ETH, with only a SOL stop after it, is refused at save for ETH (overview rule 12)",
+  "proves": ["composer/overview.12", "composer/groups/line.2"],
+  "check": {
+   "strategy": {"agentix": 1, "name": "two-coin-copy", "directions": "Buy strength on SOL.", "explore": {"every": "1h"}, "connections": {
+    "majors": {"room": "market.binance.{assets}.bar.1h", "assets": [["binance:SOL", "binance:USDT"], ["binance:ETH", "binance:USDT"]], "last": 200, "wake": "each"},
+    "copy": {"trade": "binance", "mode": "spot"},
+    "venue": {"trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"]}
+   }, "tree": {"type": "line", "title": "trade", "children": [
+    {"type": "line", "title": "per coin", "each": "majors", "children": [
+     {"type": "order", "title": "buy", "via": "copy", "bound": "once", "fields": {"side": "buy", "type": "market", "qty": {"cel": "1.0"}}, "ask": {"deadline": "1h", "catch": "up"}}
+    ]},
+    {"type": "order", "title": "stop", "via": "venue", "bound": "once", "fields": {"side": "sell", "type": "stop_loss", "qty": {"cel": "1.0"}, "trigger_price": {"cel": "1.0"}}, "ask": {"deadline": "1h", "catch": "up"}}
+   ]}},
+   "surface": {}
+  },
+  "passed": false,
+  "because": "stop on another coin (binance:ETH/binance:USDT)",
+  "block": "1.1.1"
+ },
+ {
+  "name": "a buy under an each over SOL and ETH passes with a stop on each coin after it (overview rule 12)",
+  "proves": ["composer/overview.12", "composer/groups/line.2"],
+  "check": {
+   "strategy": {"agentix": 1, "name": "stop-per-coin", "directions": "Buy strength on SOL.", "explore": {"every": "1h"}, "connections": {
+    "majors": {"room": "market.binance.{assets}.bar.1h", "assets": [["binance:SOL", "binance:USDT"], ["binance:ETH", "binance:USDT"]], "last": 200, "wake": "each"},
+    "copy": {"trade": "binance", "mode": "spot"},
+    "venue_sol": {"trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"]},
+    "venue_eth": {"trade": "binance", "mode": "spot", "assets": ["binance:ETH", "binance:USDT"]}
+   }, "tree": {"type": "line", "title": "trade", "children": [
+    {"type": "line", "title": "per coin", "each": "majors", "children": [
+     {"type": "order", "title": "buy", "via": "copy", "bound": "once", "fields": {"side": "buy", "type": "market", "qty": {"cel": "1.0"}}, "ask": {"deadline": "1h", "catch": "up"}}
+    ]},
+    {"type": "order", "title": "stop sol", "via": "venue_sol", "bound": "once", "fields": {"side": "sell", "type": "stop_loss", "qty": {"cel": "1.0"}, "trigger_price": {"cel": "1.0"}}, "ask": {"deadline": "1h", "catch": "up"}},
+    {"type": "order", "title": "stop eth", "via": "venue_eth", "bound": "once", "fields": {"side": "sell", "type": "stop_loss", "qty": {"cel": "1.0"}, "trigger_price": {"cel": "1.0"}}, "ask": {"deadline": "1h", "catch": "up"}}
+   ]}},
+   "surface": {}
+  },
+  "passed": true
+ },
+ {
+  "name": "a stop inside the same each covers the coins of its copies (overview rule 12)",
+  "proves": ["composer/overview.12", "composer/groups/line.2"],
+  "check": {
+   "strategy": {"agentix": 1, "name": "stop-in-each", "directions": "Buy strength on SOL.", "explore": {"every": "1h"}, "connections": {
+    "majors": {"room": "market.binance.{assets}.bar.1h", "assets": [["binance:SOL", "binance:USDT"], ["binance:ETH", "binance:USDT"]], "last": 200, "wake": "each"},
+    "copy": {"trade": "binance", "mode": "spot"}
+   }, "tree": {"type": "line", "title": "trade", "children": [
+    {"type": "line", "title": "per coin", "each": "majors", "children": [
+     {"type": "order", "title": "buy", "via": "copy", "bound": "once", "fields": {"side": "buy", "type": "market", "qty": {"cel": "1.0"}}, "ask": {"deadline": "1h", "catch": "up"}},
+     {"type": "order", "title": "stop", "via": "copy", "bound": "once", "fields": {"side": "sell", "type": "stop_loss", "qty": {"cel": "1.0"}, "trigger_price": {"cel": "1.0"}}, "ask": {"deadline": "1h", "catch": "up"}}
+    ]}
+   ]}},
+   "surface": {}
+  },
+  "passed": true
  }
 ]

@@ -1484,7 +1484,7 @@
       {
         "answer": "commit",
         "outbox": [
-          { "to": "journal", "block": "1.1" }
+          { "to": "journal", "block": "1.1", "body": { "type": "block.cant_say", "content": { "block": "1.1", "formula": "sol.latest.body.close > sma.latest", "why": "missing" } } }
         ]
       },
       {
@@ -1509,7 +1509,7 @@
       {
         "answer": "commit",
         "outbox": [
-          { "to": "journal", "block": "1.1" }
+          { "to": "journal", "block": "1.1", "body": { "type": "block.cant_say", "content": { "block": "1.1", "formula": "sol.latest.body.close > sma.latest", "why": "missing" } } }
         ]
       },
       {

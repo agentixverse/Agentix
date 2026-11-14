@@ -20,7 +20,7 @@
           "expect": {
             "states": { "1.1": "listening" },
             "journal": [
-              { "block": "1.1", "body": { "type": "block.cant_say", "content": { "block": "1.1", "why": "missing" } } }
+              { "block": "1.1", "body": { "type": "block.cant_say", "content": { "block": "1.1", "formula": "x > 1.0 && y > 0.0", "why": "missing" } } }
             ],
             "trace": ["1.1 holds: can't say: unknown identifier: x"]
           }
@@ -30,7 +30,7 @@
           "expect": {
             "states": { "1.1": "listening" },
             "journal": [
-              { "block": "1.1", "body": { "type": "block.cant_say", "content": { "block": "1.1", "why": "missing" } } }
+              { "block": "1.1", "body": { "type": "block.cant_say", "content": { "block": "1.1", "formula": "x > 1.0 && y > 0.0", "why": "missing" } } }
             ]
           }
         },
@@ -216,7 +216,7 @@
           "now": 2000,
           "replies": [{ "from": "door", "ask": "@1.1", "status": "refused", "reason": "no funds" }],
           "expect": {
-            "asks": [{ "block": "1.1", "to": "scout", "body": { "type": "block.failed", "content": { "block": "1.1", "to": "scout" } } }],
+            "asks": [{ "block": "1.1", "to": "scout", "body": { "type": "block.failed", "content": { "block": "1.1", "error": { "kind": "door", "message": "the door: no funds" }, "to": "scout" } } }],
             "journal": []
           }
         }

@@ -673,6 +673,12 @@ fn run_block_cases(file: &str, at_least: usize) -> Vec<Value> {
                     wrong.push(format!("{at}: the outbox is {out}, wants {}", Value::Array(asks.clone())));
                 }
             }
+            // The expected bodies of the step's asks that carry a type (scout messages included) are validated in full too.
+            for want in e["asks"].as_array().into_iter().flatten() {
+                if let Some(body) = want.get("body").filter(|b| b.get("type").is_some()) {
+                    journal.push(body.clone());
+                }
+            }
             // The journal's entries of this step: exactly these, each with the block and the body fields it names (rule 11).
             if let Some(journal) = e["journal"].as_array() {
                 let got: Vec<&agentix_composer::shapes::Ask> = passed.outbox.iter().filter(|a| a.to == agentix_composer::shapes::To::Journal).collect();
@@ -680,6 +686,12 @@ fn run_block_cases(file: &str, at_least: usize) -> Vec<Value> {
                     && journal.iter().all(|want| got.iter().any(|g| want.get("block").is_none_or(|b| b.as_str() == Some(g.block.as_str())) && subset(&want.get("body").cloned().unwrap_or(json!({})), &g.body)));
                 if !fits {
                     wrong.push(format!("{at}: the journal is {:?}, wants {}", got.iter().map(|g| (&g.block, &g.body)).collect::<Vec<_>>(), Value::Array(journal.clone())));
+                }
+            }
+            // Every expected journal entry is validated in full, as written: a subset match above must not hide a schema miss.
+            for want in e["journal"].as_array().into_iter().flatten() {
+                if let Some(body) = want.get("body") {
+                    journal.push(body.clone());
                 }
             }
             for (n, keys) in e["body_keys"].as_object().into_iter().flatten() {
@@ -741,6 +753,14 @@ fn every_journal_entry_fits_the_room_schema() {
             for answer in execute(case) {
                 let answer: Value = serde_json::from_str(&answer).unwrap();
                 for a in answer["outbox"].as_array().into_iter().flatten() {
+                    if a["body"].get("type").is_some() {
+                        entries.push(a["body"].clone());
+                    }
+                }
+            }
+            // The expected outbox bodies of the case, validated in full as written.
+            for step in case["expect"].as_array().into_iter().flatten() {
+                for a in step["outbox"].as_array().into_iter().flatten() {
                     if a["body"].get("type").is_some() {
                         entries.push(a["body"].clone());
                     }

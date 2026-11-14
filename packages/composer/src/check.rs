@@ -1,8 +1,11 @@
 //! The checks at save that keep a strategy from a dead end, and its own limits (runtime rule 15; composer
 //! rules 7, 12, 16, 17; blocks rules 6, 12, 17; decision 43). Each refusal names the block and the reason.
 //!
-//!   - every entry (a buy) has a stop whose price can be worked out: its `stop_loss`, or else the first
-//!     `stop_loss` order after it in the tree, with a `trigger_price` (overview rule 12; a sell after it isn't enough);
+//!   - every entry (a buy) has a stop for each coin it trades: its `stop_loss`, which covers them all, or else a `stop_loss`
+//!     order after it that covers the coin, on the same trade and mode, in the same branch as the entry of every `if` or `all`
+//!     they share, and in no `if` the entry isn't in, with a
+//!     `trigger_price` (overview rule 12; a sell after it isn't enough). A refusal names the test that failed: `no stop`,
+//!     `stop on another coin (<coin>)`, or `stop in another branch`;
 //!   - every block that asks has an `ask`, and a block that asks nothing carries none;
 //!   - a `back` catch names a block earlier in the same `line`;
 //!   - `on_pass` sets only `active`, to true or false (set "Fields");
@@ -18,42 +21,128 @@
 //! blocks/overview.mdx "What is bounded", rules 6, 12, 17; scout-tools/set.mdx.
 use crate::file::Refusal;
 use crate::tree::{in_order, Node};
-use ego_tree::{NodeRef, Tree};
+use ego_tree::{NodeId, NodeRef, Tree};
 use serde_json::Value;
 
 pub const MAX_NODES: usize = 500;
 pub const MAX_DEPTH: usize = 16;
 
-/// Whether the stop `stop` protects the entry `entry` (overview rule 12): the same trade and mode, the same assets (the nearest
-/// `each`'s coin, else the connection's own), and not in a different branch of an `if` or an `all` the entry is in. This is the
-/// matching rule 7 made for an exit, reused for a stop: one rule for both, read by the save check and by the runtime. A connection
-/// a block doesn't name counts as none; the save refuses such a block, so only a run without connections sees it.
-pub fn protects(doc: &Value, entry: NodeRef<'_, Node>, stop: NodeRef<'_, Node>) -> bool {
-    let connection = |node: &Node| -> Value { node.via.as_ref().and_then(|name| doc.get("connections")?.get(name)).cloned().unwrap_or(Value::Null) };
-    let (entry_trade, stop_trade) = (connection(entry.value()), connection(stop.value()));
-    if ["trade", "mode"].iter().any(|key| entry_trade.get(key) != stop_trade.get(key)) {
-        return false;
+/// The coins a block trades (overview rule 12), as the file spells them: under a group with `each`, each item of that group's
+/// connection's lists, one per copy; otherwise its trade connection's own pair. Empty when the file names none.
+pub fn coins(doc: &Value, node: NodeRef<'_, Node>) -> Vec<Value> {
+    match node.ancestors().find_map(|a| a.value().each.clone()) {
+        Some(each) => doc.get("connections").and_then(|c| c.get(&each)).and_then(|c| c.get("assets")).and_then(Value::as_array).cloned().unwrap_or_default(),
+        None => connection(doc, node.value()).get("assets").cloned().into_iter().collect(),
     }
-    let assets = |node: NodeRef<'_, Node>, own: &Value| {
-        node.ancestors()
-            .find_map(|a| a.value().each.as_ref().and_then(|e| doc.get("connections")?.get(e)?.get("assets").cloned()))
-            .or_else(|| own.get("assets").cloned())
-    };
-    if assets(entry, &entry_trade) != assets(stop, &stop_trade) {
-        return false;
-    }
-    // Separate branches of an `if` or an `all` that hold the entry: the stop sits in one the entry isn't in.
-    let branch = |parent: NodeRef<'_, Node>, node: NodeRef<'_, Node>| {
-        parent.children().find(|child| child.id() == node.id() || node.ancestors().any(|a| a.id() == child.id())).map(|child| child.id())
-    };
-    for parent in entry.ancestors().filter(|a| matches!(a.value().kind.as_deref(), Some("if" | "all"))) {
-        if let (Some(a), Some(b)) = (branch(parent, entry), branch(parent, stop)) {
+}
+
+/// A coin as a message names it: its pair, as the file writes it, joined by `/`.
+pub fn label(coin: &Value) -> String {
+    coin.as_array().map(|pair| pair.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("/")).unwrap_or_else(|| coin.to_string())
+}
+
+/// The trade connection a block names, as the file has it: `Null` for a block that names none.
+fn connection(doc: &Value, node: &Node) -> Value {
+    node.via.as_ref().and_then(|name| doc.get("connections")?.get(name)).cloned().unwrap_or(Value::Null)
+}
+
+/// Whether `stop` is on the same trade and mode as `entry`: a stop on another trade or mode isn't a stop of this entry.
+fn same_trade(doc: &Value, entry: NodeRef<'_, Node>, stop: NodeRef<'_, Node>) -> bool {
+    let (mine, theirs) = (connection(doc, entry.value()), connection(doc, stop.value()));
+    ["trade", "mode"].iter().all(|key| mine.get(key) == theirs.get(key))
+}
+
+/// The child of `group` that holds `node`, or is `node`: `None` when `node` is not under `group`.
+fn branch_of(group: NodeRef<'_, Node>, node: NodeRef<'_, Node>) -> Option<NodeId> {
+    group.children().find(|child| child.id() == node.id() || node.ancestors().any(|a| a.id() == child.id())).map(|child| child.id())
+}
+
+/// Whether `stop` runs with `entry` (overview rule 12): where an `if` or an `all` holds both, they are in the same branch of it, and
+/// the stop is in no `if` the entry isn't in. An `if` runs one of its branches; an `all` is kept apart the same way. A stop after
+/// an `all` the entry isn't in is fine: the `all` runs all its children.
+fn in_same_branch(entry: NodeRef<'_, Node>, stop: NodeRef<'_, Node>) -> bool {
+    for group in entry.ancestors().filter(|g| matches!(g.value().kind.as_deref(), Some("if" | "all"))) {
+        if let (Some(a), Some(b)) = (branch_of(group, entry), branch_of(group, stop)) {
             if a != b {
                 return false;
             }
         }
     }
-    true
+    stop.ancestors().filter(|g| g.value().kind.as_deref() == Some("if")).all(|g| branch_of(g, entry).is_some())
+}
+
+/// Whether `stop` covers `coin` (overview rule 12): it trades that coin, or names none. With no coin (the entry names none), any
+/// stop covers it.
+fn covers(doc: &Value, stop: NodeRef<'_, Node>, coin: Option<&Value>) -> bool {
+    let theirs = coins(doc, stop);
+    match coin {
+        None => true,
+        Some(coin) => theirs.is_empty() || theirs.contains(coin),
+    }
+}
+
+/// Whether `stop` can protect `entry` on some coin: the same trade and mode, and in its branch. `cycle.rs` reads the price of
+/// every such stop, so a wake never misses the one a run picks.
+pub fn may_protect(doc: &Value, entry: NodeRef<'_, Node>, stop: NodeRef<'_, Node>) -> bool {
+    same_trade(doc, entry, stop) && in_same_branch(entry, stop)
+}
+
+/// The stop of an entry for one of its coins, or the test that leaves it none (overview rule 12).
+pub enum Found<'t> {
+    /// The first `stop_loss` after the entry in tree order that covers the coin, on its trade and mode, in its branch.
+    Stop(NodeRef<'t, Node>),
+    /// No `stop_loss` after the entry on its own trade and mode.
+    NoStop,
+    /// The stops after it on its trade and mode cover other coins, and none covers this one.
+    OtherCoin,
+    /// A stop that covers this coin sits in another branch of an `if` or an `all` the entry isn't in the same branch of.
+    OtherBranch(NodeRef<'t, Node>),
+}
+
+/// The stop of `entry` for `coin` (`None`: any coin), or why there is none. The first `stop_loss` after the entry, in tree order,
+/// that covers the coin and is in its branch is the stop. Otherwise the failure, ranked: a stop that covers the coin in another
+/// branch, then a stop on another coin, then none.
+pub fn find_stop<'t>(doc: &Value, tree: &'t Tree<Node>, entry: NodeId, coin: Option<&Value>) -> Found<'t> {
+    let Some(entry) = tree.get(entry) else { return Found::NoStop };
+    let mut other_coin = false;
+    let mut other_branch = None;
+    for stop in in_order(tree).skip_while(|n| n.id() != entry.id()).skip(1) {
+        let is_stop = stop.value().kind.as_deref() == Some("order") && doc.pointer(&format!("{}/fields/type", stop.value().pointer)).and_then(Value::as_str) == Some("stop_loss");
+        if !is_stop || !same_trade(doc, entry, stop) {
+            continue;
+        }
+        match (covers(doc, stop, coin), in_same_branch(entry, stop)) {
+            (true, true) => return Found::Stop(stop),
+            (true, false) => {
+                other_branch.get_or_insert(stop);
+            }
+            (false, _) => other_coin = true,
+        }
+    }
+    match other_branch {
+        Some(stop) => Found::OtherBranch(stop),
+        None if other_coin => Found::OtherCoin,
+        None => Found::NoStop,
+    }
+}
+
+/// Why a stop is missing for `coin`, in the words the save check and the run both use, naming the test that failed (overview rule
+/// 12). `None` when the stop is found.
+pub fn gap(found: &Found<'_>, coin: Option<&Value>) -> Option<String> {
+    let named = coin.map(label);
+    Some(match found {
+        Found::Stop(_) => return None,
+        Found::NoStop => match &named {
+            Some(coin) => format!("no stop for {coin}: it needs a stop_loss attached, or a stop_loss order after it on its own trade and mode, on a path that always runs with it"),
+            None => "no stop: it needs a stop_loss attached, or a stop_loss order after it on its own trade and mode, on a path that always runs with it".to_string(),
+        },
+        Found::OtherCoin => format!("stop on another coin ({}): no stop after it covers that coin", named.unwrap_or_default()),
+        Found::OtherBranch(stop) => format!(
+            "stop in another branch for {}: the stop_loss at {} covers it, but sits in a branch of an if or all the entry isn't in the same branch of",
+            named.unwrap_or_default(),
+            stop.value().number
+        ),
+    })
 }
 
 pub fn check(doc: &Value, tree: &Tree<Node>) -> Vec<Refusal> {
@@ -71,9 +160,8 @@ pub fn check(doc: &Value, tree: &Tree<Node>) -> Vec<Refusal> {
     }
     // 1,000 lists on one connection and 64 values in a store are the file's schema's (strategy.schema.json).
 
-    let nodes: Vec<_> = in_order(tree).collect();
     out.extend(no_first_value(doc, tree));
-    for (i, n) in nodes.iter().enumerate() {
+    for n in in_order(tree) {
         let node = n.value();
         let kind = node.kind.as_deref();
         // Expectations rule 9: every normal range must fit within its limit.
@@ -118,20 +206,27 @@ pub fn check(doc: &Value, tree: &Tree<Node>) -> Vec<Refusal> {
                 out.push(refuse(node, "ask/catch/back", format!("its catch goes back to \"{title}\", which isn't a block earlier in its line")));
             }
         }
-        // Every entry (a buy) has a stop whose price can be worked out (overview rule 12): its own `stop_loss`, or else the
-        // first `stop_loss` order after it in the tree. A sell after it doesn't count for an entry: its way out is the stop.
+        // Every entry (a buy) has a stop for each coin it trades (overview rule 12): its own `stop_loss`, which covers them all, or
+        // else the first `stop_loss` after it that covers the coin (`find_stop`). A sell after it doesn't count: its way out is the stop.
         if kind == Some("order") && field(node, "fields/side").and_then(|v| v.as_str().map(str::to_string)).as_deref() == Some("buy") {
-            let is_stop = |m: &Node| m.kind.as_deref() == Some("order") && field(m, "fields/type").and_then(|v| v.as_str().map(str::to_string)).as_deref() == Some("stop_loss");
-            let stop_price = if field(node, "fields/stop_loss").is_some() {
-                Some(field(node, "fields/stop_loss/trigger_price"))
+            if field(node, "fields/stop_loss").is_some() {
+                if field(node, "fields/stop_loss/trigger_price").is_none() {
+                    out.push(refuse(node, "", format!("the stop of {} has no trigger_price, so its price can't be worked out", node.number)));
+                }
             } else {
-                // The first stop after it that protects it: the same trade and assets, and not in another branch (`protects`).
-                nodes[i + 1..].iter().find(|m| is_stop(m.value()) && protects(doc, *n, **m)).map(|stop| field(stop.value(), "fields/trigger_price"))
-            };
-            match stop_price {
-                None => out.push(refuse(node, "", format!("{} opens a trade with no stop: an entry needs a stop_loss attached, or a stop_loss order after it that protects it (the same trade and assets, not in another branch)", node.number))),
-                Some(None) => out.push(refuse(node, "", format!("the stop of {} has no trigger_price, so its price can't be worked out", node.number))),
-                Some(Some(_)) => {}
+                let held = coins(doc, n);
+                let per_coin: Vec<Option<&Value>> = if held.is_empty() { vec![None] } else { held.iter().map(Some).collect() };
+                let mut priceless = false;
+                for coin in per_coin {
+                    match find_stop(doc, tree, n.id(), coin) {
+                        Found::Stop(stop) => {
+                            if field(stop.value(), "fields/trigger_price").is_none() && !std::mem::replace(&mut priceless, true) {
+                                out.push(refuse(node, "", format!("the stop of {} has no trigger_price, so its price can't be worked out", node.number)));
+                            }
+                        }
+                        found => out.push(refuse(node, "", format!("{} opens a trade, and {}", node.number, gap(&found, coin).unwrap_or_default()))),
+                    }
+                }
             }
         }
     }

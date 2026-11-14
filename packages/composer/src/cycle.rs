@@ -84,12 +84,12 @@ pub fn references(file: &Json, tree: &Tree<Node>, programs: &formula::Programs) 
         let fields = block.get("fields");
         let entry = fields.and_then(|f| f.get("side")).and_then(Json::as_str) == Some("buy") && fields.and_then(|f| f.get("stop_loss")).is_none();
         if entry {
-            let stop = tree::in_order(tree).skip_while(|m| m.id() != n.id()).skip(1).find(|m| {
+            // Every stop that could protect it, for any of its coins: a wake never misses the one a run picks.
+            for stop in tree::in_order(tree).skip_while(|m| m.id() != n.id()).skip(1).filter(|m| {
                 m.value().kind.as_deref() == Some("order")
                     && file.pointer(&m.value().pointer).and_then(|o| o.get("fields")).and_then(|f| f.get("type")).and_then(Json::as_str) == Some("stop_loss")
-                    && crate::check::protects(file, n, *m)
-            });
-            if let Some(stop) = stop {
+                    && crate::check::may_protect(file, n, *m)
+            }) {
                 let price = file.pointer(&stop.value().pointer).and_then(|o| o.get("fields")).and_then(|f| f.get("trigger_price")).cloned().unwrap_or(Json::Null);
                 texts.extend(formulas(&json!({ "fields": { "trigger_price": price } })));
             }
