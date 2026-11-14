@@ -1,0 +1,11 @@
+--- host-old/src/sandbox/sandboxes.ts	2026-11-14 15:38:38
++++ /private/tmp/claude-501/-Users-kelvx-Dev-projects-hackathons-agentix/c337c731-b83f-42b6-8e75-472c6dcbd3a5/scratchpad/storage-limit/uncapped/host-old/src/sandbox/sandboxes.ts	2026-11-14 16:39:40
+@@ -47,7 +47,7 @@
+ const PAPER_ACCOUNT = "paper";
+ const NETWORK_STORAGE = "network";
+ const SecretCall = z.object({ op: z.enum(["get", "put", "delete", "list"]), name: z.string().optional(), value: z.string().optional() });
+-const MAX_STORAGE = 5_000_000;
++const MAX_STORAGE = Number.MAX_SAFE_INTEGER; // measurement only: the cap removed, nothing else
+ const CALL_TIMEOUT_MS = 10_000;
+ const START_TIMEOUT_MS = 10_000;
+ const STOP_WAIT_MS = 2_000;

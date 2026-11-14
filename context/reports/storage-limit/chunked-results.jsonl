@@ -1,0 +1,7 @@
+{"case":"control_refuse_now_128mib","bun":"1.4.3","status":413,"answer":"too large","bytes_held_by_route":null,"ms":18,"rss_at_start_mb":4.6,"peak_rss_mb":5.8}
+{"case":"shipped_chunked_1mib","bun":"1.4.3","status":200,"answer":"1048576","bytes_held_by_route":null,"ms":8,"rss_at_start_mb":4.4,"peak_rss_mb":7.6}
+{"case":"shipped_chunked_128mib","bun":"1.4.3","status":413,"answer":"too large","bytes_held_by_route":134217728,"ms":154,"rss_at_start_mb":4.3,"peak_rss_mb":220.5}
+{"case":"streamed_chunked_16mib","bun":"1.4.3","status":200,"answer":"16777216","bytes_held_by_route":null,"ms":20,"rss_at_start_mb":4.2,"peak_rss_mb":54.5}
+{"case":"streamed_chunked_16mib_plus_1","bun":"1.4.3","status":413,"answer":"too large","bytes_held_by_route":16777216,"ms":13,"rss_at_start_mb":4.2,"peak_rss_mb":22.4}
+{"case":"streamed_chunked_128mib","bun":"1.4.3","status":413,"answer":"too large","bytes_held_by_route":16777216,"ms":11,"rss_at_start_mb":4.2,"peak_rss_mb":22.6}
+{"case":"streamed_declared_17mib","bun":"1.4.3","status":413,"answer":"too large","bytes_held_by_route":0,"ms":4,"rss_at_start_mb":4.2,"peak_rss_mb":23.1}
