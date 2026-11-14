@@ -1,0 +1,394 @@
+[
+  {
+    "name": "the door never answers: the ask ends with timeout on the first clock.1s message past its deadline, and its catch runs",
+    "proves": [
+      "composer/runtime.9",
+      "composer/runtime.11",
+      "composer/overview.17"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "door-never-answers",
+      "directions": "A case of the runtime.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "trend",
+        "children": [
+          {
+            "type": "order",
+            "title": "buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "2s",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "stop",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "stop_loss",
+              "qty": {
+                "cel": "1.0"
+              },
+              "trigger_price": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          }
+        ]
+      }
+    },
+    "script": [
+      {
+        "take": {
+          "kind": "mission",
+          "id": "m1",
+          "mission": 1
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "clock",
+          "id": "t1000",
+          "room": "clock.1s",
+          "time": 1000
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "clock",
+          "id": "t2000",
+          "room": "clock.1s",
+          "time": 2000
+        }
+      },
+      "next"
+    ],
+    "expect": [
+      {
+        "answer": "commit",
+        "outbox": [
+          {
+            "to": "door",
+            "block": "1.1"
+          }
+        ]
+      },
+      {
+        "answer": "idle"
+      },
+      {
+        "answer": "commit",
+        "outbox": [
+          {
+            "to": "scout",
+            "block": "1.1"
+          }
+        ],
+        "notes_has": [
+          "timeout"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a refused close is asked again as a new try, and reported after its third failure",
+    "proves": [
+      "composer/overview.19",
+      "composer/runtime.8"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "a-refused-close-is-asked-again",
+      "directions": "A case of the runtime.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "bars": {
+          "room": "market.x.bar",
+          "last": 1,
+          "wake": "each"
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "top",
+        "children": [
+          {
+            "type": "if",
+            "title": "pick",
+            "children": [
+              {
+                "guard": "bars.latest.body.close > 0.0",
+                "children": [
+                  {
+                    "type": "order",
+                    "title": "buy",
+                    "via": "venue",
+                    "bound": "once",
+                    "fields": {
+                      "side": "buy",
+                      "type": "market",
+                      "qty": {
+                        "cel": "1.0"
+                      }
+                    },
+                    "ask": {
+                      "deadline": "1h",
+                      "catch": "up"
+                    }
+                  },
+                  {
+                    "type": "logic",
+                    "title": "hold",
+                    "pass": "bars.latest.body.close > 1000.0"
+                  }
+                ]
+              },
+              {
+                "children": [
+                  {
+                    "type": "logic",
+                    "title": "flat",
+                    "pass": "true"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "logic",
+            "title": "gate",
+            "pass": "bars.latest.body.close > 100.0"
+          },
+          {
+            "type": "order",
+            "title": "sell",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "stop",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "stop_loss",
+              "qty": {
+                "cel": "1.0"
+              },
+              "trigger_price": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          }
+        ]
+      }
+    },
+    "script": [
+      {
+        "take": {
+          "kind": "mission",
+          "id": "m1",
+          "mission": 1
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "data",
+          "id": "b1",
+          "room": "market.x.bar",
+          "items": [
+            {
+              "id": "b1",
+              "time": 60000,
+              "body": {
+                "close": 1.0
+              }
+            }
+          ]
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "door",
+          "id": "d-buy",
+          "ask": "$last_ask",
+          "status": "done",
+          "filled": "1"
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "data",
+          "id": "b2",
+          "room": "market.x.bar",
+          "items": [
+            {
+              "id": "b2",
+              "time": 120000,
+              "body": {
+                "close": -1.0
+              }
+            }
+          ]
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "door",
+          "id": "d-c0",
+          "ask": "$last_ask",
+          "status": "refused",
+          "reason": "venue down"
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "door",
+          "id": "d-c1",
+          "ask": "$last_ask",
+          "status": "refused",
+          "reason": "venue down"
+        }
+      },
+      "next",
+      {
+        "take": {
+          "kind": "door",
+          "id": "d-c2",
+          "ask": "$last_ask",
+          "status": "refused",
+          "reason": "venue down"
+        }
+      },
+      "next"
+    ],
+    "expect": [
+      {
+        "answer": "commit",
+        "outbox": []
+      },
+      {
+        "answer": "commit",
+        "outbox": [
+          {
+            "to": "door",
+            "block": "1.1a.1"
+          }
+        ]
+      },
+      {
+        "answer": "commit",
+        "outbox": []
+      },
+      {
+        "answer": "commit",
+        "outbox": [
+          {
+            "to": "door",
+            "block": "1.1",
+            "body": {
+              "close": "1.1a",
+              "sell": "everything it holds"
+            }
+          }
+        ]
+      },
+      {
+        "answer": "commit",
+        "outbox": [
+          {
+            "to": "door",
+            "block": "1.1",
+            "body": {
+              "close": "1.1a",
+              "sell": "everything it holds"
+            }
+          }
+        ]
+      },
+      {
+        "answer": "commit",
+        "outbox": [
+          {
+            "to": "door",
+            "block": "1.1",
+            "body": {
+              "close": "1.1a",
+              "sell": "everything it holds"
+            }
+          }
+        ]
+      },
+      {
+        "answer": "commit",
+        "outbox": [],
+        "notes_has": [
+          "failed 3 times"
+        ]
+      }
+    ]
+  }
+]

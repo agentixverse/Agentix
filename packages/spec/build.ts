@@ -1,27 +1,23 @@
 /**
- * Makes everything that comes from a shape: its JSON Schema file, and the fields the docs show.
+ * Makes everything that comes from a schema: its TypeScript type, in types/, and the fields the docs show.
  *
  *   bun run build     writes them
- *   bun test          fails if a written file no longer matches its shape
+ *   bun test          fails if a written file no longer matches its schema
  *
- * Spec: docs/reference/conventions.mdx, rules 5 and 6
+ * The schemas in schemas/ are the source. Spec: docs/reference/conventions.mdx, rules 5 and 6
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { z } from "zod";
-import { SHAPES } from "./shapes";
+import { SCHEMAS_DIR, TYPES_DIR, schemaIds, schemaTextOf, typesOf } from "./generate/types";
 
-export const SCHEMAS = join(import.meta.dir, "schemas");
+export { SCHEMAS_DIR as SCHEMAS, TYPES_DIR as TYPES, schemaIds, typesOf };
 export const SNIPPETS = join(import.meta.dir, "../../docs/snippets/schema");
 
 type Json = { [k: string]: any };
 
 /** The JSON Schema for a shape, as committed. */
 export function schemaOf(id: string): string {
-  const s = z.toJSONSchema(SHAPES[id]!, { target: "draft-2020-12" }) as Json;
-  const out = { $schema: s.$schema, $id: `${id}.schema.json`, ...s };
-  delete out.id;
-  return JSON.stringify(out, null, 2) + "\n";
+  return schemaTextOf(id);
 }
 
 const esc = (t: string) => t.replace(/[{}<>]/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -153,14 +149,18 @@ export const snippetFiles = (id: string): Record<string, string> =>
     ? { [`${id}.mdx`]: snippetOf(id), ...Object.fromEntries(Object.entries(variantsOf(id)).map(([slug, text]) => [`${id}/${slug}.mdx`, text])) }
     : { [`${id}.mdx`]: fieldsOf(id), ...unionParts(id), ...propertyParts(id) };
 
-if (import.meta.main) {
+async function main(): Promise<void> {
+  mkdirSync(TYPES_DIR, { recursive: true });
   mkdirSync(SNIPPETS, { recursive: true });
-  for (const id of Object.keys(SHAPES)) {
-    writeFileSync(join(SCHEMAS, `${id}.schema.json`), schemaOf(id));
+  const ids = schemaIds();
+  for (const id of ids) {
+    writeFileSync(join(TYPES_DIR, `${id}.ts`), await typesOf(id));
     for (const [file, text] of Object.entries(snippetFiles(id))) {
       mkdirSync(join(SNIPPETS, file, ".."), { recursive: true });
       writeFileSync(join(SNIPPETS, file), text);
     }
-    console.log(`${id}: schema and fields written`);
   }
+  console.log(`${ids.length} schemas: types and fields written`);
 }
+
+if (import.meta.main) await main();

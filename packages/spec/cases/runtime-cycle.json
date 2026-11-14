@@ -82,6 +82,26 @@
               "deadline": "1h",
               "catch": "up"
             }
+          },
+          {
+            "type": "order",
+            "title": "stop",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "stop_loss",
+              "qty": {
+                "cel": "1.0"
+              },
+              "trigger_price": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
           }
         ]
       }
@@ -314,6 +334,26 @@
               "side": "sell",
               "type": "market",
               "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "stop",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "stop_loss",
+              "qty": {
+                "cel": "1.0"
+              },
+              "trigger_price": {
                 "cel": "1.0"
               }
             },
@@ -636,6 +676,26 @@
               "deadline": "1h",
               "catch": "up"
             }
+          },
+          {
+            "type": "order",
+            "title": "stop",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "stop_loss",
+              "qty": {
+                "cel": "1.0"
+              },
+              "trigger_price": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
           }
         ]
       }
@@ -752,13 +812,8 @@
       },
       {
         "answer": "commit",
-        "outbox": [
-          {
-            "block": "-",
-            "to": "journal",
-            "id": "journal.dd.door"
-          }
-        ]
+        "outbox": [],
+        "notes_has": ["no block waits on that answer"]
       },
       {
         "answer": "idle"
@@ -839,6 +894,26 @@
               "side": "sell",
               "type": "market",
               "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "stop",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "stop_loss",
+              "qty": {
+                "cel": "1.0"
+              },
+              "trigger_price": {
                 "cel": "1.0"
               }
             },
@@ -1028,6 +1103,26 @@
               "side": "sell",
               "type": "market",
               "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "stop",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "stop_loss",
+              "qty": {
+                "cel": "1.0"
+              },
+              "trigger_price": {
                 "cel": "1.0"
               }
             },
@@ -1246,6 +1341,26 @@
               "deadline": "1h",
               "catch": "up"
             }
+          },
+          {
+            "type": "order",
+            "title": "stop",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "stop_loss",
+              "qty": {
+                "cel": "1.0"
+              },
+              "trigger_price": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
           }
         ]
       }
@@ -1307,6 +1422,7 @@
       {
         "restart": "last"
       },
+      "next",
       {
         "take": {
           "kind": "data",
@@ -1367,7 +1483,9 @@
     "expect": [
       {
         "answer": "commit",
-        "outbox": []
+        "outbox": [
+          { "to": "journal", "block": "1.1" }
+        ]
       },
       {
         "answer": "gather",
@@ -1386,6 +1504,12 @@
               "period": 3
             }
           }
+        ]
+      },
+      {
+        "answer": "commit",
+        "outbox": [
+          { "to": "journal", "block": "1.1" }
         ]
       },
       {
@@ -1497,6 +1621,26 @@
               "side": "sell",
               "type": "market",
               "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "stop",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "stop_loss",
+              "qty": {
+                "cel": "1.0"
+              },
+              "trigger_price": {
                 "cel": "1.0"
               }
             },
@@ -1706,6 +1850,26 @@
               "deadline": "1h",
               "catch": "up"
             }
+          },
+          {
+            "type": "order",
+            "title": "stop",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "stop_loss",
+              "qty": {
+                "cel": "1.0"
+              },
+              "trigger_price": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
           }
         ]
       }
@@ -1866,6 +2030,26 @@
               "side": "sell",
               "type": "market",
               "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "stop",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "stop_loss",
+              "qty": {
+                "cel": "1.0"
+              },
+              "trigger_price": {
                 "cel": "1.0"
               }
             },
@@ -2369,6 +2553,26 @@
               "side": "sell",
               "type": "market",
               "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "stop",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "stop_loss",
+              "qty": {
+                "cel": "1.0"
+              },
+              "trigger_price": {
                 "cel": "1.0"
               }
             },
@@ -2962,6 +3166,26 @@
               "deadline": "1h",
               "catch": "up"
             }
+          },
+          {
+            "type": "order",
+            "title": "stop",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "stop_loss",
+              "qty": {
+                "cel": "1.0"
+              },
+              "trigger_price": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
           }
         ]
       }
@@ -3241,6 +3465,26 @@
               "deadline": "1h",
               "catch": "up"
             }
+          },
+          {
+            "type": "order",
+            "title": "stop",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "stop_loss",
+              "qty": {
+                "cel": "1.0"
+              },
+              "trigger_price": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
           }
         ]
       }
@@ -3432,6 +3676,26 @@
               "side": "sell",
               "type": "market",
               "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "stop",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "stop_loss",
+              "qty": {
+                "cel": "1.0"
+              },
+              "trigger_price": {
                 "cel": "1.0"
               }
             },

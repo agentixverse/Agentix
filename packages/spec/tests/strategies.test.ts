@@ -2,16 +2,16 @@
 // strategy file or is refused, as it says. A case refused by "schema" is refused by the committed
 // strategy.schema.json itself, read by a real JSON Schema validator (ajv, draft 2020-12), as the
 // composer will read it. One refused by "source" is refused by the zod source only, because JSON Schema
-// can't say it (two titles alike, an `if` with no `else`, a range's `normal` past its `limit`). The
-// composer's `check` says those again (build plan 6.4a, 6.6b; 8.2a for ranges). One refused by "check"
-// fits both today: only the composer can refuse it, at the build plan step the case names.
+// can't say it (two titles alike, an `if` with no `else`). The composer's `check` says those again (build
+// plan 6.4a and 6.4b). One refused by "check" fits both today: only the composer can refuse it, at the build
+// plan step the case names (a range's `normal` past its `limit` is 6.6b).
 // proves: composer/strategy-file.3, composer/strategy-file.4, composer/strategy-file.8
 import { describe, expect, test } from "bun:test";
 import { Glob } from "bun";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import Ajv2020 from "ajv/dist/2020";
-import { Strategy } from "../shapes/strategy";
+import { Strategy } from "../index";
 
 const CASES = join(import.meta.dir, "../cases");
 const validate = new Ajv2020({ strict: false, allErrors: true }).compile(

@@ -25,7 +25,7 @@ A `line` holds blocks and groups that run in order. When one passes, the next li
 ## Rules
 
 1. Children run in order. When one passes, the next runs in the same cycle and sees what the one that passed wrote, until one doesn't pass or must ask the door or the scout.
-2. A group with `each` runs one copy per list, each with its own state. A block outside such a group sees every list together. A group under `each` passes when every copy has passed: a copy that never passes holds the group, as a block that never passes holds its line.
+2. A group with `each` runs one copy per list, each with its own state. The copies are isolated from one another's states and stores, as the children of an `all` are (`all` rule 5). A `set` a copy makes on a block outside the copies reaches the copies after it at once, as in an `all`. Once the group passes, the blocks after it in their `line` see what every copy wrote. A block outside such a group reads every list together, as a list in asset order ([connections](/reference/composer/connections), rule 8). A group under `each` passes when every copy has passed: a copy that never passes holds the group, as a block that never passes holds its line.
 3. A group can be collapsed to one card with its title.
 
 ## Use

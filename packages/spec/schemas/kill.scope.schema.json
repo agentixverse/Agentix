@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "kill.scope.schema.json",
+  "anyOf": [
+    {
+      "title": "tradespace",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "tradespace"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "title": "sector, orb, strategy, or mission",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "sector",
+            "orb",
+            "strategy",
+            "mission"
+          ]
+        },
+        "id": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "kind",
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "title": "release",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "release"
+        },
+        "hash": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "kind",
+        "hash"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

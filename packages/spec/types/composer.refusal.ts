@@ -1,0 +1,19 @@
+/* Made by packages/spec/build.ts from schemas/composer.refusal.schema.json. Don't edit: run `bun run build` there. */
+
+/**
+ * One reason the composer's check refuses a strategy file: the block it names, the JSON Pointer to the part refused, and why. Each entry of composer.check's `refusals` is one of these. Written by hand as JSON Schema, not generated from a zod shape.
+ */
+export interface ComposerRefusal {
+  /**
+   * The block's or group's number, such as `1.3a` or `1a.1`, or null for the file's top.
+   */
+  block: string | null;
+  /**
+   * A JSON Pointer to the part refused, such as `/tree/children/1/fields/qty`. Empty for a file that isn't JSON.
+   */
+  pointer: string;
+  /**
+   * Why, in plain words.
+   */
+  reason: string;
+}

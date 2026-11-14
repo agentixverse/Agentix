@@ -1,5 +1,5 @@
 //! The three groups, and one pass over the tree: settle what came back, walk the tree once in tree order on
-//! one snapshot, then commit the sets and `no_return` (runtime rules 3 and 4; blocks rules 8, 13 to 16).
+//! one snapshot, then commit `no_return` (runtime rules 3 and 4; blocks rules 8, 13 to 16).
 //!
 //! A walk gives `Flow`: the node passed, runs on, or failed. A group starts its children as its page says:
 //! a `line` (and a branch, and a node with no type) its first, an `all` every one, an `if` the branch its
@@ -36,6 +36,8 @@ pub struct Passed {
     pub outbox: Vec<Ask>,
     pub trace: Vec<String>,
     pub before: Mission,
+    /// Closes whose third try failed in this pass, for the commit to report (overview rule 19).
+    pub close_failed: Vec<crate::shapes::CloseFailed>,
 }
 
 /// One pass over the tree for one mission: the mission's states are updated in place.
@@ -43,6 +45,7 @@ pub fn pass(doc: &Value, tree: &Tree<Node>, programs: &crate::formula::Programs,
     let mut run = Run::new(doc, tree, programs, step, std::mem::take(m));
     block::settle(&mut run);
     each::settle(&mut run);
+    when::settle_closes(&mut run);
     let root = tree.root().id();
     if walk(&mut run, root) == Flow::Passed && !run.m.groups.get(&tree.root().value().number).is_some_and(|g| g.failed) {
         // The top starts again (blocks "States"); its blocks run on the next event.
@@ -50,9 +53,9 @@ pub fn pass(doc: &Value, tree: &Tree<Node>, programs: &crate::formula::Programs,
         start(&mut run, root);
     }
     commit(&mut run);
-    let Run { m: after, outbox, trace, before, .. } = run;
+    let Run { m: after, outbox, trace, before, close_failed, .. } = run;
     *m = after;
-    Passed { outbox, trace, before }
+    Passed { outbox, trace, before, close_failed }
 }
 
 /// A node's turn in the walk. A group under `each` gives its turn to each copy (`each::walk`).
@@ -127,28 +130,9 @@ pub fn start_group(run: &mut Run, id: NodeId) {
     }
 }
 
-/// The commit: the sets made in the pass, in tree order, the later winning and both traced (rules 13 and 14); then
-/// `no_return`, locking every block before it (rule 8).
+/// The commit: `no_return`, locking every block before it (rule 8). The pass's sets were writes, made as their blocks passed
+/// (rule 13).
 fn commit(run: &mut Run) {
-    let snapshot = run.baseline_snapshot();
-    let mut sets = std::mem::take(&mut run.sets);
-    sets.sort_by_key(|s| s.0);
-    for (_, by, selector, property, value) in sets {
-        // Only `active` may be set (set "Fields"); the rest is checked at save (build plan 6.4c).
-        let Ok(parsed) = crate::select::parse(&selector) else { continue };
-        let found = crate::select::find(run.tree, &parsed, &snapshot);
-        if property != "active" {
-            run.trace.push(format!("{by}'s set of {property} on {selector}: refused, only active may be set"));
-            continue;
-        }
-        let on = value.as_bool().unwrap_or(true);
-        for number in found {
-            if let Some(p) = run.m.blocks.get_mut(&number) {
-                Rc::make_mut(p).active = on;
-                run.trace.push(format!("{number} active = {on}: set by {by} ({selector})"));
-            }
-        }
-    }
     lock_before(run);
 }
 

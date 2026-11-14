@@ -20,24 +20,24 @@ The composer runs strategies. A strategy is a tree of blocks of three kinds, in 
 ### Trades
 
 6. **Many trades in one run.** The composer holds nothing back and records each trade with its own id. [The policy](/concepts/policy) caps how many may open, and the door enforces it.
-7. **A strategy whose orders can't all get out is refused.** [The runtime](/reference/composer/runtime#rules) states the check.
+7. **A strategy whose orders can't all get out is refused.** An entry gets out only by its stop (rule 12), so a sell after it isn't enough for an entry. [The runtime](/reference/composer/runtime#rules) states the check.
 8. **A close never sells more than its own trade holds,** and several stops on one coin together never lock more than is held.
 9. **An order whose reply never arrived is `unknown`.** The host asks the venue by id, and no second open is sent.
 
 ### Guards
 
-10. **Stale data blocks entries.** Exits still run.
-11. **A formula that can't give an answer holds an exit and blocks an entry.** This is called "can't say", and it is journaled.
-12. **No entry without a stop whose price can be worked out,** checked before the entry is sent. An entry's stop is its `stop_loss` attachment, or else the first `stop_loss` order block after it in the tree.
-13. **A stop that goes missing is placed again,** for every open trade. When the venue says a stop is gone that Agentix didn't cancel, and the trade still holds, that stop's block asks the door again.
-14. **While a deployment is paused or winding down, only exits run.**
+10. **Open: what makes data stale has no measured basis yet.** 9.6a measures live feed gaps; then the threshold, and whether exits run, are decided. Until then no block treats data as stale.
+11. **A formula that can't give an answer holds an exit and blocks an entry.** This is called "can't say", and it is journaled: a `block.cant_say` entry (room.journal), with the block, the formula, and why: `missing` when a name it reads has no value, else `error`, with the detail in the trace. A repeat with the same reason isn't journaled again until the block answers, so a formula waiting on a late connection is written once, not on every clock tick. A door answer no block waits on, and an event this composer can't run here, are noted in the trace, since the journal has no narrative type for them. `block.unknown` is never written: the strategy schema refuses a block of an unknown type at load and at every edit ([the runtime](/reference/composer/runtime#rules), rule 15), so the composer never meets one.
+12. **No entry without a stop whose price can be worked out.** At save, an entry with no stop is refused, naming its block: a sell after it doesn't count. At run, an entry is held until its stop's price can be worked out, checked before the entry is sent. An entry's stop is its `stop_loss` attachment, or else the first `stop_loss` order block after it in the tree that protects it: one that trades the same assets (the nearest `each`'s coin, else the connection's own) and isn't in another branch of an `if` or `all` the entry is in. A stop on another coin, or in another branch, doesn't protect the entry.
+13. **A stop that goes missing is placed again,** for every open trade. When the venue says a stop is gone that Agentix didn't cancel, and the trade still holds, that stop's block asks the door again, as a new placement. The venue's word reaches the composer as a `gone` notice: the ask the stop was placed under, and whether Agentix cancelled it (the host sends it, 6.8a). Nothing is placed again while the trade is out, or while the block is switched off.
+14. **While a deployment is paused or winding down, only exits run.** The deployment's state reaches the composer each cycle (the host sends it, 6.8b). An entry holds while it isn't `deployed`, with the reason in the trace; an exit runs.
 15. **A late scout answer is a no.**
 
 ### Bounds and errors
 
 16. **No block lives forever.** A block that can pass more than once says its bound: `once`, `max n`, `ttl n` or `cooldown n`.
 17. **Every block that asks says what happens when it fails.** A catch can retry with a limit, go back to an earlier block, end its group, or pass the error up.
-18. **Errors climb,** from the block to its group, the strategy, the scout and then you. The scout may close or reduce a trade, never flatten everything or lift a kill.
+18. **Errors climb,** from the block to its group, the strategy, the scout and then you. The scout may close or reduce a trade, never flatten everything or lift a kill. At the top, the error goes to the scout as a message, or, when the scout can't take it (the host says so each cycle, 6.7d), to you: a `block.failed` journal entry addressed to you.
 19. **A close is retried, never dropped.** After 3 failed tries the runtime reports it, and the host raises the kill `close_failed` on the mission, which opens an issue ([the kill switch](/reference/laws/kill-switch)).
 
 ### Tests

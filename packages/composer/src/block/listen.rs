@@ -14,10 +14,11 @@ pub fn turn(run: &mut Run, id: NodeId) -> Act {
     if !run.step.new.contains(on) {
         return Act::Hold(String::new());
     }
-    match block.get("pass").and_then(Value::as_str).map(|p| run.formula(id, p, Wants::Bool)) {
+    let pass = block.get("pass").and_then(Value::as_str);
+    match pass.map(|p| run.formula(id, p, Wants::Bool)) {
         None | Some(Ok(Value::Bool(true))) => {}
         Some(Ok(_)) => return Act::Hold(String::new()),
-        Some(Err(why)) => return Act::Hold(format!("can't say: {why}")),
+        Some(Err(why)) => return Act::CantSay { formula: pass.unwrap_or_default().to_string(), why },
     }
     if block.get("notify") == Some(&Value::Bool(true)) {
         let number = run.node(id).number.clone();

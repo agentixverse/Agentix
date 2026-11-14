@@ -6,7 +6,7 @@
 //!
 //! Spec: docs/reference/composer/groups/all.mdx.
 use super::{start as start_node, walk as walk_node, Flow};
-use crate::block::Run;
+use crate::block::{cross, Run};
 use ego_tree::NodeId;
 
 pub fn start(run: &mut Run, id: NodeId) {
@@ -22,17 +22,27 @@ pub fn walk(run: &mut Run, id: NodeId) -> Flow {
     let number = run.node(id).number.clone();
     let kids: Vec<NodeId> = run.tree.get(id).unwrap().children().map(|c| c.id()).collect();
     let mut any_passed = false;
-    // Each sibling begins from the same staged view; nested lines retain their own ordered visibility.
-    let baseline = run.visible_blocks.clone();
+    // Each sibling begins from the same staged view, of blocks and of copies, and the `set`s the earlier siblings made are
+    // crossed into it at once: only `active` crosses, so states and stores stay isolated (rule 5). Nested lines retain their own
+    // ordered visibility.
+    let mut baseline = (run.visible_blocks.clone(), run.visible_coins.clone());
     for k in kids {
-        run.visible_blocks = baseline.clone();
-        match walk_node(run, k) {
-            Flow::Failed => { run.visible_blocks = baseline; return Flow::Failed; },
+        (run.visible_blocks, run.visible_coins) = baseline.clone();
+        let mark = run.set_log.len();
+        let flow = walk_node(run, k);
+        for w in &run.set_log[mark..] {
+            cross(&mut baseline.0, &mut baseline.1, w);
+        }
+        match flow {
+            Flow::Failed => {
+                (run.visible_blocks, run.visible_coins) = baseline;
+                return Flow::Failed;
+            }
             Flow::Passed => any_passed = true,
             Flow::Running => {}
         }
     }
-    run.visible_blocks = baseline;
+    (run.visible_blocks, run.visible_coins) = baseline;
     let any = run.group(&number).any;
     let out = !run.step.holds && !run.step.in_flight;
     if (any && any_passed) || (!any && out) {

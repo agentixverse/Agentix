@@ -1,5 +1,5 @@
-//! Makes the composer's Rust structs from the JSON Schema files, so a shape has one source: its zod file
-//! in packages/spec/shapes.
+//! Makes the composer's Rust structs from the JSON Schema files, so a shape has one source: its JSON Schema in
+//! packages/spec/schemas, which is the source now that the zod shapes are gone.
 //!
 //! zod writes a union as `anyOf` and a literal as `const`. typify reads `anyOf` as "any subset of the
 //! variants" and makes a tagged enum only from `oneOf` with `enum`. Every union in these schemas is told

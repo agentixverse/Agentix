@@ -37,7 +37,7 @@ Every order is `{ "spot": { … } }`, and its `type` picks its shape. There are 
 
 <SpotOrder />
 
-The fields above are made from the order's one source, `packages/spec/shapes/spot.order.ts`, which also makes the schema file, `packages/spec/schemas/spot.order.schema.json`. The door checks every order against it, and a thread never receives one that doesn't fit.
+The fields above are made from the order's one source, `packages/spec/schemas/spot.order.schema.json`, which also makes its TypeScript type. The door checks every order against it, and a thread never receives one that doesn't fit.
 
 ### What each type needs
 

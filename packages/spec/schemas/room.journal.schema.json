@@ -806,7 +806,8 @@
               "description": "The block's number, such as `1.3a`."
             },
             "formula": {
-              "type": "string"
+              "type": "string",
+              "description": "The formula that gave no answer, as written."
             },
             "why": {
               "type": "string",
@@ -815,7 +816,8 @@
                 "deadline",
                 "gap",
                 "error"
-              ]
+              ],
+              "description": "Why it gave no answer: a missing connection (`missing`), a deadline (`deadline`), a gap (`gap`), or an error (`error`)."
             }
           },
           "required": [
@@ -1512,11 +1514,20 @@
                 "message"
               ],
               "additionalProperties": false
+            },
+            "to": {
+              "type": "string",
+              "enum": [
+                "scout",
+                "user"
+              ],
+              "description": "Who it went to: the scout, or `user` when the scout is down."
             }
           },
           "required": [
             "block",
-            "error"
+            "error",
+            "to"
           ],
           "additionalProperties": false
         }
@@ -3104,22 +3115,20 @@
             "comment"
           ],
           "additionalProperties": false,
-          "anyOf": [
-            {
-              "properties": {
-                "rating": {
-                  "type": "string"
-                }
+          "not": {
+            "properties": {
+              "rating": {
+                "type": "null"
+              },
+              "comment": {
+                "type": "null"
               }
             },
-            {
-              "properties": {
-                "comment": {
-                  "type": "string"
-                }
-              }
-            }
-          ]
+            "required": [
+              "rating",
+              "comment"
+            ]
+          }
         }
       },
       "required": [
@@ -4328,7 +4337,7 @@
               "type": "string"
             },
             "scope": {
-              "oneOf": [
+              "anyOf": [
                 {
                   "type": "object",
                   "properties": {

@@ -66,5 +66,6 @@
     "as_of"
   ],
   "additionalProperties": false,
-  "title": "The order book"
+  "title": "The order book",
+  "x-strip": true
 }

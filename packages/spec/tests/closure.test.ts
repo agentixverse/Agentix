@@ -8,7 +8,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { SCHEMAS } from "../build";
-import { SHAPES } from "../shapes";
+import { SHAPES } from "../index";
 import { proved } from "./rules";
 import { DONE, NAMED_WITHOUT_HEADING, ROOT, STEP_IDS, stepText } from "./steps";
 

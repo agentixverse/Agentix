@@ -38,6 +38,9 @@
       </ResponseField>
     </Expandable>
   </ResponseField>
+  <ResponseField name="close_failed" type={"object[]"}>
+    The closes that failed three times in this cycle, for the host to raise as the kill `close_failed`. Left out when none failed.
+  </ResponseField>
 </Accordion>
 <Accordion title="refused">
   <ResponseField name="answer" type={"\"refused\""} required>
@@ -50,10 +53,10 @@
     What is over, in words.
   </ResponseField>
   <ResponseField name="bytes" type={"integer"} required>
-    The save's size, in UTF-16 code units, as the host counts a write.
+    The save's size, in bytes, as the host counts a write.
   </ResponseField>
   <ResponseField name="limit" type={"integer"} required>
-    The most one write holds.
+    The most one write holds, in bytes: 134,217,728 (128 MiB).
   </ResponseField>
 </Accordion>
 </AccordionGroup>

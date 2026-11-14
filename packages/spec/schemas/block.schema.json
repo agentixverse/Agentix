@@ -161,7 +161,7 @@
               }
             },
             "keep": {
-              "description": "What to keep in its store when it passes: name → CEL. At most 16 values, each at most 1 KB of JSON.",
+              "description": "What to keep in its store when it passes: name → CEL. At most 64 values, each at most 1 MiB of JSON.",
               "type": "object",
               "propertyNames": {
                 "type": "string",
@@ -172,7 +172,7 @@
                 "minLength": 1,
                 "description": "A CEL formula."
               },
-              "maxProperties": 16
+              "maxProperties": 64
             },
             "no_return": {
               "description": "Once it passes, every block before it is `locked`.",
@@ -378,7 +378,7 @@
               }
             },
             "keep": {
-              "description": "What to keep in its store when it passes: name → CEL. At most 16 values, each at most 1 KB of JSON.",
+              "description": "What to keep in its store when it passes: name → CEL. At most 64 values, each at most 1 MiB of JSON.",
               "type": "object",
               "propertyNames": {
                 "type": "string",
@@ -389,7 +389,7 @@
                 "minLength": 1,
                 "description": "A CEL formula."
               },
-              "maxProperties": 16
+              "maxProperties": 64
             },
             "no_return": {
               "description": "Once it passes, every block before it is `locked`.",
@@ -582,7 +582,7 @@
               }
             },
             "keep": {
-              "description": "What to keep in its store when it passes: name → CEL. At most 16 values, each at most 1 KB of JSON.",
+              "description": "What to keep in its store when it passes: name → CEL. At most 64 values, each at most 1 MiB of JSON.",
               "type": "object",
               "propertyNames": {
                 "type": "string",
@@ -593,7 +593,7 @@
                 "minLength": 1,
                 "description": "A CEL formula."
               },
-              "maxProperties": 16
+              "maxProperties": 64
             },
             "no_return": {
               "description": "Once it passes, every block before it is `locked`.",

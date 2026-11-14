@@ -1,0 +1,112 @@
+[
+  {
+    "name": "an if with no else is refused at load, naming the if's number",
+    "proves": [
+      "composer/runtime.15"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "an-if-with-no-else-is-refused-at-load",
+      "directions": "A case of the runtime.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {},
+      "tree": {
+        "type": "line",
+        "title": "t",
+        "children": [
+          {
+            "type": "if",
+            "title": "pick",
+            "children": [
+              {
+                "guard": "true",
+                "children": [
+                  {
+                    "type": "logic",
+                    "title": "a",
+                    "pass": "true"
+                  }
+                ]
+              },
+              {
+                "guard": "false",
+                "children": [
+                  {
+                    "type": "logic",
+                    "title": "b",
+                    "pass": "true"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "refused_at_load": [
+      "1.1",
+      "an if must end in an else"
+    ]
+  },
+  {
+    "name": "a formula that reads a name no connection holds is refused at load, naming it",
+    "proves": [
+      "composer/runtime.15"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "a-formula-reading-no-connection-is-refused-at-load",
+      "directions": "A case of the runtime.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {},
+      "tree": {
+        "type": "line",
+        "title": "t",
+        "children": [
+          {
+            "type": "logic",
+            "title": "a",
+            "pass": "nope.latest.body.close > 0.0"
+          }
+        ]
+      }
+    },
+    "refused_at_load": [
+      "nope"
+    ]
+  },
+  {
+    "name": "a block of a type the strategy schema doesn't know is refused at load, naming its number: the composer never meets block.unknown (overview rule 11)",
+    "proves": [
+      "composer/runtime.15",
+      "composer/overview.11"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "an-unknown-block-is-refused-at-load",
+      "directions": "A case of the runtime.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {},
+      "tree": {
+        "type": "line",
+        "title": "t",
+        "children": [
+          {
+            "type": "widget",
+            "title": "a",
+            "pass": "true"
+          }
+        ]
+      }
+    },
+    "refused_at_load": [
+      "1.1"
+    ]
+  }
+]

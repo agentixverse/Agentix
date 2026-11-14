@@ -446,7 +446,8 @@
     "proves": [
       "composer/strategy-file.8"
     ],
-    "refused_by": "source",
+    "refused_by": "check",
+    "step": "6.4a",
     "strategy": {
       "agentix": 1,
       "name": "regime-switch",
@@ -662,15 +663,15 @@
         ]
       }
     },
-    "fits": false,
-    "step": "6.4a"
+    "fits": false
   },
   {
     "name": "an if with no else",
     "proves": [
       "composer/groups/if.2"
     ],
-    "refused_by": "source",
+    "refused_by": "check",
+    "step": "6.4b",
     "strategy": {
       "agentix": 1,
       "name": "regime-switch",
@@ -885,8 +886,7 @@
         ]
       }
     },
-    "fits": false,
-    "step": "6.4b"
+    "fits": false
   },
   {
     "name": "an if of one branch",

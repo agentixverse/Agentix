@@ -186,7 +186,8 @@
       ],
       "additionalProperties": false,
       "title": "A report",
-      "description": "What a thread says about an action."
+      "description": "What a thread says about an action.",
+      "x-strip": true
     },
     "asset_list": {
       "title": "A list of assets",

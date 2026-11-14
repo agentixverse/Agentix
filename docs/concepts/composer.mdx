@@ -47,7 +47,7 @@ Read them in order: each builds on the one before.
 | Threads carry data; blocks don't | a new indicator or news source is an installed thread, and the composer never changes for it |
 | Three blocks and three groups | the smallest set that still says a condition, a reaction and an order |
 | The order block is the mode's own order | a mock thread that follows the spec gives a backtest |
-| One cycle at a time, on one snapshot | no two blocks act on the same event, and nothing changes under a block halfway through |
+| One cycle at a time, on one snapshot | no two blocks act on the same event; a cycle reads one snapshot of the connections, and a later block in a line sees what the blocks before it wrote in the same pass |
 | A strategy is still data | nothing a user or an agent writes runs as a program |
 
 ## Where a thread comes in
@@ -113,7 +113,7 @@ Each block is a node you can find with a selector, the way a web page's elements
 | The scout can fill a field or switch a block off | a field says who may change it; every call is checked and journaled |
 | Two blocks set the same property in one cycle | the later in tree order wins ([blocks](/reference/composer/blocks/overview), rule 14) |
 | A block is switched off while it is `waiting` | it keeps its ask, and moves to `idle` when the answer comes (blocks rule 16) |
-| A loop of sets: A switches B, B switches A | a set takes effect at commit, so it flips once per pass at most (blocks rules 13 and 15) |
+| A loop of sets: A switches B, B switches A | a set is a write: a later block in the pass sees it, a later sibling in an `all` included (blocks rules 13 and 15) |
 | Three blocks can't say a ladder, scaling in, or two trades together | ⚠️ Open, by choice. They are after v1 |
 | The scout changing a running strategy more widely than a range | ⚠️ Open |
 | `each` over 50 coins is 50 copies of a group's state | ⚠️ Open. Not measured |
@@ -162,7 +162,7 @@ The composer is Rust, so it uses a Rust engine: `cel-core`, which has a type che
 
 State plus one event gives new state plus a list of effects. That is the actor model (Erlang, 1986) and the Elm architecture, and it is why a test can replay a day and get the same trades.
 
-The tree runs in sync: one cycle at a time, on one whole picture of the data. This is how a PLC runs a factory line: read every input, run the logic once, write every output, then start again. A `line`, an `if` and an `all` are steps and branches, and they are simple to follow only when nothing changes under them halfway through.
+The tree runs in sync: one cycle at a time, on one whole picture of the data. This is how a PLC runs a factory line: read every input, run the logic once, write every output, then start again. A `line`, an `if` and an `all` are steps and branches, and they are simple to follow when the connections don't change halfway through, and each step sees what the steps before it wrote.
 
 #### What is in v1
 

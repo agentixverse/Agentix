@@ -55,5 +55,6 @@
     "items"
   ],
   "additionalProperties": false,
-  "title": "Items"
+  "title": "Items",
+  "x-strip": true
 }

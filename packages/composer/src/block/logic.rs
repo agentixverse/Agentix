@@ -14,7 +14,7 @@ pub fn turn(run: &mut Run, id: NodeId) -> Act {
         match run.formula(id, pass, Wants::Bool) {
             Ok(Value::Bool(true)) => {}
             Ok(_) => return Act::Hold(String::new()),
-            Err(why) => return Act::Hold(format!("can't say: {why}")),
+            Err(why) => return Act::CantSay { formula: pass.to_string(), why },
         }
     }
     let directions = block.get("directions").cloned().unwrap_or(Value::Null);

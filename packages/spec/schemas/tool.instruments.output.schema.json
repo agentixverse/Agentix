@@ -120,7 +120,70 @@
         "tick_size"
       ],
       "additionalProperties": false,
-      "title": "An instrument"
+      "title": "An instrument",
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "option"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "required": [
+          "expiry",
+          "strike",
+          "right"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "strike",
+            "right"
+          ]
+        },
+        "if": {
+          "properties": {
+            "kind": {
+              "const": "perp"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        "then": {
+          "not": {
+            "required": [
+              "expiry"
+            ]
+          }
+        },
+        "else": {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "future",
+                  "outcome"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "expiry"
+            ]
+          }
+        }
+      },
+      "x-strip": true
     },
     "__schema0": {
       "readOnly": true,

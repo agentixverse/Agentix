@@ -27,6 +27,7 @@ set("#bad-news", "active", false)
 1. It reaches every block the selector finds. Nothing is targeted one by one.
 2. A block makes a `set` when it passes, through its `on_pass`. It is the same call the scout has, checked the same way.
 3. The call becomes an event in the mailbox and waits its turn.
+4. A `set` a block makes on `on_pass` is not an event. It is a write, applied when its block passes: a block after it in the pass reads its effect, and a later `set` of the same block in the pass wins, with both traced ([blocks](/reference/composer/blocks/overview), rules 13 and 14). A later child of an `all` reads its effect at once, as a block after it in a line does ([groups](/reference/composer/groups/all), rule 5).
 
 ## See also
 

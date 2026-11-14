@@ -1,6 +1,6 @@
 //! A block's store: written only by its own block, through `keep`, when it passes; read by any block,
-//! through `$()` and `self` (blocks rules 5 and 7; strategy-file `keep`). At most 16 values, each at most
-//! 1 KB of JSON (blocks "What is bounded"; decision 43).
+//! through `$()` and `self` (blocks rules 5 and 7; strategy-file `keep`). At most 64 values, each at most
+//! 1 MiB of JSON (blocks "What is bounded"; decision 43).
 //!
 //! One mission of a program, with its block states and stores (missions.6, missions.8): `Instance`, one per
 //! `mission` event, many per program. Its fills are what the door has said of its orders, so whether it holds
@@ -17,17 +17,21 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-/// A store holds at most this many values.
-pub const STORE_VALUES: usize = 16;
-/// Each value at most this many bytes of JSON.
-pub const VALUE_BYTES: usize = 1024;
+/// A store holds at most this many values (decision 43).
+pub const STORE_VALUES: usize = 64;
+/// Each value at most this many bytes of JSON: 1 MiB (decision 43).
+pub const VALUE_BYTES: usize = 1024 * 1024;
 
 /// When a block passes: each `keep` formula is run on the pass's snapshot and written to its own store. A
-/// formula that can't say, or a value over 1 KB, leaves that value as it was, and the trace says why.
+/// formula that can't say, or a value over 1 MiB, leaves that value as it was, and the trace says why.
 pub fn keep(run: &mut Run, id: NodeId) {
     let number = run.node(id).number.clone();
     let Some(keep) = run.json(id).get("keep").and_then(Value::as_object).cloned() else { return };
-    for (key, f) in keep.iter().take(STORE_VALUES) {
+    for (at, (key, f)) in keep.iter().enumerate() {
+        if at >= STORE_VALUES {
+            run.trace.push(format!("{number} can't keep {key}: a store holds {STORE_VALUES} values"));
+            continue;
+        }
         let Some(text) = f.as_str() else { continue };
         match run.formula(id, text, Wants::Any) {
             Ok(v) if v.to_string().len() > VALUE_BYTES => run.trace.push(format!("{number} can't keep {key}: {} bytes of JSON, over {VALUE_BYTES}", v.to_string().len())),

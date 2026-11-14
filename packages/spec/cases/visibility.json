@@ -1,0 +1,425 @@
+[
+  {
+    "name": "a set made by a block switches a later block off before it runs in the same pass",
+    "proves": [
+      "composer/blocks/overview.13",
+      "composer/runtime.4"
+    ],
+    "run": {
+      "tree": {
+        "type": "line",
+        "children": [
+          {
+            "type": "logic",
+            "title": "switch",
+            "pass": "true",
+            "on_pass": [["#later", "active", false]]
+          },
+          {
+            "type": "logic",
+            "title": "later",
+            "pass": "true"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "expect": {
+            "states": { "1.1": "passed", "1.2": "listening" },
+            "runs": { "1.2": 0 },
+            "active": { "1.2": false },
+            "trace": ["1.2 active = false: set by 1.1 (#later)"]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "a block that passed before a later set switched it off ran in that pass, and stays off",
+    "proves": [
+      "composer/blocks/overview.13",
+      "composer/runtime.4"
+    ],
+    "run": {
+      "tree": {
+        "type": "line",
+        "children": [
+          {
+            "type": "logic",
+            "title": "first",
+            "pass": "true"
+          },
+          {
+            "type": "logic",
+            "title": "second",
+            "pass": "true",
+            "on_pass": [["#first", "active", false]]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "expect": {
+            "runs": { "1.1": 1, "1.2": 1 },
+            "active": { "1.1": false },
+            "trace": ["1.1 active = false: set by 1.2 (#first)"]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "two sets of one block in one pass: the later in tree order wins, and both are traced",
+    "proves": [
+      "composer/blocks/overview.14"
+    ],
+    "run": {
+      "tree": {
+        "type": "line",
+        "children": [
+          {
+            "type": "logic",
+            "title": "off",
+            "pass": "true",
+            "on_pass": [["#target", "active", false]]
+          },
+          {
+            "type": "logic",
+            "title": "on",
+            "pass": "true",
+            "on_pass": [["#target", "active", true]]
+          },
+          {
+            "type": "logic",
+            "title": "target",
+            "pass": "true"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "expect": {
+            "states": { "1.3": "passed" },
+            "runs": { "1.3": 1 },
+            "active": { "1.3": true },
+            "trace": [
+              "1.3 active = false: set by 1.1 (#target)",
+              "1.3 active = true: set by 1.2 (#target), overriding 1.1's set of false"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "a set an earlier sibling makes reaches the later sibling at once: the victim in a later branch doesn't run that pass (all rule 5)",
+    "proves": [
+      "composer/groups/all.5",
+      "composer/blocks/overview.13"
+    ],
+    "run": {
+      "tree": {
+        "type": "line",
+        "children": [
+          {
+            "type": "all",
+            "title": "both",
+            "children": [
+              {
+                "type": "line",
+                "title": "left",
+                "children": [
+                  {
+                    "type": "logic",
+                    "title": "switcher",
+                    "pass": "true",
+                    "on_pass": [["#victim", "active", false]]
+                  }
+                ]
+              },
+              {
+                "type": "line",
+                "title": "right",
+                "children": [
+                  {
+                    "type": "logic",
+                    "title": "victim",
+                    "pass": "true"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "expect": {
+            "states": { "1.1·2.1": "listening" },
+            "runs": { "1.1·2.1": 0 },
+            "active": { "1.1·2.1": false },
+            "trace": ["1.1·2.1 active = false: set by 1.1·1.1 (#victim)"]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "copies of an each are isolated from each other, and the blocks after the each read every copy's writes",
+    "proves": [
+      "composer/groups/line.2",
+      "composer/runtime.3"
+    ],
+    "run": {
+      "tree": {
+        "type": "line",
+        "children": [
+          {
+            "type": "logic",
+            "title": "before",
+            "pass": "$(\"#stage\").size() == 0"
+          },
+          {
+            "type": "line",
+            "title": "per coin",
+            "each": "coins",
+            "children": [
+              {
+                "type": "logic",
+                "title": "stage",
+                "pass": "true",
+                "keep": { "n": "double($(\"#stage\").size())" }
+              }
+            ]
+          },
+          {
+            "type": "logic",
+            "title": "after",
+            "pass": "$(\"#stage\").map(s, s.store.n).sum() == 2.0",
+            "keep": { "total": "$(\"#stage\").map(s, s.store.n).sum()" }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "coins": {
+            "coins": [
+              { "word": "SOL", "names": {}, "assets": [] },
+              { "word": "ETH", "names": {}, "assets": [] }
+            ]
+          },
+          "expect": {
+            "states": { "1.1": "spent", "1.3": "passed" },
+            "stores": { "1.3": { "total": 2.0 } }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "a copy reads the blocks the pass wrote before its each: its own stage sees the gate before it",
+    "proves": [
+      "composer/groups/line.2",
+      "composer/runtime.3"
+    ],
+    "run": {
+      "tree": {
+        "type": "line",
+        "children": [
+          {
+            "type": "logic",
+            "title": "gate",
+            "pass": "true",
+            "keep": { "open": "true" }
+          },
+          {
+            "type": "line",
+            "title": "per coin",
+            "each": "coins",
+            "children": [
+              {
+                "type": "logic",
+                "title": "stage",
+                "pass": "true",
+                "keep": { "seen": "double($(\"#gate\").map(g, g.store.open).size())" }
+              }
+            ]
+          },
+          {
+            "type": "logic",
+            "title": "after",
+            "pass": "$(\"#stage\").map(s, s.store.seen).sum() == 2.0",
+            "keep": { "total": "$(\"#stage\").map(s, s.store.seen).sum()" }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "coins": {
+            "coins": [
+              { "word": "SOL", "names": {}, "assets": [] },
+              { "word": "ETH", "names": {}, "assets": [] }
+            ]
+          },
+          "expect": {
+            "states": { "1.1": "spent", "1.3": "passed" },
+            "stores": { "1.3": { "total": 2.0 } }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "a set from outside a copy reaches each copy that its each published",
+    "proves": [
+      "composer/groups/line.2",
+      "composer/blocks/overview.13"
+    ],
+    "run": {
+      "tree": {
+        "type": "line",
+        "children": [
+          {
+            "type": "line",
+            "title": "per coin",
+            "each": "coins",
+            "children": [
+              {
+                "type": "logic",
+                "title": "stage",
+                "pass": "true"
+              }
+            ]
+          },
+          {
+            "type": "logic",
+            "title": "switch",
+            "pass": "true",
+            "on_pass": [["#stage", "active", false]]
+          },
+          {
+            "type": "logic",
+            "title": "check",
+            "pass": "$(\"#stage[active=false]\").size() == 2"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "coins": {
+            "coins": [
+              { "word": "SOL", "names": {}, "assets": [] },
+              { "word": "ETH", "names": {}, "assets": [] }
+            ]
+          },
+          "expect": {
+            "states": { "1.2": "passed", "1.3": "passed" },
+            "trace": [
+              "1.1.1@SOL active = false: set by 1.2 (#stage)",
+              "1.1.1@ETH active = false: set by 1.2 (#stage)"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "a set made in each copy reaches the block before its each, and a later copy's set overrides an earlier one",
+    "proves": [
+      "composer/groups/line.2",
+      "composer/blocks/overview.14"
+    ],
+    "run": {
+      "tree": {
+        "type": "line",
+        "children": [
+          {
+            "type": "logic",
+            "title": "gate",
+            "pass": "true"
+          },
+          {
+            "type": "line",
+            "title": "per coin",
+            "each": "coins",
+            "children": [
+              {
+                "type": "logic",
+                "title": "stage",
+                "pass": "true",
+                "on_pass": [["#gate", "active", false]]
+              }
+            ]
+          },
+          {
+            "type": "logic",
+            "title": "after",
+            "pass": "$(\"#gate[active=false]\").size() == 1"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "coins": {
+            "coins": [
+              { "word": "SOL", "names": {}, "assets": [] },
+              { "word": "ETH", "names": {}, "assets": [] }
+            ]
+          },
+          "expect": {
+            "states": { "1.3": "passed" },
+            "active": { "1.1": false },
+            "trace": [
+              "1.1 active = false: set by 1.2.1@SOL (#gate)",
+              "1.1 active = false: set by 1.2.1@ETH (#gate), overriding 1.2.1@SOL's set of false"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "a sibling earlier in the tree than the one that sets it still runs in that pass: the set reaches it after it has run (all rule 5)",
+    "proves": [
+      "composer/groups/all.5",
+      "composer/blocks/overview.13"
+    ],
+    "run": {
+      "tree": {
+        "type": "line",
+        "children": [
+          {
+            "type": "all",
+            "title": "both",
+            "children": [
+              {
+                "type": "line",
+                "title": "left",
+                "children": [
+                  { "type": "logic", "title": "victim", "pass": "true" }
+                ]
+              },
+              {
+                "type": "line",
+                "title": "right",
+                "children": [
+                  { "type": "logic", "title": "switcher", "pass": "true", "on_pass": [["#victim", "active", false]] }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "expect": {
+            "states": { "1.1·1.1": "spent" },
+            "runs": { "1.1·1.1": 1 },
+            "active": { "1.1·1.1": false },
+            "trace": ["1.1·1.1 active = false: set by 1.1·2.1 (#victim)"]
+          }
+        }
+      ]
+    }
+  }
+]

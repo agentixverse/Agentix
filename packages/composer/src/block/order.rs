@@ -8,7 +8,7 @@
 //! (order rule 6; spot rule 7). That `via` names a trade connection is connections rule 14's check.
 //!
 //! Spec: docs/reference/composer/blocks/order.mdx; docs/reference/modes/spot/overview.mdx rules 3, 7, 8, 9.
-use super::{Act, Run};
+use super::{Act, Deployment, Run};
 use crate::connection::{self, Kind};
 use crate::file::Refusal;
 use crate::formula::Wants;
@@ -32,12 +32,27 @@ pub fn turn(run: &mut Run, id: NodeId) -> Act {
     let order = match resolve(run, id, &fields, "") {
         Ok(v) => v,
         // A formula that can't say holds the order: no entry goes out (logic rule 1).
-        Err(Problem::CantSay(why)) => return Act::Hold(format!("can't say: {why}")),
+        Err(Problem::CantSay(formula, why)) => return Act::CantSay { formula, why },
         Err(Problem::Bad(why)) => return Act::Fail(why),
     };
     if order.get("side").and_then(Value::as_str) == Some("buy") {
+        // While the deployment is paused or winding down, only exits run (overview rule 14).
+        if run.step.deployment != Deployment::Deployed {
+            return Act::Hold(format!("the deployment is {}: only exits run", run.step.deployment.word()));
+        }
         if let Some(why) = &run.step.holds_error {
             return Act::Hold(format!("can't say: {why}"));
+        }
+        // An entry needs a stop whose price can be worked out, checked before it is sent (overview rule 12). Its stop is
+        // its `stop_loss` attachment, already resolved above, or else the first `stop_loss` order block after it.
+        if fields.get("stop_loss").is_none() {
+            let Some(stop) = stop_after(run, id) else { return Act::Hold("no stop protects this entry: a stop_loss on its own trade and assets, after it and not in another branch".into()) };
+            let price = run.json(stop).get("fields").and_then(|f| f.get("trigger_price")).cloned().unwrap_or(Value::Null);
+            match resolve(run, stop, &price, "trigger_price") {
+                Ok(_) => {}
+                Err(Problem::CantSay(formula, why)) => return Act::CantSay { formula, why: format!("the entry's stop price can't be worked out: {why}") },
+                Err(Problem::Bad(why)) => return Act::Fail(why),
+            }
         }
     }
     if let Err(why) = validate_resolved(&order) {
@@ -49,6 +64,20 @@ pub fn turn(run: &mut Run, id: NodeId) -> Act {
         body["coin"] = coin.assets.clone();
     }
     Act::Ask(To::Door, body)
+}
+
+/// The first `stop_loss` order block after an entry in tree order that protects it (overview rule 12): the stop that guards it.
+fn stop_after(run: &Run, id: NodeId) -> Option<NodeId> {
+    let entry = run.tree.get(id)?;
+    crate::tree::in_order(run.tree)
+        .skip_while(|n| n.id() != id)
+        .skip(1)
+        .find(|n| {
+            n.value().kind.as_deref() == Some("order")
+                && run.json(n.id()).get("fields").and_then(|f| f.get("type")).and_then(Value::as_str) == Some("stop_loss")
+                && crate::check::protects(run.doc, entry, *n)
+        })
+        .map(|n| n.id())
 }
 
 /// Validate a temporary door-shaped copy against the canonical spot order schema. Numeric quantities and
@@ -94,7 +123,8 @@ fn validate_resolved(v: &Value) -> Result<(), String> {
 }
 
 enum Problem {
-    CantSay(String),
+    /// A formula that can't give an answer: its text, and why.
+    CantSay(String, String),
     Bad(String),
 }
 
@@ -102,8 +132,9 @@ enum Problem {
 fn resolve(run: &Run, id: NodeId, v: &Value, key: &str) -> Result<Value, Problem> {
     match v {
         Value::Object(o) if o.len() == 1 && o.get("cel").is_some_and(Value::is_string) => {
+            let text = o["cel"].as_str().unwrap();
             let wants = if NUMBERS.contains(&key) { Wants::Number } else { Wants::Any };
-            let got = run.formula(id, o["cel"].as_str().unwrap(), wants).map_err(Problem::CantSay)?;
+            let got = run.formula(id, text, wants).map_err(|why| Problem::CantSay(text.to_string(), why))?;
             if NUMBERS.contains(&key) && !got.as_f64().is_some_and(|n| n.is_finite() && n > 0.0) {
                 return Err(Problem::Bad(format!("{key} is {got}: a quantity or a price must be a number above 0")));
             }

@@ -1,5 +1,4 @@
-//! The composer's shapes, as Rust types. One source for each: its zod file in packages/spec/shapes, through
-//! its JSON Schema.
+//! The composer's shapes, as Rust types. One source for each: its JSON Schema in packages/spec/schemas.
 //!
 //! Six are made by `build.rs` with typify. `Event` and `Answer` are written here by hand, because typify
 //! 0.6.2 panics on their schemas (build plan 6.1e, spike 4). `tests/cases.rs` holds these two to
@@ -178,6 +177,21 @@ pub struct Commit {
     pub save: Value,
     pub outbox: Vec<Ask>,
     pub trace: Trace,
+    /// The closes whose third try failed in this pass, for the host to raise as the kill `close_failed` (overview rule
+    /// 19). Left out when none failed, so a commit without one is the same as before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub close_failed: Vec<CloseFailed>,
+}
+
+/// A close that failed three times: the mission, the group that asked, the ask's id and the reason.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct CloseFailed {
+    pub mission: i64,
+    pub block: String,
+    pub ask: String,
+    pub tries: u32,
+    pub reason: String,
 }
 
 /// The answer when a commit is over the host's limit on one write (`cycle::WRITE_LIMIT`). Nothing is saved or sent,

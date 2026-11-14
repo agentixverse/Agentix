@@ -5,10 +5,10 @@
 //!
 //! Spec: docs/reference/composer/groups/if.mdx.
 use super::{start, Flow};
-use crate::block::Run;
+use crate::block::{Close, Reply, Run};
 use crate::file::Refusal;
 use crate::formula::Wants;
-use crate::shapes::{Ask, To};
+use crate::shapes::{Ask, CloseFailed, DoorStatus, To};
 use crate::tree::Node;
 use ego_tree::{NodeId, Tree};
 use serde_json::{json, Value};
@@ -70,7 +70,10 @@ pub fn walk(run: &mut Run, id: NodeId) -> Flow {
             if run.step.holds && holds_trade(run, branches[old]) {
                 let (from, to) = (run.node(branches[old]).number.clone(), run.node(branches[picked]).number.clone());
                 let ask_id = run.ask_id(&number, 0);
-                run.outbox.push(Ask { id: ask_id, mission: run.m.id, block: number.clone(), to: To::Door, body: json!({ "close": from, "sell": "everything it holds" }) });
+                let group = run.block_key(&number);
+                let assets = run.coin.as_ref().map(|coin| coin.assets.clone()).unwrap_or(Value::Null);
+                run.outbox.push(Ask { id: ask_id.clone(), mission: run.m.id, block: group.clone(), to: To::Door, body: close_body(&from, &assets) });
+                run.m.closes.insert(ask_id, Close { group, from: from.clone(), assets, tries: 0, failed: false });
                 run.group(&number).closing = Some(picked);
                 run.trace.push(format!("{number} picks {to}: {from} holds a trade, so it is sold first and {to} stays idle"));
                 return Flow::Running;
@@ -83,6 +86,51 @@ pub fn walk(run: &mut Run, id: NodeId) -> Flow {
     }
     let at = branches[run.group(&number).branch.unwrap()];
     super::walk(run, at)
+}
+
+/// How many tries a close gets before it is reported: the first, and two more (overview rule 19).
+const CLOSE_TRIES: u32 = 3;
+
+/// The door's body for a close: the branch's sell of everything it holds, and the copy's coins when it is in one.
+fn close_body(from: &str, assets: &Value) -> Value {
+    let mut body = json!({ "close": from, "sell": "everything it holds" });
+    if !assets.is_null() {
+        body["coin"] = assets.clone();
+    }
+    body
+}
+
+/// Settles the closes the door answered in this pass (overview rule 19). A close the door closed is done. A refused or
+/// failed close is asked again as a new try, until its third try fails: then it is reported to the commit and stays
+/// open, so no close is dropped. A close still waiting (sent, resting or unknown) stays where it is.
+pub fn settle_closes(run: &mut Run) {
+    for reply in run.step.replies.clone() {
+        let Reply::Door { ask, status, reason, .. } = reply else { continue };
+        let Some(close) = run.m.closes.get(&ask).cloned() else { continue };
+        match status {
+            DoorStatus::Done => {
+                run.m.closes.remove(&ask);
+                run.trace.push(format!("{} closed {}: the door sold what it held", close.group, close.from));
+            }
+            DoorStatus::Refused | DoorStatus::Failed => {
+                let why = reason.unwrap_or_else(|| format!("{status:?}").to_lowercase());
+                if close.tries + 1 < CLOSE_TRIES {
+                    let tries = close.tries + 1;
+                    let id = run.close_ask_id(&close.group, tries);
+                    run.outbox.push(Ask { id: id.clone(), mission: run.m.id, block: close.group.clone(), to: To::Door, body: close_body(&close.from, &close.assets) });
+                    run.trace.push(format!("{} close of {} was {why}: try {} of {CLOSE_TRIES}", close.group, close.from, tries + 1));
+                    run.m.closes.remove(&ask);
+                    run.m.closes.insert(id, Close { tries, ..close });
+                } else {
+                    let tries = close.tries + 1;
+                    run.trace.push(format!("{} close of {} failed {CLOSE_TRIES} times: reported, and it stays open", close.group, close.from));
+                    run.close_failed.push(CloseFailed { mission: run.m.id, block: close.group.clone(), ask: ask.clone(), tries, reason: why });
+                    run.m.closes.insert(ask, Close { failed: true, ..close });
+                }
+            }
+            DoorStatus::Sent | DoorStatus::Resting | DoorStatus::Unknown => {}
+        }
+    }
 }
 
 /// Whether a branch holds a trade: an order block of it has passed in this mission.

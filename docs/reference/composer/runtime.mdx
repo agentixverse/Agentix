@@ -11,8 +11,9 @@ import Trace from "/snippets/schema/composer.trace.mdx";
 import CheckResult from "/snippets/schema/composer.check.mdx";
 import Rooms from "/snippets/schema/composer.rooms.mdx";
 import Threshold from "/snippets/schema/composer.threshold.mdx";
+import Refusal from "/snippets/schema/composer.refusal.mdx";
 
-<Note>**Built in 6.6a: rules 1 to 8, 10, 12 to 14, 16 and 17.** Door, agent, edit and mission events queue and are never merged or dropped. Room data and clock ticks don't queue: each connection holds its newest message, replaced on arrival. A group under `each` runs a copy per coin, and a block outside the copies sees every coin together. Rules 9, 11 and 15 are 6.6b. A block sees what the blocks before it in its line wrote in the same pass (rule 4). Writes inside a group under `each` don't reach the blocks after it in the same pass yet: that is not decided. `load` refuses what 6.6b builds: a connection that waits `all`, and an `each` inside an `each`. [How to read the spec](/reference/conventions).</Note>
+<Note>**Built in 6.6a: rules 1 to 8, 10, 12 to 14, 16 and 17.** Door, agent, edit and mission events queue and are never merged or dropped. Room data and clock ticks don't queue: each connection holds its newest message, replaced on arrival. A group under `each` runs a copy per coin, and a block outside the copies sees every coin together. Built in 6.6b: rules 9 and 11 (asks wait, and deadlines on `clock.1s`), and rule 15 for the file's own checks at load. The composer-side events of overview rules 11, 13, 14 and 18 (a can't say journaled, a stop placed again, a paused deployment, an error to you) are built against synthetic events; the host sends the real ones in 6.7d, 6.8a and 6.8b. The installed surface is checked at deployment (6.8b). A block sees what the blocks before it in its line wrote in the same pass (rule 4). A `set` is a write, applied when its block passes (rule 4; blocks rule 13), and a copy under `each` reaches the blocks after it once it passes (line rule 2). `load` refuses what 6.6b builds: a connection that waits `all`, and an `each` inside an `each`. [How to read the spec](/reference/conventions).</Note>
 
 The runtime is the loop that runs a strategy. It takes one event at a time, gathers what the blocks read, runs the tree once, saves the result, and only then sends what the blocks asked for.
 
@@ -126,18 +127,18 @@ One WebAssembly program runs per deployment, in workerd. Inside it, each mission
 
 2. **The cycle ends at Store** if nothing is new, or if the connection's wake rule isn't met yet.
 3. **A cycle reads one snapshot of the connections.** Each connection's names are what it held when the cycle started. A block's writes during the pass don't change them.
-4. **A pass goes as far as it can, and each block sees what the blocks before it wrote.** In a `line`, when a block passes, the next one runs in the same cycle and sees the states and stores that the passed block wrote. It stops at a block that doesn't pass, or one that must ask the door or the scout. A block's formulas read its own store and state as they stood before its pass, so its `keep` writes after they run. The children of an `all` never see one another's writes (groups, `all` rule 5); the blocks after the `all` in its `line` see what its children wrote once it passes. A `set` takes effect at commit, not during the pass (blocks rule 13), so no block reads its effect until the next pass.
+4. **A pass goes as far as it can, and each block sees what the blocks before it wrote.** In a `line`, when a block passes, the next one runs in the same cycle and sees the states, stores and `active` flags that the passed block wrote, its `set`s included. It stops at a block that doesn't pass, or one that must ask the door or the scout. A block's formulas read its own store and state as they stood before its pass, so its `keep` writes after they run. The children of an `all`, and the copies of a group under `each`, never see one another's states or stores (groups, `all` rule 5; line rule 2). A `set` is the one write that crosses, to the later ones at once; the blocks after the `all` or the `each` in its `line` see what they wrote once it passes. A `set` is applied when its block passes (blocks rule 13): a block after it in the pass reads its effect, a later sibling included, and a block before it reads it from the next cycle.
 5. **A function that misses its deadline gives no answer this cycle,** so the blocks reading it can't say that cycle. Its late answer is dropped, and what it missed stays as it was. A function's answer is held like a message: per job (per coin), replaced when a new answer arrives, and its `age` shows how old it is. A coin with no new input keeps its last answer, so its readers can say and its exits run.
 6. **Gathering only reads.** A gathered call moves no money.
 7. **Commit before send.** The door has the same rule: [an action is written before anything is sent](/reference/laws/door#rules). The host's `agentix:storage` binding writes a commit as one transaction, or not at all.
 8. **Every ask's id is a hash of the mission, the block's address, the event's id and the try number.** The same event, replayed, makes the same ask with the same id, and the door drops the copy. A retry under a block's `catch` is a new try, so it gets a new id.
 9. **The runtime waits for nothing outside a cycle.** A block that asked the door or the scout moves to `waiting`. The answer, or the deadline, arrives later as an event of its own.
 10. **The clock is a room.** The composer never reads the wall clock.
-11. **A deadline is checked on each `clock` event.** The runtime always listens to `clock.1s` for this, whatever the strategy reads. Every open ask has a deadline. One still open past its deadline fails with [`timeout`](/reference/threads/errors). It ends on the first `clock.1s` message at or after its deadline, so up to 1 second late, plus that room's own delay.
+11. **A deadline is checked on each `clock` event.** The runtime always listens to `clock.1s` for this, whatever the strategy reads. Every open ask has a deadline. One still open past its deadline fails with [`timeout`](/reference/threads/errors). It ends on the first `clock.1s` message at or after its deadline, so up to 1 second late, plus that room's own delay. The measured worst case (spike 1, `packages/composer/tests/spike1_clock.rs`) is about 2.5 seconds late: ticks a second apart, and delivery up to 1.5 seconds, so 1 second of tick plus up to 1.5 seconds of delivery. The owner accepted that on 2026-11-14.
 12. **The newest message is the truth.** A connection holds only its newest message. A message replaced before a cycle read it is never seen, and that is not a gap. The composer keeps no last item per connection to compare against. (The rooms page's listener rules 3 and 4 still bind other listeners, such as reconciliation, until 6.8c.)
 13. **Room data and clock ticks don't queue.** Each connection holds its newest message, replaced on arrival, and a cycle copies what every connection holds when it starts (rule 3). A `door`, `agent`, `edit` or `mission` event queues in arrival order and is never merged or dropped.
 14. **Who an event wakes is known at save.** `Program::references()` lists the names each formula reads, and the listeners map is built from that.
-15. **The strategy is checked at every edit,** and refused with the block's number and the reason. Deploy runs the same checks again, plus those that need a live thread.
+15. **The strategy is checked at every edit,** and refused with the block's number and the reason. At load, the composer runs the file's own checks, which need no installed surface. The host checks the installed surface before deployment and restart, against the exact surface whose hash it keeps (6.8b); `load` alone can't establish installed names or types.
 
     | Check | Catches |
     |---|---|
@@ -146,13 +147,17 @@ One WebAssembly program runs per deployment, in workerd. Inside it, each mission
     | Every `$("…")` is a plain string, and every type, title, tag and property it names exists | a selector naming a block that isn't there. A property's value isn't checked: `order[state=waiting]` is allowed ([selectors](/reference/composer/selectors), rules 6 and 7) |
     | A store cycle that can't get a first value, or can't settle to one type | a store that never holds a value, or holds two types at once. Reads of `self` and of selectors are allowed: a store may read its own value, as the store rules allow |
     | Every connection's shape fits the input it feeds | a number sent where a list is expected |
-    | Every order that opens a trade can reach an order that gets out of it, or carries a stop | a trade with no way out |
+    | Every entry (a buy) has a stop whose price can be worked out: its `stop_loss` attachment, or else the first `stop_loss` order after it that protects it (the same trade and assets, not in another branch), with a `trigger_price` | an entry with no way out. A sell after it, or a stop on another coin or in another branch, doesn't count |
     | Every `if` ends in an `else` | no branch alive |
     | Every ask has a deadline and a catch | a block stuck in `waiting` |
     | A `back` catch names a block earlier in the same `line` | a catch that jumps forward, or out of its group |
     | Each formula is under its cost limit | an expression that would stall the mailbox |
+
+    Each reason the check refuses a file with is one of these, made from `composer.refusal.schema.json`: the block it names, the JSON Pointer to the part refused, and why.
+
+    <Refusal />
 16. **A function connection that gives no `deadline` waits 2 seconds.**
-17. **A commit over the host's limit on one write is refused, by name.** One write holds at most the host's per-write storage limit. Today that is 5,000,000 UTF-16 units, the host's `MAX_STORAGE` for a `/storage` body; it is being replaced by a limit measured on the self-hosted runtime (`context/reports/storage-limit.md`), and the composer's `WRITE_LIMIT` follows it. A commit over it is answered `refused`, with `error: "commit_too_large"`, its size and the limit. Nothing is saved or sent, and the program gives that answer until it is loaded again. The host stops the strategy with the error named. A `load` with the last save resumes from it; the events the refused cycle took are the host's to replay (6.8b).
+17. **A commit over the host's limit on one write is refused, by name.** One write holds at most 128 MiB of JSON (134,217,728 bytes), counted in bytes: decision 43, measured on the self-hosted runtime (`context/reports/storage-limit.md`). Decision 43 has the host refuse a larger body before it reads it; the host's side of that is its own step, and the composer's `WRITE_LIMIT` is the same figure. A commit over it is answered `refused`, with `error: "commit_too_large"`, its size and the limit. Nothing is saved or sent, and the program gives that answer until it is loaded again. The host stops the strategy with the error named. A `load` with the last save resumes from it; the events the refused cycle took are the host's to replay (6.8b).
 
 ## Example
 
@@ -179,7 +184,7 @@ One hourly bar for SOL, in one cycle.
 
 ### Cases
 
-These cases are `packages/spec/cases/runtime-cycle.json`, written and run by build plan 6.6a. Each runs its script through the composer's calls twice, and every answer is what the case says. They cover the rows that need no ask to wait and no host: rows 1 to 5 and 7 of the table below. Row 6 is 6.8b's; rows 8 to 10 are the runtime's later rules.
+These cases are `packages/spec/cases/runtime-cycle.json`, written and run by build plan 6.6a. Each runs its script through the composer's calls twice, and every answer is what the case says. They cover the rows that need no ask to wait and no host: rows 1 to 5 and 7 of the table below. Row 6 is 6.8b's; rows 8 to 10 are the runtime's later rules. The asks, deadlines and checks are written and run by build plan 6.6b in `packages/spec/cases/runtime-asks.json`, `runtime-guards.json` and `runtime-checks.json`. The sets and `each` visibility are in `packages/spec/cases/visibility.json`, in blocks.json's form, and a refusal's shape is `packages/spec/schemas/composer.refusal.schema.json`.
 
 | Case | What happens |
 |---|---|

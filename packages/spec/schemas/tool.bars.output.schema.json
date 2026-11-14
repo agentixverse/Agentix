@@ -54,6 +54,7 @@
   ],
   "additionalProperties": false,
   "title": "Bars",
+  "x-strip": true,
   "$defs": {
     "bar": {
       "type": "object",
@@ -88,7 +89,8 @@
       ],
       "additionalProperties": false,
       "title": "A bar",
-      "description": "One candle over one interval. Plain numbers."
+      "description": "One candle over one interval. Plain numbers.",
+      "x-strip": true
     }
   }
 }

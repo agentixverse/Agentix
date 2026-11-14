@@ -769,7 +769,8 @@
     "proves": [
       "composer/strategy-file.8"
     ],
-    "refused_by": "source",
+    "refused_by": "check",
+    "step": "6.4a",
     "strategy": {
       "agentix": 1,
       "name": "trend-trade",
@@ -954,8 +955,7 @@
         ]
       }
     },
-    "fits": false,
-    "step": "6.4a"
+    "fits": false
   },
   {
     "name": "a title that starts with a digit",
@@ -2617,6 +2617,28 @@
             "no_return": true
           },
           {
+            "type": "order",
+            "title": "stop",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "stop_loss",
+              "qty": {
+                "cel": "size"
+              },
+              "trigger_price": {
+                "cel": "sol.latest.body.close - 2.0 * atr14.latest"
+              }
+            },
+            "ask": {
+              "deadline": "30s",
+              "catch": {
+                "retry": 3
+              }
+            }
+          },
+          {
             "type": "all",
             "title": "guard",
             "children": [
@@ -2913,7 +2935,8 @@
     "proves": [
       "composer/strategy-file.8"
     ],
-    "refused_by": "source",
+    "refused_by": "check",
+    "step": "6.4a",
     "strategy": {
       "agentix": 1,
       "name": "trend-trade",
@@ -3098,8 +3121,7 @@
         ]
       }
     },
-    "fits": false,
-    "step": "6.4a"
+    "fits": false
   },
   {
     "name": "a room connection with no last",

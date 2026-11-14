@@ -81,5 +81,6 @@
     "as_of"
   ],
   "additionalProperties": false,
-  "title": "A quote"
+  "title": "A quote",
+  "x-strip": true
 }

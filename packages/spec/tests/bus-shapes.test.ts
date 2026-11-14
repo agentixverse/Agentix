@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import Ajv2020 from "ajv/dist/2020";
-import { CONTENT } from "../shapes/journal";
+import { CONTENT } from "../index";
 
 const ajv = new Ajv2020({ strict: false, allErrors: true });
 const read = (id: string) => ajv.getSchema(`${id}.schema.json`) ?? ajv.compile(JSON.parse(readFileSync(join(import.meta.dir, `../schemas/${id}.schema.json`), "utf8")));

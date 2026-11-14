@@ -1,15 +1,15 @@
 //! The checks at save that keep a strategy from a dead end, and its own limits (runtime rule 15; composer
 //! rules 7, 12, 16, 17; blocks rules 6, 12, 17; decision 43). Each refusal names the block and the reason.
 //!
-//!   - every order that opens a trade (a buy) can reach an order that gets out (a sell after it in the
-//!     tree) or carries a stop;
+//!   - every entry (a buy) has a stop whose price can be worked out: its `stop_loss`, or else the first
+//!     `stop_loss` order after it in the tree, with a `trigger_price` (overview rule 12; a sell after it isn't enough);
 //!   - every block that asks has an `ask`, and a block that asks nothing carries none;
 //!   - a `back` catch names a block earlier in the same `line`;
 //!   - `on_pass` sets only `active`, to true or false (set "Fields");
 //!   - a cycle of stores, including stores on different blocks, must have a formula that can give a first
 //!     value before the other stores in the cycle hold one;
-//!   - at most 500 blocks and groups, and 16 deep. 1,000 lists on one connection and 16 values in a store
-//!     are the file's schema's.
+//!   - at most 500 blocks and groups, and 16 deep. 1,000 lists on one connection and 64 values in a store
+//!     are the file's schema's (decision 43).
 //!
 //! A block that can pass more than once says its bound (composer rule 16): a block with none passes once
 //! (6.4b), so no block lives forever, and there is nothing to refuse.
@@ -18,11 +18,43 @@
 //! blocks/overview.mdx "What is bounded", rules 6, 12, 17; scout-tools/set.mdx.
 use crate::file::Refusal;
 use crate::tree::{in_order, Node};
-use ego_tree::Tree;
+use ego_tree::{NodeRef, Tree};
 use serde_json::Value;
 
 pub const MAX_NODES: usize = 500;
 pub const MAX_DEPTH: usize = 16;
+
+/// Whether the stop `stop` protects the entry `entry` (overview rule 12): the same trade and mode, the same assets (the nearest
+/// `each`'s coin, else the connection's own), and not in a different branch of an `if` or an `all` the entry is in. This is the
+/// matching rule 7 made for an exit, reused for a stop: one rule for both, read by the save check and by the runtime. A connection
+/// a block doesn't name counts as none; the save refuses such a block, so only a run without connections sees it.
+pub fn protects(doc: &Value, entry: NodeRef<'_, Node>, stop: NodeRef<'_, Node>) -> bool {
+    let connection = |node: &Node| -> Value { node.via.as_ref().and_then(|name| doc.get("connections")?.get(name)).cloned().unwrap_or(Value::Null) };
+    let (entry_trade, stop_trade) = (connection(entry.value()), connection(stop.value()));
+    if ["trade", "mode"].iter().any(|key| entry_trade.get(key) != stop_trade.get(key)) {
+        return false;
+    }
+    let assets = |node: NodeRef<'_, Node>, own: &Value| {
+        node.ancestors()
+            .find_map(|a| a.value().each.as_ref().and_then(|e| doc.get("connections")?.get(e)?.get("assets").cloned()))
+            .or_else(|| own.get("assets").cloned())
+    };
+    if assets(entry, &entry_trade) != assets(stop, &stop_trade) {
+        return false;
+    }
+    // Separate branches of an `if` or an `all` that hold the entry: the stop sits in one the entry isn't in.
+    let branch = |parent: NodeRef<'_, Node>, node: NodeRef<'_, Node>| {
+        parent.children().find(|child| child.id() == node.id() || node.ancestors().any(|a| a.id() == child.id())).map(|child| child.id())
+    };
+    for parent in entry.ancestors().filter(|a| matches!(a.value().kind.as_deref(), Some("if" | "all"))) {
+        if let (Some(a), Some(b)) = (branch(parent, entry), branch(parent, stop)) {
+            if a != b {
+                return false;
+            }
+        }
+    }
+    true
+}
 
 pub fn check(doc: &Value, tree: &Tree<Node>) -> Vec<Refusal> {
     let mut out = vec![];
@@ -37,7 +69,7 @@ pub fn check(doc: &Value, tree: &Tree<Node>) -> Vec<Refusal> {
     if let Some(deep) = in_order(tree).find(|n| n.ancestors().count() + 1 > MAX_DEPTH) {
         out.push(refuse(deep.value(), "", format!("{} is {} deep, over {MAX_DEPTH}", deep.value().number, deep.ancestors().count() + 1)));
     }
-    // 1,000 lists on one connection and 16 values in a store are the file's schema's (strategy.schema.json).
+    // 1,000 lists on one connection and 64 values in a store are the file's schema's (strategy.schema.json).
 
     let nodes: Vec<_> = in_order(tree).collect();
     out.extend(no_first_value(doc, tree));
@@ -86,31 +118,20 @@ pub fn check(doc: &Value, tree: &Tree<Node>) -> Vec<Refusal> {
                 out.push(refuse(node, "ask/catch/back", format!("its catch goes back to \"{title}\", which isn't a block earlier in its line")));
             }
         }
-        // Every order that opens a trade can reach one that gets out, or carries a stop (composer rule 7).
+        // Every entry (a buy) has a stop whose price can be worked out (overview rule 12): its own `stop_loss`, or else the
+        // first `stop_loss` order after it in the tree. A sell after it doesn't count for an entry: its way out is the stop.
         if kind == Some("order") && field(node, "fields/side").and_then(|v| v.as_str().map(str::to_string)).as_deref() == Some("buy") {
-            let stop = field(node, "fields/stop_loss").is_some();
-            let out_later = nodes[i + 1..].iter().any(|m| {
-                let exit = m.value();
-                if exit.kind.as_deref() != Some("order") || doc.pointer(&format!("{}/fields/side", exit.pointer)).and_then(Value::as_str) != Some("sell") { return false; }
-                let connection = |v: &Option<String>| v.as_ref().and_then(|name| doc.get("connections")?.get(name));
-                let (Some(entry_trade), Some(exit_trade)) = (connection(&node.via), connection(&exit.via)) else { return false };
-                if ["trade", "mode"].iter().any(|key| entry_trade.get(key) != exit_trade.get(key)) { return false; }
-                // The assets each one trades: its nearest group's `each`, else its connection's own.
-                let assets = |at: &str, own: &Value| tree.nodes().find(|t| t.value().pointer == at)
-                    .and_then(|t| t.ancestors().find_map(|a| a.value().each.as_ref().and_then(|e| doc.get("connections")?.get(e)?.get("assets").cloned())))
-                    .or_else(|| own.get("assets").cloned());
-                if assets(&node.pointer, entry_trade) != assets(&exit.pointer, exit_trade) { return false; }
-                // Separate if branches are exclusive; separate all children can run in either order.
-                for parent in n.ancestors().filter(|a| matches!(a.value().kind.as_deref(), Some("if" | "all"))) {
-                    let branch = |path: &str| parent.children().find(|child| path.starts_with(&format!("{}/", child.value().pointer)) || path == child.value().pointer).map(|child| child.id());
-                    if let (Some(a), Some(b)) = (branch(&node.pointer), branch(&exit.pointer)) {
-                        if a != b { return false; }
-                    }
-                }
-                true
-            });
-            if !stop && !out_later {
-                out.push(refuse(node, "", format!("{} opens a trade with no way out: no sell after it, and no stop attached", node.number)));
+            let is_stop = |m: &Node| m.kind.as_deref() == Some("order") && field(m, "fields/type").and_then(|v| v.as_str().map(str::to_string)).as_deref() == Some("stop_loss");
+            let stop_price = if field(node, "fields/stop_loss").is_some() {
+                Some(field(node, "fields/stop_loss/trigger_price"))
+            } else {
+                // The first stop after it that protects it: the same trade and assets, and not in another branch (`protects`).
+                nodes[i + 1..].iter().find(|m| is_stop(m.value()) && protects(doc, *n, **m)).map(|stop| field(stop.value(), "fields/trigger_price"))
+            };
+            match stop_price {
+                None => out.push(refuse(node, "", format!("{} opens a trade with no stop: an entry needs a stop_loss attached, or a stop_loss order after it that protects it (the same trade and assets, not in another branch)", node.number))),
+                Some(None) => out.push(refuse(node, "", format!("the stop of {} has no trigger_price, so its price can't be worked out", node.number))),
+                Some(Some(_)) => {}
             }
         }
     }

@@ -1,0 +1,277 @@
+[
+  {
+    "name": "a can't say is journaled once for each reason it gives: a repeat with the same reason is not journaled again (overview rule 11)",
+    "proves": [
+      "composer/overview.11"
+    ],
+    "run": {
+      "tree": {
+        "type": "line",
+        "children": [
+          {
+            "type": "logic",
+            "title": "gate",
+            "pass": "x > 1.0 && y > 0.0"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "expect": {
+            "states": { "1.1": "listening" },
+            "journal": [
+              { "block": "1.1", "body": { "type": "block.cant_say", "content": { "block": "1.1", "why": "missing" } } }
+            ],
+            "trace": ["1.1 holds: can't say: unknown identifier: x"]
+          }
+        },
+        {
+          "names": { "x": 2.0 },
+          "expect": {
+            "states": { "1.1": "listening" },
+            "journal": [
+              { "block": "1.1", "body": { "type": "block.cant_say", "content": { "block": "1.1", "why": "missing" } } }
+            ]
+          }
+        },
+        {
+          "names": { "x": 2.0 },
+          "expect": {
+            "states": { "1.1": "listening" },
+            "journal": []
+          }
+        },
+        {
+          "names": { "x": 2.0, "y": 1.0 },
+          "expect": {
+            "states": { "1.1": "spent" },
+            "runs": { "1.1": 1 },
+            "journal": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "while a deployment is paused, an entry is held and an exit still asks the door (overview rule 14)",
+    "proves": [
+      "composer/overview.14",
+      "composer/blocks/order.4"
+    ],
+    "run": {
+      "tree": {
+        "type": "line",
+        "children": [
+          {
+            "type": "all",
+            "title": "trade",
+            "children": [
+              {
+                "type": "order",
+                "title": "buy",
+                "via": "venue",
+                "bound": "once",
+                "fields": { "side": "buy", "type": "market", "qty": { "cel": "1.0" }, "stop_loss": { "trigger_price": { "cel": "1.0" } } },
+                "ask": { "deadline": "1h", "catch": "up" }
+              },
+              {
+                "type": "order",
+                "title": "sell",
+                "via": "venue",
+                "bound": "once",
+                "fields": { "side": "sell", "type": "market", "qty": { "cel": "1.0" } },
+                "ask": { "deadline": "1h", "catch": "up" }
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "deployment": "paused",
+          "expect": {
+            "states": { "1.1·1": "listening", "1.1·2": "waiting" },
+            "asks": [{ "block": "1.1·2", "to": "door" }],
+            "trace": ["1.1·1 holds: the deployment is paused: only exits run"]
+          }
+        },
+        {
+          "deployment": "deployed",
+          "expect": {
+            "states": { "1.1·1": "waiting", "1.1·2": "waiting" },
+            "asks": [{ "block": "1.1·1", "to": "door" }]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "the venue says a stop is gone: a stop Agentix didn't cancel, on a trade that still holds, is placed again (overview rule 13)",
+    "proves": [
+      "composer/overview.13"
+    ],
+    "run": {
+      "tree": {
+        "type": "line",
+        "children": [
+          {
+            "type": "order",
+            "title": "stop",
+            "via": "venue",
+            "bound": "once",
+            "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "1.0" }, "trigger_price": { "cel": "1.0" } },
+            "ask": { "deadline": "1h", "catch": "up" }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "now": 1000,
+          "holds": true,
+          "expect": {
+            "states": { "1.1": "waiting" },
+            "asks": [{ "block": "1.1", "to": "door" }]
+          }
+        },
+        {
+          "now": 2000,
+          "holds": true,
+          "replies": [{ "from": "door", "ask": "@1.1", "status": "resting" }],
+          "expect": {
+            "states": { "1.1": "spent" },
+            "runs": { "1.1": 1 },
+            "asks": []
+          }
+        },
+        {
+          "now": 3000,
+          "holds": true,
+          "gone": [{ "ask": "@1.1", "by_us": true }],
+          "expect": {
+            "states": { "1.1": "spent" },
+            "asks": [],
+            "trace": ["1.1: its stop is gone, and Agentix cancelled it: not placed again"]
+          }
+        },
+        {
+          "now": 4000,
+          "holds": false,
+          "gone": [{ "ask": "@1.1", "by_us": false }],
+          "expect": {
+            "states": { "1.1": "spent" },
+            "asks": [],
+            "trace": ["1.1: its stop is gone, but the trade doesn't hold: not placed again"]
+          }
+        },
+        {
+          "now": 5000,
+          "holds": true,
+          "gone": [{ "ask": "@1.1", "by_us": false }],
+          "expect": {
+            "states": { "1.1": "waiting" },
+            "asks": [{ "block": "1.1", "to": "door" }],
+            "new_ask_id": "1.1"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "an error that climbs to the top goes to the scout, while the scout can take it (overview rule 18)",
+    "proves": [
+      "composer/overview.18",
+      "composer/overview.17"
+    ],
+    "run": {
+      "tree": {
+        "type": "line",
+        "children": [
+          {
+            "type": "order",
+            "title": "buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": { "side": "buy", "type": "market", "qty": { "cel": "1.0" } },
+            "ask": { "deadline": "1h", "catch": "up" }
+          },
+          {
+            "type": "order",
+            "title": "stop",
+            "via": "venue",
+            "bound": "once",
+            "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "1.0" }, "trigger_price": { "cel": "1.0" } },
+            "ask": { "deadline": "1h", "catch": "up" }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "now": 1000,
+          "expect": {
+            "states": { "1.1": "waiting" },
+            "asks": [{ "block": "1.1", "to": "door" }]
+          }
+        },
+        {
+          "now": 2000,
+          "replies": [{ "from": "door", "ask": "@1.1", "status": "refused", "reason": "no funds" }],
+          "expect": {
+            "asks": [{ "block": "1.1", "to": "scout", "body": { "type": "block.failed", "content": { "block": "1.1", "to": "scout" } } }],
+            "journal": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "an error that climbs to the top goes to you, in the journal, when the scout can't take it (overview rule 18)",
+    "proves": [
+      "composer/overview.18",
+      "composer/overview.17"
+    ],
+    "run": {
+      "tree": {
+        "type": "line",
+        "children": [
+          {
+            "type": "order",
+            "title": "buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": { "side": "buy", "type": "market", "qty": { "cel": "1.0" } },
+            "ask": { "deadline": "1h", "catch": "up" }
+          },
+          {
+            "type": "order",
+            "title": "stop",
+            "via": "venue",
+            "bound": "once",
+            "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "1.0" }, "trigger_price": { "cel": "1.0" } },
+            "ask": { "deadline": "1h", "catch": "up" }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "now": 1000,
+          "expect": {
+            "states": { "1.1": "waiting" },
+            "asks": [{ "block": "1.1", "to": "door" }]
+          }
+        },
+        {
+          "now": 2000,
+          "scout_down": true,
+          "replies": [{ "from": "door", "ask": "@1.1", "status": "refused", "reason": "no funds" }],
+          "expect": {
+            "asks": [],
+            "journal": [
+              { "block": "1.1", "body": { "type": "block.failed", "content": { "block": "1.1", "to": "user", "error": { "kind": "door", "message": "the door: no funds" } } } }
+            ],
+            "trace": ["1 failed: 1.1 failed up to you: the scout can't take it"]
+          }
+        }
+      ]
+    }
+  }
+]

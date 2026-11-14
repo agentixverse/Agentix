@@ -518,7 +518,7 @@ S1 to S13 hold in every state; L1 to L3 hold across every way the states can go.
 | **S7** | No action is ever created on a closed mission |
 | **S8** | The door never opens with an action unresolved, unless its orb is frozen |
 | **S9** | No mission starts behind a `flatten` |
-| **S10** | No mission starts on stale market data |
+| **S10** | Open: no mission starts on stale market data. What makes data stale has no measured basis yet; 9.6a measures live feed gaps, then the threshold and whether exits run are decided |
 | **S11** | Nothing acts on an ask from before the last restart |
 | **S12** | A `stopped` deployment has no open missions |
 | **S13** | With nothing in flight, a mission's fills and the venue agree |
@@ -537,7 +537,7 @@ Every row of [Failures](/concepts/failures):
 | A reply is lost | action `sent → unknown`, then `unknown → done` or `failed` |
 | The host crashes mid-send | host `down → recovering`; action `sent → unknown` |
 | A thread hangs | sandbox `ready → unhealthy`; its orb gets an `unanswering` kill; at boot, a `freeze` |
-| Market data is stale | freshness `fresh → stale`; a block reading it can't say: an entry stays `listening`, an exit holds |
+| Market data is stale | Open (S10): what makes data stale has no measured basis yet, so no move is decided here until 9.6a measures live feed gaps |
 | The scout is late | block `waiting → failed` at its deadline, as if it said no |
 | A threshold fails to evaluate | door request `policy → refused`; threshold `clear → violated` |
 | A fill doesn't match its action | action `sent → unknown`; the fill isn't applied |

@@ -3,7 +3,7 @@ title: "How to read the spec"
 description: "How every reference page is laid out, how a rule is cited, and how far along each page is."
 ---
 
-<Note>**Settled, partly built.** Decided 2026-11-14 and not built yet: every shape is written as JSON Schema, which is the source, and the TypeScript is made from it (build plan 6.6c). Until then the zod files in `packages/spec/shapes` are the source.</Note>
+<Note>**Settled, built.** Decided 2026-11-14 and built in build plan 6.6c: every shape is written as JSON Schema, which is the source, and the TypeScript and the fields the docs show are made from it.</Note>
 
 **The docs are the spec, and the tests are written against them.** A reference page states its rules as numbered sentences, a test names the rule it proves, and a page is only called proven when every rule on it has a passing test.
 
@@ -62,6 +62,8 @@ A page doesn't say how to build itself. But everything it says must exist has to
 | 8 | Every link lands on text that says what the link promised | a link points at a page that never says it |
 
 Checks 1, 2, 7 and 8, that every rule is numbered, and that every page's cases are run, are tested by `packages/spec/tests/closure.test.ts` (build plan 6.1c). Checks 3 to 6 need reading, so the master checks them on every page a step touches.
+
+The JSON Schema is the contract, and it is closed: an object refuses a key it doesn't name. An object marked `x-strip` is the one exception: the host's parser drops an unknown key there, as it always has, and nothing else reads the marker.
 
 How the test reads two of them:
 

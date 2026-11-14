@@ -23,7 +23,7 @@ use crate::formula::{self, Wants};
 use crate::group;
 use crate::instance::{Fill, Instance, Instances};
 use crate::mailbox::{Mailbox, Queued};
-use crate::shapes::{Answer, Answers, Ask, Call, ClockEvent, Commit, DataEvent, DoorEvent, Event, Gather, Gathered, Idle, MissionEvent, Refused, RefusedError, To, Trace};
+use crate::shapes::{Answer, Answers, Ask, Call, ClockEvent, CloseFailed, Commit, DataEvent, DoorEvent, Event, Gather, Gathered, Idle, MissionEvent, Refused, RefusedError, Trace};
 use crate::trace;
 use crate::tree::{self, Node};
 use ego_tree::Tree;
@@ -78,7 +78,23 @@ pub fn references(file: &Json, tree: &Tree<Node>, programs: &formula::Programs) 
         if let Some(on) = block.get("on").and_then(Json::as_str) {
             reads.names.insert(on.to_string());
         }
-        for text in formulas(&block) {
+        // An entry is guarded by its stop's price (overview rule 12): it depends on the names that price reads, so it is
+        // woken when they change, as the stop itself is.
+        let mut texts = formulas(&block);
+        let fields = block.get("fields");
+        let entry = fields.and_then(|f| f.get("side")).and_then(Json::as_str) == Some("buy") && fields.and_then(|f| f.get("stop_loss")).is_none();
+        if entry {
+            let stop = tree::in_order(tree).skip_while(|m| m.id() != n.id()).skip(1).find(|m| {
+                m.value().kind.as_deref() == Some("order")
+                    && file.pointer(&m.value().pointer).and_then(|o| o.get("fields")).and_then(|f| f.get("type")).and_then(Json::as_str) == Some("stop_loss")
+                    && crate::check::protects(file, n, *m)
+            });
+            if let Some(stop) = stop {
+                let price = file.pointer(&stop.value().pointer).and_then(|o| o.get("fields")).and_then(|f| f.get("trigger_price")).cloned().unwrap_or(Json::Null);
+                texts.extend(formulas(&json!({ "fields": { "trigger_price": price } })));
+            }
+        }
+        for text in texts {
             match programs.get(&text) {
                 Ok(f) => {
                     reads.always |= !f.selectors.is_empty() || f.reads.contains("self");
@@ -183,10 +199,9 @@ struct Cycle {
     job_words: BTreeMap<String, Vec<String>>,
     /// The answers this cycle's calls didn't bring in time: their readers can't say this cycle. What they held stays held.
     missed: BTreeSet<String>,
-    /// What the runtime said that isn't a block's move: a late answer, a block that can't say.
+    /// What the runtime said that isn't a block's move: a late answer, a block that can't say, a door answer no block waits on,
+    /// an event this composer can't run here. The journal has no narrative type for these (room.journal), so they are notes.
     notes: Vec<String>,
-    /// Journal entries that no block made: a door answer no block waits on, an event this composer can't run.
-    journal: Vec<Ask>,
 }
 
 impl Cycle {
@@ -205,7 +220,6 @@ impl Cycle {
             job_words: BTreeMap::new(),
             missed: BTreeSet::new(),
             notes: vec![],
-            journal: vec![],
         }
     }
 }
@@ -511,18 +525,22 @@ impl Program {
 
     fn door(&mut self, d: DoorEvent) -> Cycle {
         let mut cycle = Cycle::new(d.id.clone(), self.now, Rc::clone(&self.rows));
-        let owner = self.instances.iter().find_map(|(id, inst)| owning_block(&inst.mission, &d.ask).map(|number| (*id, number)));
+        // The block that waits on the ask, or the `if` whose branch switch asked for this close (overview rule 19).
+        let owner = self.instances.iter().find_map(|(id, inst)| {
+            owning_block(&inst.mission, &d.ask).or_else(|| inst.mission.closes.get(&d.ask).map(|close| close.group.clone())).map(|number| (*id, number))
+        });
         match owner {
             Some((mission, number)) => {
                 if let Some(filled) = &d.filled {
-                    let side = self.side_of(&number);
+                    let closing = self.instances.get(&mission).is_some_and(|inst| inst.mission.closes.contains_key(&d.ask));
+                    let side = if closing { "sell".to_string() } else { self.side_of(&number) };
                     if let Some(inst) = self.instances.get_mut(&mission) {
                         inst.fills.insert(d.ask.clone(), Fill { side, filled: filled.clone() });
                     }
                 }
                 cycle.replies.push(Reply::Door { ask: d.ask, status: d.status, filled: d.filled, reason: d.reason });
             }
-            None => cycle.journal.push(journal(&d.id, "door", json!({ "ask": d.ask, "status": d.status, "why": "no block waits on this answer" }))),
+            None => cycle.notes.push(format!("{} answered {:?}, and no block waits on that answer", d.ask, d.status)),
         }
         cycle
     }
@@ -535,7 +553,7 @@ impl Program {
 
     fn unhandled(&mut self, kind: &str, id: String) -> Cycle {
         let mut cycle = Cycle::new(id.clone(), self.now, Rc::clone(&self.rows));
-        cycle.journal.push(journal(&id, kind, json!({ "why": "not run here: the scout's tools come with the scout's channel (6.7b)" })));
+        cycle.notes.push(format!("{id}: a {kind} event isn't run here: the scout's tools come with the scout's channel (6.7d)"));
         cycle
     }
 
@@ -611,6 +629,7 @@ impl Program {
         let copies = Rc::new(crate::profile::span("copies", || self.copies(&coins, &cycle)));
         let mut lines = vec![];
         let mut outbox = vec![];
+        let mut close_failed = vec![];
         for inst in self.instances.values_mut() {
             let before = crate::profile::span("clone", || inst.mission.clone());
             let holds = inst.holds();
@@ -625,10 +644,15 @@ impl Program {
                 holds: holds.as_ref().copied().unwrap_or(true),
                 holds_error: holds.err(),
                 in_flight: inst.in_flight(),
+                // The host's composer-side events (6.8a, 6.8b, 6.7d): none until it sends them, so the defaults hold.
+                deployment: Default::default(),
+                gone: vec![],
+                scout_down: false,
             };
             let passed = crate::profile::span("pass", || group::pass(&self.file, &self.tree, &self.programs, &mut inst.mission, &step));
             crate::profile::span("trace", || trace::lines(&before, &inst.mission, &mut lines));
             outbox.extend(passed.outbox);
+            close_failed.extend(passed.close_failed);
             cycle.notes.extend(passed.trace);
         }
         for room in &cycle.fresh {
@@ -636,9 +660,8 @@ impl Program {
                 self.posted.insert(room.clone(), Posted { id: row.key(), arrived: row.arrived });
             }
         }
-        outbox.extend(cycle.journal);
         let save = crate::profile::span("save", || self.save(&outbox));
-        self.commit(save, outbox, Trace { event: cycle.event, lines, notes: cycle.notes })
+        self.commit(save, outbox, Trace { event: cycle.event, lines, notes: cycle.notes }, close_failed)
     }
 
     /// The outbox a restart found: sent again, in one commit whose save still holds it. The door drops a copy by
@@ -647,7 +670,7 @@ impl Program {
         let outbox = std::mem::take(&mut self.resend);
         let save = self.save(&outbox);
         let notes = vec!["sent again: the composer restarted before its outbox was sent".to_string()];
-        self.commit(save, outbox, Trace { event: String::new(), lines: vec![], notes })
+        self.commit(save, outbox, Trace { event: String::new(), lines: vec![], notes }, vec![])
     }
 
     /// The blocks to run this cycle (runtime rule 4, Route): those that always run, and those that read a name that
@@ -801,21 +824,21 @@ impl Program {
     }
 
     /// The commit: the save and the outbox, if the save fits one write. Over `WRITE_LIMIT` it is refused, with its
-    /// size and limit named, and nothing is sent (runtime rule 17). The size is counted as the host counts a write:
-    /// in UTF-16 code units, which is what `JSON.stringify(...).length` gives in the host.
-    fn commit(&mut self, save: Json, outbox: Vec<Ask>, trace: Trace) -> Answer {
-        let bytes = serde_json::to_string(&save).map(|text| text.encode_utf16().count()).unwrap_or(0);
+    /// size and limit named, and nothing is sent (runtime rule 17). The size is the JSON's UTF-8 bytes, as the host
+    /// counts a write (decision 43: counted in bytes).
+    fn commit(&mut self, save: Json, outbox: Vec<Ask>, trace: Trace, close_failed: Vec<CloseFailed>) -> Answer {
+        let bytes = serde_json::to_string(&save).map(|text| text.len()).unwrap_or(0);
         if bytes > WRITE_LIMIT {
             let refused = Refused {
                 error: RefusedError::CommitTooLarge,
-                reason: format!("the commit is {bytes} units, over the {WRITE_LIMIT} one storage write holds: nothing is saved or sent"),
+                reason: format!("the commit is {bytes} bytes, over the {WRITE_LIMIT} one storage write holds: nothing is saved or sent"),
                 bytes: bytes as u64,
                 limit: WRITE_LIMIT as u64,
             };
             self.refused = Some(refused.clone());
             return Answer::Refused(refused);
         }
-        Answer::Commit(Commit { save, outbox, trace })
+        Answer::Commit(Commit { save, outbox, trace, close_failed })
     }
 
     fn save(&self, outbox: &[Ask]) -> Json {
@@ -836,9 +859,9 @@ fn item_json(item: crate::shapes::Item) -> Json {
     Json::Object(out)
 }
 
-/// The most one storage write holds, in UTF-16 code units: the host's `MAX_STORAGE` for a `/storage` body
-/// (host-old/src/sandbox/sandboxes.ts). A commit over it is refused, by name (runtime rule 17).
-pub const WRITE_LIMIT: usize = 5_000_000;
+/// The most one storage write holds, in bytes of JSON: 128 MiB (decision 43, measured on the self-hosted runtime). The
+/// host refuses a larger body before reading it; the composer refuses a commit over it, by name (runtime rule 17).
+pub const WRITE_LIMIT: usize = 128 * 1024 * 1024;
 
 /// A connection over several coins: its room has `{assets}`, so each coin has a room of its own.
 fn is_coins(conn: &Connection) -> bool {
@@ -918,7 +941,9 @@ fn refusals(tree: &Tree<Node>, connections: &BTreeMap<String, Connection>) -> Ve
 fn replies_of(mission: &Mission, replies: &[Reply]) -> Vec<Reply> {
     let waits: BTreeSet<&str> = mission.blocks.values()
         .chain(mission.coins.values().flat_map(|coin| coin.blocks.values()))
-        .filter_map(|p| p.out.as_ref()).map(|o| o.id.as_str()).collect();
+        .filter_map(|p| p.out.as_ref()).map(|o| o.id.as_str())
+        .chain(mission.closes.keys().map(String::as_str))
+        .collect();
     replies.iter().filter(|r| waits.contains(reply_ask(r))).cloned().collect()
 }
 
@@ -926,11 +951,6 @@ fn reply_ask(reply: &Reply) -> &str {
     match reply {
         Reply::Door { ask, .. } | Reply::Scout { ask, .. } => ask,
     }
-}
-
-/// A journal entry that no block made: `-` for its block, and an id from its event, so a replay makes the same one.
-fn journal(event: &str, kind: &str, body: Json) -> Ask {
-    Ask { id: format!("journal.{event}.{kind}"), mission: 0, block: "-".into(), to: To::Journal, body }
 }
 
 /// An item's time: when the room says it happened.

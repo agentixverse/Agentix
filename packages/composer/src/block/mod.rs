@@ -73,11 +73,19 @@ pub struct Props {
     pub tries: u32,
     /// When it first listened, for `ttl`.
     pub since: Option<i64>,
+    /// The "can't say" reason last journaled for it: a repeat with the same reason isn't journaled again, and an answer
+    /// clears it (overview rule 11).
+    #[serde(default)]
+    pub said: Option<String>,
+    /// The ask a door answer placed it under, when it passed on that answer (a resting stop, overview rule 13): the venue's
+    /// word about that ask finds this block.
+    #[serde(default)]
+    pub placed: Option<String>,
 }
 
 impl Default for Props {
     fn default() -> Self {
-        Props { state: State::Idle, active: true, runs: 0, passed_at: None, store: json!({}), out: None, tries: 0, since: None }
+        Props { state: State::Idle, active: true, runs: 0, passed_at: None, store: json!({}), out: None, tries: 0, since: None, said: None, placed: None }
     }
 }
 
@@ -108,6 +116,23 @@ pub struct Mission {
     pub groups: BTreeMap<String, GroupProps>,
     #[serde(default)]
     pub coins: BTreeMap<String, Coin>,
+    /// The closes an `if` asked the door for, by ask id, until the door closes them or they fail three times (overview
+    /// rule 19; runtime Fields, "Open asks").
+    #[serde(default)]
+    pub closes: BTreeMap<String, Close>,
+}
+
+/// A close an `if` asked the door for when its branch switched while the old branch held a trade: the sell of
+/// everything it holds. `tries` counts from 0; `failed` is set when its third try failed and the commit reports it.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct Close {
+    pub group: String,
+    pub from: String,
+    /// The copy's coins when the close is in one (connections rule 10); null otherwise.
+    #[serde(default)]
+    pub assets: Value,
+    pub tries: u32,
+    pub failed: bool,
 }
 
 /// One coin's copy of the blocks and groups under an `each`, by the numbers the tree gives them.
@@ -146,6 +171,18 @@ pub fn is_block(n: &Node) -> bool {
     matches!(n.kind.as_deref(), Some("logic" | "listen" | "order"))
 }
 
+/// Every ask's id: FNV-1a, 64 bits, of the mission, the block's address (with its coin's word in a copy), the event's
+/// id and the try (runtime rule 8). A retry is a new try, so it is a new id.
+pub fn ask_id_for(mission: i64, key: &str, event: &str, tries: u32) -> String {
+    let text = format!("{mission}\u{1f}{key}\u{1f}{event}\u{1f}{tries}");
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in text.bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    format!("ask_{h:016x}")
+}
+
 /// An answer to an ask, as its event brings it.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(tag = "from", rename_all = "snake_case")]
@@ -154,6 +191,35 @@ pub enum Reply {
     Door { ask: String, status: DoorStatus, #[serde(default)] filled: Option<String>, #[serde(default)] reason: Option<String> },
     /// The scout's (or your) yes or no, and the value it picked.
     Scout { ask: String, yes: bool, #[serde(default)] value: Option<Value> },
+}
+
+/// A deployment's state, as the host reports it each cycle (overview rule 14; the host sends it in 6.8b). While it isn't
+/// `Deployed`, only exits run.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Deployment {
+    #[default]
+    Deployed,
+    Paused,
+    WindingDown,
+}
+
+impl Deployment {
+    pub fn word(self) -> &'static str {
+        match self {
+            Deployment::Deployed => "deployed",
+            Deployment::Paused => "paused",
+            Deployment::WindingDown => "winding down",
+        }
+    }
+}
+
+/// A resting stop the venue says is gone (overview rule 13; the host sends it in 6.8a): the ask the stop was placed under,
+/// and whether Agentix cancelled it itself. One Agentix cancelled is expected, and is not placed again.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+pub struct VenueGone {
+    pub ask: String,
+    pub by_us: bool,
 }
 
 /// What one pass is given: the event, its time, the snapshot of every name, and the mission's holdings.
@@ -183,6 +249,15 @@ pub struct Step {
     pub holds_error: Option<String>,
     /// Something of the mission's is at the door, not yet settled.
     pub in_flight: bool,
+    /// The deployment's state (overview rule 14). Deployed unless the host says otherwise.
+    #[serde(default)]
+    pub deployment: Deployment,
+    /// The resting stops the venue says are gone this cycle (overview rule 13).
+    #[serde(default)]
+    pub gone: Vec<VenueGone>,
+    /// The scout can't take a message this cycle: an error that climbs to the top goes to you (overview rule 18).
+    #[serde(default)]
+    pub scout_down: bool,
 }
 
 /// A block's turn: nothing yet, it passes, or it asks.
@@ -192,6 +267,8 @@ pub enum Act {
     Ask(To, Value),
     /// The values it would ask with are wrong: it fails, by its catch.
     Fail(String),
+    /// A formula that can't give an answer: "can't say". It holds the block, and is journaled (overview rule 11).
+    CantSay { formula: String, why: String },
 }
 
 /// A block's properties as the selector engine reads them (selectors "Fields").
@@ -206,6 +283,56 @@ fn snapshot_of(p: &Props) -> std::collections::HashMap<String, String> {
     at
 }
 
+/// A block a selector finds (`Run::find`): in the pass's own view (`coin` is `None`), or as a coin's published copy of it.
+#[derive(Clone, Debug)]
+pub struct Found {
+    pub coin: Option<String>,
+    pub number: String,
+    pub id: NodeId,
+}
+
+/// A `set`'s effect on one block's `active`, in the views the pass holds: the pass's own view (`coin` is `None`), or a coin's
+/// published copies. An `all` replays its children's effects onto the views its later children start from (`all` rule 5).
+#[derive(Clone, Debug)]
+pub struct Written {
+    pub coin: Option<String>,
+    pub number: String,
+    pub active: bool,
+}
+
+/// A set crosses into a view: only `active` crosses, so the states and stores of earlier siblings stay isolated (`all` rule
+/// 5). A block the view has no entry for takes only the set.
+pub fn cross(blocks: &mut BTreeMap<String, Rc<Props>>, coins: &mut BTreeMap<String, BTreeMap<String, Rc<Props>>>, w: &Written) {
+    let view = match &w.coin {
+        Some(word) => coins.entry(word.clone()).or_default(),
+        None => blocks,
+    };
+    match view.get_mut(&w.number) {
+        Some(p) => Rc::make_mut(p).active = w.active,
+        None => {
+            view.insert(w.number.clone(), Rc::new(Props { active: w.active, ..Props::default() }));
+        }
+    }
+}
+
+/// Every block's properties as the selector engine reads them, from a view.
+fn snapshot_of_view(view: &BTreeMap<String, Rc<Props>>) -> crate::select::Snapshot {
+    view.iter().map(|(n, p)| (n.clone(), snapshot_of(p))).collect()
+}
+
+/// Sets `active` on a block of a mission (made if it wasn't), and in the view the pass reads it from. A view with no entry
+/// for it takes the block as it now is.
+fn set_active(live: &mut BTreeMap<String, Rc<Props>>, view: &mut BTreeMap<String, Rc<Props>>, number: &str, on: bool) {
+    Rc::make_mut(live.entry(number.to_string()).or_insert_with(|| Rc::new(Props::default()))).active = on;
+    let now = Rc::clone(&live[number]);
+    match view.get_mut(number) {
+        Some(p) => Rc::make_mut(p).active = on,
+        None => {
+            view.insert(number.to_string(), now);
+        }
+    }
+}
+
 /// The main pass's maps, set aside while a coin's copy runs (`Run::enter`).
 struct Parked {
     blocks: BTreeMap<String, Rc<Props>>,
@@ -215,15 +342,15 @@ struct Parked {
     visible_blocks: BTreeMap<String, Rc<Props>>,
 }
 
-/// A pass over the tree: what it reads (as it stood when the pass began, rule 13), what it moves, and what
-/// goes out at commit.
+/// A pass over the tree: what it reads (the pass's view, as the states, stores and `set`s of the blocks before it
+/// have it, rules 3, 4 and 13), what it moves, and what goes out at commit.
 pub struct Run<'a> {
     pub doc: &'a Value,
     pub tree: &'a Tree<Node>,
     pub step: &'a Step,
     /// Each formula compiled once: the program's (runtime Fields, "Programs").
     pub programs: &'a formula::Programs,
-    /// The mission as the pass began: every block reads the properties as they stood then (rule 13).
+    /// The mission as the pass began: the trace compares against it, and a copy starts from its own pass-start states.
     pub before: Mission,
     /// Staged properties visible to later children of the current line, separate from the trace baseline.
     pub visible_blocks: BTreeMap<String, Rc<Props>>,
@@ -233,8 +360,17 @@ pub struct Run<'a> {
     pub coin: Option<Rc<CoinCopy>>,
     /// The main pass's blocks and groups, while a coin's copy is entered.
     parked: Option<Parked>,
-    /// The sets made in this pass, applied at commit: (tree index, by, selector, property, value).
-    pub sets: Vec<(usize, String, String, String, Value)>,
+    /// The numbers under a group that runs `each`: a copy's blocks. From outside a copy, `find` reads these from `visible_coins`.
+    copies: BTreeSet<String>,
+    /// Each node's place in tree order, and its id.
+    at: BTreeMap<String, (usize, NodeId)>,
+    /// Each coin's published copy of its blocks, by the coin's word: what the blocks outside a copy read of it. A copy is
+    /// published when its `each` passes (line rule 2); until then it reads as the mission's states at the pass's start.
+    pub visible_coins: BTreeMap<String, BTreeMap<String, Rc<Props>>>,
+    /// The `set`s made this pass, by the block they reached: who set it, and to what (rule 14).
+    set_by: BTreeMap<String, (String, bool)>,
+    /// Every effect of a `set` this pass, in order: an `all` replays a child's onto the views of the children after it.
+    pub set_log: Vec<Written>,
     /// Blocks with `no_return` that passed.
     pub no_return: Vec<String>,
     pub outbox: Vec<Ask>,
@@ -242,12 +378,17 @@ pub struct Run<'a> {
     /// Blocks an answer sent back to `listening` or `idle` this pass: they wait for their next event, so
     /// a no isn't asked again at once.
     pub rested: BTreeSet<String>,
+    /// The closes whose third try failed in this pass: the commit reports each to the host (overview rule 19).
+    pub close_failed: Vec<crate::shapes::CloseFailed>,
 }
 
 impl<'a> Run<'a> {
     /// A pass over `m`: its state is taken, and given back as the pass's `m` when the pass ends.
     pub fn new(doc: &'a Value, tree: &'a Tree<Node>, programs: &'a formula::Programs, step: &'a Step, m: Mission) -> Self {
-        Run { doc, tree, programs, step, before: m.clone(), visible_blocks: m.blocks.clone(), m, coin: None, parked: None, sets: vec![], no_return: vec![], outbox: vec![], trace: vec![], rested: Default::default() }
+        let copies: BTreeSet<String> = crate::tree::in_order(tree).filter(|n| n.ancestors().any(|a| a.value().each.is_some())).map(|n| n.value().number.clone()).collect();
+        let at: BTreeMap<String, (usize, NodeId)> = crate::tree::in_order(tree).enumerate().map(|(i, n)| (n.value().number.clone(), (i, n.id()))).collect();
+        let visible_coins: BTreeMap<String, BTreeMap<String, Rc<Props>>> = m.coins.iter().map(|(word, coin)| (word.clone(), coin.blocks.clone())).collect();
+        Run { doc, tree, programs, step, before: m.clone(), visible_blocks: m.blocks.clone(), visible_coins, copies, at, m, coin: None, parked: None, no_return: vec![], outbox: vec![], trace: vec![], rested: Default::default(), close_failed: vec![], set_by: Default::default(), set_log: vec![] }
     }
     pub fn node(&self, id: NodeId) -> &'a Node {
         self.tree.get(id).expect("the node is in the tree").value()
@@ -263,12 +404,16 @@ impl<'a> Run<'a> {
     pub fn enter(&mut self, coin: Rc<CoinCopy>) {
         let live = self.m.coins.remove(&coin.word).unwrap_or_default();
         let read = self.before.coins.get(&coin.word).cloned().unwrap_or_default();
+        // The copy reads the main pass as it stands (ordered visibility), and its own blocks as they stood when the pass began.
+        // Another coin's copy is not in it: copies are isolated (line rule 2).
+        let mut view = self.visible_blocks.clone();
+        view.extend(read.blocks.iter().map(|(number, p)| (number.clone(), Rc::clone(p))));
         self.parked = Some(Parked {
             blocks: std::mem::replace(&mut self.m.blocks, live.blocks),
             groups: std::mem::replace(&mut self.m.groups, live.groups),
             before_blocks: std::mem::replace(&mut self.before.blocks, read.blocks),
             before_groups: std::mem::replace(&mut self.before.groups, read.groups),
-            visible_blocks: std::mem::replace(&mut self.visible_blocks, self.before.blocks.clone()),
+            visible_blocks: std::mem::replace(&mut self.visible_blocks, view),
         });
         self.coin = Some(coin);
     }
@@ -310,8 +455,8 @@ impl<'a> Run<'a> {
         self.trace.push(format!("{label} {} → {}: {why}", from.word(), to.word()));
     }
 
-    /// Runs a formula on the pass's snapshot: every name, `self`, and the blocks each `$()` finds, as they
-    /// stood when the pass began. `Err` is "can't say".
+    /// Runs a formula on the pass's view: every name, `self`, and the blocks each `$()` finds (`find`), as the pass has
+    /// them so far. `Err` is "can't say".
     pub fn formula(&self, id: NodeId, text: &str, wants: Wants) -> Result<Value, String> {
         let f = self.programs.get(text)?;
         // The names it reads, by reference: `self`, then a copy's own names (its room, its function's answer), then the pass's.
@@ -326,17 +471,25 @@ impl<'a> Run<'a> {
         }
         let mut items = vec![];
         for s in &f.selectors {
-            let found = crate::select::find(self.tree, &crate::select::parse(s)?, &self.snapshot());
-            let at: BTreeMap<&str, NodeId> = crate::tree::in_order(self.tree).map(|n| (n.value().number.as_str(), n.id())).collect();
-            items.push(Value::Array(found.iter().filter_map(|n| at.get(n.as_str())).map(|i| self.value_of(*i)).collect()));
+            let found = self.find(s)?;
+            items.push(Value::Array(found.iter().map(|f| self.value_for(f.id, f.coin.as_deref())).collect()));
         }
         f.run_refs(&names, &items, wants)
     }
 
-    /// A block as a formula reads it (formula::block_schema).
+    /// A block as a formula reads it (formula::block_schema), as the pass's view has it.
     pub fn value_of(&self, id: NodeId) -> Value {
+        self.value_for(id, None)
+    }
+
+    /// A block's value for a formula, from the view `coin` names: a coin's published copy, or (`None`) the pass's own.
+    pub fn value_for(&self, id: NodeId, coin: Option<&str>) -> Value {
         let n = self.node(id);
-        let p = self.visible_blocks.get(&n.number).cloned().unwrap_or_default();
+        let p = match coin {
+            Some(word) => self.visible_coins.get(word).and_then(|blocks| blocks.get(&n.number)).cloned(),
+            None => self.visible_blocks.get(&n.number).cloned(),
+        }
+        .unwrap_or_default();
         let mut v = json!({
             "number": n.number, "type": n.kind, "tags": n.tags, "state": p.state.word(),
             "active": p.active, "runs": p.runs, "store": p.store,
@@ -350,8 +503,9 @@ impl<'a> Run<'a> {
         v
     }
 
-    /// A line's child has passed: the states and stores it wrote are visible to the blocks after it in this pass (the
-    /// owner's ordered rule). Its `set`s are not: they take effect at commit (blocks rule 13).
+    /// A line's child has passed: the states and stores its blocks wrote are visible to the blocks after it in this pass (the
+    /// owner's ordered rule). Outside a copy, a group under `each` also publishes each coin's copy of its blocks, so the
+    /// blocks after it read every copy (line rule 2).
     pub fn publish_line_child(&mut self, id: NodeId) {
         let tree = self.tree;
         for node in tree.get(id).unwrap().descendants() {
@@ -359,31 +513,110 @@ impl<'a> Run<'a> {
             if let Some(props) = self.m.blocks.get(number) {
                 self.visible_blocks.insert(number.clone(), Rc::clone(props));
             }
+            if self.coin.is_none() {
+                for (word, coin) in &self.m.coins {
+                    if let Some(props) = coin.blocks.get(number) {
+                        self.visible_coins.entry(word.clone()).or_default().insert(number.clone(), Rc::clone(props));
+                    }
+                }
+            }
         }
     }
 
-    /// The states and stores that earlier blocks of this pass wrote, as formulas and selectors read them (the owner's
-    /// ordered rule). A sibling of an `all` sees nothing its siblings wrote until the `all` passes.
-    pub fn snapshot(&self) -> crate::select::Snapshot {
-        self.visible_blocks.iter().map(|(n, p)| (n.clone(), snapshot_of(p))).collect()
+    /// What a selector finds, in tree order, from where the pass is (selectors rule 3). The pass's own view finds the blocks
+    /// outside every `each`, and, inside a copy, the copy's own. Outside a copy, each published coin finds its copy of the
+    /// blocks under an `each`, by that coin's states, so a selector sees every copy its `each` has published.
+    pub fn find(&self, selector: &str) -> Result<Vec<Found>, String> {
+        let parsed = crate::select::parse(selector)?;
+        let mut found: Vec<Found> = vec![];
+        for number in crate::select::find(self.tree, &parsed, &snapshot_of_view(&self.visible_blocks)) {
+            if self.coin.is_none() && self.copies.contains(&number) {
+                continue;
+            }
+            let (_, id) = self.at[&number];
+            found.push(Found { coin: None, number, id });
+        }
+        if self.coin.is_none() {
+            for (word, blocks) in &self.visible_coins {
+                for number in crate::select::find(self.tree, &parsed, &snapshot_of_view(blocks)) {
+                    if self.copies.contains(&number) && blocks.contains_key(&number) {
+                        let (_, id) = self.at[&number];
+                        found.push(Found { coin: Some(word.clone()), number, id });
+                    }
+                }
+            }
+        }
+        found.sort_by_key(|f| (self.at[&f.number].0, f.coin.clone()));
+        Ok(found)
     }
 
-    /// The selector engine's view as the pass began: what the commit's `set`s find (blocks rule 13).
-    pub fn baseline_snapshot(&self) -> crate::select::Snapshot {
-        self.before.blocks.iter().map(|(n, p)| (n.clone(), snapshot_of(p))).collect()
+    /// A block's label in the trace: its number, with its coin's word where it is a copy's.
+    fn label_of(&self, f: &Found) -> String {
+        match (&f.coin, &self.coin) {
+            (Some(word), _) => format!("{}@{word}", f.number),
+            (None, Some(coin)) if self.copies.contains(&f.number) => format!("{}@{}", f.number, coin.word),
+            (None, _) => f.number.clone(),
+        }
+    }
+
+    /// Writes `active` to a block a `set` found, in the mission it lives in and in the view the pass reads it from. `false`
+    /// for a group, which has no `active`.
+    fn write_active(&mut self, f: &Found, on: bool) -> bool {
+        if !is_block(self.node(f.id)) {
+            return false;
+        }
+        match &f.coin {
+            Some(word) => {
+                let Some(coin) = self.m.coins.get_mut(word) else { return false };
+                set_active(&mut coin.blocks, self.visible_coins.entry(word.clone()).or_default(), &f.number, on);
+            }
+            // A block outside the copy, from inside it: the main pass's blocks are parked, and the copy reads them through its view.
+            None if self.coin.is_some() && !self.copies.contains(&f.number) => {
+                let parked = self.parked.as_mut().expect("a copy is entered");
+                set_active(&mut parked.blocks, &mut parked.visible_blocks, &f.number, on);
+                if let Some(p) = parked.visible_blocks.get(&f.number) {
+                    self.visible_blocks.insert(f.number.clone(), Rc::clone(p));
+                }
+            }
+            None => set_active(&mut self.m.blocks, &mut self.visible_blocks, &f.number, on),
+        }
+        true
+    }
+
+    /// A `set` a block makes when it passes (blocks rule 13). It is a write: applied now, to every block its selector finds
+    /// from where the pass is, so a block after it in the pass reads it. Only `active` may be set (set "Fields"). A later set
+    /// of the same block in the pass wins, and both are traced (rule 14).
+    pub fn set(&mut self, by: &str, selector: &str, property: &str, value: &Value) {
+        if property != "active" {
+            self.trace.push(format!("{by}'s set of {property} on {selector}: refused, only active may be set"));
+            return;
+        }
+        let Ok(found) = self.find(selector) else { return };
+        let on = value.as_bool().unwrap_or(true);
+        for f in found {
+            let label = self.label_of(&f);
+            if !self.write_active(&f, on) {
+                continue;
+            }
+            self.set_log.push(Written { coin: f.coin.clone(), number: f.number.clone(), active: on });
+            let note = match self.set_by.insert(label.clone(), (by.to_string(), on)) {
+                Some((who, was)) => format!(", overriding {who}'s set of {was}"),
+                None => String::new(),
+            };
+            self.trace.push(format!("{label} active = {on}: set by {by} ({selector}){note}"));
+        }
     }
 
     /// Every ask's id is a hash of the mission, the block's address, the event's id and the try (runtime
     /// rule 8): FNV-1a, 64 bits.
     pub fn ask_id(&self, number: &str, tries: u32) -> String {
         // A coin's copy of a block has its own ask: the coin's word is part of what is hashed.
-        let text = format!("{}\u{1f}{}\u{1f}{}\u{1f}{tries}", self.m.id, self.block_key(number), self.step.event);
-        let mut h: u64 = 0xcbf29ce484222325;
-        for b in text.bytes() {
-            h ^= b as u64;
-            h = h.wrapping_mul(0x100000001b3);
-        }
-        format!("ask_{h:016x}")
+        ask_id_for(self.m.id, &self.block_key(number), &self.step.event, tries)
+    }
+
+    /// An ask id from its parts, for a close the pass re-asks: the group's block key, the event and the try.
+    pub fn close_ask_id(&self, group: &str, tries: u32) -> String {
+        ask_id_for(self.m.id, group, &self.step.event, tries)
     }
 
     /// Starts a block: `listening` when its `bound` allows another pass, else `spent` (blocks "States";
@@ -421,8 +654,9 @@ impl<'a> Run<'a> {
         if self.coin.is_none() && listening_before && self.step.route.as_ref().is_some_and(|route| !route.contains(&number)) {
             return false;
         }
-        // A block switched off doesn't run (rule 6); it reads `active` as the pass began (rule 13).
-        if !self.visible_blocks.get(&number).map(|b| b.active).unwrap_or(true) || !p.active {
+        // A block switched off doesn't run (rule 6). Its `active` is the pass's view of it (rule 13): a `set` made earlier in
+        // the pass is in it, including one an earlier sibling of an `all` made (`all` rule 5); nothing else crosses.
+        if !self.visible_blocks.get(&number).map(|b| b.active).unwrap_or(true) {
             return false;
         }
         // `cooldown`: no pass again until it has run out since the last.
@@ -437,10 +671,28 @@ impl<'a> Run<'a> {
             Some("order") => order::turn(self, id),
             _ => Act::Hold("not a block".into()),
         };
+        self.apply(id, act)
+    }
+
+    /// What a block's turn gave (blocks "States"): nothing yet, a pass, an ask, a failure, or a formula that can't say. A
+    /// can't say holds the block and is journaled, once for each reason it gives (overview rule 11). `true` when it passed.
+    fn apply(&mut self, id: NodeId, act: Act) -> bool {
+        let number = self.node(id).number.clone();
         match act {
             Act::Hold(why) => {
                 if !why.is_empty() {
                     self.trace.push(format!("{number} holds: {why}"));
+                }
+                false
+            }
+            Act::CantSay { formula, why } => {
+                self.trace.push(format!("{number} holds: can't say: {why}"));
+                if self.props(&number).said.as_deref() != Some(why.as_str()) {
+                    self.props(&number).said = Some(why.clone());
+                    let key = self.block_key(&number);
+                    let id_ = format!("journal.{}.block.cant_say.{}.{key}", self.step.event, self.m.id);
+                    let body = json!({ "type": "block.cant_say", "content": { "block": number, "formula": formula, "why": cant_say_reason(&why) } });
+                    self.outbox.push(Ask { id: id_, mission: self.m.id, block: key, to: To::Journal, body });
                 }
                 false
             }
@@ -449,36 +701,50 @@ impl<'a> Run<'a> {
                 true
             }
             Act::Fail(why) => {
+                self.props(&number).said = None;
                 self.catch(id, &why);
                 false
             }
             Act::Ask(to, body) => {
-                let tries = self.props(&number).tries;
-                let id_ = self.ask_id(&number, tries);
-                let deadline_at = self.json(id).get("ask").and_then(|a| a.get("deadline")).and_then(Value::as_str).and_then(crate::connection::ms_of).map(|ms| self.step.now + ms as i64);
-                self.outbox.push(Ask { id: id_.clone(), mission: self.m.id, block: self.block_key(&number), to, body });
-                self.props(&number).out = Some(Out { id: id_, to, deadline_at });
-                self.moved(&number, State::Waiting, if to == To::Door { "asked the door" } else { "asked the scout" });
+                self.props(&number).said = None;
+                self.ask(id, to, body);
                 false
             }
         }
     }
 
-    /// It passes: its runs, the event, its sets for commit, and `no_return`.
+    /// An ask to the door or the scout: its outbox entry, and the block waits on it until it is answered or its deadline
+    /// passes (blocks "States"). The deadline is the block's `ask.deadline`, from now.
+    fn ask(&mut self, id: NodeId, to: To, body: Value) {
+        let number = self.node(id).number.clone();
+        let tries = self.props(&number).tries;
+        let id_ = self.ask_id(&number, tries);
+        let deadline_at = self.json(id).get("ask").and_then(|a| a.get("deadline")).and_then(Value::as_str).and_then(crate::connection::ms_of).map(|ms| self.step.now + ms as i64);
+        self.outbox.push(Ask { id: id_.clone(), mission: self.m.id, block: self.block_key(&number), to, body });
+        self.props(&number).out = Some(Out { id: id_, to, deadline_at });
+        self.moved(&number, State::Waiting, if to == To::Door { "asked the door" } else { "asked the scout" });
+    }
+
+    /// It passes: its runs, the event, its store, its sets (writes, applied now: rule 13) and `no_return`.
     pub fn pass(&mut self, id: NodeId) {
         let number = self.node(id).number.clone();
-        let (now, index) = (self.step.now, crate::tree::in_order(self.tree).position(|n| n.id() == id).unwrap_or(0));
+        let now = self.step.now;
         let p = self.props(&number);
         p.runs += 1;
         p.passed_at = Some(now);
-        p.out = None;
+        // A door answer that stood the order placed it: its ask is kept, so the venue's word about it finds this block (rule 13).
+        if let Some(out) = p.out.take().filter(|o| o.to == To::Door) {
+            p.placed = Some(out.id);
+        }
+        p.said = None;
         self.moved(&number, State::Passed, "it passed");
         // Only its own block writes its store, when it passes (blocks rule 5).
         crate::instance::keep(self, id);
         let block = self.json(id);
+        let by = self.block_key(&number);
         for set in block.get("on_pass").and_then(Value::as_array).into_iter().flatten() {
             let (s, prop) = (set.get(0).and_then(Value::as_str).unwrap_or(""), set.get(1).and_then(Value::as_str).unwrap_or(""));
-            self.sets.push((index, number.clone(), s.into(), prop.into(), set.get(2).cloned().unwrap_or(Value::Null)));
+            self.set(&by, s, prop, &set.get(2).cloned().unwrap_or(Value::Null));
         }
         if block.get("no_return") == Some(&Value::Bool(true)) {
             self.no_return.push(number);
@@ -523,15 +789,47 @@ impl<'a> Run<'a> {
             self.trace.push(format!("{group} ends: {number} failed with end_group"));
             return;
         }
-        // Up: every group above it fails, and the error reaches the scout (composer rule 18).
+        // Up: every group above it fails, and the error goes to the scout, or, when the scout can't take it, to you (rule 18).
         let above: Vec<String> = self.tree.get(id).unwrap().ancestors().map(|a| a.value().number.clone()).collect();
         for g in &above {
             self.group(g).failed = true;
         }
-        let id_ = self.ask_id(&number, tries + 1000);
-        self.outbox.push(Ask { id: id_, mission: self.m.id, block: self.block_key(&number), to: To::Scout, body: json!({ "failed": number, "why": why }) });
-        self.trace.push(format!("{} failed: {number} failed up", above.join(", ")));
+        // The error's entry (room.journal, `block.failed`): to the scout, or to you when the scout can't take it.
+        let to = if self.step.scout_down { "user" } else { "scout" };
+        let body = json!({ "type": "block.failed", "content": { "block": number, "error": error_of(why), "to": to } });
+        if self.step.scout_down {
+            let key = self.block_key(&number);
+            let id_ = format!("journal.{}.block.failed.{}.{key}", self.step.event, self.m.id);
+            self.outbox.push(Ask { id: id_, mission: self.m.id, block: key, to: To::Journal, body });
+            self.trace.push(format!("{} failed: {number} failed up to you: the scout can't take it", above.join(", ")));
+        } else {
+            let id_ = self.ask_id(&number, tries + 1000);
+            self.outbox.push(Ask { id: id_, mission: self.m.id, block: self.block_key(&number), to: To::Scout, body });
+            self.trace.push(format!("{} failed: {number} failed up", above.join(", ")));
+        }
     }
+}
+
+/// The journal's reason for a "can't say" (room.journal, `block.cant_say`): `missing` when a name the formula reads has no
+/// value, else `error`. `deadline` and `gap` have no source in the composer yet; the detail stays in the trace.
+pub fn cant_say_reason(why: &str) -> &'static str {
+    if why.contains("unknown identifier") {
+        "missing"
+    } else {
+        "error"
+    }
+}
+
+/// The error of a `block.failed` (room.journal): its kind, and the message, which is the reason the error climbed.
+fn error_of(why: &str) -> Value {
+    let kind = if why.starts_with("timeout") {
+        "timeout"
+    } else if why.starts_with("the door") {
+        "door"
+    } else {
+        "error"
+    };
+    json!({ "kind": kind, "message": why })
 }
 
 /// Whether a block's `bound` allows another pass: none or `once` one pass, `max n` n, `ttl` as often as
@@ -548,6 +846,33 @@ pub fn bound_allows(bound: Option<&Value>, p: &Props, now: i64) -> bool {
             } else {
                 b.get("cooldown").is_some()
             }
+        }
+    }
+}
+
+/// The venue says a resting stop is gone (overview rule 13). One Agentix cancelled itself is expected, and is left alone.
+/// Otherwise, on a trade that still holds, the stop's block listens again and asks the door again, as a new placement.
+fn settle_gone(run: &mut Run, ids: &BTreeMap<String, NodeId>) {
+    for gone in run.step.gone.clone() {
+        let Some(number) = run.m.blocks.iter().find(|(_, p)| p.placed.as_deref() == Some(gone.ask.as_str())).map(|(n, _)| n.clone()) else {
+            run.trace.push(format!("the venue says {} is gone, and no block placed it: nothing is placed again", gone.ask));
+            continue;
+        };
+        let id = ids[&number];
+        let label = run.block_key(&number);
+        if run.json(id).pointer("/fields/type") != Some(&json!("stop_loss")) {
+            run.trace.push(format!("{label}: the venue says its order is gone, but it isn't a stop: nothing is placed again"));
+        } else if gone.by_us {
+            run.trace.push(format!("{label}: its stop is gone, and Agentix cancelled it: not placed again"));
+        } else if !run.step.holds || run.step.holds_error.is_some() {
+            run.trace.push(format!("{label}: its stop is gone, but the trade doesn't hold: not placed again"));
+        } else if !run.m.blocks[&number].active {
+            run.trace.push(format!("{label}: its stop is gone, but it is switched off: not placed again"));
+        } else {
+            run.props(&number).placed = None;
+            run.moved(&number, State::Listening, "the venue says its stop is gone: placing it again");
+            let act = order::turn(run, id);
+            run.apply(id, act);
         }
     }
 }
@@ -595,6 +920,7 @@ pub fn settle(run: &mut Run) {
             },
         }
     }
+    settle_gone(run, &ids);
     let now = run.step.now;
     for (number, id) in &ids {
         let p = run.m.blocks.get(number).cloned().unwrap_or_default();

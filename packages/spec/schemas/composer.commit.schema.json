@@ -135,6 +135,49 @@
       "additionalProperties": false,
       "title": "The trace of a cycle",
       "description": "The cycle's trace."
+    },
+    "close_failed": {
+      "description": "The closes that failed three times in this cycle, for the host to raise as the kill `close_failed`. Left out when none failed.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "mission": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "The mission whose close failed."
+          },
+          "block": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The `if` that asked for the close."
+          },
+          "ask": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The id of the third try that failed. The close stays open in the mission's save."
+          },
+          "tries": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "How many tries were made: three."
+          },
+          "reason": {
+            "type": "string",
+            "description": "The door's reason for the last failure, or its status."
+          }
+        },
+        "required": [
+          "mission",
+          "block",
+          "ask",
+          "tries",
+          "reason"
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "required": [

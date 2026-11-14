@@ -3,7 +3,7 @@ title: "Blocks"
 description: "What a strategy is made of. A tree of three kinds of block, held in three kinds of group."
 ---
 
-<Note>**Settled, partly built.** Built in the composer (build plan 6.4b): the properties, the seven states and every move, `bound`, the sets made at commit (rules 13 to 16), `no_return` (rule 8) and the catches, over one pass of a mission. The store and `keep`, the checks on `set` and `ask`, and the limits are built in 6.4c. Not built: the loop that hands a pass its events (6.6a). [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built in the composer (build plan 6.4b): the properties, the seven states and every move, `bound`, the sets made as their blocks pass (rules 13 to 16), `no_return` (rule 8) and the catches, over one pass of a mission. The store and `keep`, the checks on `set` and `ask`, and the limits are built in 6.4c. Not built: the loop that hands a pass its events (6.6a). [How to read the spec](/reference/conventions).</Note>
 
 A strategy is a tree. Its leaves are blocks. Its other nodes are groups. Each block can be found by a selector.
 
@@ -105,7 +105,7 @@ A selector is a CSS-like selector. A block's type is its element name, its title
 
 | | Who writes it | How |
 |---|---|---|
-| Store | only its own block | its `keep` field, when it passes ([the strategy file](/reference/composer/strategy-file#a-block)). A value its formula can't say, or over 1 KB, isn't written, and the trace says why. A block after it in its line reads it in the same pass, and a block before it reads it from the next pass ([the runtime](/reference/composer/runtime#rules), rules 3 and 4); siblings in an `all` don't see each other's until it passes (groups, `all` rule 5) |
+| Store | only its own block | its `keep` field, when it passes ([the strategy file](/reference/composer/strategy-file#a-block)). A value its formula can't say, or over 1 MiB of JSON, isn't written, and the trace says why. A block after it in its line reads it in the same pass, and a block before it reads it from the next pass ([the runtime](/reference/composer/runtime#rules), rules 3 and 4); siblings in an `all` don't see each other's until it passes (groups, `all` rule 5) |
 | Properties, such as `active` | anyone allowed: the user, the scout, another block | `set(selector, property, value)` |
 
 A block makes a `set` when it passes: "when I pass, `set(".buys", "active", false)`". It is the same call the scout has ([`set`](/reference/composer/scout-tools/set)), checked the same way.
@@ -116,7 +116,7 @@ A block makes a `set` when it passes: "when I pass, `set(".buys", "active", fals
 |---|---|
 | Which blocks are in which state | the tree: a fixed set |
 | How often a block may pass | its `bound` |
-| A store | at most 16 values, each at most 1 KB of JSON ([the strategy file](/reference/composer/strategy-file#a-block), `keep`) |
+| A store | at most 64 values, each at most 1 MiB of JSON ([the strategy file](/reference/composer/strategy-file#a-block), `keep`) |
 | The tree | at most 500 blocks and groups, at most 16 deep, and at most 1,000 lists on one connection |
 | The trades in one run | the policy's cap ([missions](/reference/composer/missions)) |
 
@@ -142,9 +142,9 @@ Clicking a block shows its fields, its properties, its store, its directions, an
 10. An `if` branch that holds a trade closes it before another branch wakes.
 11. The user approves exactly what runs. Only a `scout` value lets the scout change a running strategy.
 12. Everything that can grow declares a max: a block's passes and a store's size. The trades in one run are capped by the policy.
-13. **A `set` made in a pass takes effect when the pass commits,** never during it. So no block in the pass reads its effect until the next pass.
+13. **A `set` is a write, made when its block passes.** A block after it in the pass reads its effect, a later sibling in an `all` included (`all` rule 5); a block before it reads it from the next pass. It reaches the blocks its selector finds that the pass can see: a copy under `each` reaches its own coin's blocks and the blocks outside every copy (line rule 2).
 14. **Two sets of the same property on the same block in one pass: the later in tree order wins,** and both are traced.
-15. **A loop of sets can't run within a pass,** by rule 13. A block switched off by another, which switches it back, flips once per pass at most.
+15. **A loop of sets can't run within a pass,** since each block passes at most once in one. A block switched off by another, which switches it back, flips once per pass at most.
 16. **A block switched off while `waiting` keeps its ask:** what is at the door stays there. The answer is recorded, the block moves to `idle`, and its `on_pass` and `keep` don't run.
 17. **Any block may carry an `ask`.** One that can't be used, on a block that asks neither the door nor the scout, is refused at save (built in 6.4c).
 

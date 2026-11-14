@@ -74,7 +74,7 @@ The composer's own code is one small adapter, which lets the engine read a node 
 
 1. **A selector matches blocks and groups,** never connections.
 2. **Matches come back in tree order,** the order of their numbers.
-3. **A selector is matched on the pass's view:** the connections as the cycle began, and the states and stores that the blocks before it in the pass wrote ([the runtime](/reference/composer/runtime#rules), rules 3 and 4). A `set` isn't in that view until the pass commits (blocks rule 13).
+3. **A selector is matched on the pass's view:** the connections as the cycle began, and the states, stores and `active` flags that the blocks before it in the pass wrote, its `set`s included ([the runtime](/reference/composer/runtime#rules), rules 3 and 4). A `set` is in that view as soon as it is made (blocks rule 13). A copy of a group under `each` is matched by its own coin's states, and the blocks after the `each` by every copy's (line rule 2).
 4. **A selector sees one mission.** A property such as `state` is that mission's. In a formula or `on_pass`, it is the mission being run. In the scout's tools, it is the mission the scout belongs to.
 5. **A selector that doesn't parse is refused,** at save or when the scout calls, with the engine's own reason.
 6. **At save, every name a selector uses must exist:** each type is one of the six, each title and tag is on a block, and each property is one of those on Blocks. One that names nothing is refused.
