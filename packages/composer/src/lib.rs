@@ -16,6 +16,7 @@ pub mod formula;
 pub mod select;
 pub mod shapes;
 pub mod tree;
+pub mod types;
 
 use serde_json::{json, Value};
 
@@ -176,8 +177,8 @@ pub extern "C" fn composer_libraries() -> u32 {
     tree.root_mut().append(2);
     let _ = cssparser::Parser::new("order").next();
     let _ = std::any::type_name::<selectors::matching::MatchingMode>();
-    let ok = cel::Program::compile("1 + 2 == 3").ok().and_then(|p| p.execute(&cel::Context::default()).ok());
-    let v: Value = json!(ok.is_some());
+    let ok = formula::compile("1.0 + 2.0 == 3.0").ok().and_then(|f| f.run(&Default::default(), &[], formula::Wants::Bool).ok());
+    let v: Value = json!(ok == Some(json!(true)));
     tree.nodes().count() as u32 + v.as_bool().unwrap_or(false) as u32
 }
 

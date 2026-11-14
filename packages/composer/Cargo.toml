@@ -20,7 +20,9 @@ selectors = "0.43"
 cssparser = "0.38"
 # The engine's names hash themselves for it (selectors::SelectorImpl), as scraper's do
 precomputed-hash = "0.1"
-cel = "0.15.0"
+# One CEL engine parses, checks and runs every formula (build plan 6.3c): cel-core, vendored at PR 75's
+# revision with chrono's default features off, so the module imports nothing (vendor/cel-core/README.md).
+cel-core = { path = "vendor/cel-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # The file against strategy.schema.json, draft 2020-12, resolving no network or file. Chosen by build plan

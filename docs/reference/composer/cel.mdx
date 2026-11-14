@@ -3,15 +3,15 @@ title: "CEL"
 description: "The formulas that decide what may pass. A formula gives an answer, and the block decides what to do with it."
 ---
 
-<Note>**Settled, partly built.** Built in the composer (build plan 6.5): compiling and running, `$("…")` with a literal selector, the five list functions, the three checks, the cost limit, and the names each formula reads. `check` makes the dry run on each connection's schema from the surface (6.3). A formula is run by the loop from 6.6a. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built in the composer (build plans 6.5 and 6.3c): parsing, type checking and running on one engine, `$("…")` with a literal selector, the five list functions, the checks, the cost limit, and the names each formula reads, each typed from its schema on the surface (6.3). A formula is run by the loop from 6.6a. [How to read the spec](/reference/conventions).</Note>
 
 ## Fields
 
 | Part | Is |
 |---|---|
-| The crate | `cel` 0.15.0, the Rust library for CEL, the Common Expression Language. It builds to WebAssembly, so it runs inside the composer |
+| The engine | `cel-core`, a Rust library for CEL, the Common Expression Language, with a type checker. It parses, checks and runs every formula, and builds to WebAssembly, so it runs inside the composer. It is vendored at an unreleased revision until a release has what the composer needs (build plan, the composer's ledger row) |
 | `$("…")` | a function we add, beside the five list functions of rule 1. It takes a [selector](/reference/composer/selectors) and gives the matching blocks' stores and properties, in tree order |
-| Our three checks | what stands in for a type checker, which the crate doesn't have |
+| The checks | the engine's type checker, with every name typed from its JSON Schema, and the answer's type on every run |
 | The cost limit | a cap on how much work one formula may do |
 
 ### What a formula sees
@@ -24,25 +24,24 @@ description: "The formulas that decide what may pass. A formula gives an answer,
 | `event` | the event being handled: `{ kind, room, id, time }`. `room` is absent on a `door`, `agent` or `edit` event |
 | everything else | plain CEL: `&&`, `>`, `map`, `filter`, `exists`, `all`, `size`, `has` |
 
-### Our three checks
+### The checks
 
 | Check | When | Catches |
 |---|---|---|
-| Every name exists, with its type | at save, from `Program::references()` and each connection's JSON Schema | a connection or block that isn't there; text read as a number |
-| A dry run on a sample | at save, on one value per name, made from its JSON Schema: its first `examples` entry, else its `minimum`, `0`, `""` or `false`, and lists as long as the connection's `last` | a guard that returns a number |
-| The answer's type | every run | everything left |
+| Every name and field exists, and every operator fits what it is given | at save, by the engine's type checker, each name typed from its JSON Schema ([connections](/reference/composer/connections#the-type-of-every-name)), on every branch, taken or not | a connection, block or field that isn't there; text read as a number; `a \|\| b` where `b` is a number |
+| The answer's type | at save, from the type checked; and on every run | a guard that answers a number; anything a value brings that its schema didn't say |
 
 ## Rules
 
-1. **Standard CEL, plus `$("…")` and five list functions:** `sum`, `min`, `max`, `sort` and `flatten`. Nothing else is added to the language.
+1. **Standard CEL, plus `$("…")` and five list functions:** `sum`, `min`, `max` and `sort` take a list of numbers, and `flatten` a list of lists. Nothing else is added to the language.
 2. **A selector is a literal string.** `$("order")` is allowed; `$(self.target)` is refused.
 3. **CEL doesn't call a thread.** A call takes time, and CEL can't wait. A call is a function connection, gathered before the tree runs.
 4. **CEL doesn't compute an indicator.** That is a data thread's tool.
 5. **CEL doesn't write.**
-6. **A formula is parsed once and run many times.** `Program::compile(text)` at save; `program.execute(&context)` on each event.
+6. **A formula is parsed once and run many times.** It is parsed and checked at save, and its program is run on each event.
 7. **A formula that can't give an answer of the right type is can't say.** It is journaled, it blocks an entry, and it holds an exit.
 8. **Every formula is under a cost limit of 100,000, counted at save.** Cost is the formula's size times the sizes of the lists it nests through, a list's size being its connection's `last`, or the room's `max` when `last` is left out. Over the limit, it is refused with its cost and the limit.
-9. **A number is a decimal, and a whole number is not mixed with one in arithmetic.** Every number a formula reads from a connection, `self` or a store is a decimal, however the JSON wrote it. A whole number written in a formula is refused at save when arithmetic puts it beside a decimal, with the reason to write it as a decimal: `2.0 * atr14.latest`, not `2 * atr14.latest`. A comparison mixes them freely: `3 > 2.5` and `2 == 2.0` are true. A whole number written in a formula above 2^53 (9007199254740992) in magnitude is refused at save as too large to compare exactly, since a decimal can't hold every whole number past it; money, which can be larger, stays a whole-number string handled by the door, not by a formula.
+9. **A number is a decimal, and a whole number is not mixed with one in arithmetic.** Every number a formula reads from a connection, `self` or a store is a decimal, however the JSON wrote it. A whole number written in a formula is refused at save when arithmetic puts it beside a decimal, with the reason to write it as a decimal: `2.0 * atr14.latest`, not `2 * atr14.latest`. A comparison mixes them, exactly: `3 > 2.5` and `2 == 2.0` are true, and `9007199254740991 < x` is true when `x` is `9007199254740992.0`. A whole number written in a formula above 2^53 (9007199254740992) in magnitude is refused at save as too large to compare exactly, since a decimal can't hold every whole number past it; money, which can be larger, stays a whole-number string handled by the door, not by a formula.
 
 ## Money too big for a number
 
@@ -62,7 +61,7 @@ These cases are `packages/spec/cases/cel.json`, written and run by build plan 6.
 |---|---|
 | A guard is written as `sol.latest.body.close`, with no comparison | the dry run refuses it at save: a guard must be true or false |
 | A formula names a connection that isn't plugged in | refused at save |
-| The untaken side of `a \|\| b` returns a number | found when that side first runs: can't say |
+| `sol.latest.body.close > 1.0 \|\| sol.latest.body.close`, whose other side is a number | refused at save: `\|\|` takes true or false, on both sides, taken or not |
 | `bars.range.map(a, bars.range.filter(b, b.body.close > a.body.close).size())` on a list of 1,000 | a million steps; refused at save if over the limit |
 | A formula needs "the best 2 of 50" | `sort` ranks the coins' numbers, and the formula takes the first two |
 | `sol.latest.body.close - 2 * atr14.latest` | refused at save: write `2.0`. Rule 9 |

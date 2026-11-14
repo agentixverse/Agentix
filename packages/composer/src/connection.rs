@@ -229,13 +229,145 @@ fn room_entry<'a>(surface: &'a Json, room: &str) -> Option<&'a Json> {
     surface.get("rooms")?.as_object()?.iter().find(|(p, _)| fits_pattern(p, room)).map(|(_, v)| v)
 }
 
-fn block_sample(tree: &Tree<Node>, number: &str) -> Json {
-    let node = crate::tree::in_order(tree).find(|n| n.value().number == number);
-    let node = node.as_ref().map(|n| n.value());
-    json!({ "number": number, "title": node.and_then(|n| n.title.as_deref()).unwrap_or(""),
-        "type": node.and_then(|n| n.kind.as_deref()).unwrap_or(""),
-        "tags": node.map(|n| n.tags.clone()).unwrap_or_default(), "state": "idle", "active": true,
-        "runs": 0.0, "passed_at": 0.0, "store": {} })
+/// One value a block keeps: its block's number, its key, its formula and where that sits.
+struct Kept { block: String, key: String, text: String, pointer: String }
+
+fn kept(doc: &Json, tree: &Tree<Node>) -> Vec<Kept> {
+    let mut out = vec![];
+    for n in crate::tree::in_order(tree) {
+        let node = n.value();
+        let keep = doc.pointer(&node.pointer).and_then(|v| v.get("keep")).and_then(Json::as_object).cloned().unwrap_or_default();
+        for (key, f) in keep {
+            if let Json::String(text) = f {
+                out.push(Kept { block: node.number.clone(), key: key.clone(), text, pointer: format!("{}/keep/{}", node.pointer, key.replace('~', "~0").replace('/', "~1")) });
+            }
+        }
+    }
+    out
+}
+
+/// The blocks a selector finds, by number.
+fn found(tree: &Tree<Node>, selector: &str) -> Vec<String> {
+    crate::select::parse(selector).map(|p| crate::select::find(tree, &p, &Default::default())).unwrap_or_default()
+}
+
+/// What each block keeps, its store's schema by block number, typed by cel-core in the order the stores
+/// read each other (6.3c): a store is typed after every store its formula reads, its own block's through
+/// `self.store` and every block's a selector in it finds. Stores that read each other in a cycle are typed
+/// together if one type, a number, true or false, or text, settles all of them; if none does, they are
+/// refused, named. A store whose formula is refused is refused when read, with that reason.
+pub fn stores(doc: &Json, tree: &Tree<Node>, names: &BTreeMap<String, Name>) -> (BTreeMap<String, Json>, Vec<Refusal>) {
+    use crate::types::{schema_of, Types, REFUSED};
+    let all = kept(doc, tree);
+    let compiled: Vec<Option<formula::Formula>> = all.iter().map(|k| formula::compile(&k.text).ok()).collect();
+    // What each store waits on.
+    let index = |block: &str, key: &str| all.iter().position(|k| k.block == block && k.key == key);
+    let waits: Vec<Vec<usize>> = all.iter().zip(&compiled).map(|(k, f)| {
+        let Some(f) = f else { return vec![] };
+        let mut on: Vec<usize> = f.own_store_reads().iter().filter_map(|key| index(&k.block, key)).collect();
+        for s in &f.selectors {
+            for b in found(tree, s) {
+                on.extend(all.iter().enumerate().filter(|(_, x)| x.block == b).map(|(i, _)| i));
+            }
+        }
+        on.sort();
+        on.dedup();
+        on
+    }).collect();
+    // The stores in the order they can be typed: each group of stores that read each other, after what they read (Tarjan).
+    let groups = strongly_connected(&waits);
+    let mut typed: BTreeMap<usize, Json> = BTreeMap::new();
+    let mut refusals = vec![];
+    let store_of = |block: &str, typed: &BTreeMap<usize, Json>| -> Json {
+        let fields: serde_json::Map<String, Json> = typed.iter().filter(|(i, _)| all[**i].block == block).map(|(i, s)| (all[*i].key.clone(), s.clone())).collect();
+        json!({ "type": "object", "properties": fields, "additionalProperties": false })
+    };
+    let type_one = |i: usize, typed: &BTreeMap<usize, Json>, types: &std::sync::Arc<Types>| -> Result<Json, String> {
+        let f = compiled[i].as_ref().ok_or_else(|| format!("{}'s formula doesn't compile", all[i].key))?;
+        let mut seen = names.clone();
+        seen.insert("self".into(), Name { schema: formula::block_schema(&store_of(&all[i].block, typed)), last: None });
+        let blocks = |s: &str| -> (u64, Json) {
+            let at = found(tree, s);
+            let stores: Vec<Json> = at.iter().map(|b| store_of(b, typed)).collect();
+            (at.len().max(1) as u64, formula::found_schema(s, &stores))
+        };
+        f.typed(&seen, &blocks, Wants::Any, types).map(|ty| schema_of(&ty, types))
+    };
+    for group in groups {
+        let cycle = group.len() > 1 || waits[group[0]].contains(&group[0]);
+        if !cycle {
+            let i = group[0];
+            let types = Types::new();
+            let schema = type_one(i, &typed, &types).unwrap_or_else(|why| json!({ REFUSED: format!("{} keeps {}, whose formula is refused: {why}", all[i].block, all[i].key) }));
+            typed.insert(i, schema);
+            continue;
+        }
+        let named: Vec<String> = group.iter().map(|i| format!("{} {}", all[*i].block, all[*i].key)).collect();
+        let settled = [json!({ "type": "number" }), json!({ "type": "boolean" }), json!({ "type": "string" })].into_iter().find(|guess| {
+            let mut trial = typed.clone();
+            for i in &group {
+                trial.insert(*i, guess.clone());
+            }
+            group.iter().all(|i| type_one(*i, &trial, &Types::new()).as_ref() == Ok(guess))
+        });
+        match settled {
+            Some(t) => group.iter().for_each(|i| { typed.insert(*i, t.clone()); }),
+            None => {
+                let first = &all[group[0]];
+                refusals.push(Refusal { block: Some(first.block.clone()), pointer: first.pointer.clone(), reason: format!("the stores {} read each other in a cycle, and no one type settles them: a number, true or false, or text", named.join(", ")) });
+                for i in &group {
+                    typed.insert(*i, json!({ REFUSED: format!("{} is in a cycle of stores that can't be typed", all[*i].key) }));
+                }
+            }
+        }
+    }
+    let mut out: BTreeMap<String, Json> = BTreeMap::new();
+    for n in crate::tree::in_order(tree) {
+        out.insert(n.value().number.clone(), store_of(&n.value().number, &typed));
+    }
+    (out, refusals)
+}
+
+/// The groups of a graph's nodes that reach each other, each after the groups it reaches (Tarjan's).
+fn strongly_connected(edges: &[Vec<usize>]) -> Vec<Vec<usize>> {
+    struct S<'a> { edges: &'a [Vec<usize>], index: Vec<Option<usize>>, low: Vec<usize>, on: Vec<bool>, stack: Vec<usize>, next: usize, out: Vec<Vec<usize>> }
+    fn visit(s: &mut S, v: usize) {
+        s.index[v] = Some(s.next);
+        s.low[v] = s.next;
+        s.next += 1;
+        s.stack.push(v);
+        s.on[v] = true;
+        for &w in &s.edges[v] {
+            match s.index[w] {
+                None => {
+                    visit(s, w);
+                    s.low[v] = s.low[v].min(s.low[w]);
+                }
+                Some(i) if s.on[w] => s.low[v] = s.low[v].min(i),
+                _ => {}
+            }
+        }
+        if Some(s.low[v]) == s.index[v] {
+            let mut group = vec![];
+            while let Some(w) = s.stack.pop() {
+                s.on[w] = false;
+                group.push(w);
+                if w == v {
+                    break;
+                }
+            }
+            group.sort();
+            s.out.push(group);
+        }
+    }
+    let n = edges.len();
+    let mut s = S { edges, index: vec![None; n], low: vec![0; n], on: vec![false; n], stack: vec![], next: 0, out: vec![] };
+    for v in 0..n {
+        if s.index[v].is_none() {
+            visit(&mut s, v);
+        }
+    }
+    s.out
 }
 
 /// Whether a surface was handed in: `{}` checks the file alone.
@@ -301,12 +433,20 @@ pub fn check(doc: &Json, tree: &Tree<Node>, surface: &Json) -> Vec<Refusal> {
     // fitting its tool's input schema.
     if has_surface(surface) {
         let seen = names(&connections, surface);
+        let (kept, cycles) = stores(doc, tree, &seen);
+        out.extend(cycles);
         let blocks = |s: &str| -> (u64, Json) {
-            let found = crate::select::parse(s).map(|p| crate::select::find(tree, &p, &Default::default())).unwrap_or_default();
-            (found.len().max(1) as u64, Json::Array(found.iter().map(|n| block_sample(tree, n)).collect()))
+            let at = found(tree, s);
+            let each: Vec<Json> = at.iter().map(|b| kept.get(b).cloned().unwrap_or(json!({}))).collect();
+            (at.len().max(1) as u64, formula::found_schema(s, &each))
         };
         for (pointer, text, wants) in formula::in_file(doc) {
             let wants = if wants == Wants::Any && NUMBER_FIELDS.iter().any(|f| pointer.contains(&format!("/fields/{f}/cel"))) { Wants::Number } else { wants };
+            // `self` is the block the formula sits in, with what it keeps.
+            let mut seen = seen.clone();
+            if let Some(store) = crate::tree::number_at(doc, &pointer).and_then(|b| kept.get(&b)) {
+                seen.insert("self".into(), Name { schema: formula::block_schema(store), last: None });
+            }
             if let Some(why) = formula::refused(&text, &seen, &blocks, wants) {
                 out.push(refuse(crate::tree::number_at(doc, &pointer), pointer.clone(), format!("the formula \"{text}\": {why}")));
                 continue;
@@ -464,20 +604,6 @@ fn flatten_type(path: &str, schema: &Json, root: &Json, out: &mut BTreeMap<Strin
     }
 }
 
-fn value_type(value: &Json) -> Json {
-    match value {
-        Json::Null => json!({"type": "null"}),
-        Json::Bool(_) => json!({"type": "boolean"}),
-        Json::Number(_) => json!({"type": "number"}),
-        Json::String(_) => json!({"type": "string"}),
-        Json::Array(items) => {
-            let types: Vec<_> = items.iter().map(value_type).collect();
-            let item = types.first().filter(|t| types.iter().all(|x| x == *t)).cloned().unwrap_or(json!({}));
-            json!({"type": "array", "items": item})
-        }
-        Json::Object(fields) => json!({"type": "object", "properties": fields.iter().map(|(k, v)| (k.clone(), value_type(v))).collect::<serde_json::Map<_, _>>()}),
-    }
-}
 
 /// Every name a formula in this file can read, by its path, each with its JSON Schema from the surface: what
 /// `check` gives back when it passes, for an editor and the scout to complete and type-check from.
@@ -503,30 +629,25 @@ pub fn typed_names(doc: &Json, tree: &Tree<Node>, surface: &Json) -> BTreeMap<St
             _ => {}
         }
     }
-    let block = json!({ "type": "object", "properties": {
-        "number": { "type": "string" }, "title": { "type": "string" }, "type": { "type": "string" }, "tags": { "type": "array", "items": { "type": "string" } },
-        "state": { "type": "string", "enum": ["idle", "listening", "waiting", "passed", "spent", "locked", "failed"] },
-        "active": { "type": "boolean" }, "runs": { "type": "number" }, "passed_at": { "type": "number" }, "store": { "type": "object" } } });
-    flatten("self", &block, &mut out);
-    flatten("event", &json!({ "type": "object", "properties": { "kind": { "type": "string" }, "room": { "type": "string" }, "id": { "type": "string" }, "time": { "type": "number" } } }), &mut out);
+    // `self`, each selector's blocks and each titled block's store, with what each block keeps typed (6.3c).
+    let (kept, _) = stores(doc, tree, &names(&connections, surface));
+    let empty = json!({ "type": "object", "properties": {}, "additionalProperties": false });
+    flatten("self", &formula::block_schema(&empty), &mut out);
+    flatten("event", &formula::event_schema(), &mut out);
     for (_, text, _) in formula::in_file(doc) {
         if let Ok(f) = formula::compile(&text) {
             for s in &f.selectors {
-                flatten(&format!("$({s:?})"), &json!({ "type": "array", "items": block }), &mut out);
+                let each: Vec<Json> = found(tree, s).iter().map(|b| kept.get(b).cloned().unwrap_or(empty.clone())).collect();
+                flatten(&format!("$({s:?})"), &json!({ "type": "array", "items": formula::found_schema(s, &each) }), &mut out);
             }
         }
     }
-    // Each titled block's store, by what its `keep` names.
     for n in crate::tree::in_order(tree) {
         let Some(title) = &n.value().title else { continue };
-        let at = doc.pointer(&n.value().pointer).and_then(|v| v.get("keep")).and_then(Json::as_object).cloned().unwrap_or_default();
-        for (k, expression) in &at {
-            let schema = expression.as_str().and_then(|text| formula::compile(text).ok())
-                .filter(|f| f.reads.is_empty() && f.selectors.is_empty())
-                .and_then(|f| f.run(&BTreeMap::new(), &[], Wants::Any).ok())
-                .map(|v| value_type(&v)).unwrap_or(json!({}));
-            let path = format!("$(\"#{}\").store.{k}", crate::tree::id_of(title));
-            flatten(&path, &schema, &mut out);
+        if let Some(store) = kept.get(&n.value().number) {
+            for (k, schema) in store.get("properties").and_then(Json::as_object).into_iter().flatten() {
+                flatten(&format!("$(\"#{}\").store.{k}", crate::tree::id_of(title)), schema, &mut out);
+            }
         }
     }
     out
@@ -554,18 +675,13 @@ mod tests {
     }
 
     #[test]
-    fn names_and_selector_sample_include_block_and_constant_store_types() {
+    fn names_type_each_store_from_its_formula() {
         let doc = json!({"tree": {"type": "group", "title": "Root", "tags": ["a"],
-            "keep": {"count": "1.0", "unknown": "event.time"}}});
+            "keep": {"count": "1.0", "when": "event.time", "label": "'x'"}}});
         let tree = crate::tree::read(&doc).unwrap();
         let paths = typed_names(&doc, &tree, &json!({}));
         assert_eq!(paths["$(\"#root\").store.count"]["type"], "number");
-        assert_eq!(paths["$(\"#root\").store.unknown"], json!({}));
-        let sample = block_sample(&tree, "1");
-        assert_eq!(sample["title"], "Root");
-        assert_eq!(sample["type"], "group");
-        assert_eq!(sample["tags"], json!(["a"]));
-        assert_eq!(sample["passed_at"], 0.0);
-        assert_eq!(sample["store"], json!({}));
+        assert_eq!(paths["$(\"#root\").store.when"]["type"], "number");
+        assert_eq!(paths["$(\"#root\").store.label"]["type"], "string");
     }
 }

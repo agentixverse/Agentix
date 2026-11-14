@@ -238,7 +238,7 @@
   "because": "sma50, which is no connection"
  },
  {
-  "name": "the untaken side of a || b returns a number: can't say when that side first runs",
+  "name": "a || b where b is a number is refused at save: || takes true or false",
   "proves": [
    "composer/cel.7"
   ],
@@ -334,10 +334,8 @@
     }
    }
   },
-  "save": "accepted",
-  "run": {
-   "cant_say": "_||_"
-  }
+  "save": "refused",
+  "because": "which takes true or false"
  },
  {
   "name": "bars.range.map(a, bars.range.filter(b, b.body.close > a.body.close).size()) on a list of 1,000: refused, with its cost",

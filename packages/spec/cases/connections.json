@@ -3612,7 +3612,7 @@
    }
   },
   "passed": false,
-  "because": "on a sample of what it reads"
+  "because": "it reads text where a number is expected"
  },
  {
   "name": "a connection with a field its kind doesn't know is refused once, naming its kind",

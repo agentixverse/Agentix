@@ -1,0 +1,14 @@
+[package]
+name = "cel-core"
+version = "0.5.1"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/ponix-dev/cel-core"
+authors = ["ponix-dev"]
+description = "High-level API for the Common Expression Language (CEL)"
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+chrono-tz = { version = "0.10", default-features = false, features = ["std"] }
+logos = "0.14"
+regex = "1.10"

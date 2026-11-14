@@ -680,6 +680,16 @@ Assets in a list, and a trade as its mode's own JSON.
 - **Decided by the owner:** decisions 8 and 9, "8 yes 9 yes". And a released room's shape never changes, a new shape being a new room name, with every room, topic and tool typed: "we enforce it in the next few rounds, no need to wait for the future; spec it clearly and add that info into the documentation". The rules are on the rooms, manifest, data and connections pages, and step 6.3b enforces them.
 - **Changed from the plan:** an empty surface, `{}`, checks the file alone, as the case files call `check`; the host always hands one
 
+### 6.3c · One CEL engine checks and runs every formula
+
+*Done 2026-11-14, in about two hours of the worker's time.*
+
+**What was built.** `cel-core` replaces the `cel` crate for parsing, checking and running every formula (the owner: "yes one engine"). It is vendored at PR 75's revision `c0ae6f9` in `packages/composer/vendor/cel-core`, with one change: `chrono` and `chrono-tz` without their default features, whose `wasmbind` brought seven wasm-bindgen imports. `types.rs` turns each JSON Schema into a CEL type: numbers are doubles, an object with fields is a message type typed as it is read (so a recursive `$ref` works), `allOf` is merged, a union of one type is that type, keys left open with a schema are a map, and anything else is a refused type that refuses the formula reading it, by path. `formula.rs` checks each formula with every name typed; the dry run is gone. Stores are typed in the order they read each other (Tarjan's groups), a cycle settled by one type or refused naming its stores, and selector stores across every block found. The six comparisons take (double, int) and (int, double), compared exactly. `build:composer` fails if the module imports anything.
+
+- **Spike 1:** the 18 `cel.json` cases that run gave their answers on cel-core. One cycle (four formulas, 50 coins) took about 380 µs in workerd, against 9,740 µs on the `cel` crate (6.5); natively it was 416 µs against 11,153 µs.
+- **The module:** 4,079,571 bytes, down from 5,069,819, importing nothing.
+- **Changed from the plan:** `a || b` where `b` is a number, accepted at save and can't say at run in 6.5, is now refused at save. Text read as a number is refused by the checker, worded "text where a number is expected", where the dry run said "on a sample of what it reads". `sort` takes numbers only.
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.

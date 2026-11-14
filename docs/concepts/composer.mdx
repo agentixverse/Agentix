@@ -124,25 +124,25 @@ Each block is a node you can find with a selector, the way a web page's elements
 
 CEL is a small expression language that can't loop forever, reach the network or write. Kubernetes and Envoy use it for the same job: deciding what may pass. So a strategy stays data, and nothing a user or an agent writes runs as a program.
 
-The composer is Rust, so it uses the Rust crate.
+The composer is Rust, so it uses a Rust engine: `cel-core`, which has a type checker, for parsing, checking and running every formula (the owner, 2026-11-14: one engine).
 
 #### What is in v1
 
 | In v1 | After v1 |
 |---|---|
-| our three checks | the `cel` crate's own checker, when it ships; or `cel-core`'s, taken and adapted |
-| our own cost count | the crate's, if issue #56 lands |
+| `cel-core`, vendored at an unreleased revision | a released `cel-core`, once it has PR 75 and `chrono` without its default features |
+| our own cost count | the engine's, if it gains one |
 
 #### Costs
 
 | Cost | Handled by |
 |---|---|
-| No type checker in the crate | our three checks |
-| No cost limit in the crate (issue #56, open since 2024-06-25) | rule 8 |
-| A parser panic on bad input, CVE-2025-62162, fixed in 0.11.4 | a current version; a panic restarts the program from its last commit |
+| An unreleased engine, vendored | the composer's ledger row names the step that moves it to a release |
+| No cost limit in the engine | rule 8 |
+| A panic on bad input | a panic restarts the program from its last commit |
 | No sort in CEL | `sort`, one of the five list functions ([CEL](/reference/composer/cel), rule 1) |
 | A slow formula holds up every event behind it, a close included | rule 8 |
-| The dry run misses the side of `a \|\| b` it didn't take | ⚠️ Open. It is caught only when it runs. A real checker is the fix |
+| A side of `a \|\| b` a run never takes | the type checker reads both sides at save (build plan 6.3c) |
 | "Behaviour still differs subtly from other CEL implementations" (maintainer, issue #260) | ⚠️ Open. No list of the differences exists |
 | Speed on 50 coins and 1m bars | ⚠️ Open. Not measured |
 
@@ -262,7 +262,7 @@ A web page is one document: a tree of elements, each with a type and attributes.
 | # | Decision |
 |---|---|
 | 1 | One Rust composer, built to WebAssembly, in workerd. No JS in it |
-| 2 | CEL stays, on the Rust `cel` crate. We wait for its checker and cover the gap ourselves |
+| 2 | CEL stays, on one Rust engine, `cel-core`, which parses, checks and runs every formula (the owner, 2026-11-14) |
 | 3 | The mailbox is a plain first-in, first-out queue, a Rust `VecDeque`, with no extra library |
 | 4 | A selector is used inside standard CEL through one function, `$("selector")` |
 | 5 | Indicators live in a data thread, never in a block and never as a CEL function |

@@ -257,7 +257,13 @@ fn every_cel_case() {
             let items = blocks.get(s).cloned().unwrap_or(json!([]));
             (items.as_array().map(|a| a.len() as u64).unwrap_or(0), items)
         };
-        let refused = formula::refused(c["formula"].as_str().unwrap(), &names, &found, wants);
+        // The checker is given what one block found is: each store's schema, from the case's values.
+        let typed = |s: &str| -> (u64, Value) {
+            let (n, items) = found(s);
+            let stores: Vec<Value> = items.as_array().into_iter().flatten().map(|b| formula::schema_of_value(&b["store"])).collect();
+            (n, formula::found_schema(s, &stores))
+        };
+        let refused = formula::refused(c["formula"].as_str().unwrap(), &names, &typed, wants);
         let because = c["because"].as_str().unwrap_or("");
         match (c["save"].as_str().unwrap(), &refused) {
             ("accepted", Some(why)) => wrong.push(format!("{name}: refused at save: {why}")),

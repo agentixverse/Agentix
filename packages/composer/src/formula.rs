@@ -1,23 +1,25 @@
-//! Formulas in CEL (docs/reference/composer/cel.mdx), run by the `cel` crate inside the composer.
+//! Formulas in CEL (docs/reference/composer/cel.mdx), parsed, checked and run by one engine, cel-core
+//! (build plan 6.3c; vendored in `vendor/cel-core`).
 //!
 //!   compile    once, at save (rule 6): `$("…")` with a literal selector (rule 2; selectors rule 8),
 //!              then the names it reads and its cost, from its parsed tree
-//!   check      the three checks that stand in for a type checker: every name exists; a dry run on a
-//!              sample made from each name's schema; the answer's type (cel "Our three checks")
+//!   check      cel-core's type checker, with every name typed from its JSON Schema (types.rs): every name
+//!              and field exists, every operator fits its operands, and the answer is the type wanted
+//!              (cel "Our three checks")
 //!   run        per event (rule 6), on what a formula sees: each connection's four names, `self`, `$()`,
 //!              `event`; an answer of the wrong type is can't say (rule 7)
 //!
-//! `$` isn't a CEL identifier, so the crate can't parse `$("order")` (build plan 6.5, spike 3): each
-//! `$("…")` is read out before compiling and becomes a name of its own, `__blocks_<n>`, whose value is
-//! the blocks that selector finds. A `$` whose argument isn't one string literal is refused.
+//! `$` isn't a CEL identifier: each `$("…")` is read out before parsing and becomes a name of its own,
+//! `__blocks_<n>`, whose value is the blocks that selector finds. A `$` whose argument isn't one string
+//! literal is refused.
 //!
-//! Every number a formula reads is a decimal, however the JSON wrote it, so arithmetic on data never
-//! meets the crate's refusal to mix whole numbers and decimals (spike 1).
+//! Every number a formula reads is a decimal (rule 9). A whole number written in a formula stays whole:
+//! arithmetic with a decimal is refused at save, and a comparison mixes them exactly, by the six comparison
+//! operators declared below for (double, int) and (int, double).
 //!
 //! Spec: docs/reference/composer/cel.mdx; selectors.mdx rule 8; runtime.mdx rule 14.
-use cel::common::ast::{EntryExpr, Expr, IdedExpr};
-use cel::extractors::{Arguments, This};
-use cel::{Context, ExecutionError, Program, Value};
+use crate::types::{Resolver, Types};
+use cel_core::{CelType, CheckErrorKind, CompileError, Env, Expr, FunctionDecl, MapActivation, OverloadDecl, SpannedExpr, Value};
 use serde_json::Value as Json;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -38,19 +40,21 @@ pub enum Wants {
     Bool,
     /// A field such as `qty` or `trigger_price`.
     Number,
-    /// A function connection's input: whatever the tool takes.
+    /// A function connection's input, or a store: whatever it gives.
     Any,
 }
 
 /// A formula, compiled.
 pub struct Formula {
     pub text: String,
-    program: Program,
+    /// The text with each `$("…")` read out.
+    rewritten: String,
+    program: cel_core::Program,
     /// The selectors its `$("…")` name, in order: `__blocks_<n>` is the n-th.
     pub selectors: Vec<String>,
     /// The names it reads, each a connection, `self` or `event` (runtime rule 14).
     pub reads: BTreeSet<String>,
-    expression: IdedExpr,
+    expression: SpannedExpr,
 }
 
 impl std::fmt::Debug for Formula {
@@ -135,53 +139,70 @@ fn take_selectors(text: &str) -> Result<(String, Vec<String>), String> {
 }
 
 /// Every expression a node holds directly.
-fn kids(e: &IdedExpr) -> Vec<&IdedExpr> {
-    match &e.expr {
-        Expr::Call(c) => c.target.iter().map(|t| t.as_ref()).chain(c.args.iter()).collect(),
-        Expr::Comprehension(c) => vec![&c.iter_range, &c.accu_init, &c.loop_cond, &c.loop_step, &c.result],
-        Expr::List(l) => l.elements.iter().collect(),
-        Expr::Map(m) => m.entries.iter().flat_map(|x| entry(&x.expr)).collect(),
-        Expr::Struct(s) => s.entries.iter().flat_map(|x| entry(&x.expr)).collect(),
-        Expr::Select(s) => vec![s.operand.as_ref()],
+fn kids(e: &SpannedExpr) -> Vec<&SpannedExpr> {
+    match &e.node {
+        Expr::List(l) => l.iter().map(|x| &x.expr).collect(),
+        Expr::Map(m) => m.iter().flat_map(|x| [&x.key, &x.value]).collect(),
+        Expr::Unary { expr, .. } => vec![expr],
+        Expr::Binary { left, right, .. } => vec![left, right],
+        Expr::Ternary { cond, then_expr, else_expr } => vec![cond, then_expr, else_expr],
+        Expr::Member { expr, .. } | Expr::MemberTestOnly { expr, .. } => vec![expr],
+        Expr::Index { expr, index, .. } => vec![expr, index],
+        Expr::Call { expr, args } => std::iter::once(expr.as_ref()).chain(args.iter()).collect(),
+        Expr::Struct { fields, .. } => fields.iter().map(|f| &f.value).collect(),
+        Expr::Comprehension(c) => vec![&c.iter_range, &c.accu_init, &c.loop_condition, &c.loop_step, &c.result],
+        Expr::Bind { init, body, .. } => vec![init, body],
         _ => vec![],
     }
 }
-fn entry(e: &EntryExpr) -> Vec<&IdedExpr> {
-    match e {
-        EntryExpr::MapEntry(m) => vec![&m.key, &m.value],
-        EntryExpr::StructField(f) => vec![&f.value],
-    }
-}
 
-/// The names a formula reads that nothing in it binds: a macro's own variables, such as `b` in
-/// `map(b, …)`, are bound, though `references()` lists them (spike 3).
-fn free(e: &IdedExpr, bound: &mut Vec<String>, out: &mut BTreeSet<String>) {
-    match &e.expr {
-        Expr::Ident(name) => {
+/// The names a formula reads that nothing in it binds: a macro's own variables, such as `b` in `map(b, …)`.
+fn free(e: &SpannedExpr, bound: &mut Vec<String>, out: &mut BTreeSet<String>) {
+    match &e.node {
+        Expr::Ident(name) | Expr::RootIdent(name) => {
             if !bound.contains(name) {
                 out.insert(name.clone());
             }
         }
+        // A function's name isn't a name it reads.
+        Expr::Call { expr, args } => {
+            if let Expr::Member { expr: target, .. } = &expr.node {
+                free(target, bound, out);
+            }
+            args.iter().for_each(|a| free(a, bound, out));
+        }
         Expr::Comprehension(c) => {
             free(&c.iter_range, bound, out);
             free(&c.accu_init, bound, out);
-            bound.push(c.iter_var.clone());
-            bound.push(c.accu_var.clone());
-            for x in [&c.loop_cond, &c.loop_step, &c.result] {
+            let vars = [&c.iter_var, &c.iter_var2, &c.accu_var];
+            let n = vars.iter().filter(|v| !v.is_empty()).count();
+            bound.extend(vars.iter().filter(|v| !v.is_empty()).map(|v| v.to_string()));
+            for x in [&c.loop_condition, &c.loop_step, &c.result] {
                 free(x, bound, out);
             }
-            bound.pop();
+            bound.truncate(bound.len() - n);
+        }
+        Expr::Bind { var_name, init, body } => {
+            free(init, bound, out);
+            bound.push(var_name.clone());
+            free(body, bound, out);
             bound.pop();
         }
         _ => kids(e).into_iter().for_each(|k| free(k, bound, out)),
     }
 }
 
-/// The functions a formula calls, besides CEL's operators.
-fn calls(e: &IdedExpr, out: &mut BTreeSet<String>) {
-    if let Expr::Call(c) = &e.expr {
-        if !c.func_name.starts_with('_') && !c.func_name.starts_with('@') && !c.func_name.starts_with('!') {
-            out.insert(c.func_name.clone());
+/// The functions a formula calls by name, `f(x)` or `x.f()`.
+fn calls(e: &SpannedExpr, out: &mut BTreeSet<String>) {
+    if let Expr::Call { expr, .. } = &e.node {
+        match &expr.node {
+            Expr::Ident(name) => {
+                out.insert(name.clone());
+            }
+            Expr::Member { field, .. } => {
+                out.insert(field.clone());
+            }
+            _ => {}
         }
     }
     kids(e).into_iter().for_each(|k| calls(k, out));
@@ -191,57 +212,70 @@ fn calls(e: &IdedExpr, out: &mut BTreeSet<String>) {
 const EXACT: u64 = 1 << 53;
 
 /// The first whole-number literal whose magnitude is above 2^53 (rule 9).
-fn too_large(e: &IdedExpr) -> Option<String> {
-    use cel::common::ast::LiteralValue;
-    let big = match &e.expr {
-        Expr::Literal(LiteralValue::Int(i)) => i.unsigned_abs() > EXACT,
-        Expr::Literal(LiteralValue::UInt(u)) => *u > EXACT.into(),
-        _ => false,
+fn too_large(e: &SpannedExpr) -> Option<String> {
+    let n = match &e.node {
+        Expr::Int(i) if i.unsigned_abs() > EXACT => Some(i.to_string()),
+        Expr::UInt(u) if *u > EXACT => Some(u.to_string()),
+        // `-9007199254740993` is the negation of a literal that doesn't fit: the parser reads it whole.
+        _ => None,
     };
-    if big {
-        let n = match &e.expr { Expr::Literal(LiteralValue::Int(i)) => i.to_string(), Expr::Literal(LiteralValue::UInt(u)) => u.to_string(), _ => unreachable!() };
+    if let Some(n) = n {
         return Some(format!("it writes the whole number {n}, too large to compare exactly: above 2^53 (rule 9)"));
     }
     kids(e).into_iter().find_map(too_large)
 }
 
+fn parse(rewritten: &str) -> Result<SpannedExpr, String> {
+    let parsed = cel_core::parse(rewritten);
+    if let Some(first) = parsed.errors.first() {
+        return Err(format!("it doesn't parse: {}", first.message).replace("__blocks_", "$#"));
+    }
+    parsed.ast.ok_or_else(|| "it doesn't parse".to_string())
+}
+
 /// What one formula reads is compiled once, at save (rule 6).
 pub fn compile(text: &str) -> Result<Formula, String> {
     let (rewritten, selectors) = take_selectors(text)?;
-    let program = Program::compile(&rewritten).map_err(|e| e.to_string().replace("<input>", "formula"))?;
-    let expression = program.expression().clone();
-    if let Some(why) = too_large(&expression) { return Err(why); }
+    let expression = parse(&rewritten)?;
+    if let Some(why) = too_large(&expression) {
+        return Err(why);
+    }
     let mut reads = BTreeSet::new();
     free(&expression, &mut vec![], &mut reads);
     reads.retain(|n| !n.starts_with("__blocks_"));
-    Ok(Formula { text: text.into(), program, selectors, reads, expression })
+    let env = base();
+    let ast = env.parse_only(&rewritten).map_err(|e| e.to_string())?;
+    let program = env.program(&ast).map_err(|e| e.to_string())?;
+    Ok(Formula { text: text.into(), rewritten, program, selectors, reads, expression })
 }
 
 /// How many items a list holds, as far as the save can know: a connection's `last`, a literal's length,
 /// the blocks a selector finds, and for an unknown list the room's longest.
-fn list_size(e: &IdedExpr, sizes: &BTreeMap<String, u64>, blocks: &[u64]) -> u64 {
-    match &e.expr {
-        Expr::Select(s) if s.field == "range" => match &s.operand.expr {
+fn list_size(e: &SpannedExpr, sizes: &BTreeMap<String, u64>, blocks: &[u64]) -> u64 {
+    match &e.node {
+        Expr::Member { expr, field, .. } if field == "range" => match &expr.node {
             Expr::Ident(name) => *sizes.get(name).unwrap_or(&UNKNOWN_LIST),
             _ => UNKNOWN_LIST,
         },
         Expr::Ident(name) if name.starts_with("__blocks_") => name["__blocks_".len()..].parse::<usize>().ok().and_then(|n| blocks.get(n)).copied().unwrap_or(UNKNOWN_LIST),
-        Expr::List(l) => l.elements.len().max(1) as u64,
+        Expr::List(l) => l.len().max(1) as u64,
         // A map or a filter is as long as what it runs over.
         Expr::Comprehension(c) => list_size(&c.iter_range, sizes, blocks),
-        Expr::Call(c) if matches!(c.func_name.as_str(), "sort" | "flatten") => {
-            c.target.as_deref().or(c.args.first()).map(|x| list_size(x, sizes, blocks)).unwrap_or(UNKNOWN_LIST)
-        }
+        Expr::Call { expr, args } => match &expr.node {
+            Expr::Member { expr: target, field, .. } if matches!(field.as_str(), "sort" | "flatten") => list_size(target, sizes, blocks),
+            Expr::Ident(name) if matches!(name.as_str(), "sort" | "flatten") => args.first().map(|x| list_size(x, sizes, blocks)).unwrap_or(UNKNOWN_LIST),
+            _ => UNKNOWN_LIST,
+        },
         _ => UNKNOWN_LIST,
     }
 }
 
 /// The formula's size times the sizes of the lists it nests through (rule 8).
-fn cost_of(e: &IdedExpr, sizes: &BTreeMap<String, u64>, blocks: &[u64]) -> u64 {
-    match &e.expr {
+fn cost_of(e: &SpannedExpr, sizes: &BTreeMap<String, u64>, blocks: &[u64]) -> u64 {
+    match &e.node {
         Expr::Comprehension(c) => {
             let n = list_size(&c.iter_range, sizes, blocks);
-            let body = cost_of(&c.loop_cond, sizes, blocks).saturating_add(cost_of(&c.loop_step, sizes, blocks));
+            let body = cost_of(&c.loop_condition, sizes, blocks).saturating_add(cost_of(&c.loop_step, sizes, blocks));
             1u64.saturating_add(cost_of(&c.iter_range, sizes, blocks)).saturating_add(cost_of(&c.accu_init, sizes, blocks)).saturating_add(n.saturating_mul(body)).saturating_add(cost_of(&c.result, sizes, blocks))
         }
         _ => kids(e).into_iter().fold(1u64, |t, k| t.saturating_add(cost_of(k, sizes, blocks))),
@@ -258,70 +292,173 @@ impl Formula {
     pub fn unknown_functions(&self) -> Vec<String> {
         let mut called = BTreeSet::new();
         calls(&self.expression, &mut called);
-        let ctx = context();
-        called.into_iter().filter(|f| !ADDED.contains(&f.as_str()) && !standard(&ctx, f)).collect()
+        let env = base();
+        called.into_iter().filter(|f| !env.functions().contains_key(f)).collect()
+    }
+
+    /// The names it reads in a store, as `self.store.<key>`: what a store's type waits on (6.3c).
+    pub fn own_store_reads(&self) -> BTreeSet<String> {
+        fn walk(e: &SpannedExpr, out: &mut BTreeSet<String>) {
+            if let Expr::Member { expr, field, .. } = &e.node {
+                if let Expr::Member { expr: inner, field: store, .. } = &expr.node {
+                    if store == "store" && matches!(&inner.node, Expr::Ident(n) if n == "self") {
+                        out.insert(field.clone());
+                    }
+                }
+            }
+            kids(e).into_iter().for_each(|k| walk(k, out));
+        }
+        let mut out = BTreeSet::new();
+        walk(&self.expression, &mut out);
+        out
     }
 
     /// Runs it on what it sees: `names` holds each connection's value (its four names), `self` and `event`;
     /// `blocks` the items each of its selectors finds, in order. The answer, or why it can't say (rule 7).
     pub fn run(&self, names: &BTreeMap<String, Json>, blocks: &[Json], wants: Wants) -> Result<Json, String> {
-        let mut ctx = context();
+        let mut act = MapActivation::new();
         for (name, value) in names {
-            ctx.add_variable_from_value(name.clone(), to_cel(&decimal(value)));
+            act.insert(name.clone(), to_value(value));
         }
         for (n, items) in blocks.iter().enumerate() {
-            ctx.add_variable_from_value(format!("__blocks_{n}"), to_cel(&decimal(items)));
+            act.insert(format!("__blocks_{n}"), to_value(items));
         }
-        let value = self.program.execute(&ctx).map_err(|e| {
+        let value = self.program.eval(&act);
+        if let Value::Error(e) = &value {
             let said = e.to_string();
-            // The crate won't mix a whole number with a decimal in arithmetic (spike 1). Every number from data is a
-            // decimal, so only a literal written whole meets this: the owner's choice A (build plan 6.5).
-            if let Some(field) = said.strip_prefix("No such key: ") {
-                format!("it reads {field}, which is no field of what it reads: see the names check gives back")
-            } else             if said.starts_with("Unsupported binary operator") && (said.contains("List(") || said.contains("Map(")) {
-                "it reads a list where a number is expected (connections rule 3)".to_string()
-            } else if said.starts_with("Unsupported binary operator") && said.contains("String(") {
-                "it reads text where a number is expected (connections rule 3)".to_string()
-            } else if said.starts_with("Unsupported binary operator") && said.contains("Int(") && said.contains("Float(") {
-                "it mixes a whole number with a decimal in arithmetic, which CEL doesn't do: write a whole number as a decimal, such as 2.0 for 2".to_string()
-            } else {
-                said.replace("__blocks_", "$#")
-            }
-        })?;
+            return Err(match said.strip_prefix("no such key: ") {
+                Some(field) => format!("it reads {field}, which isn't there"),
+                None => said.replace("__blocks_", "$#"),
+            });
+        }
         let ok = match wants {
             Wants::Bool => matches!(value, Value::Bool(_)),
-            Wants::Number => matches!(value, Value::Int(_) | Value::UInt(_) | Value::Float(_)),
+            Wants::Number => matches!(value, Value::Int(_) | Value::UInt(_) | Value::Double(_)),
             Wants::Any => true,
         };
         if !ok {
-            return Err(format!("it answered {}, and {} is wanted here", kind(&value), match wants { Wants::Bool => "true or false", Wants::Number => "a number", Wants::Any => "anything" }));
+            return Err(format!("it answered {}, and {} is wanted here", kind(&value), wanted(wants)));
         }
-        Ok(from_cel(&value))
+        from_value(&value)
+    }
+
+    /// Its type, checked by cel-core with every name it reads typed (types.rs): `names` each connection's
+    /// schema and, when given, `self`'s and `event`'s; `blocks` the schema of one item each selector finds.
+    /// Why it's refused, if it is.
+    pub fn typed(&self, names: &BTreeMap<String, Name>, blocks: &dyn Fn(&str) -> (u64, Json), wants: Wants, types: &Arc<Types>) -> Result<CelType, String> {
+        let mut env = base().with_proto_registry(Arc::new(Resolver(types.clone())));
+        for name in &self.reads {
+            let schema = match (names.get(name), name.as_str()) {
+                (Some(n), _) => n.schema.clone(),
+                (None, "self") => block_schema(&serde_json::json!({ "type": "object", "properties": {}, "additionalProperties": false })),
+                (None, "event") => event_schema(),
+                (None, _) => return Err(format!("it reads {name}, which is no connection here")),
+            };
+            env = env.with_variable(name.clone(), types.of(&schema, name));
+        }
+        for (n, s) in self.selectors.iter().enumerate() {
+            let item = blocks(s).1;
+            env = env.with_variable(format!("__blocks_{n}"), CelType::list(types.of(&item, &format!("$({s:?})[]"))));
+        }
+        let ast = env.compile(&self.rewritten).map_err(|e| said(&e, types))?;
+        let ty = ast.result_type().cloned().unwrap_or(CelType::Dyn);
+        if let Some(why) = types.reason(&ty) {
+            return Err(why);
+        }
+        let ok = match wants {
+            Wants::Bool => matches!(ty, CelType::Bool | CelType::Dyn),
+            Wants::Number => matches!(ty, CelType::Double | CelType::Int | CelType::UInt | CelType::Dyn),
+            Wants::Any => true,
+        };
+        if !ok {
+            return Err(format!("it answers {}, and {} is wanted here", type_kind(&ty), wanted(wants)));
+        }
+        Ok(ty)
+    }
+}
+
+fn wanted(w: Wants) -> &'static str {
+    match w {
+        Wants::Bool => "true or false",
+        Wants::Number => "a number",
+        Wants::Any => "anything",
+    }
+}
+
+fn type_kind(t: &CelType) -> &'static str {
+    match t {
+        CelType::Bool => "true or false",
+        CelType::Int | CelType::UInt | CelType::Double => "a number",
+        CelType::String => "text",
+        CelType::List(_) => "a list",
+        CelType::Map(_, _) | CelType::Message(_) => "an object",
+        CelType::Null => "null",
+        _ => "something else",
+    }
+}
+
+/// A checker's refusal in our words, naming the path it reads rather than a type's inner name.
+fn said(e: &CompileError, types: &Types) -> String {
+    let errors = match e {
+        CompileError::Check(errors) => errors,
+        other => return other.to_string().replace("__blocks_", "$#"),
+    };
+    let Some(first) = errors.first() else { return e.to_string() };
+    let named = |t: &CelType| match t {
+        CelType::Message(n) => types.path_of(n).unwrap_or_else(|| n.to_string()),
+        other => other.display_name(),
+    };
+    let arithmetic = |f: &str| matches!(f, "_+_" | "_-_" | "_*_" | "_/_" | "_%_" | "-_");
+    let ordering = |f: &str| matches!(f, "_<_" | "_<=_" | "_>_" | "_>=_");
+    match &first.kind {
+        CheckErrorKind::UndefinedField { type_name, field } => types.reason_in(type_name).unwrap_or_else(|| {
+            let of = types.path_of(type_name).unwrap_or_else(|| type_name.clone());
+            format!("it reads {field}, which is no field of {of}")
+        }),
+        CheckErrorKind::NoMatchingOverload { function, arg_types } => {
+            if let Some(why) = arg_types.iter().find_map(|t| types.reason(t)) {
+                return why;
+            }
+            let number = |t: &CelType| matches!(t, CelType::Double | CelType::Int | CelType::UInt);
+            let numeric = arithmetic(function) || ordering(function);
+            if numeric && arg_types.iter().any(|t| matches!(t, CelType::List(_))) {
+                "it reads a list where a number is expected (connections rule 3)".into()
+            } else if numeric && arg_types.iter().any(|t| matches!(t, CelType::Map(..) | CelType::Message(_))) {
+                "it reads an object where a number is expected (connections rule 3)".into()
+            } else if numeric && arg_types.iter().any(|t| *t == CelType::String) && arg_types.iter().any(number) {
+                "it reads text where a number is expected (connections rule 3)".into()
+            } else if arithmetic(function) && arg_types.contains(&CelType::Int) && arg_types.contains(&CelType::Double) {
+                "it mixes a whole number with a decimal in arithmetic, which CEL doesn't do: write a whole number as a decimal, such as 2.0 for 2 (rule 9)".into()
+            } else if matches!(function.as_str(), "_&&_" | "_||_" | "!_") {
+                let not: Vec<&str> = arg_types.iter().filter(|t| !matches!(t, CelType::Bool | CelType::Dyn)).map(type_kind).collect();
+                format!("it joins {} with {}, which takes true or false", not.join(" and "), function.trim_matches('_').replace('_', ""))
+            } else {
+                let given: Vec<String> = arg_types.iter().map(named).collect();
+                format!("{} can't take {}", function.trim_matches('_').replace('_', " "), given.join(" and "))
+            }
+        }
+        CheckErrorKind::UndeclaredReference { name, .. } => format!("it reads {name}, which is no connection here"),
+        _ => {
+            let text = first.to_string();
+            let named = types.reason_in(&text);
+            named.unwrap_or_else(|| text.replace("__blocks_", "$#"))
+        }
     }
 }
 
 fn kind(v: &Value) -> &'static str {
     match v {
         Value::Bool(_) => "true or false",
-        Value::Int(_) | Value::UInt(_) | Value::Float(_) => "a number",
+        Value::Int(_) | Value::UInt(_) | Value::Double(_) => "a number",
         Value::String(_) => "text",
         Value::List(_) => "a list",
-        Value::Map(_) => "a map",
+        Value::Map(_) => "an object",
         Value::Null => "null",
         _ => "something else",
     }
 }
 
-/// Whether a name is one of standard CEL's functions.
-fn standard(ctx: &Context, name: &str) -> bool {
-    // A function that exists is called with nothing, and refused for its arguments, never as undeclared.
-    match Program::compile(&format!("{name}()")) {
-        Ok(p) => !matches!(p.execute(ctx), Err(ExecutionError::UndeclaredReference(_))),
-        Err(_) => false,
-    }
-}
-
-/// Every number as a decimal: JSON writes `100.0` as `100`, and the crate won't add a whole number to a decimal.
+/// Every number as a decimal (rule 9): JSON writes `100.0` as `100`.
 pub fn decimal(v: &Json) -> Json {
     match v {
         Json::Number(n) => n.as_f64().and_then(serde_json::Number::from_f64).map(Json::Number).unwrap_or(Json::Null),
@@ -331,97 +468,124 @@ pub fn decimal(v: &Json) -> Json {
     }
 }
 
-fn to_cel(v: &Json) -> Value {
-    match v {
+/// A JSON value as CEL sees it, every number a decimal (rule 9).
+fn to_value(j: &Json) -> Value {
+    match j {
         Json::Null => Value::Null,
         Json::Bool(b) => Value::Bool(*b),
-        Json::Number(n) => Value::Float(n.as_f64().unwrap_or(f64::NAN)),
-        Json::String(s) => Value::String(Arc::new(s.clone())),
-        Json::Array(a) => Value::List(Arc::new(a.iter().map(to_cel).collect())),
-        Json::Object(o) => {
-            let map: std::collections::HashMap<String, Value> = o.iter().map(|(k, v)| (k.clone(), to_cel(v))).collect();
-            Value::Map(map.into())
-        }
+        Json::Number(n) => Value::Double(n.as_f64().unwrap_or(f64::NAN)),
+        Json::String(s) => Value::from(s.as_str()),
+        Json::Array(a) => Value::list(a.iter().map(to_value)),
+        Json::Object(o) => Value::map(o.iter().map(|(k, v)| (k.as_str(), to_value(v)))),
     }
 }
 
-fn from_cel(v: &Value) -> Json {
-    match v {
+fn from_value(v: &Value) -> Result<Json, String> {
+    Ok(match v {
         Value::Null => Json::Null,
         Value::Bool(b) => Json::Bool(*b),
         Value::Int(i) => Json::from(*i),
         Value::UInt(u) => Json::from(*u),
-        Value::Float(f) => serde_json::Number::from_f64(*f).map(Json::Number).unwrap_or(Json::Null),
+        Value::Double(f) => serde_json::Number::from_f64(*f).map(Json::Number).ok_or("it answered a number that isn't finite")?,
         Value::String(s) => Json::String(s.to_string()),
-        Value::List(l) => Json::Array(l.iter().map(from_cel).collect()),
-        Value::Map(m) => Json::Object(m.map.iter().map(|(k, v)| (format!("{k}").trim_matches('"').to_string(), from_cel(v))).collect()),
-        other => Json::String(format!("{other:?}")),
-    }
+        Value::List(l) => Json::Array(l.iter().map(from_value).collect::<Result<_, _>>()?),
+        Value::Map(m) => Json::Object(m.iter().map(|(k, v)| Ok((match k.to_value() { Value::String(s) => s.to_string(), other => format!("{other}") }, from_value(v)?))).collect::<Result<_, String>>()?),
+        other => return Err(format!("it answered {}, which has no JSON", kind(other))),
+    })
 }
 
-// ── The five list functions (rule 1) ──
+// ── The five list functions (rule 1), and rule 9's exact comparisons ──
 
-fn list_of(this: Option<Value>, args: &[Value]) -> Result<Arc<Vec<Value>>, ExecutionError> {
-    match this.or_else(|| args.first().cloned()) {
-        Some(Value::List(l)) => Ok(l),
-        Some(other) => Err(ExecutionError::function_error("list", format!("wants a list, and got {}", kind(&other)))),
-        None => Err(ExecutionError::function_error("list", "wants a list")),
-    }
+fn fail(why: &str) -> Value {
+    Value::Error(Arc::new(cel_core::EvalError::new(cel_core::EvalErrorKind::Internal, why)))
 }
-fn number(v: &Value) -> Option<f64> {
+
+fn numbers(v: &Value) -> Option<Vec<f64>> {
     match v {
-        Value::Int(i) => Some(*i as f64),
-        Value::UInt(u) => Some(*u as f64),
-        Value::Float(f) => Some(*f),
+        Value::List(l) => l.iter().map(|x| match x { Value::Double(d) => Some(*d), Value::Int(i) => Some(*i as f64), Value::UInt(u) => Some(*u as f64), _ => None }).collect(),
         _ => None,
     }
 }
-fn numbers(name: &str, l: &[Value]) -> Result<Vec<f64>, ExecutionError> {
-    l.iter().map(|v| number(v).ok_or_else(|| ExecutionError::function_error(name, format!("adds numbers, and got {}", kind(v))))).collect()
-}
 
-/// A context with the five list functions, each written `xs.sum()` or `sum(xs)`.
-fn context() -> Context<'static, 'static> {
-    let mut ctx = Context::default();
-    ctx.add_function("sum", |This(this): This<Option<Value>>, Arguments(args): Arguments| -> Result<Value, ExecutionError> {
-        Ok(Value::Float(numbers("sum", &list_of(this, &args)?)?.iter().sum()))
-    }).expect("an added function registers");
-    for (name, pick) in [("min", f64::min as fn(f64, f64) -> f64), ("max", f64::max as fn(f64, f64) -> f64)] {
-        ctx.add_function(name, move |This(this): This<Option<Value>>, Arguments(args): Arguments| -> Result<Value, ExecutionError> {
-            let xs = numbers(name, &list_of(this, &args)?)?;
-            let first = *xs.first().ok_or_else(|| ExecutionError::function_error(name, "of an empty list"))?;
-            Ok(Value::Float(xs.into_iter().fold(first, pick)))
-        }).expect("an added function registers");
+/// A whole number against a decimal, exactly: `9007199254740993 > 9007199254740992.0` is true, though
+/// the whole number as a decimal would be equal. None for NaN and the infinities.
+pub fn exact(f: f64, i: i64) -> Option<std::cmp::Ordering> {
+    use std::cmp::Ordering::*;
+    if !f.is_finite() {
+        return if f.is_nan() { None } else if f > 0.0 { Some(Greater) } else { Some(Less) };
     }
-    ctx.add_function("sort", |This(this): This<Option<Value>>, Arguments(args): Arguments| -> Result<Value, ExecutionError> {
-        let mut xs = (*list_of(this, &args)?).clone();
-        if let Some(bad) = xs.iter().find(|v| number(v).is_none() && !matches!(v, Value::String(_))) {
-            return Err(ExecutionError::function_error("sort", format!("sorts numbers or text, and got {}", kind(bad))));
-        }
-        let mut wrong = false;
-        xs.sort_by(|a, b| a.partial_cmp(b).unwrap_or_else(|| {
-            wrong = true;
-            std::cmp::Ordering::Equal
-        }));
-        if wrong {
-            return Err(ExecutionError::function_error("sort", "can't sort numbers and text together"));
-        }
-        Ok(Value::List(Arc::new(xs)))
-    }).expect("an added function registers");
-    ctx.add_function("flatten", |This(this): This<Option<Value>>, Arguments(args): Arguments| -> Result<Value, ExecutionError> {
-        let mut out = vec![];
-        for v in list_of(this, &args)?.iter() {
-            match v {
-                Value::List(inner) => out.extend(inner.iter().cloned()),
-                other => out.push(other.clone()),
-            }
-        }
-        Ok(Value::List(Arc::new(out)))
-    }).expect("an added function registers");
-    ctx
+    if f >= 9_223_372_036_854_775_808.0 {
+        return Some(Greater);
+    }
+    if f < -9_223_372_036_854_775_808.0 {
+        return Some(Less);
+    }
+    let whole = f.trunc() as i64;
+    Some(match whole.cmp(&i) {
+        Equal if f > whole as f64 => Greater,
+        Equal if f < whole as f64 => Less,
+        o => o,
+    })
 }
 
-// ── The three checks (cel "Our three checks") ──
+/// The standard library, the five list functions and the mixed comparisons: what every formula is
+/// checked and run with.
+fn base() -> Env {
+    let list = CelType::list(CelType::Double);
+    let fold = |name: &'static str, f: fn(f64, f64) -> f64, from: Option<f64>| {
+        let imp = move |a: &[Value]| match numbers(&a[0]) {
+            Some(xs) => match xs.into_iter().fold(from, |acc, x| Some(acc.map_or(x, |a| f(a, x)))) {
+                Some(r) => Value::Double(r),
+                None => fail(&format!("{name} of an empty list")),
+            },
+            None => fail(&format!("{name} takes a list of numbers")),
+        };
+        FunctionDecl::new(name)
+            .with_overload(OverloadDecl::function(format!("{name}_list"), vec![list.clone()], CelType::Double).with_impl(imp))
+            .with_overload(OverloadDecl::method(format!("list_{name}"), vec![list.clone()], CelType::Double).with_impl(imp))
+    };
+    let sort = |a: &[Value]| match numbers(&a[0]) {
+        Some(mut xs) if xs.iter().all(|x| !x.is_nan()) => {
+            xs.sort_by(|a, b| a.partial_cmp(b).expect("no NaN"));
+            Value::list(xs)
+        }
+        _ => fail("sort takes a list of numbers"),
+    };
+    let flatten = |a: &[Value]| match &a[0] {
+        Value::List(l) => Value::list(l.iter().flat_map(|x| match x { Value::List(i) => i.to_vec(), o => vec![o.clone()] })),
+        _ => fail("flatten takes a list"),
+    };
+    let lists = CelType::list(CelType::list(CelType::type_param("T")));
+    let mut env = Env::with_standard_library()
+        .with_function(fold("sum", |a, b| a + b, Some(0.0)))
+        .with_function(fold("min", f64::min, None))
+        .with_function(fold("max", f64::max, None))
+        .with_function(FunctionDecl::new("sort")
+            .with_overload(OverloadDecl::function("sort_list", vec![list.clone()], list.clone()).with_impl(sort))
+            .with_overload(OverloadDecl::method("list_sort", vec![list.clone()], list.clone()).with_impl(sort)))
+        .with_function(FunctionDecl::new("flatten")
+            .with_overload(OverloadDecl::function("flatten_list", vec![lists.clone()], CelType::list(CelType::type_param("T"))).with_type_params(vec!["T".into()]).with_impl(flatten))
+            .with_overload(OverloadDecl::method("list_flatten", vec![lists], CelType::list(CelType::type_param("T"))).with_type_params(vec!["T".into()]).with_impl(flatten)));
+    // Rule 9: a comparison mixes a whole number and a decimal, exactly.
+    for (op, keep) in [("_<_", [true, false, false]), ("_<=_", [true, true, false]), ("_>_", [false, false, true]), ("_>=_", [false, true, true]), ("_==_", [false, true, false]), ("_!=_", [true, false, true])] {
+        let pick = move |o: std::cmp::Ordering| keep[(o as i8 + 1) as usize];
+        let nan = op == "_!=_";
+        let di = move |a: &[Value]| match (&a[0], &a[1]) {
+            (Value::Double(f), Value::Int(i)) => Value::Bool(exact(*f, *i).map_or(nan, pick)),
+            _ => fail("compares a decimal with a whole number"),
+        };
+        let id = move |a: &[Value]| match (&a[0], &a[1]) {
+            (Value::Int(i), Value::Double(f)) => Value::Bool(exact(*f, *i).map_or(nan, |o| pick(o.reverse()))),
+            _ => fail("compares a whole number with a decimal"),
+        };
+        env = env.with_function(FunctionDecl::new(op)
+            .with_overload(OverloadDecl::function(format!("{op}_agx_double_int"), vec![CelType::Double, CelType::Int], CelType::Bool).with_impl(di))
+            .with_overload(OverloadDecl::function(format!("{op}_agx_int_double"), vec![CelType::Int, CelType::Double], CelType::Bool).with_impl(id)));
+    }
+    env
+}
+
+// ── At save, with each name's schema ──
 
 /// What a name is, for the checks: the JSON Schema of its value as a formula sees it, and its list size.
 #[derive(Clone, Debug, Default)]
@@ -429,6 +593,60 @@ pub struct Name {
     pub schema: Json,
     /// For a room or function connection: `last`, or the room's `max`.
     pub last: Option<u64>,
+}
+
+/// What `self` and each block a selector finds is, with `store` its store's schema (blocks "Properties").
+pub fn block_schema(store: &Json) -> Json {
+    serde_json::json!({ "type": "object", "properties": {
+        "number": { "type": "string" }, "title": { "type": "string" }, "type": { "type": "string" },
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "state": { "type": "string", "enum": ["idle", "listening", "waiting", "passed", "spent", "locked", "failed"] },
+        "active": { "type": "boolean" }, "runs": { "type": "number" }, "passed_at": { "type": "number" },
+        "store": store
+    }})
+}
+
+/// What one block a selector finds is, across every block it can find (6.3c): a store field every one of
+/// them keeps with one type is typed; one that some don't keep, or keep as another type, is refused when read.
+pub fn found_schema(selector: &str, stores: &[Json]) -> Json {
+    let mut fields = serde_json::Map::new();
+    let keys: BTreeSet<&String> = stores.iter().flat_map(|s| s.get("properties").and_then(Json::as_object).into_iter().flatten().map(|(k, _)| k)).collect();
+    for k in keys {
+        let each: Vec<Option<&Json>> = stores.iter().map(|s| s.get("properties").and_then(|p| p.get(k))).collect();
+        let schema = match each.first().copied().flatten() {
+            Some(first) if each.iter().all(|x| *x == Some(first)) => first.clone(),
+            _ if each.iter().any(Option::is_none) => serde_json::json!({ crate::types::REFUSED: format!("not every block $({selector:?}) finds keeps {k} in its store") }),
+            _ => serde_json::json!({ crate::types::REFUSED: format!("the blocks $({selector:?}) finds keep {k} as different types") }),
+        };
+        fields.insert(k.clone(), schema);
+    }
+    block_schema(&serde_json::json!({ "type": "object", "properties": fields, "additionalProperties": false }))
+}
+
+/// The schema of a JSON value, for a store's value as a case gives it.
+pub fn schema_of_value(v: &Json) -> Json {
+    match v {
+        Json::Null => serde_json::json!({ "type": "null" }),
+        Json::Bool(_) => serde_json::json!({ "type": "boolean" }),
+        Json::Number(_) => serde_json::json!({ "type": "number" }),
+        Json::String(_) => serde_json::json!({ "type": "string" }),
+        Json::Array(items) => {
+            let types: Vec<Json> = items.iter().map(schema_of_value).collect();
+            let item = match types.first() {
+                Some(t) if types.iter().all(|x| x == t) => t.clone(),
+                _ => serde_json::json!({ crate::types::REFUSED: "a list whose items aren't one type" }),
+            };
+            serde_json::json!({ "type": "array", "items": item })
+        }
+        Json::Object(o) => serde_json::json!({ "type": "object", "properties": o.iter().map(|(k, v)| (k.clone(), schema_of_value(v))).collect::<serde_json::Map<_, _>>(), "additionalProperties": false }),
+    }
+}
+
+/// What `event` is (cel "Fields").
+pub fn event_schema() -> Json {
+    serde_json::json!({ "type": "object", "properties": {
+        "kind": { "type": "string" }, "room": { "type": "string" }, "id": { "type": "string" }, "time": { "type": "number" }
+    }})
 }
 
 /// One value per name, made from its JSON Schema: its first `examples` entry, else its `minimum`, `0`,
@@ -462,65 +680,15 @@ pub fn sample(schema: &Json, last: u64) -> Json {
     }
 }
 
-fn member(schema: &Json, field: &str) -> Result<Option<Json>, String> {
-    if let Some(props) = schema.get("properties").and_then(Json::as_object) {
-        if let Some(value) = props.get(field) { return Ok(Some(value.clone())); }
-        return match schema.get("additionalProperties") {
-            Some(Json::Bool(true)) => Ok(None),
-            Some(Json::Object(_)) => Ok(schema.get("additionalProperties").cloned()),
-            _ => Err(format!("it reads {field}, which is no field of what it reads")),
-        };
-    }
-    Ok(None)
-}
-
-/// Check member selections throughout the AST, not just the branch the sample executes.
-/// Schemas without declared properties are deliberately left open (for example, `self.store`).
-fn members(e: &IdedExpr, schemas: &BTreeMap<String, Json>) -> Result<Option<Json>, String> {
-    match &e.expr {
-        Expr::Ident(name) => Ok(schemas.get(name).cloned()),
-        Expr::Select(s) => {
-            let Some(schema) = members(&s.operand, schemas)? else { return Ok(None) };
-            member(&schema, &s.field)
-        }
-        Expr::Comprehension(c) => {
-            let range = members(&c.iter_range, schemas)?;
-            members(&c.accu_init, schemas)?;
-            let mut nested = schemas.clone();
-            nested.remove(&c.iter_var);
-            nested.remove(&c.accu_var);
-            if let Some(item) = range.as_ref().and_then(|s| s.get("items")) {
-                nested.insert(c.iter_var.clone(), item.clone());
-            }
-            if let Some(var) = &c.iter_var2 { nested.remove(var); }
-            for child in [&c.loop_cond, &c.loop_step, &c.result] {
-                members(child, &nested)?;
-            }
-            Ok(None)
-        }
-        Expr::Call(c) if c.func_name == "_[_]" && c.args.len() == 2 => {
-            let container = members(&c.args[0], schemas)?;
-            members(&c.args[1], schemas)?;
-            if let (Some(schema), Expr::Literal(cel::common::ast::LiteralValue::String(key))) = (&container, &c.args[1].expr) {
-                return member(schema, key.inner());
-            }
-            Ok(container.and_then(|s| s.get("items").cloned()))
-        }
-        _ => {
-            for child in kids(e) { members(child, schemas)?; }
-            Ok(None)
-        }
-    }
-}
-
 /// Why a formula is refused at save, or nothing: a selector that isn't a literal (it doesn't compile), a
-/// function nothing has, a name that isn't there, a dry run whose answer is the wrong type, or its cost.
+/// name that isn't there, a function nothing has, its cost, or what cel-core's checker refuses, with each
+/// name typed from its schema. `blocks` gives, for a selector, how many blocks it finds and the schema of
+/// one of them.
 pub fn refused(text: &str, names: &BTreeMap<String, Name>, blocks: &dyn Fn(&str) -> (u64, Json), wants: Wants) -> Option<String> {
     let f = match compile(text) {
         Ok(f) => f,
         Err(why) => return Some(why),
     };
-    // Check 1: every name exists.
     let missing: Vec<&String> = f.reads.iter().filter(|n| !names.contains_key(*n) && !OWN.contains(&n.as_str())).collect();
     if !missing.is_empty() {
         return Some(format!("it reads {}, which {} no connection here", missing.iter().map(|n| n.as_str()).collect::<Vec<_>>().join(", "), if missing.len() == 1 { "is" } else { "are" }));
@@ -529,34 +697,18 @@ pub fn refused(text: &str, names: &BTreeMap<String, Name>, blocks: &dyn Fn(&str)
     if !unknown.is_empty() {
         return Some(format!("it calls {}, which CEL doesn't have: only standard CEL, $() and {} (rule 1)", unknown.join(", "), ADDED.join(", ")));
     }
-    let mut schemas: BTreeMap<String, Json> = names.iter().map(|(k, v)| (k.clone(), v.schema.clone())).collect();
-    schemas.entry("self".into()).or_insert_with(|| serde_json::json!({ "type": "object", "properties": {
-        "number": { "type": "string" }, "title": { "type": "string" }, "type": { "type": "string" },
-        "tags": { "type": "array", "items": { "type": "string" } },
-        "state": { "type": "string", "enum": ["idle", "listening", "waiting", "passed", "spent", "locked", "failed"] },
-        "active": { "type": "boolean" }, "runs": { "type": "number" }, "passed_at": { "type": "number" },
-        "store": { "type": "object" }
-    }}));
-    schemas.entry("event".into()).or_insert_with(|| serde_json::json!({ "type": "object", "properties": {
-        "kind": { "type": "string" }, "room": { "type": "string" }, "id": { "type": "string" }, "time": { "type": "number" }
-    }}));
-    if let Err(why) = members(&f.expression, &schemas) { return Some(why); }
-    // The cost, at save (rule 8).
     let sizes: BTreeMap<String, u64> = names.iter().filter_map(|(k, v)| v.last.map(|l| (k.clone(), l))).collect();
-    let found: Vec<(u64, Json)> = f.selectors.iter().map(|s| blocks(s)).collect();
-    let cost = f.cost(&sizes, &found.iter().map(|(n, _)| *n).collect::<Vec<_>>());
+    let counts: Vec<u64> = f.selectors.iter().map(|s| blocks(s).0).collect();
+    let cost = f.cost(&sizes, &counts);
     if cost > COST_LIMIT {
         return Some(format!("its cost is {cost}, over the limit of {COST_LIMIT} (rule 8)"));
     }
-    // Check 2: a dry run on a sample of each name.
-    let mut values: BTreeMap<String, Json> = names.iter().map(|(k, v)| (k.clone(), sample(&v.schema, v.last.unwrap_or(1)))).collect();
-    values.entry("self".into()).or_insert_with(|| sample(&schemas["self"], 1));
-    values.entry("event".into()).or_insert(serde_json::json!({ "kind": "room", "room": "", "id": "", "time": 0.0 }));
-    let items: Vec<Json> = found.into_iter().map(|(_, j)| j).collect();
-    f.run(&values, &items, wants).err().map(|why| format!("on a sample of what it reads, {why}"))
+    f.typed(names, blocks, wants, &Types::new()).err()
 }
 
 // ── At save, over a whole file ──
+
+// Its tests are tests/one_engine.rs and tests/cases.rs: the library has no unit tests (Cargo.toml).
 
 /// Every formula a file holds, with its JSON Pointer and the answer it must give: a block's `pass` and a
 /// branch's `guard` true or false, a field's `{ "cel": … }` and a store's `keep` anything, a function
@@ -599,8 +751,7 @@ pub fn in_file(doc: &Json) -> Vec<(String, String, Wants)> {
 
 /// The checks a file can make by itself: each formula compiles, with its selectors literal and found, and
 /// reads only its connections, `self` and `event`; calls only CEL's functions and rule 1's; and is under
-/// its cost. The dry run and the answer's type need each connection's schema, which the surface brings
-/// (build plan 6.3); `refused` makes them where the schemas are given.
+/// its cost. Its types need each connection's schema, which the surface brings (connection.rs).
 pub fn check(doc: &Json, tree: &ego_tree::Tree<crate::tree::Node>) -> Vec<crate::file::Refusal> {
     use crate::file::Refusal;
     let connections = doc.get("connections").and_then(Json::as_object).cloned().unwrap_or_default();
@@ -650,33 +801,4 @@ pub fn check(doc: &Json, tree: &ego_tree::Tree<crate::tree::Node>) -> Vec<crate:
         }
     }
     out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn checks_members_in_untaken_branches_and_macros() {
-        let names = BTreeMap::from([("feed".into(), Name { schema: json!({"type":"object", "properties": {
-            "latest": {"type":"object", "properties": {"body": {"type":"object", "properties": {"price": {"type":"number"}}}}},
-            "range": {"type":"array", "items": {"type":"object", "properties": {"price": {"type":"number"}}}}
-        }}), last: Some(1) })]);
-        let blocks = |_: &str| (0, json!([]));
-        for text in ["true ? 1.0 : feed.latest.body.missing", "true ? 1.0 : feed.range[0].missing", "true || feed.range.exists(x, x.missing > 0.0)"] {
-            assert!(refused(text, &names, &blocks, Wants::Any).is_some(), "{text}");
-        }
-        assert!(refused("true ? feed.latest.body.price : 1.0", &names, &blocks, Wants::Number).is_none());
-    }
-
-    #[test]
-    fn self_has_a_block_sample() {
-        let names = BTreeMap::new();
-        let blocks = |_: &str| (0, json!([]));
-        for text in ["self.active", "self.state == 'idle'", "self.runs >= 0.0", "size(self.store) == 0"] {
-            assert_eq!(refused(text, &names, &blocks, Wants::Bool), None, "{text}");
-        }
-        assert!(refused("true || self.missing", &names, &blocks, Wants::Bool).is_some());
-    }
 }
