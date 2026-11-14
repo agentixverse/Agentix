@@ -68,6 +68,19 @@ impl Types {
         n
     }
 
+    /// The field names an object type has, and which its schema requires, followed through a local `$ref`.
+    pub fn fields_of(&self, message: &str) -> Option<(Vec<String>, Vec<String>)> {
+        let n: usize = message.strip_prefix("agx.T")?.parse().ok()?;
+        let (root, pointer) = match self.entries.lock().ok()?.get(n)?.clone() {
+            Entry::Object { root, pointer, .. } => (root, pointer),
+            Entry::Refused { .. } => return None,
+        };
+        let (_, schema) = self.resolve(&root, &pointer, 0);
+        let names = |k: &str| -> Vec<String> { schema.get(k).and_then(Json::as_object).map(|o| o.keys().cloned().collect()).unwrap_or_default() };
+        let required = schema.get("required").and_then(Json::as_array).map(|a| a.iter().filter_map(Json::as_str).map(str::to_string).collect()).unwrap_or_default();
+        Some((names("properties"), required))
+    }
+
     /// A refused type whose reason is `reason`.
     pub fn refused(&self, reason: String) -> CelType {
         let n = self.push(Entry::Refused { reason });
@@ -236,7 +249,7 @@ impl Types {
     }
 
     /// A field's type, when the checker reads it.
-    fn field(&self, message: &str, field: &str) -> Option<CelType> {
+    pub fn field(&self, message: &str, field: &str) -> Option<CelType> {
         let n: usize = message.strip_prefix("agx.T")?.parse().ok()?;
         let (root, pointer, path) = match self.entries.lock().ok()?.get(n)?.clone() {
             Entry::Object { root, pointer, path } => (root, pointer, path),

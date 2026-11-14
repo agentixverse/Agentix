@@ -268,6 +268,8 @@ fn list_size(e: &SpannedExpr, sizes: &BTreeMap<String, u64>, blocks: &[u64]) -> 
         },
         Expr::Ident(name) if name.starts_with("__blocks_") => name["__blocks_".len()..].parse::<usize>().ok().and_then(|n| blocks.get(n)).copied().unwrap_or(UNKNOWN_LIST),
         Expr::List(l) => l.len().max(1) as u64,
+        // Two lists joined are as long as both (the master's review 2).
+        Expr::Binary { op: cel_core::BinaryOp::Add, left, right } => list_size(left, sizes, blocks).saturating_add(list_size(right, sizes, blocks)),
         // A map or a filter is as long as what it runs over.
         Expr::Comprehension(c) => list_size(&c.iter_range, sizes, blocks),
         Expr::Call { expr, args } => match &expr.node {
@@ -322,6 +324,19 @@ impl Formula {
         calls(&self.expression, &mut called);
         let env = base();
         called.into_iter().filter(|f| f == "dyn" || !env.functions().contains_key(f)).collect()
+    }
+
+    /// Whether something outside its own store gives it a value: it reads a connection, `event`, a block a
+    /// selector finds, or a property of `self` that isn't its store, or it tests a field with `has()`.
+    pub fn anchored(&self) -> bool {
+        fn walk(e: &SpannedExpr) -> bool {
+            match &e.node {
+                Expr::MemberTestOnly { .. } => true,
+                Expr::Member { expr, field, .. } if field != "store" && matches!(&expr.node, Expr::Ident(n) if n == "self") => true,
+                _ => kids(e).into_iter().any(walk),
+            }
+        }
+        !self.selectors.is_empty() || self.reads.iter().any(|n| n != "self") || walk(&self.expression)
     }
 
     /// The names it reads in a store, as `self.store.<key>`: what a store's type waits on (6.3c).
@@ -403,7 +418,7 @@ impl Formula {
             Ok(a) => a,
             Err(why) => return Some(why),
         };
-        fits_type(ast.expr(), ast.type_info(), schema, "the input")
+        fits_type(ast.expr(), ast.type_info(), &types, schema, "the input")
     }
 
     /// The formula checked by cel-core with every name it reads typed.
@@ -445,9 +460,10 @@ fn mixed(e: &SpannedExpr, info: Option<&cel_core::CheckResult>) -> bool {
 
 /// Why a value of this expression doesn't fit a JSON Schema, by its type, following each branch of a
 /// ternary and each field of a map literal, or nothing.
-fn fits_type(e: &SpannedExpr, info: Option<&cel_core::CheckResult>, schema: &Json, at: &str) -> Option<String> {
+fn fits_type(e: &SpannedExpr, info: Option<&cel_core::CheckResult>, types: &Types, schema: &Json, at: &str) -> Option<String> {
+    // A ternary and a map literal are walked for a better reason: which branch, which field.
     if let Expr::Ternary { then_expr, else_expr, .. } = &e.node {
-        return fits_type(then_expr, info, schema, at).or_else(|| fits_type(else_expr, info, schema, at));
+        return fits_type(then_expr, info, types, schema, at).or_else(|| fits_type(else_expr, info, types, schema, at));
     }
     let wants = schema.get("type").and_then(Json::as_str);
     if let Expr::Map(entries) = &e.node {
@@ -457,11 +473,11 @@ fn fits_type(e: &SpannedExpr, info: Option<&cel_core::CheckResult>, schema: &Jso
         let props = schema.get("properties").and_then(Json::as_object);
         let mut given = BTreeSet::new();
         for entry in entries {
-            let Expr::String(key) = &entry.key.node else { continue };
+            let Expr::String(key) = &entry.key.node else { return Some(format!("{at} has a key that isn't written as text, so its fields can't be checked")) };
             given.insert(key.clone());
             match props.and_then(|p| p.get(key)) {
                 Some(s) => {
-                    if let Some(why) = fits_type(&entry.value, info, s, &format!("{at}'s {key}")) {
+                    if let Some(why) = fits_type(&entry.value, info, types, s, &format!("{at}'s {key}")) {
                         return Some(why);
                     }
                 }
@@ -469,21 +485,55 @@ fn fits_type(e: &SpannedExpr, info: Option<&cel_core::CheckResult>, schema: &Jso
                 None => {}
             }
         }
-        let missing: Vec<&str> = schema.get("required").and_then(Json::as_array).into_iter().flatten().filter_map(Json::as_str).filter(|k| !given.contains(*k)).collect();
-        if !missing.is_empty() {
-            return Some(format!("{at} leaves out {}, which its tool needs", missing.join(", ")));
-        }
-        return None;
+        return missing(schema, &given, at);
     }
-    let Some(wants) = wants else { return None };
+    // Anything else, by the checker's type of the whole expression (the master's review 2).
     let ty = info.and_then(|i| i.get_type(e.id)).cloned().unwrap_or(CelType::Dyn);
-    let ok = match (wants, &ty) {
-        ("number" | "integer", CelType::Double | CelType::Int | CelType::UInt) => true,
-        ("string", CelType::String) | ("boolean", CelType::Bool) | ("null", CelType::Null) => true,
-        ("array", CelType::List(_)) | ("object", CelType::Map(..) | CelType::Message(_)) => true,
-        _ => false,
-    };
-    if ok { None } else { Some(format!("{at} is {}, and its tool takes {wants}", type_kind(&ty))) }
+    fits_ty(&ty, types, schema, at)
+}
+
+/// The fields a schema requires that weren't given.
+fn missing(schema: &Json, given: &BTreeSet<String>, at: &str) -> Option<String> {
+    let missing: Vec<&str> = schema.get("required").and_then(Json::as_array).into_iter().flatten().filter_map(Json::as_str).filter(|k| !given.contains(*k)).collect();
+    (!missing.is_empty()).then(|| format!("{at} leaves out {}, which its tool needs", missing.join(", ")))
+}
+
+/// Why a value of this CEL type doesn't fit a JSON Schema, or nothing: a list's item type against `items`,
+/// an object's fields against `properties` and `required`, recursively, through types.rs.
+fn fits_ty(ty: &CelType, types: &Types, schema: &Json, at: &str) -> Option<String> {
+    let Some(wants) = schema.get("type").and_then(Json::as_str) else { return None };
+    match (wants, ty) {
+        ("number" | "integer", CelType::Double | CelType::Int | CelType::UInt) => None,
+        ("string", CelType::String) | ("boolean", CelType::Bool) | ("null", CelType::Null) => None,
+        ("array", CelType::List(item)) => schema.get("items").and_then(|i| fits_ty(item, types, i, &format!("{at}'s items"))),
+        ("object", CelType::Message(name)) => {
+            let (fields, _) = types.fields_of(name)?;
+            let props = schema.get("properties").and_then(Json::as_object);
+            for f in &fields {
+                match props.and_then(|p| p.get(f)) {
+                    Some(s) => {
+                        let fty = types.field(name, f).unwrap_or(CelType::Dyn);
+                        if let Some(why) = fits_ty(&fty, types, s, &format!("{at}'s {f}")) {
+                            return Some(why);
+                        }
+                    }
+                    None if schema.get("additionalProperties") == Some(&Json::Bool(false)) || props.is_some() => return Some(format!("{at} gives {f}, which its tool doesn't take")),
+                    None => {}
+                }
+            }
+            missing(schema, &fields.into_iter().collect(), at)
+        }
+        // A map's keys aren't known by its type, so its fields can't be checked against the tool's.
+        ("object", CelType::Map(..)) if schema.get("properties").is_some() || schema.get("required").is_some() => {
+            Some(format!("{at} is an object whose fields can't be known at save: write it as a map literal, {{'field': …}}"))
+        }
+        ("object", CelType::Map(_, v)) => match schema.get("additionalProperties") {
+            Some(s @ Json::Object(_)) => fits_ty(v, types, s, &format!("{at}'s values")),
+            _ => None,
+        },
+        (_, CelType::Dyn) => Some(format!("{at}'s type can't be known at save, so it can't be checked against its tool's")),
+        _ => Some(format!("{at} is {}, and its tool takes {wants}", type_kind(ty))),
+    }
 }
 
 fn wanted(w: Wants) -> &'static str {

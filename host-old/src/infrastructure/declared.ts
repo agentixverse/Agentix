@@ -5,7 +5,7 @@ import { z } from "zod";
 import { row } from "@agentix/kernel";
 import { installedThreads } from "../reflex/commands";
 import { onPaper } from "../threads/paper";
-import { MONEY_TOOLS, type Manifest } from "../threads/manifest";
+import { MONEY_TOOLS, impliedRoomList, type Manifest } from "../threads/manifest";
 import { Statement } from "../sandbox/sandboxes";
 import type { Sandboxes } from "../sandbox/sandboxes";
 import { DEFAULT_MAX, type Declared } from "./rooms";
@@ -52,19 +52,9 @@ export const HOST_ROOMS: readonly Declared[] = [
 
 const shape = (key: string): Check => zodCheck(SHAPES[key]!);
 
-/** The rooms a thread's capabilities imply, as patterns, with their body and the tool that serves their past. */
+/** The rooms a thread's capabilities imply, as patterns, with their body's check and the tool that serves their past (manifest.ts, `impliedRoomList`). */
 export function impliedRooms(m: Manifest): { pattern: string; check: Check; history?: string }[] {
-  const c = m.capabilities;
-  const md = c.market_data;
-  return [
-    ...(md?.intervals?.length ? [{ pattern: `market.${m.name}.{assets}.bar.{interval}`, check: shape("room.bar"), history: "bars" }] : []),
-    ...(md?.quotes ? [{ pattern: `market.${m.name}.{assets}.quote`, check: shape("room.quote") }] : []),
-    ...(md?.depth ? [{ pattern: `market.${m.name}.{assets}.depth`, check: shape("room.depth") }] : []),
-    // A data room's body is the topic's own schema, which every topic declares (rooms rule 13; data rule 3).
-    ...(c.data?.topics ?? []).map((t) => ({ pattern: `data.${m.name}.${t.name}`, check: schemaCheck(t.body), history: "items" })),
-    ...(c.trade ? [{ pattern: "orders.{orb}.report", check: shape("room.orders-report") }] : []),
-    ...(c.statement ? [{ pattern: "statement.{orb}", check: shape("room.statement") }] : []),
-  ];
+  return impliedRoomList(m).map((r) => ({ pattern: r.pattern, check: r.shape ? shape(r.shape) : schemaCheck(r.schema!), ...(r.history ? { history: r.history } : {}) }));
 }
 
 /** The tools a thread's capabilities imply, by name. */

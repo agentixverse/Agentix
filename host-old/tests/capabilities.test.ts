@@ -10,6 +10,8 @@ import { migrate } from "../src/infrastructure/database";
 import { discoverReleases, listReleases } from "../src/threads/releases";
 import { spot } from "../src/modes/spot";
 import { Instrument } from "../src/threads/market";
+import { z } from "zod";
+import { SHAPES } from "@agentix/spec";
 
 const PAGE = readFileSync(join(import.meta.dir, "spec-as-built/spec.mdx"), "utf8");
 const section = (title: string) => {
@@ -336,10 +338,10 @@ describe("a room's shape is fixed once released (build plan 6.3b)", () => {
     migrate(db);
     const log: { event: string; detail?: Record<string, unknown> }[] = [];
     // Each release is the threads folder holding it, as an update ships it.
-    const ship = (version: string, rooms: Record<string, object>, topics?: object[]) => {
+    const ship = (version: string, rooms: Record<string, object>, topics?: object[], caps?: object) => {
       const dir = join(root, `threads-${version}`, "feed");
       mkdirSync(dir, { recursive: true });
-      writeFileSync(join(dir, "agx.json"), JSON.stringify({ name: "feed", version, author: "t", hosts: [], permissions: [], rooms, ...(topics ? { capabilities: { data: { topics } } } : {}) }));
+      writeFileSync(join(dir, "agx.json"), JSON.stringify({ name: "feed", version, author: "t", hosts: [], permissions: [], rooms, ...(topics || caps ? { capabilities: { ...(topics ? { data: { topics } } : {}), ...caps } } : {}) }));
       discoverReleases(db, join(root, `threads-${version}`), join(root, "data"), (event, detail) => void log.push({ event, detail }));
       return log.at(-1)!;
     };
@@ -420,6 +422,24 @@ describe("a room's shape is fixed once released (build plan 6.3b)", () => {
     expect(String(later.detail?.reason)).toContain(`market.feed.sol.bar.1h and ${ROOM}`);
     // Overlapping with the same body is one room declared twice, and passes.
     expect(w.ship("1.3.0", { [ROOM]: { body: BAR }, "market.feed.sol.bar.1h": { body: BAR } }).event).toBe("thread-installed");
+    w.done();
+  });
+
+  test("a room its capabilities imply keeps the spec's body: an own pattern overlapping it with another body is refused (the master's review 2)", () => {
+    // proves: threads/rooms/overview.12
+    const md = { market_data: { intervals: ["1h"], history_days: 1 } };
+    const TEXT = { ...BAR, properties: { close: { type: "string" } } };
+    for (const pattern of ["market.feed.{a}.bar.{i}", "market.feed.sol.bar.1h"]) {
+      const w = world();
+      const r = w.ship("1.0.0", { [pattern]: { body: TEXT } }, undefined, md);
+      expect(r.event).toBe("thread-refused");
+      expect(String(r.detail?.reason)).toContain("market.feed.{assets}.bar.{interval}");
+      w.done();
+    }
+    // The spec's own bar body under an own pattern is the same room, and passes.
+    const w = world();
+    const bar = z.toJSONSchema(SHAPES["room.bar"]!, { target: "draft-2020-12" });
+    expect(w.ship("1.0.0", { "market.feed.sol.bar.1h": { body: bar } }, undefined, md).event).not.toBe("thread-refused");
     w.done();
   });
 

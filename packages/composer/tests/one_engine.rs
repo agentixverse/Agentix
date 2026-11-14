@@ -50,8 +50,9 @@ fn a_store_reading_itself_is_settled_and_a_cycle_that_cant_be_is_refused_naming_
     let answer = checked(&doc, &surface);
     assert_eq!(answer["passed"], true, "{answer}");
     assert_eq!(answer["names"]["$(\"#breakout\").store.peak"]["type"], "number");
-    // a reads b as a number and b reads a as text: no one type settles them.
-    doc["tree"]["children"][0]["keep"] = json!({ "a": "self.store.b + 1.0", "b": "self.store.a + 'x'" });
+    // a reads b as a number and b reads a as text: no one type settles them. `sol` anchors the cycle, so it is
+    // refused for its types, not as a cycle that never holds a value (the master's review 2).
+    doc["tree"]["children"][0]["keep"] = json!({ "a": "self.store.b + sol.latest.body.close", "b": "self.store.a + 'x'" });
     let refused = checked(&doc, &surface);
     let reason = refused["refusals"].as_array().unwrap().iter().map(|r| r["reason"].as_str().unwrap()).find(|r| r.contains("cycle")).unwrap_or_else(|| panic!("{refused}")).to_string();
     assert!(reason.contains("1.1 a") && reason.contains("1.1 b"), "{reason}");

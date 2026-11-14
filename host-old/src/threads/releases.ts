@@ -4,7 +4,7 @@ import { dirname, join, relative } from "node:path";
 import { canonicalHash, move, sha256, sqlList } from "@agentix/kernel";
 import { Refusal } from "../tradespace/errors";
 import { RELEASE_REVOKED, releaseMachine, type ReleaseState } from "../lifecycle/machines";
-import { Manifest, asksForNothingNew, parseStored, releasedBodies } from "./manifest";
+import { Manifest, asksForNothingNew, parseStored, releasedRooms } from "./manifest";
 import { scan, type ScanReport } from "./scan";
 
 type Log = (event: string, detail?: Record<string, unknown>) => void;
@@ -196,7 +196,9 @@ export function overlap(a: string, b: string): boolean {
  * thread, whatever its state. Each refusal names both patterns.
  */
 export function changedRooms(db: Database, manifest: Manifest): string[] {
-  const next = Object.entries(releasedBodies(manifest));
+  // A release's rooms: those its capabilities imply, with the spec's bodies, and its own rooms and topics
+  // (the master's review 2: rule 12 covers implied rooms too).
+  const next = releasedRooms(manifest);
   const changed = new Set<string>();
   const differ = (a: unknown, b: unknown) => canonicalHash(a) !== canonicalHash(b);
   next.forEach(([room, body], i) => {
@@ -205,7 +207,7 @@ export function changedRooms(db: Database, manifest: Manifest): string[] {
     }
   });
   for (const r of listReleases(db).filter((x) => x.name === manifest.name)) {
-    for (const [old, body] of Object.entries(releasedBodies(r.manifest))) {
+    for (const [old, body] of releasedRooms(r.manifest)) {
       // A new release can't declare an empty schema (manifest.ts, `broken`), so a stored `{}` is only ever
       // parseStored's default for a topic stored before 6.3b with no schema: it released no shape to keep,
       // and its first schema is free.

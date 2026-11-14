@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Capabilities as SpecCapabilities, Manifest as SpecManifest } from "@agentix/spec";
+import { Capabilities as SpecCapabilities, Manifest as SpecManifest, SHAPES } from "@agentix/spec";
 import { modeProblem, OrderType, type Trade } from "../modes";
 
 // The shape moved to @agentix/spec (build plan 6.1b), and is imported here. This file keeps the rules
@@ -136,6 +136,31 @@ export function fitsNetwork(extension: Manifest, network: Manifest): boolean {
   const id = extension.requires.network.slice(0, at);
   const range = extension.requires.network.slice(at + 1);
   return id === network.network.id && Bun.semver.satisfies(network.version, range);
+}
+
+/**
+ * The rooms a thread's capabilities imply, from capabilities "What each capability must serve": each pattern,
+ * the spec shape of its body (or a topic's own schema), and the tool that serves its past. One list, read by
+ * the router (declared.ts) and by rule 12 (releases.ts).
+ */
+export function impliedRoomList(m: Manifest): { pattern: string; shape?: string; schema?: object; history?: string }[] {
+  const c = m.capabilities;
+  const md = c.market_data;
+  return [
+    ...(md?.intervals?.length ? [{ pattern: `market.${m.name}.{assets}.bar.{interval}`, shape: "room.bar", history: "bars" }] : []),
+    ...(md?.quotes ? [{ pattern: `market.${m.name}.{assets}.quote`, shape: "room.quote" }] : []),
+    ...(md?.depth ? [{ pattern: `market.${m.name}.{assets}.depth`, shape: "room.depth" }] : []),
+    // A data room's body is the topic's own schema, which every topic declares (rooms rule 13; data rule 3).
+    ...(c.data?.topics ?? []).map((t) => ({ pattern: `data.${m.name}.${t.name}`, schema: t.body as object, history: "items" })),
+    ...(c.trade ? [{ pattern: "orders.{orb}.report", shape: "room.orders-report" }] : []),
+    ...(c.statement ? [{ pattern: "statement.{orb}", shape: "room.statement" }] : []),
+  ];
+}
+
+/** Each room a release declares, with its body's schema: implied rooms, with the spec's bodies, then its own rooms and topics. */
+export function releasedRooms(m: Manifest): [string, unknown][] {
+  const implied = impliedRoomList(m).map((r): [string, unknown] => [r.pattern, r.schema ?? z.toJSONSchema(SHAPES[r.shape!]!, { target: "draft-2020-12" })]);
+  return [...implied, ...Object.entries(releasedBodies(m))];
 }
 
 /** Each room a manifest releases, by name, with its body's schema: its own rooms and its data topics' (rooms rule 12). */

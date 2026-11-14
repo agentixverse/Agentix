@@ -309,6 +309,17 @@ pub fn stores(doc: &Json, tree: &Tree<Node>, names: &BTreeMap<String, Name>) -> 
             continue;
         }
         let named: Vec<String> = group.iter().map(|i| format!("{} {}", all[*i].block, all[*i].key)).collect();
+        // A cycle nothing outside anchors never holds a value, whatever its type (the master's review 2).
+        let anchored = group.iter().any(|i| compiled[*i].as_ref().is_some_and(|f| f.anchored()) || waits[*i].iter().any(|j| !group.contains(j)));
+        if !anchored {
+            let first = &all[group[0]];
+            let reason = if group.len() == 1 { format!("{} reads only itself, so it never holds a value", named[0]) } else { format!("{} read only each other, so they never hold a value", named.join(", ")) };
+            refusals.push(Refusal { block: Some(first.block.clone()), pointer: first.pointer.clone(), reason });
+            for i in &group {
+                typed.insert(*i, json!({ REFUSED: format!("{} is in a cycle of stores that never holds a value", all[*i].key) }));
+            }
+            continue;
+        }
         let settles: Vec<Json> = [json!({ "type": "number" }), json!({ "type": "boolean" }), json!({ "type": "string" })].into_iter().filter(|guess| {
             let mut trial = typed.clone();
             for i in &group {
@@ -497,7 +508,7 @@ pub fn check(doc: &Json, tree: &Tree<Node>, surface: &Json) -> Vec<Refusal> {
         let Some(Kind::Trade { mode, assets, .. }) = connections.get(via).map(|c| &c.kind) else { continue };
         let each = n.ancestors().find_map(|a| a.value().each.clone());
         // An `each` that names no room connection is refused once, by `named`.
-        if each.as_ref().is_some_and(|e| !matches!(connections.get(e).map(|c| &c.kind), Some(Kind::Room { .. }))) {
+        if each.as_ref().is_some_and(|e| !matches!(connections.get(e).map(|c| &c.kind), Some(Kind::Room { assets, .. }) if !assets.is_empty())) {
             continue;
         }
         let pointer = format!("{}/via", node.pointer);
@@ -593,8 +604,15 @@ fn named(doc: &Json, tree: &Tree<Node>, connections: &BTreeMap<String, Connectio
             if field == "asks_scout" && name == "go" {
                 continue;
             }
-            if !connections.get(name).is_some_and(|c| fits(&c.kind)) {
-                out.push(Refusal { block: Some(node.number.clone()), pointer: format!("{}/{field}", node.pointer), reason: format!("{field} names {name}, which is no {kind} connection here") });
+            let refuse = |reason: String| Refusal { block: Some(node.number.clone()), pointer: format!("{}/{field}", node.pointer), reason };
+            match connections.get(name).map(|c| &c.kind) {
+                Some(k) if !fits(k) => out.push(refuse(format!("{field} names {name}, which is no {kind} connection here"))),
+                None => out.push(refuse(format!("{field} names {name}, which is no {kind} connection here"))),
+                // `each` copies a group per list, so its room needs lists (the master's review 2).
+                Some(Kind::Room { assets, .. }) if field == "each" && assets.is_empty() => out.push(refuse(format!("each names {name}, which has no asset lists to copy over"))),
+                // A value the scout fills is one it may set: a written or open value is fixed (the master's review 2).
+                Some(Kind::Value { set_by, .. }) if field == "asks_scout" && set_by != "scout" => out.push(refuse(format!("asks_scout names {name}, which is {set_by}, so the scout can't set it: make it set_by scout"))),
+                _ => {}
             }
         }
     }
