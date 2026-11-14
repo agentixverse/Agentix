@@ -36,9 +36,16 @@ pub fn check(file: &str, surface: &str) -> String {
             refusals.extend(tree::titles(&tree));
             refusals.extend(select::check(&tree));
             let doc: Value = serde_json::from_str(file).unwrap_or_default();
-            refusals.extend(formula::check(&doc, &tree));
-            // The surface's checks, and those JSON Schema can't follow through `each` (6.3).
-            refusals.extend(connection::check(&doc, &tree, &surface));
+            let in_file = formula::check(&doc, &tree);
+            // The surface's checks, and those JSON Schema can't follow through `each` (6.3). One refusal per
+            // cause: a formula the file check refused isn't refused again (the master's review 1).
+            let refused: std::collections::BTreeSet<String> = in_file.iter().map(|r| r.pointer.clone()).collect();
+            refusals.extend(in_file);
+            for r in connection::check(&doc, &tree, &surface) {
+                if !refused.contains(&r.pointer) && !refusals.contains(&r) {
+                    refusals.push(r);
+                }
+            }
         }
     }
     if refusals.is_empty() {

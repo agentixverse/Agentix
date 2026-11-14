@@ -180,20 +180,40 @@ export function discoverReleases(db: Database, threadsDir: string, dataDir: stri
   }
 }
 
+/** A room pattern by its shape: each hole, whatever its name, is `{}`, so `{assets}` and `{asset}` are one room. */
+export const shapeOf = (pattern: string) => pattern.replace(/\{[a-z_]+\}/g, "{}");
+
+/** Two patterns name a room in common when, word for word, the words are equal or either is a hole. */
+export function overlap(a: string, b: string): boolean {
+  const [x, y] = [shapeOf(a).split("."), shapeOf(b).split(".")];
+  return x.length === y.length && x.every((w, i) => w === y[i] || w === "{}" || y[i] === "{}");
+}
+
 /**
  * A room released once keeps its body's schema (rooms rule 12): a new shape is a new room name, such as
- * `….v2`. Compared with the same room in every stored release of this thread, whatever its state.
+ * `….v2`. Rooms are compared by shape, not text, and two patterns that can name one room are the same
+ * room: each of this release's patterns against its others and against every stored release of this
+ * thread, whatever its state. Each refusal names both patterns.
  */
 export function changedRooms(db: Database, manifest: Manifest): string[] {
-  const next = releasedBodies(manifest);
+  const next = Object.entries(releasedBodies(manifest));
   const changed = new Set<string>();
+  const differ = (a: unknown, b: unknown) => canonicalHash(a) !== canonicalHash(b);
+  next.forEach(([room, body], i) => {
+    for (const [other, theirs] of next.slice(i + 1)) {
+      if (overlap(room, other) && differ(body, theirs)) changed.add(`${room} and ${other}`);
+    }
+  });
   for (const r of listReleases(db).filter((x) => x.name === manifest.name)) {
-    for (const [room, body] of Object.entries(releasedBodies(r.manifest))) {
+    for (const [old, body] of Object.entries(releasedBodies(r.manifest))) {
       // A new release can't declare an empty schema (manifest.ts, `broken`), so a stored `{}` is only ever
       // parseStored's default for a topic stored before 6.3b with no schema: it released no shape to keep,
       // and its first schema is free.
       const untyped = typeof body === "object" && body !== null && Object.keys(body).length === 0;
-      if (!untyped && room in next && canonicalHash(next[room]) !== canonicalHash(body)) changed.add(room);
+      if (untyped) continue;
+      for (const [room, mine] of next) {
+        if (overlap(room, old) && differ(mine, body)) changed.add(room === old ? room : `${room} and ${old} (released ${r.version})`);
+      }
     }
   }
   return [...changed].sort();
@@ -208,7 +228,7 @@ function admit(
 ) {
   const changed = changedRooms(db, manifest);
   if (changed.length) {
-    throw new Error(`a released room's shape never changes, so this release changes ${changed.join(", ")}: give the new shape a new room name, such as ${changed[0]}.v2 (rooms rule 12)`);
+    throw new Error(`a released room's shape never changes, so this release changes ${changed.join(", ")}: give the new shape a new room name, such as ${changed[0]!.split(" ")[0]}.v2 (rooms rule 12)`);
   }
   const { id } = db
     .query(

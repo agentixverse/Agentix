@@ -33,7 +33,7 @@ A strategy is written once, as a **template**: [one JSON file](/reference/compos
 | `if` | are branches; the first whose guard passes is alive |
 | `all` | listen at the same time |
 
-**Every formula is checked before the strategy can be saved:** it parses, every name it reads exists with the right type, a dry run gives the right kind of answer, and its cost is under the limit. A strategy that fails is refused, with the block's number and the reason. At run time, a formula that still can't give an answer is **can't say**. Can't say is never quiet: it blocks an entry, holds an exit, and is journaled.
+**Every formula is checked before the strategy can be saved:** it parses, every name it reads exists with the right type, its answer has the right type, and its cost is under the limit. A strategy that fails is refused, with the block's number and the reason. At run time, a formula that still can't give an answer is **can't say**. Can't say is never quiet: it blocks an entry, holds an exit, and is journaled.
 
 **Indicators are tools, not part of the language.** `sma`, `atr` and the rest are answered by a data thread, as [function connections](/reference/composer/connections). A new indicator is an installed thread, and the composer doesn't change for it.
 

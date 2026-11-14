@@ -78,6 +78,7 @@ function broken(m: Manifest): string[] {
     // only: a stored release keeps the shape it was released with (parseStored).
     ...Object.entries(m.rooms ?? {}).map(([room, r]): [boolean, string] => [isEmpty(r.body), `${room}: an empty schema takes anything: declare the item's shape (rooms rule 13)`]),
     ...(c.data?.topics ?? []).map((t): [boolean, string] => [isEmpty(t.body), `data.${m.name}.${t.name}: an empty schema takes anything: declare the item's shape (rooms rule 13)`]),
+    ...Object.entries(m.tools ?? {}).flatMap(([tool, t]) => (["input", "output"] as const).map((k): [boolean, string] => [isEmpty((t as Record<string, unknown>)[k]), `${tool}: an empty ${k} schema takes anything: declare its shape (rooms rule 13)`])),
     ...Object.keys(m.tools ?? {}).map((tool): [boolean, string] => [CAPABILITY_TOOLS.includes(tool), `${tool}: a tool of its own can't take a name a capability owns`]),
     ...(m.calls ?? []).map((tool): [boolean, string] => [!/^[a-z0-9][a-z0-9-]*\.[a-z_][a-z0-9_]*$/.test(tool), `${tool}: a call names a tool as <thread>.<tool>`]),
     ...(m.calls ?? []).map((tool): [boolean, string] => [MONEY_TOOLS.includes(tool.split(".")[1] ?? ""), `${tool}: only the door calls a tool that moves money`]),

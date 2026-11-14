@@ -32,6 +32,9 @@ enum Entry {
 #[derive(Debug, Default)]
 pub struct Types {
     entries: Mutex<Vec<Entry>>,
+    /// One message type per object schema, by its document and pointer: two reads of one schema are one
+    /// type, so a list literal of them keeps it (the master's review 1, finding 5).
+    objects: Mutex<std::collections::HashMap<(String, String), usize>>,
 }
 
 const DEPTH: usize = 64;
@@ -52,6 +55,17 @@ impl Types {
         let mut entries = self.entries.lock().expect("one checker at a time");
         entries.push(e);
         entries.len() - 1
+    }
+
+    /// The entry of an object schema: the one already made for the same document and pointer, or a new one.
+    fn object(&self, root: &Arc<Json>, pointer: &str, path: &str) -> usize {
+        let key = (root.to_string(), pointer.to_string());
+        if let Some(n) = self.objects.lock().expect("one checker at a time").get(&key) {
+            return *n;
+        }
+        let n = self.push(Entry::Object { root: root.clone(), pointer: pointer.to_string(), path: path.to_string() });
+        self.objects.lock().expect("one checker at a time").insert(key, n);
+        n
     }
 
     /// A refused type whose reason is `reason`.
@@ -206,15 +220,13 @@ impl Types {
             },
             "object" => {
                 if schema.get("properties").and_then(Json::as_object).is_some_and(|p| !p.is_empty()) {
-                    let n = self.push(Entry::Object { root: root.clone(), pointer: pointer.to_string(), path: path.to_string() });
-                    return CelType::Message(format!("agx.T{n}").into());
+                    return CelType::Message(format!("agx.T{}", self.object(root, pointer, path)).into());
                 }
                 match schema.get("additionalProperties") {
                     Some(Json::Object(_)) => CelType::map(CelType::String, self.at(root, &format!("{pointer}/additionalProperties"), &format!("{path}[]"), depth + 1)),
                     // No fields and none allowed: reading any is refused, by the checker.
                     Some(Json::Bool(false)) => {
-                        let n = self.push(Entry::Object { root: root.clone(), pointer: pointer.to_string(), path: path.to_string() });
-                        CelType::Message(format!("agx.T{n}").into())
+                        CelType::Message(format!("agx.T{}", self.object(root, pointer, path)).into())
                     }
                     _ => self.refused(format!("{path} is an object whose fields aren't declared, so their types aren't known")),
                 }
@@ -340,5 +352,14 @@ impl Types {
         let Some(n) = message.strip_prefix("agx.T").and_then(|n| n.parse::<usize>().ok()) else { return vec![] };
         let Some(Entry::Object { root, pointer, .. }) = self.entries.lock().ok().and_then(|e| e.get(n).cloned()) else { return vec![] };
         root.pointer(&pointer).and_then(|s| s.get("properties")).and_then(Json::as_object).map(|p| p.keys().cloned().collect()).unwrap_or_default()
+    }
+}
+
+/// The first reason a schema made by `schema_of` holds for a type it refused, anywhere inside it.
+pub fn first_reason(schema: &Json) -> Option<String> {
+    match schema {
+        Json::Object(o) => o.get(REFUSED).and_then(Json::as_str).map(str::to_string).or_else(|| o.values().find_map(first_reason)),
+        Json::Array(a) => a.iter().find_map(first_reason),
+        _ => None,
     }
 }

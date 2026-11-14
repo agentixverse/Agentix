@@ -68,8 +68,9 @@ fn take_selectors(text: &str) -> Result<(String, Vec<String>), String> {
     let chars: Vec<char> = text.chars().collect();
     let (mut out, mut found) = (String::new(), Vec::<String>::new());
     let mut i = 0;
-    // A string literal from `i`: its end and its value, or None. CEL's quotes, single, double or triple.
-    let literal = |i: usize| -> Option<(usize, String)> {
+    // A string literal from `i`: its end and its value, or None. CEL's quotes, single, double or triple; a
+    // raw string, `r"…"`, has no escapes.
+    let literal_of = |i: usize, raw: bool| -> Option<(usize, String)> {
         let q = *chars.get(i)?;
         if q != '"' && q != '\'' {
             return None;
@@ -78,7 +79,7 @@ fn take_selectors(text: &str) -> Result<(String, Vec<String>), String> {
         let mut j = if triple { i + 3 } else { i + 1 };
         let mut value = String::new();
         while j < chars.len() {
-            if chars[j] == '\\' {
+            if chars[j] == '\\' && !raw {
                 value.push(*chars.get(j + 1)?);
                 j += 2;
                 continue;
@@ -94,8 +95,16 @@ fn take_selectors(text: &str) -> Result<(String, Vec<String>), String> {
         }
         None
     };
+    let literal = |i: usize| literal_of(i, false);
     while i < chars.len() {
         let c = chars[i];
+        let word_before = i > 0 && (chars[i - 1].is_alphanumeric() || chars[i - 1] == '_');
+        if (c == 'r' || c == 'R') && !word_before && matches!(chars.get(i + 1), Some('"' | '\'')) {
+            let (end, _) = literal_of(i + 1, true).ok_or("a string is never closed")?;
+            out.extend(&chars[i..end]);
+            i = end;
+            continue;
+        }
         if c == '"' || c == '\'' {
             let (end, _) = literal(i).ok_or("a string is never closed")?;
             out.extend(&chars[i..end]);
@@ -262,10 +271,29 @@ fn list_size(e: &SpannedExpr, sizes: &BTreeMap<String, u64>, blocks: &[u64]) -> 
         // A map or a filter is as long as what it runs over.
         Expr::Comprehension(c) => list_size(&c.iter_range, sizes, blocks),
         Expr::Call { expr, args } => match &expr.node {
-            Expr::Member { expr: target, field, .. } if matches!(field.as_str(), "sort" | "flatten") => list_size(target, sizes, blocks),
-            Expr::Ident(name) if matches!(name.as_str(), "sort" | "flatten") => args.first().map(|x| list_size(x, sizes, blocks)).unwrap_or(UNKNOWN_LIST),
+            Expr::Member { expr: target, field, .. } if field == "sort" => list_size(target, sizes, blocks),
+            Expr::Ident(name) if name == "sort" => args.first().map(|x| list_size(x, sizes, blocks)).unwrap_or(UNKNOWN_LIST),
+            // A flattened list is as long as its outer list times its inner ones (the master's review 1).
+            Expr::Member { expr: target, field, .. } if field == "flatten" => list_size(target, sizes, blocks).saturating_mul(item_size(target, sizes, blocks)),
+            Expr::Ident(name) if name == "flatten" => args.first().map(|x| list_size(x, sizes, blocks).saturating_mul(item_size(x, sizes, blocks))).unwrap_or(UNKNOWN_LIST),
             _ => UNKNOWN_LIST,
         },
+        _ => UNKNOWN_LIST,
+    }
+}
+
+/// How long each item of a list of lists is, as far as the save can know: a literal's longest item, a
+/// map's item as its step makes it, else a room's longest.
+fn item_size(e: &SpannedExpr, sizes: &BTreeMap<String, u64>, blocks: &[u64]) -> u64 {
+    fn one_item(e: &SpannedExpr) -> Option<&SpannedExpr> {
+        match &e.node {
+            Expr::List(l) if l.len() == 1 => Some(&l[0].expr),
+            _ => kids(e).into_iter().find_map(one_item),
+        }
+    }
+    match &e.node {
+        Expr::List(l) => l.iter().map(|x| list_size(&x.expr, sizes, blocks)).max().unwrap_or(1),
+        Expr::Comprehension(c) => one_item(&c.loop_step).map(|x| list_size(x, sizes, blocks)).unwrap_or(UNKNOWN_LIST),
         _ => UNKNOWN_LIST,
     }
 }
@@ -293,7 +321,7 @@ impl Formula {
         let mut called = BTreeSet::new();
         calls(&self.expression, &mut called);
         let env = base();
-        called.into_iter().filter(|f| !env.functions().contains_key(f)).collect()
+        called.into_iter().filter(|f| f == "dyn" || !env.functions().contains_key(f)).collect()
     }
 
     /// The names it reads in a store, as `self.store.<key>`: what a store's type waits on (6.3c).
@@ -346,6 +374,40 @@ impl Formula {
     /// schema and, when given, `self`'s and `event`'s; `blocks` the schema of one item each selector finds.
     /// Why it's refused, if it is.
     pub fn typed(&self, names: &BTreeMap<String, Name>, blocks: &dyn Fn(&str) -> (u64, Json), wants: Wants, types: &Arc<Types>) -> Result<CelType, String> {
+        let ast = self.checked(names, blocks, types)?;
+        let ty = ast.result_type().cloned().unwrap_or(CelType::Dyn);
+        if let Some(why) = types.reason(&ty) {
+            return Err(why);
+        }
+        // Dyn never satisfies a wanted type, and a list or map of mixed types read where one is wanted is
+        // refused (the master's review 1): nothing could check what it reads.
+        if wants != Wants::Any && mixed(ast.expr(), ast.type_info()) {
+            return Err("it mixes types in one list or map, so nothing can check what it reads: keep each list or map to one type".into());
+        }
+        let ok = match wants {
+            Wants::Bool => ty == CelType::Bool,
+            Wants::Number => matches!(ty, CelType::Double | CelType::Int | CelType::UInt),
+            Wants::Any => true,
+        };
+        if !ok {
+            return Err(format!("it answers {}, and {} is wanted here", type_kind(&ty), wanted(wants)));
+        }
+        Ok(ty)
+    }
+
+    /// Why a function connection's input doesn't fit its tool's input schema, by type, on every branch it
+    /// can take (cel "Our three checks"; connections rule 5), or nothing.
+    pub fn input_refused(&self, names: &BTreeMap<String, Name>, blocks: &dyn Fn(&str) -> (u64, Json), schema: &Json) -> Option<String> {
+        let types = Types::new();
+        let ast = match self.checked(names, blocks, &types) {
+            Ok(a) => a,
+            Err(why) => return Some(why),
+        };
+        fits_type(ast.expr(), ast.type_info(), schema, "the input")
+    }
+
+    /// The formula checked by cel-core with every name it reads typed.
+    fn checked(&self, names: &BTreeMap<String, Name>, blocks: &dyn Fn(&str) -> (u64, Json), types: &Arc<Types>) -> Result<cel_core::Ast, String> {
         let mut env = base().with_proto_registry(Arc::new(Resolver(types.clone())));
         for name in &self.reads {
             let schema = match (names.get(name), name.as_str()) {
@@ -360,21 +422,68 @@ impl Formula {
             let item = blocks(s).1;
             env = env.with_variable(format!("__blocks_{n}"), CelType::list(types.of(&item, &format!("$({s:?})[]"))));
         }
-        let ast = env.compile(&self.rewritten).map_err(|e| said(&e, types))?;
-        let ty = ast.result_type().cloned().unwrap_or(CelType::Dyn);
-        if let Some(why) = types.reason(&ty) {
-            return Err(why);
-        }
-        let ok = match wants {
-            Wants::Bool => matches!(ty, CelType::Bool | CelType::Dyn),
-            Wants::Number => matches!(ty, CelType::Double | CelType::Int | CelType::UInt | CelType::Dyn),
-            Wants::Any => true,
-        };
-        if !ok {
-            return Err(format!("it answers {}, and {} is wanted here", type_kind(&ty), wanted(wants)));
-        }
-        Ok(ty)
+        env.compile(&self.rewritten).map_err(|e| said(&e, types, &self.text))
     }
+}
+
+/// Whether a list or map literal in it holds mixed types: its type, as the checker gives it, holds dyn.
+fn mixed(e: &SpannedExpr, info: Option<&cel_core::CheckResult>) -> bool {
+    let dyn_in = |t: &CelType| match t {
+        CelType::List(x) => **x == CelType::Dyn,
+        CelType::Map(_, v) => **v == CelType::Dyn,
+        _ => false,
+    };
+    // An empty literal, such as the list a macro starts from, holds nothing to mix.
+    let filled = match &e.node {
+        Expr::List(l) => !l.is_empty(),
+        Expr::Map(m) => !m.is_empty(),
+        _ => false,
+    };
+    let here = filled && info.and_then(|i| i.get_type(e.id)).is_some_and(dyn_in);
+    here || kids(e).into_iter().any(|k| mixed(k, info))
+}
+
+/// Why a value of this expression doesn't fit a JSON Schema, by its type, following each branch of a
+/// ternary and each field of a map literal, or nothing.
+fn fits_type(e: &SpannedExpr, info: Option<&cel_core::CheckResult>, schema: &Json, at: &str) -> Option<String> {
+    if let Expr::Ternary { then_expr, else_expr, .. } = &e.node {
+        return fits_type(then_expr, info, schema, at).or_else(|| fits_type(else_expr, info, schema, at));
+    }
+    let wants = schema.get("type").and_then(Json::as_str);
+    if let Expr::Map(entries) = &e.node {
+        if wants.is_some_and(|w| w != "object") {
+            return Some(format!("{at} is an object, and its tool takes {}", wants.unwrap_or("")));
+        }
+        let props = schema.get("properties").and_then(Json::as_object);
+        let mut given = BTreeSet::new();
+        for entry in entries {
+            let Expr::String(key) = &entry.key.node else { continue };
+            given.insert(key.clone());
+            match props.and_then(|p| p.get(key)) {
+                Some(s) => {
+                    if let Some(why) = fits_type(&entry.value, info, s, &format!("{at}'s {key}")) {
+                        return Some(why);
+                    }
+                }
+                None if schema.get("additionalProperties") == Some(&Json::Bool(false)) || props.is_some() => return Some(format!("{at} gives {key}, which its tool doesn't take")),
+                None => {}
+            }
+        }
+        let missing: Vec<&str> = schema.get("required").and_then(Json::as_array).into_iter().flatten().filter_map(Json::as_str).filter(|k| !given.contains(*k)).collect();
+        if !missing.is_empty() {
+            return Some(format!("{at} leaves out {}, which its tool needs", missing.join(", ")));
+        }
+        return None;
+    }
+    let Some(wants) = wants else { return None };
+    let ty = info.and_then(|i| i.get_type(e.id)).cloned().unwrap_or(CelType::Dyn);
+    let ok = match (wants, &ty) {
+        ("number" | "integer", CelType::Double | CelType::Int | CelType::UInt) => true,
+        ("string", CelType::String) | ("boolean", CelType::Bool) | ("null", CelType::Null) => true,
+        ("array", CelType::List(_)) | ("object", CelType::Map(..) | CelType::Message(_)) => true,
+        _ => false,
+    };
+    if ok { None } else { Some(format!("{at} is {}, and its tool takes {wants}", type_kind(&ty))) }
 }
 
 fn wanted(w: Wants) -> &'static str {
@@ -398,7 +507,7 @@ fn type_kind(t: &CelType) -> &'static str {
 }
 
 /// A checker's refusal in our words, naming the path it reads rather than a type's inner name.
-fn said(e: &CompileError, types: &Types) -> String {
+fn said(e: &CompileError, types: &Types, text: &str) -> String {
     let errors = match e {
         CompileError::Check(errors) => errors,
         other => return other.to_string().replace("__blocks_", "$#"),
@@ -427,6 +536,10 @@ fn said(e: &CompileError, types: &Types) -> String {
                 "it reads an object where a number is expected (connections rule 3)".into()
             } else if numeric && arg_types.iter().any(|t| *t == CelType::String) && arg_types.iter().any(number) {
                 "it reads text where a number is expected (connections rule 3)".into()
+            } else if arithmetic(function) && arg_types.contains(&CelType::Int) && arg_types.contains(&CelType::Double) && text.contains("size(") {
+                "size() is a whole number: write double(size(…)) (rule 9)".into()
+            } else if function == "@in" && matches!(arg_types.as_slice(), [CelType::Double, CelType::List(x)] if **x == CelType::Int) {
+                "it looks for a decimal among whole numbers: write 1.0, 2.0 for 1, 2 (rule 9)".into()
             } else if arithmetic(function) && arg_types.contains(&CelType::Int) && arg_types.contains(&CelType::Double) {
                 "it mixes a whole number with a decimal in arithmetic, which CEL doesn't do: write a whole number as a decimal, such as 2.0 for 2 (rule 9)".into()
             } else if matches!(function.as_str(), "_&&_" | "_||_" | "!_") {
@@ -526,6 +639,14 @@ pub fn exact(f: f64, i: i64) -> Option<std::cmp::Ordering> {
         Equal if f < whole as f64 => Less,
         o => o,
     })
+}
+
+/// Why the functions a formula calls aren't offered (rule 1). `dyn()` is CEL's, but it turns the checks off.
+pub fn not_offered(unknown: &[String]) -> String {
+    if unknown.iter().any(|f| f == "dyn") {
+        return "it calls dyn(), which turns the type checks off, so it isn't offered (rule 1)".into();
+    }
+    format!("it calls {}, which CEL doesn't have: only standard CEL, $() and {} (rule 1)", unknown.join(", "), ADDED.join(", "))
 }
 
 /// The standard library, the five list functions and the mixed comparisons: what every formula is
@@ -695,7 +816,7 @@ pub fn refused(text: &str, names: &BTreeMap<String, Name>, blocks: &dyn Fn(&str)
     }
     let unknown = f.unknown_functions();
     if !unknown.is_empty() {
-        return Some(format!("it calls {}, which CEL doesn't have: only standard CEL, $() and {} (rule 1)", unknown.join(", "), ADDED.join(", ")));
+        return Some(not_offered(&unknown));
     }
     let sizes: BTreeMap<String, u64> = names.iter().filter_map(|(k, v)| v.last.map(|l| (k.clone(), l))).collect();
     let counts: Vec<u64> = f.selectors.iter().map(|s| blocks(s).0).collect();
@@ -779,7 +900,7 @@ pub fn check(doc: &Json, tree: &ego_tree::Tree<crate::tree::Node>) -> Vec<crate:
         }
         let unknown = f.unknown_functions();
         if !unknown.is_empty() {
-            no(format!("it calls {}, which CEL doesn't have: only standard CEL, $() and {} (rule 1)", unknown.join(", "), ADDED.join(", ")));
+            no(not_offered(&unknown));
             continue;
         }
         let mut counts = vec![];

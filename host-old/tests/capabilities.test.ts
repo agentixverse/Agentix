@@ -311,7 +311,7 @@ describe("rooms, tools, listens and calls (build plan 6.2b)", () => {
   const BODY = { body: { type: "object" } };
 
   test("a thread written against the kit declares its rooms, tools, listens and calls", () => {
-    yes({ rooms: { "data.x.rain.{city}": { ...BODY, max: 500, history: "rain_history" } }, tools: { rain_history: { input: {}, output: {}, pure: true } }, listens: ["clock.5m"], calls: ["indicators.sma"] });
+    yes({ rooms: { "data.x.rain.{city}": { ...BODY, max: 500, history: "rain_history" } }, tools: { rain_history: { input: { type: "object" }, output: { type: "array" }, pure: true } }, listens: ["clock.5m"], calls: ["indicators.sma"] });
     // Its capabilities imply its rooms, so it names no old subject.
     yes({ listens: ["clock.1m"], capabilities: { data: { topics: [{ name: "a", history_days: 0, body: { type: "object", properties: { score: { type: "number" } } } }] } } });
   });
@@ -393,6 +393,42 @@ describe("a room's shape is fixed once released (build plan 6.3b)", () => {
     expect(refused.event).toBe("thread-refused");
     expect(String(refused.detail?.reason)).toContain("an empty schema takes anything");
     w.done();
+  });
+
+  test("a renamed hole is the same room: changing its body is refused (the master's review 1, finding 9)", () => {
+    // proves: threads/rooms/overview.12
+    const w = world();
+    expect(w.ship("1.0.0", { [ROOM]: { body: BAR } }).event).toBe("thread-installed");
+    const renamed = w.ship("1.1.0", { "market.feed.{asset}.bar.{interval}": { body: { ...BAR, properties: { close: { type: "string" } } } } });
+    expect(renamed.event).toBe("thread-refused");
+    expect(String(renamed.detail?.reason)).toContain(`market.feed.{asset}.bar.{interval} and ${ROOM}`);
+    // The same shape under a renamed hole is the same room, kept as it was.
+    expect(w.ship("1.2.0", { "market.feed.{asset}.bar.{interval}": { body: BAR } }).event).toBe("thread-installed");
+    w.done();
+  });
+
+  test("a pattern overlapping another with a different body is refused, in one release or against a stored one (finding 10)", () => {
+    // proves: threads/rooms/overview.12
+    const w = world();
+    const TEXT = { ...BAR, properties: { close: { type: "string" } } };
+    const both = w.ship("1.0.0", { [ROOM]: { body: BAR }, "market.feed.sol.bar.1h": { body: TEXT } });
+    expect(both.event).toBe("thread-refused");
+    expect(String(both.detail?.reason)).toContain(`${ROOM} and market.feed.sol.bar.1h`);
+    expect(w.ship("1.1.0", { [ROOM]: { body: BAR } }).event).toBe("thread-installed");
+    const later = w.ship("1.2.0", { "market.feed.sol.bar.1h": { body: TEXT } });
+    expect(later.event).toBe("thread-refused");
+    expect(String(later.detail?.reason)).toContain(`market.feed.sol.bar.1h and ${ROOM}`);
+    // Overlapping with the same body is one room declared twice, and passes.
+    expect(w.ship("1.3.0", { [ROOM]: { body: BAR }, "market.feed.sol.bar.1h": { body: BAR } }).event).toBe("thread-installed");
+    w.done();
+  });
+
+  test("a tool's empty input or output schema takes anything, so it isn't installed (finding 11)", () => {
+    // proves: threads/rooms/overview.13
+    const r = made({ tools: { score: { input: {}, output: {} } } });
+    const said = r.success ? "ok" : r.error.issues.map((i) => i.message).join("; ");
+    expect(said).toContain("score: an empty input schema takes anything");
+    expect(said).toContain("score: an empty output schema takes anything");
   });
 
   test("a release stored before this step with an untyped topic still reads, and its first schema is free", () => {

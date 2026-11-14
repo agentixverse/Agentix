@@ -33,7 +33,7 @@ description: "The formulas that decide what may pass. A formula gives an answer,
 
 ## Rules
 
-1. **Standard CEL, plus `$("…")` and five list functions:** `sum`, `min`, `max` and `sort` take a list of numbers, and `flatten` a list of lists. Nothing else is added to the language.
+1. **Standard CEL, plus `$("…")` and five list functions:** `sum`, `min`, `max` and `sort` take a list of numbers, and `flatten` a list of lists. Nothing else is added to the language, and CEL's `dyn()` isn't offered: it turns the type checks off. A list or map literal of mixed types, read where a type is wanted, is refused for the same reason.
 2. **A selector is a literal string.** `$("order")` is allowed; `$(self.target)` is refused.
 3. **CEL doesn't call a thread.** A call takes time, and CEL can't wait. A call is a function connection, gathered before the tree runs.
 4. **CEL doesn't compute an indicator.** That is a data thread's tool.
@@ -59,7 +59,7 @@ These cases are `packages/spec/cases/cel.json`, written and run by build plan 6.
 
 | Case | What happens |
 |---|---|
-| A guard is written as `sol.latest.body.close`, with no comparison | the dry run refuses it at save: a guard must be true or false |
+| A guard is written as `sol.latest.body.close`, with no comparison | the checker refuses it at save: a guard must be true or false |
 | A formula names a connection that isn't plugged in | refused at save |
 | `sol.latest.body.close > 1.0 \|\| sol.latest.body.close`, whose other side is a number | refused at save: `\|\|` takes true or false, on both sides, taken or not |
 | `bars.range.map(a, bars.range.filter(b, b.body.close > a.body.close).size())` on a list of 1,000 | a million steps; refused at save if over the limit |

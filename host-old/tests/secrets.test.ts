@@ -167,7 +167,7 @@ export default thread({ tools: {
     return null;
   },
 } });`;
-const TOOLS = { do: { input: { type: "object" }, output: {}, pure: false } };
+const TOOLS = { do: { input: { type: "object" }, output: { type: "object" }, pure: false } };
 
 function world(mode: "paper" | "live" = "paper") {
   const dataDir = mkdtempSync(join(tmpdir(), "agentix-sec-"));

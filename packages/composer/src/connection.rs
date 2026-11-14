@@ -298,21 +298,36 @@ pub fn stores(doc: &Json, tree: &Tree<Node>, names: &BTreeMap<String, Name>) -> 
         if !cycle {
             let i = group[0];
             let types = Types::new();
+            // A formula refused is refused once, by the formula checks; a type no store can hold is refused here,
+            // naming its block and store (the master's review 1).
             let schema = type_one(i, &typed, &types).unwrap_or_else(|why| json!({ REFUSED: format!("{} keeps {}, whose formula is refused: {why}", all[i].block, all[i].key) }));
+            if compiled[i].is_some() && type_one(i, &typed, &types).is_ok() && schema.to_string().contains(REFUSED) {
+                let why = crate::types::first_reason(&schema).unwrap_or_default();
+                refusals.push(Refusal { block: Some(all[i].block.clone()), pointer: all[i].pointer.clone(), reason: format!("{} keeps {}, which a store can't hold: {why}", all[i].block, all[i].key) });
+            }
             typed.insert(i, schema);
             continue;
         }
         let named: Vec<String> = group.iter().map(|i| format!("{} {}", all[*i].block, all[*i].key)).collect();
-        let settled = [json!({ "type": "number" }), json!({ "type": "boolean" }), json!({ "type": "string" })].into_iter().find(|guess| {
+        let settles: Vec<Json> = [json!({ "type": "number" }), json!({ "type": "boolean" }), json!({ "type": "string" })].into_iter().filter(|guess| {
             let mut trial = typed.clone();
             for i in &group {
                 trial.insert(*i, guess.clone());
             }
             group.iter().all(|i| type_one(*i, &trial, &Types::new()).as_ref() == Ok(guess))
-        });
-        match settled {
-            Some(t) => group.iter().for_each(|i| { typed.insert(*i, t.clone()); }),
-            None => {
+        }).collect();
+        match settles.as_slice() {
+            [t] => group.iter().for_each(|i| { typed.insert(*i, t.clone()); }),
+            // More than one type settles it: nothing outside anchors it, so it never holds a value.
+            [_, _, ..] => {
+                let first = &all[group[0]];
+                let reason = if group.len() == 1 { format!("{} reads only itself, so it never holds a value", named[0]) } else { format!("{} read only each other, so they never hold a value", named.join(", ")) };
+                refusals.push(Refusal { block: Some(first.block.clone()), pointer: first.pointer.clone(), reason });
+                for i in &group {
+                    typed.insert(*i, json!({ REFUSED: format!("{} is in a cycle of stores that never holds a value", all[*i].key) }));
+                }
+            }
+            [] => {
                 let first = &all[group[0]];
                 refusals.push(Refusal { block: Some(first.block.clone()), pointer: first.pointer.clone(), reason: format!("the stores {} read each other in a cycle, and no one type settles them: a number, true or false, or text", named.join(", ")) });
                 for i in &group {
@@ -385,6 +400,11 @@ pub fn check(doc: &Json, tree: &Tree<Node>, surface: &Json) -> Vec<Refusal> {
     let mut out = vec![];
     let refuse = |block: Option<String>, pointer: String, reason: String| Refusal { block, pointer, reason };
 
+    // Rules 3 and 14: each value fits its own schema, and each connection a block names is there, of its kind.
+    let (refused_values, untyped) = values(&connections);
+    out.extend(refused_values);
+    out.extend(named(doc, tree, &connections));
+
     // Rule 11: every room, tool and trading thread the file names is on the surface.
     if has_surface(surface) {
         for (name, c) in &connections {
@@ -441,6 +461,10 @@ pub fn check(doc: &Json, tree: &Tree<Node>, surface: &Json) -> Vec<Refusal> {
             (at.len().max(1) as u64, formula::found_schema(s, &each))
         };
         for (pointer, text, wants) in formula::in_file(doc) {
+            // A formula reading a value whose schema was refused is refused there, once.
+            if formula::compile(&text).is_ok_and(|f| f.reads.iter().any(|n| untyped.contains(n))) {
+                continue;
+            }
             let wants = if wants == Wants::Any && NUMBER_FIELDS.iter().any(|f| pointer.contains(&format!("/fields/{f}/cel"))) { Wants::Number } else { wants };
             // `self` is the block the formula sits in, with what it keeps.
             let mut seen = seen.clone();
@@ -454,13 +478,11 @@ pub fn check(doc: &Json, tree: &Tree<Node>, surface: &Json) -> Vec<Refusal> {
             // A function's input, from a sample, fits what its tool takes (rule 5).
             if let Some(name) = pointer.strip_prefix("/connections/").and_then(|p| p.strip_suffix("/input")) {
                 if let Some(Kind::Function { function, .. }) = connections.get(name).map(|c| &c.kind) {
-                    let input_schema = surface["tools"][function]["input"].clone();
-                    let values: BTreeMap<String, Json> = seen.iter().map(|(k, v)| (k.clone(), formula::sample(&v.schema, v.last.unwrap_or(1)))).collect();
+                    // By type, on every branch it can take (the master's review 1), not on one sample.
+                    let input_schema = inline_local_refs(&surface["tools"][function]["input"]);
                     if let Ok(f) = formula::compile(&text) {
-                        if let Ok(given) = f.run(&values, &[], Wants::Any) {
-                            if let Some(why) = fits(&input_schema, &given) {
-                                out.push(refuse(None, pointer.clone(), format!("{name}'s input doesn't fit {function}'s: {why}")));
-                            }
+                        if let Some(why) = f.input_refused(&seen, &blocks, &input_schema) {
+                            out.push(refuse(None, pointer.clone(), format!("{name}'s input doesn't fit {function}'s: {why}")));
                         }
                     }
                 }
@@ -474,6 +496,10 @@ pub fn check(doc: &Json, tree: &Tree<Node>, surface: &Json) -> Vec<Refusal> {
         let Some(via) = node.via.as_deref() else { continue };
         let Some(Kind::Trade { mode, assets, .. }) = connections.get(via).map(|c| &c.kind) else { continue };
         let each = n.ancestors().find_map(|a| a.value().each.clone());
+        // An `each` that names no room connection is refused once, by `named`.
+        if each.as_ref().is_some_and(|e| !matches!(connections.get(e).map(|c| &c.kind), Some(Kind::Room { .. }))) {
+            continue;
+        }
         let pointer = format!("{}/via", node.pointer);
         match (&each, assets) {
             (None, None) => out.push(refuse(Some(node.number.clone()), pointer, format!("{via} names no assets, and this order is under no `each` group to give its list"))),
@@ -492,6 +518,84 @@ pub fn check(doc: &Json, tree: &Tree<Node>, surface: &Json) -> Vec<Refusal> {
                 }
             }
             (None, Some(_)) => {}
+        }
+    }
+    out
+}
+
+/// Rule 3: a written value's `is`, and a value's `default`, fit its own schema; and some value can.
+/// Also the values whose schema gives no type, refused here once rather than at every formula reading them.
+fn values(connections: &BTreeMap<String, Connection>) -> (Vec<Refusal>, BTreeSet<String>) {
+    let mut out = vec![];
+    let mut untyped = BTreeSet::new();
+    for (name, c) in connections {
+        let Kind::Value { schema, is, .. } = &c.kind else { continue };
+        let pointer = format!("/connections/{name}");
+        let types = crate::types::Types::new();
+        if let Some(why) = types.reason(&types.of(schema, name)) {
+            out.push(Refusal { block: None, pointer: format!("{pointer}/value"), reason: format!("{name}'s value schema: {why}") });
+            untyped.insert(name.clone());
+            continue;
+        }
+        if let Some(why) = unsatisfiable(schema) {
+            out.push(Refusal { block: None, pointer: format!("{pointer}/value"), reason: format!("{name}'s value schema: no value fits it, since {why}") });
+            continue;
+        }
+        if let Some(why) = is.as_ref().and_then(|v| fits(schema, v)) {
+            out.push(Refusal { block: None, pointer: format!("{pointer}/is"), reason: format!("{name} is {}, which doesn't fit its value schema: {why}", is.as_ref().unwrap()) });
+        }
+        if let Some(d) = schema.get("default") {
+            if let Some(why) = fits(schema, d) {
+                out.push(Refusal { block: None, pointer: format!("{pointer}/value/default"), reason: format!("{name}'s default {d} doesn't fit its value schema: {why}") });
+            }
+        }
+    }
+    (out, untyped)
+}
+
+/// Why no value can fit a schema, for the bounds a value schema writes, or nothing.
+fn unsatisfiable(schema: &Json) -> Option<String> {
+    let n = |k: &str| schema.get(k).and_then(Json::as_f64);
+    let low = n("minimum").map(|v| (v, false)).into_iter().chain(n("exclusiveMinimum").map(|v| (v, true))).max_by(|a, b| a.0.total_cmp(&b.0));
+    let high = n("maximum").map(|v| (v, false)).into_iter().chain(n("exclusiveMaximum").map(|v| (v, true))).min_by(|a, b| a.0.total_cmp(&b.0));
+    if let (Some((lo, lx)), Some((hi, hx))) = (low, high) {
+        if lo > hi || (lo == hi && (lx || hx)) {
+            return Some(format!("its lowest, {lo}, is above its highest, {hi}"));
+        }
+    }
+    for (min, max) in [("minLength", "maxLength"), ("minItems", "maxItems"), ("minProperties", "maxProperties")] {
+        if let (Some(a), Some(b)) = (n(min), n(max)) {
+            if a > b {
+                return Some(format!("{min} {a} is above {max} {b}"));
+            }
+        }
+    }
+    if schema.get("enum").and_then(Json::as_array).is_some_and(Vec::is_empty) {
+        return Some("its enum lists nothing".into());
+    }
+    None
+}
+
+/// Rule 14: each connection a block names, by `via`, `on`, `asks_scout` or `each`, is there and of its kind.
+fn named(doc: &Json, tree: &Tree<Node>, connections: &BTreeMap<String, Connection>) -> Vec<Refusal> {
+    let mut out = vec![];
+    for n in crate::tree::in_order(tree) {
+        let node = n.value();
+        let v = doc.pointer(&node.pointer).unwrap_or(&Json::Null);
+        let fields: [(&str, &str, fn(&Kind) -> bool); 4] = [
+            ("via", "trade", |k| matches!(k, Kind::Trade { .. })),
+            ("on", "room or function", |k| matches!(k, Kind::Room { .. } | Kind::Function { .. })),
+            ("asks_scout", "value", |k| matches!(k, Kind::Value { .. })),
+            ("each", "room", |k| matches!(k, Kind::Room { .. })),
+        ];
+        for (field, kind, fits) in fields {
+            let Some(name) = v.get(field).and_then(Json::as_str) else { continue };
+            if field == "asks_scout" && name == "go" {
+                continue;
+            }
+            if !connections.get(name).is_some_and(|c| fits(&c.kind)) {
+                out.push(Refusal { block: Some(node.number.clone()), pointer: format!("{}/{field}", node.pointer), reason: format!("{field} names {name}, which is no {kind} connection here") });
+            }
         }
     }
     out
