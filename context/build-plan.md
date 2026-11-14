@@ -594,6 +594,8 @@ Gone after this step: nothing in the running host.
 
 **Order.** Before 6.8a and 6.8b, which put the composer on the host.
 
+**Pages it finishes.** [Rooms and tools](../docs/concepts/rooms-and-tools.mdx) · [the strategy file](../docs/reference/composer/strategy-file.mdx) · [conformance](../docs/reference/threads/conformance.mdx) · the [bar room](../docs/reference/threads/rooms/bar.mdx), [clock room](../docs/reference/threads/rooms/clock.mdx), [data room](../docs/reference/threads/rooms/data.mdx), [depth room](../docs/reference/threads/rooms/depth.mdx), [orders report room](../docs/reference/threads/rooms/orders-report.mdx), [quote room](../docs/reference/threads/rooms/quote.mdx) and [statement room](../docs/reference/threads/rooms/statement.mdx): each room's shape from spike 1
+
 **Read first.** [Rooms](../docs/reference/threads/rooms/overview.mdx), rules 1 to 6 and 10, "Item", "Message" · [connections](../docs/reference/composer/connections.mdx), "The four names" and `last` · [the runtime](../docs/reference/composer/runtime.mdx), rules 12 and 13 as 6.6a rewrote them · `host-old/src/infrastructure/rooms.ts`, `take()` · the shipped rooms' shapes in `packages/spec/shapes/rooms/`
 
 **Finished shape.**
@@ -601,7 +603,7 @@ Gone after this step: nothing in the running host.
 Exists after this step:
 - A message is a small fixed envelope (room, source, sent, `time`, and `visible_at` where it differs) and one `body` fitting the room's schema. No item ids, no `last`, no gaps. The host keeps the newest message per room, as it does now.
 - Every room ships its schema, and a release whose room has none, or an empty one, is refused at install (rooms rule 13, built for topics in 6.3).
-- A room that needs history carries a list in its shape, with its longest length in the schema; or it declares a `history` tool.
+- A room that needs history carries a list in its shape, with its longest length in the schema; or it declares a `history` tool. A room whose readers need both its past and its newest item carries both, each room naming its fields: the bar room as a `bar` and its `bars` (the owner, 2026-11-14), so a formula reads `sol.body.bar.close` and `sol.body.bars`, with no new list function.
 - Each shipped room's new shape (bars, quote, depth, statement, orders report, journal, clock), from spike 1.
 - The composer's names: a connection gives its message's `body`, `as_of` (the envelope's `time`) and `age`; `range` and the connection's `last` go. The type bridge (6.3c) reads the room's schema as the body.
 - The threads and the kit publish whole bodies; reconciliation, reflex and trading read the newest message as the whole truth.
@@ -620,7 +622,7 @@ Gone after this step: rooms rules 3 to 6 as written; `take()` and its gap; `last
 
 **Waits on you.** The table of room shapes from spike 1.
 
-**Done when.** `bun test` in `packages/spec` and `cargo test` pass with the new shapes; a full host-old run passes; a thread that publishes a body its room's schema refuses is refused; a strategy that reads `range` or sets `last` is refused at save, naming it.
+**Done when.** `bun test` in `packages/spec` and `cargo test` pass with the new shapes; a full host-old run passes; a thread that publishes a body its room's schema refuses is refused; a strategy that reads `range` or sets `last` is refused at save, naming it. No example in the docs is marked built in 6.7e.
 
 ---
 
