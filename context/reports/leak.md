@@ -168,3 +168,14 @@ Neither door run had a backstop error. The one door failure, "a resting stop is 
 ## Manager's review
 
 Passed, committed. Review 1 (code): socket folders leaked (258 found), the fixture didn't share main.ts's shutdown, a failed stop skipped teardown, the kill loop was duplicated. All fixed in review 2: one `wireShutdown`, `killWorkers` used by both paths, a failed stop records `failed` and tears down, socket folders removed whole, and the run backstop fails a run that leaves a worker or a socket folder. The manager's full serial host-old run on review 2: 908 pass, 3 fail, 1,848.63 s, with 0 workerd, 0 `/tmp/agx-*` and 0 TMPDIR `agentix-*` left. The three failures were tests, fixed in "Review 1" above and proven by their files run twice. Open, carried to the next step: door.test.ts's 5 s default timeout under load and its one unexplained failure ("a resting stop is cancelled before closing"), and the permutations draining row's 20 s timeout, which wasn't reproduced. The next full run, after 6.6d, checks all three.
+
+## Open: door's host did not open within 15 s during boot (not fixed)
+
+Seen in an instrumented copy of door.test.ts, run alone while the machine was busy with other processes (not a deliberate load run). Three errors were `host didn't open` (door.test.ts, `host()` waits 15 s for `open`). The first two had no events at all. The third had events, and they stopped after recovery, with no `open`. Its last events were:
+
+- `recovered` for issues, tests, `orbs still connecting`, then `fixture`
+- then `host` state `down` about 25 ms later, with no `open`
+
+So the host went down during boot. The two with no events printed nothing within 15 s, which may be slow startup under load. Its stderr was discarded, so the reason a host went down is unknown. The host logs a boot failure to stderr, not to its events, so this needs the stderr.
+
+Runs since, with stderr captured to a file per data folder: not reproduced (one door run alone, one with permutations alongside, three in parallel). The next full run should keep that capture, so the first occurrence says why. Before the change, `host()` discarded stderr (`stderr: "ignore"`); that is still the case in `tests/door.test.ts`.

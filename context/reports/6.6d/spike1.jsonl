@@ -1,0 +1,30 @@
+{"link":"none","outcome":"exited","ms":1,"beforeHostKill":true,"exitCode":0,"signal":null}
+{"link":"none","outcome":"exited","ms":1,"beforeHostKill":true,"exitCode":0,"signal":null}
+{"link":"none","outcome":"exited","ms":1,"beforeHostKill":true,"exitCode":0,"signal":null}
+{"link":"none","outcome":"exited","ms":1,"beforeHostKill":true,"exitCode":0,"signal":null}
+{"link":"none","outcome":"exited","ms":1,"beforeHostKill":true,"exitCode":0,"signal":null}
+{"link":"open","outcome":"still running","ms":5002,"beforeHostKill":false,"exitCode":null,"signal":null}
+{"link":"open","outcome":"still running","ms":5002,"beforeHostKill":false,"exitCode":null,"signal":null}
+{"link":"open","outcome":"still running","ms":5006,"beforeHostKill":false,"exitCode":null,"signal":null}
+{"link":"open","outcome":"still running","ms":5004,"beforeHostKill":false,"exitCode":null,"signal":null}
+{"link":"open","outcome":"still running","ms":5001,"beforeHostKill":false,"exitCode":null,"signal":null}
+{"link":"closed","outcome":"exited","ms":1,"beforeHostKill":true,"exitCode":0,"signal":null}
+{"link":"closed","outcome":"exited","ms":1,"beforeHostKill":true,"exitCode":0,"signal":null}
+{"link":"closed","outcome":"exited","ms":1,"beforeHostKill":true,"exitCode":0,"signal":null}
+{"link":"closed","outcome":"exited","ms":1,"beforeHostKill":true,"exitCode":0,"signal":null}
+{"link":"closed","outcome":"exited","ms":1,"beforeHostKill":true,"exitCode":0,"signal":null}
+{"link":"closed-now","outcome":"exited","ms":1,"beforeHostKill":true,"exitCode":0,"signal":null}
+{"link":"closed-now","outcome":"exited","ms":1,"beforeHostKill":true,"exitCode":0,"signal":null}
+{"link":"closed-now","outcome":"exited","ms":1,"beforeHostKill":true,"exitCode":0,"signal":null}
+{"link":"closed-now","outcome":"exited","ms":1,"beforeHostKill":true,"exitCode":0,"signal":null}
+{"link":"closed-now","outcome":"exited","ms":1,"beforeHostKill":true,"exitCode":0,"signal":null}
+{"link":"pooled","outcome":"exited","ms":1,"beforeHostKill":true,"exitCode":0,"signal":null}
+{"link":"pooled","outcome":"exited","ms":1,"beforeHostKill":true,"exitCode":0,"signal":null}
+{"link":"pooled","outcome":"exited","ms":2,"beforeHostKill":true,"exitCode":0,"signal":null}
+{"link":"pooled","outcome":"exited","ms":1,"beforeHostKill":true,"exitCode":0,"signal":null}
+{"link":"pooled","outcome":"exited","ms":1,"beforeHostKill":true,"exitCode":0,"signal":null}
+{"link":"host-pooled","outcome":"exited","ms":1,"beforeHostKill":true,"exitCode":0,"signal":null}
+{"link":"host-pooled","outcome":"exited","ms":1,"beforeHostKill":true,"exitCode":0,"signal":null}
+{"link":"host-pooled","outcome":"exited","ms":1,"beforeHostKill":true,"exitCode":0,"signal":null}
+{"link":"host-pooled","outcome":"exited","ms":1,"beforeHostKill":true,"exitCode":0,"signal":null}
+{"link":"host-pooled","outcome":"exited","ms":1,"beforeHostKill":true,"exitCode":0,"signal":null}

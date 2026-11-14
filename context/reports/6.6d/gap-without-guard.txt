@@ -1,0 +1,20 @@
+bun test v1.4.3 (c6da4a4d3)
+
+tests/sandbox.test.ts:
+567 |       }
+568 |       s.timeouts = [];
+569 |       if (s.state === "unhealthy") setState(s, "ready");
+570 |       const message = `${scope.thread}: ${failed.message ?? "error"}`;
+571 |       const why = ThreadSaid.safeParse(answer.error);
+572 |       if (!why.success) throw new ThreadUnavailable(message);
+                                    ^
+error: probe-net: probe-net's sandbox went away
+      at call (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/src/sandbox/sandboxes.ts:572:31)
+      at async <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/sandbox.test.ts:272:24)
+(fail) the process lifecycle (16 F02) > a call handed a worker just as its stop begins is answered by a fresh worker, never the dying one [636.20ms]
+
+ 0 pass
+ 47 filtered out
+ 1 fail
+ 1 expect() calls
+Ran 1 test across 1 file. [1290.00ms]

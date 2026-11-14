@@ -28,17 +28,34 @@ function table(name: string) {
   });
 }
 
+// A host boots in a few seconds, but under load it can take longer than Bun's 5 s default: set up waits for it, so it gets 30 s.
+const SET_UP = 30_000;
 type Host = Awaited<ReturnType<typeof boot>>;
 let n = 0;
 const fresh = () => `cmd-${Date.now()}-${n++}`;
+// Waits for a state the host reaches on its own (an orb connecting, a mission filling or closing). A test reads
+// the state only after this, so it never asserts on a state the host hasn't reached yet, which load makes common.
+async function until(check: () => Promise<boolean>, what: string, ms = 10_000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await check()) return;
+    await Bun.sleep(20);
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
 
 async function boot(env: Record<string, string> = {}, dir = mkdtempSync(join(tmpdir(), "agentix-p-"))) {
   const proc = Bun.spawn(["bun", "run", FIXTURE], {
     env: { ...process.env, AGENTIX_DATA_DIR: dir, AGENTIX_PORT: "0", ...env },
     stdout: "pipe",
-    stderr: "ignore",
+    stderr: "pipe",
   });
   hosts.push(proc);
+  // The host's last words on stderr, so a boot that never listens says why, instead of hanging the test.
+  let stderr = "";
+  (async () => {
+    for await (const c of proc.stderr as ReadableStream<Uint8Array>) stderr = (stderr + new TextDecoder().decode(c)).slice(-800);
+  })();
   let port = 0;
   let onListen!: () => void;
   let onOpen!: () => void;
@@ -59,13 +76,23 @@ async function boot(env: Record<string, string> = {}, dir = mkdtempSync(join(tmp
       }
     }
   })();
-  await listening;
+  await Promise.race([
+    listening,
+    proc.exited.then((code) => {
+      throw new Error(`the host exited (${code}) before listening: ${stderr.trim()}`);
+    }),
+    Bun.sleep(15_000).then(() => {
+      throw new Error(`the host didn't listen within 15 s: ${stderr.trim()}`);
+    }),
+  ]);
   const token = () => readFileSync(join(dir, "api.token"), "utf8");
   const call = async (method: string, path: string, body?: unknown, auth = true) => {
+    // A request that never answers fails here, by name, rather than as a test timeout with no reason.
     const res = await fetch(`http://127.0.0.1:${port}${path}`, {
       method,
       headers: auth ? { authorization: `Bearer ${token()}` } : {},
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(10_000),
     });
     return { status: res.status, body: (await res.json()) as any };
   };
@@ -95,12 +122,7 @@ describe("orb", () => {
     const s = await sectorOn(h);
     const body = orbBody(s.id, fresh(), extensions);
     const orb = (await h.call("POST", "/orbs", body)).body;
-    if (state === "connected") {
-      for (let i = 0; i < 200; i++) {
-        if ((await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected") break;
-        await Bun.sleep(20);
-      }
-    }
+    if (state === "connected") await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", `orb ${orb.id} to connect`);
     if (state === "archived") await h.call("POST", `/orbs/${orb.id}/archive`);
     return { h, id: orb.id as number, body, orb };
   }
@@ -147,7 +169,7 @@ describe("orb", () => {
     real = await boot({ AGENTIX_THREADS_DIR: threads, CONNECT: "real" });
     await off.opened;
     await real.opened;
-  });
+  }, SET_UP);
   for (const row of table("orb")) {
     for (const [state, want] of Object.entries(row.cells)) {
       if (want === "—") continue;
@@ -198,7 +220,7 @@ describe("sector", () => {
   test("set up", async () => {
     h = await boot();
     await h.opened;
-  });
+  }, SET_UP);
   for (const row of table("sector")) {
     for (const [state, want] of Object.entries(row.cells)) {
       if (want === "—") continue;
@@ -227,7 +249,7 @@ describe("network", () => {
   test("set up", async () => {
     h = await boot({ AGENTIX_THREADS_DIR: threads });
     await h.opened;
-  });
+  }, SET_UP);
   for (const row of table("network")) {
     for (const [mode, want] of Object.entries(row.cells)) {
       test(`${row.label} · ${mode}`, async () => {
@@ -369,17 +391,18 @@ describe("mission", () => {
 
   async function freshOrb() {
     const o = (await h.call("POST", "/orbs", { command_id: fresh(), sector_id: sector.id, name: "M", network: "fault-net", extensions: ["fault-dex"] })).body;
-    for (let i = 0; i < 200 && (await h.call("GET", `/orbs/${o.id}`)).body.state !== "connected"; i++) await Bun.sleep(15);
+    await until(async () => (await h.call("GET", `/orbs/${o.id}`)).body.state === "connected", `orb ${o.id} to connect`);
     return o;
   }
-  // A venue that loses the message holds each state still, because the sweep is off here.
+  // A venue that loses the message holds each state still, because the sweep is off here. The others settle on
+  // their own (a fill, a close), so this waits for the state asked for, rather than reading it once right after the call.
   async function missionIn(state: string) {
     const orb = await freshOrb();
     const assets = state === "opening" ? ["x:lost_request-ok", "x:USDC"] : state === "closing" ? ["x:ok-lost_request", "x:USDC"] : ["x:ok-ok", "x:USDC"];
     const body = { command_id: fresh(), orb_id: orb.id, trade: { spot: { assets, side: "buy", qty: QTY } } };
     const m = (await h.call("POST", "/missions", body)).body;
     if (state === "closing" || state === "closed") await h.call("POST", `/missions/${m.id}/close`, {});
-    expect((await h.call("GET", `/missions/${m.id}`)).body.state).toBe(state);
+    await until(async () => (await h.call("GET", `/missions/${m.id}`)).body.state === state, `mission ${m.id} to be ${state}`);
     return { id: m.id as number, body, orb, assets };
   }
   const ACTIONS: Record<string, (state: string) => Promise<number>> = {
@@ -417,13 +440,13 @@ describe("mission", () => {
     h = await boot({ AGENTIX_THREADS_DIR: threads, CONNECT: "real", CALL_MS: "120", SWEEP_MS: "100000000" });
     await h.opened;
     sector = await sectorOn(h);
-  });
+  }, SET_UP);
   for (const row of table("mission")) {
     for (const [state, want] of Object.entries(row.cells)) {
       test(`${row.label} · ${state}`, async () => {
         expect(ACTIONS[row.label]).toBeDefined();
         expect(await ACTIONS[row.label]!(state)).toBe(Number(want));
-      }, 15_000);
+      }, 30_000);
     }
   }
 });
@@ -438,13 +461,14 @@ describe("kills", () => {
   test("set up", async () => {
     h = await boot({ AGENTIX_THREADS_DIR: threads, CONNECT: "real", CALL_MS: "2000", SWEEP_MS: "100000000" });
     await h.opened;
-  });
+  }, SET_UP);
   // A fresh sector with a live mission, then the kill under test.
   async function under(state: string) {
     const sector = await sectorOn(h);
     const o = (await h.call("POST", "/orbs", { command_id: fresh(), sector_id: sector.id, name: "M", network: "fault-net", extensions: ["fault-dex"] })).body;
-    for (let i = 0; i < 200 && (await h.call("GET", `/orbs/${o.id}`)).body.state !== "connected"; i++) await Bun.sleep(15);
+    await until(async () => (await h.call("GET", `/orbs/${o.id}`)).body.state === "connected", `orb ${o.id} to connect`);
     const m = (await h.call("POST", "/missions", { command_id: fresh(), orb_id: o.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } } })).body;
+    await until(async () => (await h.call("GET", `/missions/${m.id}`)).body.state === "live", `mission ${m.id} to be live`);
     const press = (scope: unknown, level: string) => h.call("POST", `/sectors/${sector.id}/kill`, { scope, level, why: "r" });
     if (state === "orb reduce") await press({ kind: "orb", id: o.id }, "reduce");
     if (state === "sector reduce") await press({ kind: "sector", id: sector.id }, "reduce");
@@ -475,7 +499,7 @@ describe("kills", () => {
       test(`${row.label} · ${state}`, async () => {
         expect(ACTIONS[row.label]).toBeDefined();
         expect(await ACTIONS[row.label]!(state)).toBe(Number(want));
-      }, 15_000);
+      }, 30_000);
     }
   }
 });
@@ -498,7 +522,19 @@ describe("host", () => {
     await first.opened;
     await first.call("POST", "/orbs", orbBody((await sectorOn(first)).id));
     await stop(first);
-    if (state === "recovering") return boot({ RECOVER_MS: "4000" }, dir);
+    // Asks the host its state; false while it isn't listening yet, so a wait can poll through the boot.
+    const stateIs = (h: Host, want: string) => async () => {
+      try {
+        return (await h.call("GET", "/health", undefined, false)).body.state === want;
+      } catch {
+        return false;
+      }
+    };
+    if (state === "recovering") {
+      const h = await boot({ RECOVER_MS: "4000" }, dir);
+      await until(stateIs(h, "recovering"), "the host to be recovering");
+      return h;
+    }
     if (state === "open") {
       const h = await boot({}, dir);
       await h.opened;
@@ -508,11 +544,7 @@ describe("host", () => {
     await h.opened;
     await Bun.sleep(150);
     h.proc.kill("SIGTERM");
-    for (let i = 0; i < 100; i++) {
-      const s = await h.call("GET", "/health", undefined, false);
-      if (s.body.state === "draining") break;
-      await Bun.sleep(10);
-    }
+    await until(stateIs(h, "draining"), "the host to be draining");
     return h;
   }
   for (const row of table("host")) {

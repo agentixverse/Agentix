@@ -337,35 +337,36 @@ Gone after this step: the hand-written zod shapes in `packages/spec/shapes/`.
 
 ---
 
-#### 6.6d Sandbox stops without the two-second wait
+#### 6.6d What holds a stopping sandbox open, measured
 
-**What it is.** Every sandbox stop in a test run takes the two-second fallback to SIGKILL: about 800 stops in a full run of host-old. workerd exits at once on SIGTERM when nothing holds it; the host's idle link to each sandbox holds it (context/reports/leak.md). Close that link first.
+**What it is.** Every sandbox stop in a test run takes the two-second fallback to SIGKILL: about 800 stops in a full run of host-old. This step finds why, and finds that closing the link early is not safe. The speedup itself moves to 10.2 (the manager's call, 2026-11-14, delegated by you), because doing it without losing a reply needs a protocol change.
 
 **Size.** medium
 
-**Order.** Any time. It touches only `host-old/src/sandbox/`, so it can run in its own worktree beside the composer steps, but not beside another host-old lane or a full run.
+**Order.** Any time. It touches only `host-old`, so it can run beside the composer steps, but not beside another host-old lane or a full run.
 
-**Read first.** `context/reports/leak.md`, "Stop time" · `host-old/src/sandbox/sandboxes.ts`, `stop()` and `STOP_WAIT_MS`
+**Read first.** `context/reports/leak.md`, "Stop time" · `context/reports/6.6d.md` · `host-old/src/sandbox/sandboxes.ts`, `stop()` and `STOP_WAIT_MS`
 
 **Finished shape.**
 
 Exists after this step:
-- A sandbox's stop closes the host's link to it, then sends SIGTERM, and SIGKILL only after the wait.
-- The signal workerd honours, cited from workerd's own source, in the report.
+- The spike's answer, in `context/reports/6.6d.md`: an idle kit link holds workerd open through SIGTERM, and with it closed workerd exits in 1 to 3 ms; SIGTERM is workerd's one drain signal, cited from its own source.
+- Why closing the link first is not safe today: a thread can start a call to the host, or a host binding request, at any moment, including as part of a call already in flight, and the kit protocol carries no parent context or quiet acknowledgement, so no count or quiet check can prove that nothing more will come. The link-first change was built, found to drop such replies, and reverted; the stop is as it was.
+- The run backstop names each surviving worker by its command and each surviving socket folder by its data folder, and still fails the run.
 
-Gone after this step: the two-second wait on a normal stop.
+Gone after this step: nothing. The two-second wait stays until 10.2.
 
 **Spikes.**
-1. *What holds workerd open?* Stop one sandbox with its link closed and with it open, and time both. Decides: if closing the link isn't enough, the report names what else holds it before the code changes.
+1. *What holds workerd open?* Done: the idle link, and nothing else measured.
 
 **Do.**
-- [ ] The spike.
-- [ ] Close the link before SIGTERM.
-- [ ] Measure a full host-old run before and after.
+- [x] The spike.
+- [x] Close the link before SIGTERM: built, and reverted for the reason above.
+- [x] A full host-old run after the revert: 910 pass, 0 fail, 1,818 s, no `workerd` and no `agx-*` left.
 
 **Waits on you.** Nothing.
 
-**Done when.** In `sandbox.test.ts` and `deployments.test.ts`, no normal stop reaches SIGKILL, counted from the host's log; a full host-old run passes with no `workerd` and no `agx-*` folder left, and the report gives its time before and after.
+**Done when.** The report gives the spike, the reason the speedup is not safe, the protocol it needs, and its deterministic cases; a full host-old run passes with no `workerd` and no `agx-*` folder left; 10.2 owns the speedup.
 
 ---
 
@@ -386,7 +387,7 @@ Exists after this step:
 - The catch: `{ "retry": n }`, `{ "back": "<title>" }`, `"end_group"` or `"up"` (composer/overview.17; strategy-file "A block"). A retry is a new try with a new id (runtime.8).
 - Errors climb from the block to its group, the strategy, the scout, then you (composer/overview.18). At the top the runtime adds a `block.failed` message to the outbox. A formula that can't say adds `block.cant_say`, and a block of a type it can't read adds `block.unknown` ([the journal room](../docs/reference/threads/rooms/journal.mdx), "The narrative types"; overview.11). 6.7d sends the outbox's messages.
 - A close is retried and never dropped; after 3 failed tries the runtime's commit carries a `close_failed` report for the host to raise (composer/overview.19; the kill reason is `close_failed` in kill-switch's registry, raised by the host in 6.8b).
-- `packages/composer/src/check.rs`: every check in runtime.15's table, run by `check(file, surface)` and again by `load`, each refusal naming the block's number and the reason. It calls the checks 6.4a to 6.4c and 6.5 already built (6.4c wrote this file with the dead-end checks and the limits; this step adds the rest of the table) (selectors exist, every `if` ends in `else`, no way out, every ask has a deadline and a catch, cost) and adds the one no earlier step owns: no block reads itself through any path.
+- `packages/composer/src/check.rs`: every check in runtime.15's table, run by `check(file, surface)` and again by `load`, each refusal naming the block's number and the reason. It calls the checks 6.4a to 6.4c and 6.5 already built (6.4c wrote this file with the dead-end checks and the limits; this step adds the rest of the table) (selectors exist, every `if` ends in `else`, no way out, every ask has a deadline and a catch, cost) and adds the ones no earlier step owns: no block reads itself through any path, and a range's `normal` is no wider than its `limit` (block.ts:104, which only the zod source refused until 6.6c made JSON Schema the source; the strategy-news-exit case then expects `check` to refuse it).
 - `packages/spec/shapes/composer.refusal.ts` and its schema.
 - `packages/spec/cases/runtime-asks.json`, `runtime-guards.json`, `runtime-checks.json`.
 
@@ -688,7 +689,7 @@ Exists after this step:
 - The schedule: on each tick of the strategy file's `explore`, if none of the deployment's missions is `exploring` and the door's pre-check of the caps passes, the host mints a mission id, writes `mission.started` and hands the composer a `mission` event (missions.2, missions.3, missions.5; runtime "Events", the `mission` row).
 - The scout hears its mission's `block.notified`, `block.asked` and `block.failed`, and its four block tools reach the composer as `agent` events (agent-channel.6; agents "The scout").
 - The host raises the kill `close_failed` (mission scope, `reduce`, lifted by the user) when the composer reports a close failed 3 times; the kill opens an issue (composer/overview.19; reconciliation.1; kill-switch's registry, `close_failed`).
-- Each deployment keeps the hash of the surface it was checked against; a thread update that changes a room or tool it reads waits for you, and the deployment keeps running on the old shapes (connections rule 13; decision 9).
+- Each deployment keeps the hash of the surface it was checked against; a thread update that changes a room or tool it reads waits for you, and the deployment keeps running on the old shapes (connections rule 13; decision 9). Before a deployment is loaded or restarted, the host runs `check(file, surface)` against the exact installed surface whose hash it records and refuses deployment if that check fails; `load(file, saved)` alone checks only the file and cannot establish installed names or types.
 
 Gone after this step: nothing yet. Today's deployments still run on the old engine until 6.8c moves them.
 
@@ -701,12 +702,12 @@ Gone after this step: nothing yet. Today's deployments still run on the old engi
 - [ ] One program per deployment, with restart from the last commit.
 - [ ] The explore schedule, one exploration at a time, no new one past a cap; `mission.started` moved onto it.
 - [ ] The scout hearing block messages, its tools as `agent` events, and `close_failed`.
-- [ ] The surface's hash kept per deployment.
+- [ ] The surface checked before deployment and restart, and its hash kept per deployment.
 
 **Waits on you.** Decisions 9, 26 and 30.
 
 **Done when.**
-- `bun test host-old/tests/composer-host.test.ts` (new) proves: a strategy file deployed now runs on the composer and opens a trade on a paper orb; the schedule starts nothing while a mission is still exploring (missions.2); a program restarted between Commit and Send sends its outbox once; a close that fails three times raises `close_failed` and opens an issue; a thread update that changes a room's body leaves the deployment on the old shape and waiting for you.
+- `bun test host-old/tests/composer-host.test.ts` (new) proves: a strategy file deployed now runs on the composer and opens a trade on a paper orb; the schedule starts nothing while a mission is still exploring (missions.2); a program restarted between Commit and Send sends its outbox once; a close that fails three times raises `close_failed` and opens an issue; a thread update that changes a room's body leaves the deployment on the old shape and waiting for you; a file with an invalid installed room or tool is refused before load, including on restart.
 
 ---
 
@@ -1790,6 +1791,7 @@ Exists after this step:
 - One live connection per sandbox, if the streams need it.
 - The open of a large `exchangeInfo` (2.5 MB on Binance) under its target.
 - A composer cycle for 50 coins under 5 ms: nearly 10 ms in workerd today (9,740 µs), the trend-trade's four formulas for each coin, 288,000 runs over a day in about 14 seconds (build plan 6.5, spike 2). Each run builds a fresh CEL context, registering the five list functions and converting the JSON, so that is the first thing to measure.
+- A sandbox stop without the two-second wait, about 800 stops in a full host-old run (6.6d). It needs a quiet acknowledgement in the kit: the host asks a thread to quiesce, the thread acks only once it starts no new work and every accepted call and its nested calls have ended, nested calls carry their parent's id, host bindings are counted, all under one deadline; a missing ack falls back to SIGTERM, 2 s, SIGKILL. The deterministic cases are in `context/reports/6.6d.md`; a timed-out call is an unknown outcome, never a cancel.
 - The reply limit, today 64 KB (`host-old/src/agents/reads.ts:22`), set from the largest real reply seen, with tools rule 9 and the journal's `agent.read` row changed to the new number if it changes.
 
 Gone after this step:
@@ -2480,7 +2482,7 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | Values and balances | `POST /sectors/:id/value`, `GET /orbs/:id/balances` | views in USD with `as_of` and coverage (8.1a), and the same sums at the door (8.1b) | 8.1a, 8.1b |
 | The journal | `GET /sectors/:id/journal`, `GET /sectors/:id/stream` | the mission on every entry, the story entries, a room per mission, and the journal as the scout's only memory. Truthful views over it | 6.7a, 6.7b, 8.1a |
 | Strategies | `POST /templates`, `POST /deployments`, `GET /deployments/:id`, `POST /deployments/:id/approve`, `POST /deployments/:id/decline`, `POST /deployments/:id/pause`, `POST /deployments/:id/resume`, `POST /deployments/:id/undeploy` | the composer: a tree of blocks, connections, selectors, the chart, and missions that explore and go live. No longer under one orb. A trade you ask for. Fitting. An exit that reads a room whose only publisher was revoked holds (composer rule 11). Screens, drawing undeploy's question from its refusal | 6.1a to 6.10b, 7.1, 7.2a, 7.2b, 7.3, 9.2e |
-| The strategy's shapes | `packages/spec/shapes/` and `packages/spec/schemas/`: the strategy file, connections, blocks, groups and the composer's call values, held by `bun test` in `packages/spec` | drawn by the studio (9.2e). Duplicate titles are now refused by `check` (6.4a); the other two rules only the zod source refuses must be said again (6.6b, 8.2a). The strategy file page "Settled" once decisions 1, 2, 3 and 17 are answered. Written as JSON Schema, with the TypeScript made from it (6.6c) | 6.6b, 6.6c, 8.2a, 9.2e |
+| The strategy's shapes | `packages/spec/shapes/` and `packages/spec/schemas/`: the strategy file, connections, blocks, groups and the composer's call values, held by `bun test` in `packages/spec` | drawn by the studio (9.2e). Duplicate titles are now refused by `check` (6.4a); the rules only the zod source refused move with 6.6c: titles alike (6.4a) and an if's last branch (6.4b) are already the composer's, and a range's normal within its limit is 6.6b's check. The strategy file page "Settled" once decisions 1, 2, 3 and 17 are answered. Written as JSON Schema, with the TypeScript made from it (6.6c) | 6.6b, 6.6c, 9.2e |
 | The bus's shapes | `packages/spec/shapes/` (`room`, `error`, `manifest`, `rooms/`, `tools/`, `journal`) and their schemas, imported by host-old as `@agentix/spec`: the manifest, the market tools, the report, the statement, the asset list and the journal's writer types; the manifest's old bus fields gone, the spot order's own `type` and `stop_loss` inside the host, and host-old's own report and statement fields on the pages (6.2e) | the journal types still written in their old shape moved to the page's (6.7b, 6.7c, 6.8b). A room's message as one body in its shape, with no item ids, `last` or gaps (6.7e). Written as JSON Schema (6.6c) | 6.6c, 6.7b, 6.7c, 6.7e, 6.8b |
 | The docs test themselves | `bun test` in `packages/spec`: `closure.test.ts` (checks 1, 2, 7 and 8, rule numbering, and every page's cases named), `examples.test.ts` (every JSON example in the reference checked against its schema), and a field snippet per shape in `docs/snippets/schema/` | the case files the Cases pages name, each written by the step its page names (6.3, 6.4b (built), 6.5, 6.6a, 6.7c, 6.7d, 9.2a, 12.3a); field tables beyond the tool pages made from snippets as their shapes gain the tables' words (each owning step) | 6.3, 6.5, 6.6a, 6.7c, 6.7d, 9.2a, 12.3a |
 | The composer's crate | `packages/composer`: one `wasm32-unknown-unknown` module with every library the composer will use, `check` refusing a file its schema refuses with the block's number, its other calls as stubs, tree numbering and selector matching and save checks (6.4a), formulas with `$()`, the five list functions, the cost limit and the names each reads, and `threshold` (6.5), on one engine, vendored cel-core c0ae6f9 + chrono default-features off, with its type checker, every name typed from its schema, stores typed in the order they read each other with unsettled cycles refused, selector stores typed across the blocks found, comparisons mixing whole numbers and decimals exactly, and a module that imports nothing, checked at each build (6.3c), the connections read with the surface, their four names, the wake rules, `each` with `{ jobs }`, and the trade connection's checks (6.3), a whole-number literal above 2^53 refused (6.3), blocks and groups run over one pass of a mission with their seven states, `bound`, sets at commit, `no_return`, the catches, and the order and `if` checks at save (6.4b), stores written by `keep` within 16 values of 1 KB, `on_pass` setting only `active`, the dead-end checks and the tree's limits (6.4c), structs made from the schemas, and `agx.json` with its four bindings; `cargo test` and `bun run build:composer` | vendored cel-core c0ae6f9 + chrono default-features off; moves to a released cel-core once PR 75 and the chrono change are upstream (a phase 12 step, written when both are released); a pass's holdings and in-flight, from the mission's door events, and the copies of a group under `each` (line rule 2) (6.6a); the door taking an `if`'s ask to close an old branch's trades (6.8a); the loop behind `load`, `take`, `next` and `answer` (6.6a, 6.6b); the agent channel's binding, named `agentix:agent` here, on its page (6.7d); run by the host in workerd, its manifest read, and the strategy cases run through the built module in `bun run test` (6.8b) | 6.6a, 6.6b, 6.7d, 6.8a, 6.8b, 12 |
