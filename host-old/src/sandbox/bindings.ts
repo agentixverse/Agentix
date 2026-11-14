@@ -24,7 +24,7 @@ export const BINDINGS = {
 export default (env) => new Storage(env.host);`,
   /**
    * The thread's own files, by key, in a format of its choosing: bars it keeps, a cache (store rules 1 and 3).
-   * One store per thread, across its orbs. A write past 100 MB fails, saying so (rule 2).
+   * One store per thread, across its orbs. A write past 100 MiB fails, saying so (rule 2).
    */
   store: `class Store {
   #host;

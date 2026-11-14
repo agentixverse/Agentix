@@ -759,6 +759,39 @@ describe("the store", () => {
     expect((await put(w.db, "a", "x".repeat(90), 100)).status).toBe(204);
     expect(STORE_QUOTA_BYTES).toBe(100 * 1024 * 1024);
   });
+
+  // A body of `chunks` KiB chunks. `pulled` counts the chunks the route read; the stream is pulled only when read.
+  const counting = (chunks: number) => {
+    const seen = { pulled: 0 };
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          if (seen.pulled >= chunks) return controller.close();
+          seen.pulled++;
+          controller.enqueue(new Uint8Array(1024).fill(120));
+        },
+      },
+      { highWaterMark: 0 }
+    );
+    return { body, seen };
+  };
+
+  test("a write declared over the thread's limit is refused with nothing read", async () => {
+    // proves: threads/bindings/store.2
+    const w = world();
+    const { body, seen } = counting(50);
+    const req = new Request("http://host/store?key=big", { method: "PUT", body, headers: { "content-length": String(50 * 1024) } } as RequestInit);
+    expect((await storeRoute(w.db, "rain", req, 10 * 1024)).status).toBe(507);
+    expect(seen.pulled).toBe(0);
+  });
+
+  test("a write that turns out over the thread's limit is refused as soon as its count passes it", async () => {
+    // proves: threads/bindings/store.2
+    const w = world();
+    const { body, seen } = counting(50);
+    expect((await storeRoute(w.db, "rain", new Request("http://host/store?key=big", { method: "PUT", body }), 10 * 1024)).status).toBe(507);
+    expect(seen.pulled).toBe(11); // ten KiB fit; the eleventh chunk takes it over
+  });
 });
 
 describe("a venue that pushes", () => {

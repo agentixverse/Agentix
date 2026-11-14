@@ -90,7 +90,7 @@ function workerdBinary(): string | null {
 // Unix sockets, not ports: nothing listens on TCP, so nothing else on the machine can dial a
 // worker (16 F03). macOS caps a socket path at 104 characters, so they can't live in the data
 // folder. The folder is private; if someone else made it, we refuse rather than use it.
-/** A thread's store holds at most this much, across its keys (store rule 2; decision 45). */
+/** A thread's store holds at most this many bytes, across its keys: 100 MiB (store rule 2; decision 45). */
 export const STORE_QUOTA_BYTES = 100 * 1024 * 1024;
 
 /** The store's routes, for one thread: one store per thread, whatever orb its sandbox is for. */
@@ -112,7 +112,9 @@ export async function storeRoute(d: Database, thread: string, req: Request, quot
     return new Response(null, { status: 204 });
   }
   if (req.method === "PUT") {
-    const value = await req.text();
+    // Counted as it arrives: a value over the quota is refused with nothing read past it (capped.ts). The quota is bytes.
+    const value = await readCapped(req.body, declaredLength(req.headers), quota);
+    if (value === null) return new Response(storeFull(thread, quota), { status: 507 });
     const size = Buffer.byteLength(value) + Buffer.byteLength(key);
     const wrote = d.transaction(() => {
       const used = row(z.object({ n: z.number() }), d.query("SELECT COALESCE(SUM(size), 0) AS n FROM thread_store WHERE thread = ? AND key != ?").get(thread, key))?.n ?? 0;
@@ -120,10 +122,13 @@ export async function storeRoute(d: Database, thread: string, req: Request, quot
       d.query("INSERT INTO thread_store (thread, key, value, size, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (thread, key) DO UPDATE SET value = excluded.value, size = excluded.size, updated_at = excluded.updated_at").run(thread, key, value, size, Date.now());
       return true;
     })();
-    return wrote ? new Response(null, { status: 204 }) : new Response(`${thread}'s store is full: 100 MB a thread`, { status: 507 });
+    return wrote ? new Response(null, { status: 204 }) : new Response(storeFull(thread, quota), { status: 507 });
   }
   return new Response("method not allowed", { status: 405 });
 }
+
+/** The one refusal for a write past a thread's quota, the same whether the body or the total is what's over. */
+const storeFull = (thread: string, quota: number) => `${thread}'s store is full: a thread keeps at most ${quota} bytes`;
 
 /** The tools that only read (tools "The tools"): routine, so a thread's shut gate holds them. */
 const READ_TOOLS = new Set(["bars", "quote", "depth", "mark", "funding", "items", "instruments", "status", "statement"]);

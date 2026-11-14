@@ -140,7 +140,8 @@ Until those land, the composer refuses commits over 5,000,000 units even though 
 
 **Left alone, on purpose:**
 - `docs/reference/threads/bindings/secrets.mdx` row 25 ("one thread on one orb: at most 16 MiB") is about secrets' own total, not storage.
-- `storeRoute` (`sandboxes.ts`) still reads the whole `store` body before its 100 MB quota check, and decision 43's store limit (64 values of up to 1 MiB) isn't enforced in host-old yet. Those are the store lane's.
+- `storeRoute` (`sandboxes.ts`) now reads its value through the same counted reader, against its 100 MiB quota, in bytes, and refuses a declared-over value with nothing read (`sandbox.test.ts`, "the store"). `docs/reference/threads/bindings/store.mdx` rule 2 now states the limit as 100 MiB (104,857,600 bytes) and the unit.
+- Decision 43's store limit (64 values of up to 1 MiB) is the composer block's `keep` store, enforced in `packages/composer` (Worker 1). The host's `/store` route doesn't enforce it.
 
 ## Caveats
 

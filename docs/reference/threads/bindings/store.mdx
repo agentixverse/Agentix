@@ -3,7 +3,7 @@ title: "store"
 description: "Durable files of a thread's own."
 ---
 
-<Note>**Settled, partly built.** A binding of its own, one store per thread, 100 MB (build plan 6.2c). Read-only in a test is build plan 6.10a. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** A binding of its own, one store per thread, 100 MiB, counted in bytes (build plan 6.2c). Read-only in a test is build plan 6.10a. [How to read the spec](/reference/conventions).</Note>
 
 `store` gives a thread durable files of its own, such as a market thread's history.
 
@@ -17,7 +17,7 @@ description: "Durable files of a thread's own."
 ## Rules
 
 1. The format is the thread's choice.
-2. A thread's files count against a limit of 100 MB per thread. A write past it fails, and the thread is told.
+2. A thread's files count against a limit of 100 MiB per thread: 104,857,600 bytes, counted as the bytes of each key and value. A write past it is refused with 507 before the rest of it is read, and the thread is told. A write that replaces a key counts the new size, not both.
 3. It never holds the record of money.
 4. In a test, it is read-only.
 
