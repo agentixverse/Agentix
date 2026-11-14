@@ -38,10 +38,10 @@ The sizes are guesses, measured against what already happened: the old host, eve
 | Size | Steps in phases 6 to 11 | Each | All of them |
 |---|---|---|---|
 | Small | 2 | up to an hour | about 2 hours |
-| Medium | 16 | one to two hours | about 23.5 hours |
-| Large | 24 | two to four hours | about 72 hours |
+| Medium | 18 | one to two hours | about 26.5 hours |
+| Large | 25 | two to four hours | about 75 hours |
 
-**Phases 6 to 11, 42 steps, about 97.5 hours, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
+**Phases 6 to 11, 45 steps, about 103.5 hours, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
 
 When a step finishes, the history records how long it really took, and the guesses for the steps after it are corrected from that.
 
@@ -149,7 +149,7 @@ The docs are already written on the answer shown, so no step waits for your answ
 | 11 | "No return" and "drain" both mean "when this passes, switch those off". Do they become plain `set`? | **Decided 2026-11-14: yes,** as written: `no_return` stays its own field, since a selector can't say "every block before this one". There is no `drain`. Built so in 6.4b | — |
 | 12 | May the scout change a running strategy? | **Decided 2026-11-14: yes,** as written: only a value you bound to a range. Built so in 6.4b, where nothing but a `set` of `active` changes a running block | 6.7d |
 | 13 | How long does the runtime wait for a tool before going on without it? | **Decided 2026-11-14: yes, as written,** 2 seconds | 6.6a |
-| 14 | Events arrive faster than they are handled. What is dropped? | **Decided 2026-11-14: yes, as written,** waiting messages of one room merge into the newest. Nothing from the door, the scout or you is ever dropped | 6.6a |
+| 14 | Events arrive faster than they are handled. What is dropped? | **Decided 2026-11-14:** room data and clock ticks don't queue. Each connection holds its newest message, replaced on arrival, and a cycle reads what each holds when it starts. Door, agent, edit and mission events queue in order and are never merged or dropped (spike 1 of 6.6a showed merging into the newest loses items; the owner chose live slots). The room's message as its shape is 6.7e; shapes as JSON Schema is 6.6c | 6.6a |
 | 15 | Which data tools does the scout get? | **Decided 2026-11-13: yes, as written:** every tool that only reads, under its thread's name, plus one tool to listen to a room. The reading part is built in 6.2d; the listening tool is 6.7b's | 6.7b |
 | 16 | The scout is down while a block sends it a note. Kept or lost? | kept: the note is a journal entry | 6.7b, 6.7d |
 | 17 | What is in the first version and what waits? | **Decided 2026-11-12: yes,** the "In v1" table on each composer page | — |
@@ -300,6 +300,72 @@ Gone after this step: nothing. The old engine still runs every live deployment u
 **Done when.**
 - `cargo test --manifest-path packages/composer/Cargo.toml` passes `tests/cases.rs` with `runtime-cycle.json`, which proves: the same events fed twice give the same commits, byte for byte (composer/overview.20); a replayed event gives asks with the same ids (runtime.8); a program killed between Commit and Send sends the outbox after `load(file, saved)` (runtime "Cases", "The composer dies between Commit and Send").
 - `bun test` in `packages/spec` counts runtime.1 to runtime.8, runtime.10, runtime.12 to runtime.14, and runtime.16 as named by a test.
+
+---
+
+#### 6.6c Shapes written in JSON Schema
+
+**What it is.** Every shape in `packages/spec` is written once, as JSON Schema, and the TypeScript is made from it. Today the zod files are the source and the JSON is generated, so the TypeScript can refuse what the Rust composer accepts. The owner's call (2026-11-14): the contract crosses into Rust, so it is JSON.
+
+**Size.** medium
+
+**Order.** After 6.6a and before 6.6b, so 6.6b's new shapes are JSON from the start. It touches `packages/spec`, which 6.6a also edits, so it doesn't run beside it.
+
+**Read first.** [The conventions](../docs/reference/conventions.mdx), check 2 · this plan's ledger row "The strategy's shapes", which already names two rules only the zod source refuses · `packages/composer/src/block/order.rs`, which reads `spot.order.schema.json` directly
+
+**Finished shape.**
+
+Exists after this step:
+- `packages/spec/schemas/*.schema.json` are the source, written by hand, one file per shape, each with its `title` and `description`.
+- The TypeScript types, and any validator the host needs, are generated from them, as spike 1 decides. A test fails if a generated file differs from what the generator makes.
+- Every rule a zod file refused that JSON Schema can say is in the schema. Any it can't say is listed in the step's report with its owner (a `check` in the composer, or the host), never left only in TypeScript.
+- The docs snippets in `docs/snippets/schema/` are still made from the schemas.
+
+Gone after this step: the hand-written zod shapes in `packages/spec/shapes/`.
+
+**Spikes.**
+1. *Which generator?* Who reads a shape at run time: the host's routes parse with zod today. Try JSON Schema to zod, and JSON Schema to TypeScript types with a JSON Schema validator, on `strategy.schema.json` and `spot.order.schema.json`. Decides: the one whose output refuses exactly what the schema refuses, on the existing cases.
+
+**Do.**
+- [ ] The spike.
+- [ ] List every zod rule the JSON doesn't carry, and move each into the schema or to its owner.
+- [ ] Make the schemas the source; generate the TypeScript; a test that the generated files are current.
+
+**Waits on you.** Nothing; decided 2026-11-14.
+
+**Done when.** `bun test` in `packages/spec` passes on the generated TypeScript with every case file unchanged; `cargo test` in the composer passes; no file in `packages/spec/shapes/` is written by hand; the report lists each zod-only rule and where it now lives.
+
+---
+
+#### 6.6d Sandbox stops without the two-second wait
+
+**What it is.** Every sandbox stop in a test run takes the two-second fallback to SIGKILL: about 800 stops in a full run of host-old. workerd exits at once on SIGTERM when nothing holds it; the host's idle link to each sandbox holds it (context/reports/leak.md). Close that link first.
+
+**Size.** medium
+
+**Order.** Any time. It touches only `host-old/src/sandbox/`, so it can run in its own worktree beside the composer steps, but not beside another host-old lane or a full run.
+
+**Read first.** `context/reports/leak.md`, "Stop time" · `host-old/src/sandbox/sandboxes.ts`, `stop()` and `STOP_WAIT_MS`
+
+**Finished shape.**
+
+Exists after this step:
+- A sandbox's stop closes the host's link to it, then sends SIGTERM, and SIGKILL only after the wait.
+- The signal workerd honours, cited from workerd's own source, in the report.
+
+Gone after this step: the two-second wait on a normal stop.
+
+**Spikes.**
+1. *What holds workerd open?* Stop one sandbox with its link closed and with it open, and time both. Decides: if closing the link isn't enough, the report names what else holds it before the code changes.
+
+**Do.**
+- [ ] The spike.
+- [ ] Close the link before SIGTERM.
+- [ ] Measure a full host-old run before and after.
+
+**Waits on you.** Nothing.
+
+**Done when.** In `sandbox.test.ts` and `deployments.test.ts`, no normal stop reaches SIGKILL, counted from the host's log; a full host-old run passes with no `workerd` and no `agx-*` folder left, and the report gives its time before and after.
 
 ---
 
@@ -517,6 +583,44 @@ Gone after this step: nothing in the running host.
 **Waits on you.** Decisions 12, 16 and 27.
 
 **Done when.** `cargo test` passes `agent-channel.json`, which proves: a hundred news items while the scout thinks send one notify with a count of 99 (agent-channel.4); `fill("#pick-size", "size", 500)` on a `50..150` range is refused and the block keeps its value (fill.2); an answer after the deadline leaves the block as if it had said no (agent-channel.2). `bun test` in `packages/spec` counts agent-channel.2 to .7, select.1, read.1, fill.1 to .5 and set.1 to .3 as named. Agent-channel.9 is 6.7b's and .10 is 9.5's.
+
+---
+
+#### 6.7e A room's message is its shape
+
+**What it is.** A room's message is one body that never changes, fitting the room's JSON Schema, and each new message replaces the last. A room that needs a list puts one in its shape. The owner's call (2026-11-14). This replaces the generic list of items with ids, the listeners' `last`, and gaps.
+
+**Size.** large
+
+**Order.** Before 6.8a and 6.8b, which put the composer on the host.
+
+**Read first.** [Rooms](../docs/reference/threads/rooms/overview.mdx), rules 1 to 6 and 10, "Item", "Message" · [connections](../docs/reference/composer/connections.mdx), "The four names" and `last` · [the runtime](../docs/reference/composer/runtime.mdx), rules 12 and 13 as 6.6a rewrote them · `host-old/src/infrastructure/rooms.ts`, `take()` · the shipped rooms' shapes in `packages/spec/shapes/rooms/`
+
+**Finished shape.**
+
+Exists after this step:
+- A message is a small fixed envelope (room, source, sent, `time`, and `visible_at` where it differs) and one `body` fitting the room's schema. No item ids, no `last`, no gaps. The host keeps the newest message per room, as it does now.
+- Every room ships its schema, and a release whose room has none, or an empty one, is refused at install (rooms rule 13, built for topics in 6.3).
+- A room that needs history carries a list in its shape, with its longest length in the schema; or it declares a `history` tool.
+- Each shipped room's new shape (bars, quote, depth, statement, orders report, journal, clock), from spike 1.
+- The composer's names: a connection gives its message's `body`, `as_of` (the envelope's `time`) and `age`; `range` and the connection's `last` go. The type bridge (6.3c) reads the room's schema as the body.
+- The threads and the kit publish whole bodies; reconciliation, reflex and trading read the newest message as the whole truth.
+
+Gone after this step: rooms rules 3 to 6 as written; `take()` and its gap; `last` on connections and `subscribe`.
+
+**Spikes.**
+1. *What does each shipped room carry?* List every room, its readers, and whether any reader needs more than the newest message. Decides: each room's new shape, in a table for you, before any code changes.
+
+**Do.**
+- [ ] The spike and its table.
+- [ ] The rooms page, the connections page and the runtime page.
+- [ ] The envelope and the shipped rooms' shapes.
+- [ ] The router, the kit, the threads and the host's readers.
+- [ ] The composer's names and its cases.
+
+**Waits on you.** The table of room shapes from spike 1.
+
+**Done when.** `bun test` in `packages/spec` and `cargo test` pass with the new shapes; a full host-old run passes; a thread that publishes a body its room's schema refuses is refused; a strategy that reads `range` or sets `last` is refused at save, naming it.
 
 ---
 
@@ -2374,8 +2478,8 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | Values and balances | `POST /sectors/:id/value`, `GET /orbs/:id/balances` | views in USD with `as_of` and coverage (8.1a), and the same sums at the door (8.1b) | 8.1a, 8.1b |
 | The journal | `GET /sectors/:id/journal`, `GET /sectors/:id/stream` | the mission on every entry, the story entries, a room per mission, and the journal as the scout's only memory. Truthful views over it | 6.7a, 6.7b, 8.1a |
 | Strategies | `POST /templates`, `POST /deployments`, `GET /deployments/:id`, `POST /deployments/:id/approve`, `POST /deployments/:id/decline`, `POST /deployments/:id/pause`, `POST /deployments/:id/resume`, `POST /deployments/:id/undeploy` | the composer: a tree of blocks, connections, selectors, the chart, and missions that explore and go live. No longer under one orb. A trade you ask for. Fitting. An exit that reads a room whose only publisher was revoked holds (composer rule 11). Screens, drawing undeploy's question from its refusal | 6.1a to 6.10b, 7.1, 7.2a, 7.2b, 7.3, 9.2e |
-| The strategy's shapes | `packages/spec/shapes/` and `packages/spec/schemas/`: the strategy file, connections, blocks, groups and the composer's call values, held by `bun test` in `packages/spec` | drawn by the studio (9.2e). Duplicate titles are now refused by `check` (6.4a); the other two rules only the zod source refuses must be said again (6.6b, 8.2a). The strategy file page "Settled" once decisions 1, 2, 3 and 17 are answered | 6.6b, 8.2a, 9.2e |
-| The bus's shapes | `packages/spec/shapes/` (`room`, `error`, `manifest`, `rooms/`, `tools/`, `journal`) and their schemas, imported by host-old as `@agentix/spec`: the manifest, the market tools, the report, the statement, the asset list and the journal's writer types; the manifest's old bus fields gone, the spot order's own `type` and `stop_loss` inside the host, and host-old's own report and statement fields on the pages (6.2e) | the journal types still written in their old shape moved to the page's (6.7b, 6.7c, 6.8b) | 6.7b, 6.7c, 6.8b |
+| The strategy's shapes | `packages/spec/shapes/` and `packages/spec/schemas/`: the strategy file, connections, blocks, groups and the composer's call values, held by `bun test` in `packages/spec` | drawn by the studio (9.2e). Duplicate titles are now refused by `check` (6.4a); the other two rules only the zod source refuses must be said again (6.6b, 8.2a). The strategy file page "Settled" once decisions 1, 2, 3 and 17 are answered. Written as JSON Schema, with the TypeScript made from it (6.6c) | 6.6b, 6.6c, 8.2a, 9.2e |
+| The bus's shapes | `packages/spec/shapes/` (`room`, `error`, `manifest`, `rooms/`, `tools/`, `journal`) and their schemas, imported by host-old as `@agentix/spec`: the manifest, the market tools, the report, the statement, the asset list and the journal's writer types; the manifest's old bus fields gone, the spot order's own `type` and `stop_loss` inside the host, and host-old's own report and statement fields on the pages (6.2e) | the journal types still written in their old shape moved to the page's (6.7b, 6.7c, 6.8b). A room's message as one body in its shape, with no item ids, `last` or gaps (6.7e). Written as JSON Schema (6.6c) | 6.6c, 6.7b, 6.7c, 6.7e, 6.8b |
 | The docs test themselves | `bun test` in `packages/spec`: `closure.test.ts` (checks 1, 2, 7 and 8, rule numbering, and every page's cases named), `examples.test.ts` (every JSON example in the reference checked against its schema), and a field snippet per shape in `docs/snippets/schema/` | the case files the Cases pages name, each written by the step its page names (6.3, 6.4b (built), 6.5, 6.6a, 6.7c, 6.7d, 9.2a, 12.3a); field tables beyond the tool pages made from snippets as their shapes gain the tables' words (each owning step) | 6.3, 6.5, 6.6a, 6.7c, 6.7d, 9.2a, 12.3a |
 | The composer's crate | `packages/composer`: one `wasm32-unknown-unknown` module with every library the composer will use, `check` refusing a file its schema refuses with the block's number, its other calls as stubs, tree numbering and selector matching and save checks (6.4a), formulas with `$()`, the five list functions, the cost limit and the names each reads, and `threshold` (6.5), on one engine, vendored cel-core c0ae6f9 + chrono default-features off, with its type checker, every name typed from its schema, stores typed in the order they read each other with unsettled cycles refused, selector stores typed across the blocks found, comparisons mixing whole numbers and decimals exactly, and a module that imports nothing, checked at each build (6.3c), the connections read with the surface, their four names, the wake rules, `each` with `{ jobs }`, and the trade connection's checks (6.3), a whole-number literal above 2^53 refused (6.3), blocks and groups run over one pass of a mission with their seven states, `bound`, sets at commit, `no_return`, the catches, and the order and `if` checks at save (6.4b), stores written by `keep` within 16 values of 1 KB, `on_pass` setting only `active`, the dead-end checks and the tree's limits (6.4c), structs made from the schemas, and `agx.json` with its four bindings; `cargo test` and `bun run build:composer` | vendored cel-core c0ae6f9 + chrono default-features off; moves to a released cel-core once PR 75 and the chrono change are upstream (a phase 12 step, written when both are released); a pass's holdings and in-flight, from the mission's door events, and the copies of a group under `each` (line rule 2) (6.6a); the door taking an `if`'s ask to close an old branch's trades (6.8a); the loop behind `load`, `take`, `next` and `answer` (6.6a, 6.6b); the agent channel's binding, named `agentix:agent` here, on its page (6.7d); run by the host in workerd, its manifest read, and the strategy cases run through the built module in `bun run test` (6.8b) | 6.6a, 6.6b, 6.7d, 6.8a, 6.8b, 12 |
 | The law pages on the new design | `docs/reference/laws/state-machine.mdx` and `permutations.mdx`: missions that explore and go live, blocks with seven states, one scout with no state; `bun run state:check` | the new machines built, each held to its diagram: blocks (6.4b, built), the runtime's asks (6.6a, 6.6b), missions and the scout (6.7a to 6.7d); S1 to S13 and L1 to L3 checked on the real code by the simulator (11.1a to 11.1c) | 6.6a, 6.6b, 6.7a, 6.7b, 6.7c, 6.7d, 11.1a, 11.1b, 11.1c |
