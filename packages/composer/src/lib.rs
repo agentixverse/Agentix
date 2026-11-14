@@ -14,10 +14,12 @@
 //! Spec: context/build-plan.md, "The composer's shape" and "The composer's calls";
 //! docs/reference/composer/overview.mdx, rule 2.
 pub mod block;
+pub mod check;
 pub mod connection;
 pub mod file;
 pub mod formula;
 pub mod group;
+pub mod instance;
 pub mod select;
 pub mod shapes;
 pub mod tree;
@@ -40,6 +42,8 @@ pub fn check(file: &str, surface: &str) -> String {
         if let Some(tree) = serde_json::from_str::<Value>(file).ok().as_ref().and_then(tree::read) {
             refusals.extend(tree::titles(&tree));
             refusals.extend(select::check(&tree));
+            // Dead ends and the strategy's own limits (6.4c).
+            refusals.extend(check::check(&serde_json::from_str::<Value>(file).unwrap_or_default(), &tree));
             refusals.extend(group::when::check(&tree, &serde_json::from_str::<Value>(file).unwrap_or_default()));
             let doc: Value = serde_json::from_str(file).unwrap_or_default();
             let in_file = formula::check(&doc, &tree);

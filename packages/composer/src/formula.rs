@@ -339,6 +339,14 @@ impl Formula {
         !self.selectors.is_empty() || self.reads.iter().any(|n| n != "self") || walk(&self.expression)
     }
 
+    /// Whether it tests a field with `has()`, so it can answer before that field holds a value.
+    pub fn tests_presence(&self) -> bool {
+        fn walk(e: &SpannedExpr) -> bool {
+            matches!(e.node, Expr::MemberTestOnly { .. }) || kids(e).into_iter().any(walk)
+        }
+        walk(&self.expression)
+    }
+
     /// The names it reads in a store, as `self.store.<key>`: what a store's type waits on (6.3c).
     pub fn own_store_reads(&self) -> BTreeSet<String> {
         fn walk(e: &SpannedExpr, out: &mut BTreeSet<String>) {

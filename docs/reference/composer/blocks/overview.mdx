@@ -3,7 +3,7 @@ title: "Blocks"
 description: "What a strategy is made of. A tree of three kinds of block, held in three kinds of group."
 ---
 
-<Note>**Settled, partly built.** Built in the composer (build plan 6.4b): the properties, the seven states and every move, `bound`, the sets made at commit (rules 13 to 16), `no_return` (rule 8) and the catches, over one pass of a mission. Not built: the store's `keep` and the checks on `set` and `ask` (6.4c), and the loop that hands a pass its events (6.6a). [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built in the composer (build plan 6.4b): the properties, the seven states and every move, `bound`, the sets made at commit (rules 13 to 16), `no_return` (rule 8) and the catches, over one pass of a mission. The store and `keep`, the checks on `set` and `ask`, and the limits are built in 6.4c. Not built: the loop that hands a pass its events (6.6a). [How to read the spec](/reference/conventions).</Note>
 
 A strategy is a tree. Its leaves are blocks. Its other nodes are groups. Each block can be found by a selector.
 
@@ -105,7 +105,7 @@ A selector is a CSS-like selector. A block's type is its element name, its title
 
 | | Who writes it | How |
 |---|---|---|
-| Store | only its own block | its `keep` field, when it passes ([the strategy file](/reference/composer/strategy-file#a-block)) |
+| Store | only its own block | its `keep` field, when it passes ([the strategy file](/reference/composer/strategy-file#a-block)). A value its formula can't say, or over 1 KB, isn't written, and the trace says why. Another block reads it from the next event, since a pass sees one snapshot ([the runtime](/reference/composer/runtime#rules), rule 3) |
 | Properties, such as `active` | anyone allowed: the user, the scout, another block | `set(selector, property, value)` |
 
 A block makes a `set` when it passes: "when I pass, `set(".buys", "active", false)`". It is the same call the scout has ([`set`](/reference/composer/scout-tools/set)), checked the same way.
@@ -146,7 +146,7 @@ Clicking a block shows its fields, its properties, its store, its directions, an
 14. **Two sets of the same property on the same block in one pass: the later in tree order wins,** and both are traced.
 15. **A loop of sets can't run within a pass,** by rule 13. A block switched off by another, which switches it back, flips once per pass at most.
 16. **A block switched off while `waiting` keeps its ask:** what is at the door stays there. The answer is recorded, the block moves to `idle`, and its `on_pass` and `keep` don't run.
-17. **Any block may carry an `ask`.** One that can't be used, on a block that asks neither the door nor the scout, is refused at save (build plan 6.4c).
+17. **Any block may carry an `ask`.** One that can't be used, on a block that asks neither the door nor the scout, is refused at save (built in 6.4c).
 
 ## Example
 

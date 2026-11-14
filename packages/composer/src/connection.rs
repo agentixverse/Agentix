@@ -355,7 +355,7 @@ pub fn stores(doc: &Json, tree: &Tree<Node>, names: &BTreeMap<String, Name>) -> 
 }
 
 /// The groups of a graph's nodes that reach each other, each after the groups it reaches (Tarjan's).
-fn strongly_connected(edges: &[Vec<usize>]) -> Vec<Vec<usize>> {
+pub fn strongly_connected(edges: &[Vec<usize>]) -> Vec<Vec<usize>> {
     struct S<'a> { edges: &'a [Vec<usize>], index: Vec<Option<usize>>, low: Vec<usize>, on: Vec<bool>, stack: Vec<usize>, next: usize, out: Vec<Vec<usize>> }
     fn visit(s: &mut S, v: usize) {
         s.index[v] = Some(s.next);

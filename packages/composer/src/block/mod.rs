@@ -353,6 +353,8 @@ impl<'a> Run<'a> {
         p.passed_at = Some(now);
         p.out = None;
         self.moved(&number, State::Passed, "it passed");
+        // Only its own block writes its store, when it passes (blocks rule 5).
+        crate::instance::keep(self, id);
         let block = self.json(id);
         for set in block.get("on_pass").and_then(Value::as_array).into_iter().flatten() {
             let (s, prop) = (set.get(0).and_then(Value::as_str).unwrap_or(""), set.get(1).and_then(Value::as_str).unwrap_or(""));
@@ -451,12 +453,9 @@ pub fn settle(run: &mut Run) {
             continue;
         }
         match reply {
-            Reply::Scout { yes: true, value, .. } => {
-                if let Some(v) = value {
-                    run.props(&number).store["picked"] = v;
-                }
-                run.pass(id);
-            }
+            // The scout's pick fills its value connection and is journaled by the host (6.7d), never the store:
+            // only a block writes its own store (blocks rule 5).
+            Reply::Scout { yes: true, .. } => run.pass(id),
             // A no is an answer, not a failure: the catch doesn't run (logic rule 4).
             Reply::Scout { yes: false, .. } => {
                 run.props(&number).out = None;

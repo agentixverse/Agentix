@@ -38,10 +38,10 @@ The sizes are guesses, measured against what already happened: the old host, eve
 | Size | Steps in phases 6 to 11 | Each | All of them |
 |---|---|---|---|
 | Small | 2 | up to an hour | about 2 hours |
-| Medium | 17 | one to two hours | about 25 hours |
+| Medium | 16 | one to two hours | about 23.5 hours |
 | Large | 24 | two to four hours | about 72 hours |
 
-**Phases 6 to 11, 43 steps, about 99 hours, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
+**Phases 6 to 11, 42 steps, about 97.5 hours, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
 
 When a step finishes, the history records how long it really took, and the guesses for the steps after it are corrected from that.
 
@@ -51,7 +51,7 @@ When a step finishes, the history records how long it really took, and the guess
 |---|---|
 | Built | sectors, orbs, threads in sandboxes, the door, the kill switch, reconciliation, the paper venue, tests in the studio, and strategies as flat blocks. `spot` is the one built mode, and it has traded on the Binance test network |
 | Written but not built | the composer's connections, formulas and runtime, the order block, mission journals and one scout per mission. Phase 6's foundation and rooms and tools are built; in the composer, the tree, selectors, formulas, connections, blocks and groups are built |
-| Next | step 6.4c |
+| Next | step 6.6a |
 
 | Phase | Is | Steps | Size |
 |---|---|---|---|
@@ -176,7 +176,7 @@ The docs are already written on the answer shown, so no step waits for your answ
 | 40 | When does a block's state move, and what is "its group starts again"? | **Decided 2026-11-14: yes,** as written: the moves in the blocks page's States table. Built so in 6.4b | — |
 | 41 | When does an order block pass, so a resting stop doesn't time out? | **Decided 2026-11-14: yes,** as written: on the door's first answer that the order stands: filled, or resting at the venue (order rule 10). Built so in 6.4b | — |
 | 42 | A price from a formula is rarely on the tick. Round it, or refuse it? | round it, toward the side that is safer (order rule 11) | 6.8a |
-| 43 | How big may a strategy grow? | 500 blocks and groups, 16 deep, 1,000 lists on one connection; a store holds 16 values of up to 1 KB each | 6.4c |
+| 43 | How big may a strategy grow? | **Decided 2026-11-14: yes,** as written: 500 blocks and groups, 16 deep, 1,000 lists on one connection; a store holds 16 values of up to 1 KB each. Built so in 6.4c, the last two by the file's schema | — |
 | 44 | A formula's cost limit? | 100,000 (CEL rule 8). Built so in 6.5 | — |
 | 45 | A thread's `store` quota? | 100 MB per thread; built so in 6.2c | — |
 | 46 | Does Agentix serve MCP to outside assistants? | **Decided: no.** Agents call tools directly; the endpoint, its token and its screen are removed. Built so in 6.2d | — |
@@ -250,42 +250,7 @@ One file per block and per group, so a new block is one new file and nothing els
 
 Steps 6.1e and 6.3 to 6.6b build the composer itself, in Rust, and can be tested with no host. Steps 6.2a to 6.2e moved the old host and its threads onto rooms and tools (built). Steps 6.7a to 6.10b join the composer to the host.
 
-**The order to build them in.** Mostly by number, with two changes: 6.4a, then 6.5, then 6.3, 6.3c and 6.3b (all five built), then 6.4b (built), since a connection's names are values a formula reads, so formulas come before connections, and both come before blocks run; and 6.7c before 6.7b, since the scout's journal needs the mission's states; 6.2e after 6.2d, which moved the last readers of the old addresses (built), so 6.2e can delete MCP outright. 6.1e needs 6.1a's schemas. 6.1d and 6.2a to 6.2e need nothing from the Rust steps, so a second worker can take them side by side with 6.1e to 6.6b.
-
-#### 6.4c Stores, `set`, limits, and no dead ends
-
-**What it is.** A block keeps values in its own store, changes other blocks only by `set` on a selector, everything that can grow has a number, and a strategy that could reach a state with no way forward is refused at save.
-
-**Size.** medium
-
-**Read first.** `docs/reference/composer/blocks/overview.mdx` "Store and properties", "What is bounded", rules 5, 6, 7, 12 · `docs/reference/composer/scout-tools/set.mdx` · `docs/reference/composer/strategy-file.mdx` (`keep`, `on_pass`, `bound`) · `docs/reference/composer/runtime.mdx` rule 15 · `docs/reference/composer/overview.mdx` rules 7, 12, 16, 17
-
-**Finished shape.**
-
-Exists after this step:
-- `packages/composer/src/instance.rs` holds each block's store: written only by its own block, through `keep` when it passes; at most 16 values, each at most 1 KB of JSON; read by any block through `$()` (blocks rules 5 and 7; strategy-file `keep`).
-- `set(selector, property, value)` reaching every block the selector finds, used by `on_pass` and, from 6.7d, by the scout's tool; only `active` may be set (blocks rule 6; set rules 1 and 2; the `property` row of set "Fields"). Sets made in a pass take effect after it.
-- Every growing thing has its number: a block's passes by `bound`, a store by its 16 values and 1 KB each, a strategy by at most 500 blocks and groups, 16 deep, and 1,000 lists on one connection (blocks rule 12; blocks "What is bounded"; decision 43).
-- `packages/composer/src/check.rs`'s dead-end checks, each refusal naming the block and the reason (runtime rule 15; composer rule 7): every order that opens a trade reaches an order that gets out, or carries a stop; every ask has a deadline and a catch; a `back` catch names an earlier block of the same `line`; a block that can pass more than once has a `bound` (composer rule 16).
-- `packages/spec/cases/stores-and-sets.json`, run by `cases.rs`.
-
-Gone after this step: nothing.
-
-**Spikes.** None.
-
-**Do.**
-- [ ] The case file first, `proves` naming `composer/blocks/overview.5`, `.6`, `.7`, `.12`, `composer/scout-tools/set.1` and `.2`, `composer/overview.7`, `.16`, `.17`.
-- [ ] Stores and `keep`, with their limits.
-- [ ] `set` and `on_pass`, applied after the pass.
-- [ ] The strategy's own limits.
-- [ ] The dead-end checks.
-
-**Waits on you.** Decision 43 (how big a strategy may grow).
-
-**Done when.**
-- `cd packages/composer && cargo test` runs the case file, including the plan's three: a strategy that opens a trade with no way out is refused; a store is written only by its own block; `set(".buys", "active", false)` switches off every block tagged `buys`.
-
----
+**The order to build them in.** Mostly by number, with two changes: 6.4a, then 6.5, then 6.3, 6.3c and 6.3b (all five built), then 6.4b and 6.4c (built), since a connection's names are values a formula reads, so formulas come before connections, and both come before blocks run; and 6.7c before 6.7b, since the scout's journal needs the mission's states; 6.2e after 6.2d, which moved the last readers of the old addresses (built), so 6.2e can delete MCP outright. 6.1e needs 6.1a's schemas. 6.1d and 6.2a to 6.2e need nothing from the Rust steps, so a second worker can take them side by side with 6.1e to 6.6b.
 
 #### 6.6a One cycle, end to end
 
@@ -293,7 +258,7 @@ Gone after this step: nothing.
 
 **Size.** large
 
-**Read first.** [The runtime](../docs/reference/composer/runtime.mdx), running each formula ([CEL](../docs/reference/composer/cel.mdx)) on every event · [the composer's rules](../docs/reference/composer/overview.mdx) · [missions](../docs/reference/composer/missions.mdx), rules 6 and 8 · [the composer's shape](#the-composers-shape)
+**Read first.** [The runtime](../docs/reference/composer/runtime.mdx), running each formula ([CEL](../docs/reference/composer/cel.mdx)) on every event · [the composer's rules](../docs/reference/composer/overview.mdx) · [missions](../docs/reference/composer/missions.mdx), rules 6 and 8 · [the composer's shape](#the-composers-shape) · [blocks](../docs/reference/composer/blocks/overview.mdx) "States" and "Store and properties" (the pass and the stores 6.4b and 6.4c built, which this step's cycle drives)
 
 **Finished shape.**
 
@@ -355,7 +320,7 @@ Exists after this step:
 - The catch: `{ "retry": n }`, `{ "back": "<title>" }`, `"end_group"` or `"up"` (composer/overview.17; strategy-file "A block"). A retry is a new try with a new id (runtime.8).
 - Errors climb from the block to its group, the strategy, the scout, then you (composer/overview.18). At the top the runtime adds a `block.failed` message to the outbox. A formula that can't say adds `block.cant_say`, and a block of a type it can't read adds `block.unknown` ([the journal room](../docs/reference/threads/rooms/journal.mdx), "The narrative types"; overview.11). 6.7d sends the outbox's messages.
 - A close is retried and never dropped; after 3 failed tries the runtime's commit carries a `close_failed` report for the host to raise (composer/overview.19; the kill reason is `close_failed` in kill-switch's registry, raised by the host in 6.8b).
-- `packages/composer/src/check.rs`: every check in runtime.15's table, run by `check(file, surface)` and again by `load`, each refusal naming the block's number and the reason. It calls the checks 6.4a to 6.4c and 6.5 already built (selectors exist, every `if` ends in `else`, no way out, every ask has a deadline and a catch, cost) and adds the one no earlier step owns: no block reads itself through any path.
+- `packages/composer/src/check.rs`: every check in runtime.15's table, run by `check(file, surface)` and again by `load`, each refusal naming the block's number and the reason. It calls the checks 6.4a to 6.4c and 6.5 already built (6.4c wrote this file with the dead-end checks and the limits; this step adds the rest of the table) (selectors exist, every `if` ends in `else`, no way out, every ask has a deadline and a catch, cost) and adds the one no earlier step owns: no block reads itself through any path.
 - `packages/spec/shapes/composer.refusal.ts` and its schema.
 - `packages/spec/cases/runtime-asks.json`, `runtime-guards.json`, `runtime-checks.json`.
 
@@ -2412,7 +2377,7 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | The strategy's shapes | `packages/spec/shapes/` and `packages/spec/schemas/`: the strategy file, connections, blocks, groups and the composer's call values, held by `bun test` in `packages/spec` | drawn by the studio (9.2e). Duplicate titles are now refused by `check` (6.4a); the other two rules only the zod source refuses must be said again (6.6b, 8.2a). The strategy file page "Settled" once decisions 1, 2, 3 and 17 are answered | 6.6b, 8.2a, 9.2e |
 | The bus's shapes | `packages/spec/shapes/` (`room`, `error`, `manifest`, `rooms/`, `tools/`, `journal`) and their schemas, imported by host-old as `@agentix/spec`: the manifest, the market tools, the report, the statement, the asset list and the journal's writer types; the manifest's old bus fields gone, the spot order's own `type` and `stop_loss` inside the host, and host-old's own report and statement fields on the pages (6.2e) | the journal types still written in their old shape moved to the page's (6.7b, 6.7c, 6.8b) | 6.7b, 6.7c, 6.8b |
 | The docs test themselves | `bun test` in `packages/spec`: `closure.test.ts` (checks 1, 2, 7 and 8, rule numbering, and every page's cases named), `examples.test.ts` (every JSON example in the reference checked against its schema), and a field snippet per shape in `docs/snippets/schema/` | the case files the Cases pages name, each written by the step its page names (6.3, 6.4b (built), 6.5, 6.6a, 6.7c, 6.7d, 9.2a, 12.3a); field tables beyond the tool pages made from snippets as their shapes gain the tables' words (each owning step) | 6.3, 6.5, 6.6a, 6.7c, 6.7d, 9.2a, 12.3a |
-| The composer's crate | `packages/composer`: one `wasm32-unknown-unknown` module with every library the composer will use, `check` refusing a file its schema refuses with the block's number, its other calls as stubs, tree numbering and selector matching and save checks (6.4a), formulas with `$()`, the five list functions, the cost limit and the names each reads, and `threshold` (6.5), on one engine, vendored cel-core c0ae6f9 + chrono default-features off, with its type checker, every name typed from its schema, stores typed in the order they read each other with unsettled cycles refused, selector stores typed across the blocks found, comparisons mixing whole numbers and decimals exactly, and a module that imports nothing, checked at each build (6.3c), the connections read with the surface, their four names, the wake rules, `each` with `{ jobs }`, and the trade connection's checks (6.3), a whole-number literal above 2^53 refused (6.3), blocks and groups run over one pass of a mission with their seven states, `bound`, sets at commit, `no_return`, the catches, and the order and `if` checks at save (6.4b), structs made from the schemas, and `agx.json` with its four bindings; `cargo test` and `bun run build:composer` | vendored cel-core c0ae6f9 + chrono default-features off; moves to a released cel-core once PR 75 and the chrono change are upstream (a phase 12 step, written when both are released); a pass's holdings and in-flight, from the mission's door events, and the copies of a group under `each` (line rule 2) (6.6a); the door taking an `if`'s ask to close an old branch's trades (6.8a); the loop behind `load`, `take`, `next` and `answer` (6.6a, 6.6b); the agent channel's binding, named `agentix:agent` here, on its page (6.7d); run by the host in workerd, its manifest read, and the strategy cases run through the built module in `bun run test` (6.8b) | 6.6a, 6.6b, 6.7d, 6.8a, 6.8b, 12 |
+| The composer's crate | `packages/composer`: one `wasm32-unknown-unknown` module with every library the composer will use, `check` refusing a file its schema refuses with the block's number, its other calls as stubs, tree numbering and selector matching and save checks (6.4a), formulas with `$()`, the five list functions, the cost limit and the names each reads, and `threshold` (6.5), on one engine, vendored cel-core c0ae6f9 + chrono default-features off, with its type checker, every name typed from its schema, stores typed in the order they read each other with unsettled cycles refused, selector stores typed across the blocks found, comparisons mixing whole numbers and decimals exactly, and a module that imports nothing, checked at each build (6.3c), the connections read with the surface, their four names, the wake rules, `each` with `{ jobs }`, and the trade connection's checks (6.3), a whole-number literal above 2^53 refused (6.3), blocks and groups run over one pass of a mission with their seven states, `bound`, sets at commit, `no_return`, the catches, and the order and `if` checks at save (6.4b), stores written by `keep` within 16 values of 1 KB, `on_pass` setting only `active`, the dead-end checks and the tree's limits (6.4c), structs made from the schemas, and `agx.json` with its four bindings; `cargo test` and `bun run build:composer` | vendored cel-core c0ae6f9 + chrono default-features off; moves to a released cel-core once PR 75 and the chrono change are upstream (a phase 12 step, written when both are released); a pass's holdings and in-flight, from the mission's door events, and the copies of a group under `each` (line rule 2) (6.6a); the door taking an `if`'s ask to close an old branch's trades (6.8a); the loop behind `load`, `take`, `next` and `answer` (6.6a, 6.6b); the agent channel's binding, named `agentix:agent` here, on its page (6.7d); run by the host in workerd, its manifest read, and the strategy cases run through the built module in `bun run test` (6.8b) | 6.6a, 6.6b, 6.7d, 6.8a, 6.8b, 12 |
 | The law pages on the new design | `docs/reference/laws/state-machine.mdx` and `permutations.mdx`: missions that explore and go live, blocks with seven states, one scout with no state; `bun run state:check` | the new machines built, each held to its diagram: blocks (6.4b, built), the runtime's asks (6.6a, 6.6b), missions and the scout (6.7a to 6.7d); S1 to S13 and L1 to L3 checked on the real code by the simulator (11.1a to 11.1c) | 6.6a, 6.6b, 6.7a, 6.7b, 6.7c, 6.7d, 11.1a, 11.1b, 11.1c |
 | Tests in the studio | `POST /tests`, `GET /tests/:id`, `POST /tests/:id/cancel` | a test is the whole deployment, on one pair, in a sandbox: it becomes a replay through the composer. A screen | 6.10a, 9.2e |
 | A host's insides | `GET /bus`, `GET /sandboxes`, `POST /orbs/:id/drills` | nothing: for authors and tests, so no screen | — |

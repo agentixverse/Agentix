@@ -707,6 +707,23 @@ Assets in a list, and a trade as its mode's own JSON.
 - **Decided by the owner:** decisions 10, 11, 12, 40 and 41, "Yes, all as written" (2026-11-14).
 - **Changed from the plan:** the scout's deadline sends its block back to `listening`, as logic rule 4 says, not to `failed`. A block an answer sends back to `listening` or `idle` waits for its next event, and a top that starts again runs on the next event, so a pass always ends; the blocks page says both. Blocks rules 5 (the store) and line rule 2 (copies under `each`) are proven by 6.4c and 6.6a, which build them.
 
+### 6.4c · Stores, `set`, limits, and no dead ends
+
+*Done 2026-11-14, in about an hour of the worker's time.*
+
+**What was built.** A block writes its own store through `keep` when it passes, at most 16 values of 1 KB of JSON each (`instance.rs`). A value that can't say, or is too large, isn't written, and the trace says why. Any block reads a store through `$()` from the next event. `check.rs` refuses, at save, naming the block:
+- an order that opens a trade with no sell after it and no stop attached;
+- a block that asks with no `ask`, and an `ask` on a block that asks nothing;
+- a `back` catch that isn't an earlier block of its line;
+- `on_pass` setting anything but `active`, or setting it to anything but true or false;
+- a cycle of a block's stores, anchored from outside, where no formula tests a store with `has()`, since none ever gets a first value;
+- a tree of more than 500 blocks and groups, or more than 16 deep.
+
+`packages/spec/cases/stores-and-sets.json` holds 21 cases.
+
+- **Decided by the owner:** decision 43, "Yes, as written" (2026-11-14).
+- **Changed from the plan:** 16 values in a store and 1,000 lists on one connection were already refused by the file's schema, so `check.rs` doesn't refuse them again. A block with no `bound` passes once (6.4b), so "a block that can pass more than once has a bound" has nothing left to refuse. The scout's pick is no longer written into the asking block's store, which 6.4b did: only a block writes its own store.
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.

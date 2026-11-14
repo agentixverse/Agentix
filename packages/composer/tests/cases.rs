@@ -94,6 +94,10 @@ fn a_refusal_under_an_if_at_the_top_fits_the_answer_schema() {
     let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/strategy-regime-switch.json")).unwrap()).unwrap();
     let mut strategy = cases.iter().find(|c| c["refused_by"].is_null()).expect("a passing case")["strategy"].clone();
     strategy["tree"] = find_if(&strategy["tree"]).expect("regime-switch has an if");
+    // Alone, its buys need a way out: a stop attached to each (composer rule 7, 6.4c).
+    for b in strategy["tree"]["children"].as_array_mut().unwrap() {
+        b["children"][0]["fields"]["stop_loss"] = json!({ "trigger_price": "1.00" });
+    }
     let first: Value = serde_json::from_str(&check(&strategy.to_string(), "{}")).unwrap();
     assert_eq!(first["passed"], true, "the if alone passes: {first}");
     strategy["tree"]["children"][0]["children"][0]["colour"] = json!("red");
@@ -486,10 +490,22 @@ fn room_schema_local_refs_are_used_for_formula_checks() {
 // proves: composer/blocks/overview.3, composer/blocks/overview.6, composer/blocks/overview.8, composer/blocks/overview.13, composer/blocks/overview.16, composer/groups/if.2, composer/blocks/order.10
 #[test]
 fn every_block_case() {
+    run_block_cases("blocks.json", 30);
+}
+
+/// Every row of blocks "Store and properties", "What is bounded", set, and runtime rule 15's dead-end checks
+/// (packages/spec/cases/stores-and-sets.json), in blocks.json's form. A step may `expect` each block's store.
+// proves: composer/blocks/overview.5, composer/blocks/overview.12, composer/scout-tools/set.1, composer/overview.7, composer/overview.17
+#[test]
+fn every_store_and_set_case() {
+    run_block_cases("stores-and-sets.json", 15);
+}
+
+fn run_block_cases(file: &str, at_least: usize) {
     use agentix_composer::block::{Mission, Step};
     use agentix_composer::{group, tree};
-    let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/blocks.json")).unwrap()).unwrap();
-    assert!(cases.len() >= 30, "{} cases", cases.len());
+    let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases").join(file)).unwrap()).unwrap();
+    assert!(cases.len() >= at_least, "{} cases", cases.len());
     let mut wrong = vec![];
     for c in &cases {
         let name = c["name"].as_str().unwrap();
@@ -542,6 +558,14 @@ fn every_block_case() {
             for (n, want) in e["runs"].as_object().into_iter().flatten() {
                 if Some(m.blocks[n].runs) != want.as_u64() {
                     wrong.push(format!("{at}: {n} ran {}, wants {want}", m.blocks[n].runs));
+                }
+            }
+            for (n, want) in e["stores"].as_object().into_iter().flatten() {
+                let got = &m.blocks[n].store;
+                let same = got.as_object().map(|o| o.len()) == want.as_object().map(|o| o.len())
+                    && want.as_object().unwrap().iter().all(|(k, v)| got.get(k).is_some_and(|g| g.as_f64().zip(v.as_f64()).map_or(g == v, |(a, b)| (a - b).abs() < 1e-9)));
+                if !same {
+                    wrong.push(format!("{at}: {n}'s store is {got}, wants {want}; trace {said}"));
                 }
             }
             for (n, want) in e["active"].as_object().into_iter().flatten() {
