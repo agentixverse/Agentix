@@ -137,6 +137,12 @@ pub struct Close {
     /// every open ask has a deadline). `None` once it is reported.
     #[serde(default)]
     pub deadline_at: Option<i64>,
+    /// The coin it sells, as its canonical word: a branch that holds several coins sends one close per coin (if rule 4).
+    #[serde(default)]
+    pub coin: String,
+    /// What its ask ids are hashed from: the group's key, with `#coin` when the branch closes several coins. Empty is the group.
+    #[serde(default)]
+    pub key: String,
 }
 
 /// One coin's copy of the blocks and groups under an `each`, by the numbers the tree gives them.
@@ -263,6 +269,9 @@ pub struct Step {
     /// The coins, by word, that sat an `all` wake round out (connections rule 9): their copies don't run this cycle.
     #[serde(default)]
     pub sat_out: BTreeSet<String>,
+    /// The coins, by word, with an open entry whose deadline passed unanswered: no new entry on them is sent (overview rule 9).
+    #[serde(default)]
+    pub unknown_opens: BTreeSet<String>,
     /// The deployment's state (overview rule 14). Deployed unless the host says otherwise.
     #[serde(default)]
     pub deployment: Deployment,
@@ -399,6 +408,8 @@ pub struct Run<'a> {
     pub unknown: Vec<String>,
     /// Asks the pass replaced with a new try (a close tried again): their late fills still count.
     pub superseded: Vec<String>,
+    /// Stops the venue said were gone and this pass placed again: their old asks (overview rule 13).
+    pub replaced: Vec<String>,
 }
 
 impl<'a> Run<'a> {
@@ -407,7 +418,7 @@ impl<'a> Run<'a> {
         let copies: BTreeSet<String> = crate::tree::in_order(tree).filter(|n| n.ancestors().any(|a| a.value().each.is_some())).map(|n| n.value().number.clone()).collect();
         let at: BTreeMap<String, (usize, NodeId)> = crate::tree::in_order(tree).enumerate().map(|(i, n)| (n.value().number.clone(), (i, n.id()))).collect();
         let visible_coins: BTreeMap<String, BTreeMap<String, Rc<Props>>> = m.coins.iter().map(|(word, coin)| (word.clone(), coin.blocks.clone())).collect();
-        Run { doc, tree, programs, step, before: m.clone(), visible_blocks: m.blocks.clone(), visible_coins, copies, at, m, coin: None, parked: None, no_return: vec![], outbox: vec![], trace: vec![], rested: Default::default(), close_failed: vec![], unknown: vec![], superseded: vec![], set_by: Default::default(), set_log: vec![] }
+        Run { doc, tree, programs, step, before: m.clone(), visible_blocks: m.blocks.clone(), visible_coins, copies, at, m, coin: None, parked: None, no_return: vec![], outbox: vec![], trace: vec![], rested: Default::default(), close_failed: vec![], unknown: vec![], superseded: vec![], replaced: vec![], set_by: Default::default(), set_log: vec![] }
     }
     /// Whether the trade this pass reads holds (overview rule 13; all rule 2; if rule 4): inside a copy, its own coin's; outside
     /// every copy, any coin's.
@@ -910,6 +921,8 @@ fn settle_gone(run: &mut Run, ids: &BTreeMap<String, NodeId>) {
             run.trace.push(format!("{label}: its stop is gone, but it is switched off: not placed again"));
         } else {
             run.props(&number).placed = None;
+            // Its old ask no longer stands: it can't keep the coin covered while the new one is out (decision 50).
+            run.replaced.push(gone.ask.clone());
             run.moved(&number, State::Listening, "the venue says its stop is gone: placing it again");
             let act = order::turn(run, id);
             run.apply(id, act);

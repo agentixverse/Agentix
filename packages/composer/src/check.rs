@@ -36,6 +36,12 @@ pub fn coins(doc: &Value, node: NodeRef<'_, Node>) -> Vec<Value> {
     }
 }
 
+/// The coin a block trades outside every copy, as one canonical word (`connection::word_of` of its trade connection's pair, the
+/// same word a copy's coin has): empty when its connection names no pair.
+pub fn pair_word(doc: &Value, node: &Node) -> String {
+    connection(doc, node).get("assets").map(crate::connection::word_of).unwrap_or_default()
+}
+
 /// A coin as a message names it: its pair, as the file writes it, joined by `/`.
 pub fn label(coin: &Value) -> String {
     coin.as_array().map(|pair| pair.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("/")).unwrap_or_else(|| coin.to_string())

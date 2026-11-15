@@ -56,9 +56,10 @@ fn door_asks(v: &Value) -> Vec<Value> {
 fn fills(v: &Value) -> Value {
     v["save"]["missions"]["1"]["fills"].clone()
 }
-/// The mission's net holding of one coin (its word, "" outside a copy), from the save's fills.
+/// The mission's net holding of one coin (its pair's word, as `binance:SOL-binance:USDT`), from the save's fills; "" sums every
+/// coin, for a strategy that trades one pair.
 fn net(v: &Value, coin: &str) -> i64 {
-    fills(v).as_object().unwrap().values().filter(|f| f["coin"].as_str().unwrap_or("") == coin).map(|f| {
+    fills(v).as_object().unwrap().values().filter(|f| coin.is_empty() || f["coin"].as_str().unwrap_or("") == coin).map(|f| {
         let q: i64 = f["filled"].as_str().unwrap().parse().unwrap();
         if f["side"] == "buy" { q } else { -q }
     }).sum()
@@ -381,7 +382,7 @@ fn a_stop_that_rested_and_is_lost_again_is_reported_again() {
     use agentix_composer::instance::{AskStatus, Fill, Instance, OpenAsk};
     let mut inst = Instance { mission: Default::default(), fills: Default::default(), asks: Default::default(), no_stop: Default::default() };
     inst.fills.insert("buy".into(), Fill { side: "buy".into(), filled: "1".into(), coin: String::new(), block: String::new() });
-    let stop = |status| OpenAsk { side: "sell".into(), coin: String::new(), status, stop: true, block: "1.2".into() };
+    let stop = |status| OpenAsk { side: "sell".into(), coin: String::new(), status, stop: true, bracket: false, block: "1.2".into() };
     inst.no_stop.causes.insert(String::new(), ("1.2".into(), "the door refused its stop".into()));
     assert_eq!(inst.no_stop_reports().len(), 1, "first loss");
     assert!(inst.no_stop_reports().is_empty(), "once");
@@ -462,4 +463,241 @@ fn a_stop_the_door_never_answered_is_reported_as_unknown_until_it_rests() {
     let rested = nx();
     assert!(no_stop(&rested).is_empty());
     assert_eq!(rested["save"]["missions"]["1"]["no_stop"]["reported"], json!([]), "the rest clears it: {rested}");
+}
+
+// ── The master's review 2 of the 6.6 bundle (probe-6.6-review2.rs) ──
+
+fn ord(title: &str, via: &str, side: &str, ty: &str, catch: Value) -> Value {
+    let mut f = json!({ "side": side, "type": ty, "qty": { "cel": "1.0" } });
+    if ty == "stop_loss" { f["trigger_price"] = json!({ "cel": "1.0" }); }
+    json!({ "type": "order", "title": title, "via": via, "bound": "once", "fields": f, "ask": { "deadline": "5s", "catch": catch } })
+}
+fn scout_reports(v: &Value) -> Vec<String> {
+    no_stop(v).into_iter().filter(|a| a["to"] == "scout").map(|a| a["body"]["content"]["error"]["message"].as_str().unwrap().to_string()).collect()
+}
+
+/// Review 2, finding 1: an entry that is itself a stop order (a buy stop) is an entry, not a bracket. Its fill, with its sell stop
+/// behind a shut gate, is reported "stop not reached" (overview.12; decision 50).
+#[test]
+fn a_buy_stop_entry_is_an_entry_not_a_bracket() {
+    // proves: composer/overview.12
+    let s = json!({ "agentix": 1, "name": "p", "directions": "d", "explore": { "every": "1h" },
+        "connections": { "bars": { "room": "market.x.bar", "last": 1, "wake": "each" },
+            "venue": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] } },
+        "tree": { "type": "line", "title": "top", "children": [
+            { "type": "logic", "title": "go", "pass": "bars.latest.body.close > 0.0" },
+            ord("buy", "venue", "buy", "stop_loss", json!("up")),
+            { "type": "logic", "title": "gate", "pass": "bars.latest.body.close > 100.0" },
+            ord("stop", "venue", "sell", "stop_loss", json!("up"))
+        ] } });
+    start(&s);
+    send(bar("b1", 60_000, 1.0));
+    let buy = door_asks(&nx())[0]["id"].as_str().unwrap().to_string();
+    send(door("d0", &buy, "resting", None));
+    assert!(scout_reports(&nx()).is_empty(), "nothing held yet");
+    send(door("d1", &buy, "done", Some("1")));
+    let f = nx();
+    let reports = scout_reports(&f);
+    assert_eq!(reports.len(), 1, "{f}");
+    assert!(reports[0].contains("stop not reached"), "{reports:?}");
+}
+
+/// Review 2, finding 2: two pairs outside every copy are two coins. ETH's stop rests and SOL's is refused: SOL is reported,
+/// naming its own pair, and the holdings don't net across pairs.
+#[test]
+fn two_pairs_outside_a_copy_are_two_coins() {
+    // proves: composer/overview.12
+    let s = json!({ "agentix": 1, "name": "p", "directions": "d", "explore": { "every": "1h" },
+        "connections": { "bars": { "room": "market.x.bar", "last": 1, "wake": "each" },
+            "v1": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] },
+            "v2": { "trade": "binance", "mode": "spot", "assets": ["binance:ETH", "binance:USDT"] } },
+        "tree": { "type": "line", "title": "top", "children": [
+            { "type": "logic", "title": "gate", "pass": "bars.latest.body.close > 0.0" },
+            ord("buyeth", "v2", "buy", "market", json!("up")),
+            ord("stopeth", "v2", "sell", "stop_loss", json!("up")),
+            ord("buysol", "v1", "buy", "market", json!("up")),
+            ord("stopsol", "v1", "sell", "stop_loss", json!("end_group")),
+            { "type": "logic", "title": "hold", "pass": "bars.latest.body.close > 1000.0" }
+        ] } });
+    start(&s);
+    send(bar("b1", 60_000, 1.0));
+    let mut last = nx();
+    let mut reports = vec![];
+    for (n, (status, filled)) in [("done", Some("1")), ("resting", None), ("done", Some("1")), ("refused", None)].into_iter().enumerate() {
+        let id = door_asks(&last)[0]["id"].as_str().unwrap().to_string();
+        send(door(&format!("d{n}"), &id, status, filled));
+        last = nx();
+        reports.extend(scout_reports(&last));
+    }
+    assert_eq!(reports.len(), 1, "{reports:?}");
+    assert!(reports[0].contains("binance:SOL/binance:USDT") && !reports[0].contains("ETH"), "{reports:?}");
+    assert_eq!(net(&last, "binance:SOL-binance:USDT"), 1, "{}", fills(&last));
+    assert_eq!(net(&last, "binance:ETH-binance:USDT"), 1, "{}", fills(&last));
+}
+
+/// Review 2, finding 3: while an open on a coin is unknown, no new entry on that coin is sent, whatever the catch: here `back`
+/// (overview.9).
+#[test]
+fn an_unknown_open_holds_every_entry_on_its_coin() {
+    // proves: composer/overview.9
+    let s = json!({ "agentix": 1, "name": "p", "directions": "d", "explore": { "every": "1h" },
+        "connections": { "bars": { "room": "market.x.bar", "last": 1, "wake": "each" },
+            "venue": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] } },
+        "tree": { "type": "line", "title": "top", "children": [
+            { "type": "logic", "title": "gate", "pass": "bars.latest.body.close > 0.0", "bound": { "max": 5 } },
+            { "type": "order", "title": "buy", "via": "venue", "bound": { "max": 5 }, "fields": { "side": "buy", "type": "market", "qty": { "cel": "1.0" } }, "ask": { "deadline": "5s", "catch": { "back": "gate" } } },
+            ord("stop", "venue", "sell", "stop_loss", json!("up"))
+        ] } });
+    start(&s);
+    send(bar("b1", 60_000, 1.0));
+    let mut buys: Vec<String> = door_asks(&nx()).iter().map(|a| a["id"].as_str().unwrap().to_string()).collect();
+    send(tick(66_000));
+    buys.extend(door_asks(&nx()).iter().filter(|a| a["body"]["order"]["side"] == "buy").map(|a| a["id"].as_str().unwrap().to_string()));
+    send(bar("b2", 120_000, 1.0));
+    let held = nx();
+    buys.extend(door_asks(&held).iter().filter(|a| a["body"]["order"]["side"] == "buy").map(|a| a["id"].as_str().unwrap().to_string()));
+    assert_eq!(buys.len(), 1, "one buy, never two: {buys:?}");
+    assert!(held["trace"]["notes"].to_string().contains("an open on binance:SOL/binance:USDT is unknown"), "{}", held["trace"]["notes"]);
+    send(door("f0", &buys[0], "done", Some("1")));
+    assert_eq!(net(&nx(), ""), 1);
+}
+
+/// Review 2, finding 4: an item for a round that already closed opens no second round: its coin sat that round out, and
+/// connection.missed named it. The next newer item opens a round with both coins.
+#[test]
+fn a_late_item_opens_no_second_round() {
+    // proves: composer/connections.9
+    let tree = json!({ "type": "line", "title": "top", "each": "bars", "children": [ { "type": "logic", "title": "x", "pass": "bars.latest.body.close > 0.0", "bound": { "max": 100 } } ] });
+    start(&two_coins(json!({ "all": "5s" }), tree));
+    let (mut rounds, mut missed) = (0, vec![]);
+    let mut step = |event: Value| -> Value {
+        send(event);
+        let v = nx();
+        if v["answer"] == "commit" { rounds += 1; }
+        missed.extend(v["outbox"].as_array().cloned().unwrap_or_default().into_iter().filter(|a| a["body"]["type"] == "connection.missed").map(|a| a["body"]["content"]["coins"].clone()));
+        json!({ "v": v, "rounds": rounds, "missed": missed.clone() })
+    };
+    step(coin_bar("s2", "SOL", 120_000, 1.0));
+    step(tick(125_000));
+    step(coin_bar("e2", "ETH", 120_000, 1.0));
+    step(tick(126_000));
+    let s = step(tick(131_000));
+    assert_eq!(s["rounds"], 1, "one round for 120000: {s}");
+    assert_eq!(s["missed"], json!([[["binance:ETH", "binance:USDT"]]]));
+    step(coin_bar("s3", "SOL", 180_000, 1.0));
+    let s = step(coin_bar("e3", "ETH", 180_000, 1.0));
+    let both = &s["v"];
+    assert_eq!(s["rounds"], 2, "the newer item opens a round: {both}");
+    assert_eq!(s["missed"].as_array().unwrap().len(), 1, "both coins are in it");
+    // ETH, which sat the first round out, runs in this one. SOL's copy passed in the first round, so it waits for ETH's copy (line
+    // rule 2): the `each` passes now, and the copies start again.
+    assert_eq!(both["save"]["missions"]["1"]["mission"]["coins"]["binance:ETH-binance:USDT"]["blocks"]["1.1"]["passed_at"], 180_000, "ETH ran in the round: {both}");
+}
+
+/// Review 2, the note on settle_gone: a gone stop placed again gives up its old ask, so the old one can't clear the coin. Its
+/// replacement refused, the coin is reported (overview.13; decision 50).
+#[test]
+fn a_gone_stop_placed_again_gives_up_its_old_ask() {
+    // proves: composer/overview.13
+    use agentix_composer::block::{Mission, Step};
+    use agentix_composer::instance::{AskStatus, Fill, Instance, OpenAsk};
+    use agentix_composer::{formula::Programs, group, tree};
+    let doc = json!({ "agentix": 1, "name": "p", "directions": "d", "explore": { "every": "1h" },
+        "connections": { "venue": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] } },
+        "tree": { "type": "line", "title": "t", "children": [ ord("stop", "venue", "sell", "stop_loss", json!("up")) ] } });
+    let t = tree::read(&doc).unwrap();
+    let mut m: Mission = serde_json::from_value(json!({ "id": 1, "blocks": { "1.1": { "state": "passed", "active": true, "runs": 1, "passed_at": 1, "store": {}, "out": null, "tries": 0, "since": 1, "placed": "old" } }, "groups": { "1": { "started": true, "done": false, "failed": false, "at": 0, "branch": null, "closing": null, "any": false } } })).unwrap();
+    let step: Step = serde_json::from_value(json!({ "event": "e", "now": 2, "holds": true, "gone": [ { "ask": "old", "by_us": false } ] })).unwrap();
+    let passed = group::pass(&doc, &t, &Programs::default(), &mut m, &step);
+    assert_eq!(passed.replaced, vec!["old".to_string()], "{:?}", passed.trace);
+    let coin = "binance:SOL-binance:USDT".to_string();
+    let mut inst = Instance { mission: m, fills: Default::default(), asks: Default::default(), no_stop: Default::default() };
+    inst.fills.insert("buy".into(), Fill { side: "buy".into(), filled: "1".into(), coin: coin.clone(), block: "1.0".into() });
+    inst.asks.insert("old".into(), OpenAsk { side: "sell".into(), coin: coin.clone(), status: AskStatus::Resting, stop: true, bracket: false, block: "1.1".into() });
+    for id in &passed.replaced { inst.forget(id); }
+    // The replacement is refused: its ask is gone, with the refusal as the cause.
+    inst.no_stop.causes.insert(coin.clone(), ("1.1".into(), "the door refused its stop".into()));
+    assert_eq!(inst.no_stop_reports().len(), 1, "the old ask no longer clears the coin");
+}
+
+/// An `if` whose branch holds two pairs, outside every copy: the branch that holds SOL and ETH, then the else.
+fn two_pair_if() -> Value {
+    json!({ "agentix": 1, "name": "p", "directions": "d", "explore": { "every": "1h" },
+        "connections": { "bars": { "room": "market.x.bar", "last": 1, "wake": "each" },
+            "v1": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] },
+            "v2": { "trade": "binance", "mode": "spot", "assets": ["binance:ETH", "binance:USDT"] } },
+        "tree": { "type": "line", "title": "top", "children": [ { "type": "if", "title": "pick", "children": [
+            { "guard": "bars.latest.body.close > 0.0", "children": [
+                ord("buyeth", "v2", "buy", "market", json!("up")),
+                ord("stopeth", "v2", "sell", "stop_loss", json!("up")),
+                ord("buysol", "v1", "buy", "market", json!("up")),
+                ord("stopsol", "v1", "sell", "stop_loss", json!("up")),
+                { "type": "logic", "title": "hold", "pass": "bars.latest.body.close > 1000.0" }
+            ] },
+            { "children": [ { "type": "logic", "title": "flat", "pass": "true" } ] }
+        ] } ] } })
+}
+const SOL: &str = "binance:SOL-binance:USDT";
+const ETH: &str = "binance:ETH-binance:USDT";
+
+/// Holds SOL and ETH with both stops resting, then switches the `if`: the closes it sends, by the coin each carries.
+fn switched() -> Vec<Value> {
+    start(&two_pair_if());
+    send(bar("b1", 60_000, 1.0));
+    let mut last = nx();
+    for (n, (status, filled)) in [("done", Some("1")), ("resting", None), ("done", Some("1")), ("resting", None)].into_iter().enumerate() {
+        let id = door_asks(&last)[0]["id"].as_str().unwrap().to_string();
+        send(door(&format!("o{n}"), &id, status, filled));
+        last = nx();
+    }
+    send(bar("b2", 120_000, -1.0));
+    door_asks(&nx()).into_iter().filter(|a| a["body"]["close"].is_string()).collect()
+}
+
+/// if rule 4: a branch that holds two pairs is closed with one close per coin, and each fill takes its own coin to 0.
+#[test]
+fn a_branch_that_holds_two_pairs_sends_one_close_per_coin() {
+    // proves: composer/groups/if.4
+    let closes = switched();
+    assert_eq!(closes.len(), 2, "{closes:?}");
+    let coins: Vec<Value> = closes.iter().map(|c| c["body"]["coin"].clone()).collect();
+    assert!(coins.contains(&json!(["binance:SOL", "binance:USDT"])) && coins.contains(&json!(["binance:ETH", "binance:USDT"])), "{coins:?}");
+    let mut last = Value::Null;
+    for (i, c) in closes.iter().enumerate() {
+        send(door(&format!("c{i}"), c["id"].as_str().unwrap(), "done", Some("1")));
+        last = nx();
+    }
+    assert_eq!(net(&last, SOL), 0, "{}", fills(&last));
+    assert_eq!(net(&last, ETH), 0, "{}", fills(&last));
+    assert!(last["trace"]["notes"].to_string().contains("sells landed"), "the new branch wakes once both land: {}", last["trace"]["notes"]);
+}
+
+/// One coin's close fails 3 times: close_failed names that coin, the other coin's close still lands, and the new branch stays
+/// idle (if rule 4; overview.19).
+#[test]
+fn one_coins_failed_close_keeps_the_new_branch_idle() {
+    // proves: composer/overview.19
+    let closes = switched();
+    assert_eq!(closes.len(), 2, "{closes:?}");
+    let (sol, eth): (Vec<Value>, Vec<Value>) = closes.into_iter().partition(|c| c["body"]["coin"][0] == "binance:SOL");
+    send(door("ce", eth[0]["id"].as_str().unwrap(), "done", Some("1")));
+    let landed = nx();
+    assert_eq!(net(&landed, ETH), 0);
+    let mut id = sol[0]["id"].as_str().unwrap().to_string();
+    let mut failed = vec![];
+    let mut notes = String::new();
+    for n in 0..3 {
+        send(door(&format!("cs{n}"), &id, "refused", Some("0")));
+        let a = nx();
+        failed.extend(a["close_failed"].as_array().cloned().unwrap_or_default());
+        notes.push_str(&a["trace"]["notes"].to_string());
+        if let Some(next) = door_asks(&a).into_iter().find(|x| x["body"]["close"].is_string()) {
+            assert_eq!(next["body"]["coin"], json!(["binance:SOL", "binance:USDT"]), "the retry is SOL's");
+            id = next["id"].as_str().unwrap().to_string();
+        }
+    }
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert!(failed[0]["reason"].as_str().unwrap().contains("binance:SOL/binance:USDT"), "names the coin: {failed:?}");
+    assert_eq!(net(&landed, SOL), 1);
+    assert!(!notes.contains("sells landed"), "the new branch stays idle: {notes}");
 }

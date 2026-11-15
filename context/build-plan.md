@@ -643,7 +643,7 @@ Gone after this step: rooms rules 3 to 6 as written; `take()` and its gap; `last
 **Finished shape.**
 
 Exists after this step:
-- The composer's event carries a venue's `gone` (the ask, and whether we cancelled it), so overview rule 13 asks again for a stop the venue dropped on a trade that still holds; 6.6b built the guard on synthetic events.
+- The composer's event carries a venue's `gone` (the ask, and whether we cancelled it), so overview rule 13 asks again for a stop the venue dropped on a trade that still holds; 6.6b built the guard on synthetic events. When `gone` is wired in, the path is the one 6.6b tested (`a_gone_stop_placed_again_gives_up_its_old_ask`): the old ask leaves the mission's record, so a refused replacement is reported (decision 50).
 - `actions.trade_id TEXT NOT NULL`: an entry's own id, or the id of the trade a sell closes (composer/overview.6; door "Fields", `trade_id`; schema, the `actions` row). An ask to the door carries the mission and, for a sell, the trade it closes; a sell that names no trade is sized first-in, first-out over the mission's trades.
 - The door works out entry or close from the order's side against what the mission's fills show it holds (door Fields, the paragraph after the table; order.4).
 - A close never sends more than its trade holds, nor more than the venue holds, less every sell already in flight on that coin; several resting stops on one coin together never lock more than is held (door.13, door.14; composer/overview.8; policy "Getting out is never refused").

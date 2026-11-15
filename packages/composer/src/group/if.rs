@@ -69,12 +69,17 @@ pub fn walk(run: &mut Run, id: NodeId) -> Flow {
             super::stop(run, branches[old], &format!("its if {number} took another branch than {from}"));
             if run.holds() && holds_trade(run, branches[old]) {
                 let (from, to) = (run.node(branches[old]).number.clone(), run.node(branches[picked]).number.clone());
-                let ask_id = run.ask_id(&number, 0);
                 let group = run.block_key(&number);
-                let assets = run.coin.as_ref().map(|coin| coin.assets.clone()).unwrap_or(Value::Null);
-                run.outbox.push(Ask { id: ask_id.clone(), mission: run.m.id, block: group.clone(), to: To::Door, body: close_body(&from, &assets) });
-                let deadline_at = Some(run.step.now + CLOSE_DEADLINE_MS);
-                run.m.closes.insert(ask_id, Close { group, from: from.clone(), assets, tries: 0, failed: false, deadline_at });
+                // One close per coin the branch holds (rule 4): a copy's own coin, or each pair the branch's orders trade that holds.
+                let coins = held_coins(run, branches[old]);
+                let several = coins.len() > 1;
+                for (coin, assets) in coins {
+                    let key = if several { format!("{group}#{coin}") } else { String::new() };
+                    let ask_id = if several { run.close_ask_id(&key, 0) } else { run.ask_id(&number, 0) };
+                    run.outbox.push(Ask { id: ask_id.clone(), mission: run.m.id, block: group.clone(), to: To::Door, body: close_body(&from, &assets) });
+                    let deadline_at = Some(run.step.now + CLOSE_DEADLINE_MS);
+                    run.m.closes.insert(ask_id, Close { group: group.clone(), from: from.clone(), assets, tries: 0, failed: false, deadline_at, coin, key });
+                }
                 run.group(&number).closing = Some(picked);
                 run.trace.push(format!("{number} picks {to}: {from} holds a trade, so it is sold first and {to} stays idle"));
                 return Flow::Running;
@@ -133,7 +138,7 @@ pub fn settle_closes(run: &mut Run) {
                 let why = reason.unwrap_or_else(|| format!("{status:?}").to_lowercase());
                 let tries = close.tries + 1;
                 if tries < CLOSE_TRIES {
-                    let id = run.close_ask_id(&close.group, tries);
+                    let id = run.close_ask_id(if close.key.is_empty() { &close.group } else { &close.key }, tries);
                     run.outbox.push(Ask { id: id.clone(), mission: run.m.id, block: close.group.clone(), to: To::Door, body: close_body(&close.from, &close.assets) });
                     run.trace.push(format!("{} close of {} was {why}: try {} of {CLOSE_TRIES}", close.group, close.from, tries + 1));
                     run.m.closes.remove(&ask);
@@ -141,13 +146,37 @@ pub fn settle_closes(run: &mut Run) {
                     run.m.closes.insert(id, Close { tries, deadline_at: Some(now + CLOSE_DEADLINE_MS), ..close });
                 } else {
                     run.trace.push(format!("{} close of {} failed {CLOSE_TRIES} times: reported, and it stays open", close.group, close.from));
-                    run.close_failed.push(CloseFailed { mission: run.m.id, block: close.group.clone(), ask: ask.clone(), tries, reason: why });
+                    // It names its coin, so a branch that closes several says which one stays open.
+                    let reason = if close.coin.is_empty() { why } else { format!("{}: {why}", crate::connection::label_of_word(&close.coin)) };
+                    run.close_failed.push(CloseFailed { mission: run.m.id, block: close.group.clone(), ask: ask.clone(), tries, reason });
                     run.m.closes.insert(ask, Close { failed: true, deadline_at: None, ..close });
                 }
             }
             DoorStatus::Sent | DoorStatus::Resting | DoorStatus::Unknown => {}
         }
     }
+}
+
+/// The coins a branch holds, each with the asset list its close carries (rule 4). In a copy, the copy's coin. Outside every copy,
+/// each pair the branch's orders trade that the mission holds, in tree order; when none can be named (a save from before the
+/// coins were recorded), one close with no coin, as before.
+fn held_coins(run: &Run, branch: NodeId) -> Vec<(String, Value)> {
+    if let Some(copy) = &run.coin {
+        return vec![(copy.word.clone(), copy.assets.clone())];
+    }
+    let mut out: Vec<(String, Value)> = vec![];
+    for n in run.tree.get(branch).unwrap().descendants().filter(|n| n.value().kind.as_deref() == Some("order")) {
+        let word = crate::check::pair_word(run.doc, n.value());
+        if word.is_empty() || out.iter().any(|(w, _)| *w == word) || !run.step.holds_by.get(&word).copied().unwrap_or(false) {
+            continue;
+        }
+        let assets = n.value().via.as_ref().and_then(|v| run.doc.pointer(&format!("/connections/{v}/assets"))).cloned().unwrap_or(Value::Null);
+        out.push((word, assets));
+    }
+    if out.is_empty() {
+        out.push((String::new(), Value::Null));
+    }
+    out
 }
 
 /// Whether a branch holds a trade: an order block of it has passed in this mission.

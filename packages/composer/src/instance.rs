@@ -72,6 +72,9 @@ pub struct OpenAsk {
     /// A `stop_loss` order, or an entry with one attached: what keeps a holding protected (overview rule 12).
     #[serde(default)]
     pub stop: bool,
+    /// An entry whose fields carry an attached `stop_loss`: its stop is on its way while it is out, and rests once it fills.
+    #[serde(default)]
+    pub bracket: bool,
     /// The block that asked, with its coin's word in a copy: what a report names.
     #[serde(default)]
     pub block: String,
@@ -138,6 +141,17 @@ impl Instance {
             net = net.checked_add(delta).ok_or("fill total overflow")?;
         }
         Ok(net > 0)
+    }
+
+    /// Forgets an ask the mission no longer stands behind: a gone stop placed again under a new id (overview rule 13).
+    pub fn forget(&mut self, ask: &str) {
+        self.asks.remove(ask);
+    }
+
+    /// The coins with an open entry whose deadline passed unanswered: no new entry on them is sent until it resolves (overview
+    /// rule 9).
+    pub fn unknown_opens(&self) -> std::collections::BTreeSet<String> {
+        self.asks.values().filter(|a| a.side == "buy" && a.status == AskStatus::Unknown).map(|a| a.coin.clone()).collect()
     }
 
     /// Whether the mission holds anything, on any coin: what a block outside every copy reads.

@@ -43,6 +43,14 @@ pub fn turn(run: &mut Run, id: NodeId) -> Act {
         if let Some(why) = &run.step.holds_error {
             return Act::Hold(format!("can't say: {why}"));
         }
+        // While an open on its coin is unknown, no new entry on that coin goes out, whatever sent the block here (overview rule 9).
+        let coin = match &run.coin {
+            Some(copy) => copy.word.clone(),
+            None => crate::check::pair_word(run.doc, run.node(id)),
+        };
+        if run.step.unknown_opens.contains(&coin) {
+            return Act::Hold(format!("an open on {} is unknown", crate::connection::label_of_word(&coin)));
+        }
         // An entry needs a stop whose price can be worked out, checked before it is sent (overview rule 12), for the coin it trades:
         // its copy's coin from the run's coins, or else its own pair. Its stop is its `stop_loss` attachment, already resolved above,
         // or else the first `stop_loss` order after it that covers that coin (check::find_stop).

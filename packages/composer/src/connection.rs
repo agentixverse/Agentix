@@ -95,6 +95,12 @@ pub fn word_of(list: &Json) -> String {
     }
 }
 
+/// A coin's word read back as its pair for a message: each list item joined by `/`, as `binance:SOL/binance:USDT`.
+pub fn label_of_word(word: &str) -> String {
+    let unesc = |a: &str| a.replace("%2D", "-").replace("%2E", ".").replace("%2A", "*").replace("%25", "%");
+    word.split('-').map(unesc).collect::<Vec<_>>().join("/")
+}
+
 /// A room connection's rooms: its name with `{assets}` filled from each list, one room per list.
 pub fn rooms(c: &Connection) -> Vec<String> {
     match &c.kind {

@@ -263,7 +263,15 @@ pub struct Program {
     refused: Option<Refused>,
     /// Each `wake: all` connection's open round (connections "The wake rules"). Not saved: after a restart the rooms hand over
     /// their newest messages, and a new round opens on them.
-    rounds: BTreeMap<String, connection::AllRound>,
+    rounds: Rounds,
+}
+
+/// The `all` rounds (connections "The wake rules"): each connection's open round, and the `time` its last round closed on. An item
+/// at or before that `time` opens no round (connections rule 9).
+#[derive(Default)]
+struct Rounds {
+    open: BTreeMap<String, connection::AllRound>,
+    closed: BTreeMap<String, f64>,
 }
 
 impl Program {
@@ -334,7 +342,7 @@ impl Program {
             each_over,
             outside_reads,
             refused: None,
-            rounds: BTreeMap::new(),
+            rounds: Rounds::default(),
         })
     }
 
@@ -585,7 +593,7 @@ impl Program {
         }
         match d.status {
             // An entry with its stop attached: once it fills, its stop rests with it (decision 50, brackets).
-            DoorStatus::Done if inst.asks.get(&d.ask).is_some_and(|a| a.stop && a.side == "buy") => {
+            DoorStatus::Done if inst.asks.get(&d.ask).is_some_and(|a| a.bracket) => {
                 if let Some(open) = inst.asks.get_mut(&d.ask) {
                     open.status = AskStatus::Resting;
                 }
@@ -697,7 +705,6 @@ impl Program {
         let mut lines = vec![];
         let mut outbox = vec![];
         let mut close_failed = vec![];
-        let trade_coin = self.trade_coin();
         for inst in self.instances.values_mut() {
             let before = crate::profile::span("clone", || inst.mission.clone());
             let holds = inst.holds();
@@ -716,6 +723,7 @@ impl Program {
                 in_flight: inst.in_flight(),
                 in_flight_by,
                 sat_out: cycle.sat_out.clone(),
+                unknown_opens: inst.unknown_opens(),
                 // The host's composer-side events (6.8a, 6.8b, 6.7d): none until it sends them, so the defaults hold.
                 deployment: Default::default(),
                 gone: vec![],
@@ -723,13 +731,13 @@ impl Program {
             };
             let passed = crate::profile::span("pass", || group::pass(&self.file, &self.tree, &self.programs, &mut inst.mission, &step));
             crate::profile::span("trace", || trace::lines(&before, &inst.mission, &mut lines));
-            record_asks(inst, &passed);
+            record_asks(inst, &passed, &self.file, &self.tree);
             for failed in &passed.close_failed {
-                let coin = failed.block.split_once('@').map(|(_, w)| w.to_string()).unwrap_or_default();
+                let coin = inst.mission.closes.get(&failed.ask).map(|c| c.coin.clone()).filter(|c| !c.is_empty()).or_else(|| failed.block.split_once('@').map(|(_, w)| w.to_string())).unwrap_or_default();
                 inst.no_stop.causes.insert(coin, (failed.block.clone(), format!("its close failed {} times: {}", failed.tries, failed.reason)));
             }
             for (coin, block, why) in inst.no_stop_reports() {
-                let named = if coin.is_empty() { trade_coin.clone() } else { coin.clone() };
+                let named = if coin.is_empty() { "its coin".to_string() } else { connection::label_of_word(&coin) };
                 let message = format!("mission {} holds {named} with no stop resting: {why}", inst.mission.id);
                 let body = json!({ "type": "block.failed", "content": { "block": block.split('@').next().unwrap_or("1"), "error": { "kind": "no_stop", "message": message }, "to": "scout" } });
                 let id = format!("{}.no_stop.{}.{coin}", cycle.event, inst.mission.id);
@@ -904,11 +912,6 @@ impl Program {
             .collect()
     }
 
-    /// The coin a trade outside every copy trades, for a report: its trade connection's pair, as `base/quote`.
-    fn trade_coin(&self) -> String {
-        self.connections.values().find_map(|c| match &c.kind { Kind::Trade { .. } => self.file.pointer("/connections").and_then(|cs| cs.as_object()).and_then(|cs| cs.values().find_map(|v| v.get("assets"))).map(crate::check::label), _ => None }).unwrap_or_else(|| "its coin".into())
-    }
-
     /// The side the strategy gives the order of a block (`fields.side`).
     fn side_of(&self, number: &str) -> String {
         tree::in_order(&self.tree)
@@ -993,12 +996,17 @@ type SatOut = Vec<(String, Json)>;
 /// coin with an item for that `time` arrives; it wakes when every coin is in, or `wait` after it opened. Gives the rooms that
 /// arrived, and the coins (word, list) that sat it out, when it wakes; `None` while it waits. A coin's item for a later `time`
 /// waits for the next round.
-fn all_round(rounds: &mut BTreeMap<String, connection::AllRound>, rows: &Snapshot, now: i64, name: &str, conn: &Connection, wait: &str, fresh: &[String]) -> Option<(Vec<String>, SatOut)> {
+fn all_round(state: &mut Rounds, rows: &Snapshot, now: i64, name: &str, conn: &Connection, wait: &str, fresh: &[String]) -> Option<(Vec<String>, SatOut)> {
+    let Rounds { open: rounds, closed } = state;
     let rooms = connection::rooms(conn);
     let lists: Vec<Json> = assets_of(conn).cloned().unwrap_or_else(|| vec![Json::Null; rooms.len()]);
     let time_of_room = |room: &str| rows.get(room).and_then(|row| row.items.last()).map(time_of);
+    // An item for a round that already closed opens nothing: its coin sat that round out, and connection.missed named it. It
+    // still replaces its room's slot, as every message does.
+    let last = closed.get(name).copied();
+    let newer = |room: &&String| time_of_room(room).is_some_and(|t| last.is_none_or(|l| t as f64 > l));
     if !rounds.contains_key(name) {
-        let first = fresh.first()?;
+        let first = fresh.iter().find(newer)?;
         let time = time_of_room(first)? as f64;
         let wait_ms = connection::ms_of(wait).unwrap_or(0.0);
         rounds.insert(name.to_string(), connection::AllRound::open(time, first, now as f64, wait_ms));
@@ -1013,6 +1021,7 @@ fn all_round(rounds: &mut BTreeMap<String, connection::AllRound>, rows: &Snapsho
         return None;
     }
     let round = rounds.remove(name).expect("held above");
+    closed.insert(name.to_string(), round.time);
     let arrived: Vec<String> = rooms.iter().filter(|r| round.arrived.contains(*r)).cloned().collect();
     let sat_out = rooms.iter().zip(lists).filter(|(r, _)| !round.arrived.contains(*r)).map(|(_, list)| (connection::word_of(&list), list)).collect();
     Some((arrived, sat_out))
@@ -1066,27 +1075,50 @@ fn refusals(tree: &Tree<Node>, connections: &BTreeMap<String, Connection>) -> Ve
 /// The mission's record of its asks to the door, from one pass: each order or close it asked for, by its id, with the side and
 /// the coin it trades (its copy's word, after the `@` of the block's key); the asks whose deadline passed are unknown, and the
 /// closes tried again under a new id are superseded. A door answer is matched against this record (order rule 10).
-fn record_asks(inst: &mut Instance, passed: &group::Passed) {
+fn record_asks(inst: &mut Instance, passed: &group::Passed, file: &Json, tree: &Tree<Node>) {
     for ask in passed.outbox.iter().filter(|a| a.to == To::Door) {
         let side = match ask.body.pointer("/order/side").and_then(Json::as_str) {
             Some(side) => side.to_string(),
             None if ask.body.get("close").is_some() => "sell".to_string(),
             None => continue,
         };
-        let coin = ask.block.split_once('@').map(|(_, word)| word.to_string()).unwrap_or_default();
-        let stop = ask.body.pointer("/order/type").and_then(Json::as_str) == Some("stop_loss") || ask.body.pointer("/order/stop_loss").is_some();
-        inst.asks.insert(ask.id.clone(), OpenAsk { side, coin, status: AskStatus::Out, stop, block: ask.block.clone() });
+        let coin = coin_of_ask(ask, file, tree);
+        // A stop is on the other side of the long it protects: a sell stop_loss. An entry whose fields carry a stop_loss is a bracket:
+        // its stop is on its way with it. A buy whose own type is stop_loss is an entry, never a bracket (overview rule 12).
+        let attached = ask.body.pointer("/order/stop_loss").is_some();
+        let stop = (ask.body.pointer("/order/type").and_then(Json::as_str) == Some("stop_loss") && side == "sell") || attached;
+        let bracket = attached && side == "buy";
+        inst.asks.insert(ask.id.clone(), OpenAsk { side, coin, status: AskStatus::Out, stop, bracket, block: ask.block.clone() });
     }
     for id in &passed.unknown {
         if let Some(open) = inst.asks.get_mut(id) {
             open.status = AskStatus::Unknown;
         }
     }
+    for id in &passed.replaced {
+        inst.forget(id);
+    }
     for id in &passed.superseded {
         if let Some(open) = inst.asks.get_mut(id) {
             open.status = AskStatus::Superseded;
         }
     }
+}
+
+/// The coin an ask trades, in the one canonical word (connections rule 10): inside a copy, the copy's word after the block key's
+/// `@`; outside, its trade connection's pair (`check::pair_word`). A close outside a copy trades the pair of the first order in
+/// the branch it closes.
+fn coin_of_ask(ask: &Ask, file: &Json, tree: &Tree<Node>) -> String {
+    if let Some((_, word)) = ask.block.split_once('@') {
+        return word.to_string();
+    }
+    // A close carries the coin it sells (if rule 4).
+    if let Some(coin) = ask.body.get("close").and(ask.body.get("coin")) {
+        return connection::word_of(coin);
+    }
+    let number = ask.body.get("close").and_then(Json::as_str).unwrap_or(&ask.block);
+    let Some(node) = tree::in_order(tree).find(|n| n.value().number == number) else { return String::new() };
+    node.descendants().find(|n| n.value().kind.as_deref() == Some("order")).map(|n| crate::check::pair_word(file, n.value())).unwrap_or_default()
 }
 
 /// The door's answers that a mission's blocks wait on: each mission gets only its own.

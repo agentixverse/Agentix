@@ -68,7 +68,7 @@ Any connection may say `in_test`: `"pass"` or `"block"`. It decides what a block
 | `{ "every": "5s" }` | every 5 seconds, from `clock.5s`, with the lists as they stand then | fast-moving quotes that shouldn't each wake a block |
 | `{ "all": "30s" }` | when every coin on the connection has an item for the same `time`, or 30 seconds after the first coin's item for that `time` arrived | ranking 50 coins fairly |
 
-An `all` round isn't saved across a restart: after a reload, a new round opens on the rooms' newest messages.
+An `all` round isn't saved across a restart: after a reload, a new round opens on the rooms' newest messages. An item whose `time` is at or before the last round's that closed opens no round: its coin sat that round out and `connection.missed` named it. The item still replaces what its room holds, as every message does, but it wakes nothing. A round opens only on an item newer than the last closed round.
 
 ## Rules
 

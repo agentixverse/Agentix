@@ -42,6 +42,8 @@ pub struct Passed {
     pub unknown: Vec<String>,
     /// Asks replaced by a new try (a close tried again).
     pub superseded: Vec<String>,
+    /// Stops the venue said were gone and the pass placed again: their old asks no longer stand (overview rule 13).
+    pub replaced: Vec<String>,
 }
 
 /// One pass over the tree for one mission: the mission's states are updated in place.
@@ -57,9 +59,9 @@ pub fn pass(doc: &Value, tree: &Tree<Node>, programs: &crate::formula::Programs,
         start(&mut run, root);
     }
     commit(&mut run);
-    let Run { m: after, outbox, trace, before, close_failed, unknown, superseded, .. } = run;
+    let Run { m: after, outbox, trace, before, close_failed, unknown, superseded, replaced, .. } = run;
     *m = after;
-    Passed { outbox, trace, before, close_failed, unknown, superseded }
+    Passed { outbox, trace, before, close_failed, unknown, superseded, replaced }
 }
 
 /// A node's turn in the walk. A group under `each` gives its turn to each copy (`each::walk`).
