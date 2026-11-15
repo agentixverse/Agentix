@@ -108,7 +108,9 @@ pub fn find_stop<'t>(doc: &Value, tree: &'t Tree<Node>, entry: NodeId, coin: Opt
     let mut other_branch = None;
     for stop in in_order(tree).skip_while(|n| n.id() != entry.id()).skip(1) {
         let is_stop = stop.value().kind.as_deref() == Some("order") && doc.pointer(&format!("{}/fields/type", stop.value().pointer)).and_then(Value::as_str) == Some("stop_loss");
-        if !is_stop || !same_trade(doc, entry, stop) {
+        // An entry's stop closes it, so it is on the other side: a sell stop under a buy. A buy stop_loss after a buy is no stop.
+        let side = |n: NodeRef<'_, Node>| doc.pointer(&format!("{}/fields/side", n.value().pointer)).and_then(Value::as_str).map(str::to_string);
+        if !is_stop || !same_trade(doc, entry, stop) || side(stop) == side(entry) {
             continue;
         }
         match (covers(doc, stop, coin), in_same_branch(entry, stop)) {
@@ -217,9 +219,18 @@ pub fn check(doc: &Value, tree: &Tree<Node>) -> Vec<Refusal> {
                 let held = coins(doc, n);
                 let per_coin: Vec<Option<&Value>> = if held.is_empty() { vec![None] } else { held.iter().map(Some).collect() };
                 let mut priceless = false;
+                let mut switched_off = false;
                 for coin in per_coin {
                     match find_stop(doc, tree, n.id(), coin) {
                         Found::Stop(stop) => {
+                            // Its own on_pass can't switch its stop off: the entry would be held by a stop that never runs.
+                            for (j, set) in field(node, "on_pass").and_then(|v| v.as_array().cloned()).unwrap_or_default().iter().enumerate() {
+                                let (selector, off) = (set.get(0).and_then(Value::as_str).unwrap_or(""), set.get(2) == Some(&Value::Bool(false)));
+                                let finds = crate::select::parse(selector).map(|p| crate::select::find(tree, &p, &Default::default())).unwrap_or_default();
+                                if off && finds.contains(&stop.value().number) && !std::mem::replace(&mut switched_off, true) {
+                                    out.push(refuse(node, &format!("on_pass/{j}"), format!("{} switches off its own stop {} when it passes, so the trade it opens has no stop", node.number, stop.value().number)));
+                                }
+                            }
                             if field(stop.value(), "fields/trigger_price").is_none() && !std::mem::replace(&mut priceless, true) {
                                 out.push(refuse(node, "", format!("the stop of {} has no trigger_price, so its price can't be worked out", node.number)));
                             }

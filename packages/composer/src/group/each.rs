@@ -29,6 +29,11 @@ pub fn start(run: &mut Run, id: NodeId) {
 pub fn walk(run: &mut Run, id: NodeId) -> Flow {
     let (mut failed, mut all_passed) = (false, true);
     for coin in coins_of(run, id) {
+        // A coin that sat an `all` round out doesn't run this cycle (connections rule 9).
+        if run.step.sat_out.contains(&coin.word) {
+            all_passed = false;
+            continue;
+        }
         run.enter(coin);
         match walk_group(run, id) {
             Flow::Failed => failed = true,

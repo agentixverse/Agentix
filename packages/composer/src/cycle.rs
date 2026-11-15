@@ -21,9 +21,9 @@ use crate::block::{self, CoinCopy, Mission, Reply, Step};
 use crate::connection::{self, Connection, Kind, Wake};
 use crate::formula::{self, Wants};
 use crate::group;
-use crate::instance::{Fill, Instance, Instances};
+use crate::instance::{AskStatus, Fill, Instance, Instances, OpenAsk};
 use crate::mailbox::{Mailbox, Queued};
-use crate::shapes::{Answer, Answers, Ask, Call, ClockEvent, CloseFailed, Commit, DataEvent, DoorEvent, Event, Gather, Gathered, Idle, MissionEvent, Refused, RefusedError, Trace};
+use crate::shapes::{Answer, Answers, Ask, Call, ClockEvent, CloseFailed, Commit, DataEvent, DoorEvent, DoorStatus, Event, Gather, Gathered, Idle, MissionEvent, Refused, RefusedError, To, Trace};
 use crate::trace;
 use crate::tree::{self, Node};
 use ego_tree::Tree;
@@ -199,6 +199,10 @@ struct Cycle {
     job_words: BTreeMap<String, Vec<String>>,
     /// The answers this cycle's calls didn't bring in time: their readers can't say this cycle. What they held stays held.
     missed: BTreeSet<String>,
+    /// The coins, by word, that sat an `all` round out this cycle, and the `connection.missed` entries to journal for each
+    /// mission: the connection and the coins' lists (connections rule 9).
+    sat_out: BTreeSet<String>,
+    missed_rounds: Vec<Json>,
     /// What the runtime said that isn't a block's move: a late answer, a block that can't say, a door answer no block waits on,
     /// an event this composer can't run here. The journal has no narrative type for these (room.journal), so they are notes.
     notes: Vec<String>,
@@ -219,6 +223,8 @@ impl Cycle {
             due: BTreeMap::new(),
             job_words: BTreeMap::new(),
             missed: BTreeSet::new(),
+            sat_out: BTreeSet::new(),
+            missed_rounds: vec![],
             notes: vec![],
         }
     }
@@ -255,6 +261,9 @@ pub struct Program {
     outside_reads: BTreeSet<String>,
     /// Set when a commit was over `WRITE_LIMIT`: the program gives this answer from then on.
     refused: Option<Refused>,
+    /// Each `wake: all` connection's open round (connections "The wake rules"). Not saved: after a restart the rooms hand over
+    /// their newest messages, and a new round opens on them.
+    rounds: BTreeMap<String, connection::AllRound>,
 }
 
 impl Program {
@@ -325,6 +334,7 @@ impl Program {
             each_over,
             outside_reads,
             refused: None,
+            rounds: BTreeMap::new(),
         })
     }
 
@@ -481,7 +491,23 @@ impl Program {
         let mut cycle = Cycle::new(String::new(), self.now, Rc::clone(&self.rows));
         for (name, conn) in &self.connections {
             let Kind::Room { wake, .. } = &conn.kind else { continue };
-            let fresh: Vec<String> = connection::rooms(conn).into_iter().filter(|room| self.rows.get(room).is_some_and(|row| self.is_new(room, row))).collect();
+            let mut fresh: Vec<String> = connection::rooms(conn).into_iter().filter(|room| self.rows.get(room).is_some_and(|row| self.is_new(room, row))).collect();
+            if let Wake::All(wait) = wake {
+                let Some((arrived, sat_out)) = all_round(&mut self.rounds, &self.rows, self.now, name, conn, wait, &fresh) else { continue };
+                fresh = arrived;
+                if !sat_out.is_empty() {
+                    let lists: Vec<Json> = sat_out.iter().map(|(_, list)| list.clone()).collect();
+                    cycle.sat_out.extend(sat_out.iter().map(|(word, _)| word.clone()));
+                    cycle.missed_rounds.push(json!({ "type": "connection.missed", "content": { "connection": name, "coins": lists } }));
+                }
+                cycle.woke.insert(name.clone());
+                cycle.new.insert(name.clone());
+                if cycle.event.is_empty() {
+                    cycle.event = fresh.first().and_then(|room| self.rows.get(room)).map(|row| row.event.clone()).unwrap_or_default();
+                }
+                cycle.fresh.extend(fresh);
+                continue;
+            }
             let (woken, event) = match wake {
                 Wake::Each if !fresh.is_empty() => (true, self.rows.get(&fresh[0]).map(|row| row.event.clone())),
                 Wake::Every(d) => match ticks.get(&format!("clock.{d}")) {
@@ -502,6 +528,7 @@ impl Program {
         let timed_out = self.instances.values().any(|i| {
             i.mission.blocks.values().chain(i.mission.coins.values().flat_map(|coin| coin.blocks.values()))
                 .any(|p| p.out.as_ref().and_then(|o| o.deadline_at).is_some_and(|d| d <= self.now))
+                || i.mission.closes.values().any(|c| !c.failed && c.deadline_at.is_some_and(|d| d <= self.now))
         });
         if cycle.woke.is_empty() && !timed_out {
             return None;
@@ -523,25 +550,65 @@ impl Program {
         }
     }
 
+    /// A door answer. It is matched by its ask id against each mission's own record of its asks, whether or not a block still
+    /// waits on it, so every fill counts toward the holding of the coin it trades (order rule 10; 6.6a "holdings worked out from
+    /// its own door events"). It also goes to the block, or the `if`'s close, that waits on it (overview rule 19).
     fn door(&mut self, d: DoorEvent) -> Cycle {
         let mut cycle = Cycle::new(d.id.clone(), self.now, Rc::clone(&self.rows));
-        // The block that waits on the ask, or the `if` whose branch switch asked for this close (overview rule 19).
-        let owner = self.instances.iter().find_map(|(id, inst)| {
-            owning_block(&inst.mission, &d.ask).or_else(|| inst.mission.closes.get(&d.ask).map(|close| close.group.clone())).map(|number| (*id, number))
-        });
-        match owner {
-            Some((mission, number)) => {
-                if let Some(filled) = &d.filled {
-                    let closing = self.instances.get(&mission).is_some_and(|inst| inst.mission.closes.contains_key(&d.ask));
-                    let side = if closing { "sell".to_string() } else { self.side_of(&number) };
-                    if let Some(inst) = self.instances.get_mut(&mission) {
-                        inst.fills.insert(d.ask.clone(), Fill { side, filled: filled.clone() });
-                    }
-                }
-                cycle.replies.push(Reply::Door { ask: d.ask, status: d.status, filled: d.filled, reason: d.reason });
+        let recorded = self.instances.iter().find(|(_, inst)| inst.asks.contains_key(&d.ask)).map(|(id, _)| *id);
+        // A save from before the record of asks: the block that waits on it, or the `if` whose branch switch asked for this close.
+        let owner = recorded.or_else(|| self.instances.iter().find_map(|(id, inst)| (owning_block(&inst.mission, &d.ask).is_some() || inst.mission.closes.contains_key(&d.ask)).then_some(*id)));
+        let Some(mission) = owner else {
+            cycle.notes.push(format!("{} answered {:?}, and no block waits on that answer: no ask of a mission has that id", d.ask, d.status));
+            return cycle;
+        };
+        let side = match self.instances[&mission].asks.get(&d.ask) {
+            Some(open) => open.side.clone(),
+            None if self.instances[&mission].mission.closes.contains_key(&d.ask) => "sell".to_string(),
+            None => owning_block(&self.instances[&mission].mission, &d.ask).map(|n| self.side_of(n.split('@').next().unwrap_or(""))).unwrap_or_default(),
+        };
+        let inst = self.instances.get_mut(&mission).expect("found above");
+        let coin = inst.asks.get(&d.ask).map(|a| a.coin.clone()).unwrap_or_default();
+        // What leaves a holding without its stop, for the report (decision 50): a stop the door refused or failed, whatever its
+        // catch, and a late fill on an entry whose deadline had passed, so its stop never ran.
+        if let Some(open) = inst.asks.get(&d.ask) {
+            if open.stop && matches!(d.status, DoorStatus::Refused | DoorStatus::Failed) {
+                let why = format!("the door {} its stop: {}", if d.status == DoorStatus::Refused { "refused" } else { "failed" }, d.reason.clone().unwrap_or_else(|| "no reason given".into()));
+                inst.no_stop.causes.insert(coin.clone(), (open.block.clone(), why));
+            } else if open.status == AskStatus::Unknown && open.side == "buy" && d.filled.is_some() {
+                inst.no_stop.causes.insert(coin.clone(), (open.block.clone(), "its entry filled after its deadline had passed, so its stop never ran".into()));
             }
-            None => cycle.notes.push(format!("{} answered {:?}, and no block waits on that answer", d.ask, d.status)),
         }
+        if let Some(filled) = &d.filled {
+            let block = inst.asks.get(&d.ask).map(|a| a.block.clone()).unwrap_or_default();
+            inst.fills.insert(d.ask.clone(), Fill { side, filled: filled.clone(), coin, block });
+        }
+        match d.status {
+            // An entry with its stop attached: once it fills, its stop rests with it (decision 50, brackets).
+            DoorStatus::Done if inst.asks.get(&d.ask).is_some_and(|a| a.stop && a.side == "buy") => {
+                if let Some(open) = inst.asks.get_mut(&d.ask) {
+                    open.status = AskStatus::Resting;
+                }
+            }
+            DoorStatus::Done | DoorStatus::Refused | DoorStatus::Failed => {
+                inst.asks.remove(&d.ask);
+            }
+            DoorStatus::Sent | DoorStatus::Resting => {
+                if let Some(open) = inst.asks.get_mut(&d.ask).filter(|a| a.status != AskStatus::Superseded) {
+                    open.status = if d.status == DoorStatus::Sent { AskStatus::Sent } else { AskStatus::Resting };
+                }
+            }
+            DoorStatus::Unknown => {
+                if let Some(open) = inst.asks.get_mut(&d.ask).filter(|a| a.status != AskStatus::Superseded) {
+                    open.status = AskStatus::Unknown;
+                }
+            }
+        }
+        let waits = replies_of(&inst.mission, &[Reply::Door { ask: d.ask.clone(), status: d.status, filled: None, reason: None }]).len() == 1;
+        if !waits {
+            cycle.notes.push(format!("{} answered {:?}: no block waits on it now; its fill is recorded", d.ask, d.status));
+        }
+        cycle.replies.push(Reply::Door { ask: d.ask, status: d.status, filled: d.filled, reason: d.reason });
         cycle
     }
 
@@ -630,9 +697,11 @@ impl Program {
         let mut lines = vec![];
         let mut outbox = vec![];
         let mut close_failed = vec![];
+        let trade_coin = self.trade_coin();
         for inst in self.instances.values_mut() {
             let before = crate::profile::span("clone", || inst.mission.clone());
             let holds = inst.holds();
+            let (holds_by, in_flight_by) = (inst.holds_by(), inst.in_flight_by());
             let step = Step {
                 event: cycle.event.clone(),
                 now: cycle.now,
@@ -643,7 +712,10 @@ impl Program {
                 route: Some(route.clone()),
                 holds: holds.as_ref().copied().unwrap_or(true),
                 holds_error: holds.err(),
+                holds_by,
                 in_flight: inst.in_flight(),
+                in_flight_by,
+                sat_out: cycle.sat_out.clone(),
                 // The host's composer-side events (6.8a, 6.8b, 6.7d): none until it sends them, so the defaults hold.
                 deployment: Default::default(),
                 gone: vec![],
@@ -651,6 +723,24 @@ impl Program {
             };
             let passed = crate::profile::span("pass", || group::pass(&self.file, &self.tree, &self.programs, &mut inst.mission, &step));
             crate::profile::span("trace", || trace::lines(&before, &inst.mission, &mut lines));
+            record_asks(inst, &passed);
+            for failed in &passed.close_failed {
+                let coin = failed.block.split_once('@').map(|(_, w)| w.to_string()).unwrap_or_default();
+                inst.no_stop.causes.insert(coin, (failed.block.clone(), format!("its close failed {} times: {}", failed.tries, failed.reason)));
+            }
+            for (coin, block, why) in inst.no_stop_reports() {
+                let named = if coin.is_empty() { trade_coin.clone() } else { coin.clone() };
+                let message = format!("mission {} holds {named} with no stop resting: {why}", inst.mission.id);
+                let body = json!({ "type": "block.failed", "content": { "block": block.split('@').next().unwrap_or("1"), "error": { "kind": "no_stop", "message": message }, "to": "scout" } });
+                let id = format!("{}.no_stop.{}.{coin}", cycle.event, inst.mission.id);
+                outbox.push(Ask { id: format!("journal.{id}"), mission: inst.mission.id, block: block.clone(), to: To::Journal, body: body.clone() });
+                outbox.push(Ask { id: format!("scout.{id}"), mission: inst.mission.id, block, to: To::Scout, body });
+                cycle.notes.push(message);
+            }
+            for (i, body) in cycle.missed_rounds.iter().enumerate() {
+                let connection = body["content"]["connection"].as_str().unwrap_or_default().to_string();
+                outbox.push(Ask { id: format!("journal.{}.connection.missed.{}.{connection}.{i}", cycle.event, inst.mission.id), mission: inst.mission.id, block: connection, to: To::Journal, body: body.clone() });
+            }
             outbox.extend(passed.outbox);
             close_failed.extend(passed.close_failed);
             cycle.notes.extend(passed.trace);
@@ -814,6 +904,11 @@ impl Program {
             .collect()
     }
 
+    /// The coin a trade outside every copy trades, for a report: its trade connection's pair, as `base/quote`.
+    fn trade_coin(&self) -> String {
+        self.connections.values().find_map(|c| match &c.kind { Kind::Trade { .. } => self.file.pointer("/connections").and_then(|cs| cs.as_object()).and_then(|cs| cs.values().find_map(|v| v.get("assets"))).map(crate::check::label), _ => None }).unwrap_or_else(|| "its coin".into())
+    }
+
     /// The side the strategy gives the order of a block (`fields.side`).
     fn side_of(&self, number: &str) -> String {
         tree::in_order(&self.tree)
@@ -891,6 +986,38 @@ fn answer_keys(connection: &str, job_words: &BTreeMap<String, Vec<String>>) -> V
     }
 }
 
+/// The coins that sat an `all` round out: each one's word and asset list.
+type SatOut = Vec<(String, Json)>;
+
+/// An `all` round on one connection (connections "The wake rules"; rule 9): the first coin's item for a `time` opens it; each
+/// coin with an item for that `time` arrives; it wakes when every coin is in, or `wait` after it opened. Gives the rooms that
+/// arrived, and the coins (word, list) that sat it out, when it wakes; `None` while it waits. A coin's item for a later `time`
+/// waits for the next round.
+fn all_round(rounds: &mut BTreeMap<String, connection::AllRound>, rows: &Snapshot, now: i64, name: &str, conn: &Connection, wait: &str, fresh: &[String]) -> Option<(Vec<String>, SatOut)> {
+    let rooms = connection::rooms(conn);
+    let lists: Vec<Json> = assets_of(conn).cloned().unwrap_or_else(|| vec![Json::Null; rooms.len()]);
+    let time_of_room = |room: &str| rows.get(room).and_then(|row| row.items.last()).map(time_of);
+    if !rounds.contains_key(name) {
+        let first = fresh.first()?;
+        let time = time_of_room(first)? as f64;
+        let wait_ms = connection::ms_of(wait).unwrap_or(0.0);
+        rounds.insert(name.to_string(), connection::AllRound::open(time, first, now as f64, wait_ms));
+    }
+    let round = rounds.get_mut(name).expect("opened above");
+    for room in fresh {
+        if time_of_room(room).is_some_and(|t| t as f64 == round.time) {
+            round.arrive(room);
+        }
+    }
+    if !round.ready(&rooms, now as f64) {
+        return None;
+    }
+    let round = rounds.remove(name).expect("held above");
+    let arrived: Vec<String> = rooms.iter().filter(|r| round.arrived.contains(*r)).cloned().collect();
+    let sat_out = rooms.iter().zip(lists).filter(|(r, _)| !round.arrived.contains(*r)).map(|(_, list)| (connection::word_of(&list), list)).collect();
+    Some((arrived, sat_out))
+}
+
 /// The block of a mission that waits on an ask: in the mission itself, or in one of its coins' copies.
 fn owning_block(mission: &Mission, ask: &str) -> Option<String> {
     let waits = |blocks: &BTreeMap<String, Rc<block::Props>>| blocks.iter().find(|(_, p)| p.out.as_ref().is_some_and(|o| o.id == ask)).map(|(number, _)| number.clone());
@@ -904,7 +1031,6 @@ fn refusals(tree: &Tree<Node>, connections: &BTreeMap<String, Connection>) -> Ve
     let mut refused = vec![];
     for (name, conn) in connections {
         match &conn.kind {
-            Kind::Room { wake: Wake::All(_), .. } => refused.push(format!("{name} waits all: the all wake rule is built in 6.6b")),
             Kind::Room { assets, .. } if is_coins(conn) && assets.is_empty() => refused.push(format!("{name} has no coins to run a copy over")),
             _ => {}
         }
@@ -935,6 +1061,32 @@ fn refusals(tree: &Tree<Node>, connections: &BTreeMap<String, Connection>) -> Ve
         }
     }
     refused
+}
+
+/// The mission's record of its asks to the door, from one pass: each order or close it asked for, by its id, with the side and
+/// the coin it trades (its copy's word, after the `@` of the block's key); the asks whose deadline passed are unknown, and the
+/// closes tried again under a new id are superseded. A door answer is matched against this record (order rule 10).
+fn record_asks(inst: &mut Instance, passed: &group::Passed) {
+    for ask in passed.outbox.iter().filter(|a| a.to == To::Door) {
+        let side = match ask.body.pointer("/order/side").and_then(Json::as_str) {
+            Some(side) => side.to_string(),
+            None if ask.body.get("close").is_some() => "sell".to_string(),
+            None => continue,
+        };
+        let coin = ask.block.split_once('@').map(|(_, word)| word.to_string()).unwrap_or_default();
+        let stop = ask.body.pointer("/order/type").and_then(Json::as_str) == Some("stop_loss") || ask.body.pointer("/order/stop_loss").is_some();
+        inst.asks.insert(ask.id.clone(), OpenAsk { side, coin, status: AskStatus::Out, stop, block: ask.block.clone() });
+    }
+    for id in &passed.unknown {
+        if let Some(open) = inst.asks.get_mut(id) {
+            open.status = AskStatus::Unknown;
+        }
+    }
+    for id in &passed.superseded {
+        if let Some(open) = inst.asks.get_mut(id) {
+            open.status = AskStatus::Superseded;
+        }
+    }
 }
 
 /// The door's answers that a mission's blocks wait on: each mission gets only its own.

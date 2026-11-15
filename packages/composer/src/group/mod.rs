@@ -38,6 +38,10 @@ pub struct Passed {
     pub before: Mission,
     /// Closes whose third try failed in this pass, for the commit to report (overview rule 19).
     pub close_failed: Vec<crate::shapes::CloseFailed>,
+    /// Asks to the door whose deadline passed unanswered: unknown, kept open (overview rule 9).
+    pub unknown: Vec<String>,
+    /// Asks replaced by a new try (a close tried again).
+    pub superseded: Vec<String>,
 }
 
 /// One pass over the tree for one mission: the mission's states are updated in place.
@@ -53,9 +57,9 @@ pub fn pass(doc: &Value, tree: &Tree<Node>, programs: &crate::formula::Programs,
         start(&mut run, root);
     }
     commit(&mut run);
-    let Run { m: after, outbox, trace, before, close_failed, .. } = run;
+    let Run { m: after, outbox, trace, before, close_failed, unknown, superseded, .. } = run;
     *m = after;
-    Passed { outbox, trace, before, close_failed }
+    Passed { outbox, trace, before, close_failed, unknown, superseded }
 }
 
 /// A node's turn in the walk. A group under `each` gives its turn to each copy (`each::walk`).

@@ -133,6 +133,10 @@ pub struct Close {
     pub assets: Value,
     pub tries: u32,
     pub failed: bool,
+    /// When this try times out with no answer from the door: then it is tried again, as a failed try is (runtime rule 11:
+    /// every open ask has a deadline). `None` once it is reported.
+    #[serde(default)]
+    pub deadline_at: Option<i64>,
 }
 
 /// One coin's copy of the blocks and groups under an `each`, by the numbers the tree gives them.
@@ -242,13 +246,23 @@ pub struct Step {
     /// if it is in this set. `None` runs every block, as a pass with no route does (runtime rule 4, Route).
     #[serde(default)]
     pub route: Option<BTreeSet<String>>,
-    /// The mission's fills show it holds something of what it traded.
+    /// The mission's fills show it holds something of what it traded, on any coin: what a block outside every copy reads.
     pub holds: bool,
+    /// Each copy's coin, by its word, and whether that coin holds: a copy reads its own (connections rule 10). A coin with no
+    /// fills holds nothing.
+    #[serde(default)]
+    pub holds_by: BTreeMap<String, bool>,
     /// Why holdings are unknown; entries must not be sent, while exits can still run.
     #[serde(default)]
     pub holds_error: Option<String>,
     /// Something of the mission's is at the door, not yet settled.
     pub in_flight: bool,
+    /// The same, for each copy's coin, by its word.
+    #[serde(default)]
+    pub in_flight_by: BTreeMap<String, bool>,
+    /// The coins, by word, that sat an `all` wake round out (connections rule 9): their copies don't run this cycle.
+    #[serde(default)]
+    pub sat_out: BTreeSet<String>,
     /// The deployment's state (overview rule 14). Deployed unless the host says otherwise.
     #[serde(default)]
     pub deployment: Deployment,
@@ -380,6 +394,11 @@ pub struct Run<'a> {
     pub rested: BTreeSet<String>,
     /// The closes whose third try failed in this pass: the commit reports each to the host (overview rule 19).
     pub close_failed: Vec<crate::shapes::CloseFailed>,
+    /// The asks to the door whose deadline passed with no answer this pass: they are `unknown`, never sent again (overview rule
+    /// 9; errors rule 3), and the cycle keeps them open so a late answer still counts.
+    pub unknown: Vec<String>,
+    /// Asks the pass replaced with a new try (a close tried again): their late fills still count.
+    pub superseded: Vec<String>,
 }
 
 impl<'a> Run<'a> {
@@ -388,7 +407,22 @@ impl<'a> Run<'a> {
         let copies: BTreeSet<String> = crate::tree::in_order(tree).filter(|n| n.ancestors().any(|a| a.value().each.is_some())).map(|n| n.value().number.clone()).collect();
         let at: BTreeMap<String, (usize, NodeId)> = crate::tree::in_order(tree).enumerate().map(|(i, n)| (n.value().number.clone(), (i, n.id()))).collect();
         let visible_coins: BTreeMap<String, BTreeMap<String, Rc<Props>>> = m.coins.iter().map(|(word, coin)| (word.clone(), coin.blocks.clone())).collect();
-        Run { doc, tree, programs, step, before: m.clone(), visible_blocks: m.blocks.clone(), visible_coins, copies, at, m, coin: None, parked: None, no_return: vec![], outbox: vec![], trace: vec![], rested: Default::default(), close_failed: vec![], set_by: Default::default(), set_log: vec![] }
+        Run { doc, tree, programs, step, before: m.clone(), visible_blocks: m.blocks.clone(), visible_coins, copies, at, m, coin: None, parked: None, no_return: vec![], outbox: vec![], trace: vec![], rested: Default::default(), close_failed: vec![], unknown: vec![], superseded: vec![], set_by: Default::default(), set_log: vec![] }
+    }
+    /// Whether the trade this pass reads holds (overview rule 13; all rule 2; if rule 4): inside a copy, its own coin's; outside
+    /// every copy, any coin's.
+    pub fn holds(&self) -> bool {
+        match &self.coin {
+            Some(coin) => self.step.holds_by.get(&coin.word).copied().unwrap_or(false),
+            None => self.step.holds,
+        }
+    }
+    /// Whether something this pass reads is at the door, not yet settled: inside a copy, its own coin's.
+    pub fn in_flight(&self) -> bool {
+        match &self.coin {
+            Some(coin) => self.step.in_flight_by.get(&coin.word).copied().unwrap_or(false),
+            None => self.step.in_flight,
+        }
     }
     pub fn node(&self, id: NodeId) -> &'a Node {
         self.tree.get(id).expect("the node is in the tree").value()
@@ -755,12 +789,18 @@ impl<'a> Run<'a> {
     /// a new try; `back` sends its line to the named block; `end_group` ends its group; `up`, and a retry
     /// with none left, fail its group and every group above it, up to the scout.
     pub fn catch(&mut self, id: NodeId, why: &str) {
+        self.catch_as(id, why, true)
+    }
+
+    /// A failed ask, by its catch; `retry: false` skips a `retry` catch, as for an order whose deadline passed: it is unknown, and
+    /// no second order is sent (overview rule 9; errors rule 3). Its catch's `back`, `end_group` or `up` still runs.
+    pub fn catch_as(&mut self, id: NodeId, why: &str, retry: bool) {
         let number = self.node(id).number.clone();
         self.props(&number).out = None;
         self.moved(&number, State::Failed, why);
         let catch = self.json(id).get("ask").and_then(|a| a.get("catch")).cloned().unwrap_or(json!("up"));
         let tries = self.props(&number).tries;
-        if let Some(n) = catch.get("retry").and_then(Value::as_u64) {
+        if let Some(n) = catch.get("retry").and_then(Value::as_u64).filter(|_| retry) {
             if (tries as u64) < n {
                 self.props(&number).tries = tries + 1;
                 self.moved(&number, State::Listening, &format!("retry {} of {n}", tries + 1));
@@ -864,7 +904,7 @@ fn settle_gone(run: &mut Run, ids: &BTreeMap<String, NodeId>) {
             run.trace.push(format!("{label}: the venue says its order is gone, but it isn't a stop: nothing is placed again"));
         } else if gone.by_us {
             run.trace.push(format!("{label}: its stop is gone, and Agentix cancelled it: not placed again"));
-        } else if !run.step.holds || run.step.holds_error.is_some() {
+        } else if !run.holds() || run.step.holds_error.is_some() {
             run.trace.push(format!("{label}: its stop is gone, but the trade doesn't hold: not placed again"));
         } else if !run.m.blocks[&number].active {
             run.trace.push(format!("{label}: its stop is gone, but it is switched off: not placed again"));
@@ -934,7 +974,9 @@ pub fn settle(run: &mut Run) {
                         run.moved(number, State::Listening, "the scout didn't answer in time");
                         run.rested.insert(number.clone());
                     } else {
-                        run.catch(*id, "timeout: the deadline passed");
+                        // The door's answer never came: the order is unknown, kept open for its late answer, and never sent again.
+                        run.unknown.push(out.id.clone());
+                        run.catch_as(*id, "timeout: the deadline passed: the order is unknown, and isn't sent again", false);
                     }
                 }
             }

@@ -11,7 +11,7 @@ use ego_tree::NodeId;
 
 pub fn start(run: &mut Run, id: NodeId) {
     let number = run.node(id).number.clone();
-    run.group(&number).any = !run.step.holds && !run.step.in_flight;
+    run.group(&number).any = !run.holds() && !run.in_flight();
     let kids: Vec<NodeId> = run.tree.get(id).unwrap().children().map(|c| c.id()).collect();
     for k in kids {
         start_node(run, k);
@@ -44,7 +44,7 @@ pub fn walk(run: &mut Run, id: NodeId) -> Flow {
     }
     (run.visible_blocks, run.visible_coins) = baseline;
     let any = run.group(&number).any;
-    let out = !run.step.holds && !run.step.in_flight;
+    let out = !run.holds() && !run.in_flight();
     if (any && any_passed) || (!any && out) {
         run.trace.push(format!("{number} ends: {}", if any { "a child passed, and it started holding nothing" } else { "the trade it guards is out" }));
         // Its children still listening stop, and say so: they move to `idle` (the manager's call, 6.4b).

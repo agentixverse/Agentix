@@ -108,5 +108,154 @@
     "refused_at_load": [
       "1.1"
     ]
+  },
+  {
+    "name": "a buy stop_loss after a buy is no stop for it: an entry's stop is on the other side (overview rule 12)",
+    "proves": [
+      "composer/overview.12"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "a-buy-stop-is-not-an-entrys-stop",
+      "directions": "A case of the runtime.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "t",
+        "children": [
+          {
+            "type": "order",
+            "title": "buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "5s",
+              "catch": "up"
+            }
+          },
+          {
+            "type": "order",
+            "title": "buystop",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "buy",
+              "type": "stop_loss",
+              "qty": {
+                "cel": "1.0"
+              },
+              "trigger_price": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "5s",
+              "catch": "up"
+            }
+          }
+        ]
+      }
+    },
+    "refused_at_load": [
+      "1.1",
+      "no stop for"
+    ]
+  },
+  {
+    "name": "an entry whose on_pass switches off its own stop is refused, naming the entry and the stop (overview rule 12)",
+    "proves": [
+      "composer/overview.12"
+    ],
+    "strategy": {
+      "agentix": 1,
+      "name": "an-entry-cant-switch-off-its-stop",
+      "directions": "A case of the runtime.",
+      "explore": {
+        "every": "1h"
+      },
+      "connections": {
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": [
+            "binance:SOL",
+            "binance:USDT"
+          ]
+        }
+      },
+      "tree": {
+        "type": "line",
+        "title": "t",
+        "children": [
+          {
+            "type": "order",
+            "title": "buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "5s",
+              "catch": "up"
+            },
+            "on_pass": [
+              [
+                "order[title=stop]",
+                "active",
+                false
+              ]
+            ]
+          },
+          {
+            "type": "order",
+            "title": "stop",
+            "via": "venue",
+            "bound": "once",
+            "fields": {
+              "side": "sell",
+              "type": "stop_loss",
+              "qty": {
+                "cel": "1.0"
+              },
+              "trigger_price": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "5s",
+              "catch": "up"
+            }
+          }
+        ]
+      }
+    },
+    "refused_at_load": [
+      "1.1",
+      "switches off its own stop 1.2"
+    ]
   }
 ]

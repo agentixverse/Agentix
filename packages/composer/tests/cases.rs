@@ -1085,8 +1085,8 @@ fn a_function_error_keeps_the_last_good_answer_for_later_cycles() {
 #[test]
 fn unreadable_fill_does_not_look_flat() {
     use agentix_composer::instance::{Fill, Instance};
-    let mut inst = Instance { mission: Default::default(), fills: Default::default() };
-    inst.fills.insert("ask-1".into(), Fill { side: "buy".into(), filled: "not-an-amount".into() });
+    let mut inst = Instance { mission: Default::default(), fills: Default::default(), asks: Default::default(), no_stop: Default::default() };
+    inst.fills.insert("ask-1".into(), Fill { side: "buy".into(), filled: "not-an-amount".into(), coin: String::new(), block: String::new() });
     assert!(inst.holds().unwrap_err().contains("ask-1"));
 }
 

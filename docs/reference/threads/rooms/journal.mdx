@@ -92,7 +92,7 @@ A thread's own types, from `contributes.journal_types` in its manifest, are publ
 | `block.unknown` | a block in the file the composer can't read, with its number and type |
 | `block.notified` | the block's number and title, its `directions`, and the values it read |
 | `block.asked` | the same, plus the deadline, and `to`: `scout` or `user` |
-| `block.failed` | the block, the error that reached the top, and `to`: `scout` or `user` when the scout is down |
+| `block.failed` | the block, the error that reached the top, and `to`: `scout` or `user` when the scout is down. A holding with no stop resting is one, with `error.kind` `no_stop` ([the composer](/reference/composer/overview#rules), rule 12) |
 | `scout.said` | its `kind`, which is `analysis`, `confidence`, `reflection` or `reply` (a reply answers the user), the text, and a confidence from 0 to 1 when the scout gives one |
 | `scout.answered` | the tool it called, its input, each block it changed, and each that refused it with the reason |
 | `agent.read` | a read the scout made: the tool, its input, and the answer it got, cut at 64 KB |

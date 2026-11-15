@@ -18,7 +18,7 @@ pub fn walk(run: &mut Run, id: NodeId) -> Flow {
     let branches: Vec<NodeId> = run.tree.get(id).unwrap().children().map(|c| c.id()).collect();
     // The old branch's sells are out: the new one wakes when they have landed.
     if let Some(next) = run.group(&number).closing {
-        if run.step.holds || run.step.in_flight {
+        if run.holds() || run.in_flight() {
             return Flow::Running;
         }
         let g = run.group(&number);
@@ -60,20 +60,21 @@ pub fn walk(run: &mut Run, id: NodeId) -> Flow {
             }
             // An entry may still fill. Keep the old branch selected until the door settles it,
             // then close any resulting holding before starting the new branch.
-            if run.step.in_flight {
+            if run.in_flight() {
                 super::stop(run, branches[old], "its if waits for the old branch's order to settle");
                 return Flow::Running;
             }
             // The old branch's blocks still listening stop: they move to `idle` (the manager's call, 6.4b).
             let from = run.node(branches[old]).number.clone();
             super::stop(run, branches[old], &format!("its if {number} took another branch than {from}"));
-            if run.step.holds && holds_trade(run, branches[old]) {
+            if run.holds() && holds_trade(run, branches[old]) {
                 let (from, to) = (run.node(branches[old]).number.clone(), run.node(branches[picked]).number.clone());
                 let ask_id = run.ask_id(&number, 0);
                 let group = run.block_key(&number);
                 let assets = run.coin.as_ref().map(|coin| coin.assets.clone()).unwrap_or(Value::Null);
                 run.outbox.push(Ask { id: ask_id.clone(), mission: run.m.id, block: group.clone(), to: To::Door, body: close_body(&from, &assets) });
-                run.m.closes.insert(ask_id, Close { group, from: from.clone(), assets, tries: 0, failed: false });
+                let deadline_at = Some(run.step.now + CLOSE_DEADLINE_MS);
+                run.m.closes.insert(ask_id, Close { group, from: from.clone(), assets, tries: 0, failed: false, deadline_at });
                 run.group(&number).closing = Some(picked);
                 run.trace.push(format!("{number} picks {to}: {from} holds a trade, so it is sold first and {to} stays idle"));
                 return Flow::Running;
@@ -100,12 +101,28 @@ fn close_body(from: &str, assets: &Value) -> Value {
     body
 }
 
-/// Settles the closes the door answered in this pass (overview rule 19). A close the door closed is done. A refused or
-/// failed close is asked again as a new try, until its third try fails: then it is reported to the commit and stays
-/// open, so no close is dropped. A close still waiting (sent, resting or unknown) stays where it is.
+/// How long the door has to answer one try of a close, in milliseconds (runtime rule 11; overview rule 19).
+pub const CLOSE_DEADLINE_MS: i64 = 30_000;
+
+/// Settles the closes the door answered in this pass, and those whose deadline passed (overview rule 19; runtime rule 11). A close
+/// the door closed is done. A refused or failed close, or one the door didn't answer in time, is asked again as a new try, until
+/// its third try fails: then it is reported to the commit and stays open, so no close is dropped. A close still waiting (sent,
+/// resting or unknown) before its deadline stays where it is.
 pub fn settle_closes(run: &mut Run) {
+    let mut settled: Vec<(String, DoorStatus, Option<String>)> = vec![];
     for reply in run.step.replies.clone() {
         let Reply::Door { ask, status, reason, .. } = reply else { continue };
+        if run.m.closes.contains_key(&ask) {
+            settled.push((ask, status, reason));
+        }
+    }
+    let now = run.step.now;
+    for (ask, close) in &run.m.closes {
+        if !close.failed && close.deadline_at.is_some_and(|d| now >= d) && !settled.iter().any(|(a, _, _)| a == ask) {
+            settled.push((ask.clone(), DoorStatus::Failed, Some("timeout: the door didn't answer before the close's deadline".into())));
+        }
+    }
+    for (ask, status, reason) in settled {
         let Some(close) = run.m.closes.get(&ask).cloned() else { continue };
         match status {
             DoorStatus::Done => {
@@ -114,18 +131,18 @@ pub fn settle_closes(run: &mut Run) {
             }
             DoorStatus::Refused | DoorStatus::Failed => {
                 let why = reason.unwrap_or_else(|| format!("{status:?}").to_lowercase());
-                if close.tries + 1 < CLOSE_TRIES {
-                    let tries = close.tries + 1;
+                let tries = close.tries + 1;
+                if tries < CLOSE_TRIES {
                     let id = run.close_ask_id(&close.group, tries);
                     run.outbox.push(Ask { id: id.clone(), mission: run.m.id, block: close.group.clone(), to: To::Door, body: close_body(&close.from, &close.assets) });
                     run.trace.push(format!("{} close of {} was {why}: try {} of {CLOSE_TRIES}", close.group, close.from, tries + 1));
                     run.m.closes.remove(&ask);
-                    run.m.closes.insert(id, Close { tries, ..close });
+                    run.superseded.push(ask);
+                    run.m.closes.insert(id, Close { tries, deadline_at: Some(now + CLOSE_DEADLINE_MS), ..close });
                 } else {
-                    let tries = close.tries + 1;
                     run.trace.push(format!("{} close of {} failed {CLOSE_TRIES} times: reported, and it stays open", close.group, close.from));
                     run.close_failed.push(CloseFailed { mission: run.m.id, block: close.group.clone(), ask: ask.clone(), tries, reason: why });
-                    run.m.closes.insert(ask, Close { failed: true, ..close });
+                    run.m.closes.insert(ask, Close { failed: true, deadline_at: None, ..close });
                 }
             }
             DoorStatus::Sent | DoorStatus::Resting | DoorStatus::Unknown => {}

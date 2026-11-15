@@ -85,7 +85,8 @@ fn a_refused_close_is_asked_again_as_a_new_try_and_reported_after_three() {
     send(json!({ "kind": "door", "id": "d-c2", "ask": third, "status": "refused", "reason": "venue down" }));
     let reported = call_next();
     assert_eq!(reported["answer"], "commit", "{reported}");
-    assert!(reported["outbox"].as_array().unwrap().is_empty(), "no fourth try: {reported}");
+    // No fourth try: what goes out is the no-stop report (decision 50), never another close.
+    assert!(reported["outbox"].as_array().unwrap().iter().all(|a| a["to"] != "door"), "no fourth try: {reported}");
     assert_eq!(reported["close_failed"][0]["ask"], third, "{reported}");
     assert_eq!(reported["close_failed"][0]["tries"], 3, "{reported}");
     assert_eq!(reported["close_failed"][0]["block"], "1.1", "{reported}");
