@@ -431,7 +431,7 @@ Gone after this step: nothing in the running host.
 
 #### 6.7e A room's message is its shape
 
-**What it is.** A room's message is one body that never changes, fitting the room's JSON Schema, and each new message replaces the last. A room that needs a list puts one in its shape. The owner's call (2026-11-14). This replaces the generic list of items with ids, the listeners' `last`, and gaps.
+**What it is.** Every room's message is a list, newest first, index 0 the latest; the room's JSON Schema defines one item. A new message replaces the old list whole. A listener names how many items it needs, with no default; if the room publishes fewer, the listener gets what it publishes, with no refusal and no error. The owner's call (2026-11-14, corrected 2026-11-15). This replaces items with ids, gaps and `take()`. Withdrawn by the 2026-11-15 correction: "the shape carries both bar and bars" (a bar room is a plain list of bars), rooms rule 5's "a listener asks for no length", and this step's earlier line that a connection's `last` goes.
 
 **Size.** large
 
@@ -444,15 +444,15 @@ Gone after this step: nothing in the running host.
 **Finished shape.**
 
 Exists after this step:
-- A message is a small fixed envelope (room, source, sent, `time`, and `visible_at` where it differs) and one `body` fitting the room's schema. No item ids, no `last`, no gaps. The host keeps the newest message per room, as it does now.
+- A message is a small fixed envelope (room, source, sent, `time`, and `visible_at` where it differs) and one `body`: a list of items, newest first, each fitting the room's item schema. No item ids, no gaps. The host keeps the newest message per room, as it does now.
 - Every room ships its schema, and a release whose room has none, or an empty one, is refused at install (rooms rule 13, built for topics in 6.3).
-- One behaviour for the 26 `x-strip` nodes in the room and tool shapes (listed in `context/reports/6.6c.md`): today the JSON refuses an extra key there and the host strips it; this step chooses closed or open, for both.
-- A room that needs history carries a list in its shape, with its longest length in the schema; or it declares a `history` tool. Every list Agentix defines is newest first, and index 0 is the latest (the owner, 2026-11-14): room bodies and history tool answers alike, with `next` paging back in time. A room whose readers need its past and its newest item carries one list, so a formula reads `sol.body.bars[0].close` for the newest and `sol.body.bars[1].close` for the one before, as Pine Script's `close[1]`, with no new list function.
+- One behaviour for the 26 `x-strip` nodes in the room and tool shapes (listed in `context/reports/6.6c.md`): today the JSON refuses an extra key there and the host strips it; closed (the manager's call, 2026-11-15): an unknown key is refused at publish and at a tool's output, and nothing is stripped.
+- Every room's body is its list of items, and its past beyond that comes from the room's history tool (`items`, `agentix.journal`, `status`). Every list Agentix defines is newest first, and index 0 is the latest (the owner, 2026-11-14): room bodies and history tool answers alike, with `next` paging back in time. A formula reads `sol.body[0].close` for the newest bar and `sol.body[1].close` for the one before, as Pine Script's `close[1]`, with no new list function.
 - Each shipped room's new shape (bars, quote, depth, statement, orders report, journal, clock), from spike 1.
-- The composer's names: a connection gives its message's `body`, `as_of` (the envelope's `time`) and `age`; `range` and the connection's `last` go. The type bridge (6.3c) reads the room's schema as the body.
+- The composer's names: a connection names how many items it needs (`last`, required, no default) and gives its message's `body` (the list), `as_of` (the envelope's `time`) and `age`; `range` goes. A manifest room's `max` goes: the thread decides how many items it publishes. The type bridge (6.3c) reads the room's schema as the body.
 - The threads and the kit publish whole bodies; reconciliation, reflex and trading read the newest message as the whole truth.
 
-Gone after this step: rooms rules 3 to 6 as written; `take()` and its gap; `last` on connections and `subscribe`.
+Gone after this step: rooms rules 3 to 6 as written; `take()` and its gap; `last` on `subscribe`; the manifest room's `max`.
 
 **Spikes.**
 1. *What does each shipped room carry?* List every room, its readers, and whether any reader needs more than the newest message. Decides: each room's new shape, in a table for you, before any code changes.
@@ -464,9 +464,9 @@ Gone after this step: rooms rules 3 to 6 as written; `take()` and its gap; `last
 - [ ] The router, the kit, the threads and the host's readers.
 - [ ] The composer's names and its cases.
 
-**Waits on you.** The table of room shapes from spike 1.
+**Waits on you.** Nothing: the owner gave the room model directly (2026-11-15); the table is in `context/reports/6.7e.md`.
 
-**Done when.** `bun test` in `packages/spec` and `cargo test` pass with the new shapes; a full host-old run passes; a thread that publishes a body its room's schema refuses is refused; a strategy that reads `range` or sets `last` is refused at save, naming it. No example in the docs is marked built in 6.7e.
+**Done when.** `bun test` in `packages/spec` and `cargo test` pass with the new shapes; a full host-old run passes; a thread that publishes a body its room's schema refuses is refused; a strategy that reads `range`, or a connection with no `last`, is refused at save, naming it. No example in the docs is marked built in 6.7e.
 
 ---
 
