@@ -95,7 +95,8 @@
           {
             "group": "Tutorials",
             "pages": [
-              "tutorials/overview"
+              "tutorials/overview",
+              "tutorials/snap-to-the-tick"
             ]
           }
         ],
@@ -301,6 +302,8 @@
               "reference/composer/overview",
               "reference/composer/strategy-file",
               "reference/composer/connections",
+              "reference/composer/data-plane",
+              "reference/composer/modifiers",
               {
                 "group": "Groups",
                 "pages": [

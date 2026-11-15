@@ -175,7 +175,7 @@ The docs are already written on the answer shown, so no step waits for your answ
 | 39 | When an orb with no trades open is archived and strategies still run there, does the app ask first? | yes | 9.2d |
 | 40 | When does a block's state move, and what is "its group starts again"? | **Decided 2026-11-14: yes,** as written: the moves in the blocks page's States table. Built so in 6.4b | — |
 | 41 | When does an order block pass, so a resting stop doesn't time out? | **Decided 2026-11-14: yes,** as written: on the door's first answer that the order stands: filled, or resting at the venue (order rule 10). Built so in 6.4b | — |
-| 42 | A price from a formula is rarely on the tick. Round it, or refuse it? | **Decided 2026-11-15 (you: "yes to tick design"; it's a connection modifier, there by default):** the tick is the trade connection's built-in `tick` modifier (decision 51), with `snap` or `refuse`, written into every saved file with `snap` the default for a new one; an `order` block may override it. `snap` puts a price on the tick toward the safer side (a stop never further than asked; a buy down, a sell up) and a size down to the lot step; `refuse` sends nothing and says why. The tick and lot step come from the thread's `instruments`; the studio shows them by each price field and flags a written price off the tick at save. Every snapped number is journaled and traced as asked → sent with the tick. A refused stop on a held trade is reported (decision 50) | 6.8a, 9.2e |
+| 42 | A price from a formula is rarely on the tick. Round it, or refuse it? | **Decided 2026-11-15 (you):** Agentix never snaps a value for you. The door refuses a price off the tick and a size off the lot step, naming the value, the step and the block (the law). Snapping is the author's own modifier on the trade connection (decision 51), written in CEL from the pair's `instruments`. The studio reminds you to add one, and may offer to write it, as UI sugar over a plain modifier; a tutorial says why and how | 6.8a, 9.2e |
 | 43 | How big may a strategy grow? | **Decided 2026-11-14: yes,** as written: 500 blocks and groups, 16 deep, 1,000 lists on one connection. **Changed 2026-11-14 (you: "strategy should be able to hit high numbers and store"; the manager chose the numbers from `context/reports/storage-limit.md`):** a store holds 64 values of up to 1 MiB of JSON each, and one storage write, a commit included, holds up to 128 MiB, counted in bytes and refused before it is read. Measured on the self-hosted runtime, nothing failed up to 128 MiB, a 128 MiB write took about 3 s, and V8 can't build one string above about 512 MiB. The tree's limits and the cost limit stay until they are measured on a quiet machine (10.2) | — |
 | 44 | A formula's cost limit? | 100,000 (CEL rule 8). Built so in 6.5 | — |
 | 45 | A thread's `store` quota? | 100 MB per thread; built so in 6.2c | — |
@@ -184,7 +184,7 @@ The docs are already written on the answer shown, so no step waits for your answ
 | 48 | Replace the shadow with expectations? | **Decided: yes.** Each order is measured against its expectations, and what the scout changed is a test you ask for | 8.2a, 8.2b |
 | 49 | Drop the orb's `funding` setting, and the wrapped MCP server? | **Decided: yes.** The venue says what an account can hold; the books name each amount's source; a thread may call any API | 12.1 |
 | 50 | A trade holds coins with no stop resting: a stop the door refused, whatever its catch; retries spent; a late fill after a timed-out entry. Who is told? | **Decided 2026-11-15 (you: "Yes, always report"):** always reported, whatever the catch: the runtime tells the scout, or you when the scout is down, and journals it, naming the trade and the coin. Once when it starts; again only if a stop rested and it happens again | — |
-| 51 | Connection modifiers: something between a block and its connection that shapes the data passing, made once and visible? | **Decided 2026-11-15 (you):** yes, on every connection kind. A modifier sits only between blocks and a connection. When data passes a connection, either way, the connection checks whether it has modifiers, hands the data to them in order, and takes their output back onto its own path. Each modifier takes and gives the connection's own type for that data, so a chain of several always ends in what the connection requires. Modifiers are pure: they read the data and the facts the host gives (a pair's tick), keep no memory and do no I/O; what remembers is a block. On a door's answer a modifier may add, never change what filled. The door stays the law. Built-in kinds first (`tick`, `lot`, `spend`), and modifiers written in CEL | 6.7f |
+| 51 | Connection modifiers: something between a block and its connection that shapes the data passing, made once and visible? | **Decided 2026-11-15 (you):** yes, on every connection kind, and generic. A modifier sits only between blocks and a connection. When data passes a connection, either way, the connection checks whether it has modifiers, hands the data to them in order, and takes their output back onto its own path. A modifier is a CEL formula: it takes and gives the connection's own type for that data, and may read other connections as a block's formula does. It is pure (no memory, no I/O; what remembers is a block). Agentix ships no built-in kinds: a named helper in the app ("snap to the tick") is UI sugar that writes a plain modifier. On a door's answer a modifier may add, never change what filled. The door stays the law. The data plane, how data moves between blocks, connections and modifiers, is specced once for all three | 6.7f |
 
 ## The composer's shape
 
@@ -471,40 +471,41 @@ Gone after this step: rooms rules 3 to 6 as written; `take()` and its gap; `last
 
 ---
 
-#### 6.7f Connection modifiers
+#### 6.7f The data plane, and connection modifiers
 
-**What it is.** A modifier sits between blocks and a connection and shapes the data passing it, once, where everyone can see it (decision 51). Any connection can have them. When data passes a connection, either way, the connection checks for its modifiers, hands the data to them in order, and takes their output back onto its own path: arriving data then goes on to the blocks, leaving data on to the room, the tool or the door. Several modifiers chain, so a strategy composes them as it composes blocks.
+**What it is.** One spec for how data moves between blocks, connections and modifiers, the edge where a strategy meets the outside, and the generic hook in it (decision 51). A modifier sits between blocks and a connection and shapes the data passing, once, where everyone can see it. Any connection can have them. When data passes a connection, either way, the connection checks for its modifiers, hands the data to them in order, and takes their output back onto its own path: arriving data then goes on to the blocks, leaving data on to the room, the tool or the door. Agentix ships no built-in modifiers and snaps nothing for you (decision 42): the author writes them, and the app may write one for you as sugar.
 
 **Size.** large
 
 **Order.** After 6.7e, since a room's data is its list from then on, and 6.7d, which leaves `packages/composer` free. Before 6.8a, which calls the trade connection's modifiers from the door.
 
-**Read first.** [Connections](../docs/reference/composer/connections.mdx) · [the order block](../docs/reference/composer/blocks/order.mdx), rule 11 · [the spot mode](../docs/reference/modes/spot/overview.mdx), rule 8 · [the instruments capability](../docs/reference/threads/capabilities/instruments.mdx) · decisions 28, 42 and 51 · `packages/composer/src/connection.rs` and `cycle.rs`
+**Read first.** [Connections](../docs/reference/composer/connections.mdx) · [the runtime](../docs/reference/composer/runtime.mdx) · [the order block](../docs/reference/composer/blocks/order.mdx), rule 11 · [the spot mode](../docs/reference/modes/spot/overview.mdx), rule 8 · [the instruments capability](../docs/reference/threads/capabilities/instruments.mdx) · decisions 28, 42 and 51 · `packages/composer/src/connection.rs` and `cycle.rs`
 
 **Finished shape.**
 
 Exists after this step:
-- A connection names its modifiers, in order, in the strategy file: `"modifiers": [...]`, each a built-in kind with its settings or a CEL formula. A modifier is typed to one kind of data the connection carries (a room's list, a tool's arguments or answer, an order, a door's answer) and runs on that data only.
-- Every modifier takes and gives the connection's own JSON Schema for that data. The save check refuses a modifier whose output doesn't fit it, naming the connection and the modifier; at run, an output that doesn't fit is an error: arriving data can't say this cycle, and leaving data is not sent and its block's error climbs (overview.18), a stop on a held trade reported (decision 50).
-- One runner in the composer, pure: a modifier reads the data and the facts the host hands it (each pair's `tick_size` and `lot_step` from its thread's `instruments`), keeps no memory between messages and does no I/O. The host calls the same runner through a composer call for data that doesn't pass the composer, such as the scout's door calls (6.8a).
-- The built-in kinds, each its own module and reference page: `tick` (`snap` or `refuse`; a stop's trigger never further than asked, a buy price down, a sell price up), `lot` (a size down to the lot step, below the minimum refused) and `spend` (a market buy's amount to spend becomes the coin amount, decision 28). A trade connection carries `tick` and `lot` by default, written into every saved file.
-- On a door's answer a modifier may add facts, such as the snap record (asked → sent, with the tick) or slippage against the asked price, and may never change or drop what filled; the check refuses one that could.
-- The trace shows each modifier's input and output (a digest for a long list); every change to an order is journaled as asked → sent.
-- `docs/reference/composer/modifiers/` (an overview and one page per built-in kind), the connections page's modifiers section, and order rule 11 and spot rule 8 pointing to `tick` and `lot`.
+- `docs/reference/composer/data-plane.mdx`: the one spec of the edge. Every kind of data that crosses it (a room's list, a tool's arguments and answer, an order, a door's answer, a scout's ask and answer), its JSON Schema, which way it goes, and the one place a hook sits: between blocks and the connection. How a new connection kind or a new kind of data joins it, so the edge grows without a second mechanism. Each existing shape is checked against it, and any that doesn't fit is named with the step that brings it in line.
+- A connection names its modifiers, in order, in the strategy file: `"modifiers": [...]`, each a CEL formula typed to one kind of data the connection carries. It takes and gives the connection's own JSON Schema for that data, and may read other connections as a block's formula does (a trade connection's modifier reads the pair's `tick_size` and `lot_step` through an `instruments` function connection).
+- The save check refuses a modifier whose output type doesn't fit, naming the connection and the modifier. At run, an output that doesn't fit is an error: arriving data can't say this cycle; leaving data is not sent, and its block's error climbs (overview.18), a stop on a held trade reported (decision 50).
+- One runner in the composer, pure: no memory between messages, no I/O. The host calls the same runner through a composer call for data that doesn't pass the composer, such as the scout's door calls (6.8a).
+- On a door's answer a modifier may add facts (such as slippage against the asked price) and may never change or drop what filled; the check refuses one that could.
+- The trace shows each modifier's input and output (a digest for a long list); every change a modifier makes to an order is journaled as asked → sent.
+- `docs/reference/composer/modifiers.mdx`, and a tutorial stub, `docs/tutorials/snap-to-the-tick.mdx`: why a price and a size must sit on the venue's tick and lot step, that the door refuses them otherwise and Agentix doesn't snap for you, and the modifier that does it, with a stop rounded toward the price and a buy price down. Marked a stub for the studio's helper (9.2e).
+- Order rule 11 and spot rule 8 say the door refuses off the tick and off the lot step, and point to the tutorial.
 
-Gone after this step: the order block's own rounding rule (order.11 as written), now the `tick` and `lot` modifiers.
+Gone after this step: the order block's rounding rule (order.11 as written) and the door rounding a size down (spot.8).
 
-**Spikes.** None: the shapes are the connections' own, and the rounding is order.11's, already written.
+**Spikes.** None: the shapes are the connections' own, written in 6.7e.
 
 **Do.**
-- [ ] The docs: the modifiers section and pages, and the pages that point to them.
-- [ ] The schema: `modifiers` on every connection kind, one schema per built-in kind, and cases.
+- [ ] The data plane page, and each existing shape checked against it.
+- [ ] The modifiers page, the tutorial stub, and order.11 and spot.8 rewritten.
+- [ ] The schema: `modifiers` on every connection kind, and cases.
 - [ ] The runner, the save checks and the trace.
-- [ ] `tick`, `lot` and `spend`, and a CEL modifier on a room's list.
 
 **Waits on you.** Nothing: decision 51 settles it.
 
-**Done when.** `cargo test` passes `modifiers.json`, which proves: a stop's trigger of 2400.0043 on a 0.01 tick is sent at 2400.01 and journaled as asked → sent; `refuse` sends nothing and names the price, the tick and the block; two modifiers chain in order; a modifier whose output doesn't fit the connection's schema is refused at save, naming both; a CEL modifier on a bar list runs once per message and the blocks read its output; a modifier on a door's answer that changes a fill is refused at save. `bun test` in `packages/spec` passes with the new schemas.
+**Done when.** `cargo test` passes `modifiers.json`, which proves: a snap modifier the author wrote puts a stop's trigger of 2400.0043 on a 0.01 tick at 2400.01, read from an `instruments` connection, and it is journaled as asked → sent; two modifiers chain in order; a modifier whose output doesn't fit the connection's schema is refused at save, naming both; a modifier on a bar list runs once per message and the blocks read its output; a modifier on a door's answer that changes a fill is refused at save. `bun test` in `packages/spec` passes with the new schemas; `mint validate` passes with the new pages.
 
 ---
 
@@ -527,8 +528,8 @@ Exists after this step:
 - Every spot order type at the door: `market`, `limit`, `stop_loss`, `stop_loss_limit`, `take_profit`, `take_profit_limit`, `oco`, and the `stop_loss` and `take_profit` attachments where the thread declares `brackets` (door.4; [spot](../docs/reference/modes/spot/overview.mdx#the-order); order.6).
 - An `if`'s ask to the door `{ close: <branch>, sell: "everything it holds" }`, from 6.4b: the door sells what that branch's trades hold, as one close per trade (if rule 4).
 - `resting → failed` when the venue rejects or expires an order with no fill (door "Fields", `resting` row; this is fault 4, which 6.8c's test confirms).
-- `toQuantity(mode, instrument, number)` and `toPrice(mode, instrument, number, side)`: a plain number becomes the mode's own amount on the lot step, and a price goes on the tick, a stop's trigger rounded up and every other price toward the side that fills less, just before the door, from the thread's `instruments` (order.9, order.11; decisions 28 and 42). The composer passes numbers; 6.8b's binding calls these two.
-- The door runs the mission's trade-connection modifiers (6.7f's runner, through a composer call) on every order that doesn't pass the composer, such as the scout's `close` and `arm_stop`, and refuses an off-tick price whatever the modifiers did: `toPrice` and `toQuantity` are the `tick` and `lot` modifiers (decisions 42 and 51).
+- The door refuses a price off the tick and a size off the lot step, from the thread's `instruments`, naming the value, the step and the block; it never rounds (order.9, order.11, spot.8; decisions 28 and 42).
+- The door runs the mission's trade-connection modifiers (6.7f's runner, through a composer call) on every order that doesn't pass the composer, such as the scout's `close` and `arm_stop`, and refuses off the tick whatever the modifiers did (decisions 42 and 51).
 
 Gone after this step:
 - The unique index `one_open_mission_per_position` on `missions (orb_id, assets)` (migration `0021`, `host-old/src/infrastructure/migrations.ts:567`) and the door's check that refuses a second trade on a coin (`checkStart` in `host-old/src/trading/door.ts`).
@@ -546,12 +547,12 @@ Gone after this step:
 - [ ] Sells sized to held less in flight; stops never locking more than held.
 - [ ] Reconciliation summing every trade on a coin.
 - [ ] Every spot order type and attachment at the door, and `resting → failed`.
-- [ ] `toQuantity` and `toPrice`.
+- [ ] The door's tick and lot-step refusal, and the modifiers on calls outside the composer.
 - [ ] The one-per-coin index and check removed.
 
 **Waits on you.** Decisions 2, 28 and 42.
 
-**Done when.** `bun test host-old/tests/door.test.ts host-old/tests/books.test.ts` proves: three entries on one coin in one mission are three trades and reconciliation raises no kill (this step's spike, kept as a test); with 1 ETH held and a 0.6 ETH sell in flight, a close asking for 1 ETH sends 0.4 (door.13); two stops of 0.7 ETH each on 1 ETH held, the second is refused (composer/overview.8); a `limit` order passes the door's kind check on a thread that declares it, and an attached stop is refused on one without `brackets` (order.6); `toPrice` puts a stop's trigger of 2400.004 on a 0.01 tick at 2400.01 (order.11).
+**Done when.** `bun test host-old/tests/door.test.ts host-old/tests/books.test.ts` proves: three entries on one coin in one mission are three trades and reconciliation raises no kill (this step's spike, kept as a test); with 1 ETH held and a 0.6 ETH sell in flight, a close asking for 1 ETH sends 0.4 (door.13); two stops of 0.7 ETH each on 1 ETH held, the second is refused (composer/overview.8); a `limit` order passes the door's kind check on a thread that declares it, and an attached stop is refused on one without `brackets` (order.6); a stop's trigger of 2400.004 on a 0.01 tick is refused, naming the tick, and with the author's snap modifier it is sent at 2400.01 (order.11).
 
 ---
 
@@ -1271,7 +1272,7 @@ Gone after this step:
 **Finished shape.**
 
 Exists after this step:
-- Beside each price and size field of an `order` block, the pair's tick and lot step from its thread's `instruments`, and the trade connection's `off_tick` (`snap` or `refuse`) shown and editable; a written price off the tick is flagged at save (decision 42).
+- Beside each price and size field of an `order` block, the pair's tick and lot step from its thread's `instruments`; a trade connection with no snap modifier is flagged with a reminder and a link to the tutorial, and the studio may write the modifier for you (a helper named "snap to the tick" that writes a plain CEL modifier: sugar, not a built-in kind; decision 42).
 - `GET /templates`, new, listing templates with the current sector's first; and `POST /templates/check`, new, which runs the composer's `check(file, surface)` in the host with the sector's surface and answers with its refusals.
 - `app/src/routes/studio/*`: templates listed, with a toggle for all; a strategy drawn as its tree of groups and blocks, edited through `POST /templates/check`, which shows each refusal on its block's number. Source: `strategies.mdx`, "Templates"; the plan's ["The composer's calls"](#the-composers-calls) (`check`). Was: `agentix-retarded/app/src/components/organisms/strategy-studio.tsx`, `strategy-blocks.tsx`.
 - Each block's state drawn on the block, from the runtime's trace. Source: `runtime.mdx`, Fields, "Trace".

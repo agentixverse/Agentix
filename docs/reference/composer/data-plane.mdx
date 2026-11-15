@@ -1,0 +1,19 @@
+---
+title: "The data plane"
+description: "How data moves between blocks, connections and modifiers, the edge where a strategy meets the outside."
+---
+
+<Note>**Decided, not built.** The owner, 2026-11-15 (build plan decision 51). Written and built in build plan 6.7f. Until then this page holds only what is decided. [How to read the spec](/reference/conventions).</Note>
+
+The data plane is the edge of a strategy: every piece of data that crosses between the strategy's blocks and the outside crosses it through a [connection](/reference/composer/connections). It is one mechanism for every kind of data, so the edge grows by adding a kind, never a second path.
+
+## What is decided
+
+1. **Data crosses only through a connection.** A block never reaches a room, a tool or the door except through a connection it names.
+2. **Each kind of data has one JSON Schema,** owned by the connection kind it crosses: a room's list, a tool's arguments and its answer, an order, the door's answer, a scout's ask and answer.
+3. **The one hook is between blocks and the connection.** When data crosses, either way, the connection checks whether it has [modifiers](/reference/composer/modifiers), hands the data to them in order, and takes their output back onto its own path. Arriving data then goes on to the blocks; leaving data goes on to the room, the tool or the door.
+4. **A modifier never changes the type.** Whatever crosses still fits the connection's schema for that data, so a chain of modifiers always ends in what the connection requires.
+
+## Still to write (6.7f)
+
+The table of every kind of data that crosses, with its schema and direction; how a new connection kind or a new kind of data joins the plane; and each existing shape checked against it.

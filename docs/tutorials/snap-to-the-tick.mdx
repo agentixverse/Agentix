@@ -1,0 +1,22 @@
+---
+title: "Snap to the tick"
+description: "A stub: why your prices and sizes must sit on the venue's steps, and the modifier that puts them there."
+---
+
+<Note>**A stub.** Written in full once build plan 6.7f has built modifiers and 9.2e the studio's helper, then followed from a clean checkout before it counts.</Note>
+
+## Why you need it
+
+A venue takes prices only in steps of its **tick** (for example 0.01 USDT on ETH/USDT) and sizes only in steps of its **lot step** (for example 0.001 ETH). A price your formula gives, such as `sma * 0.98`, is rarely on the tick.
+
+Agentix doesn't snap a value for you. The door refuses a price off the tick and a size off the lot step, and names the value, the step and the block. If that refused order was a stop on a trade you hold, you are told at once, since the trade then has no stop.
+
+## What you build
+
+A [modifier](/reference/composer/modifiers) on your trade connection that puts each price and size on the steps, read from the pair's `instruments`:
+
+- a stop's trigger moves toward the price, so the stop is never further away than you asked;
+- a buy's price moves down and a sell's up, so you never pay more than you asked;
+- a size moves down to the lot step.
+
+The studio reminds you when a trade connection has none, and can write one for you.
