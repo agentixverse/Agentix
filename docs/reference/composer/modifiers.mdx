@@ -1,17 +1,16 @@
 ---
 title: "Connection modifiers"
-description: "A formula between blocks and a connection that shapes the data crossing it, once, where everyone can see it."
+description: "Your own code between blocks and a connection, run on the data crossing it."
 ---
 
-<Note>**Decided, not built.** The owner, 2026-11-15 (build plan decisions 42 and 51). Built in build plan 6.7f; the door's side in 6.8a; the studio's helper in 9.2e. [How to read the spec](/reference/conventions).</Note>
+<Note>**Decided, not built.** The owner, 2026-11-15 (build plan decisions 42 and 51). Built in build plan 6.7f; the studio's helper in 9.2e. [How to read the spec](/reference/conventions).</Note>
 
-A modifier sits on the [data plane](/reference/composer/data-plane), between a strategy's blocks and one of its connections, and shapes the data that crosses there.
+A modifier is your own code on the [data plane](/reference/composer/data-plane), between a strategy's blocks and one of its connections. It runs on the data crossing that connection, either way, and you do whatever you want with it.
 
 ## What is decided
 
-1. **Any connection can have modifiers,** listed in order on the connection in the strategy file. Several run one after another, each taking the last one's output.
-2. **A modifier is a CEL formula.** It takes and gives the connection's own type for that data, and may read other connections as a block's formula does.
-3. **A modifier is pure.** It keeps no memory between messages and makes no calls. What needs memory is a block with a store.
-4. **Agentix ships no built-in modifiers, and snaps nothing for you.** The door refuses a price off the venue's tick and a size off its lot step. Putting them on the tick is the author's own modifier: see [Snap to the tick](/tutorials/snap-to-the-tick). A named helper in the app, such as "snap to the tick", only writes a plain modifier for you.
-5. **On the door's answer a modifier may add, never change.** It may add facts such as slippage, and may never change or drop what filled. The door stays the law: a modifier can't weaken any of its rules.
-6. **Everything a modifier does is seen.** The trace shows its input and output; a change it makes to an order is journaled as asked → sent.
+1. **Any connection can have modifiers,** listed in order, on the way in or the way out. Each takes the last one's output.
+2. **A modifier is a CEL formula,** and may read other connections as a block's formula does.
+3. **What it gives must fit the connection's schema** for that way, so the other end can read it. That is the only rule: the save checks the type, and the run checks the value. One that doesn't fit is an error on that connection.
+4. **Agentix ships no modifiers, and moves none of your values.** Where a venue has a tick and a lot step, the door refuses a price or size off them; putting them on is your modifier: see [Snap to the tick](/tutorials/snap-to-the-tick). A helper in the app, such as "snap to the tick", only writes a plain modifier for you.
+5. **What a modifier does is seen.** The trace shows its input and output, and an order it changed is journaled as asked → sent.

@@ -1,19 +1,17 @@
 ---
 title: "The data plane"
-description: "How data moves between blocks, connections and modifiers, the edge where a strategy meets the outside."
+description: "How data crosses a strategy's edge: always through a connection, in one shape, so each end can read what the other sends."
 ---
 
-<Note>**Decided, not built.** The owner, 2026-11-15 (build plan decision 51). Written and built in build plan 6.7f. Until then this page holds only what is decided. [How to read the spec](/reference/conventions).</Note>
+<Note>**Decided, not built.** The owner, 2026-11-15 (build plan decision 51). Built in build plan 6.7f. [How to read the spec](/reference/conventions).</Note>
 
-The data plane is the edge of a strategy: every piece of data that crosses between the strategy's blocks and the outside crosses it through a [connection](/reference/composer/connections). It is one mechanism for every kind of data, so the edge grows by adding a kind, never a second path.
+A strategy is made of three things: [blocks](/reference/composer/blocks/overview), [connections](/reference/composer/connections) and [modifiers](/reference/composer/modifiers). The data plane is how data crosses between a strategy's blocks and the outside. Agentix specs it for one reason: compatibility, so each end can read what the other sends. It never limits what an author does.
 
 ## What is decided
 
-1. **Data crosses only through a connection.** A block never reaches a room, a tool or the door except through a connection it names.
-2. **Each kind of data has one JSON Schema,** owned by the connection kind it crosses: a room's list, a tool's arguments and its answer, an order, the door's answer, a scout's ask and answer.
-3. **The one hook is between blocks and the connection.** When data crosses, either way, the connection checks whether it has [modifiers](/reference/composer/modifiers), hands the data to them in order, and takes their output back onto its own path. Arriving data then goes on to the blocks; leaving data goes on to the room, the tool or the door.
-4. **A modifier never changes the type.** Whatever crosses still fits the connection's schema for that data, so a chain of modifiers always ends in what the connection requires.
-
-## Still to write (6.7f)
-
-The table of every kind of data that crosses, with its schema and direction; how a new connection kind or a new kind of data joins the plane; and each existing shape checked against it.
+1. **Everything crosses through a connection.** A room's list, a tool's call and answer, an order and the door's answers, the scout's asks and answers, a journal entry and a mission event: each crosses through a connection. The scout, the journal and the mission are connections like any other.
+2. **Each connection has a way out and a way in, each with a JSON Schema.** What crosses fits that schema.
+3. **Blocks read every connection the same way,** through its three names: `body`, `as_of` and `age`. A block's own ask is matched to its answer by its ask id.
+4. **Nothing that must be read is lost.** A way in either replaces what it held with the newest (a room's list, a value, the clock) or queues every message (the door's answers, the scout's answers, mission events). A fill no ask made, such as a kill's close or a sale on the venue's own site, still arrives on the trade connection.
+5. **Modifiers sit between blocks and a connection,** either way, and run in order. What they give must fit the connection's schema.
+6. **One error shape for every connection,** either way: the threads' [error](/reference/threads/errors), with the connection and the ask id.
