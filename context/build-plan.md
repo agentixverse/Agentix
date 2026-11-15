@@ -406,6 +406,7 @@ Gone after this step: nothing in the running host.
 - [x] A close retried, and `close_failed` after 3 tries.
 - [x] `check(file, surface)`: runtime.15's whole table (reads of `self` are allowed, as the table says), refusing with the block's number and the reason; and `composer.refusal.schema.json`. A stop is matched coin by coin, refused naming the coin and the test that failed.
 - [x] A full run of kernel, spec and host-old on d3d5f3b: 20, 1,325 and 921 pass, 0 fail, 1,808 s (`context/reports/6.6-full-run.txt`). The first run on e876364 failed 30 backtests: the spec no longer bundled for the browser sandbox, fixed in 20aeb0e (`context/reports/6.6-full-run-1-failed.txt`).
+- [x] The master's three reviews, fixed: review 1 in 2b6e6c3, review 2 in 83fe064, review 3 in 142de8f (the owner: fix it, no more review, 2026-11-15). The full run on 142de8f: kernel 20, spec 1,325, host-old 920 pass and 1 fail, the fail `paper.test.ts` "a venue saying wait to one paper orb doesn't hold up another on the same thread" (got 200, not 502), which the commit can't reach (host-old doesn't load the composer) and passed 3 of 3 alone (`context/reports/6.6-full-run-4.txt`). That flake is fixed before 6.7 starts (the manager, 2026-11-15).
 
 **Waits on you.** Nothing: decision 50 settled it.
 

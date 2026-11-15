@@ -1,0 +1,52 @@
+@agentix/kernel test: bun test v1.4.3 (c6da4a4d3)
+@agentix/kernel test: 
+@agentix/kernel test:  20 pass
+@agentix/kernel test:  0 fail
+@agentix/kernel test:  1055 expect() calls
+@agentix/kernel test: Ran 20 tests across 4 files. [180.00ms]
+@agentix/kernel test: Exited with code 0
+@agentix/spec test: bun test v1.4.3 (c6da4a4d3)
+@agentix/spec test: 
+@agentix/spec test: tests/rules.test.ts:
+@agentix/spec test: 190 of 628 rules are named by a test
+@agentix/spec test: 
+@agentix/spec test: tests/examples.test.ts:
+@agentix/spec test: 4 examples marked built in 6.7e, not checked against today's schema
+@agentix/spec test: 75 examples checked against a schema; 0 code blocks still to convert (build plan 6.1c)
+@agentix/spec test: 
+@agentix/spec test:  1325 pass
+@agentix/spec test:  0 fail
+@agentix/spec test:  2074 expect() calls
+@agentix/spec test: Ran 1325 tests across 16 files. [14.71s]
+@agentix/spec test: Exited with code 0
+@agentix/host-old test: bun test v1.4.3 (c6da4a4d3)
+@agentix/host-old test: 
+@agentix/host-old test: tests/paper.test.ts:
+@agentix/host-old test: 309 |     const w = await world();
+@agentix/host-old test: 310 |     const other = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: w.sector.id, name: "Other", network: "real-net", starting: [USDC(10)] })).body;
+@agentix/host-old test: 311 |     await until(async () => (await w.call("GET", `/orbs/${other.id}`)).body.state === "connected", "connected");
+@agentix/host-old test: 312 |     await w.call("POST", `/orbs/${w.orb.id}/drills`, { kind: "rate_limit", retry_after_ms: 20_000 });
+@agentix/host-old test: 313 |     await w.call("GET", `/orbs/${w.orb.id}/balances`);
+@agentix/host-old test: 314 |     expect((await w.call("GET", `/orbs/${w.orb.id}/balances`)).status).toBe(502);
+@agentix/host-old test:                                                                              ^
+@agentix/host-old test: error: expect(received).toBe(expected)
+@agentix/host-old test: 
+@agentix/host-old test: Expected: 502
+@agentix/host-old test: Received: 200
+@agentix/host-old test: 
+@agentix/host-old test:       at <anonymous> (/Users/kelvx/Dev/projects/hackathons/agentix/host-old/tests/paper.test.ts:314:72)
+@agentix/host-old test: (fail) an orb's one account > a venue saying wait to one paper orb doesn't hold up another on the same thread [2934.52ms]
+@agentix/host-old test: 
+@agentix/host-old test: tests/parity.test.ts:
+@agentix/host-old test: the host's longest pause during a year's test, about 50,000 fills: 1368 ms
+@agentix/host-old test: 
+@agentix/host-old test: tests/reflex.test.ts:
+@agentix/host-old test: a year of 1m bars: 11608 ms, 44300 fills
+@agentix/host-old test: [orbs] the job file is unwell
+@agentix/host-old test: 
+@agentix/host-old test:  920 pass
+@agentix/host-old test:  1 fail
+@agentix/host-old test:  2547 expect() calls
+@agentix/host-old test: Ran 921 tests across 32 files. [1848.16s]
+@agentix/host-old test: Exited with code 1
+exit 1
