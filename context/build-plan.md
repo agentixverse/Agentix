@@ -175,7 +175,7 @@ The docs are already written on the answer shown, so no step waits for your answ
 | 39 | When an orb with no trades open is archived and strategies still run there, does the app ask first? | yes | 9.2d |
 | 40 | When does a block's state move, and what is "its group starts again"? | **Decided 2026-11-14: yes,** as written: the moves in the blocks page's States table. Built so in 6.4b | — |
 | 41 | When does an order block pass, so a resting stop doesn't time out? | **Decided 2026-11-14: yes,** as written: on the door's first answer that the order stands: filled, or resting at the venue (order rule 10). Built so in 6.4b | — |
-| 42 | A price from a formula is rarely on the tick. Round it, or refuse it? | **Changed 2026-11-15 (you: don't round):** not rounded. The resolution is open: see the manager's proposal | 6.8a |
+| 42 | A price from a formula is rarely on the tick. Round it, or refuse it? | **Decided 2026-11-15 (you: "yes to tick design"; it's a connection modifier, there by default):** the trade connection carries `off_tick`, `snap` or `refuse`, written into every saved file with `snap` the default for a new one; an `order` block may override it. `snap` puts a price on the tick toward the safer side (a stop never further than asked; a buy down, a sell up) and a size down to the lot step; `refuse` sends nothing and says why. The tick and lot step come from the thread's `instruments`; the studio shows them by each price field and flags a written price off the tick at save. Every snapped number is journaled and traced as asked → sent with the tick. A refused stop on a held trade is reported (decision 50) | 6.8a, 9.2e |
 | 43 | How big may a strategy grow? | **Decided 2026-11-14: yes,** as written: 500 blocks and groups, 16 deep, 1,000 lists on one connection. **Changed 2026-11-14 (you: "strategy should be able to hit high numbers and store"; the manager chose the numbers from `context/reports/storage-limit.md`):** a store holds 64 values of up to 1 MiB of JSON each, and one storage write, a commit included, holds up to 128 MiB, counted in bytes and refused before it is read. Measured on the self-hosted runtime, nothing failed up to 128 MiB, a 128 MiB write took about 3 s, and V8 can't build one string above about 512 MiB. The tree's limits and the cost limit stay until they are measured on a quiet machine (10.2) | — |
 | 44 | A formula's cost limit? | 100,000 (CEL rule 8). Built so in 6.5 | — |
 | 45 | A thread's `store` quota? | 100 MB per thread; built so in 6.2c | — |
@@ -490,6 +490,7 @@ Exists after this step:
 - An `if`'s ask to the door `{ close: <branch>, sell: "everything it holds" }`, from 6.4b: the door sells what that branch's trades hold, as one close per trade (if rule 4).
 - `resting → failed` when the venue rejects or expires an order with no fill (door "Fields", `resting` row; this is fault 4, which 6.8c's test confirms).
 - `toQuantity(mode, instrument, number)` and `toPrice(mode, instrument, number, side)`: a plain number becomes the mode's own amount on the lot step, and a price goes on the tick, a stop's trigger rounded up and every other price toward the side that fills less, just before the door, from the thread's `instruments` (order.9, order.11; decisions 28 and 42). The composer passes numbers; 6.8b's binding calls these two.
+- The trade connection's `off_tick`, `snap` or `refuse`, in `connection.schema.json`: written into every saved file (`snap` for a new one), overridable on an `order` block. `snap` is `toPrice`/`toQuantity`; `refuse` sends nothing and refuses naming the price, the tick and the block. Every snapped number is journaled and traced as asked → sent, with the tick (decision 42).
 
 Gone after this step:
 - The unique index `one_open_mission_per_position` on `missions (orb_id, assets)` (migration `0021`, `host-old/src/infrastructure/migrations.ts:567`) and the door's check that refuses a second trade on a coin (`checkStart` in `host-old/src/trading/door.ts`).
@@ -1232,6 +1233,7 @@ Gone after this step:
 **Finished shape.**
 
 Exists after this step:
+- Beside each price and size field of an `order` block, the pair's tick and lot step from its thread's `instruments`, and the trade connection's `off_tick` (`snap` or `refuse`) shown and editable; a written price off the tick is flagged at save (decision 42).
 - `GET /templates`, new, listing templates with the current sector's first; and `POST /templates/check`, new, which runs the composer's `check(file, surface)` in the host with the sector's surface and answers with its refusals.
 - `app/src/routes/studio/*`: templates listed, with a toggle for all; a strategy drawn as its tree of groups and blocks, edited through `POST /templates/check`, which shows each refusal on its block's number. Source: `strategies.mdx`, "Templates"; the plan's ["The composer's calls"](#the-composers-calls) (`check`). Was: `agentix-retarded/app/src/components/organisms/strategy-studio.tsx`, `strategy-blocks.tsx`.
 - Each block's state drawn on the block, from the runtime's trace. Source: `runtime.mdx`, Fields, "Trace".
@@ -1260,7 +1262,7 @@ Gone after this step:
 - [ ] A proposal from the scout drawn as a change to the tree, with Approve and Reject, and the studio's chat with the scout (strategy file rules 11 and 12).
 - [ ] Expectations on a deployment's screen: each measure's counts met, drifted and missed, its middle and worst value, and the comparison with the scout when you ask for it ([expectations](../docs/reference/composer/expectations.mdx)).
 
-**Waits on you.** Decision 1 (the strategy file's shape), since the studio draws it.
+**Waits on you.** Decision 1 (the strategy file's shape), since the studio draws it, and decision 42 (the tick by each price field).
 
 **Done when.** `bun test app/tests/studio` passes. The strategy file example opens, a block's side pane shows the same five things as the scout's `read` for it, a test runs to its report, and undeploy shows the route's own question. The approval screen labels a scout's value with its reason; the order ticket shows every open value before approval; approving a proposal saves a version and rejecting saves none; a deployment's expectations show their counts.
 
