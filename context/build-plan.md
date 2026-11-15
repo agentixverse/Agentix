@@ -151,7 +151,7 @@ The docs are already written on the answer shown, so no step waits for your answ
 | 13 | How long does the runtime wait for a tool before going on without it? | **Decided 2026-11-14: yes, as written,** 2 seconds | — |
 | 14 | Events arrive faster than they are handled. What is dropped? | **Decided 2026-11-14:** room data and clock ticks don't queue. Each connection holds its newest message, replaced on arrival, and a cycle reads what each holds when it starts. Door, agent, edit and mission events queue in order and are never merged or dropped (spike 1 of 6.6a showed merging into the newest loses items; the owner chose live slots). The room's message as its shape is 6.7e; shapes as JSON Schema is 6.6c | — |
 | 15 | Which data tools does the scout get? | **Decided 2026-11-13: yes, as written:** every tool that only reads, under its thread's name, plus one tool to listen to a room. The reading part is built in 6.2d; the listening tool is 6.7b's | 6.7b |
-| 16 | The scout is down while a block sends it a note. Kept or lost? | kept: the note is a journal entry | 6.7b, 6.7d |
+| 16 | The scout is down while a block sends it a note. Kept or lost? | **Decided 2026-11-15: yes,** as written: kept, the note is a journal entry | 6.7b, 6.7d |
 | 17 | What is in the first version and what waits? | **Decided 2026-11-12: yes,** the "In v1" table on each composer page | — |
 | 18 | Once `POST /missions` is gone, how do tests start a trade? 39 calls in 13 test files use it | replaced by decision 34 | 7.1 |
 | 20 | How alike must a test and live be? | the same money sums and the same refusals from the door, and no more | 6.10a, 6.10b |
@@ -160,11 +160,11 @@ The docs are already written on the answer shown, so no step waits for your answ
 | 23 | Your price source must quote against US dollars itself. A thread that only knows ETH/USDC is refused, not chained through USDC/USD. Keep that? | yes | 8.1a |
 | 24 | Should a test network thread ship to everyone, or move to the store? | it ships | 9.6b |
 | 25 | May the scout move money between orbs, as the old app's notes said, or only you? | only you | 12.3a |
-| 26 | The old app said a live strategy always has an agent. The new design lets a strategy with no question for the scout run with no model. Keep the new rule? | yes | 6.7b, 6.8b, 9.2a |
-| 27 | How many notes may one deployment send its scouts in a minute? A question to the scout is never counted or dropped | 10 | 6.7d |
-| 28 | A plain number given as an order's quantity: is it in the coin you buy, or in the money you spend? | in the coin you buy. To spend a set amount, a market buy has its own field | 6.8a |
-| 29 | Keep Mastra, now that its memory is gone? Without memory it only runs the tool loop and picks the model, and the AI SDK it is built on does both | drop it, and call models through the AI SDK directly | 6.7b |
-| 30 | Policy thresholds run on the Go CEL today. Once it goes, should the door reach the composer's Rust CEL through a sixth call, `threshold(formula, facts)`? | yes | 6.8b, 6.10a |
+| 26 | The old app said a live strategy always has an agent. The new design lets a strategy with no question for the scout run with no model. Keep the new rule? | **Decided 2026-11-15: yes,** as written | 6.7b, 6.8b, 9.2a |
+| 27 | How many notes may one deployment send its scouts in a minute? A question to the scout is never counted or dropped | **Decided 2026-11-15 (you: no limit):** no budget. Every note is a journal entry; a note doesn't wake the scout, which knows notes exist and reads them when it wants. An ask and an error wake it, as before. Nothing is counted, merged or dropped | 6.7d |
+| 28 | A plain number given as an order's quantity: is it in the coin you buy, or in the money you spend? | **Decided 2026-11-15: yes,** for the spot order block: a plain number is in the coin you buy, and a market buy has its own field to spend a set amount. Each other mode's order block defines its own quantity fields, from what its thread takes | 6.8a |
+| 29 | Keep Mastra, now that its memory is gone? Without memory it only runs the tool loop and picks the model, and the AI SDK it is built on does both | **Decided 2026-11-15: yes,** as written: drop it, and call models through the AI SDK directly | 6.7b |
+| 30 | Policy thresholds run on the Go CEL today. Once it goes, should the door reach the composer's Rust CEL through a sixth call, `threshold(formula, facts)`? | **Decided 2026-11-15: yes,** as written | 6.8b, 6.10a |
 | 31 | The scout works before any mission exists: fitting a deployment, and writing a change in the studio. Whose journal holds that conversation? | a fitting's entries carry a new column, `deployment_id`, and the scout's conversation is built from them. A studio request is one turn in the current sector's journal, with `cause` naming your words | 7.2a, 7.2b |
 | 32 | The tradespace's limits sum every sector. Do paper sectors count? | no: only live sectors. Paper money is made up | 8.1b |
 | 33 | How long may the scout take to fit a deployment before it stops? | 120 seconds | 7.2a |
@@ -175,7 +175,7 @@ The docs are already written on the answer shown, so no step waits for your answ
 | 39 | When an orb with no trades open is archived and strategies still run there, does the app ask first? | yes | 9.2d |
 | 40 | When does a block's state move, and what is "its group starts again"? | **Decided 2026-11-14: yes,** as written: the moves in the blocks page's States table. Built so in 6.4b | — |
 | 41 | When does an order block pass, so a resting stop doesn't time out? | **Decided 2026-11-14: yes,** as written: on the door's first answer that the order stands: filled, or resting at the venue (order rule 10). Built so in 6.4b | — |
-| 42 | A price from a formula is rarely on the tick. Round it, or refuse it? | round it, toward the side that is safer (order rule 11) | 6.8a |
+| 42 | A price from a formula is rarely on the tick. Round it, or refuse it? | **Changed 2026-11-15 (you: don't round):** not rounded. The resolution is open: see the manager's proposal | 6.8a |
 | 43 | How big may a strategy grow? | **Decided 2026-11-14: yes,** as written: 500 blocks and groups, 16 deep, 1,000 lists on one connection. **Changed 2026-11-14 (you: "strategy should be able to hit high numbers and store"; the manager chose the numbers from `context/reports/storage-limit.md`):** a store holds 64 values of up to 1 MiB of JSON each, and one storage write, a commit included, holds up to 128 MiB, counted in bytes and refused before it is read. Measured on the self-hosted runtime, nothing failed up to 128 MiB, a 128 MiB write took about 3 s, and V8 can't build one string above about 512 MiB. The tree's limits and the cost limit stay until they are measured on a quiet machine (10.2) | — |
 | 44 | A formula's cost limit? | 100,000 (CEL rule 8). Built so in 6.5 | — |
 | 45 | A thread's `store` quota? | 100 MB per thread; built so in 6.2c | — |
@@ -392,7 +392,7 @@ Gone after this step:
 
 #### 6.7d The agent channel, in the composer
 
-**What it is.** The composer's half of talking with the scout: the three messages, the budget, and the four block tools as events in the mailbox. Built and tested with no host, as 6.6a and 6.6b are.
+**What it is.** The composer's half of talking with the scout: the three messages and the four block tools as events in the mailbox. Built and tested with no host, as 6.6a and 6.6b are.
 
 **Size.** medium
 
@@ -403,7 +403,7 @@ Gone after this step:
 Exists after this step:
 - The composer's event carries `scout_down` (a bool), so overview rule 13's ask goes to the user while the scout is down; 6.6b built the guard on synthetic events. With `scout_down`, the `no_stop` report (a holding with no stop resting) goes to the user too (decision 50).
 - `packages/composer/src/channel.rs`: the three messages, notify from a `listen` block with `notify: true`, ask from a block with `asks_scout` and a deadline, error from the top of the climb, each carrying the block's number and title, its `directions` and the values it read marked as evidence (agent-channel "The three messages", "What a message carries"). Each leaves in the commit's outbox as a `block.notified`, `block.asked` or `block.failed` entry; this step adds the first two, and sends all of them, with 6.6b's `block.cant_say`.
-- The budget: at most 10 notes a minute per deployment, counted on the clock rooms; past it notes are counted and not sent, and the trace says so; a block's waiting notes are replaced by its newest, with a count; an ask and an error are never counted or dropped (agent-channel.3, .4, .5; decision 27).
+- Notes have no budget (decision 27): every note leaves as a `block.notified` journal entry and doesn't wake the scout; an ask and an error do. Nothing is counted, merged or dropped.
 - The four tools as `agent` events: `select`, `read`, `fill`, `set`, each waiting its turn in the mailbox, each answered with the blocks it changed and the blocks that refused it with the reason (agent-channel.6, .7; select.1, read.1, fill.3, set.3).
 - `fill` only on an `open` or `scout` field, or the value an `asks_scout` names, or `go`; outside a range it is refused, never moved to the nearest bound; a pick holds for its mission only (fill.1, .2, .5).
 - `set` reaches every block its selector finds, and is the same call a block makes through `on_pass` (set.1, set.2).
@@ -417,16 +417,15 @@ Gone after this step: nothing in the running host.
 
 **Do.**
 - [ ] The three messages and what each carries.
-- [ ] The budget, the newest-note rule and its count.
 - [ ] `select` and `read`.
 - [ ] `fill`, with its bounds and its one-mission hold.
 - [ ] `set`.
 - [ ] A late or malformed answer as a no.
 - [ ] The tools' shapes and the case file.
 
-**Waits on you.** Decisions 12, 16 and 27.
+**Waits on you.** Nothing: decisions 12, 16 and 27 are settled.
 
-**Done when.** `cargo test` passes `agent-channel.json`, which proves: a hundred news items while the scout thinks send one notify with a count of 99 (agent-channel.4); `fill("#pick-size", "size", 500)` on a `50..150` range is refused and the block keeps its value (fill.2); an answer after the deadline leaves the block as if it had said no (agent-channel.2). `bun test` in `packages/spec` counts agent-channel.2 to .7, select.1, read.1, fill.1 to .5 and set.1 to .3 as named. Agent-channel.9 is 6.7b's and .10 is 9.5's.
+**Done when.** `cargo test` passes `agent-channel.json`, which proves: a hundred news items while the scout thinks leave a hundred `block.notified` entries and wake the scout for none (decision 27; agent-channel.3 to .5 rewritten to say so); `fill("#pick-size", "size", 500)` on a `50..150` range is refused and the block keeps its value (fill.2); an answer after the deadline leaves the block as if it had said no (agent-channel.2). `bun test` in `packages/spec` counts agent-channel.2 to .7, select.1, read.1, fill.1 to .5 and set.1 to .3 as named. Agent-channel.9 is 6.7b's and .10 is 9.5's.
 
 ---
 
