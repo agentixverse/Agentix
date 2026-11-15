@@ -724,6 +724,42 @@ Assets in a list, and a trade as its mode's own JSON.
 - **Decided by the owner:** decision 43, "Yes, as written" (2026-11-14).
 - **Changed from the plan:** 16 values in a store and 1,000 lists on one connection were already refused by the file's schema, so `check.rs` doesn't refuse them again. A block with no `bound` passes once (6.4b), so "a block that can pass more than once has a bound" has nothing left to refuse. The scout's pick is no longer written into the asking block's store, which 6.4b did: only a block writes its own store.
 
+### 6.6a · One cycle, end to end
+
+*Completed 2026-11-14; worker time was not recorded.*
+
+**What was built.** The Rust composer runs its mailbox, snapshot, gather, pass and commit-before-send cycle through its six calls. Room data and clock ticks replace each connection's held value; door, agent, edit and mission events queue. Asks have stable ids, gather defaults to two seconds, each mission owns its state and stores, and `each` has a copy per coin. Later blocks in a line see earlier writes. Commit `9ac05b4`; evidence and spikes are in `context/reports/6.6a.md`.
+
+- **Owner decisions:** decisions 13 and 14: the two-second default and live connection slots.
+- **Still owed:** the host connects the composer in 6.7a–6.10b.
+
+### 6.6b · Asks that wait, guards, and checks at every edit
+
+*Closed 2026-11-15 after three master reviews and the owner's direction to fix the final finding without another review; worker time was not recorded.*
+
+**What was built.** Open asks have deadlines; a timed-out entry is not sent again while its outcome is unknown. The composer records door answers and per-coin holdings, matches each entry's stop by coin, and reports unprotected holdings under decision 50. Branch switches close and wait on their own coins. `check` applies the save checks, including the expectation range rule. Sibling sets cross to later siblings in the same pass; states and stores remain isolated. Journal entries are checked against their schema. The `all` round records its last closed time across reloads. Commits `e876364`, `d3d5f3b`, `2b6e6c3`, `83fe064` and `142de8f`; the master's findings and fixes are in `context/reports/6.6b.md`.
+
+- **Owner decisions:** a stop is required at save; deadline lateness of up to 2.5 seconds was accepted; a holding without a resting stop is reported (decision 50). The owner directed that the third-review finding be fixed without another review.
+- **Checks:** after review 2, the full run on `83fe064` passed kernel 20, spec 1,325 and host-old 921 tests. After review 3, the clean composer run passed 122 tests; spec passed 1,325, clippy had no warnings, and the wasm imported nothing. The full run on `142de8f` passed kernel 20 and spec 1,325 but host-old had 920 pass and one paper-orb test failure (`context/reports/6.6-full-run-4.txt`). The test race was fixed in `4922a44`: Worker 4 reported ten passing runs and one under load, and the manager independently ran 37 passing tests. The full suite was not rerun after that test-only fix.
+- **Still owed:** stale data and the reserved journal reasons wait for 9.6a. Guards for dropped stops and deployment state were tested with synthetic events; their real signals arrive in 6.7d, 6.8a and 6.8b.
+
+### 6.6c · Shapes written in JSON Schema
+
+*Completed 2026-11-14; worker time was not recorded.*
+
+**What was built.** JSON Schema in `packages/spec/schemas/` is the source, with TypeScript generated into `types/`; the handwritten zod shapes are gone. `x-strip` marks nodes stripped at runtime while JSON remains closed. The temporary TypeScript range rule was removed in favour of the composer's check. The generated runtime schema map permits browser bundling; a regression test checks it. Commits `e876364` and `20aeb0e`; evidence is in `context/reports/6.6c.md` and `context/reports/6.6c-verification.md`.
+
+- **What the full run found:** the initial runtime imported Node-only build tools, breaking the backtest browser bundle and causing 30 failures. `20aeb0e` fixed the bundle; the three affected files subsequently passed 96 tests.
+- **Still owed:** the room-message work and the `x-strip` behaviour are carried into 6.7e.
+
+### 6.6d · What holds a stopping sandbox open, measured
+
+*Completed 2026-11-14; worker time was not recorded.*
+
+**What was built.** An idle kit link was found to hold workerd open through SIGTERM. Closing the link first was tried and reverted because it could lose replies; the safe stop and run backstop remain. The post-revert host run passed 910 tests with no leftovers. Commit `4dd1d30`; the measurement and explanation are in `context/reports/6.6d.md` and `context/reports/leak.md`.
+
+- **Still owed:** a quiescence/acknowledgement protocol and shutdown speedup are owned by 10.2.
+
 ## Panels
 
 The one panel step done so far; the rest is phase 13 of the plan.

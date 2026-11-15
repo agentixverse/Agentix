@@ -38,10 +38,10 @@ The sizes are guesses, measured against what already happened: the old host, eve
 | Size | Steps in phases 6 to 11 | Each | All of them |
 |---|---|---|---|
 | Small | 2 | up to an hour | about 2 hours |
-| Medium | 18 | one to two hours | about 26.5 hours |
-| Large | 25 | two to four hours | about 75 hours |
+| Medium | 16 | one to two hours | about 23.5 hours |
+| Large | 23 | two to four hours | about 69 hours |
 
-**Phases 6 to 11, 45 steps, about 103.5 hours, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
+**Phases 6 to 11, 41 steps, about 94.5 hours, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
 
 When a step finishes, the history records how long it really took, and the guesses for the steps after it are corrected from that.
 
@@ -51,7 +51,7 @@ When a step finishes, the history records how long it really took, and the guess
 |---|---|
 | Built | sectors, orbs, threads in sandboxes, the door, the kill switch, reconciliation, the paper venue, tests in the studio, and strategies as flat blocks. `spot` is the one built mode, and it has traded on the Binance test network |
 | Written but not built | the composer's connections, formulas and runtime, the order block, mission journals and one scout per mission. Phase 6's foundation and rooms and tools are built; in the composer, the tree, selectors, formulas, connections, blocks and groups are built |
-| Next | step 6.6a |
+| Next | step 6.7a |
 
 | Phase | Is | Steps | Size |
 |---|---|---|---|
@@ -148,8 +148,8 @@ The docs are already written on the answer shown, so no step waits for your answ
 | 10 | Two blocks set the same property in one cycle. Which wins? A block is switched off while it waits. What then? A switches B and B switches A. What then? | **Decided 2026-11-14: yes,** as written: sets take effect at commit, the later in tree order wins, and a block switched off while waiting keeps its ask (blocks rules 13 to 16). Built so in 6.4b | — |
 | 11 | "No return" and "drain" both mean "when this passes, switch those off". Do they become plain `set`? | **Decided 2026-11-14: yes,** as written: `no_return` stays its own field, since a selector can't say "every block before this one". There is no `drain`. Built so in 6.4b | — |
 | 12 | May the scout change a running strategy? | **Decided 2026-11-14: yes,** as written: only a value you bound to a range. Built so in 6.4b, where nothing but a `set` of `active` changes a running block | 6.7d |
-| 13 | How long does the runtime wait for a tool before going on without it? | **Decided 2026-11-14: yes, as written,** 2 seconds | 6.6a |
-| 14 | Events arrive faster than they are handled. What is dropped? | **Decided 2026-11-14:** room data and clock ticks don't queue. Each connection holds its newest message, replaced on arrival, and a cycle reads what each holds when it starts. Door, agent, edit and mission events queue in order and are never merged or dropped (spike 1 of 6.6a showed merging into the newest loses items; the owner chose live slots). The room's message as its shape is 6.7e; shapes as JSON Schema is 6.6c | 6.6a |
+| 13 | How long does the runtime wait for a tool before going on without it? | **Decided 2026-11-14: yes, as written,** 2 seconds | — |
+| 14 | Events arrive faster than they are handled. What is dropped? | **Decided 2026-11-14:** room data and clock ticks don't queue. Each connection holds its newest message, replaced on arrival, and a cycle reads what each holds when it starts. Door, agent, edit and mission events queue in order and are never merged or dropped (spike 1 of 6.6a showed merging into the newest loses items; the owner chose live slots). The room's message as its shape is 6.7e; shapes as JSON Schema is 6.6c | — |
 | 15 | Which data tools does the scout get? | **Decided 2026-11-13: yes, as written:** every tool that only reads, under its thread's name, plus one tool to listen to a room. The reading part is built in 6.2d; the listening tool is 6.7b's | 6.7b |
 | 16 | The scout is down while a block sends it a note. Kept or lost? | kept: the note is a journal entry | 6.7b, 6.7d |
 | 17 | What is in the first version and what waits? | **Decided 2026-11-12: yes,** the "In v1" table on each composer page | — |
@@ -183,7 +183,7 @@ The docs are already written on the answer shown, so no step waits for your answ
 | 47 | Is the final host one Rust process that never starts another, with threads run inside it in Wasm? | open. [The future shape](future-shape.md) argues yes, for one tradespace per VM in 500 MB | 10.1a |
 | 48 | Replace the shadow with expectations? | **Decided: yes.** Each order is measured against its expectations, and what the scout changed is a test you ask for | 8.2a, 8.2b |
 | 49 | Drop the orb's `funding` setting, and the wrapped MCP server? | **Decided: yes.** The venue says what an account can hold; the books name each amount's source; a thread may call any API | 12.1 |
-| 50 | A trade holds coins with no stop resting: a stop the door refused, whatever its catch; retries spent; a late fill after a timed-out entry. Who is told? | **Decided 2026-11-15 (you: "Yes, always report"):** always reported, whatever the catch: the runtime tells the scout, or you when the scout is down, and journals it, naming the trade and the coin. Once when it starts; again only if a stop rested and it happens again | 6.6b |
+| 50 | A trade holds coins with no stop resting: a stop the door refused, whatever its catch; retries spent; a late fill after a timed-out entry. Who is told? | **Decided 2026-11-15 (you: "Yes, always report"):** always reported, whatever the catch: the runtime tells the scout, or you when the scout is down, and journals it, naming the trade and the coin. Once when it starts; again only if a stop rested and it happens again | — |
 
 ## The composer's shape
 
@@ -253,168 +253,6 @@ One file per block and per group, so a new block is one new file and nothing els
 Steps 6.1e and 6.3 to 6.6b build the composer itself, in Rust, and can be tested with no host. Steps 6.2a to 6.2e moved the old host and its threads onto rooms and tools (built). Steps 6.7a to 6.10b join the composer to the host.
 
 **The order to build them in.** Mostly by number, with two changes: 6.4a, then 6.5, then 6.3, 6.3c and 6.3b (all five built), then 6.4b and 6.4c (built), since a connection's names are values a formula reads, so formulas come before connections, and both come before blocks run; and 6.7c before 6.7b, since the scout's journal needs the mission's states; 6.2e after 6.2d, which moved the last readers of the old addresses (built), so 6.2e can delete MCP outright. 6.1e needs 6.1a's schemas. 6.1d and 6.2a to 6.2e need nothing from the Rust steps, so a second worker can take them side by side with 6.1e to 6.6b.
-
-#### 6.6a One cycle, end to end
-
-**What it is.** The composer's loop, with no host: the mailbox, the seven steps of a cycle, the commit that comes before the send, and the composer's calls. Feed it events and it gives back the same answers every time.
-
-**Size.** large
-
-**Read first.** [The runtime](../docs/reference/composer/runtime.mdx), running each formula ([CEL](../docs/reference/composer/cel.mdx)) on every event · [the composer's rules](../docs/reference/composer/overview.mdx) · [missions](../docs/reference/composer/missions.mdx), rules 6 and 8 · [the composer's shape](#the-composers-shape) · [blocks](../docs/reference/composer/blocks/overview.mdx) "States" and "Store and properties" (the pass and the stores 6.4b and 6.4c built, which this step's cycle drives)
-
-**Finished shape.**
-
-Exists after this step:
-- `packages/composer/src/mailbox.rs`: a `VecDeque` of events ([runtime](../docs/reference/composer/runtime.mdx), Fields, "Mailbox"). Waiting `data` and `clock` events of one room merge into the newest; a `door`, `agent`, `edit` or `mission` event is never merged or dropped (runtime.13).
-- `packages/composer/src/cycle.rs`: the seven steps, take, store, gather, route, pass, commit, send (runtime.1), ending at Store when nothing is new or the wake rule isn't met (runtime.2), one snapshot per pass (runtime.3), a pass that goes as far as it can (runtime.4).
-- Gather: every function connection that depends on what is new, each with its deadline, 2 seconds when the connection gives none (runtime.1 step 3, runtime.5, runtime.6, runtime.16; decision 13). A late answer is dropped and its readers can't say.
-- Commit: one write holding every changed store and state, the last id posted per connection, and the outbox (runtime.1 step 6, runtime.7).
-- Ask ids: a hash of the mission, the block's address, the event's id and the try number (runtime.8). 6.4b built the hash in `block::Run::ask_id`; this step keeps it.
-- A pass's `Step` (6.4b, `block/mod.rs`) given from the cycle: the event's id and time, the snapshot, the connections with new items, the answers, and the mission's holdings and in-flight, worked out from its own `door` events (all rule 2; if rule 4).
-- A group under `each` runs one copy per list, each with its own block states (line rule 2), as spike 3 decides.
-- `packages/composer/src/instance.rs`: one mission's block states and stores; many per program; a `mission` event makes a new one, with the id the event carries (missions.6, missions.8; runtime "Events", the `mission` row).
-- The snapshot table, the programs map, and the listeners map, built from the names 6.5 reads out of each formula (runtime Fields; runtime.14).
-- `packages/composer/src/trace.rs`: one line per block per cycle (runtime Fields, "Trace").
-- `packages/composer/src/lib.rs`: the six calls `check`, `load`, `take`, `next`, `answer` and `threshold`, and the three answers `idle`, `gather`, `commit`, as the WebAssembly program's only way in ([the composer's calls](#the-composers-calls); composer/overview.2).
-- `composer.commit` and `composer.trace`, each a JSON Schema in `packages/spec/schemas/`, with its TypeScript generated into `packages/spec/types/` (conventions rules 5 and 6), beside the event, answer, check and rooms shapes 6.1a wrote (conventions, a closed page, check 2).
-- `packages/spec/cases/runtime-cycle.json`: the cases on the runtime page that need no ask to wait and no host: rows 1 to 5 and 7 of runtime "Cases". Row 6, a restart while a mission explores, is 6.8b's.
-- `packages/composer/tests/cases.rs` runs every case file.
-
-Gone after this step: nothing. The old engine still runs every live deployment until 6.8c.
-
-**Spikes.**
-1. *Does a merged message really carry everything the older ones did?* Runtime.13 assumes a room's list always overlaps its predecessor. Feed three messages of `market.binance.SOL.bar.1m` with `last: 5` behind a slow cycle, take only the newest, and compare the items with all three. Decides: if any item is lost, merging needs the room's `max` to be at least the listener's `last` plus the waiting count, and the rooms page gets that rule before work goes on.
-2. *Can a commit hold a whole outbox in one storage write?* Runtime.7 needs one atomic write. Write a commit of 50 missions' states plus an outbox of 50 asks to `agentix:storage` as one value and time it. Decides: under 64 KB and under 5 ms, one key; otherwise one key per mission with the outbox written last, and the runtime page says so.
-3. *Fifty copies of a group's state under `each`*. Build the 50-coin strategy from 6.1a, run 1,000 cycles of 1m bars through `next()`, and measure memory and time per cycle. Decides: copies as full state per coin if under 1 MB and 5 ms per cycle; otherwise the numbers are written down for 10.2.
-
-**Do.**
-- [x] Spikes 1 and 2.
-- [x] The mailbox, with merging by room, and the six event kinds, `mission` among them.
-- [x] The seven steps, the one snapshot, and a pass that goes as far as it can.
-- [x] Gather, with each function's deadline and the 2-second default.
-- [x] Commit before send, and ask ids from mission, block, event and try.
-- [x] One set of block states and stores per mission, all sharing one queue, and a new mission on a `mission` event.
-- [x] One trace line per block per cycle.
-- [x] The six calls, as the only way in, and the case files above; then spike 3.
-
-**Waits on you.** Decisions 13 and 14.
-
-**Done when.**
-- `cargo test --manifest-path packages/composer/Cargo.toml` passes `tests/cases.rs` with `runtime-cycle.json`, which proves: the same events fed twice give the same commits, byte for byte (composer/overview.20); a replayed event gives asks with the same ids (runtime.8); a program killed between Commit and Send sends the outbox after `load(file, saved)` (runtime "Cases", "The composer dies between Commit and Send").
-- `bun test` in `packages/spec` counts runtime.1 to runtime.8, runtime.10, runtime.12 to runtime.14, and runtime.16 as named by a test.
-
----
-
-#### 6.6c Shapes written in JSON Schema
-
-**What it is.** Every shape in `packages/spec` is written once, as JSON Schema, and the TypeScript is made from it. Today the zod files are the source and the JSON is generated, so the TypeScript can refuse what the Rust composer accepts. The owner's call (2026-11-14): the contract crosses into Rust, so it is JSON.
-
-**Size.** medium
-
-**Order.** After 6.6a and before 6.6b, so 6.6b's new shapes are JSON from the start. It touches `packages/spec`, which 6.6a also edits, so it doesn't run beside it.
-
-**Read first.** [The conventions](../docs/reference/conventions.mdx), check 2 · this plan's ledger row "The strategy's shapes", which already names two rules only the zod source refuses · `packages/composer/src/block/order.rs`, which reads `spot.order.schema.json` directly
-
-**Finished shape.**
-
-Exists after this step:
-- `packages/spec/schemas/*.schema.json` are the source, written by hand, one file per shape, each with its `title` and `description`.
-- The TypeScript types, and any validator the host needs, are generated from them, as spike 1 decides. A test fails if a generated file differs from what the generator makes.
-- Every rule a zod file refused that JSON Schema can say is in the schema. Any it can't say is listed in the step's report with its owner (a `check` in the composer, or the host), never left only in TypeScript.
-- The docs snippets in `docs/snippets/schema/` are still made from the schemas.
-
-Gone after this step: the hand-written zod shapes in `packages/spec/shapes/`.
-
-**Spikes.**
-1. *Which generator?* Who reads a shape at run time: the host's routes parse with zod today. Try JSON Schema to zod, and JSON Schema to TypeScript types with a JSON Schema validator, on `strategy.schema.json` and `spot.order.schema.json`. Decides: the one whose output refuses exactly what the schema refuses, on the existing cases.
-
-**Do.**
-- [x] The spike.
-- [x] List every zod rule the JSON doesn't carry, and move each into the schema or to its owner.
-- [x] Make the schemas the source; generate the TypeScript; a test that the generated files are current.
-
-**Waits on you.** Nothing; decided 2026-11-14.
-
-**Done when.** `bun test` in `packages/spec` passes on the generated TypeScript with every case file unchanged; `cargo test` in the composer passes; no file in `packages/spec/shapes/` is written by hand; the report lists each zod-only rule and where it now lives.
-
----
-
-#### 6.6d What holds a stopping sandbox open, measured
-
-**What it is.** Every sandbox stop in a test run takes the two-second fallback to SIGKILL: about 800 stops in a full run of host-old. This step finds why, and finds that closing the link early is not safe. The speedup itself moves to 10.2 (the manager's call, 2026-11-14, delegated by you), because doing it without losing a reply needs a protocol change.
-
-**Size.** medium
-
-**Order.** Any time. It touches only `host-old`, so it can run beside the composer steps, but not beside another host-old lane or a full run.
-
-**Read first.** `context/reports/leak.md`, "Stop time" · `context/reports/6.6d.md` · `host-old/src/sandbox/sandboxes.ts`, `stop()` and `STOP_WAIT_MS`
-
-**Finished shape.**
-
-Exists after this step:
-- The spike's answer, in `context/reports/6.6d.md`: an idle kit link holds workerd open through SIGTERM, and with it closed workerd exits in 1 to 3 ms; SIGTERM is workerd's one drain signal, cited from its own source.
-- Why closing the link first is not safe today: a thread can start a call to the host, or a host binding request, at any moment, including as part of a call already in flight, and the kit protocol carries no parent context or quiet acknowledgement, so no count or quiet check can prove that nothing more will come. The link-first change was built, found to drop such replies, and reverted; the stop is as it was.
-- The run backstop names each surviving worker by its command and each surviving socket folder by its data folder, and still fails the run.
-
-Gone after this step: nothing. The two-second wait stays until 10.2.
-
-**Spikes.**
-1. *What holds workerd open?* Done: the idle link, and nothing else measured.
-
-**Do.**
-- [x] The spike.
-- [x] Close the link before SIGTERM: built, and reverted for the reason above.
-- [x] A full host-old run after the revert: 910 pass, 0 fail, 1,818 s, no `workerd` and no `agx-*` left.
-
-**Waits on you.** Nothing.
-
-**Done when.** The report gives the spike, the reason the speedup is not safe, the protocol it needs, and its deterministic cases; a full host-old run passes with no `workerd` and no `agx-*` folder left; 10.2 owns the speedup.
-
----
-
-#### 6.6b Asks that wait, guards, and the checks at every edit
-
-**What it is.** Everything the runtime does when something doesn't answer, can't say or fails, and the one `check` that refuses a strategy before it runs.
-
-**Size.** large
-
-**Read first.** [The runtime](../docs/reference/composer/runtime.mdx), rules 9, 11 and 15 · [the composer's rules](../docs/reference/composer/overview.mdx), rules 7 and 10 to 19 · [blocks](../docs/reference/composer/blocks/overview.mdx), "States" · [logic](../docs/reference/composer/blocks/logic.mdx) and [order](../docs/reference/composer/blocks/order.mdx), the `ask` field · [the state machine](../docs/reference/laws/state-machine.mdx) "Block" (the moves 6.4b built, which the waiting asks drive)
-
-**Finished shape.**
-
-Exists after this step:
-- The open asks table: each ask to the door or the scout, its id and its deadline (runtime Fields, "Open asks"). A block that asked moves to `waiting` (runtime.9; blocks "States").
-- `clock.1s` always joined, whatever the strategy reads; every open ask checked on each of its messages; one past its deadline fails with `timeout` (runtime.11; [errors](../docs/reference/threads/errors.mdx)).
-- The guards, each a rule of [the composer's rules](../docs/reference/composer/overview.mdx): stale data (10) is not built here: what makes data stale has no measured basis yet, so it waits for 9.6a's measured feed gaps (the owner, 2026-11-14), and the state-machine page's S10 and overview rule 10 stay marked open until then; can't say holds an exit and blocks an entry, and is traced (11); no entry without a stop whose price can be worked out (12); a stop the venue says is gone, on a trade that still holds, is asked for again (13); paused or winding down runs exits only (14). The guards for 13 and 14 are built here and tested on synthetic events; the signals they read reach the composer's events later: `scout_down` with 6.7d, a venue's `gone` with 6.8a, the deployment's state with 6.8b. Entry and exit are told apart by the order's side against what the mission holds (order.4), never by a marker.
-- The catch: `{ "retry": n }`, `{ "back": "<title>" }`, `"end_group"` or `"up"` (composer/overview.17; strategy-file "A block"). A retry is a new try with a new id (runtime.8).
-- Errors climb from the block to its group, the strategy, the scout, then you (composer/overview.18). At the top the runtime adds a `block.failed` message to the outbox. A formula that can't say adds `block.cant_say` with why `missing` or `error` ([the journal room](../docs/reference/threads/rooms/journal.mdx), "The narrative types"; overview.11). A block of a type the composer can't read is refused at save, so this composer never writes `block.unknown`; every journal entry it writes is checked against `room.journal.schema.json` by `cases.rs`. 6.7d sends the outbox's messages.
-- A close is retried and never dropped; after 3 failed tries the runtime's commit carries a `close_failed` report for the host to raise (composer/overview.19; the kill reason is `close_failed` in kill-switch's registry, raised by the host in 6.8b).
-- `packages/composer/src/check.rs`: every check in runtime.15's table, run by `check(file, surface)` and again by `load`, each refusal naming the block's number and the reason. It calls the checks 6.4a to 6.4c and 6.5 already built (6.4c wrote this file with the dead-end checks and the limits; this step adds the rest of the table) (selectors exist, every `if` ends in `else`, no way out, every ask has a deadline and a catch, cost) and adds the one no earlier step owns: a range's `normal` is no wider than its `limit` (once refused only by the zod source's `block.ts`; 6.6c made JSON Schema the source and deleted the temporary `runtime/range.ts`, so the strategy-news-exit case expects `check` to refuse it).
-- `packages/spec/schemas/composer.refusal.schema.json`, with its TypeScript made from it (6.6c).
-- `packages/spec/cases/runtime-asks.json`, `runtime-guards.json`, `runtime-checks.json`.
-
-Gone after this step: nothing in the running host.
-
-**Spikes.**
-1. *Is a deadline checked on `clock.1s` exact enough?* Runtime.11 says a deadline is only as exact as its clock room. Run a case with a 20-second ask and `clock.1s` messages arriving 0 to 1,500 ms late. Decides: runtime.11 already says a deadline ends up to 1 second late plus that room's own delay; if an ask can end more than 2 seconds late, that delay is measured and named there, sent to you first.
-
-**Do.**
-- [x] The spike.
-- [x] The open asks table, `waiting`, and deadlines on `clock.1s`.
-- [x] The five guards: rules 11 to 14 built (13 and 14 on synthetic events until 6.7d, 6.8a and 6.8b bring their signals); rule 10 waits for 9.6a.
-- [x] The catch, the error climbing to the top, and `block.failed` and `block.cant_say` in the outbox, each fitting `room.journal.schema.json`.
-- [x] A close retried, and `close_failed` after 3 tries.
-- [x] `check(file, surface)`: runtime.15's whole table (reads of `self` are allowed, as the table says), refusing with the block's number and the reason; and `composer.refusal.schema.json`. A stop is matched coin by coin, refused naming the coin and the test that failed.
-- [x] A full run of kernel, spec and host-old on d3d5f3b: 20, 1,325 and 921 pass, 0 fail, 1,808 s (`context/reports/6.6-full-run.txt`). The first run on e876364 failed 30 backtests: the spec no longer bundled for the browser sandbox, fixed in 20aeb0e (`context/reports/6.6-full-run-1-failed.txt`).
-- [x] The master's three reviews, fixed: review 1 in 2b6e6c3, review 2 in 83fe064, review 3 in 142de8f (the owner: fix it, no more review, 2026-11-15). The full run on 142de8f: kernel 20, spec 1,325, host-old 920 pass and 1 fail, the fail `paper.test.ts` "a venue saying wait to one paper orb doesn't hold up another on the same thread" (got 200, not 502), which the commit can't reach (host-old doesn't load the composer) and passed 3 of 3 alone (`context/reports/6.6-full-run-4.txt`). The test now waits for the drilled orb's gate to shut before checking that the other orb still answers: the one-shot drill could be consumed by a background statement before a balances read. Worker 4 reported 10 passing runs and one passing under CPU load; the manager independently ran `bun test tests/paper.test.ts` (37 pass, 0 fail). The full suite has not been rerun after this test fix.
-
-**Waits on you.** Nothing: decision 50 settled it.
-
-**Done when.**
-- `cargo test` passes the three case files, which prove: the door never answering ends the ask with `timeout` (runtime "Cases", "The door never answers"); a close that fails three times reports `close_failed` and is still open in the table (overview.19); a strategy whose `if` has no `else` is refused naming the `if`'s number (runtime.15).
-- `bun test` in `packages/spec` counts runtime.9, runtime.11, runtime.15 and overview.11 to overview.19 as named; overview.10 waits for 9.6a. Every entry needs a stop whose price can be worked out, refused at save as well as held at run (overview.12; the owner, 2026-11-14). A deadline ends up to about 2.5 s late in the worst case (1 s of clock tick plus up to 1.5 s of delivery), accepted and written in runtime.11 (the owner, 2026-11-14).
-
----
 
 #### 6.7a Every journal entry names its mission
 
