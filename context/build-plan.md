@@ -288,7 +288,7 @@ Gone after this step:
 - [ ] The spike.
 - [ ] The `mission_id` column, its index, and the migration that fills it.
 - [ ] `append` takes the mission; every writer passes it.
-- [ ] One zod source and schema per entry type, the narrative ones included.
+- [ ] One JSON Schema per entry type, the narrative ones included.
 - [ ] The two rooms, and every listener moved onto them.
 - [ ] `GET /missions/:id/journal`, and `GET /missions/:id/chat` removed.
 - [ ] `POST /journal/:id/feedback`.
@@ -844,7 +844,7 @@ Exists after this step:
 - The scout's tool `agentix.propose`, input `{ template_version, patch }`, where `patch` is a JSON Patch (RFC 6902) against the strategy file. The host applies it, runs `check(file, surface)` on the result, and writes a `template.proposed` entry with the patch, the base version, the new hash and `check`'s answer. Nothing is saved as a template. Spec: `reference/composer/strategy-file.mdx` rules 11 and 12, already written.
 - `POST /templates/proposals/:entry/approve`: saves the proposed file as a new template version, only if `check` passed and the base version is still the newest. `POST /templates/proposals/:entry/reject` writes `template.rejected`. Spec: `reference/composer/strategy-file.mdx` rule 12.
 - `POST /templates/:id/chat`: your words to the scout about one template, held in the current sector's journal with `cause` naming your entry (decision 31, its second half).
-- The entry types `template.proposed`, `template.approved`, `template.rejected`, with zod sources. Spec: `reference/threads/rooms/journal.mdx`, "Entry types with no mission".
+- The entry types `template.proposed`, `template.approved`, `template.rejected`, each a JSON Schema in `packages/spec/schemas/`. Spec: `reference/threads/rooms/journal.mdx`, "Entry types with no mission".
 - The upgrade offer: `GET /deployments/:id` shows `upgrade: { version, hash }` when its template has a newer version; `POST /deployments/:id/upgrade` holds the new version and its values as a pending upgrade, which you approve like a deployment; once approved, new missions run on it. The deployment's state doesn't change, as the state machine's Deployment section says. Spec: `concepts/strategies.mdx#templates` ("is offered the upgrade"); `composer/overview.5`; `reference/composer/deployments.mdx` rule 6.
 
 Gone after this step: Nothing in code. The old app's plan for this, "Describe → agent writes probes → compile" (`agentix-retarded/context/strategy-model.md` §8), is the source, and its probes are not carried over: the scout writes blocks, never code.
