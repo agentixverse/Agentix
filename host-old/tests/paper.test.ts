@@ -310,9 +310,13 @@ describe("an orb's one account", () => {
     const other = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: w.sector.id, name: "Other", network: "real-net", starting: [USDC(10)] })).body;
     await until(async () => (await w.call("GET", `/orbs/${other.id}`)).body.state === "connected", "connected");
     await w.call("POST", `/orbs/${w.orb.id}/drills`, { kind: "rate_limit", retry_after_ms: 20_000 });
-    await w.call("GET", `/orbs/${w.orb.id}/balances`);
-    expect((await w.call("GET", `/orbs/${w.orb.id}/balances`)).status).toBe(502);
+    // The drill is the venue's next answer, whoever asks: a balances read, or the kit's own statement on clock.1s
+    // (threads/kit/paper-kit.js `speak`), whose error shuts the gate when the host hears it on statement.{orb}. So wait
+    // for the gate itself, not for one read to be the one that meets the drill.
+    await until(async () => (await w.call("GET", `/orbs/${w.orb.id}/balances`)).status === 502, "the drilled orb's gate shut", 10_000);
     expect((await w.call("GET", `/orbs/${other.id}/balances`)).status).toBe(200);
+    // The gate holds for the venue's wait, so the drilled orb is still shut while the other one answers.
+    expect((await w.call("GET", `/orbs/${w.orb.id}/balances`)).status).toBe(502);
   }, 30_000);
 });
 
