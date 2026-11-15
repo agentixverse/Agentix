@@ -701,3 +701,116 @@ fn one_coins_failed_close_keeps_the_new_branch_idle() {
     assert_eq!(net(&landed, SOL), 1);
     assert!(!notes.contains("sells landed"), "the new branch stays idle: {notes}");
 }
+
+// ── The master's review 3 of the 6.6 bundle (probe-6.6-review3.rs) ──
+
+/// DOGE bought, with its stop, outside the `if`; the `if`'s first branch buys SOL with its stop. Gives the switch's closes.
+fn doge_outside_the_if() -> Vec<Value> {
+    let s = json!({ "agentix": 1, "name": "p", "directions": "d", "explore": { "every": "1h" },
+        "connections": { "bars": { "room": "market.x.bar", "last": 1, "wake": "each" },
+            "v1": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] },
+            "v3": { "trade": "binance", "mode": "spot", "assets": ["binance:DOGE", "binance:USDT"] } },
+        "tree": { "type": "line", "title": "top", "children": [
+            { "type": "logic", "title": "go", "pass": "bars.latest.body.close != 0.0" },
+            ord("buydoge", "v3", "buy", "market", json!("up")),
+            ord("stopdoge", "v3", "sell", "stop_loss", json!("up")),
+            { "type": "if", "title": "pick", "children": [
+                { "guard": "bars.latest.body.close > 0.0", "children": [
+                    ord("buysol", "v1", "buy", "market", json!("up")),
+                    ord("stopsol", "v1", "sell", "stop_loss", json!("up")),
+                    { "type": "logic", "title": "hold", "pass": "bars.latest.body.close > 1000.0" } ] },
+                { "children": [ { "type": "logic", "title": "flat", "pass": "bars.latest.body.close < 0.0", "bound": { "max": 9 } } ] }
+            ] }
+        ] } });
+    start(&s);
+    send(bar("b1", 60_000, 1.0));
+    let mut last = nx();
+    for (n, (status, filled)) in [("done", Some("1")), ("resting", None), ("done", Some("1")), ("resting", None)].into_iter().enumerate() {
+        let id = door_asks(&last)[0]["id"].as_str().unwrap().to_string();
+        send(door(&format!("d{n}"), &id, status, filled));
+        last = nx();
+    }
+    send(bar("b2", 120_000, -1.0));
+    door_asks(&nx()).into_iter().filter(|a| a["body"]["close"].is_string()).collect()
+}
+/// The `if`'s else branch ("1.4b") woke: its block "flat" ran.
+fn else_woke(v: &Value) -> bool {
+    v["save"]["missions"]["1"]["mission"]["groups"]["1.4"]["branch"] == 1
+}
+
+/// Review 3 (if rule 4): the new branch waits only on the coins its switch closed. DOGE, held outside the `if` with its stop
+/// resting, doesn't keep it idle: it wakes once SOL's close lands.
+#[test]
+fn a_holding_outside_the_if_doesnt_keep_the_new_branch_idle() {
+    // proves: composer/groups/if.4
+    let closes = doge_outside_the_if();
+    assert_eq!(closes.len(), 1, "only SOL is closed: {closes:?}");
+    assert_eq!(closes[0]["body"]["coin"], json!(["binance:SOL", "binance:USDT"]));
+    send(door("c0", closes[0]["id"].as_str().unwrap(), "done", Some("1")));
+    nx();
+    send(bar("b3", 180_000, -1.0));
+    let x = nx();
+    assert_eq!(net(&x, "binance:DOGE-binance:USDT"), 1, "DOGE still holds");
+    assert!(else_woke(&x), "the new branch starts: {}", x["trace"]["notes"]);
+}
+
+/// The same switch with SOL's close still in flight: the new branch stays idle until it lands.
+#[test]
+fn the_new_branch_waits_for_the_closed_coins_close_in_flight() {
+    // proves: composer/groups/if.4
+    let closes = doge_outside_the_if();
+    send(bar("b3", 125_000, -1.0));
+    assert!(!else_woke(&nx()), "SOL's close is still out");
+    send(door("c0", closes[0]["id"].as_str().unwrap(), "sent", None));
+    nx();
+    send(bar("b4", 130_000, -1.0));
+    assert!(!else_woke(&nx()), "sent, not landed");
+    send(door("c1", closes[0]["id"].as_str().unwrap(), "done", Some("1")));
+    nx();
+    send(bar("b5", 140_000, -1.0));
+    let x = nx();
+    assert!(else_woke(&x), "landed: the new branch starts: {} {}", x["trace"]["notes"], x["save"]["missions"]["1"]["asks"]);
+}
+
+/// Review 3, note 2 (overview.13): outside every copy, a gone stop is placed again only if its own pair holds. SOL is out and
+/// DOGE holds: SOL's gone stop is not placed again.
+#[test]
+fn a_gone_stop_on_a_pair_that_is_out_isnt_placed_again() {
+    // proves: composer/overview.13
+    use agentix_composer::block::{Mission, Step};
+    use agentix_composer::{formula::Programs, group, tree};
+    let doc = json!({ "agentix": 1, "name": "p", "directions": "d", "explore": { "every": "1h" },
+        "connections": { "v1": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] } },
+        "tree": { "type": "line", "title": "t", "children": [ ord("stop", "v1", "sell", "stop_loss", json!("up")) ] } });
+    let t = tree::read(&doc).unwrap();
+    let mut m: Mission = serde_json::from_value(json!({ "id": 1, "blocks": { "1.1": { "state": "passed", "active": true, "runs": 1, "passed_at": 1, "store": {}, "out": null, "tries": 0, "since": 1, "placed": "old" } }, "groups": { "1": { "started": true, "done": false, "failed": false, "at": 0, "branch": null, "closing": null, "any": false } } })).unwrap();
+    let step: Step = serde_json::from_value(json!({ "event": "e", "now": 2, "holds": true,
+        "holds_by": { "binance:SOL-binance:USDT": false, "binance:DOGE-binance:USDT": true },
+        "gone": [ { "ask": "old", "by_us": false } ] })).unwrap();
+    let r = group::pass(&doc, &t, &Programs::default(), &mut m, &step);
+    assert!(r.outbox.is_empty(), "SOL is out: {:?} {:?}", r.outbox, r.trace);
+    assert!(r.trace.iter().any(|l| l.contains("doesn't hold")), "{:?}", r.trace);
+}
+
+/// Review 3, note 3 (connections rule 9): the closed round's time is saved, so after a reload a late item for it opens no round.
+#[test]
+fn a_reload_keeps_the_closed_rounds_time() {
+    // proves: composer/connections.9
+    let tree = json!({ "type": "line", "title": "top", "each": "bars", "children": [ { "type": "logic", "title": "x", "pass": "bars.latest.body.close > 0.0", "bound": { "max": 100 } } ] });
+    let file = two_coins(json!({ "all": "5s" }), tree);
+    start(&file);
+    send(coin_bar("s2", "SOL", 120_000, 1.0));
+    nx();
+    send(tick(125_000));
+    let closed = nx();
+    assert_eq!(closed["answer"], "commit");
+    let l = load(&file.to_string(), &closed["save"].to_string());
+    assert!(!l.contains("refused"), "{l}");
+    // The reload sends its saved outbox again first (runtime "The composer dies between Commit and Send").
+    nx();
+    send(coin_bar("e2", "ETH", 120_000, 1.0));
+    let after = nx();
+    assert_eq!(after["answer"], "idle", "the late item opens no round after the reload: {after} saved {}", closed["save"]);
+    send(tick(131_000));
+    assert_eq!(nx()["answer"], "idle");
+}

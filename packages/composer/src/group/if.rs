@@ -18,11 +18,16 @@ pub fn walk(run: &mut Run, id: NodeId) -> Flow {
     let branches: Vec<NodeId> = run.tree.get(id).unwrap().children().map(|c| c.id()).collect();
     // The old branch's sells are out: the new one wakes when they have landed.
     if let Some(next) = run.group(&number).closing {
-        if run.holds() || run.in_flight() {
+        // It waits on the coins its switch closed, each holding nothing with nothing in flight; a coin outside the branch never
+        // holds it idle (rule 4).
+        let coins = run.group(&number).closing_coins.clone();
+        let waiting = if coins.is_empty() { run.holds() || run.in_flight() } else { coins.iter().any(|c| run.holds_coin(c) || run.in_flight_coin(c)) };
+        if waiting {
             return Flow::Running;
         }
         let g = run.group(&number);
         g.closing = None;
+        g.closing_coins.clear();
         g.branch = Some(next);
         run.trace.push(format!("{number} wakes {}: the old branch's sells landed", run.node(branches[next]).number));
         start(run, branches[next]);
@@ -73,6 +78,7 @@ pub fn walk(run: &mut Run, id: NodeId) -> Flow {
                 // One close per coin the branch holds (rule 4): a copy's own coin, or each pair the branch's orders trade that holds.
                 let coins = held_coins(run, branches[old]);
                 let several = coins.len() > 1;
+                run.group(&number).closing_coins = coins.iter().map(|(c, _)| c.clone()).filter(|c| !c.is_empty()).collect();
                 for (coin, assets) in coins {
                     let key = if several { format!("{group}#{coin}") } else { String::new() };
                     let ask_id = if several { run.close_ask_id(&key, 0) } else { run.ask_id(&number, 0) };

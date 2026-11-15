@@ -101,6 +101,10 @@ pub struct GroupProps {
     pub branch: Option<usize>,
     /// An `if`'s next branch, idle until the old branch's sells land (if rule 4).
     pub closing: Option<usize>,
+    /// The coins that switch closed, by word: the new branch waits on these alone, never on a coin outside the branch. Empty for
+    /// a close with no coin (a save from before coins were recorded): it waits on the whole mission.
+    #[serde(default)]
+    pub closing_coins: Vec<String>,
     /// An `all` that started holding nothing ends when any child passes (all rule 2).
     pub any: bool,
 }
@@ -427,6 +431,20 @@ impl<'a> Run<'a> {
             Some(coin) => self.step.holds_by.get(&coin.word).copied().unwrap_or(false),
             None => self.step.holds,
         }
+    }
+    /// Whether one coin holds, by its word. A step with no per-coin holdings (a synthetic step) reads the whole mission's.
+    pub fn holds_coin(&self, word: &str) -> bool {
+        if self.step.holds_by.is_empty() {
+            return self.holds();
+        }
+        self.step.holds_by.get(word).copied().unwrap_or(false)
+    }
+    /// Whether something of one coin is at the door, not yet settled: an order, a close or a sell.
+    pub fn in_flight_coin(&self, word: &str) -> bool {
+        if self.step.in_flight_by.is_empty() {
+            return self.in_flight();
+        }
+        self.step.in_flight_by.get(word).copied().unwrap_or(false)
     }
     /// Whether something this pass reads is at the door, not yet settled: inside a copy, its own coin's.
     pub fn in_flight(&self) -> bool {
@@ -915,7 +933,7 @@ fn settle_gone(run: &mut Run, ids: &BTreeMap<String, NodeId>) {
             run.trace.push(format!("{label}: the venue says its order is gone, but it isn't a stop: nothing is placed again"));
         } else if gone.by_us {
             run.trace.push(format!("{label}: its stop is gone, and Agentix cancelled it: not placed again"));
-        } else if !run.holds() || run.step.holds_error.is_some() {
+        } else if !run.holds_coin(&match &run.coin { Some(copy) => copy.word.clone(), None => crate::check::pair_word(run.doc, run.node(id)) }) || run.step.holds_error.is_some() {
             run.trace.push(format!("{label}: its stop is gone, but the trade doesn't hold: not placed again"));
         } else if !run.m.blocks[&number].active {
             run.trace.push(format!("{label}: its stop is gone, but it is switched off: not placed again"));

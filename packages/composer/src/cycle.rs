@@ -152,6 +152,9 @@ struct Save {
     outbox: Vec<Ask>,
     #[serde(default)]
     answers: BTreeMap<String, Held>,
+    /// Each `wake: all` connection's last closed round's `time` (connections rule 9), so a reload doesn't open it again.
+    #[serde(default)]
+    closed: BTreeMap<String, f64>,
 }
 
 /// `Save`, written from the state by reference: the same fields in the same order, without copying the state each cycle.
@@ -162,6 +165,7 @@ struct SaveRef<'a> {
     now: i64,
     outbox: &'a [Ask],
     answers: &'a BTreeMap<String, Held>,
+    closed: &'a BTreeMap<String, f64>,
 }
 
 /// The held messages by room. A cycle's snapshot is a shared pointer to this table: a message that arrives later
@@ -342,7 +346,7 @@ impl Program {
             each_over,
             outside_reads,
             refused: None,
-            rounds: Rounds::default(),
+            rounds: Rounds { open: BTreeMap::new(), closed: save.closed },
         })
     }
 
@@ -940,7 +944,7 @@ impl Program {
     }
 
     fn save(&self, outbox: &[Ask]) -> Json {
-        serde_json::to_value(SaveRef { missions: &self.instances, posted: &self.posted, now: self.now, outbox, answers: &self.answers }).expect("serializing the save must succeed; trap rather than overwrite the last good save")
+        serde_json::to_value(SaveRef { missions: &self.instances, posted: &self.posted, now: self.now, outbox, answers: &self.answers, closed: &self.rounds.closed }).expect("serializing the save must succeed; trap rather than overwrite the last good save")
     }
 }
 
