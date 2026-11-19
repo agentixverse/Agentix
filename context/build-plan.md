@@ -38,10 +38,10 @@ The sizes are guesses, measured against what already happened: the old host, eve
 | Size | Steps in phases 6 to 11 | Each | All of them |
 |---|---|---|---|
 | Small | 2 | up to an hour | about 2 hours |
-| Medium | 16 | one to two hours | about 23.5 hours |
-| Large | 24 | two to four hours | about 72 hours |
+| Medium | 18 | one to two hours | about 26.5 hours |
+| Large | 26 | two to four hours | about 78 hours |
 
-**Phases 6 to 11, 42 steps, about 97.5 hours, come to about five days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
+**Phases 6 to 11, 46 steps, about 106.5 hours, come to about five and a half days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
 
 When a step finishes, the history records how long it really took, and the guesses for the steps after it are corrected from that.
 
@@ -51,7 +51,7 @@ When a step finishes, the history records how long it really took, and the guess
 |---|---|
 | Built | sectors, orbs, threads in sandboxes, the door, the kill switch, reconciliation, the paper venue, tests in the studio, and strategies as flat blocks. `spot` is the one built mode, and it has traded on the Binance test network |
 | Written but not built | the composer's connections, formulas and runtime, the order block, mission journals and one scout per mission. Phase 6's foundation and rooms and tools are built; in the composer, the tree, selectors, formulas, connections, blocks and groups are built |
-| Next | step 6.7a |
+| Next | 6.7a, 6.7d and 6.7e, in progress; then 6.7g, 6.7h, 6.7i, 6.7j and 6.7f, before 6.8a |
 
 | Phase | Is | Steps | Size |
 |---|---|---|---|
@@ -73,7 +73,7 @@ Three roles, as in a firm. The worker builds, the manager decides, and the maste
 |---|---|---|
 | **Master** | Fable | Reviews a finished sub-group bundle, at most three review rounds per sub-group. Each review checks the bundled commits against their finished shapes and the spec, tries to break a rule with a concrete case, and judges the manager's bundled decisions, keeping or overturning each. Sends the manager one answer: passed, or a clear issue. Never builds, and answers no questions mid-step |
 | **Manager** | Opus | Owns each step. Answers the worker's questions itself and takes a stand, permuting first, thinking the way the section below says. Decides what the docs leave open. Reviews the worker's diff, makes the step's commit and merges it; sends the master one bundle after the sub-group is finished, with its commits and decisions, at most three review rounds. Anything that changes a spec page or a decision in this plan goes to you, not the master |
-| **Worker** | Opus, at low effort | Builds the step to its finished shape. Runs the step's spikes first. Ends every turn by sending the manager a message with its result or current state, evidence, and any blocker. Asks the manager when a spike contradicts the finished shape, when two options both fit the spec, or when the spec says nothing. **Before any question, it permutes: a table of every option against every case that matters, worked through in its own context, and it asks only the one question the tables can't settle,** with the options it weighed and the one it recommends |
+| **Worker** | GPT-6.1 Terra, at low effort, raised by you when its work regresses (2026-11-19) | Builds the step to its finished shape. Runs the step's spikes first. Ends every turn by sending the manager a message with its result or current state, evidence, and any blocker. Asks the manager when a spike contradicts the finished shape, when two options both fit the spec, or when the spec says nothing. **Before any question, it permutes: a table of every option against every case that matters, worked through in its own context, and it asks only the one question the tables can't settle,** with the options it weighed and the one it recommends |
 
 ### How the manager thinks
 
@@ -114,7 +114,7 @@ These are the owner's own words, and the manager follows them:
 5. **The master is called at most three times per sub-group.** Each call bundles its commits, test results and every decision the manager made, with the permutations behind them, so the master can keep or overturn them. The master is never asked a question mid-step. An issue goes back to the worker, and the next call bundles the fixes. If the third review still finds an issue, it goes to you.
 6. **Detail goes in a file,** `context/reports/<step>.md`, on the step's branch: the spikes and their results, the questions and the manager's answers with their tables, and each of the master's reviews.
 7. **The gates are the merges.** The manager reviews, commits and merges each finished step. Once the sub-group is complete, the master reviews its bundle; it is passed only when the master passes it, not when anyone says it is done.
-8. **Each manager has at most three workers at once.**
+8. **Each manager has at most five workers at once** (you, 2026-11-19), on steps that touch different files. **The manager reviews a worker's work at most twice before asking you to raise that worker's effort or model.**
 9. **A session whose context is full starts again** from its step's branch and report file, not from memory.
 
 ## How every step is done
@@ -184,7 +184,10 @@ The docs are already written on the answer shown, so no step waits for your answ
 | 48 | Replace the shadow with expectations? | **Decided: yes.** Each order is measured against its expectations, and what the scout changed is a test you ask for | 8.2a, 8.2b |
 | 49 | Drop the orb's `funding` setting, and the wrapped MCP server? | **Decided: yes.** The venue says what an account can hold; the books name each amount's source; a thread may call any API | 12.1 |
 | 50 | A trade holds coins with no stop resting: a stop the door refused, whatever its catch; retries spent; a late fill after a timed-out entry. Who is told? | **Decided 2026-11-15 (you: "Yes, always report"):** always reported, whatever the catch: the runtime tells the scout, or you when the scout is down, and journals it, naming the trade and the coin. Once when it starts; again only if a stop rested and it happens again | — |
-| 51 | Connection modifiers: something between a block and its connection that shapes the data passing? | **Decided 2026-11-15 (you):** yes. A modifier is the author's own code (CEL) on any connection, either way: when data passes, the connection hands it to its modifiers in order and takes their output back onto its own path. The author does whatever they want with it. Agentix specs a modifier only for compatibility: what it gives must fit the connection's schema for that data, so the other end can read it. No built-ins, no bundles, nothing on groups, and no other limits: a rule that narrows what a modifier may do is rejected. A strategy is blocks, connections and modifiers, nothing else: the scout, the journal and mission events are connections too | 6.7f |
+| 51 | Connection modifiers: something between a block and its connection that shapes the data passing? | **Decided 2026-11-15 (you):** yes. A modifier is the author's own code (CEL) on any connection, either way: when data passes, the connection hands it to its modifiers in order and takes their output back onto its own path. The author does whatever they want with it. Agentix specs a modifier only for compatibility: on the way in, a modifier may reshape freely, and the blocks after it read the type traced from what it gives (decision 53); on the way out, what the last one gives must fit the receiver's fixed schema, such as the venue's order or the tool's input. No built-ins, no bundles, nothing on groups, and no other limits: a rule that narrows what a modifier may do is rejected. A strategy is blocks, connections and modifiers, nothing else: the scout, the journal and mission events are connections too | 6.7f |
+| 52 | What are a strategy's parts, made of? | **Decided 2026-11-19 (you):** each connection, modifier and block is a shell: its id, given once when it is added and kept in the file; the types it takes and gives; its own compiled CEL; a view of the store under the visibility rules (a line's later blocks see earlier writes, a copy sees its coin); and its kind's Rust code. Shells pass JSON to each other. The runtime holds the store, every shell's state as JSON, and walks `line`, `if` and `all` over the shells. CEL computes and returns a value; the shell acts on it, so no formula sends anything. A block kind is solid Rust, and an order block is one per mode | 6.7f, 6.7i, 6.7j |
+| 53 | How is every value typed? | **Decided 2026-11-19 (you):** only sources declare a type: a room's item, a tool's input and answer, a value, an order. Everything else is traced from them. A value that passes through unchanged keeps its source's schema exactly; a value a formula builds gets the type of what it builds. The types are number, text, true or false, a list of one type, a record of named fields, an optional field, and a tagged choice (several records told apart by one field with a different fixed value in each). An optional field is read only after `has()`, a field one shape has only after its tag is checked, both inside the same formula (`&&`, `\|\|`, a ternary); a `filter` by the tag gives a list of that shape. `null` means optional. Refused: an untagged union, a mixed list, keys with no schema, a schema with no type. A schema's limits are checked on the values that arrive. A stored JSON value is checked against its type, never read back to make one. The tutorial stub is `docs/tutorials/shape-your-data.mdx` | 6.7g |
+| 54 | Should every refusal and error carry a stable code beside its words? | yes: `cel.parse` and `cel.type` for CEL's own errors, families such as `type.unguarded`, `type.untagged`, `type.mixed_list` and `stop.none` for ours, the same code at save and at run where the cause is the same, all listed on one reference page | 6.7h |
 
 ## The composer's shape
 
@@ -253,7 +256,7 @@ One file per block and per group, so a new block is one new file and nothing els
 
 Steps 6.1e and 6.3 to 6.6b build the composer itself, in Rust, and can be tested with no host. Steps 6.2a to 6.2e moved the old host and its threads onto rooms and tools (built). Steps 6.7a to 6.10b join the composer to the host.
 
-**The order to build them in.** Mostly by number, with two changes: 6.4a, then 6.5, then 6.3, 6.3c and 6.3b (all five built), then 6.4b and 6.4c (built), since a connection's names are values a formula reads, so formulas come before connections, and both come before blocks run; and 6.7c before 6.7b, since the scout's journal needs the mission's states; 6.2e after 6.2d, which moved the last readers of the old addresses (built), so 6.2e can delete MCP outright. 6.1e needs 6.1a's schemas. 6.1d and 6.2a to 6.2e need nothing from the Rust steps, so a second worker can take them side by side with 6.1e to 6.6b.
+**The order to build them in.** Mostly by number, with two changes: 6.4a, then 6.5, then 6.3, 6.3c and 6.3b (all five built), then 6.4b and 6.4c (built), since a connection's names are values a formula reads, so formulas come before connections, and both come before blocks run; and 6.7c before 6.7b, since the scout's journal needs the mission's states; 6.2e after 6.2d, which moved the last readers of the old addresses (built), so 6.2e can delete MCP outright. From 6.7a on: 6.7a, 6.7d and 6.7e first (in progress, 2026-11-19), 6.7c after 6.7a; 6.7g beside them in its own worktree; then 6.7e's composer part, 6.7h, 6.7i, 6.7j and 6.7f, all before 6.8a, so the composer is reshaped before it goes on the host. 6.1e needs 6.1a's schemas. 6.1d and 6.2a to 6.2e need nothing from the Rust steps, so a second worker can take them side by side with 6.1e to 6.6b.
 
 #### 6.7a Every journal entry names its mission
 
@@ -477,7 +480,7 @@ Gone after this step: rooms rules 3 to 6 as written; `take()` and its gap; `last
 
 **Size.** large
 
-**Order.** After 6.7e, since a room's data is its list from then on, and 6.7d, which leaves `packages/composer` free. Before 6.8a, which puts the door on it.
+**Order.** After 6.7j, since a modifier is a shell (decision 52), and so after 6.7e, 6.7g and 6.7h too. Before 6.8a, which puts the door on it.
 
 **Read first.** [Connections](../docs/reference/composer/connections.mdx) · [the runtime](../docs/reference/composer/runtime.mdx) · [the agent channel](../docs/reference/composer/agent-channel.mdx) · decisions 42 and 51 · `context/reports/data-plane-deliberation.md` · `packages/composer/src/connection.rs` and `cycle.rs`
 
@@ -487,8 +490,8 @@ Exists after this step:
 - Every connection has a typed way out and a typed way in, each a JSON Schema: an order and the door's answers; a tool's input and its answer; a room's list; a scout's ask and its answer; a journal entry; a mission event. Blocks read every connection through the same three names, `body`, `as_of` and `age`, and a block reads its own ask's answer, matched by ask id, as it does today.
 - The scout, the journal and the mission are connections, under fixed names, written into every saved file. The scout acts on a trade only through blocks the strategy offers; with the composer down, the kill switch (flatten one mission) covers it.
 - Each way in says how it is delivered: replaced by the newest (rooms, values, the clock) or queued and never dropped (the door's answers, the scout's answers, mission events). A fill no ask of the mission made (a kill's close, a sale on the venue's own site, a reconciliation correction) arrives on the trade connection, by coin.
-- A connection's `modifiers`: the author's CEL, in order, on the way in or out. What a modifier gives must fit the connection's schema for that way: the save checks the type, the run checks the value, and one that doesn't fit is an error on that connection (arriving data can't say; leaving data isn't sent and its block's error climbs, overview.18). Modifiers on the way out run inside the cycle, before the commit, so what is saved is what is sent.
-- One error shape for every connection, either way: the threads' error, with the connection and the ask id.
+- A connection's `modifiers`: the author's CEL, in order, on the way in or out. On the way in a modifier may reshape freely and the blocks after it read its traced type (6.7g); on the way out, what the last modifier gives must fit the receiver's fixed schema: the save checks the type, the run checks the value, and one that doesn't fit is an error on that connection (arriving data can't say; leaving data isn't sent and its block's error climbs, overview.18). Modifiers on the way out run inside the cycle, before the commit, so what is saved is what is sent.
+- One error shape for every connection, either way: the threads' error, with the connection, the ask id and its code (6.7h).
 - The trace shows each modifier's input and output; an order a modifier changed is journaled as asked → sent.
 - `docs/reference/composer/data-plane.mdx`, `docs/reference/composer/modifiers.mdx`, the tutorial `docs/tutorials/snap-to-the-tick.mdx`, and the connections, runtime and agent-channel pages.
 
@@ -502,9 +505,159 @@ Gone after this step: the separate `composer.event` kinds for the door, the scou
 - [ ] Modifiers: the field, the runner in the cycle, the type check at save and the value check at run.
 - [ ] The trace and the asked → sent record.
 
-**Waits on you.** Nothing: decision 51 settles it.
+**Waits on you.** Nothing: decisions 51 and 52 settle it.
 
 **Done when.** `cargo test` passes `data-plane.json`, which proves: an author's modifier puts a stop's trigger of 2400.0043 on a 0.01 tick at 2400.01, reading the pair's tick from an `instruments` connection, and it is journaled as asked → sent; two modifiers run in order; a modifier whose output doesn't fit is an error on its connection; ten door answers in one cycle all reach the mission, none replaced; a fill no ask made changes the holding; a resend after a restart is the same order. `bun test` in `packages/spec` passes with the new schemas; `mint validate` passes.
+
+---
+
+#### 6.7g The composer's types: records, optional fields and tagged choices
+
+**What it is.** Every value a formula reads has a type traced from its sources, and a value that passes through keeps its source's schema exactly (decision 53). This step types the three shapes the checker can't name today: an object a formula builds, a field only some values carry, and a value of several shapes told apart by a tag. It also moves the refusal of a schema no shape fits to the connection.
+
+**Size.** large
+
+**Order.** Any time: it touches only the type checker (`types.rs`, `formula.rs` and the typing parts of `connection.rs`), its cases and its pages, so it is built in its own worktree beside 6.7d, which edits `cycle.rs` and the blocks. Before 6.7e's composer part, which reads room bodies through it.
+
+**Read first.** [CEL](../docs/reference/composer/cel.mdx), "Our three checks" · [connections](../docs/reference/composer/connections.mdx), "The type of every name" · [shape your data](../docs/tutorials/shape-your-data.mdx), this step's tutorial, a stub · decision 53 · `packages/composer/src/types.rs`, `formula.rs` (`typed`, `fits_type`, `said`), `connection.rs` (`names`, `stores`, `typed_names`) · `packages/composer/vendor/cel-core/src/checker/check.rs` (`check_map`, `join_types`)
+
+**Finished shape.**
+
+Exists after this step:
+- Pass-through: a value a formula gives back unchanged, or a field, an item or a filtered or sorted list of it, keeps its source's JSON Schema exactly, its limits included. `types.rs` already links each object type to its source schema; `schema_of` uses that link instead of rebuilding the fields.
+- A record: an object a formula builds with fixed keys, such as `{'x': p.x, 'z': p.y}`, is typed field by field, each field with its own type, instead of CEL's joined "map of anything".
+- An optional field: a field present in only some branches, or whose schema allows `null`, is optional. A read of it is refused at save unless a `has()` guards it in the same formula.
+- A tagged choice: records that share a field holding a different fixed value in each, whether a schema's `anyOf` or `oneOf` or a ternary's branches, are one tagged choice. A field every shape has with one type is read freely; a field only some shapes have is refused at save unless a check of the tag guards it in the same formula.
+- Guards: a `has()` or a tag check covers a read only inside one formula: the right side of `&&`, a ternary's branch, or the right side of `||` after the negated check. A `filter` whose condition is a tag check, alone or joined by `&&`, gives a list of that shape only.
+- Refused at save, naming the block, the formula and the check it needs: an unguarded read of an optional or shape-specific field; ternary branches that give one field two types with no tag; a mixed list. Refused once, when a connection is added: a source schema with an untagged union of different types, keys with no value schema, no type at all, or two shapes with one tag value.
+- A store's value is checked against its traced type when its block writes it; one that doesn't fit is the block's error (overview.18).
+- The rules and their cases on a reference page of their own, the composer's types, linked from CEL and connections; the tutorial `shape-your-data.mdx` written in full.
+
+Gone after this step: a store whose formula builds an object of mixed fields, refused as untyped when read; `null` dropped from a union, so that a real `null` failed only at run time.
+
+**Spikes.**
+1. *Which expressions keep their source's type in cel-core's checker?* Write a case for index, field access, `filter`, `sort`, `map` and a ternary over a source with a `pattern` and a `minimum`, and read the checked types. Decides: which expressions pass through by the type's link, and which need the walk over the formula.
+
+**Do.**
+- [ ] The spike.
+- [ ] Pass-through.
+- [ ] Records from object literals.
+- [ ] Optional fields, and `null` as optional.
+- [ ] Tagged choices, the guards and the filter rule.
+- [ ] Source schemas refused at the connection, and a store's value checked when written.
+- [ ] The reference page, and the tutorial written in full.
+
+**Waits on you.** Nothing: decision 53 settles it.
+
+**Done when.** `cargo test` passes `packages/spec/cases/types.json` (new), which proves: over a room of `{x: number, y: string, z: boolean}`, a store of `{'x': p.x, 'z': p.y}` types `out.z` as text and refuses `out.y` and `out.z > 3.0`; on a spot order `o.price > 100.0` is refused and `o.type == 'limit' && o.price > 100.0` passes; `c ? {'kind': 'buy', 'size': 1.0} : {'kind': 'wait'}` is a tagged choice, and reading `size` without checking `kind` is refused; a list of tagged items filtered by its tag reads a field of that shape; a source with `type: ["number", "string"]` is refused at its connection; a value that passes through keeps its `pattern` and `minimum`. Every case of `packages/spec/cases` still passes. `bun test` in `packages/spec` and the docs check pass.
+
+---
+
+#### 6.7h Every refusal and error carries a code
+
+**What it is.** A refusal today is its words and nothing else, so nothing can tell a type refusal from a stop refusal without reading the sentence, and tests match on wording. This step gives every refusal at save and every error at run a stable code beside its words (decision 54).
+
+**Size.** medium
+
+**Order.** After 6.7g, whose new refusals it codes.
+
+**Read first.** [Errors](../docs/reference/threads/errors.mdx) · [the journal room](../docs/reference/threads/rooms/journal.mdx), `block.failed` and `block.cant_say` · decision 54 · `packages/spec/schemas/composer.refusal.schema.json` · `packages/composer/src/file.rs` (`Refusal`) and `formula.rs` (`said`)
+
+**Finished shape.**
+
+Exists after this step:
+- `composer.refusal` carries `code`, required, beside `reason`. CEL's own parse and type errors are `cel.parse` and `cel.type`; each of the composer's checks has its own code, in families such as `type.*`, `stop.*` and `tree.*`.
+- A run-time error, `block.failed`'s `error.kind` and `block.cant_say`'s `why`, uses the same code as the save where the cause is the same, such as `value.limits` for a value that breaks its schema's limits.
+- One reference page lists every code, its words and its fix; a test fails if a code is used and not on the page, or on the page and never used.
+- The composer's tests assert codes, not wording.
+
+Gone after this step: a refusal with words and no code.
+
+**Spikes.** None: every refusal site is in the code today.
+
+**Do.**
+- [ ] `code` in the refusal's schema, and every refusal site given one.
+- [ ] The run-time errors on the same codes.
+- [ ] The page of codes, and the test that holds it to the code.
+- [ ] The tests moved from wording to codes.
+
+**Waits on you.** Decision 54.
+
+**Done when.** `cargo test` passes with every refusal in `packages/spec/cases` carrying a code, and the test of the codes page passes. `bun test` in `packages/spec` passes.
+
+---
+
+#### 6.7i A block's id is given once, and kept in the file
+
+**What it is.** A block is known by its number, which comes from its place in the tree, so inserting a block renumbers the ones after it, and their saved state no longer matches. Each block and group gets an id when it is added, kept in the file, and everything that remembers a block keys it by that id (decision 52). The numbers stay, for people.
+
+**Size.** medium
+
+**Order.** After 6.7d and 6.7g, which both edit the composer. Before 6.7j, whose shells carry the id.
+
+**Read first.** [The strategy file](../docs/reference/composer/strategy-file.mdx) · [blocks](../docs/reference/composer/blocks/overview.mdx), "Properties" · decision 52 · `packages/composer/src/tree.rs`, `instance.rs`, `block/mod.rs` (`Mission`), `cycle.rs` (the save)
+
+**Finished shape.**
+
+Exists after this step:
+- Every block and group in the file has an `id`, unique in the file and never reused; the save refuses a duplicate. A file saved without ids is given them once, by the host, when it is next saved.
+- A mission's block states and stores, the open asks, the trace and the journal's `block` reference a block by its id, and give its number beside it for people.
+- A save from before this step, keyed by number, is read once and keyed by id at load.
+
+Gone after this step: block state keyed by position.
+
+**Spikes.**
+1. *What remembers a block by its number today?* List every map, saved field and journal field keyed by a block's number. Decides: what moves to the id, and what keeps the number only to show it.
+
+**Do.**
+- [ ] The spike.
+- [ ] `id` in the block and group schemas, and the duplicate refused.
+- [ ] State, asks, trace and journal keyed by id.
+- [ ] Old saves read once by number.
+
+**Waits on you.** Nothing: decision 52 settles it.
+
+**Done when.** `cargo test` proves: a block inserted before two others leaves their states and stores as they were across a reload; a file with two blocks of one id is refused, naming both; a save from before this step loads. `bun test` in `packages/spec` passes.
+
+---
+
+#### 6.7j The composer's parts as shells
+
+**What it is.** Today the composer is one program whose cycle handles each kind of connection and block in its own way. This step gives every connection and block one shape, a shell (decision 52), and the runtime that holds the store and walks the groups over them, with no change in what any strategy does. Modifiers, 6.7f, are then one more kind of shell.
+
+**Size.** large
+
+**Order.** After 6.7g and 6.7i; before 6.7f.
+
+**Read first.** decisions 52 and 53 · `context/reports/data-plane-deliberation.md` · [the runtime](../docs/reference/composer/runtime.mdx) · [connections](../docs/reference/composer/connections.mdx) · `packages/composer/src/cycle.rs`, `block/mod.rs`, `group/mod.rs`, `connection.rs`, `formula.rs`
+
+**Finished shape.**
+
+Exists after this step:
+- One shell interface in `packages/composer`: its id (6.7i), the types it takes and gives (6.7g), its own compiled CEL, its view of the store, and its turn. The blocks (`logic`, `listen`, `order`) and the connections (value, room, function, trade) implement it.
+- The runtime: the store, every shell's state as JSON; the walker over `line`, `if` and `all`; and the visibility rules as built in 6.6a and 6.6b, applied to each shell's view.
+- A shell answers what it gives: another shell reads a shell's type by asking it, not by walking the tree.
+- Trade connections are in the type trace: the order a block sends and the door's answers each have a traced type.
+- Each kind of connection reaches its source by one verb: a room by `subscribe`, a tool by `call`, the door by `send`.
+- A formula only computes and returns; its shell acts on what it returns.
+- Every case and test that passed before passes unchanged.
+
+Gone after this step: the per-kind handling in `cycle.rs` that the shells replace.
+
+**Spikes.**
+1. *How does today's code map onto shells?* Each function of `cycle.rs`, `block/`, `group/` and `connection.rs` against the shell part it becomes, in `context/reports/6.7j.md`. Decides: the interface and the order of the moves, shown to you before any code changes.
+
+**Do.**
+- [ ] The spike, and its map shown to you.
+- [ ] The shell interface.
+- [ ] The blocks as shells.
+- [ ] The connections as shells, each on its verb.
+- [ ] The runtime: store, walker and views.
+- [ ] Trade connections in the type trace.
+
+**Waits on you.** The spike's map of today's code onto the shells, and decision 52.
+
+**Done when.** `cargo test` passes every case it passed before, plus a test that a block's type is answered by its shell and a test that a formula reading a trade connection's answer is typed. `bun test` in `packages/spec` passes; `bun run build:composer` still imports nothing.
 
 ---
 
