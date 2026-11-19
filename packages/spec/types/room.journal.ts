@@ -436,6 +436,10 @@ export interface BlockCantSay {
      * Why it gave no answer: a missing connection (`missing`), a deadline (`deadline`), a gap (`gap`), or an error (`error`).
      */
     why: "missing" | "deadline" | "gap" | "error";
+    /**
+     * A stable code for the cause, beside `why`.
+     */
+    code?: string;
   };
 }
 export interface BlockFailed {
@@ -480,6 +484,7 @@ export interface BlockFailed {
     block: string;
     error: {
       kind: string;
+      code?: string;
       message: string;
     };
     /**

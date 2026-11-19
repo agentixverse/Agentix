@@ -3042,6 +3042,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                   "type": "string",
                   "description": "A JSON Pointer to the part refused, such as `/tree/children/1/fields/qty`."
                 },
+                "code": {
+                  "type": "string",
+                  "pattern": "^[a-z]+(\\.[a-z0-9_]+)+$",
+                  "description": "A stable code for the cause, listed on /reference/composer/codes."
+                },
                 "reason": {
                   "type": "string",
                   "minLength": 1,
@@ -3051,6 +3056,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
               "required": [
                 "block",
                 "pointer",
+                "code",
                 "reason"
               ],
               "additionalProperties": false
@@ -3577,6 +3583,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
         "type": "string",
         "description": "A JSON Pointer to the part refused, such as `/tree/children/1/fields/qty`. Empty for a file that isn't JSON."
       },
+      "code": {
+        "type": "string",
+        "pattern": "^[a-z]+(\\.[a-z0-9_]+)+$",
+        "description": "A stable code for the cause, listed on /reference/composer/codes."
+      },
       "reason": {
         "type": "string",
         "minLength": 1,
@@ -3586,6 +3597,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
     "required": [
       "block",
       "pointer",
+      "code",
       "reason"
     ],
     "additionalProperties": false
@@ -7759,6 +7771,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
               "error"
             ],
             "description": "Why it gave no answer: a missing connection (`missing`), a deadline (`deadline`), a gap (`gap`), or an error (`error`)."
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[a-z]+(\\.[a-z0-9_]+)+$",
+            "description": "A stable code for the cause, beside `why`."
           }
         },
         "required": [
@@ -7894,6 +7911,10 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             "properties": {
               "kind": {
                 "type": "string"
+              },
+              "code": {
+                "type": "string",
+                "pattern": "^[a-z]+(\\.[a-z0-9_]+)+$"
               },
               "message": {
                 "type": "string"
@@ -17387,6 +17408,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                   "error"
                 ],
                 "description": "Why it gave no answer: a missing connection (`missing`), a deadline (`deadline`), a gap (`gap`), or an error (`error`)."
+              },
+              "code": {
+                "type": "string",
+                "pattern": "^[a-z]+(\\.[a-z0-9_]+)+$",
+                "description": "A stable code for the cause, beside `why`."
               }
             },
             "required": [
@@ -17520,6 +17546,10 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                 "properties": {
                   "kind": {
                     "type": "string"
+                  },
+                  "code": {
+                    "type": "string",
+                    "pattern": "^[a-z]+(\\.[a-z0-9_]+)+$"
                   },
                   "message": {
                     "type": "string"

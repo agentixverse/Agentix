@@ -631,7 +631,8 @@
   },
   "passed": false,
   "because": "must end in an else",
-  "block": "1.3"
+  "block": "1.3",
+  "code": "tree.if_no_else"
  },
  {
   "name": "an if inside a line, ending in an else, passes",
@@ -1300,7 +1301,8 @@
   },
   "passed": false,
   "because": "only an if's last branch is its else",
-  "block": "1.3a"
+  "block": "1.3a",
+  "code": "tree.if_early_else"
  },
  {
   "name": "a guard that gives a number is refused",
@@ -1636,7 +1638,8 @@
   },
   "passed": false,
   "because": "",
-  "block": "1.3a"
+  "block": "1.3a",
+  "code": "cel.type"
  },
  {
   "name": "an order of a type its thread didn't declare is refused at save",
@@ -1937,7 +1940,8 @@
   },
   "passed": false,
   "because": "doesn't declare the order type limit",
-  "block": "1.3"
+  "block": "1.3",
+  "code": "order.unsupported_type"
  },
  {
   "name": "the same order passes where its thread declares limit",
@@ -2541,7 +2545,8 @@
   },
   "passed": false,
   "because": "needs a thread that declares brackets",
-  "block": "1.3"
+  "block": "1.3",
+  "code": "order.no_brackets"
  },
  {
   "name": "a stop attached on a thread with brackets passes",
@@ -3144,7 +3149,8 @@
   },
   "passed": false,
   "because": "via names sol, which is no trade connection here",
-  "block": "1.3"
+  "block": "1.3",
+  "code": "connection.wrong_kind"
  },
  {
   "name": "an order's type written as a formula is refused",
@@ -3445,7 +3451,8 @@
   },
   "passed": false,
   "because": "",
-  "block": "1.3"
+  "block": "1.3",
+  "code": "file.schema"
  },
  {
   "name": "a field its type doesn't take is refused",
@@ -3746,7 +3753,8 @@
   },
   "passed": false,
   "because": "",
-  "block": "1.3"
+  "block": "1.3",
+  "code": "file.schema"
  },
  {
   "name": "a line runs on in the same pass until a block doesn't pass",
@@ -5301,20 +5309,20 @@
      "holds": true,
      "expect": {
       "states": {
-       "1·2": "listening",
-       "1·3": "listening",
-       "1·4": "listening"
+       "1\u00b72": "listening",
+       "1\u00b73": "listening",
+       "1\u00b74": "listening"
       },
       "runs": {
-       "1·2": 0,
-       "1·3": 0,
-       "1·4": 0
+       "1\u00b72": 0,
+       "1\u00b73": 0,
+       "1\u00b74": 0
       },
       "active": {
-       "1·1": true,
-       "1·2": false,
-       "1·3": false,
-       "1·4": false
+       "1\u00b71": true,
+       "1\u00b72": false,
+       "1\u00b73": false,
+       "1\u00b74": false
       }
      }
     }
@@ -5369,11 +5377,11 @@
      "holds": true,
      "expect": {
       "active": {
-       "1·3": true
+       "1\u00b73": true
       },
       "trace": [
-       "1·3 active = false: set by 1·1",
-       "1·3 active = true: set by 1·2"
+       "1\u00b73 active = false: set by 1\u00b71",
+       "1\u00b73 active = true: set by 1\u00b72"
       ]
      }
     }
@@ -5424,15 +5432,15 @@
      "holds": true,
      "expect": {
       "states": {
-       "1·1": "passed",
-       "1·2": "listening"
+       "1\u00b71": "passed",
+       "1\u00b72": "listening"
       },
       "runs": {
-       "1·2": 0
+       "1\u00b72": 0
       },
       "active": {
-       "1·1": true,
-       "1·2": false
+       "1\u00b71": true,
+       "1\u00b72": false
       }
      }
     }
@@ -5524,7 +5532,7 @@
      "holds": true,
      "expect": {
       "states": {
-       "1.1·1": "waiting"
+       "1.1\u00b71": "waiting"
       }
      }
     },
@@ -5536,10 +5544,10 @@
      "holds": true,
      "expect": {
       "states": {
-       "1.1·1": "waiting"
+       "1.1\u00b71": "waiting"
       },
       "active": {
-       "1.1·1": false
+       "1.1\u00b71": false
       },
       "asks": []
      }
@@ -5553,20 +5561,20 @@
      "replies": [
       {
        "from": "door",
-       "ask": "@1.1·1",
+       "ask": "@1.1\u00b71",
        "status": "done",
        "filled": "1"
       }
      ],
      "expect": {
       "states": {
-       "1.1·1": "idle"
+       "1.1\u00b71": "idle"
       },
       "runs": {
-       "1.1·1": 0
+       "1.1\u00b71": 0
       },
       "active": {
-       "1.1·2": true
+       "1.1\u00b72": true
       },
       "trace": [
        "answered while switched off"
@@ -5687,8 +5695,8 @@
      },
      "expect": {
       "states": {
-       "1·1a.1": "idle",
-       "1·1b.1": "passed"
+       "1\u00b71a.1": "idle",
+       "1\u00b71b.1": "passed"
       }
      }
     }
@@ -5918,8 +5926,8 @@
      "holds": true,
      "expect": {
       "states": {
-       "1.1·1": "waiting",
-       "1.1·2": "listening",
+       "1.1\u00b71": "waiting",
+       "1.1\u00b72": "listening",
        "1.2": "idle"
       }
      }
@@ -5934,14 +5942,14 @@
      "replies": [
       {
        "from": "door",
-       "ask": "@1.1·1",
+       "ask": "@1.1\u00b71",
        "status": "resting"
       }
      ],
      "expect": {
       "states": {
-       "1.1·1": "passed",
-       "1.1·2": "listening",
+       "1.1\u00b71": "passed",
+       "1.1\u00b72": "listening",
        "1.2": "idle"
       }
      }
@@ -5956,7 +5964,7 @@
      "expect": {
       "states": {
        "1.2": "listening",
-       "1.1·2": "idle"
+       "1.1\u00b72": "idle"
       },
       "trace": [
        "the trade it guards is out"
@@ -6004,8 +6012,8 @@
      },
      "expect": {
       "states": {
-       "1.1·1": "passed",
-       "1.1·2": "idle",
+       "1.1\u00b71": "passed",
+       "1.1\u00b72": "idle",
        "1.2": "listening"
       }
      }
@@ -6067,8 +6075,8 @@
      "holds": true,
      "expect": {
       "states": {
-       "1.1·1": "waiting",
-       "1.1·2": "listening"
+       "1.1\u00b71": "waiting",
+       "1.1\u00b72": "listening"
       }
      }
     },
@@ -6082,15 +6090,15 @@
      "replies": [
       {
        "from": "door",
-       "ask": "@1.1·1",
+       "ask": "@1.1\u00b71",
        "status": "done",
        "filled": "1"
       }
      ],
      "expect": {
       "states": {
-       "1.1·1": "passed",
-       "1.1·2": "listening",
+       "1.1\u00b71": "passed",
+       "1.1\u00b72": "listening",
        "1.2": "idle"
       }
      }
@@ -6103,7 +6111,7 @@
      "expect": {
       "states": {
        "1.2": "listening",
-       "1.1·2": "idle"
+       "1.1\u00b72": "idle"
       },
       "trace": [
        "the trade it guards is out"
@@ -7017,7 +7025,8 @@
   },
   "passed": false,
   "because": "no stop",
-  "block": "1.1"
+  "block": "1.1",
+  "code": "stop.none"
  },
  {
   "name": "a buy with a later stop_loss order that has a trigger_price passes at save",
@@ -7158,7 +7167,8 @@
   },
   "passed": false,
   "because": "trigger_price",
-  "block": "1.2"
+  "block": "1.2",
+  "code": "file.schema"
  },
  {
   "name": "a buy with its stop attached, at a trigger_price, passes at save",
@@ -7324,7 +7334,8 @@
   },
   "passed": false,
   "because": "stop on another coin (binance:SOL/binance:USDT)",
-  "block": "1.1.1"
+  "block": "1.1.1",
+  "code": "stop.none"
  },
  {
   "name": "a stop in another branch of an if doesn't protect a buy: the buy is refused at save (overview rule 12)",
@@ -7414,7 +7425,8 @@
   },
   "passed": false,
   "because": "stop in another branch",
-  "block": "1.1a.1"
+  "block": "1.1a.1",
+  "code": "stop.none"
  },
  {
   "name": "the entry's own stop_loss attachment counts, even in an if branch: it protects the buy, and a sell in the other branch doesn't matter",
@@ -7779,7 +7791,8 @@
   },
   "passed": false,
   "because": "stop on another coin (binance:ETH/binance:USDT)",
-  "block": "1.1.1"
+  "block": "1.1.1",
+  "code": "stop.none"
  },
  {
   "name": "a buy under an each over SOL and ETH passes with a stop on each coin after it (overview rule 12)",

@@ -211,12 +211,14 @@ fn every_selector_case() {
             }
             let answer: Value = serde_json::from_str(&check(&doc.to_string(), "{}")).unwrap();
             let because = c["because"].as_str().unwrap_or("");
+            let code = c["code"].as_str();
             let ok = match save {
                 "accepted" => answer["passed"] == true,
                 _ => {
-                    answer["passed"] == false
+                    code.is_some()
+                        && answer["passed"] == false
                         && answer["refusals"].as_array().unwrap().iter().any(|r| {
-                            r["reason"].as_str().unwrap().contains(because) && (selector.is_none() || r["block"] == "1.1")
+                            r["code"].as_str() == code && r["reason"].as_str().unwrap().contains(because) && (selector.is_none() || r["block"] == "1.1")
                         })
                 }
             };
@@ -293,9 +295,12 @@ fn every_cel_case() {
         };
         let refused = formula::refused(c["formula"].as_str().unwrap(), &names, &typed, wants);
         let because = c["because"].as_str().unwrap_or("");
+        let code = c["code"].as_str();
         match (c["save"].as_str().unwrap(), &refused) {
             ("accepted", Some(why)) => wrong.push(format!("{name}: refused at save: {why}")),
             ("refused", None) => wrong.push(format!("{name}: accepted at save")),
+            ("refused", Some(why)) if code.is_none() => wrong.push(format!("{name}: missing code in case")),
+            ("refused", Some(why)) if Some(formula::code_of_reason(why)) != code => wrong.push(format!("{name}: code {:?} != expected {code:?} ({why})", formula::code_of_reason(why))),
             ("refused", Some(why)) if !why.contains(because) => wrong.push(format!("{name}: refused, but {why:?} doesn't say {because:?}")),
             _ => {}
         }
@@ -357,12 +362,14 @@ fn every_connection_case() {
         if let Some(k) = c.get("check") {
             let answer: Value = serde_json::from_str(&check(&k["strategy"].to_string(), &k["surface"].to_string())).unwrap();
             let because = c["because"].as_str().unwrap_or("");
+            let code = c["code"].as_str();
             let refusals = answer["refusals"].as_array().cloned().unwrap_or_default();
             let ok = if c["passed"] == true {
                 answer["passed"] == true
             } else {
-                answer["passed"] == false
-                    && refusals.iter().any(|r| r["reason"].as_str().unwrap().contains(because) && (c.get("block").is_none() || r["block"] == c["block"]))
+                code.is_some()
+                    && answer["passed"] == false
+                    && refusals.iter().any(|r| r["code"].as_str() == code && r["reason"].as_str().unwrap().contains(because) && (c.get("block").is_none() || r["block"] == c["block"]))
                     && (!name.contains("refused once") || refusals.len() == 1)
             };
             if !ok {
@@ -570,11 +577,13 @@ fn run_block_cases(file: &str, at_least: usize) -> Vec<Value> {
         if let Some(k) = c.get("check") {
             let answer: Value = serde_json::from_str(&check(&k["strategy"].to_string(), &k["surface"].to_string())).unwrap();
             let because = c["because"].as_str().unwrap_or("");
+            let code = c["code"].as_str();
             let ok = if c["passed"] == true {
                 answer["passed"] == true
             } else {
-                answer["passed"] == false
-                    && answer["refusals"].as_array().unwrap().iter().any(|r| r["reason"].as_str().unwrap().contains(because) && (c.get("block").is_none() || r["block"] == c["block"]))
+                code.is_some()
+                    && answer["passed"] == false
+                    && answer["refusals"].as_array().unwrap().iter().any(|r| r["code"].as_str() == code && r["reason"].as_str().unwrap().contains(because) && (c.get("block").is_none() || r["block"] == c["block"]))
             };
             if !ok {
                 wrong.push(format!("{name}: {answer}"));

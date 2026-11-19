@@ -116,6 +116,7 @@ pub fn titles(tree: &Tree<Node>) -> Vec<Refusal> {
             Some(first) => out.push(Refusal {
                 block: Some(n.value().number.clone()),
                 pointer: format!("{}/title", n.value().pointer),
+                code: "tree.duplicate_title".into(),
                 reason: format!("the title \"{title}\" is already {first}'s: a title is unique across the tree, so #{} finds one", id_of(title)),
             }),
             None => {

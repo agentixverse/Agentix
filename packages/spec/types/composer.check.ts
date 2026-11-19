@@ -40,6 +40,10 @@ export interface Refused {
        */
       pointer: string;
       /**
+       * A stable code for the cause, listed on /reference/composer/codes.
+       */
+      code: string;
+      /**
        * Why, in plain words.
        */
       reason: string;
@@ -53,6 +57,10 @@ export interface Refused {
        * A JSON Pointer to the part refused, such as `/tree/children/1/fields/qty`.
        */
       pointer: string;
+      /**
+       * A stable code for the cause, listed on /reference/composer/codes.
+       */
+      code: string;
       /**
        * Why, in plain words.
        */

@@ -363,14 +363,14 @@ pub fn stores(doc: &Json, tree: &Tree<Node>, names: &BTreeMap<String, Name>) -> 
                 Ok(s) => s.clone(),
                 Err(why) => {
                     if why.contains("which a store can't keep") {
-                        refusals.push(Refusal { block: Some(all[i].block.clone()), pointer: all[i].pointer.clone(), reason: format!("{} keeps {}, which a store can't hold: {why}", all[i].block, all[i].key) });
+                        refusals.push(Refusal { block: Some(all[i].block.clone()), pointer: all[i].pointer.clone(), code: "store.unholdable".into(), reason: format!("{} keeps {}, which a store can't hold: {why}", all[i].block, all[i].key) });
                     }
                     json!({ REFUSED: format!("{} keeps {}, whose formula is refused: {why}", all[i].block, all[i].key) })
                 }
             };
             if compiled[i].is_some() && res.is_ok() && schema.to_string().contains(REFUSED) {
                 let why = crate::types::first_reason(&schema).unwrap_or_default();
-                refusals.push(Refusal { block: Some(all[i].block.clone()), pointer: all[i].pointer.clone(), reason: format!("{} keeps {}, which a store can't hold: {why}", all[i].block, all[i].key) });
+                refusals.push(Refusal { block: Some(all[i].block.clone()), pointer: all[i].pointer.clone(), code: "store.unholdable".into(), reason: format!("{} keeps {}, which a store can't hold: {why}", all[i].block, all[i].key) });
             }
             typed.insert(i, schema);
             continue;
@@ -381,7 +381,7 @@ pub fn stores(doc: &Json, tree: &Tree<Node>, names: &BTreeMap<String, Name>) -> 
         if !anchored {
             let first = &all[group[0]];
             let reason = if group.len() == 1 { format!("{} reads only itself, so it never holds a value", named[0]) } else { format!("{} read only each other, so they never hold a value", named.join(", ")) };
-            refusals.push(Refusal { block: Some(first.block.clone()), pointer: first.pointer.clone(), reason });
+            refusals.push(Refusal { block: Some(first.block.clone()), pointer: first.pointer.clone(), code: "store.unanchored_cycle".into(), reason });
             for i in &group {
                 typed.insert(*i, json!({ REFUSED: format!("{} is in a cycle of stores that never holds a value", all[*i].key) }));
             }
@@ -400,14 +400,14 @@ pub fn stores(doc: &Json, tree: &Tree<Node>, names: &BTreeMap<String, Name>) -> 
             [_, _, ..] => {
                 let first = &all[group[0]];
                 let reason = if group.len() == 1 { format!("{} reads only itself, so it never holds a value", named[0]) } else { format!("{} read only each other, so they never hold a value", named.join(", ")) };
-                refusals.push(Refusal { block: Some(first.block.clone()), pointer: first.pointer.clone(), reason });
+                refusals.push(Refusal { block: Some(first.block.clone()), pointer: first.pointer.clone(), code: "store.unanchored_cycle".into(), reason });
                 for i in &group {
                     typed.insert(*i, json!({ REFUSED: format!("{} is in a cycle of stores that never holds a value", all[*i].key) }));
                 }
             }
             [] => {
                 let first = &all[group[0]];
-                refusals.push(Refusal { block: Some(first.block.clone()), pointer: first.pointer.clone(), reason: format!("the stores {} read each other in a cycle, and no one type settles them: a number, true or false, or text", named.join(", ")) });
+                refusals.push(Refusal { block: Some(first.block.clone()), pointer: first.pointer.clone(), code: "store.untyped_cycle".into(), reason: format!("the stores {} read each other in a cycle, and no one type settles them: a number, true or false, or text", named.join(", ")) });
                 for i in &group {
                     typed.insert(*i, json!({ REFUSED: format!("{} is in a cycle of stores that can't be typed", all[*i].key) }));
                 }
@@ -476,7 +476,7 @@ const NUMBER_FIELDS: [&str; 4] = ["qty", "quote_qty", "price", "trigger_price"];
 pub fn check(doc: &Json, tree: &Tree<Node>, surface: &Json) -> Vec<Refusal> {
     let connections = read(doc);
     let mut out = vec![];
-    let refuse = |block: Option<String>, pointer: String, reason: String| Refusal { block, pointer, reason };
+    let refuse = |block: Option<String>, pointer: String, code: &str, reason: String| Refusal { block, pointer, code: code.into(), reason };
 
     // Rules 3 and 14: each value fits its own schema, and each connection a block names is there, of its kind.
     let (refused_values, untyped) = values(&connections);
@@ -486,7 +486,7 @@ pub fn check(doc: &Json, tree: &Tree<Node>, surface: &Json) -> Vec<Refusal> {
     // Every room connection names a positive whole `last`, with no default (decision of 2026-11-19).
     for (name, c) in &connections {
         if let Kind::Room { last: 0, .. } = &c.kind {
-            out.push(refuse(None, format!("/connections/{name}/last"), format!("{name}: a room connection needs a positive whole last, with no default")));
+            out.push(refuse(None, format!("/connections/{name}/last"), "connection.bad_room_max", format!("{name}: a room connection needs a positive whole last, with no default")));
         }
     }
 
@@ -496,23 +496,25 @@ pub fn check(doc: &Json, tree: &Tree<Node>, surface: &Json) -> Vec<Refusal> {
             let pointer = format!("/connections/{name}");
             match &c.kind {
                 Kind::Room { room, .. } => match room_entry(surface, room) {
-                    None => out.push(refuse(None, pointer, format!("{name}: no installed thread has the room {room}"))),
+                    None => out.push(refuse(None, pointer, "connection.missing_room", format!("{name}: no installed thread has the room {room}"))),
                     Some(entry) => {
                         if let Some(why) = schema_problem(entry.get("body"), true) {
-                            out.push(refuse(None, pointer, format!("{name}: room {room} body schema {why}")));
+                            let code = if why.starts_with("can't be typed") { "type.untyped_schema" } else { "connection.bad_tool_schema" };
+                            out.push(refuse(None, pointer, code, format!("{name}: room {room} body schema {why}")));
                         }
                     }
                 },
                 Kind::Function { function, .. } => match surface.get("tools").and_then(|t| t.get(function)) {
-                    None => out.push(refuse(None, pointer, format!("{name}: no installed thread has the tool {function}"))),
+                    None => out.push(refuse(None, pointer, "connection.missing_tool", format!("{name}: no installed thread has the tool {function}"))),
                     Some(entry) => for field in ["input", "output"] {
                         if let Some(why) = schema_problem(entry.get(field), field == "output") {
-                            out.push(refuse(None, pointer.clone(), format!("{name}: tool {function} {field} schema {why}")));
+                            let code = if why.starts_with("can't be typed") { "type.untyped_schema" } else { "connection.bad_tool_schema" };
+                            out.push(refuse(None, pointer.clone(), code, format!("{name}: tool {function} {field} schema {why}")));
                         }
                     },
                 },
                 Kind::Trade { trade, mode, .. } if surface.get("trading").and_then(|t| t.get(trade)).and_then(|t| t.get(mode)).is_none() => {
-                    out.push(refuse(None, pointer, format!("{name}: no installed thread trades {mode} as {trade}")))
+                    out.push(refuse(None, pointer, "connection.missing_trade", format!("{name}: no installed thread trades {mode} as {trade}")))
                 }
                 _ => {}
             }
@@ -526,7 +528,7 @@ pub fn check(doc: &Json, tree: &Tree<Node>, surface: &Json) -> Vec<Refusal> {
     for (name, c) in &connections {
         if let Kind::Function { when, .. } = &c.kind {
             if !matches!(connections.get(when).map(|w| &w.kind), Some(Kind::Room { .. })) {
-                out.push(refuse(None, format!("/connections/{name}/when"), format!("{name} follows {when}, which is no room connection here")));
+                out.push(refuse(None, format!("/connections/{name}/when"), "connection.bad_when", format!("{name} follows {when}, which is no room connection here")));
             }
         }
     }
@@ -559,7 +561,7 @@ pub fn check(doc: &Json, tree: &Tree<Node>, surface: &Json) -> Vec<Refusal> {
                 seen.insert("self".into(), Name { schema: formula::block_schema(store), last: None });
             }
             if let Some(why) = formula::refused_at(&text, &seen, &blocks, wants) {
-                out.push(refuse(crate::tree::number_at(doc, &pointer), pointer.clone(), format!("the formula \"{text}\": {why}")));
+                out.push(refuse(crate::tree::number_at(doc, &pointer), pointer.clone(), formula::code_of_reason(&why), format!("the formula \"{text}\": {why}")));
                 continue;
             }
             // A function's input, from a sample, fits what its tool takes (rule 5).
@@ -569,7 +571,7 @@ pub fn check(doc: &Json, tree: &Tree<Node>, surface: &Json) -> Vec<Refusal> {
                     let input_schema = inline_local_refs(&surface["tools"][function]["input"]);
                     if let Ok(f) = formula::compile(&text) {
                         if let Some(why) = f.input_refused_at(&seen, &blocks, &input_schema) {
-                            out.push(refuse(None, pointer.clone(), format!("{name}'s input doesn't fit {function}'s: {why}")));
+                            out.push(refuse(None, pointer.clone(), "type.input_mismatch", format!("{name}'s input doesn't fit {function}'s: {why}")));
                         }
                     }
                 }
@@ -589,8 +591,8 @@ pub fn check(doc: &Json, tree: &Tree<Node>, surface: &Json) -> Vec<Refusal> {
         }
         let pointer = format!("{}/via", node.pointer);
         match (&each, assets) {
-            (None, None) => out.push(refuse(Some(node.number.clone()), pointer, format!("{via} names no assets, and this order is under no `each` group to give its list"))),
-            (Some(e), Some(_)) => out.push(refuse(Some(node.number.clone()), pointer, format!("{via} names its assets, and this order is under `each: {e}`, whose copy gives the list: leave `assets` off"))),
+            (None, None) => out.push(refuse(Some(node.number.clone()), pointer, "trade.missing_assets", format!("{via} names no assets, and this order is under no `each` group to give its list"))),
+            (Some(e), Some(_)) => out.push(refuse(Some(node.number.clone()), pointer, "trade.duplicate_assets", format!("{via} names its assets, and this order is under `each: {e}`, whose copy gives the list: leave `assets` off"))),
             (Some(e), None) => {
                 // Spot trades `[base, quote]` (spot rule 11): each list of the room it runs over must be two.
                 if mode == "spot" {
@@ -598,7 +600,7 @@ pub fn check(doc: &Json, tree: &Tree<Node>, surface: &Json) -> Vec<Refusal> {
                         for list in lists {
                             let size = list.as_array().map(Vec::len).unwrap_or(0);
                             if size != 2 {
-                                out.push(refuse(Some(node.number.clone()), pointer.clone(), format!("a spot order trades [base, quote], and {e} has a list of {size}: {list}")));
+                                out.push(refuse(Some(node.number.clone()), pointer.clone(), "trade.bad_spot_assets", format!("a spot order trades [base, quote], and {e} has a list of {size}: {list}")));
                             }
                         }
                     }
@@ -620,20 +622,20 @@ fn values(connections: &BTreeMap<String, Connection>) -> (Vec<Refusal>, BTreeSet
         let pointer = format!("/connections/{name}");
         let types = crate::types::Types::new();
         if let Some(why) = types.source_problem(schema, name) {
-            out.push(Refusal { block: None, pointer: format!("{pointer}/value"), reason: format!("{name}'s value schema: {why}") });
+            out.push(Refusal { block: None, pointer: format!("{pointer}/value"), code: "type.untyped_schema".into(), reason: format!("{name}'s value schema: {why}") });
             untyped.insert(name.clone());
             continue;
         }
         if let Some(why) = unsatisfiable(schema) {
-            out.push(Refusal { block: None, pointer: format!("{pointer}/value"), reason: format!("{name}'s value schema: no value fits it, since {why}") });
+            out.push(Refusal { block: None, pointer: format!("{pointer}/value"), code: "value.unsatisfiable".into(), reason: format!("{name}'s value schema: no value fits it, since {why}") });
             continue;
         }
         if let Some(why) = is.as_ref().and_then(|v| fits(schema, v)) {
-            out.push(Refusal { block: None, pointer: format!("{pointer}/is"), reason: format!("{name} is {}, which doesn't fit its value schema: {why}", is.as_ref().unwrap()) });
+            out.push(Refusal { block: None, pointer: format!("{pointer}/is"), code: "value.limits".into(), reason: format!("{name} is {}, which doesn't fit its value schema: {why}", is.as_ref().unwrap()) });
         }
         if let Some(d) = schema.get("default") {
             if let Some(why) = fits(schema, d) {
-                out.push(Refusal { block: None, pointer: format!("{pointer}/value/default"), reason: format!("{name}'s default {d} doesn't fit its value schema: {why}") });
+                out.push(Refusal { block: None, pointer: format!("{pointer}/value/default"), code: "value.limits".into(), reason: format!("{name}'s default {d} doesn't fit its value schema: {why}") });
             }
         }
     }
@@ -681,14 +683,14 @@ fn named(doc: &Json, tree: &Tree<Node>, connections: &BTreeMap<String, Connectio
             if field == "asks_scout" && name == "go" {
                 continue;
             }
-            let refuse = |reason: String| Refusal { block: Some(node.number.clone()), pointer: format!("{}/{field}", node.pointer), reason };
+            let refuse = |code: &str, reason: String| Refusal { block: Some(node.number.clone()), pointer: format!("{}/{field}", node.pointer), code: code.into(), reason };
             match connections.get(name).map(|c| &c.kind) {
-                Some(k) if !fits(k) => out.push(refuse(format!("{field} names {name}, which is no {kind} connection here"))),
-                None => out.push(refuse(format!("{field} names {name}, which is no {kind} connection here"))),
+                Some(k) if !fits(k) => out.push(refuse("connection.wrong_kind", format!("{field} names {name}, which is no {kind} connection here"))),
+                None => out.push(refuse("connection.wrong_kind", format!("{field} names {name}, which is no {kind} connection here"))),
                 // `each` copies a group per list, so its room needs lists (the master's review 2).
-                Some(Kind::Room { assets, .. }) if field == "each" && assets.is_empty() => out.push(refuse(format!("each names {name}, which has no asset lists to copy over"))),
+                Some(Kind::Room { assets, .. }) if field == "each" && assets.is_empty() => out.push(refuse("connection.each_no_assets", format!("each names {name}, which has no asset lists to copy over"))),
                 // A value the scout fills is one it may set: a written or open value is fixed (the master's review 2).
-                Some(Kind::Value { set_by, .. }) if field == "asks_scout" && set_by != "scout" => out.push(refuse(format!("asks_scout names {name}, which is {set_by}, so the scout can't set it: make it set_by scout"))),
+                Some(Kind::Value { set_by, .. }) if field == "asks_scout" && set_by != "scout" => out.push(refuse("connection.scout_readonly", format!("asks_scout names {name}, which is {set_by}, so the scout can't set it: make it set_by scout"))),
                 _ => {}
             }
         }

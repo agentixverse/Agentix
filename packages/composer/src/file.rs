@@ -30,6 +30,8 @@ pub struct Refusal {
     pub block: Option<String>,
     /// A JSON Pointer to the part refused.
     pub pointer: String,
+    /// A stable code for the cause, listed on `/reference/composer/codes`.
+    pub code: String,
     /// Why, in plain words.
     pub reason: String,
 }
@@ -38,7 +40,7 @@ pub struct Refusal {
 pub fn check(text: &str) -> Vec<Refusal> {
     let doc: Value = match serde_json::from_str(text) {
         Ok(v) => v,
-        Err(e) => return vec![Refusal { block: None, pointer: String::new(), reason: format!("not JSON: {e}") }],
+        Err(e) => return vec![Refusal { block: None, pointer: String::new(), code: "file.not_json".into(), reason: format!("not JSON: {e}") }],
     };
     let (schemas, index) = validator();
     let mut flat = vec![];
@@ -53,7 +55,7 @@ pub fn check(text: &str) -> Vec<Refusal> {
                 Some(kind) => format!("a {kind} connection: {reason}"),
                 None => reason,
             };
-            Refusal { block: number_at(&doc, &pointer), pointer, reason }
+            Refusal { block: number_at(&doc, &pointer), pointer, code: "file.schema".into(), reason }
         })
         .collect();
     out.sort_by(|a, b| a.pointer.cmp(&b.pointer).then(a.reason.cmp(&b.reason)));

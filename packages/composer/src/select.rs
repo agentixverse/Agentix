@@ -328,9 +328,14 @@ impl SelectorVisitor for Names {
 
 /// Why one selector, written in a block, is refused at save: it doesn't parse, or it names what isn't there.
 pub fn refused(tree: &Tree<Node>, selector: &str) -> Option<String> {
+    refused_coded(tree, selector).map(|(_, reason)| reason)
+}
+
+/// Same as `refused`, with its stable code.
+pub fn refused_coded(tree: &Tree<Node>, selector: &str) -> Option<(&'static str, String)> {
     let parsed = match parse(selector) {
         Ok(p) => p,
-        Err(why) => return Some(format!("the selector \"{selector}\" doesn't parse: {why}")),
+        Err(why) => return Some(("selector.parse", format!("the selector \"{selector}\" doesn't parse: {why}"))),
     };
     let mut names = Names::default();
     for s in parsed.slice() {
@@ -345,7 +350,7 @@ pub fn refused(tree: &Tree<Node>, selector: &str) -> Option<String> {
         names.properties.iter().filter(|p| !PROPERTIES.contains(&p.as_str())).map(|p| format!("{p} is not a property")).collect(),
     ]
     .concat();
-    (!missing.is_empty()).then(|| format!("the selector \"{selector}\" names nothing: {}", missing.join("; ")))
+    (!missing.is_empty()).then(|| ("selector.unknown_target", format!("the selector \"{selector}\" names nothing: {}", missing.join("; "))))
 }
 
 /// Every selector written in the file's blocks, checked; each refusal names its block's number.
@@ -353,8 +358,8 @@ pub fn check(tree: &Tree<Node>) -> Vec<Refusal> {
     let mut out = vec![];
     for n in in_order(tree) {
         for (i, selector) in n.value().on_pass.iter().enumerate() {
-            if let Some(reason) = refused(tree, selector) {
-                out.push(Refusal { block: Some(n.value().number.clone()), pointer: format!("{}/on_pass/{i}/0", n.value().pointer), reason });
+            if let Some((code, reason)) = refused_coded(tree, selector) {
+                out.push(Refusal { block: Some(n.value().number.clone()), pointer: format!("{}/on_pass/{i}/0", n.value().pointer), code: code.into(), reason });
             }
         }
     }

@@ -199,10 +199,10 @@ pub fn check(tree: &Tree<Node>, doc: &Value) -> Vec<Refusal> {
         let node = n.value();
         match kids.last() {
             Some(last) if !guarded(last) => {}
-            _ => out.push(Refusal { block: Some(node.number.clone()), pointer: node.pointer.clone(), reason: "an if must end in an else: a last branch with no guard".into() }),
+            _ => out.push(Refusal { block: Some(node.number.clone()), pointer: node.pointer.clone(), code: "tree.if_no_else".into(), reason: "an if must end in an else: a last branch with no guard".into() }),
         }
         for k in kids.iter().take(kids.len().saturating_sub(1)).filter(|k| !guarded(k)) {
-            out.push(Refusal { block: Some(k.value().number.clone()), pointer: k.value().pointer.clone(), reason: "only an if's last branch is its else: every other branch needs a guard".into() });
+            out.push(Refusal { block: Some(k.value().number.clone()), pointer: k.value().pointer.clone(), code: "tree.if_early_else".into(), reason: "only an if's last branch is its else: every other branch needs a guard".into() });
         }
     }
     out

@@ -783,7 +783,7 @@ impl<'a> Run<'a> {
                     self.props(&number).said = Some(why.clone());
                     let key = self.block_key(&number);
                     let id_ = format!("journal.{}.block.cant_say.{}.{key}", self.step.event, self.m.id);
-                    let body = json!({ "type": "block.cant_say", "content": { "block": number, "formula": formula, "why": cant_say_reason(&why) } });
+                    let body = json!({ "type": "block.cant_say", "content": { "block": number, "formula": formula, "why": cant_say_reason(&why), "code": cant_say_code(&why) } });
                     self.outbox.push(Ask { id: id_, mission: self.m.id, block: key, to: To::Journal, body });
                 }
                 false
@@ -931,16 +931,25 @@ pub fn cant_say_reason(why: &str) -> &'static str {
     }
 }
 
-/// The error of a `block.failed` (room.journal): its kind, and the message, which is the reason the error climbed.
-fn error_of(why: &str) -> Value {
-    let kind = if why.starts_with("timeout") {
-        "timeout"
-    } else if why.starts_with("the door") {
-        "door"
+/// The stable code for a `block.cant_say` entry, shared with save-time refusals where the cause is the same.
+pub fn cant_say_code(why: &str) -> &'static str {
+    if why.contains("unknown identifier") {
+        "cel.unknown_name"
     } else {
-        "error"
+        "cel.eval"
+    }
+}
+
+/// The error of a `block.failed` (room.journal): its kind, its stable code, and the message.
+fn error_of(why: &str) -> Value {
+    let (kind, code) = if why.starts_with("timeout") {
+        ("timeout", "ask.timeout")
+    } else if why.starts_with("the door") {
+        ("door", "order.door_refused")
+    } else {
+        ("error", "order.invalid")
     };
-    json!({ "kind": kind, "message": why })
+    json!({ "kind": kind, "code": code, "message": why })
 }
 
 /// Whether a block's `bound` allows another pass: none or `once` one pass, `max n` n, `ttl` as often as

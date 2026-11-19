@@ -21,6 +21,11 @@
       "type": "string",
       "description": "A JSON Pointer to the part refused, such as `/tree/children/1/fields/qty`. Empty for a file that isn't JSON."
     },
+    "code": {
+      "type": "string",
+      "pattern": "^[a-z]+(\\.[a-z0-9_]+)+$",
+      "description": "A stable code for the cause, listed on /reference/composer/codes."
+    },
     "reason": {
       "type": "string",
       "minLength": 1,
@@ -30,6 +35,7 @@
   "required": [
     "block",
     "pointer",
+    "code",
     "reason"
   ],
   "additionalProperties": false
