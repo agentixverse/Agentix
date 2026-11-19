@@ -1,5 +1,5 @@
-// The runtime and the schema agree. For each committed schema, ajv reads its JSON (as the runtime reads it: see
-// runtimeView) and the runtime reads the same JSON as zod. Both must give the same verdict on every sample: each
+// The runtime and the schema agree. For each committed schema, ajv reads its JSON and the runtime reads the same
+// JSON as zod. Both must give the same verdict on every sample: each
 // doc example and case fixture that names the schema, every branch of every anyOf, the schema's minimal and full
 // instances, and bounded negatives of all of them. A disagreement fails the build. A control runs the same check on
 // a runtime that drops every `required`, and must find disagreements, so a check that finds nothing can't pass.
@@ -8,7 +8,7 @@ import { describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020";
 import { schemaIds } from "../generate/types";
 import { SHAPES } from "../index";
-import { fromJson, readSchema, runtimeView, type Json } from "../runtime/load";
+import { fromJson, readSchema, type Json } from "../runtime/load";
 import { branchSamples, caseSamples, docExamples, instanceOf, mutate, SYNTHETIC, type Sample } from "./samples";
 
 const MAX_PER_BASE = 150;
@@ -21,7 +21,7 @@ type Result = { checked: number; disagreed: number; details: string[] };
 
 /** Every sample the schema is held to, checked by ajv and by the runtime, with the disagreements counted. */
 function compare(id: string, runtimeAccepts: (value: unknown) => boolean, root: Json): Result {
-  const ajv = new Ajv2020({ strict: false, allErrors: false }).compile(runtimeView(root) as object);
+  const ajv = new Ajv2020({ strict: false, allErrors: false }).compile(root as object);
   const bases: Sample[] = [
     ...(docs.get(id) ?? []),
     ...(cases.get(id) ?? []),

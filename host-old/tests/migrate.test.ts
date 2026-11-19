@@ -18,7 +18,7 @@ describe("migrate", () => {
       "0019-secrets",
       "0020-revoking",
       "0021-assets",
-      "0022-trade", "0023-no-bus-log", "0024-thread-store", "0025-spot-order-words"]);
+      "0022-trade", "0023-no-bus-log", "0024-thread-store", "0025-spot-order-words", "0026-journal-mission", "0027-mission-exploring"]);
     expect(tables(db)).toContain("boots");
     expect(() => assertChecksMatch(db)).not.toThrow();
   });
@@ -132,5 +132,119 @@ describe("code and database agree on states", () => {
     expect(JSON.parse((db.query("SELECT trade FROM deployments").get() as { trade: string }).trade)).toEqual({ spot: { assets: ["x:ETH", "x:USDC"], side: "buy", qty, type: "market" } });
     expect(db.query("SELECT state FROM missions").get()).toEqual({ state: "live" });
     expect(JSON.parse((db.query("SELECT policy FROM sectors").get() as { policy: string }).policy)).toEqual({ max_open_missions: 2 });
+  });
+});
+
+describe("0026 journal mission", () => {
+  // Build plan 6.7a. Fills journal.mission_id from content.mission_id, or from cause where the entry type's writer
+  // put the mission there, and changes no content (journal rules 6 and 14). An entry with neither has no mission.
+  const T = 1_793_106_000_000;
+  function fixture() {
+    const db = new Database(":memory:", { strict: true });
+    db.run("PRAGMA foreign_keys = ON");
+    migrate(db, MIGRATIONS.slice(0, MIGRATIONS.findIndex((m) => m.id === "0026-journal-mission")));
+    db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s1', 'S1', 'paper', 'active', ?)", [T]);
+    db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (2, 1, 'c-s2', 'S2', 'paper', 'active', ?)", [T]);
+    db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o1', 'n', 'o', 'connected', ?)", [T]);
+    db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (2, 2, 'c-o2', 'n', 'o', 'connected', ?)", [T]);
+    db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h', 'n', '1', '{}', 'installed', ?)", [T]);
+    db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'h', 'n', 'network', 'attached', ?)", [T]);
+    db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (2, 2, 'h', 'n', 'network', 'attached', ?)", [T]);
+    for (const [id, sector, orb] of [[7, 1, 1], [8, 1, 1], [9, 2, 2]] as const) {
+      db.run(
+        "INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, assets, display, started_by, state, entry_tried, command_id, command_hash, created_at) VALUES (?, ?, ?, ?, NULL, ?, ?, 'user', 'live', 1, ?, 'x', ?)",
+        [id, sector, orb, orb, JSON.stringify([`x:${id}`]), `m${id}`, `c-m${id}`, T]
+      );
+    }
+    const put = (sector: number, seq: number, type: string, byKind: string, cause: string | null, content: string) =>
+      db.run("INSERT INTO journal (sector_id, seq, type, at, visible_at, by_kind, by_id, cause, content) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)", [sector, seq, type, T + seq, T + seq, byKind, cause, content]);
+    put(1, 1, "manager.said", "manager", "7", '{"mission_id":7,"text":"hi","through_seq":0}'); // the writer put the mission in both
+    put(1, 2, "fill", "thread", "act_1", '{"action_id":"act_1","mission_id":7,"assets":["x:ETH"]}'); // content only
+    put(1, 3, "position.dust", "door", "8", '{"moved":"0","why":"dust"}'); // cause only, a type whose writer uses cause
+    put(1, 4, "refused", "door", null, '{"mission_id":null,"effect":"open","step":"x","reason":"y"}'); // names no mission
+    put(1, 5, "policy.changed", "user", null, '{"scope":{"kind":"sector","id":1},"policy":{}}'); // a sector entry
+    put(1, 6, "agent.read", "scout", null, '{"thread":"t","tool":"quote"}'); // names no mission at all
+    put(1, 7, "mission.started", "host", "c-m7", '{"mission_id":7,"orb_id":1,"assets":["x:ETH"],"trade":{}}'); // cause is a command id, not the mission
+    put(1, 8, "block.unknown", "composer", "7", '{"block":"1.2","reason":"x"}'); // a number in cause, but this type's writer never put a mission there
+    put(2, 1, "chat", "user", "9", '{"text":"x"}');
+    return db;
+  }
+
+  test("fills mission_id from content, or from cause for the types whose writer put the mission there, and changes no content", () => {
+    const db = fixture();
+    const before = db.query("SELECT id, content FROM journal ORDER BY id").all();
+    migrate(db);
+    expect(db.query("SELECT seq, mission_id FROM journal WHERE sector_id = 1 ORDER BY seq").all()).toEqual([
+      { seq: 1, mission_id: 7 },
+      { seq: 2, mission_id: 7 },
+      { seq: 3, mission_id: 8 },
+      { seq: 4, mission_id: null },
+      { seq: 5, mission_id: null },
+      { seq: 6, mission_id: null },
+      { seq: 7, mission_id: 7 },
+      { seq: 8, mission_id: null },
+    ]);
+    expect(db.query("SELECT mission_id FROM journal WHERE sector_id = 2").all()).toEqual([{ mission_id: 9 }]);
+    expect(db.query("SELECT id, content FROM journal ORDER BY id").all()).toEqual(before);
+    expect(db.query("SELECT name FROM sqlite_master WHERE name = 'journal_by_mission'").get()).toBeTruthy();
+    // The journal stays append-only after the migration drops and restores its trigger.
+    expect(() => db.run("UPDATE journal SET type = 'x'")).toThrow("append-only");
+  });
+
+  // proves: threads/rooms/journal.14
+  test("finds action-related entries through the action's mission", () => {
+    const db = fixture();
+    db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, trade, state, started_by, created_at) VALUES ('act_1', 1, 1, 7, 1, 'order', 'open', '{}', 'done', 'host', ?)", [T]);
+    for (const [seq, type] of [[9, "fill.not_applied"], [10, "action.written_off"]] as const) {
+      db.run("INSERT INTO journal (sector_id, seq, type, at, visible_at, by_kind, cause, content) VALUES (1, ?, ?, ?, ?, 'door', 'act_1', '{}')", [seq, type, T, T]);
+    }
+    const before = db.query("SELECT content FROM journal WHERE seq IN (9, 10) ORDER BY seq").all();
+    migrate(db);
+    expect(db.query("SELECT mission_id FROM journal WHERE sector_id = 1 AND seq IN (9, 10) ORDER BY seq").all()).toEqual([{ mission_id: 7 }, { mission_id: 7 }]);
+    expect(db.query("SELECT content FROM journal WHERE seq IN (9, 10) ORDER BY seq").all()).toEqual(before);
+  });
+
+  test("refuses, and changes nothing, when an entry names a mission of another sector", () => {
+    const db = fixture();
+    db.run("INSERT INTO journal (sector_id, seq, type, at, visible_at, by_kind, by_id, cause, content) VALUES (1, 9, 'mission.closed', ?, ?, 'host', NULL, '9', '{\"mission_id\":9,\"realized\":null,\"by\":\"user\"}')", [T, T]);
+    expect(() => migrate(db)).toThrow("another sector");
+    expect(db.query("SELECT name FROM pragma_table_info('journal') WHERE name = 'mission_id'").get()).toBeNull();
+  });
+});
+
+describe("0027 mission exploring", () => {
+  test("moves opening to exploring, drops entry_tried, adds actions.usd, and keeps children", () => {
+    const db = new Database(":memory:", { strict: true });
+    migrate(db, MIGRATIONS.slice(0, MIGRATIONS.findIndex((m) => m.id === "0026-journal-mission") + 1));
+    db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s1', 's', 'paper', 'active', 1)");
+    db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o1', 'n', 'o', 'connected', 1)");
+    db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h', 'n', '1', '{}', 'installed', 1)");
+    db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'h', 'n', 'network', 'attached', 1)");
+    db.run(
+      "INSERT INTO missions (sector_id, orb_id, thread_id, display, assets, started_by, state, entry_tried, command_id, command_hash, created_at) VALUES (1, 1, 1, 'BTC-USD', '[\"BTC-USD\"]', 's', 'opening', 1, 'c1', 'h1', 1)",
+    );
+    db.run(
+      "INSERT INTO missions (sector_id, orb_id, thread_id, display, assets, started_by, state, entry_tried, command_id, command_hash, created_at) VALUES (1, 1, 1, 'ETH-USD', '[\"ETH-USD\"]', 's', 'live', 1, 'c2', 'h2', 2)",
+    );
+    db.run(
+      "INSERT INTO missions (sector_id, orb_id, thread_id, display, assets, started_by, state, entry_tried, command_id, command_hash, created_at) VALUES (1, 1, 1, 'SOL-USD', '[\"SOL-USD\"]', 's', 'closed', 0, 'c3', 'h3', 3)",
+    );
+    db.run(
+      "INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, effect, kind, trade, state, started_by, created_at) VALUES ('a1', 1, 1, 1, 1, 'open', 'limit', '{}', 'done', 'scout', 1)",
+    );
+
+    migrate(db);
+
+    const states = db.query("SELECT id, state FROM missions ORDER BY id").all() as { id: number; state: string }[];
+    expect(states).toEqual([
+      { id: 1, state: "exploring" },
+      { id: 2, state: "live" },
+      { id: 3, state: "closed" },
+    ]);
+    expect(db.query("SELECT name FROM pragma_table_info('missions') WHERE name = 'entry_tried'").get()).toBeNull();
+    expect(db.query("SELECT name FROM pragma_table_info('actions') WHERE name = 'usd'").get()).not.toBeNull();
+    expect(db.query("SELECT mission_id FROM actions WHERE id = 'a1'").get()).toEqual({ mission_id: 1 });
+    expect(db.query("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'one_open_mission_per_position'").get()).not.toBeNull();
+    expect(db.query("SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'mission_closed_stays'").get()).not.toBeNull();
   });
 });

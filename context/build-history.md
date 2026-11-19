@@ -728,7 +728,7 @@ Assets in a list, and a trade as its mode's own JSON.
 
 *Completed 2026-11-14; worker time was not recorded.*
 
-**What was built.** The Rust composer runs its mailbox, snapshot, gather, pass and commit-before-send cycle through its six calls. Room data and clock ticks replace each connection's held value; door, agent, edit and mission events queue. Asks have stable ids, gather defaults to two seconds, each mission owns its state and stores, and `each` has a copy per coin. Later blocks in a line see earlier writes. Commit `9ac05b4`; evidence and spikes are in `context/reports/6.6a.md`.
+**What was built.** The Rust composer runs its mailbox, snapshot, gather, pass and commit-before-send cycle through its six calls. Room data and clock ticks replace each connection's held value; door, agent, edit and mission events queue. Asks have stable ids, gather defaults to two seconds, each mission owns its state and stores, and `each` has a copy per coin. Later blocks in a line see earlier writes; its cases are `packages/spec/cases/runtime-cycle.json`. Commit `9ac05b4`; evidence and spikes are in `context/reports/6.6a.md`.
 
 - **Owner decisions:** decisions 13 and 14: the two-second default and live connection slots.
 - **Still owed:** the host connects the composer in 6.7a–6.10b.

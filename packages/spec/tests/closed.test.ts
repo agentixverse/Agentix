@@ -1,8 +1,5 @@
-// The closed contract, and the one exception the host reads. Every object the JSON Schema closes refuses a key it
-// doesn't name, so the JSON is the contract, and ajv on it refuses an unknown key. An object marked `x-strip` is the
-// exception: the host's parser drops an unknown key there, as it always has, so the runtime strips where the JSON
-// refuses. Nothing else reads the marker. These tests hold every closed object in every schema to both readings:
-// ajv refuses the extra key, the runtime strips it at an `x-strip` object and refuses it at any other.
+// The closed contract. Every object the JSON Schema closes refuses a key it doesn't name, so the JSON is the
+// contract: ajv on it refuses an unknown key, and so does the runtime, at every closed object. Nothing is stripped (6.7e).
 // The kill's unions are checked too: no sample matches two branches of one.
 // proves: conventions.6
 import { describe, expect, test } from "bun:test";
@@ -55,7 +52,7 @@ describe("the JSON refuses an unknown key at every closed object (ajv, the contr
   }
 });
 
-describe("the runtime strips at an x-strip object and refuses at any other closed object", () => {
+describe("the runtime refuses an unknown key at every closed object", () => {
   for (const id of schemaIds()) {
     test(id, () => {
       const root = readSchema(id);
@@ -65,9 +62,7 @@ describe("the runtime strips at an x-strip object and refuses at any other close
         const base = instanceOf(node, root, "full");
         if (!runtime.safeParse(base).success) continue;
         const parsed = runtime.safeParse({ ...(base as Json), zz_unknown_key: 1 });
-        const stripped = node["x-strip"] === true;
-        const ok = stripped ? parsed.success && !("zz_unknown_key" in (parsed.data as Json)) : !parsed.success;
-        if (!ok) failures.push(`${at} (${stripped ? "x-strip" : "closed"})`);
+        if (parsed.success) failures.push(at);
       }
       expect(failures).toEqual([]);
     }, 120_000);
@@ -75,7 +70,7 @@ describe("the runtime strips at an x-strip object and refuses at any other close
 });
 
 describe("the kill's unions: no sample matches two branches", () => {
-  for (const id of ["kill.scope", "kill.entry", "room.journal"]) {
+  for (const id of ["kill.scope", "kill.entry"]) {
     test(id, () => {
       const root = readSchema(id);
       const unions = kindUnions(root, "#", []);

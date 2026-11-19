@@ -16,10 +16,8 @@
   Makes this a network thread, which makes orbs. `custody: "thread"` means it holds the venue's credentials itself; `"wallet"` means it signs with [the wallet](/reference/threads/bindings/wallet).
   <Expandable title="fields">
     <ResponseField name="id" type={"string"} required>
-      
     </ResponseField>
     <ResponseField name="custody" type={"\"thread\" | \"wallet\""} required>
-      
     </ResponseField>
   </Expandable>
 </ResponseField>
@@ -27,7 +25,6 @@
   Makes this an extension, which goes only on orbs that network made. With neither `network` nor `requires`, it is a data thread.
   <Expandable title="fields">
     <ResponseField name="network" type={"string"} required>
-      
     </ResponseField>
   </Expandable>
 </ResponseField>
@@ -135,12 +132,12 @@
   Which modules it gets, each one a binding. See [bindings](/reference/threads/bindings/overview).
 </ResponseField>
 <ResponseField name="rooms" type={"object"}>
-  [Rooms](/reference/threads/rooms/overview) of its own: each one's `body` schema, its `max` length, and the `history` tool that serves its past. The rooms a capability implies need no entry.
+  [Rooms](/reference/threads/rooms/overview) of its own: each one's `body` schema, the shape of one item in its list, and the `history` tool that serves its past. The rooms a capability implies need no entry.
 </ResponseField>
 <ResponseField name="tools" type={"object"}>
   [Tools](/reference/threads/tools/overview) of its own: each one's `input` and `output` schema, and whether it is `pure`. They only read: a tool of its own can't move money.
 </ResponseField>
-<ResponseField name="listens" type={"string[]"}>
+<ResponseField name="listens" type={"object[]"}>
   The rooms it listens to, from the host and other threads, shown at install like any permission. `&#123;orb&#125;` is filled in when its sandbox starts.
 </ResponseField>
 <ResponseField name="calls" type={"string[]"}>
@@ -150,13 +147,10 @@
   Panels, and journal entry types of its own. A thread never adds blocks to the composer: a strategy connects to a thread through [a connection](/reference/composer/connections).
   <Expandable title="fields">
     <ResponseField name="panels" type={"any"}>
-      
     </ResponseField>
     <ResponseField name="blocks" type={"any"}>
-      
     </ResponseField>
     <ResponseField name="journal_types" type={"any"}>
-      
     </ResponseField>
   </Expandable>
 </ResponseField>

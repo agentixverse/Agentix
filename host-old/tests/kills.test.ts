@@ -14,8 +14,8 @@ import { actionsOf, getMission } from "../src/trading/positions";
 const MANIFEST = readFileSync(join(import.meta.dir, "fixtures/fault-threads/fault-dex/agx.json"), "utf8");
 const USER: By = { kind: "user" };
 const HOST: By = { kind: "host" };
-const REFLEX: By = { kind: "reflex" };
-const MANAGER: By = { kind: "manager" };
+const REFLEX: By = { kind: "host" };
+const MANAGER: By = { kind: "scout" };
 const QTY = { amount: "5", asset: "paper:eth", decimals: 0 };
 
 /**
@@ -34,7 +34,7 @@ function world() {
   }
   const mission = (id: number, orb: number, assets: readonly string[], held: string, deployment: number | null) => {
     db.run(
-      "INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, assets, display, started_by, state, entry_tried, command_id, command_hash, created_at) VALUES (?, 1, ?, ?, ?, ?, ?, 'user', 'live', 1, ?, 'x', ?)",
+      "INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, assets, display, started_by, state, command_id, command_hash, created_at) VALUES (?, 1, ?, ?, ?, ?, ?, 'user', 'live', ?, 'x', ?)",
       [id, orb, orb, deployment, JSON.stringify(assets), assets.join("/"), `c-m${id}`, now]
     );
     db.run(
@@ -43,7 +43,7 @@ function world() {
     );
     // A fill goes into the journal and the books together, as the door's record of it does.
     const qty = { ...QTY, amount: held };
-    const seq = append(db, { sector_id: 1, type: "fill", by: { kind: "thread" }, cause: `act_e${id}`, content: { action_id: `act_e${id}`, mission_id: id, assets, trade: { spot: { assets, side: "buy", qty, type: "market" } }, qty, price: "100", simulated: true } });
+    const seq = append(db, { sector_id: 1, mission_id: id, type: "fill", by: { kind: "door" }, cause: `act_e${id}`, content: { action_id: `act_e${id}`, mission_id: id, assets, trade: { spot: { assets, side: "buy", qty, type: "market" } }, qty, price: "100", simulated: true } });
     post(db, { sectorId: 1, orbId: orb, seq, entry: `fill:act_e${id}:${seq}`, legs: fillLegs({ missionId: id, opens: true, qty }) });
   };
   mission(1, 1, ["x:a", "x:USDC"], "10", 7);
@@ -152,7 +152,7 @@ describe("every level against every action", () => {
     for (const [level, row] of Object.entries(TABLE) as ["none" | Level, Record<Act, [boolean, boolean]>][]) {
       for (const act of ACTS) {
         const lvl = level === "none" ? null : level;
-        expect([refusal(lvl, act, "user") === null, refusal(lvl, act, "manager") === null]).toEqual(row[act]);
+        expect([refusal(lvl, act, "user") === null, refusal(lvl, act, "scout") === null]).toEqual(row[act]);
       }
     }
   });
@@ -212,9 +212,9 @@ describe("every level against every action", () => {
 describe("an outside assistant", () => {
   test("an assistant can stop things, and never lift one, even one it raised", () => {
     const { db } = world();
-    const by = { kind: "assistant" as const };
+    const by = { kind: "compliance" as const };
     const k = raiseKill(db, 1, { reason: "finding", scope: { kind: "orb", id: 1 }, level: "reduce", why: "x" }, by);
-    expect(k.by).toBe("assistant");
+    expect(k.by).toBe("compliance");
     expect(() => liftKill(db, 1, k.id, "no", by, "asLifter")).toThrow("never start them again");
     expect(() => raiseKill(db, 1, { reason: "pressed", scope: { kind: "orb", id: 1 }, level: "flatten", why: "x" }, by)).toThrow(KillRefused);
   });

@@ -3,6 +3,9 @@ title: "select"
 description: "The scout's tool for listing the blocks a selector finds."
 ---
 
+import InputFields from "/snippets/schema/scout.select.input.mdx";
+import OutputFields from "/snippets/schema/scout.select.output.mdx";
+
 <Note>**Settled, not built.** Build plan 6.7d. [How to read the spec](/reference/conventions).</Note>
 
 `select(selector)` lists the matching blocks: number, title, type and state. It only reads.
@@ -19,6 +22,14 @@ select("order[state=listening]")
 |---|---|---|
 | Input | `selector` | a [selector](/reference/composer/selectors) |
 | Output | a list | one entry per block: number, title, type, state |
+
+### Input shape
+
+<InputFields />
+
+### Output shape
+
+<OutputFields />
 
 ## Rules
 

@@ -39,7 +39,7 @@
               "scout",
               "journal"
             ],
-            "description": "The door for an order; the scout for a note or a question; the journal for a report such as `block.failed`."
+          "description": "The door for an order; the scout for a question or an error; the journal for notes and reports such as `block.failed`."
           },
           "body": {
             "description": "The order, the message, or the entry."

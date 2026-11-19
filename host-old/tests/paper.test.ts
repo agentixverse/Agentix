@@ -457,7 +457,7 @@ describe("the statement and drills", () => {
   test("only closes you start: no agent, reflex or sweep closes on an orb nobody can check", () => {
     const mission = { id: 1, assets: ["paper:eth", "paper:usdc"], state: "live", position: 5n, closable: 5n, stop: null, kills: { level: "reduce", why: ["no statement"], closesByYouOnly: true } } as const;
     const orb = { id: 1, state: "connected" };
-    for (const by of ["reflex", "scout", "manager", "host", "policy"] as const) expect(decideClose(orb, mission, by)).toHaveProperty("refusal");
+    for (const by of ["host", "scout", "compliance", "door", "policy"] as const) expect(decideClose(orb, mission, by)).toHaveProperty("refusal");
     expect(decideClose(orb, mission, "user")).toEqual({ closing: true, send: { close: 5n } });
   });
 
@@ -465,7 +465,9 @@ describe("the statement and drills", () => {
     const w = await world();
     await drill(w, { kind: "reject_next" });
     const m = (await w.start({})).body;
-    await w.settled(m.id, "closed");
+    // D4 (context/reports/6.7c.md:26) and missions.mdx:45 (rule 9): a refused first entry keeps the mission in exploring.
+    await until(async () => (w.db.query("SELECT state FROM actions WHERE mission_id = ?").get(m.id) as { state: string } | null)?.state === "failed", "action failed");
+    expect((await w.mission(m.id)).state).toBe("exploring");
     const a = w.db.query("SELECT state, reason FROM actions WHERE mission_id = ?").get(m.id) as { state: string; reason: string };
     expect(a.state).toBe("failed");
     expect(a.reason).toContain("drill");
@@ -488,4 +490,12 @@ describe("the statement and drills", () => {
     const o = (await w.call("POST", "/orbs", { command_id: cmd(), sector_id: live_.id, name: "X", network: "real-net" })).body;
     expect((await w.call("POST", `/orbs/${o.id}/drills`, { kind: "reject_next" })).status).toBe(409);
   }, 30_000);
+});
+
+test("history bar items contain no id", async () => {
+  // proves: threads/tools/bars.7
+  for (const name of ["paper-dex", "binance-testnet"]) {
+    const { barItem } = await import(`../../threads/${name}/logic/market.js`);
+    expect(barItem(1000, 1000, { open: 1, high: 1, low: 1, close: 1, volume: 1 })).toEqual({ time: 1000, visible_at: 2000, body: { open: 1, high: 1, low: 1, close: 1, volume: 1 } });
+  }
 });

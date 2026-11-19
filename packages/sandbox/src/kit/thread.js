@@ -6,10 +6,10 @@
  * and both sides send JSON messages on it, each with a `t`:
  *
  *   host → thread   `rooms`   which of its rooms have listeners, each with its `last`  → onRooms(rooms, env)
- *                   `list`    a list (or an error) in a room it listens to             → on(room, items, env)
+ *                   `list`    a room's list, newest first (or an error), with its times → on(room, body, env, error, at)
  *                   `call`    a call to one of its tools, with an `id`                 → answered with `answer`
  *                   `answer`  the answer to a call of its own, by `id`
- *   thread → host   `publish` a list (or an error) in one of its rooms
+ *   thread → host   `publish` a list, newest first (or an error), in one of its rooms, with its times
  *                   `call`    a call of its own, to a tool in `calls`, with an `id`
  *                   `answer`  the answer to the host's call, by `id`
  *                   `subscribe` a raised `last` on a room in `listens`
@@ -70,10 +70,14 @@ function said(error) {
   return { message: error instanceof Error ? error.message : String(error) };
 }
 
-/** Sends a list in one of its own rooms, oldest first (kit/publish). The host checks the room and each body. */
-export function publish(room, items) {
+/**
+ * Sends a list in one of its own rooms, newest first: index 0 is the latest (kit/publish). It replaces the
+ * room's last list whole. `time` is when index 0 was true at its source; `visible_at`, when the thread could
+ * first know it, where that differs. The host checks the room, the list and each item.
+ */
+export function publish(room, body, { time, visible_at } = {}) {
   if (guard && !guard(room)) return;
-  send({ t: "publish", room, items });
+  send({ t: "publish", room, body, time, ...(visible_at !== undefined ? { visible_at } : {}) });
 }
 
 /** Says, in one of its rooms, why it can't publish a list (rooms "Errors"). */
@@ -82,8 +86,9 @@ export function publishError(room, error) {
   send({ t: "publish", room, error: said(error) });
 }
 
-/** Raises the `last` it wants on a room in `listens`, joined at start with `last: 1` (kit/subscribe). */
-export function subscribe(room, { last } = { last: 1 }) {
+/** Changes the count it wants on a room in `listens` (kit/subscribe). */
+export function subscribe(room, { last } = {}) {
+  if (!Number.isSafeInteger(last) || last < 1) throw new TypeError("last must be a whole number from 1");
   send({ t: "subscribe", room, last });
 }
 
@@ -112,7 +117,8 @@ export function thread(definition) {
     if (message.t === "rooms") {
       await onRooms?.(message.rooms, env);
     } else if (message.t === "list") {
-      if (on) await on(message.room, message.items ?? [], env, message.error ?? null);
+      const at = message.time === undefined ? null : { time: message.time, ...(message.visible_at !== undefined ? { visible_at: message.visible_at } : {}) };
+      if (on) await on(message.room, message.body ?? [], env, message.error ?? null, at);
     } else if (message.t === "call") {
       const handler = handlers[message.tool];
       try {

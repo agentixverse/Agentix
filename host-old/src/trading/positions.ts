@@ -4,7 +4,8 @@ import { isOneOf, move, row, rows, stateSchema } from "@agentix/kernel";
 import { ACTION_IN_FLIGHT, actionMachine, missionMachine, type MissionState } from "../lifecycle/machines";
 import { accounts, balanceOf } from "./books";
 import { settle } from "./engine";
-import { append, BY_KINDS, fillsOf, type By } from "./journal";
+import { BY_KINDS } from "@agentix/spec";
+import { append, fillsOf, type By } from "./journal";
 import { finishWindDown } from "../reflex/winding";
 import { fromKey } from "../modes/assets";
 import { readTrade, type ReadTrade } from "../modes";
@@ -22,7 +23,6 @@ export const MissionRow = z.object({
   display: z.string(),
   started_by: z.enum(BY_KINDS),
   state: stateSchema(missionMachine),
-  entry_tried: z.number(),
 });
 export type Mission = z.infer<typeof MissionRow>;
 export const ActionRow = z.object({
@@ -86,26 +86,29 @@ export function closableOf(db: Database, missionId: number): bigint {
   return n;
 }
 
+/** Closes one mission and journals `mission.closed` in the same transaction. */
+export function closeMission(db: Database, missionId: number, by: By = { kind: "host" }): void {
+  const m = getMission(db, missionId);
+  if (!m || m.state === "closed") return;
+  move(db, missionMachine, "missions", missionId, m.state, "closed");
+  append(db, { sector_id: m.sector_id, mission_id: missionId, type: "mission.closed", by, cause: String(missionId), content: { mission_id: missionId } });
+  if (m.deployment_id !== null) finishWindDown(db, m.deployment_id);
+}
+
 // The mission follows its facts. This runs in the same transaction as whatever changed them, so
 // there is no crash window between a fill and the mission moving.
-export function settleMission(db: Database, missionId: number, by: By = { kind: "host" }): MissionState {
+export function settleMission(db: Database, missionId: number, by: By = { kind: "host" }, afterCloseFill = false): MissionState {
   const m = getMission(db, missionId);
   if (!m) throw new Error(`no mission ${missionId}`);
   const busy = actionsOf(db, missionId).some(isInFlight);
   // Where the facts put it, decided by the engine; each step is a move the machine allows.
-  const target = settle({ state: m.state, entryTried: m.entry_tried === 1 }, positionOf(db, missionId), busy);
-  let state = m.state;
-  const go = (to: MissionState) => {
-    move(db, missionMachine, "missions", missionId, state, to);
-    state = to;
-  };
-  if (state !== target) {
-    if (!missionMachine.can(state, target)) go("closing"); // live to closed passes through closing
-    go(target);
+  const target = settle({ state: m.state }, positionOf(db, missionId), busy, afterCloseFill);
+  if (target === "closed" && m.state !== "closed") {
+    closeMission(db, missionId, by);
+    return "closed";
   }
-  if (state === "closed" && m.state !== "closed") {
-    append(db, { sector_id: m.sector_id, type: "mission.closed", by, cause: String(missionId), content: { mission_id: missionId } });
-    if (m.deployment_id !== null) finishWindDown(db, m.deployment_id);
+  if (m.state !== target) {
+    move(db, missionMachine, "missions", missionId, m.state, target);
   }
-  return state;
+  return target;
 }

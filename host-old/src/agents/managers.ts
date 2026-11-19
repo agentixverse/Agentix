@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
-import { move, row as rowOf, singleFlight } from "@agentix/kernel";
+import { move, row as rowOf, rows as rowsOf, singleFlight } from "@agentix/kernel";
 import { managerMachine } from "../lifecycle/machines";
 import { Refused } from "../trading/door";
 import { append, type By, KillEntry } from "../trading/journal";
@@ -20,7 +20,7 @@ import type { Runner } from "./runner";
 // Its conversation lives in Mastra's memory, keyed by ids, never names. It acts only through
 // the door, as `manager`, so it can't do anything policy wouldn't let you do.
 
-const MANAGER: By = { kind: "manager" };
+const MANAGER: By = { kind: "scout" };
 // What a manager listens to (docs/concepts/agents.mdx#what-an-agent-is).
 const LISTENS = ["fill", "fill.not_applied", "refused", "kill", "kill.lifted", "chat", "mission.closed"] as const;
 
@@ -73,7 +73,7 @@ export function createManagers(deps: {
               CASE WHEN m.state = 'closed'
                 THEN COALESCE((SELECT MAX(j.seq) FROM journal j WHERE j.sector_id = m.sector_id), 0)
                 ELSE COALESCE((SELECT j.seq FROM journal j WHERE j.sector_id = m.sector_id AND j.type = 'mission.started'
-                               AND json_extract(j.content, '$.mission_id') = m.id), 0)
+                               AND j.mission_id = m.id), 0)
               END, ?
        FROM missions m WHERE NOT EXISTS (SELECT 1 FROM managers x WHERE x.id = m.id)`
     ).run(Date.now());
@@ -81,9 +81,12 @@ export function createManagers(deps: {
 
   /** What happened to this mission since its manager last looked. Once ended, only your chat. */
   function pending(d: Database, row: Row, m: Mission): { events: Event[]; through: number } {
-    const rows = d
-      .query(`SELECT seq, type, content FROM journal WHERE sector_id = ? AND seq > ? AND type IN (${LISTENS.map(() => "?").join(", ")}) ORDER BY seq`)
-      .all(row.sector_id, row.seen_seq, ...LISTENS) as { seq: number; type: string; content: string }[];
+    const rows = rowsOf(
+      z.object({ seq: z.number(), type: z.string(), content: z.string(), mission_id: z.number().nullable() }),
+      d
+        .query(`SELECT seq, type, content, mission_id FROM journal WHERE sector_id = ? AND seq > ? AND type IN (${LISTENS.map(() => "?").join(", ")}) ORDER BY seq`)
+        .all(row.sector_id, row.seen_seq, ...LISTENS)
+    );
     const events: Event[] = [];
     for (const r of rows) {
       const c = JSON.parse(r.content);
@@ -94,7 +97,7 @@ export function createManagers(deps: {
             ? seenKills(d, row.sector_id).get(c.id) !== undefined && covers(seenKills(d, row.sector_id).get(c.id)!, missionTarget(d, m))
           : r.type === "fill.not_applied"
             ? (d.query("SELECT mission_id FROM actions WHERE id = ?").get(c.action_id) as { mission_id: number | null } | null)?.mission_id === m.id
-            : c.mission_id === m.id;
+            : r.mission_id === m.id;
       if (!mine) continue;
       if (row.state === "ended" && r.type !== "chat") continue;
       events.push({ seq: r.seq, type: r.type, content: c });
@@ -163,7 +166,7 @@ export function createManagers(deps: {
       conversation: `mission-${m.id}`,
       message,
       // A closed mission can't act: the door would refuse it anyway, so it isn't offered.
-      tools: { ...(m.state === "closed" ? {} : toolsFor(m.id)), ...readTools(deps, { by: { kind: "manager", id: String(m.id) }, sectorId: m.sector_id, orbId: m.orb_id }) },
+      tools: { ...(m.state === "closed" ? {} : toolsFor(m.id)), ...readTools(deps, { by: { kind: "scout" }, missionId: m.id, sectorId: m.sector_id, orbId: m.orb_id }) },
       steps: 4,
     });
 
@@ -171,11 +174,11 @@ export function createManagers(deps: {
       // Past its budget or with the model down, it keeps its place and looks again. An outage is said once, not on every try.
       if (!answer || "reason" in answer) {
         const last = rowOf(z.object({ type: z.string() }), d.query("SELECT type FROM journal WHERE sector_id = ? AND cause = ? AND type IN ('manager.said', 'manager.failed') ORDER BY seq DESC LIMIT 1").get(m.sector_id, String(m.id)));
-        if (answer && last?.type !== "manager.failed") append(d, { sector_id: m.sector_id, type: "manager.failed", by: MANAGER, cause: String(m.id), content: { mission_id: m.id, reason: answer.reason, through_seq: through } });
+        if (answer && last?.type !== "manager.failed") append(d, { sector_id: m.sector_id, mission_id: m.id, type: "manager.failed", by: MANAGER, cause: String(m.id), content: { mission_id: m.id, reason: answer.reason, through_seq: through } });
         if (!ended) move(d, managerMachine, "managers", m.id, "thinking", "asleep");
         return;
       }
-      append(d, { sector_id: m.sector_id, type: "manager.said", by: MANAGER, cause: String(m.id), content: { mission_id: m.id, text: answer.text, through_seq: through } });
+      append(d, { sector_id: m.sector_id, mission_id: m.id, type: "manager.said", by: MANAGER, cause: String(m.id), content: { mission_id: m.id, text: answer.text, through_seq: through } });
       d.query("UPDATE managers SET seen_seq = ? WHERE id = ?").run(through, m.id);
       if (ended) return;
       move(d, managerMachine, "managers", m.id, "thinking", "asleep");
@@ -188,9 +191,12 @@ export function createManagers(deps: {
     if (!d || !deps.runner.available()) return;
     enlist(d);
     // Ended managers stay listed, so they can still answer you. They can't act.
-    const rows = d
-      .query(`SELECT id FROM managers m WHERE EXISTS (SELECT 1 FROM journal j WHERE j.sector_id = m.sector_id AND j.seq > m.seen_seq AND j.type IN (${LISTENS.map(() => "?").join(", ")}))`)
-      .all(...LISTENS) as { id: number }[];
+    const rows = rowsOf(
+      z.object({ id: z.number() }),
+      d
+        .query(`SELECT id FROM managers m WHERE EXISTS (SELECT 1 FROM journal j WHERE j.sector_id = m.sector_id AND j.seq > m.seen_seq AND j.type IN (${LISTENS.map(() => "?").join(", ")}))`)
+        .all(...LISTENS)
+    );
     for (const { id } of rows) {
       flights.run(`manager:${id}`, async () => {
         const seenBy = () => rowOf(z.object({ seen_seq: z.number() }), d.query("SELECT seen_seq FROM managers WHERE id = ?").get(id))?.seen_seq ?? 0;
@@ -222,22 +228,11 @@ export function createManagers(deps: {
       const m = getMission(d, missionId);
       if (!m) throw new Refusal(404, `no mission ${missionId}`);
       return d.transaction(() => {
-        append(d, { sector_id: m.sector_id, type: "chat", by: { kind: "user" }, cause: String(m.id), content: { mission_id: m.id, text } });
+        append(d, { sector_id: m.sector_id, mission_id: m.id, type: "chat", by: { kind: "user" }, cause: String(m.id), content: { text } });
         return (d.query("SELECT MAX(seq) AS seq FROM journal WHERE sector_id = ?").get(m.sector_id) as { seq: number }).seq;
       }).immediate();
     },
 
-    /** The conversation, from the journal: what you wrote and what the manager said. */
-    conversation(missionId: number) {
-      const d = db();
-      const m = getMission(d, missionId);
-      if (!m) throw new Refusal(404, `no mission ${missionId}`);
-      const manager = d.query("SELECT state, seen_seq FROM managers WHERE id = ?").get(missionId) as { state: string; seen_seq: number } | null;
-      const rows = d
-        .query("SELECT seq, type, at, content FROM journal WHERE sector_id = ? AND type IN ('chat', 'manager.said', 'manager.failed') AND cause = ? ORDER BY seq")
-        .all(m.sector_id, String(m.id)) as { seq: number; type: string; at: number; content: string }[];
-      return { manager, messages: rows.map((r) => ({ seq: r.seq, type: r.type, at: r.at, ...JSON.parse(r.content) })) };
-    },
 
     drain: () => flights.drain(),
   };

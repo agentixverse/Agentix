@@ -219,7 +219,7 @@ describe("costs", () => {
     let seq = 0;
     const entry = (i: number, sectorId: number, simulated: boolean, price: string) => {
       const key = `signal:1:x:A-x:B:${i}`;
-      db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, assets, display, started_by, state, entry_tried, command_id, command_hash, created_at) VALUES (?, ?, 1, 1, 1, '[\"x:A\",\"x:B\"]', 'A/B', 'reflex', 'closed', 1, ?, 'h', 1)").run(i + 1, sectorId, key);
+      db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, assets, display, started_by, state, command_id, command_hash, created_at) VALUES (?, ?, 1, 1, 1, '[\"x:A\",\"x:B\"]', 'A/B', 'reflex', 'closed', ?, 'h', 1)").run(i + 1, sectorId, key);
       db.query("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, trade, state, started_by, created_at) VALUES (?, ?, 1, ?, 1, 'trade', 'open', ?, 'done', 'reflex', 1)").run(`a${i}`, sectorId, i + 1, JSON.stringify({ spot: { assets: ["x:A", "x:B"], side: "buy", qty: { amount: "1", asset: "a", decimals: 0 }, type: "market" } }));
       db.query("INSERT INTO journal (sector_id, seq, type, by_kind, cause, at, visible_at, content) VALUES (?, ?, 'signal', 'reflex', ?, 1, 1, ?)").run(sectorId, ++seq, key, JSON.stringify({ bar_t: 60_000, close: 100 }));
       db.query("INSERT INTO journal (sector_id, seq, type, by_kind, cause, at, visible_at, content) VALUES (?, ?, 'fill', 'thread', ?, ?, 1, ?)").run(sectorId, ++seq, `a${i}`, 120_500, JSON.stringify({ price, side: "buy", simulated }));
@@ -354,7 +354,7 @@ describe("blocks reading what threads broadcast, live", () => {
   test("every subject on the bus page has someone speaking and someone listening, in a real run", async () => {
     const w = await listening();
     await deploy(w, { book: { quotes: true, in_test: "pass" }, news: { data: "news-eth", in_test: "pass" } }, 'quote("bid") > 1000000.0 && data("news", "score") >= 0.0');
-    // Each is a room since build plan 6.2e, but the journal's events, which stay on the bus until 6.7a.
+    // Each is a room since build plan 6.2e. The journal's entries are rooms since build plan 6.7a, so none is on the bus.
     const subject = (name: RegExp) => async () => {
       const seen = (await w.call("GET", "/bus")).body;
       return [...Object.keys(seen.room_counts), ...Object.keys(seen.subjects)].some((s) => name.test(s));
@@ -366,7 +366,6 @@ describe("blocks reading what threads broadcast, live", () => {
       "`market.<venue>.<assets>.quote`": /^market\.quote-dex\..*\.quote$/,
       "`statement.<orb>`": new RegExp(`^statement\\.${orb}$`),
       "`data.<thread>.<topic>`": /^data\.news-feed\.news-eth$/,
-      "`journal.<sector>.<type>`": /^journal\./,
     };
     const page = readFileSync(join(import.meta.dir, "spec-as-built/bus.mdx"), "utf8");
     const lines = page.slice(page.indexOf("| Subject | Published by |")).split("\n").slice(2);

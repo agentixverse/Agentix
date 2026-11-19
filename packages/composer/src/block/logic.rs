@@ -18,8 +18,19 @@ pub fn turn(run: &mut Run, id: NodeId) -> Act {
         }
     }
     let directions = block.get("directions").cloned().unwrap_or(Value::Null);
-    if let Some(asks) = block.get("asks_scout").and_then(Value::as_str) {
-        return Act::Ask(To::Scout, json!({ "asks": asks, "directions": directions }));
+    if block.get("asks_scout").and_then(Value::as_str).is_some() {
+        // The question the scout reads: the block's number and title, its directions, the values it read, and its deadline
+        // (agent-channel, "What a message carries"; the deadline is set when the ask is made). The scout reads the block's
+        // fields for the name it fills.
+        let node = run.node(id);
+        let mut content = json!({ "block": node.number, "values": run.evidence(id), "to": "scout" });
+        if let Some(title) = &node.title {
+            content["title"] = json!(title);
+        }
+        if !directions.is_null() {
+            content["directions"] = directions;
+        }
+        return Act::Ask(To::Scout, json!({ "type": "block.asked", "content": content }));
     }
     if block.get("asks_user").is_some() {
         return Act::Ask(To::Scout, json!({ "asks": "go", "of": "user", "directions": directions }));

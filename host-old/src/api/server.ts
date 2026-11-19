@@ -18,7 +18,7 @@ import { approveDeployment, createDeployment, createTemplate, declineDeployment,
 import { COSTS, createTest, type CostSettings, moveTest, sweepCombinations } from "../reflex/studio";
 import { kindOf } from "../threads/manifest";
 import { onPaper } from "../threads/paper";
-import { append } from "../trading/journal";
+import { append, joinJournal, rateEntry, readMissionJournal } from "../trading/journal";
 import { getMission } from "../trading/positions";
 import { declineRelease, listReleases, trustRelease, type Release } from "../threads/releases";
 import { OrbPolicy, Refused, SectorPolicy } from "../trading/door";
@@ -123,12 +123,12 @@ export type Api = {
   db: () => Database | null;
   trading: () => Trading | null;
   bus: () => Bus | null;
-  /** The rooms' listeners, shown beside the old bus's subscribers (build plan 6.2a). */
-  rooms?: () => { listeners(): { name: string; room: string; last: number; queued: number }[]; counts(): Record<string, number> } | null;
+  /** The rooms the host runs (rooms.ts): the journal's, and every thread's. The stream joins the journal's. */
+  rooms?: () => import("../infrastructure/rooms").Rooms | null;
   /** The endpoint for outside assistants, with its own token. Null until it exists. */
   secrets: () => Secrets;
   valuation: () => Valuation | null;
-  managers: () => Pick<Managers, "chat" | "conversation">;
+  managers: () => Pick<Managers, "chat">;
   officer: () => Pick<Officer, "chat" | "view">;
   sandboxesForIssues: () => Pick<Sandboxes, "statementOf">;
   studio: () => { dataDir: string; cel: Cel; enqueueTest: (id: number) => Promise<void>; accept: (orb: { id: number; sector_id: number }) => Promise<void>; acceptPosition: (missionId: number) => Promise<void>; outsideCare: (orb: { id: number; sector_id: number }, assets: AssetList) => void; drill: (orbId: number, drill: unknown) => Promise<unknown> } | null;
@@ -168,18 +168,39 @@ function authorized(req: Request, token: string): boolean {
   return given.length === want.length && timingSafeEqual(given, want);
 }
 
-/** The sector's journal as it happens: the app hears each entry instead of asking again. */
+/**
+ * The sector's journal as it happens: the app hears each entry instead of asking again. It joins the sector's own room
+ * and watches the sector's mission rooms as they come to exist (journal rule 8). A room's message is its newest entries,
+ * newest first: each entry is sent once, oldest first, and a listener that missed one reads it by `seq` (journal rule 10).
+ */
 function stream(api: Api, sectorId: number) {
-  const bus = api.bus();
-  if (!bus) throw new Refusal(503, "the host isn't running its bus");
-  let off = () => {};
+  const rooms = api.rooms?.();
+  if (!rooms) throw new Refusal(503, "the host isn't running its rooms");
+  const offs: (() => void)[] = [];
   const body = new ReadableStream<Uint8Array>({
     start(c) {
       const encoder = new TextEncoder();
       c.enqueue(encoder.encode(": connected\n\n"));
-      off = bus.subscribe(`journal.${sectorId}.*`, (m) => c.enqueue(encoder.encode(`event: ${m.type}\ndata: ${JSON.stringify(m.body)}\n\n`)), `stream:${sectorId}`);
+      const sent = new Map<string, number>();
+      const send = (m: { room: string; body?: unknown[] }) => {
+        if (!m.body) return;
+        for (const raw of [...m.body].reverse()) {
+          const e = z.object({ seq: z.number(), type: z.string() }).parse(raw);
+          if (e.seq <= (sent.get(m.room) ?? 0)) continue;
+          sent.set(m.room, e.seq);
+          c.enqueue(encoder.encode(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`));
+        }
+      };
+      offs.push(joinJournal(rooms, { sector: sectorId }, `journal.${sectorId}`, { name: `stream:${sectorId}` }, send));
+      offs.push(
+        rooms.watch("journal.{sector}.{mission}", { name: `stream:${sectorId}` }, (m) => {
+          if (m.room.startsWith(`journal.${sectorId}.`)) send(m);
+        })
+      );
     },
-    cancel: () => off(),
+    cancel: () => {
+      for (const off of offs) off();
+    },
   });
   return new Response(body, { headers: { "content-type": "text/event-stream", "cache-control": "no-store" } });
 }
@@ -285,7 +306,7 @@ export function serve(api: Api) {
         const orb = orbs.requireNotArchived(orbs.getOrb(db, num(at)));
         const drill = await body(Drill);
         if (!onPaper(db, orb.id)) throw new Refusal(409, "only a paper orb runs drills");
-        append(db, { sector_id: orb.sector_id, type: "drill", by: { kind: "user" }, content: { orb_id: orb.id, drill } });
+        append(db, { sector_id: orb.sector_id, mission_id: null, type: "drill", by: { kind: "user" }, content: { orb_id: orb.id, drill } });
         await requireStudio().drill(orb.id, drill);
         return json({ ok: true });
     },
@@ -326,8 +347,17 @@ export function serve(api: Api) {
     "POST /missions/:id/chat": async ({ body, num, at }) => {
         return json({ seq: api.managers().chat(num(at), (await body(Chat)).text) }, 202);
     },
-    "GET /missions/:id/chat": async ({ num, at }) => {
-        return json(api.managers().conversation(num(at)));
+    "GET /missions/:id/journal": async ({ db, req, num, at }) => {
+        const mission = num(at);
+        if (!getMission(db, mission)) throw new Refusal(404, `no mission ${mission}`);
+        const page = new URL(req.url).searchParams;
+        return json(readMissionJournal(db, mission, Number(page.get("after") ?? 0), Number(page.get("limit") ?? 500)));
+    },
+    "POST /journal/:id/feedback": async ({ db, body, num, at }) => {
+        const f = await body(z.object({ rating: z.enum(["up", "down"]).optional(), comment: z.string().max(2000).optional() }));
+        if (!db.query("SELECT 1 FROM journal WHERE id = ?").get(num(at))) throw new Refusal(404, `no journal entry ${num(at)}`);
+        if (f.rating === undefined && f.comment === undefined) throw new Refusal(400, "a rating, a comment, or both");
+        return json({ seq: rateEntry(db, num(at), f) }, 202);
     },
     "POST /missions/:id/stop": async ({ trading, body, num, at }) => {
         return json(trading().view(await trading().armStop(num(at), (await body(ArmStop)).trigger_price)));
@@ -406,7 +436,7 @@ export function serve(api: Api) {
         if (error instanceof SecretRefused) throw new Refusal(400, error.message);
         throw error;
       }
-      append(db, { sector_id: orb.sector_id, type: "secret.stored", by: { kind: "user" }, content: { orb_id: orb.id, thread, name: decodeURIComponent(sub) } });
+      append(db, { sector_id: orb.sector_id, mission_id: null, type: "secret.stored", by: { kind: "user" }, content: { orb_id: orb.id, thread, name: decodeURIComponent(sub) } });
       return json({ thread, name: decodeURIComponent(sub) });
     },
     "GET /orbs/:id/secrets": async ({ db, num, at }) => {

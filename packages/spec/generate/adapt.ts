@@ -22,13 +22,13 @@ const ONE_SCHEMA = new Set(["items", "additionalProperties", "additionalItems", 
 const SCHEMA_LIST = new Set(["allOf", "anyOf", "oneOf"]);
 /** Keywords whose value maps names to schemas. The names are property names, never keywords. */
 const SCHEMA_MAP = new Set(["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"]);
-/** Keywords whose value is data, copied as it is: an enum's values, a required list, a title, the `x-strip` marker. */
+/** Keywords whose value is data, copied as it is: an enum's values, a required list, a title. */
 const DATA = new Set([
   "type", "enum", "const", "required", "dependentRequired", "format", "pattern", "minLength", "maxLength",
   "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minItems", "maxItems", "uniqueItems",
   "minProperties", "maxProperties", "title", "description", "$comment", "examples", "default", "deprecated",
   "readOnly", "writeOnly", "$id", "$schema", "$ref", "$anchor", "$dynamicRef", "$dynamicAnchor", "contentEncoding",
-  "contentMediaType", "id", "x-strip",
+  "contentMediaType", "id",
 ]);
 
 const isObject = (x: Json): x is Obj => typeof x === "object" && x !== null && !Array.isArray(x);

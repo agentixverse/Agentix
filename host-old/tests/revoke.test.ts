@@ -221,11 +221,11 @@ describe("the record", () => {
     expect(d.query("SELECT state FROM thread_registry").get()).toEqual({ state: "revoking" });
   });
 
-  test("only you raise it: no agent, assistant or host", () => {
+  test("only you raise it: no agent or host", () => {
     const d = db();
     d.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c', 'S', 'paper', 'active', 1)");
-    const raise = (kind: "user" | "compliance" | "assistant" | "host" | "reflex") => raiseKill(d, 1, { reason: "trust_revoked", scope: { kind: "release", hash: "h" }, why: "x" }, { kind });
-    for (const kind of ["compliance", "assistant", "host", "reflex"] as const) expect(() => raise(kind)).toThrow(`${kind} can't raise`);
+    const raise = (kind: "user" | "compliance" | "host") => raiseKill(d, 1, { reason: "trust_revoked", scope: { kind: "release", hash: "h" }, why: "x" }, { kind });
+    for (const kind of ["compliance", "host"] as const) expect(() => raise(kind)).toThrow(`${kind} can't raise`);
     expect(raise("user").reason).toBe("trust_revoked");
   });
 

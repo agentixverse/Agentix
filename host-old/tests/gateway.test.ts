@@ -61,7 +61,7 @@ function world(extra: Record<string, object> = {}, mode: "paper" | "live" = "pap
   const { orb } = createOrb(db, { command_id: "o", sector_id: sector.id, name: "o", network, extensions: [...(network === "paper-net" ? ["paper-dex"] : []), ...Object.keys(extra)], starting: [{ amount: "1000", asset: "paper:usdc", decimals: 6 }] });
   const done: ReadDone[] = [];
   const tools = (o: { orbId?: number | null; deadlineAt?: number } = {}) =>
-    readTools({ db: () => db, tools: () => kit.tools }, { by: { kind: "manager" }, sectorId: sector.id, orbId: o.orbId === undefined ? orb.id : o.orbId, onRead: (r) => done.push(r), ...(o.deadlineAt === undefined ? {} : { deadlineAt: o.deadlineAt }) }) as Record<string, any>;
+    readTools({ db: () => db, tools: () => kit.tools }, { by: { kind: "scout" }, sectorId: sector.id, orbId: o.orbId === undefined ? orb.id : o.orbId, onRead: (r) => done.push(r), ...(o.deadlineAt === undefined ? {} : { deadlineAt: o.deadlineAt }) }) as Record<string, any>;
   return { db, sb, kit, sector, orb, done, tools };
 }
 const RECENT = (db: Database) => db.query("SELECT by_kind, content FROM journal WHERE type = 'agent.read' ORDER BY seq").all() as { by_kind?: string; content: string }[];
@@ -152,7 +152,7 @@ describe("an agent's tools", () => {
 
   test("a brief's recent record leaves out what agents read", () => {
     const w = world();
-    append(w.db, { sector_id: w.sector.id, type: "agent.read", by: { kind: "scout" }, content: { thread: "t", tool: "x" } });
+    append(w.db, { sector_id: w.sector.id, mission_id: null, type: "agent.read", by: { kind: "scout" }, content: { thread: "t", tool: "x" } });
     const brief = buildBrief(w.db, { deployment_id: 1, orb_id: w.orb.id, sector_id: w.sector.id, assets: ["paper:eth", "paper:usdc"], interval: "1m", bar_t: 1, qty: { amount: "1", asset: "paper:eth", decimals: 18 }, fingerprint: "f", bars: [] } as unknown as Parameters<typeof buildBrief>[1]);
     expect(brief.recent.some((e: { type: string }) => e.type === "agent.read")).toBe(false);
   });

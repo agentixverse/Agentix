@@ -1,0 +1,8231 @@
+[
+ {
+  "name": "a news room sends a hundred items while the scout thinks: each leaves as a block.notified entry, and none wakes the scout",
+  "proves": [
+   "composer/agent-channel.3",
+   "composer/agent-channel.4",
+   "composer/agent-channel.5"
+  ],
+  "strategy": {
+   "agentix": 1,
+   "name": "news-notes",
+   "directions": "A case of the agent channel.",
+   "explore": {
+    "every": "1h"
+   },
+   "connections": {
+    "news": {
+     "room": "data.news.items",
+     "last": 20,
+     "wake": "each"
+    }
+   },
+   "tree": {
+    "type": "line",
+    "title": "top",
+    "children": [
+     {
+      "type": "listen",
+      "title": "bad news",
+      "on": "news",
+      "notify": true,
+      "pass": "news.latest.body.score < 0.5",
+      "directions": "Tell me what the news was.",
+      "bound": {
+       "max": 100
+      }
+     }
+    ]
+   }
+  },
+  "script": [
+   {
+    "take": {
+     "kind": "mission",
+     "id": "m1",
+     "mission": 1
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n1",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n1",
+       "time": 1000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n2",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n2",
+       "time": 2000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n3",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n3",
+       "time": 3000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n4",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n4",
+       "time": 4000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n5",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n5",
+       "time": 5000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n6",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n6",
+       "time": 6000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n7",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n7",
+       "time": 7000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n8",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n8",
+       "time": 8000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n9",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n9",
+       "time": 9000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n10",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n10",
+       "time": 10000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n11",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n11",
+       "time": 11000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n12",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n12",
+       "time": 12000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n13",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n13",
+       "time": 13000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n14",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n14",
+       "time": 14000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n15",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n15",
+       "time": 15000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n16",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n16",
+       "time": 16000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n17",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n17",
+       "time": 17000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n18",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n18",
+       "time": 18000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n19",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n19",
+       "time": 19000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n20",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n20",
+       "time": 20000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n21",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n21",
+       "time": 21000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n22",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n22",
+       "time": 22000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n23",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n23",
+       "time": 23000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n24",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n24",
+       "time": 24000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n25",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n25",
+       "time": 25000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n26",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n26",
+       "time": 26000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n27",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n27",
+       "time": 27000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n28",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n28",
+       "time": 28000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n29",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n29",
+       "time": 29000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n30",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n30",
+       "time": 30000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n31",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n31",
+       "time": 31000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n32",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n32",
+       "time": 32000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n33",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n33",
+       "time": 33000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n34",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n34",
+       "time": 34000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n35",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n35",
+       "time": 35000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n36",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n36",
+       "time": 36000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n37",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n37",
+       "time": 37000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n38",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n38",
+       "time": 38000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n39",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n39",
+       "time": 39000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n40",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n40",
+       "time": 40000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n41",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n41",
+       "time": 41000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n42",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n42",
+       "time": 42000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n43",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n43",
+       "time": 43000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n44",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n44",
+       "time": 44000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n45",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n45",
+       "time": 45000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n46",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n46",
+       "time": 46000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n47",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n47",
+       "time": 47000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n48",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n48",
+       "time": 48000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n49",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n49",
+       "time": 49000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n50",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n50",
+       "time": 50000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n51",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n51",
+       "time": 51000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n52",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n52",
+       "time": 52000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n53",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n53",
+       "time": 53000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n54",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n54",
+       "time": 54000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n55",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n55",
+       "time": 55000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n56",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n56",
+       "time": 56000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n57",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n57",
+       "time": 57000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n58",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n58",
+       "time": 58000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n59",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n59",
+       "time": 59000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n60",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n60",
+       "time": 60000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n61",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n61",
+       "time": 61000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n62",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n62",
+       "time": 62000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n63",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n63",
+       "time": 63000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n64",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n64",
+       "time": 64000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n65",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n65",
+       "time": 65000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n66",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n66",
+       "time": 66000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n67",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n67",
+       "time": 67000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n68",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n68",
+       "time": 68000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n69",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n69",
+       "time": 69000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n70",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n70",
+       "time": 70000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n71",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n71",
+       "time": 71000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n72",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n72",
+       "time": 72000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n73",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n73",
+       "time": 73000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n74",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n74",
+       "time": 74000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n75",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n75",
+       "time": 75000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n76",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n76",
+       "time": 76000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n77",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n77",
+       "time": 77000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n78",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n78",
+       "time": 78000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n79",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n79",
+       "time": 79000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n80",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n80",
+       "time": 80000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n81",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n81",
+       "time": 81000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n82",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n82",
+       "time": 82000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n83",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n83",
+       "time": 83000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n84",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n84",
+       "time": 84000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n85",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n85",
+       "time": 85000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n86",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n86",
+       "time": 86000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n87",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n87",
+       "time": 87000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n88",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n88",
+       "time": 88000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n89",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n89",
+       "time": 89000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n90",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n90",
+       "time": 90000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n91",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n91",
+       "time": 91000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n92",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n92",
+       "time": 92000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n93",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n93",
+       "time": 93000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n94",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n94",
+       "time": 94000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n95",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n95",
+       "time": 95000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n96",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n96",
+       "time": 96000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n97",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n97",
+       "time": 97000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n98",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n98",
+       "time": 98000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n99",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n99",
+       "time": 99000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "data",
+     "id": "n100",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n100",
+       "time": 100000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next"
+  ],
+  "expect": [
+   {
+    "answer": "commit",
+    "outbox": []
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n1",
+           "time": 1000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n1",
+            "time": 1000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 1000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n2",
+           "time": 2000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n2",
+            "time": 2000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 2000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n3",
+           "time": 3000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n3",
+            "time": 3000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 3000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n4",
+           "time": 4000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n4",
+            "time": 4000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 4000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n5",
+           "time": 5000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n5",
+            "time": 5000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 5000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n6",
+           "time": 6000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n6",
+            "time": 6000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 6000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n7",
+           "time": 7000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n7",
+            "time": 7000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 7000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n8",
+           "time": 8000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n8",
+            "time": 8000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 8000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n9",
+           "time": 9000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n9",
+            "time": 9000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 9000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n10",
+           "time": 10000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n10",
+            "time": 10000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 10000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n11",
+           "time": 11000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n11",
+            "time": 11000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 11000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n12",
+           "time": 12000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n12",
+            "time": 12000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 12000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n13",
+           "time": 13000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n13",
+            "time": 13000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 13000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n14",
+           "time": 14000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n14",
+            "time": 14000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 14000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n15",
+           "time": 15000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n15",
+            "time": 15000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 15000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n16",
+           "time": 16000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n16",
+            "time": 16000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 16000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n17",
+           "time": 17000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n17",
+            "time": 17000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 17000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n18",
+           "time": 18000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n18",
+            "time": 18000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 18000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n19",
+           "time": 19000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n19",
+            "time": 19000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 19000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n20",
+           "time": 20000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n20",
+            "time": 20000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 20000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n21",
+           "time": 21000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n21",
+            "time": 21000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 21000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n22",
+           "time": 22000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n22",
+            "time": 22000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 22000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n23",
+           "time": 23000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n23",
+            "time": 23000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 23000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n24",
+           "time": 24000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n24",
+            "time": 24000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 24000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n25",
+           "time": 25000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n25",
+            "time": 25000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 25000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n26",
+           "time": 26000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n26",
+            "time": 26000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 26000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n27",
+           "time": 27000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n27",
+            "time": 27000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 27000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n28",
+           "time": 28000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n28",
+            "time": 28000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 28000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n29",
+           "time": 29000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n29",
+            "time": 29000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 29000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n30",
+           "time": 30000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n30",
+            "time": 30000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 30000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n31",
+           "time": 31000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n31",
+            "time": 31000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 31000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n32",
+           "time": 32000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n32",
+            "time": 32000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 32000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n33",
+           "time": 33000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n33",
+            "time": 33000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 33000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n34",
+           "time": 34000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n34",
+            "time": 34000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 34000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n35",
+           "time": 35000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n35",
+            "time": 35000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 35000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n36",
+           "time": 36000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n36",
+            "time": 36000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 36000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n37",
+           "time": 37000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n37",
+            "time": 37000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 37000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n38",
+           "time": 38000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n38",
+            "time": 38000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 38000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n39",
+           "time": 39000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n39",
+            "time": 39000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 39000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n40",
+           "time": 40000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n40",
+            "time": 40000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 40000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n41",
+           "time": 41000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n41",
+            "time": 41000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 41000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n42",
+           "time": 42000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n42",
+            "time": 42000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 42000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n43",
+           "time": 43000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n43",
+            "time": 43000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 43000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n44",
+           "time": 44000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n44",
+            "time": 44000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 44000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n45",
+           "time": 45000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n45",
+            "time": 45000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 45000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n46",
+           "time": 46000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n46",
+            "time": 46000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 46000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n47",
+           "time": 47000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n47",
+            "time": 47000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 47000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n48",
+           "time": 48000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n48",
+            "time": 48000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 48000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n49",
+           "time": 49000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n49",
+            "time": 49000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 49000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n50",
+           "time": 50000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n50",
+            "time": 50000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 50000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n51",
+           "time": 51000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n51",
+            "time": 51000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 51000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n52",
+           "time": 52000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n52",
+            "time": 52000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 52000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n53",
+           "time": 53000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n53",
+            "time": 53000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 53000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n54",
+           "time": 54000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n54",
+            "time": 54000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 54000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n55",
+           "time": 55000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n55",
+            "time": 55000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 55000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n56",
+           "time": 56000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n56",
+            "time": 56000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 56000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n57",
+           "time": 57000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n57",
+            "time": 57000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 57000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n58",
+           "time": 58000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n58",
+            "time": 58000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 58000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n59",
+           "time": 59000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n59",
+            "time": 59000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 59000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n60",
+           "time": 60000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n60",
+            "time": 60000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 60000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n61",
+           "time": 61000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n61",
+            "time": 61000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 61000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n62",
+           "time": 62000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n62",
+            "time": 62000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 62000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n63",
+           "time": 63000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n63",
+            "time": 63000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 63000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n64",
+           "time": 64000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n64",
+            "time": 64000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 64000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n65",
+           "time": 65000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n65",
+            "time": 65000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 65000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n66",
+           "time": 66000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n66",
+            "time": 66000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 66000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n67",
+           "time": 67000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n67",
+            "time": 67000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 67000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n68",
+           "time": 68000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n68",
+            "time": 68000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 68000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n69",
+           "time": 69000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n69",
+            "time": 69000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 69000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n70",
+           "time": 70000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n70",
+            "time": 70000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 70000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n71",
+           "time": 71000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n71",
+            "time": 71000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 71000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n72",
+           "time": 72000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n72",
+            "time": 72000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 72000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n73",
+           "time": 73000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n73",
+            "time": 73000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 73000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n74",
+           "time": 74000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n74",
+            "time": 74000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 74000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n75",
+           "time": 75000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n75",
+            "time": 75000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 75000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n76",
+           "time": 76000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n76",
+            "time": 76000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 76000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n77",
+           "time": 77000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n77",
+            "time": 77000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 77000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n78",
+           "time": 78000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n78",
+            "time": 78000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 78000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n79",
+           "time": 79000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n79",
+            "time": 79000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 79000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n80",
+           "time": 80000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n80",
+            "time": 80000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 80000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n81",
+           "time": 81000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n81",
+            "time": 81000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 81000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n82",
+           "time": 82000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n82",
+            "time": 82000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 82000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n83",
+           "time": 83000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n83",
+            "time": 83000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 83000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n84",
+           "time": 84000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n84",
+            "time": 84000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 84000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n85",
+           "time": 85000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n85",
+            "time": 85000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 85000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n86",
+           "time": 86000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n86",
+            "time": 86000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 86000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n87",
+           "time": 87000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n87",
+            "time": 87000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 87000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n88",
+           "time": 88000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n88",
+            "time": 88000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 88000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n89",
+           "time": 89000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n89",
+            "time": 89000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 89000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n90",
+           "time": 90000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n90",
+            "time": 90000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 90000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n91",
+           "time": 91000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n91",
+            "time": 91000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 91000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n92",
+           "time": 92000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n92",
+            "time": 92000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 92000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n93",
+           "time": 93000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n93",
+            "time": 93000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 93000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n94",
+           "time": 94000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n94",
+            "time": 94000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 94000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n95",
+           "time": 95000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n95",
+            "time": 95000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 95000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n96",
+           "time": 96000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n96",
+            "time": 96000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 96000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n97",
+           "time": 97000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n97",
+            "time": 97000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 97000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n98",
+           "time": 98000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n98",
+            "time": 98000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 98000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n99",
+           "time": 99000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n99",
+            "time": 99000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 99000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n100",
+           "time": 100000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n100",
+            "time": 100000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 100000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "a note sent while the scout is down is kept as a journal entry (decision 16)",
+  "proves": [
+   "composer/agent-channel.5"
+  ],
+  "strategy": {
+   "agentix": 1,
+   "name": "news-notes",
+   "directions": "A case of the agent channel.",
+   "explore": {
+    "every": "1h"
+   },
+   "connections": {
+    "news": {
+     "room": "data.news.items",
+     "last": 20,
+     "wake": "each"
+    }
+   },
+   "tree": {
+    "type": "line",
+    "title": "top",
+    "children": [
+     {
+      "type": "listen",
+      "title": "bad news",
+      "on": "news",
+      "notify": true,
+      "pass": "news.latest.body.score < 0.5",
+      "directions": "Tell me what the news was."
+     }
+    ]
+   }
+  },
+  "script": [
+   {
+    "take": {
+     "kind": "mission",
+     "id": "m1",
+     "mission": 1
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "scout_state",
+     "id": "s1",
+     "scout_down": true
+    }
+   },
+   {
+    "take": {
+     "kind": "data",
+     "id": "n1",
+     "room": "data.news.items",
+     "items": [
+      {
+       "id": "n1",
+       "time": 1000,
+       "body": {
+        "score": 0.1
+       }
+      }
+     ]
+    }
+   },
+   "next"
+  ],
+  "expect": [
+   {
+    "answer": "commit",
+    "outbox": []
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.notified",
+       "content": {
+        "block": "1.1",
+        "title": "bad news",
+        "directions": "Tell me what the news was.",
+        "values": {
+         "news": {
+          "latest": {
+           "id": "n1",
+           "time": 1000,
+           "body": {
+            "score": 0.1
+           }
+          },
+          "range": [
+           {
+            "id": "n1",
+            "time": 1000,
+            "body": {
+             "score": 0.1
+            }
+           }
+          ],
+          "as_of": 1000.0,
+          "age": 0.0
+         }
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "the scout's state is held, not queued: a cycle reads the newest one, and no cycle runs for it alone",
+  "proves": [
+   "composer/overview.18"
+  ],
+  "strategy": {
+   "agentix": 1,
+   "name": "buy-and-stop",
+   "directions": "A case of the agent channel.",
+   "explore": {
+    "every": "1h"
+   },
+   "connections": {
+    "venue": {
+     "trade": "binance",
+     "mode": "spot",
+     "assets": [
+      "binance:SOL",
+      "binance:USDT"
+     ]
+    }
+   },
+   "tree": {
+    "type": "line",
+    "title": "trend",
+    "children": [
+     {
+      "type": "order",
+      "title": "buy",
+      "via": "venue",
+      "bound": "once",
+      "fields": {
+       "side": "buy",
+       "type": "market",
+       "qty": {
+        "cel": "1.0"
+       }
+      },
+      "ask": {
+       "deadline": "1h",
+       "catch": "up"
+      }
+     },
+     {
+      "type": "order",
+      "title": "stop",
+      "via": "venue",
+      "bound": "once",
+      "fields": {
+       "side": "sell",
+       "type": "stop_loss",
+       "qty": {
+        "cel": "1.0"
+       },
+       "trigger_price": {
+        "cel": "1.0"
+       }
+      },
+      "ask": {
+       "deadline": "1h",
+       "catch": "up"
+      }
+     }
+    ]
+   }
+  },
+  "script": [
+   {
+    "take": {
+     "kind": "mission",
+     "id": "m1",
+     "mission": 1
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "scout_state",
+     "id": "s1",
+     "scout_down": true
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "scout_state",
+     "id": "s0",
+     "scout_down": false
+    }
+   },
+   {
+    "take": {
+     "kind": "door",
+     "id": "d-refused-$last_ask",
+     "ask": "$last_ask",
+     "status": "refused",
+     "reason": "no funds"
+    }
+   },
+   "next",
+   "next"
+  ],
+  "expect": [
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "door",
+      "block": "1.1"
+     }
+    ]
+   },
+   {
+    "answer": "idle"
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "scout",
+      "block": "1.1",
+      "body": {
+       "type": "block.failed",
+       "content": {
+        "block": "1.1",
+        "to": "scout"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "answer": "idle"
+   }
+  ]
+ },
+ {
+  "name": "an error that climbs to the top goes to you, in the journal, while the scout is down",
+  "proves": [
+   "composer/overview.18"
+  ],
+  "strategy": {
+   "agentix": 1,
+   "name": "buy-and-stop",
+   "directions": "A case of the agent channel.",
+   "explore": {
+    "every": "1h"
+   },
+   "connections": {
+    "venue": {
+     "trade": "binance",
+     "mode": "spot",
+     "assets": [
+      "binance:SOL",
+      "binance:USDT"
+     ]
+    },
+    "size": {
+     "value": {
+      "type": "number"
+     },
+     "set_by": "written",
+     "is": 1
+    }
+   },
+   "tree": {
+    "type": "line",
+    "title": "trend",
+    "children": [
+     {
+      "type": "order",
+      "title": "buy",
+      "via": "venue",
+      "bound": "once",
+      "fields": {
+       "side": "buy",
+       "type": "market",
+       "qty": {
+        "cel": "size"
+       }
+      },
+      "ask": {
+       "deadline": "1h",
+       "catch": "up"
+      },
+      "directions": "Explain the buy failure."
+     },
+     {
+      "type": "order",
+      "title": "stop",
+      "via": "venue",
+      "bound": "once",
+      "fields": {
+       "side": "sell",
+       "type": "stop_loss",
+       "qty": {
+        "cel": "1.0"
+       },
+       "trigger_price": {
+        "cel": "1.0"
+       }
+      },
+      "ask": {
+       "deadline": "1h",
+       "catch": "up"
+      }
+     }
+    ]
+   }
+  },
+  "script": [
+   {
+    "take": {
+     "kind": "mission",
+     "id": "m1",
+     "mission": 1
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "scout_state",
+     "id": "s1",
+     "scout_down": true
+    }
+   },
+   {
+    "take": {
+     "kind": "door",
+     "id": "d-refused-$last_ask",
+     "ask": "$last_ask",
+     "status": "refused",
+     "reason": "no funds"
+    }
+   },
+   "next"
+  ],
+  "expect": [
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "door",
+      "block": "1.1"
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox_has": [
+     {
+      "to": "journal",
+      "block": "1.1",
+      "body": {
+       "type": "block.failed",
+       "content": {
+        "block": "1.1",
+        "to": "user",
+        "title": "buy",
+        "values": {
+         "size": 1
+        },
+        "directions": "Explain the buy failure."
+       }
+      }
+     }
+    ],
+    "outbox_none": [
+     "scout"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "an error that climbs to the top goes to the scout while the scout can take it",
+  "proves": [
+   "composer/overview.18"
+  ],
+  "strategy": {
+   "agentix": 1,
+   "name": "buy-and-stop",
+   "directions": "A case of the agent channel.",
+   "explore": {
+    "every": "1h"
+   },
+   "connections": {
+    "venue": {
+     "trade": "binance",
+     "mode": "spot",
+     "assets": [
+      "binance:SOL",
+      "binance:USDT"
+     ]
+    },
+    "size": {
+     "value": {
+      "type": "number"
+     },
+     "set_by": "written",
+     "is": 1
+    }
+   },
+   "tree": {
+    "type": "line",
+    "title": "trend",
+    "children": [
+     {
+      "type": "order",
+      "title": "buy",
+      "via": "venue",
+      "bound": "once",
+      "fields": {
+       "side": "buy",
+       "type": "market",
+       "qty": {
+        "cel": "size"
+       }
+      },
+      "ask": {
+       "deadline": "1h",
+       "catch": "up"
+      },
+      "directions": "Explain the buy failure."
+     },
+     {
+      "type": "order",
+      "title": "stop",
+      "via": "venue",
+      "bound": "once",
+      "fields": {
+       "side": "sell",
+       "type": "stop_loss",
+       "qty": {
+        "cel": "1.0"
+       },
+       "trigger_price": {
+        "cel": "1.0"
+       }
+      },
+      "ask": {
+       "deadline": "1h",
+       "catch": "up"
+      }
+     }
+    ]
+   }
+  },
+  "script": [
+   {
+    "take": {
+     "kind": "mission",
+     "id": "m1",
+     "mission": 1
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "door",
+     "id": "d-refused-$last_ask",
+     "ask": "$last_ask",
+     "status": "refused",
+     "reason": "no funds"
+    }
+   },
+   "next"
+  ],
+  "expect": [
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "door",
+      "block": "1.1"
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox_has": [
+     {
+      "to": "scout",
+      "block": "1.1",
+      "body": {
+       "type": "block.failed",
+       "content": {
+        "block": "1.1",
+        "to": "scout",
+        "title": "buy",
+        "values": {
+         "size": 1
+        },
+        "directions": "Explain the buy failure."
+       }
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "an answer after the deadline is a no: the block is listening, and the late fill is refused",
+  "proves": [
+   "composer/agent-channel.2"
+  ],
+  "strategy": {
+   "agentix": 1,
+   "name": "pick-size",
+   "directions": "A case of the agent channel.",
+   "explore": {
+    "every": "1h"
+   },
+   "connections": {
+    "size": {
+     "value": {
+      "type": "number",
+      "minimum": 50,
+      "maximum": 150
+     },
+     "set_by": "scout"
+    }
+   },
+   "tree": {
+    "type": "line",
+    "title": "top",
+    "children": [
+     {
+      "type": "logic",
+      "title": "pick size",
+      "asks_scout": "size",
+      "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
+      "ask": {
+       "deadline": "20s",
+       "catch": "end_group"
+      }
+     },
+     {
+      "type": "logic",
+      "title": "after",
+      "pass": "size >= 50"
+     }
+    ]
+   }
+  },
+  "script": [
+   {
+    "take": {
+     "kind": "mission",
+     "id": "m1",
+     "mission": 1
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "clock",
+     "id": "t21000",
+     "room": "clock.1s",
+     "time": 21000
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "agent",
+     "id": "a1",
+     "mission": 1,
+     "tool": "fill",
+     "input": {
+      "selector": "#pick-size",
+      "name": "size",
+      "value": 80
+     }
+    }
+   },
+   "next"
+  ],
+  "expect": [
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "scout",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.asked",
+       "content": {
+        "block": "1.1",
+        "to": "scout"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "lines": [
+     {
+      "block": "1.1",
+      "to": "listening"
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "scout",
+      "block": "-",
+      "mission": 1,
+      "body": {
+       "type": "scout.answered",
+       "content": {
+        "tool": "fill",
+        "changed": [],
+        "refused": [
+         {
+          "block": "1.1"
+         }
+        ],
+        "input": {
+         "selector": "#pick-size",
+         "name": "size",
+         "value": 80
+        }
+       }
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "an answer in the wrong shape is a no: the block says no, and the answer lists it as changed",
+  "proves": [
+   "composer/agent-channel.2"
+  ],
+  "strategy": {
+   "agentix": 1,
+   "name": "pick-size",
+   "directions": "A case of the agent channel.",
+   "explore": {
+    "every": "1h"
+   },
+   "connections": {
+    "size": {
+     "value": {
+      "type": "number",
+      "minimum": 50,
+      "maximum": 150
+     },
+     "set_by": "scout"
+    }
+   },
+   "tree": {
+    "type": "line",
+    "title": "top",
+    "children": [
+     {
+      "type": "logic",
+      "title": "pick size",
+      "asks_scout": "size",
+      "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
+      "ask": {
+       "deadline": "20s",
+       "catch": "end_group"
+      }
+     },
+     {
+      "type": "logic",
+      "title": "after",
+      "pass": "size >= 50"
+     }
+    ]
+   }
+  },
+  "script": [
+   {
+    "take": {
+     "kind": "mission",
+     "id": "m1",
+     "mission": 1
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "agent",
+     "id": "a1",
+     "mission": 1,
+     "tool": "fill",
+     "input": {
+      "selector": "#pick-size",
+      "name": "size",
+      "value": "big"
+     }
+    }
+   },
+   "next"
+  ],
+  "expect": [
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "scout",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.asked",
+       "content": {
+        "block": "1.1",
+        "to": "scout"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "scout",
+      "block": "-",
+      "mission": 1,
+      "body": {
+       "type": "scout.answered",
+       "content": {
+        "tool": "fill",
+        "changed": [
+         "1.1"
+        ],
+        "refused": [],
+        "input": {
+         "selector": "#pick-size",
+         "name": "size",
+         "value": "big"
+        }
+       }
+      }
+     }
+    ],
+    "lines": [
+     {
+      "block": "1.1",
+      "to": "listening"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "a fill of 500 on a 50..150 range is refused: nothing is clamped, and the block keeps waiting",
+  "proves": [
+   "composer/agent-channel.7",
+   "composer/scout-tools/fill.2"
+  ],
+  "strategy": {
+   "agentix": 1,
+   "name": "pick-size",
+   "directions": "A case of the agent channel.",
+   "explore": {
+    "every": "1h"
+   },
+   "connections": {
+    "size": {
+     "value": {
+      "type": "number",
+      "minimum": 50,
+      "maximum": 150
+     },
+     "set_by": "scout"
+    }
+   },
+   "tree": {
+    "type": "line",
+    "title": "top",
+    "children": [
+     {
+      "type": "logic",
+      "title": "pick size",
+      "asks_scout": "size",
+      "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
+      "ask": {
+       "deadline": "20s",
+       "catch": "end_group"
+      }
+     },
+     {
+      "type": "logic",
+      "title": "after",
+      "pass": "size >= 50"
+     }
+    ]
+   }
+  },
+  "script": [
+   {
+    "take": {
+     "kind": "mission",
+     "id": "m1",
+     "mission": 1
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "agent",
+     "id": "a1",
+     "mission": 1,
+     "tool": "fill",
+     "input": {
+      "selector": "#pick-size",
+      "name": "size",
+      "value": 500
+     }
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "agent",
+     "id": "a2",
+     "mission": 1,
+     "tool": "fill",
+     "input": {
+      "selector": "#pick-size",
+      "name": "size",
+      "value": 80
+     }
+    }
+   },
+   "next"
+  ],
+  "expect": [
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "scout",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.asked",
+       "content": {
+        "block": "1.1",
+        "to": "scout"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "scout",
+      "block": "-",
+      "mission": 1,
+      "body": {
+       "type": "scout.answered",
+       "content": {
+        "tool": "fill",
+        "changed": [],
+        "refused": [
+         {
+          "block": "1.1"
+         }
+        ],
+        "input": {
+         "selector": "#pick-size",
+         "name": "size",
+         "value": 500
+        }
+       }
+      }
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "scout",
+      "block": "-",
+      "mission": 1,
+      "body": {
+       "type": "scout.answered",
+       "content": {
+        "tool": "fill",
+        "changed": [
+         "1.1"
+        ],
+        "refused": [],
+        "input": {
+         "selector": "#pick-size",
+         "name": "size",
+         "value": 80
+        }
+       }
+      }
+     }
+    ],
+    "lines": [
+     {
+      "block": "1.1",
+      "to": "spent"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "a pick is journaled as a scout.answered entry, and the block it answers passes on it",
+  "proves": [
+   "composer/scout-tools/fill.4"
+  ],
+  "strategy": {
+   "agentix": 1,
+   "name": "pick-size",
+   "directions": "A case of the agent channel.",
+   "explore": {
+    "every": "1h"
+   },
+   "connections": {
+    "size": {
+     "value": {
+      "type": "number",
+      "minimum": 50,
+      "maximum": 150
+     },
+     "set_by": "scout"
+    }
+   },
+   "tree": {
+    "type": "line",
+    "title": "top",
+    "children": [
+     {
+      "type": "logic",
+      "title": "pick size",
+      "asks_scout": "size",
+      "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
+      "ask": {
+       "deadline": "20s",
+       "catch": "end_group"
+      }
+     },
+     {
+      "type": "logic",
+      "title": "after",
+      "pass": "size >= 50"
+     }
+    ]
+   }
+  },
+  "script": [
+   {
+    "take": {
+     "kind": "mission",
+     "id": "m1",
+     "mission": 1
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "agent",
+     "id": "a1",
+     "mission": 1,
+     "tool": "fill",
+     "input": {
+      "selector": "#pick-size",
+      "name": "size",
+      "value": 80
+     }
+    }
+   },
+   "next"
+  ],
+  "expect": [
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "scout",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.asked",
+       "content": {
+        "block": "1.1",
+        "to": "scout"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox_has": [
+     {
+      "to": "scout",
+      "block": "-",
+      "mission": 1,
+      "body": {
+       "type": "scout.answered",
+       "content": {
+        "tool": "fill",
+        "changed": [
+         "1.1"
+        ],
+        "refused": [],
+        "input": {
+         "selector": "#pick-size",
+         "name": "size",
+         "value": 80
+        }
+       }
+      },
+      "body_exact": true
+     }
+    ],
+    "lines": [
+     {
+      "block": "1.1",
+      "to": "spent"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "fill refuses a written value: the call names it and changes nothing",
+  "proves": [
+   "composer/scout-tools/fill.1"
+  ],
+  "strategy": {
+   "agentix": 1,
+   "name": "written-k",
+   "directions": "A case of the agent channel.",
+   "explore": {
+    "every": "1h"
+   },
+   "connections": {
+    "k": {
+     "value": {
+      "type": "number"
+     },
+     "set_by": "written",
+     "is": 1
+    }
+   },
+   "tree": {
+    "type": "line",
+    "title": "top",
+    "children": [
+     {
+      "type": "logic",
+      "title": "check",
+      "pass": "k == 1"
+     }
+    ]
+   }
+  },
+  "script": [
+   {
+    "take": {
+     "kind": "mission",
+     "id": "m1",
+     "mission": 1
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "agent",
+     "id": "a1",
+     "mission": 1,
+     "tool": "fill",
+     "input": {
+      "selector": "logic",
+      "name": "k",
+      "value": 2
+     }
+    }
+   },
+   "next"
+  ],
+  "expect": [
+   {
+    "answer": "commit",
+    "outbox": []
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "scout",
+      "block": "-",
+      "mission": 1,
+      "body": {
+       "type": "scout.answered",
+       "content": {
+        "tool": "fill",
+        "changed": [],
+        "refused": [
+         {
+          "block": "1.1"
+         }
+        ],
+        "input": {
+         "selector": "logic",
+         "name": "k",
+         "value": 2
+        }
+       }
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "fill sets a value left open, and the block that reads it passes on it",
+  "proves": [
+   "composer/scout-tools/fill.1"
+  ],
+  "strategy": {
+   "agentix": 1,
+   "name": "open-size",
+   "directions": "A case of the agent channel.",
+   "explore": {
+    "every": "1h"
+   },
+   "connections": {
+    "size": {
+     "value": {
+      "type": "number",
+      "minimum": 50,
+      "maximum": 150
+     },
+     "set_by": "open"
+    }
+   },
+   "tree": {
+    "type": "line",
+    "title": "top",
+    "children": [
+     {
+      "type": "logic",
+      "title": "use size",
+      "pass": "size >= 50"
+     }
+    ]
+   }
+  },
+  "script": [
+   {
+    "take": {
+     "kind": "mission",
+     "id": "m1",
+     "mission": 1
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "agent",
+     "id": "a1",
+     "mission": 1,
+     "tool": "fill",
+     "input": {
+      "selector": "#use-size",
+      "name": "size",
+      "value": 80
+     }
+    }
+   },
+   "next"
+  ],
+  "expect": [
+   {
+    "answer": "commit",
+    "outbox": []
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "scout",
+      "block": "-",
+      "mission": 1,
+      "body": {
+       "type": "scout.answered",
+       "content": {
+        "tool": "fill",
+        "changed": [
+         "1.1"
+        ],
+        "refused": [],
+        "input": {
+         "selector": "#use-size",
+         "name": "size",
+         "value": 80
+        }
+       }
+      }
+     }
+    ],
+    "lines": [
+     {
+      "block": "1.1",
+      "to": "spent"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "select, read, fill and set queue in the mailbox, and each is answered in the order it came",
+  "proves": [
+   "composer/agent-channel.6",
+   "composer/scout-tools/select.1",
+   "composer/scout-tools/read.1",
+   "composer/scout-tools/fill.3",
+   "composer/scout-tools/set.3"
+  ],
+  "strategy": {
+   "agentix": 1,
+   "name": "tools",
+   "directions": "A case of the agent channel.",
+   "explore": {
+    "every": "1h"
+   },
+   "connections": {
+    "size": {
+     "value": {
+      "type": "number",
+      "minimum": 50,
+      "maximum": 150
+     },
+     "set_by": "scout"
+    }
+   },
+   "tree": {
+    "type": "line",
+    "title": "top",
+    "children": [
+     {
+      "type": "logic",
+      "title": "pick size",
+      "asks_scout": "size",
+      "directions": "Pick a size between 50 and 150.",
+      "ask": {
+       "deadline": "20s",
+       "catch": "end_group"
+      }
+     },
+     {
+      "type": "logic",
+      "title": "hold",
+      "pass": "false"
+     }
+    ]
+   }
+  },
+  "script": [
+   {
+    "take": {
+     "kind": "mission",
+     "id": "m1",
+     "mission": 1
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "agent",
+     "id": "a1",
+     "mission": 1,
+     "tool": "select",
+     "input": {
+      "selector": "logic"
+     }
+    }
+   },
+   {
+    "take": {
+     "kind": "agent",
+     "id": "a2",
+     "mission": 1,
+     "tool": "read",
+     "input": {
+      "selector": "logic"
+     }
+    }
+   },
+   {
+    "take": {
+     "kind": "agent",
+     "id": "a3",
+     "mission": 1,
+     "tool": "fill",
+     "input": {
+      "selector": "#pick-size",
+      "name": "size",
+      "value": 80
+     }
+    }
+   },
+   {
+    "take": {
+     "kind": "agent",
+     "id": "a4",
+     "mission": 1,
+     "tool": "set",
+     "input": {
+      "selector": "logic",
+      "property": "active",
+      "value": true
+     }
+    }
+   },
+   "next",
+   "next",
+   "next",
+   "next"
+  ],
+  "expect": [
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "scout",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.asked",
+       "content": {
+        "block": "1.1",
+        "to": "scout"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox_has": [
+     {
+      "to": "scout",
+      "block": "-",
+      "body": {
+       "type": "agent.read",
+       "content": {
+        "tool": "select",
+        "input": {
+         "selector": "logic"
+        }
+       }
+      }
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox_has": [
+     {
+      "to": "scout",
+      "block": "-",
+      "body": {
+       "type": "agent.read",
+       "content": {
+        "tool": "read",
+        "input": {
+         "selector": "logic"
+        }
+       }
+      }
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox_has": [
+     {
+      "to": "scout",
+      "block": "-",
+      "mission": 1,
+      "body": {
+       "type": "scout.answered",
+       "content": {
+        "tool": "fill",
+        "changed": [
+         "1.1"
+        ],
+        "refused": [],
+        "input": {
+         "selector": "#pick-size",
+         "name": "size",
+         "value": 80
+        }
+       }
+      }
+     }
+    ],
+    "lines": [
+     {
+      "block": "1.1",
+      "to": "passed"
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox_has": [
+     {
+      "to": "scout",
+      "block": "-",
+      "mission": 1,
+      "body": {
+       "type": "scout.answered",
+       "content": {
+        "tool": "set",
+        "changed": [
+         "1.1",
+         "1.2"
+        ],
+        "refused": [],
+        "input": {
+         "selector": "logic",
+         "property": "active",
+         "value": true
+        }
+       }
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "a fill that reaches two blocks answers with the one it changed and the one it refused, with the reason",
+  "proves": [
+   "composer/agent-channel.7"
+  ],
+  "strategy": {
+   "agentix": 1,
+   "name": "two-picks",
+   "directions": "A case of the agent channel.",
+   "explore": {
+    "every": "1h"
+   },
+   "connections": {
+    "a": {
+     "value": {
+      "type": "number",
+      "minimum": 50,
+      "maximum": 150
+     },
+     "set_by": "scout"
+    },
+    "b": {
+     "value": {
+      "type": "number",
+      "minimum": 50,
+      "maximum": 150
+     },
+     "set_by": "scout"
+    }
+   },
+   "tree": {
+    "type": "line",
+    "title": "top",
+    "children": [
+     {
+      "type": "logic",
+      "title": "pick a",
+      "asks_scout": "a",
+      "directions": "Pick a.",
+      "ask": {
+       "deadline": "20s",
+       "catch": "end_group"
+      }
+     },
+     {
+      "type": "logic",
+      "title": "pick b",
+      "asks_scout": "b",
+      "directions": "Pick b.",
+      "ask": {
+       "deadline": "20s",
+       "catch": "end_group"
+      }
+     }
+    ]
+   }
+  },
+  "script": [
+   {
+    "take": {
+     "kind": "mission",
+     "id": "m1",
+     "mission": 1
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "agent",
+     "id": "a1",
+     "mission": 1,
+     "tool": "fill",
+     "input": {
+      "selector": "logic",
+      "name": "a",
+      "value": 80
+     }
+    }
+   },
+   "next"
+  ],
+  "expect": [
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "scout",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.asked",
+       "content": {
+        "block": "1.1",
+        "to": "scout"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "scout",
+      "block": "-",
+      "mission": 1,
+      "body": {
+       "type": "scout.answered",
+       "content": {
+        "tool": "fill",
+        "changed": [
+         "1.1"
+        ],
+        "refused": [
+         {
+          "block": "1.2"
+         }
+        ],
+        "input": {
+         "selector": "logic",
+         "name": "a",
+         "value": 80
+        }
+       }
+      }
+     },
+     {
+      "to": "scout",
+      "block": "1.2",
+      "mission": 1,
+      "body": {
+       "type": "block.asked",
+       "content": {
+        "block": "1.2",
+        "title": "pick b",
+        "directions": "Pick b.",
+        "values": {},
+        "deadline": 20000,
+        "to": "scout"
+       }
+      }
+     }
+    ],
+    "lines": [
+     {
+      "block": "1.1",
+      "to": "passed"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "a set reaches every block its selector finds, and a property other than active is refused",
+  "proves": [
+   "composer/scout-tools/set.1",
+   "composer/scout-tools/set.2"
+  ],
+  "strategy": {
+   "agentix": 1,
+   "name": "switch-off",
+   "directions": "A case of the agent channel.",
+   "explore": {
+    "every": "1h"
+   },
+   "connections": {},
+   "tree": {
+    "type": "line",
+    "title": "top",
+    "children": [
+     {
+      "type": "logic",
+      "title": "first",
+      "pass": "false"
+     },
+     {
+      "type": "logic",
+      "title": "second",
+      "pass": "false"
+     }
+    ]
+   }
+  },
+  "script": [
+   {
+    "take": {
+     "kind": "mission",
+     "id": "m1",
+     "mission": 1
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "agent",
+     "id": "a1",
+     "mission": 1,
+     "tool": "set",
+     "input": {
+      "selector": "logic",
+      "property": "active",
+      "value": false
+     }
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "agent",
+     "id": "a2",
+     "mission": 1,
+     "tool": "set",
+     "input": {
+      "selector": "logic",
+      "property": "title",
+      "value": "x"
+     }
+    }
+   },
+   "next"
+  ],
+  "expect": [
+   {
+    "answer": "commit",
+    "outbox": []
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "scout",
+      "block": "-",
+      "mission": 1,
+      "body": {
+       "type": "scout.answered",
+       "content": {
+        "tool": "set",
+        "changed": [
+         "1.1",
+         "1.2"
+        ],
+        "refused": [],
+        "input": {
+         "selector": "logic",
+         "property": "active",
+         "value": false
+        }
+       }
+      }
+     }
+    ],
+    "notes_has": [
+     "set by scout"
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "scout",
+      "block": "-",
+      "mission": 1,
+      "body": {
+       "type": "scout.answered",
+       "content": {
+        "tool": "set",
+        "changed": [],
+        "refused": [
+         {
+          "block": "1.1"
+         },
+         {
+          "block": "1.2"
+         }
+        ],
+        "input": {
+         "selector": "logic",
+         "property": "title",
+         "value": "x"
+        }
+       }
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "a pick holds for its own mission only: another mission still waits for its own answer",
+  "proves": [
+   "composer/scout-tools/fill.5"
+  ],
+  "strategy": {
+   "agentix": 1,
+   "name": "pick-size",
+   "directions": "A case of the agent channel.",
+   "explore": {
+    "every": "1h"
+   },
+   "connections": {
+    "size": {
+     "value": {
+      "type": "number",
+      "minimum": 50,
+      "maximum": 150
+     },
+     "set_by": "scout"
+    }
+   },
+   "tree": {
+    "type": "line",
+    "title": "top",
+    "children": [
+     {
+      "type": "logic",
+      "title": "pick size",
+      "asks_scout": "size",
+      "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
+      "ask": {
+       "deadline": "20s",
+       "catch": "end_group"
+      }
+     },
+     {
+      "type": "logic",
+      "title": "after",
+      "pass": "size >= 50"
+     }
+    ]
+   }
+  },
+  "script": [
+   {
+    "take": {
+     "kind": "mission",
+     "id": "m1",
+     "mission": 1
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "mission",
+     "id": "m2",
+     "mission": 2
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "agent",
+     "id": "a1",
+     "mission": 1,
+     "tool": "fill",
+     "input": {
+      "selector": "#pick-size",
+      "name": "size",
+      "value": 80
+     }
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "agent",
+     "id": "a2",
+     "mission": 2,
+     "tool": "fill",
+     "input": {
+      "selector": "#pick-size",
+      "name": "size",
+      "value": 100
+     }
+    }
+   },
+   "next"
+  ],
+  "expect": [
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "scout",
+      "block": "1.1",
+      "mission": 1,
+      "body": {
+       "type": "block.asked",
+       "content": {
+        "block": "1.1",
+        "to": "scout"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "scout",
+      "block": "1.1",
+      "mission": 2,
+      "body": {
+       "type": "block.asked",
+       "content": {
+        "block": "1.1",
+        "to": "scout"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "scout",
+      "block": "-",
+      "mission": 1,
+      "body": {
+       "type": "scout.answered",
+       "content": {
+        "tool": "fill",
+        "changed": [
+         "1.1"
+        ],
+        "refused": [],
+        "input": {
+         "selector": "#pick-size",
+         "name": "size",
+         "value": 80
+        }
+       }
+      }
+     }
+    ],
+    "lines": [
+     {
+      "mission": 1,
+      "block": "1.1",
+      "to": "spent"
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "scout",
+      "block": "-",
+      "mission": 2,
+      "body": {
+       "type": "scout.answered",
+       "content": {
+        "tool": "fill",
+        "changed": [
+         "1.1"
+        ],
+        "refused": [],
+        "input": {
+         "selector": "#pick-size",
+         "name": "size",
+         "value": 100
+        }
+       }
+      }
+     }
+    ],
+    "lines": [
+     {
+      "mission": 2,
+      "block": "1.1",
+      "to": "spent"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "the scout's set on a block with a trade open sends the door no ask",
+  "proves": [
+   "composer/agent-channel.8"
+  ],
+  "strategy": {
+   "agentix": 1,
+   "name": "buy-and-stop",
+   "directions": "A case of the agent channel.",
+   "explore": {
+    "every": "1h"
+   },
+   "connections": {
+    "venue": {
+     "trade": "binance",
+     "mode": "spot",
+     "assets": [
+      "binance:SOL",
+      "binance:USDT"
+     ]
+    }
+   },
+   "tree": {
+    "type": "line",
+    "title": "trend",
+    "children": [
+     {
+      "type": "order",
+      "title": "buy",
+      "via": "venue",
+      "bound": "once",
+      "fields": {
+       "side": "buy",
+       "type": "market",
+       "qty": {
+        "cel": "1.0"
+       }
+      },
+      "ask": {
+       "deadline": "1h",
+       "catch": "up"
+      }
+     },
+     {
+      "type": "order",
+      "title": "stop",
+      "via": "venue",
+      "bound": "once",
+      "fields": {
+       "side": "sell",
+       "type": "stop_loss",
+       "qty": {
+        "cel": "1.0"
+       },
+       "trigger_price": {
+        "cel": "1.0"
+       }
+      },
+      "ask": {
+       "deadline": "1h",
+       "catch": "up"
+      }
+     }
+    ]
+   }
+  },
+  "script": [
+   {
+    "take": {
+     "kind": "mission",
+     "id": "m1",
+     "mission": 1
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "agent",
+     "id": "a1",
+     "mission": 1,
+     "tool": "set",
+     "input": {
+      "selector": "order",
+      "property": "active",
+      "value": false
+     }
+    }
+   },
+   "next"
+  ],
+  "expect": [
+   {
+    "answer": "commit",
+    "outbox_has": [
+     {
+      "to": "door",
+      "block": "1.1"
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox_has": [
+     {
+      "to": "scout",
+      "block": "-",
+      "mission": 1,
+      "body": {
+       "type": "scout.answered",
+       "content": {
+        "tool": "set",
+        "changed": [
+         "1.1",
+         "1.2"
+        ],
+        "refused": [],
+        "input": {
+         "selector": "order",
+         "property": "active",
+         "value": false
+        }
+       }
+      }
+     }
+    ],
+    "outbox_none": [
+     "door"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "a holding with no stop resting is reported to you, not the scout, while the scout is down",
+  "proves": [
+   "composer/overview.12",
+   "composer/overview.18"
+  ],
+  "strategy": {
+   "agentix": 1,
+   "name": "buy-and-stop",
+   "directions": "A case of the agent channel.",
+   "explore": {
+    "every": "1h"
+   },
+   "connections": {
+    "venue": {
+     "trade": "binance",
+     "mode": "spot",
+     "assets": [
+      "binance:SOL",
+      "binance:USDT"
+     ]
+    },
+    "stop_price": {
+     "value": {
+      "type": "number"
+     },
+     "set_by": "written",
+     "is": 1
+    }
+   },
+   "tree": {
+    "type": "line",
+    "title": "trend",
+    "children": [
+     {
+      "type": "order",
+      "title": "buy",
+      "via": "venue",
+      "bound": "once",
+      "fields": {
+       "side": "buy",
+       "type": "market",
+       "qty": {
+        "cel": "1.0"
+       }
+      },
+      "ask": {
+       "deadline": "1h",
+       "catch": "up"
+      }
+     },
+     {
+      "type": "order",
+      "title": "stop",
+      "via": "venue",
+      "bound": "once",
+      "fields": {
+       "side": "sell",
+       "type": "stop_loss",
+       "qty": {
+        "cel": "1.0"
+       },
+       "trigger_price": {
+        "cel": "stop_price"
+       }
+      },
+      "ask": {
+       "deadline": "1h",
+       "catch": "end_group"
+      },
+      "directions": "Explain the missing stop."
+     }
+    ]
+   }
+  },
+  "script": [
+   {
+    "take": {
+     "kind": "mission",
+     "id": "m1",
+     "mission": 1
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "door",
+     "id": "d-done-$last_ask",
+     "ask": "$last_ask",
+     "status": "done",
+     "filled": "1"
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "scout_state",
+     "id": "s1",
+     "scout_down": true
+    }
+   },
+   {
+    "take": {
+     "kind": "door",
+     "id": "d-refused-$last_ask",
+     "ask": "$last_ask",
+     "status": "refused",
+     "reason": "no funds"
+    }
+   },
+   "next"
+  ],
+  "expect": [
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "door",
+      "block": "1.1"
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "door",
+      "block": "1.2"
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox_has": [
+     {
+      "to": "journal",
+      "body": {
+       "type": "block.failed",
+       "content": {
+        "error": {
+         "kind": "no_stop"
+        },
+        "to": "user",
+        "title": "stop",
+        "directions": "Explain the missing stop.",
+        "values": {
+         "stop_price": 1
+        }
+       }
+      }
+     }
+    ],
+    "outbox_none": [
+     "scout"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "a holding with no stop resting is reported to the scout while the scout is up",
+  "proves": [
+   "composer/overview.12"
+  ],
+  "strategy": {
+   "agentix": 1,
+   "name": "buy-and-stop",
+   "directions": "A case of the agent channel.",
+   "explore": {
+    "every": "1h"
+   },
+   "connections": {
+    "venue": {
+     "trade": "binance",
+     "mode": "spot",
+     "assets": [
+      "binance:SOL",
+      "binance:USDT"
+     ]
+    },
+    "stop_price": {
+     "value": {
+      "type": "number"
+     },
+     "set_by": "written",
+     "is": 1
+    }
+   },
+   "tree": {
+    "type": "line",
+    "title": "trend",
+    "children": [
+     {
+      "type": "order",
+      "title": "buy",
+      "via": "venue",
+      "bound": "once",
+      "fields": {
+       "side": "buy",
+       "type": "market",
+       "qty": {
+        "cel": "1.0"
+       }
+      },
+      "ask": {
+       "deadline": "1h",
+       "catch": "up"
+      }
+     },
+     {
+      "type": "order",
+      "title": "stop",
+      "via": "venue",
+      "bound": "once",
+      "fields": {
+       "side": "sell",
+       "type": "stop_loss",
+       "qty": {
+        "cel": "1.0"
+       },
+       "trigger_price": {
+        "cel": "stop_price"
+       }
+      },
+      "ask": {
+       "deadline": "1h",
+       "catch": "end_group"
+      },
+      "directions": "Explain the missing stop."
+     }
+    ]
+   }
+  },
+  "script": [
+   {
+    "take": {
+     "kind": "mission",
+     "id": "m1",
+     "mission": 1
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "door",
+     "id": "d-done-$last_ask",
+     "ask": "$last_ask",
+     "status": "done",
+     "filled": "1"
+    }
+   },
+   "next",
+   {
+    "take": {
+     "kind": "door",
+     "id": "d-refused-$last_ask",
+     "ask": "$last_ask",
+     "status": "refused",
+     "reason": "no funds"
+    }
+   },
+   "next"
+  ],
+  "expect": [
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "door",
+      "block": "1.1"
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox": [
+     {
+      "to": "door",
+      "block": "1.2"
+     }
+    ]
+   },
+   {
+    "answer": "commit",
+    "outbox_has": [
+     {
+      "to": "scout",
+      "body": {
+       "type": "block.failed",
+       "content": {
+        "error": {
+         "kind": "no_stop"
+        },
+        "to": "scout",
+        "title": "stop",
+        "directions": "Explain the missing stop.",
+        "values": {
+         "stop_price": 1
+        }
+       }
+      }
+     }
+    ]
+   }
+  ]
+ }
+]

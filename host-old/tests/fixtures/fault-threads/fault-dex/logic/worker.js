@@ -136,7 +136,7 @@ async function trade(called, env) {
     return { reply: report };
   });
   const outcome = await decide;
-  if (outcome.push) publish("orders.{orb}.report", [{ id: `${outcome.push.action_id}:pushed`, time: outcome.push.at, body: outcome.push }]);
+  if (outcome.push) publish("orders.{orb}.report", [outcome.push], { time: outcome.push.at });
   if (outcome.hang) await hang();
   if (outcome.slow) {
     // It keeps going after the caller gave up. This is the message that arrives late.
@@ -252,7 +252,7 @@ export default thread(venue({
     if (room !== "clock.1s") return;
     const t = Math.floor(Date.now() / 3_600_000) * 3_600_000 - 3_600_000;
     try {
-      publish("market.fault-dex.x:pushed%2Dok-x:USDC.bar.1h", [{ id: String(t), time: t, visible_at: t + 3_600_000, body: { open: 100, high: 101, low: 99, close: 100, volume: 1 } }]);
+      publish("market.fault-dex.x:pushed%2Dok-x:USDC.bar.1h", [{ time: t, open: 100, high: 101, low: 99, close: 100, volume: 1 }], { time: t, visible_at: t + 3_600_000 });
     } catch {}
   },
 }));

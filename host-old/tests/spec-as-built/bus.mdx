@@ -40,7 +40,7 @@ One primitive: **a message on a subject.** Everything else is a pattern on top o
 
 | Pattern | For |
 |---|---|
-| **Publish** | a bar closed, a fill, a journal entry, news |
+| **Publish** | a bar closed, news |
 | **Request and reply** | an MCP call, a command to the door. The request names the subject its reply comes back on |
 | **Latest value** | quotes, order books |
 | **Durable log** | anything that must arrive |
@@ -81,7 +81,6 @@ Names with dots, read from left to right, with wildcards for subscribing:
 | `orders.<orb>.report` | the trading thread, for each action it reports on |
 | `statement.<orb>` | the network thread, or the paper venue on a paper orb |
 | `data.<thread>.<topic>` | a data thread, such as `data.cryptonews.ETH` |
-| `journal.<sector>.<type>` | the owner of each entry type, after it is written |
 
 A [list of assets](/modes/assets) is one word in a subject: its parts join with `-`, and a `-`, `.`, `%` or `*` inside a name is percent-encoded. `market.*.binance:ETH-binance:USDC.bar.1h` subscribes to that list's hourly bars from every venue. An orb's threads see only their own orb's `orders` and `statement` subjects.
 
@@ -89,7 +88,7 @@ A [list of assets](/modes/assets) is one word in a subject: its parts join with 
 
 | | Must arrive | Latest wins |
 |---|---|---|
-| For | bars closing, order reports, statements, journal entries, data | quotes, order books |
+| For | bars closing, order reports, statements, data | quotes, order books |
 | Kept | in a durable log, in order | only the newest value |
 | A subscriber that was away | catches up from the last `seq` it read | gets the newest value |
 | A slow subscriber | falls behind on its own and catches up | skips to the newest |

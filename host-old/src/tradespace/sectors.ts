@@ -64,7 +64,7 @@ export function archiveSector(db: Database, id: number): Sector {
 export function setPolicy(db: Database, id: number, policy: unknown) {
   db.transaction(() => {
     db.query("UPDATE sectors SET policy = ? WHERE id = ?").run(JSON.stringify(policy), id);
-    append(db, { sector_id: id, type: "policy.changed", by: { kind: "user" }, content: { scope: { kind: "sector", id }, policy } });
+    append(db, { sector_id: id, mission_id: null, type: "policy.changed", by: { kind: "user" }, content: { scope: { kind: "sector", id }, policy } });
   }).immediate();
   return policy;
 }

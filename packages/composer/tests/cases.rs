@@ -126,7 +126,12 @@ fn agrees<T: serde::de::DeserializeOwned>(schema: &str, samples: &[(Value, bool)
 
 #[test]
 fn event_agrees_with_its_schema() {
+    // proves: composer/overview.13
     agrees::<shapes::Event>("composer.event", &[
+        (json!({ "kind": "scout_state", "id": "s1", "scout_down": true }), true),
+        (json!({ "kind": "scout_state", "id": "s2", "scout_down": false }), true),
+        (json!({ "kind": "scout_state", "id": "s3" }), false),
+        (json!({ "kind": "scout_state", "id": "s4", "scout_down": true, "extra": 1 }), false),
         (json!({ "kind": "data", "id": "e1", "room": "market.binance.x.bar.1h", "items": [{ "id": "1", "time": 1, "body": { "close": 1.0 } }] }), true),
         (json!({ "kind": "data", "id": "e1", "room": "r", "error": { "kind": "venue_down", "message": "x" } }), true),
         (json!({ "kind": "door", "id": "e2", "ask": "a1", "status": "resting" }), true),
@@ -918,6 +923,7 @@ fn the_listeners_are_known_at_load() {
 /// door answers and an agent's call arrive while a gather is out: each is taken after it, in order, and journaled.
 // proves: composer/runtime.13
 #[test]
+// proves: composer/agent-channel.6, composer/agent-channel.7
 fn a_door_or_agent_event_is_never_merged_or_dropped() {
     use agentix_composer::{answer, load, next, take};
     let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/runtime-cycle.json")).unwrap()).unwrap();
@@ -934,14 +940,16 @@ fn a_door_or_agent_event_is_never_merged_or_dropped() {
     assert!(take(&json!({ "kind": "agent", "id": "ag", "mission": 1, "tool": "fill", "input": {} }).to_string()).is_empty());
     let answered: Value = serde_json::from_str(&answer(&json!({ "answers": [{ "connection": "sma", "answered_at": 300_500, "output": 103.0 }] }).to_string())).unwrap();
     assert_eq!(answered["answer"], "commit", "{answered}");
-    // Each event is noted in its cycle's trace, not dropped. The journal has no room type for an event no block waits on
-    // (room.journal), so nothing goes to the outbox for it.
+    // Door events are noted; an agent call to an unknown mission receives a refusal.
     for event in ["dd", "dd2", "ag"] {
         let commit: Value = serde_json::from_str(&next()).unwrap();
         assert_eq!(commit["answer"], "commit", "{commit}");
-        let text = if event == "ag" { "isn't run here" } else { "no block waits on that answer" };
-        assert!(commit["trace"]["notes"].to_string().contains(text), "the {event} event is noted, not dropped: {commit}");
-        assert_eq!(commit["outbox"], json!([]), "{commit}");
+        if event == "ag" {
+            assert!(commit["outbox"].as_array().unwrap().iter().any(|a| a["to"] == "scout" && a["body"]["content"]["refused"][0]["reason"].as_str().is_some_and(|reason| reason.contains("mission"))), "the call is refused: {commit}");
+        } else {
+            assert!(commit["trace"]["notes"].to_string().contains("no block waits on that answer"), "the {event} event is noted: {commit}");
+            assert_eq!(commit["outbox"], json!([]), "{commit}");
+        }
     }
     assert_eq!(serde_json::from_str::<Value>(&next()).unwrap()["answer"], "idle");
 }
@@ -1339,4 +1347,162 @@ fn a_failed_child_keeps_the_writes_its_earlier_siblings_staged() {
     assert!(result.trace.iter().any(|line| line.starts_with("1 failed")), "the failure reaches the top: {:?}", result.trace);
     assert!(result.outbox.iter().all(|a| format!("{:?}", a.to) == "Scout"), "no door order goes out for the failed child: {:?}", result.outbox);
     assert_eq!(result.outbox.len(), 1, "only the failure reaches the scout (composer rule 18): {:?}", result.outbox);
+}
+
+// ── agent-channel.json: the scout's messages and tools through the composer's calls (build plan 6.7d) ──
+
+/// Whether `actual` has every field `expected` names with the same value, at every depth. An array must be the same length, and
+/// each of its items must match.
+fn deep_match(actual: &Value, expected: &Value) -> bool {
+    match (actual, expected) {
+        (Value::Object(_), Value::Object(e)) => e.iter().all(|(key, value)| actual.get(key).is_some_and(|a| deep_match(a, value))),
+        (Value::Array(a), Value::Array(e)) => a.len() == e.len() && a.iter().zip(e).all(|(a, e)| deep_match(a, e)),
+        _ => actual == expected,
+    }
+}
+
+/// A fixture may require the entire body to match, while leaving generated envelope ids unspecified.
+fn agent_entry_matches(actual: &Value, expected: &Value) -> bool {
+    let mut partial = expected.clone();
+    let exact = partial.as_object_mut().and_then(|o| o.remove("body_exact")) == Some(Value::Bool(true));
+    deep_match(actual, &partial) && (!exact || actual.get("body") == partial.get("body"))
+}
+
+// proves: composer/agent-channel.7
+#[test]
+fn agent_case_matching_checks_named_values_and_every_array_item() {
+    let expected = json!({"body":{"content":{"changed":["1.1"],"refused":[{"block":"1.2","reason":"not open"}]}}});
+    let mut actual = expected.clone();
+    assert!(deep_match(&actual, &expected));
+    actual["body"]["content"]["refused"][0]["reason"] = json!("wrong reason");
+    assert!(!deep_match(&actual, &expected));
+    actual = expected.clone();
+    actual["body"]["content"]["changed"] = json!(["1.1", "1.3"]);
+    assert!(!deep_match(&actual, &expected));
+    let expected = json!({"body":{"type":"block.notified","content":{"block":"1.1"}},"body_exact":true});
+    let actual = json!({"body":{"type":"block.notified","content":{"block":"1.1","directions":"wrong"}}});
+    assert!(!agent_entry_matches(&actual, &expected), "an omitted, wrong body field must not pass an exact fixture");
+}
+
+// proves: composer/scout-tools/read.1
+#[test]
+fn scout_read_returns_previous_block_trace() {
+    let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/agent-channel.json")).unwrap()).unwrap();
+    let case = cases.iter().find(|c| c["name"].as_str().is_some_and(|n| n.starts_with("select, read, fill and set"))).unwrap();
+    let answers = execute(case);
+    let read: Value = serde_json::from_str(&answers[2]).unwrap();
+    let blocks = read["outbox"].as_array().unwrap().iter().find(|a| a["body"]["content"]["tool"] == "read").unwrap()["body"]["content"]["answer"].as_array().unwrap();
+    let block = blocks.iter().find(|b| b["number"] == "1.1").unwrap();
+    assert_eq!(block["fields"]["asks_scout"], "size", "read includes the block's configured fields: {block}");
+    assert!(block["trace"].as_array().is_some_and(|lines| lines.iter().any(|l| l["from"] == "idle" && l["to"] == "waiting")), "read must include the prior move: {block}");
+}
+
+// proves: composer/scout-tools/select.1, composer/scout-tools/read.1, composer/scout-tools/fill.3, composer/scout-tools/set.3
+#[test]
+fn scout_tool_calls_and_answers_fit_their_schemas() {
+    let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/agent-channel.json")).unwrap()).unwrap();
+    let case = cases.iter().find(|c| c["name"].as_str().is_some_and(|n| n.starts_with("select, read, fill and set"))).unwrap();
+    let mut checked = 0;
+    for answer in execute(case) {
+        let answer: Value = serde_json::from_str(&answer).unwrap();
+        for entry in answer["outbox"].as_array().into_iter().flatten() {
+            let content = &entry["body"]["content"];
+            let Some(tool) = content["tool"].as_str() else { continue };
+            let output = if tool == "select" || tool == "read" { content["answer"].clone() } else { json!({"changed":content["changed"],"refused":content["refused"]}) };
+            for (direction, value) in [("input", &content["input"]), ("output", &output)] {
+                let schema: Value = serde_json::from_str(&fs::read_to_string(spec().join(format!("schemas/scout.{tool}.{direction}.schema.json"))).unwrap()).unwrap();
+                let (mut schemas, mut compiler) = (boon::Schemas::new(), boon::Compiler::new());
+                compiler.add_resource("schema.json", schema).unwrap();
+                let index = compiler.compile("schema.json", &mut schemas).unwrap();
+                assert!(schemas.validate(value, index).is_ok(), "{tool} {direction}: {value}");
+            }
+            checked += 1;
+        }
+    }
+    assert_eq!(checked, 4);
+}
+
+/// Each answer is what its case says. The outbox is compared entry by entry, in full, as `expect` does: journal entries only
+/// when the case names one. `outbox_has` names entries the commit must hold, among others. `outbox_none` names the `to`s no
+/// entry may go to. Each `body` is matched by subset, so a case names the fields it proves and no more.
+fn expect_agent(name: &str, expected: &[Value], answers: &[String]) {
+    let got: Vec<Value> = answers.iter().map(|a| serde_json::from_str(a).unwrap()).collect();
+    assert_eq!(got.len(), expected.len(), "{name}: {} answers, {} expected: {got:?}", got.len(), expected.len());
+    for (i, (g, e)) in got.iter().zip(expected).enumerate() {
+        assert_eq!(g["answer"], e["answer"], "{name}, answer {i}: {g}");
+        if let Some(outbox) = e.get("outbox") {
+            let outbox = outbox.as_array().unwrap();
+            let journal_named = outbox.iter().any(|a| a["to"] == "journal");
+            let got_outbox: Vec<Value> = g["outbox"].as_array().unwrap().iter().filter(|a| journal_named || a["to"] != "journal").cloned().collect();
+            assert_eq!(got_outbox.len(), outbox.len(), "{name}, answer {i}: the outbox is {}", g["outbox"]);
+            for (a, ea) in got_outbox.iter().zip(outbox) {
+                assert!(agent_entry_matches(a, ea), "{name}, answer {i}: outbox entry {a} isn't {ea}");
+            }
+        }
+        for ea in e.get("outbox_has").and_then(Value::as_array).into_iter().flatten() {
+            let found = g["outbox"].as_array().unwrap().iter().any(|a| agent_entry_matches(a, ea));
+            assert!(found, "{name}, answer {i}: no outbox entry like {ea} in {}", g["outbox"]);
+        }
+        for to in e.get("outbox_none").and_then(Value::as_array).into_iter().flatten() {
+            let sent = g["outbox"].as_array().unwrap().iter().any(|a| a["to"] == *to);
+            assert!(!sent, "{name}, answer {i}: an entry goes to {to}: {}", g["outbox"]);
+        }
+        for line in e.get("lines").and_then(Value::as_array).into_iter().flatten() {
+            let lines = g["trace"]["lines"].as_array().unwrap();
+            assert!(lines.iter().any(|l| deep_match(l, line)), "{name}, answer {i}: no line {line} in {}", g["trace"]);
+        }
+        for text in e.get("notes_has").and_then(Value::as_array).into_iter().flatten() {
+            let text = text.as_str().unwrap();
+            let notes = g["trace"]["notes"].as_array().unwrap();
+            assert!(notes.iter().any(|n| n.as_str().unwrap().contains(text)), "{name}, answer {i}: no note with {text:?} in {}", g["trace"]["notes"]);
+        }
+    }
+}
+
+/// Every agent-channel case runs through the composer's calls as the host runs them, and gives the same answers twice (overview
+/// rule 20). Every case is checked, so one run shows each case that is out of date.
+#[test]
+fn every_agent_channel_case() {
+    let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/agent-channel.json")).unwrap()).unwrap();
+    assert!(cases.len() >= 18, "{} cases", cases.len());
+    let mut out_of_date: Vec<String> = vec![];
+    for case in &cases {
+        let name = case["name"].as_str().unwrap();
+        // A case whose events the composer refuses, or whose answers differ, is out of date; the others still run.
+        let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let first = execute(case);
+            assert_eq!(first, execute(case), "{name}: the same events gave different answers");
+            first
+        }));
+        let ok = match ran {
+            Ok(first) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| expect_agent(name, case["expect"].as_array().unwrap(), &first))).is_ok(),
+            Err(_) => false,
+        };
+        if !ok {
+            out_of_date.push(name.to_string());
+        }
+    }
+    assert!(out_of_date.is_empty(), "{} cases are out of date: {out_of_date:#?}", out_of_date.len());
+}
+
+/// Every journal entry the agent-channel cases make fits room.journal: its type is a narrative type, and its content is valid under
+/// that type. Only the entries the composer writes are checked; the case files' expected bodies are partial, by design.
+#[test]
+fn every_agent_channel_entry_fits_the_room_schema() {
+    let room: Value = serde_json::from_str(&fs::read_to_string(spec().join("schemas/room.journal.schema.json")).unwrap()).unwrap();
+    let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/agent-channel.json")).unwrap()).unwrap();
+    let mut entries: Vec<Value> = vec![];
+    for case in &cases {
+        for answer in execute(case) {
+            let answer: Value = serde_json::from_str(&answer).unwrap();
+            for a in answer["outbox"].as_array().into_iter().flatten() {
+                if a["body"].get("type").is_some() {
+                    entries.push(a["body"].clone());
+                }
+            }
+        }
+    }
+    assert!(entries.len() >= 100, "the cases make {} journal entries", entries.len());
+    let misfits: Vec<String> = entries.iter().filter_map(|e| journal_content_fits(&room, e).err()).collect();
+    assert!(misfits.is_empty(), "{} journal entries don't fit room.journal: {misfits:#?}", misfits.len());
 }

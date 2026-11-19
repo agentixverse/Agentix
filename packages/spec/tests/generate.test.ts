@@ -31,11 +31,6 @@ describe("data is copied as it is, even where it looks like a schema", () => {
     const schema = { const: { title: "x", description: "y" }, enum: [{ title: "a" }, { description: "b" }], required: ["title"] };
     expect(adapt(schema)).toEqual(schema);
   });
-
-  test("the x-strip marker is data", () => {
-    const schema = { type: "object", properties: {}, additionalProperties: false, "x-strip": true };
-    expect(adapt(schema)).toEqual(schema);
-  });
 });
 
 describe("tuples keep their exact length", () => {

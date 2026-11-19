@@ -1,9 +1,10 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { canonicalHash, type MoneyWire, move, row, sqlList } from "@agentix/kernel";
-import { ACTION_IN_FLIGHT, attachmentMachine, orbMachine, type OrbState } from "../lifecycle/machines";
+import { canonicalHash, type MoneyWire, move, row, rows, sqlList } from "@agentix/kernel";
+import { ACTION_IN_FLIGHT, attachmentMachine, MISSION_HOLDING, orbMachine, type OrbState } from "../lifecycle/machines";
 import { deploymentsReading, stopDeployments } from "../reflex/commands";
 import { append } from "../trading/journal";
+import { closeMission } from "../trading/positions";
 import { fitsNetwork, isSimulated, kindOf } from "../threads/manifest";
 import { tradesOnPaper } from "../threads/paper";
 import { byHash, installedRelease, type Release } from "../threads/releases";
@@ -217,7 +218,7 @@ export const connectFailed = (db: Database, id: number, reason: string) =>
 export function setPolicy(db: Database, orb: Orb, policy: unknown) {
   db.transaction(() => {
     db.query("UPDATE orbs SET policy = ? WHERE id = ?").run(JSON.stringify(policy), orb.id);
-    append(db, { sector_id: orb.sector_id, type: "policy.changed", by: { kind: "user" }, content: { scope: { kind: "orb", id: orb.id }, policy } });
+    append(db, { sector_id: orb.sector_id, mission_id: null, type: "policy.changed", by: { kind: "user" }, content: { scope: { kind: "orb", id: orb.id }, policy } });
   }).immediate();
   return policy;
 }
@@ -225,8 +226,14 @@ export function setPolicy(db: Database, orb: Orb, policy: unknown) {
 export function archiveOrb(db: Database, id: number): Orb {
   return db.transaction(() => {
     const orb = getOrb(db, id);
-    if (orb.state !== "archived") requireNothingOpen(db, id);
-    if (orb.state !== "archived") move(db, orbMachine, "orbs", id, orb.state, "archived");
+    if (orb.state !== "archived") {
+      const holding = row(z.object({ n: z.number() }), db.query(`SELECT COUNT(*) AS n FROM missions WHERE orb_id = ? AND state IN ${sqlList(MISSION_HOLDING)}`).get(id))?.n ?? 0;
+      if (holding) throw new Refusal(409, `${holding} open mission(s) depend on this`);
+      for (const m of rows(z.object({ id: z.number() }), db.query("SELECT id FROM missions WHERE orb_id = ? AND state = 'exploring'").all(id))) {
+        closeMission(db, m.id, { kind: "user" });
+      }
+      move(db, orbMachine, "orbs", id, orb.state, "archived");
+    }
     stopDeployments(db, id);
     return getOrb(db, id);
   }).immediate();

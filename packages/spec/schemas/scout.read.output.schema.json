@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "scout.read.output.schema.json",
+  "anyOf": [
+    {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "idle",
+              "listening",
+              "waiting",
+              "passed",
+              "spent",
+              "locked",
+              "failed"
+            ]
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "runs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "store": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "passed_at": {
+            "type": "integer"
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "trace": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "mission": {
+                  "type": "integer"
+                },
+                "block": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "string",
+                  "enum": [
+                    "idle",
+                    "listening",
+                    "waiting",
+                    "passed",
+                    "spent",
+                    "locked",
+                    "failed"
+                  ]
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "idle",
+                    "listening",
+                    "waiting",
+                    "passed",
+                    "spent",
+                    "locked",
+                    "failed"
+                  ]
+                }
+              },
+              "required": [
+                "mission",
+                "block",
+                "from",
+                "to"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "number",
+          "type",
+          "tags",
+          "state",
+          "active",
+          "runs",
+          "store",
+          "fields",
+          "trace"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "additionalProperties": false
+    }
+  ],
+  "title": "read, output"
+}

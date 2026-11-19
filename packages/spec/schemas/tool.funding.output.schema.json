@@ -37,8 +37,7 @@
         "interval_ms"
       ],
       "additionalProperties": false,
-      "description": "The next rate: `rate`, `at`, `interval_ms`.",
-      "x-strip": true
+      "description": "The next rate: `rate`, `at`, `interval_ms`."
     },
     "past": {
       "type": "array",
@@ -60,8 +59,7 @@
           "rate",
           "at"
         ],
-        "additionalProperties": false,
-        "x-strip": true
+        "additionalProperties": false
       },
       "description": "A list of `{ rate, at }`."
     }
@@ -71,6 +69,5 @@
     "past"
   ],
   "additionalProperties": false,
-  "title": "Funding",
-  "x-strip": true
+  "title": "Funding"
 }

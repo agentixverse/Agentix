@@ -3,6 +3,9 @@ title: "set"
 description: "The scout's tool for setting a property on the blocks a selector finds."
 ---
 
+import InputFields from "/snippets/schema/scout.set.input.mdx";
+import OutputFields from "/snippets/schema/scout.set.output.mdx";
+
 <Note>**Settled, not built.** Build plan 6.7d. [How to read the spec](/reference/conventions).</Note>
 
 `set(selector, property, value)` sets a property on every block the selector finds, where it may be set.
@@ -21,6 +24,14 @@ set("#bad-news", "active", false)
 | | `property` | `active`. Every other property belongs to the tree, the strategy or the runtime, and setting it is refused |
 | | `value` | the value to set |
 | Output | | each block changed, and each refused with the reason |
+
+### Input shape
+
+<InputFields />
+
+### Output shape
+
+<OutputFields />
 
 ## Rules
 

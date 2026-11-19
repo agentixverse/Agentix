@@ -27,9 +27,9 @@ import Manifest from "/snippets/schema/manifest.mdx";
   "account": "Reads your balances and orders, and places and cancels spot orders. It can't withdraw.",
   "hosts": ["https://api.binance.com"],
   "permissions": ["storage::isolated", "store", "secrets"],
-  "rooms": { "data.binance.funding-alerts": { "body": { "type": "object" }, "max": 100 } },
+  "rooms": { "data.binance.funding-alerts": { "body": { "type": "object" } } },
   "tools": { "fee_tier": { "input": { "type": "object" }, "output": { "type": "object" }, "pure": false } },
-  "listens": ["clock.1m", "clock.1h"],
+  "listens": [{ "room": "clock.1m", "last": 1 }, { "room": "clock.1h", "last": 1 }],
   "calls": ["oracle.quote"]
 }
 ```

@@ -1,5 +1,5 @@
 // Build plan 1.3: the old bus, which stays for the shipped threads until 6.2c. Build plan 6.2a: rooms,
-// calls, the gate, clock rooms and the Listener, against docs/reference/threads/rooms/overview.mdx,
+// calls, the gate and clock rooms; 6.7e: a message is a list, newest first, replaced whole, against docs/reference/threads/rooms/overview.mdx,
 // rooms/clock.mdx, tools/overview.mdx and errors.mdx.
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
@@ -12,7 +12,7 @@ import { clockFor, clockMs, startClockRooms } from "../src/infrastructure/clock"
 import { HOST_ROOMS, impliedRooms } from "../src/infrastructure/declared";
 import { Manifest } from "../src/threads/manifest";
 import { createGates } from "../src/infrastructure/gate";
-import { createRooms, type Declared, lastOf, Listener, RoomRefused, type RoomMessage } from "../src/infrastructure/rooms";
+import { createRooms, type Declared, RoomRefused, type RoomMessage } from "../src/infrastructure/rooms";
 import { CallRefused, createTools, type Delivered, type ToolSpec } from "../src/infrastructure/tools";
 import { createSandboxes, socketFolder } from "../src/sandbox/sandboxes";
 
@@ -104,96 +104,131 @@ describe("seeing it", () => {
   });
 });
 
-// ── Build plan 6.2a: rooms, the Listener, calls, the gate, clock rooms ──
+// ── Build plan 6.2a and 6.7e: rooms, calls, the gate, clock rooms ──
 
 const z4 = (body: unknown) => (typeof body === "object" && body !== null && "close" in body ? null : "needs close");
 const DECLARED: Declared[] = [
-  { thread: "binance", pattern: "market.binance.{assets}.bar.{interval}", check: z4, max: 1000 },
-  { thread: "binance", pattern: "orders.{orb}.report", check: () => null, max: 1000 },
-  { thread: "noaa", pattern: "data.noaa.rainfall.{city}", check: () => null, max: 500, history: "rainfall_history" },
+  { thread: "binance", pattern: "market.binance.{assets}.bar.{interval}", check: z4 },
+  { thread: "binance", pattern: "orders.{orb}.report", check: () => null },
+  { thread: "noaa", pattern: "data.noaa.rainfall.{city}", check: () => null, history: "rainfall_history" },
   ...HOST_ROOMS,
 ];
 const SOL = "market.binance.binance:SOL-binance:USDT.bar.1h";
 const BINANCE = { thread: "binance", orb: 7, source: "binance@1.2.0" };
-const barItem = (n: number, body: unknown = { close: n }) => ({ id: String(n), time: n, body });
+/** A list of bars, newest first: bars(3, 1) is [3, 2, 1]. */
+const bars = (...ns: number[]) => ns.map((n) => ({ time: n, close: n }));
+const at = (time: number, visible_at?: number) => ({ time, ...(visible_at === undefined ? {} : { visible_at }) });
+const body = (m: RoomMessage | null | undefined) => (m && "body" in m ? m.body : null);
 
 function roomsWorld(o: { now?: () => number } = {}) {
   const wanted: { thread: string; wanted: { room: string; last: number }[] }[] = [];
   const events: string[] = [];
-  const r = createRooms({ declared: () => DECLARED, log: (e) => void events.push(e), onWanted: (thread, w) => void wanted.push({ thread, wanted: w }), ...o });
+  let t = 1;
+  const r = createRooms({ declared: () => DECLARED, log: (e) => void events.push(e), onWanted: (thread, w) => void wanted.push({ thread, wanted: w }), now: o.now ?? (() => t++) });
   return { r, wanted, events };
 }
 
 describe("rooms", () => {
-  test("a message is a list of recent items, oldest first, kept as the room's newest", async () => {
+  test("a message is a list, newest first, in the envelope; a new one replaces the last whole", async () => {
     // proves: threads/rooms/overview.1, threads/rooms/overview.10
     const { r } = roomsWorld();
-    r.publish(BINANCE, SOL, [barItem(1), barItem(2)]);
-    r.publish(BINANCE, SOL, [barItem(2), barItem(3)]);
+    r.publish(BINANCE, SOL, bars(2, 1), at(2));
+    r.publish(BINANCE, SOL, bars(3, 2, 1), at(3, 4));
     const newest = r.newest(SOL)!;
-    expect("items" in newest && newest.items.map((i) => i.id)).toEqual(["2", "3"]);
-    expect(newest).toMatchObject({ room: SOL, source: "binance@1.2.0" });
+    expect(newest).toMatchObject({ room: SOL, source: "binance@1.2.0", time: 3, visible_at: 4 });
+    expect(body(newest)).toEqual(bars(3, 2, 1));
+    expect("items" in newest).toBe(false);
+  });
+
+  test("visible_at is left out when it is the same as time", () => {
+    // proves: threads/rooms/overview.1
+    const { r } = roomsWorld();
+    expect("visible_at" in r.publish(BINANCE, SOL, bars(1), at(1, 1))).toBe(false);
   });
 
   test("a new listener is handed the newest message at once", async () => {
     // proves: threads/rooms/overview.7
     const { r } = roomsWorld();
-    r.publish(BINANCE, SOL, [barItem(1)]);
+    r.publish(BINANCE, SOL, bars(1), at(1));
     const got: unknown[] = [];
-    r.subscribe(SOL, { last: 5, who: "host" }, (m) => void got.push(m));
+    r.subscribe(SOL, { last: 5, who: "host" }, (m) => void got.push(body(m)));
     await r.drain();
-    expect(got).toHaveLength(1);
+    expect(got).toEqual([bars(1)]);
   });
 
   test("a publish to a room the thread never declared is refused; so is one in another thread's room", () => {
     // proves: threads/rooms/overview.8, threads/rooms/overview.11
     const { r } = roomsWorld();
-    expect(() => r.publish(BINANCE, "market.binance.x.quote", [barItem(1)])).toThrow(RoomRefused);
-    expect(() => r.publish(BINANCE, "data.noaa.rainfall.miami", [barItem(1)])).toThrow(/didn't declare/);
+    expect(() => r.publish(BINANCE, "market.binance.x.quote", bars(1), at(1))).toThrow(RoomRefused);
+    expect(() => r.publish(BINANCE, "data.noaa.rainfall.miami", bars(1), at(1))).toThrow(/didn't declare/);
   });
 
-  test("a body that doesn't fit the room's schema is refused, and nothing is delivered", async () => {
+  test("an item that doesn't fit the room's schema is refused, and nothing is delivered", async () => {
     // proves: threads/rooms/overview.8
     const { r } = roomsWorld();
-    expect(() => r.publish(BINANCE, SOL, [barItem(1), barItem(2, { open: 1 })])).toThrow(/doesn't fit the room's schema/);
-    expect(() => r.publish(BINANCE, SOL, [{ time: 1, body: { close: 1 } }])).toThrow(/isn't an item/);
+    expect(() => r.publish(BINANCE, SOL, [...bars(2), { open: 1 }], at(2))).toThrow(/item 1 of .* doesn't fit the room's schema/);
     expect(r.newest(SOL)).toBeNull();
   });
 
-  test("a topic's item whose body doesn't fit the topic's schema is refused at publish, and nothing is delivered", () => {
+  test("a body that isn't a list, or a message with no time, is refused", () => {
+    // proves: threads/rooms/overview.1
+    const { r } = roomsWorld();
+    expect(() => r.publish(BINANCE, SOL, { time: 1, close: 1 } as never, at(1))).toThrow(/isn't a list/);
+    expect(() => r.publish(BINANCE, SOL, bars(1), {} as never)).toThrow(/time/);
+    expect(r.newest(SOL)).toBeNull();
+  });
+
+  test("a topic's item that doesn't fit the topic's schema is refused at publish, and nothing is delivered", () => {
     // proves: threads/rooms/overview.8, threads/rooms/overview.13
     const news = Manifest.parse({ name: "news", version: "1.0.0", author: "t", hosts: [], permissions: [], capabilities: { data: { topics: [{ name: "news-eth", history_days: 0, body: { type: "object", properties: { score: { type: "number" } }, required: ["score"] } }] } } });
-    const declared: Declared[] = impliedRooms(news).map((x) => ({ thread: "news", pattern: x.pattern, check: x.check, max: 1000 }));
+    const declared: Declared[] = impliedRooms(news).map((x) => ({ thread: "news", pattern: x.pattern, check: x.check }));
     const r = createRooms({ declared: () => declared, log: () => {}, onWanted: () => {} });
     const NEWS = { thread: "news", orb: 0, source: "news@1.0.0" };
-    r.publish(NEWS, "data.news.news-eth", [{ id: "1", time: 1, body: { score: 0.4 } }]);
-    expect(() => r.publish(NEWS, "data.news.news-eth", [{ id: "2", time: 2, body: { score: "high" } }])).toThrow(/doesn't fit the room's schema/);
-    expect(() => r.publish(NEWS, "data.news.news-eth", [{ id: "3", time: 3, body: {} }])).toThrow(/doesn't fit the room's schema/);
-    const newest = r.newest("data.news.news-eth")!;
-    expect("items" in newest && newest.items.map((i) => i.id)).toEqual(["1"]);
+    r.publish(NEWS, "data.news.news-eth", [{ score: 0.4 }], at(1));
+    expect(() => r.publish(NEWS, "data.news.news-eth", [{ score: "high" }, { score: 0.4 }], at(2))).toThrow(/doesn't fit the room's schema/);
+    expect(() => r.publish(NEWS, "data.news.news-eth", [{}], at(3))).toThrow(/doesn't fit the room's schema/);
+    expect(body(r.newest("data.news.news-eth"))).toEqual([{ score: 0.4 }]);
   });
 
   test("{orb} is filled in by the host, and only that orb's listeners may join", async () => {
     // proves: threads/rooms/overview.9
     const { r } = roomsWorld();
-    const m = r.publish(BINANCE, "orders.{orb}.report", [barItem(1)]);
+    const m = r.publish(BINANCE, "orders.{orb}.report", [], at(1));
     expect(m.room).toBe("orders.7.report");
-    expect(() => r.publish(BINANCE, "orders.8.report", [barItem(1)])).toThrow(/belongs to orb 8/);
+    expect(() => r.publish(BINANCE, "orders.8.report", [], at(1))).toThrow(/belongs to orb 8/);
     expect(() => r.subscribe("orders.7.report", { last: 1, who: { orb: 8 } }, () => {})).toThrow(/private to orb 7/);
     expect(() => r.subscribe("orders.7.report", { last: 1, who: { orb: 7 } }, () => {})).not.toThrow();
     expect(() => r.subscribe("orders.7.report", { last: 1, who: "host" }, () => {})).not.toThrow();
   });
 
-  test("the room's thread is told its rooms with listeners, and the longest last each, up to max", () => {
+  test("the room's thread is told its rooms with listeners, and the longest last each, with no cap", () => {
     // proves: threads/rooms/overview.5
     const { r, wanted } = roomsWorld();
     const off = r.subscribe("data.noaa.rainfall.miami", { last: 50, who: "host" }, () => {});
     r.subscribe("data.noaa.rainfall.miami", { last: 10, who: "host" }, () => {});
     r.subscribe("data.noaa.rainfall.nyc", { last: 9000, who: "host" }, () => {});
-    expect(r.wanted("noaa")).toEqual([{ room: "data.noaa.rainfall.miami", last: 50 }, { room: "data.noaa.rainfall.nyc", last: 500 }]);
+    expect(r.wanted("noaa")).toEqual([{ room: "data.noaa.rainfall.miami", last: 50 }, { room: "data.noaa.rainfall.nyc", last: 9000 }]);
     off();
-    expect(wanted.at(-1)).toEqual({ thread: "noaa", wanted: [{ room: "data.noaa.rainfall.miami", last: 10 }, { room: "data.noaa.rainfall.nyc", last: 500 }] });
+    expect(wanted.at(-1)).toEqual({ thread: "noaa", wanted: [{ room: "data.noaa.rainfall.miami", last: 10 }, { room: "data.noaa.rainfall.nyc", last: 9000 }] });
     expect(() => r.subscribe("data.nobody.x", { last: 1, who: "host" }, () => {})).toThrow(/nobody declares/);
+  });
+
+  test("a listener names last, a whole number from 1, with no default", () => {
+    // proves: threads/rooms/overview.5
+    const { r } = roomsWorld();
+    for (const last of [0, -1, 1.5, undefined]) expect(() => r.subscribe(SOL, { last: last as number, who: "host" }, () => {})).toThrow(/last/);
+  });
+
+  test("a listener that names more than the thread publishes gets what it publishes: no refusal, no error", async () => {
+    // proves: threads/rooms/overview.5
+    const { r, events } = roomsWorld();
+    const got: unknown[] = [];
+    r.subscribe(SOL, { last: 50, who: "host" }, (m) => void got.push(m));
+    r.publish(BINANCE, SOL, bars(3, 2, 1), at(3));
+    await r.drain();
+    expect(got.map((m) => body(m as RoomMessage))).toEqual([bars(3, 2, 1)]);
+    expect(got.some((m) => "error" in (m as object))).toBe(false);
+    expect(events).toEqual([]);
   });
 
   test("a room that can't publish sends an error in place of its list", async () => {
@@ -206,65 +241,41 @@ describe("rooms", () => {
   });
 
   test("a slow listener gets the newest list, not every one: the list holds the recent items", async () => {
+    // proves: threads/rooms/overview.3
     const { r } = roomsWorld();
     let open!: () => void;
     const gate = new Promise<void>((done) => (open = done));
-    const got: string[][] = [];
+    const got: unknown[] = [];
     r.subscribe(SOL, { last: 3, who: "host" }, async (m) => {
       await gate;
-      if ("items" in m) got.push(m.items.map((i) => i.id));
+      got.push(body(m));
     });
-    for (let n = 1; n <= 4; n++) r.publish(BINANCE, SOL, [barItem(n), barItem(n + 1)]);
+    for (let n = 1; n <= 4; n++) r.publish(BINANCE, SOL, bars(n + 1, n), at(n + 1));
     open();
     await Bun.sleep(5);
     await r.drain();
-    expect(got).toEqual([["1", "2"], ["4", "5"]]);
-  });
-});
-
-describe("the Listener", () => {
-  const msg = (ids: number[]) => ({ room: SOL, source: "binance@1.2.0", sent: 1, items: ids.map((n) => barItem(n)) });
-
-  test("a first join: everything in the newest message is new", () => {
-    const l = new Listener();
-    expect(l.take(msg([1, 2, 3]))).toEqual({ items: [barItem(1), barItem(2), barItem(3)], gap: false, error: null });
+    expect(got).toEqual([bars(2, 1), bars(5, 4)]);
   });
 
-  test("its last id is in the list: it posts only the items after it, each id once", () => {
-    // proves: threads/rooms/overview.3, threads/rooms/overview.2
-    const l = new Listener();
-    l.take(msg([1, 2, 3]));
-    expect(l.take(msg([2, 3, 4, 5])).items.map((i) => i.id)).toEqual(["4", "5"]);
-    // The same list twice: nothing is new, so nothing wakes.
-    expect(l.take(msg([2, 3, 4, 5]))).toEqual({ items: [], gap: false, error: null });
-  });
-
-  test("its last id is not in the list: a gap, and the listener knows", () => {
-    // proves: threads/rooms/overview.4
-    const l = new Listener();
-    l.take(msg([1, 2]));
-    expect(l.take(msg([5, 6]))).toEqual({ items: [barItem(5), barItem(6)], gap: true, error: null });
-    expect(l.last.get(SOL)).toBe("6");
-  });
-
-  test("a restart is a first join with its saved last id", () => {
-    const l = new Listener([[SOL, "2"]]);
-    expect(l.take(msg([1, 2, 3])).items.map((i) => i.id)).toEqual(["3"]);
-  });
-
-  test("an error message has no items, and moves nothing", () => {
-    const l = new Listener([[SOL, "2"]]);
-    const said = l.take({ room: SOL, source: "x", sent: 1, error: { kind: "venue_down", message: "down" } });
-    expect(said.items).toEqual([]);
-    expect(said.error?.error.kind).toBe("venue_down");
-    expect(l.last.get(SOL)).toBe("2");
-  });
-
-  test("it takes what it needs from the end, and knows when there is less", () => {
-    // proves: threads/rooms/overview.6
-    const bars = Array.from({ length: 200 }, (_, i) => i);
-    expect(lastOf(bars, 50)).toEqual({ items: bars.slice(150), enough: true });
-    expect(lastOf([1, 2, 3], 50)).toEqual({ items: [1, 2, 3], enough: false });
+  test("publishes remain ordered when the clock repeats or moves backward", async () => {
+    // proves: threads/rooms/overview.3, threads/rooms/overview.7
+    let now = 10;
+    const { r } = roomsWorld({ now: () => now });
+    const got: unknown[] = [];
+    r.subscribe(SOL, { last: 1, who: "host" }, (m) => void got.push(body(m)));
+    const first = r.publish(BINANCE, SOL, bars(1), at(1));
+    await r.drain();
+    const second = r.publish(BINANCE, SOL, bars(2), at(2));
+    await r.drain();
+    now = 9;
+    const third = r.publish(BINANCE, SOL, bars(3), at(3));
+    await r.drain();
+    const joined: unknown[] = [];
+    r.subscribe(SOL, { last: 1, who: "host" }, (m) => void joined.push(body(m)));
+    await r.drain();
+    expect([first.sent, second.sent, third.sent]).toEqual([10, 11, 12]);
+    expect(got).toEqual([bars(1), bars(2), bars(3)]);
+    expect(joined).toEqual([bars(3)]);
   });
 });
 
@@ -388,21 +399,15 @@ describe("clock rooms", () => {
     w.clock.tick();
     w.stop();
     await w.r.drain();
-    const items = "items" in got[0]! ? got[0]!.items : [];
-    expect(items.map((i) => i.time)).toEqual([1_793_109_605_000]);
-    expect(items[0]).toEqual({ id: "1793109605000", time: 1_793_109_605_000, body: { interval: "5s" } });
-    expect(items[0]!.time % 5000).toBe(0);
+    expect(got[0]).toMatchObject({ time: 1_793_109_605_000 });
+    expect(body(got[0])).toEqual([{ interval: "5s", time: 1_793_109_605_000 }]);
   });
 
-  test("a message holds the room's recent ticks, and a listener that was away sees which it missed", async () => {
+  test("a message holds the room's recent ticks, newest first; a listener that was away sees the newest list", async () => {
     // proves: threads/rooms/clock.8, threads/rooms/clock.5
     const w = clockWorld(1_000_000_000_000);
-    const got: string[][] = [];
-    const l = new Listener();
-    w.r.subscribe("clock.1s", { last: 4, who: "host" }, (m) => {
-      // A deadline is checked each time a clock message arrives: here, by counting the ticks.
-      got.push(l.take(m).items.map((i) => i.id));
-    });
+    const got: number[][] = [];
+    w.r.subscribe("clock.1s", { last: 4, who: "host" }, (m) => void got.push(((body(m) ?? []) as { time: number }[]).map((x) => x.time - 1_000_000_000_000)));
     w.clock.tick();
     for (const t of [1_000_000_001_000, 1_000_000_002_000, 1_000_000_005_500]) {
       w.at(t);
@@ -410,9 +415,7 @@ describe("clock rooms", () => {
       await w.r.drain();
     }
     w.stop();
-    expect(got).toEqual([["1000000001000"], ["1000000002000"], ["1000000003000", "1000000004000", "1000000005000"]]);
-    const last = w.r.newest("clock.1s")!;
-    expect("items" in last && last.items.length).toBe(4);
+    expect(got).toEqual([[1000], [2000, 1000], [5000, 4000, 3000, 2000]]);
   });
 
   test("only intervals a listener names are published; 1s is the shortest", () => {
@@ -456,7 +459,31 @@ describe("the host's money rooms on a paper orb", () => {
   test("an order report the paper venue publishes as the host is checked against the room's schema", () => {
     // proves: threads/rooms/overview.8
     const { r } = roomsWorld();
-    expect(() => r.publish({ thread: "host", orb: 7, source: "host" }, "orders.{orb}.report", [{ id: "1", time: 1, body: { rubbish: true } }])).toThrow(/doesn't fit the room's schema/);
+    expect(() => r.publish({ thread: "host", orb: 7, source: "host" }, "orders.{orb}.report", [{ rubbish: true }], at(1))).toThrow(/doesn't fit the room's schema/);
     expect(r.newest("orders.7.report")).toBeNull();
   });
+
+  test("order-report room replays newest-first reports oldest-first", () => {
+    // proves: threads/rooms/orders-report.1, threads/rooms/overview.3
+    const { r } = roomsWorld();
+    const applied: string[] = [];
+    r.watch("orders.{orb}.report", { name: "the door" }, (msg) => {
+      if ("body" in msg) for (const report of [...msg.body].reverse()) applied.push((report as { action_id: string }).action_id);
+    });
+    const rep = (action_id: string, ms: number) => ({
+      action_id,
+      state: "resting",
+      at: ms,
+    });
+    r.publish({ thread: "host", orb: 7, source: "host" }, "orders.{orb}.report", [rep("act-2", 2000), rep("act-1", 1000)], at(2));
+    expect(applied).toEqual(["act-1", "act-2"]);
+  });
+});
+
+test("merged bar lists deliver every unseen bar in chronological order", async () => {
+  // proves: threads/rooms/bar.1, threads/rooms/overview.3
+  const { unseenRoomBars } = await import("../src/infrastructure/rooms");
+  const bar = (time: number) => ({ time, open: time, high: time, low: time, close: time, volume: 1 });
+  expect(unseenRoomBars([bar(3), bar(2), bar(1)], 1).map((b: { time: number }) => b.time)).toEqual([2, 3]);
+  expect(unseenRoomBars([bar(3), bar(2)], 3)).toEqual([]);
 });

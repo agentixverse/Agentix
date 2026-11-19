@@ -31,6 +31,9 @@
     "statement": {}
   },
   "listens": [
-    "clock.1s"
+    {
+      "room": "clock.1s",
+      "last": 1
+    }
   ]
 }

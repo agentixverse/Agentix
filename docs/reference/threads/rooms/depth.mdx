@@ -5,7 +5,7 @@ description: "The room market.<thread>.<assets>.depth carries the order book of 
 
 import Body from "/snippets/schema/room.depth.mdx";
 
-<Note>**Settled, partly built.** `binance-testnet` serves depth as a tool (build plan 6.2c); no shipped thread publishes the room yet, and nothing listens to it. Its shape under the 2026-11-14 decision waits for build plan 6.7e's spike table. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** `binance-testnet` serves depth as a tool (build plan 6.2c); no shipped thread publishes the room yet, and nothing listens to it. The message as a list of books, newest first, is build plan 6.7e: the schema is written, the threads are not yet. [How to read the spec](/reference/conventions).</Note>
 
 The depth room carries the order book of one [list of assets](/reference/threads/assets), best price first on each side.
 
@@ -13,10 +13,10 @@ The depth room carries the order book of one [list of assets](/reference/threads
 
 Room: `market.<thread>.<assets>.depth`
 
-Body:
+Body: a list of books, newest first. One item:
 
 {/* schema: room.depth.json */}
-```json The book's body
+```json One book
 { "bids": [["3117.20", "1.5"], ["3117.10", "4.2"]], "asks": [["3117.30", "0.8"], ["3117.40", "2.5"]], "as_of": 1793106000000, "simulated": true }
 ```
 

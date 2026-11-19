@@ -18,6 +18,10 @@ function hasColumns(db: Database, table: string, columns: string[]) {
   }
 }
 
+// The entry types whose writer put their mission in `cause` (build plan 6.7a). The migration reads a mission from cause
+// for these types only: any other cause is an id of something else.
+const MISSION_IN_CAUSE = "'mission.closed', 'refused', 'reconcile.position', 'reconcile.disputed', 'position.dust', 'entry.levels', 'manager.said', 'manager.failed', 'chat'";
+
 // Append only. Once a migration has run anywhere its text can't change, and boot enforces that.
 export const MIGRATIONS: Migration[] = [
   {
@@ -653,6 +657,110 @@ export const MIGRATIONS: Migration[] = [
     verify(db) {
       const left = row(z.object({ n: z.number() }), db.query("SELECT (SELECT COUNT(*) FROM actions WHERE json_extract(trade, '$.spot.order_type') IS NOT NULL) + (SELECT COUNT(*) FROM deployments WHERE json_extract(trade, '$.spot.order_type') IS NOT NULL) AS n").get())?.n ?? 0;
       if (left) throw new Error(`${left} trades still say order_type`);
+    },
+  },
+  {
+    // Build plan 6.7a. Every entry names its mission in a column of its own (journal rules 2 and 14). The column is
+    // derived and no content changes: from content.mission_id when it is a whole number, or from cause for the types
+    // in MISSION_IN_CAUSE. An entry with neither has no mission. The journal is append-only, so its update trigger is
+    // lifted for the one UPDATE that fills the column, and put back.
+    id: "0026-journal-mission",
+    sql: `
+      DROP TRIGGER journal_no_update;
+      ALTER TABLE journal ADD COLUMN mission_id INTEGER REFERENCES missions (id);
+      UPDATE journal SET mission_id = COALESCE(
+        (SELECT m.id FROM missions m
+          WHERE m.id = json_extract(journal.content, '$.mission_id')
+            AND json_type(journal.content, '$.mission_id') = 'integer'
+            AND m.sector_id = journal.sector_id),
+        CASE WHEN journal.type IN (${MISSION_IN_CAUSE})
+          THEN (SELECT m.id FROM missions m WHERE CAST(m.id AS TEXT) = journal.cause AND m.sector_id = journal.sector_id)
+        END,
+        CASE WHEN journal.type IN ('fill.not_applied', 'action.written_off')
+          THEN (SELECT a.mission_id FROM actions a JOIN missions m ON m.id = a.mission_id
+                WHERE a.id = journal.cause AND a.sector_id = journal.sector_id AND m.sector_id = journal.sector_id)
+        END
+      );
+      CREATE TRIGGER journal_no_update BEFORE UPDATE ON journal
+      BEGIN SELECT RAISE(ABORT, 'the journal is append-only'); END;
+      CREATE INDEX journal_by_mission ON journal (sector_id, mission_id, seq);
+    `,
+    requires(db) {
+      // A mission named in another sector can't be found without a guess: the boot stops, and says how many.
+      const cross = row(
+        z.object({ n: z.number() }),
+        db
+          .query(
+            `SELECT COUNT(*) AS n FROM journal j WHERE
+              (json_type(j.content, '$.mission_id') = 'integer'
+                AND EXISTS (SELECT 1 FROM missions m WHERE m.id = json_extract(j.content, '$.mission_id') AND m.sector_id != j.sector_id))
+              OR (j.type IN (${MISSION_IN_CAUSE}) AND j.cause IS NOT NULL
+                AND EXISTS (SELECT 1 FROM missions m WHERE CAST(m.id AS TEXT) = j.cause AND m.sector_id != j.sector_id))`
+          )
+          .get()
+      )?.n ?? 0;
+      if (cross) throw new Error(`${cross} journal entries name a mission of another sector, so their mission can't be told without a guess`);
+    },
+    verify(db) {
+      hasColumns(db, "journal", ["mission_id"]);
+      const lost = row(
+        z.object({ n: z.number() }),
+        db
+          .query(
+            `SELECT COUNT(*) AS n FROM journal j WHERE j.mission_id IS NULL AND (
+              (json_type(j.content, '$.mission_id') = 'integer'
+                AND EXISTS (SELECT 1 FROM missions m WHERE m.id = json_extract(j.content, '$.mission_id') AND m.sector_id = j.sector_id))
+              OR (j.type IN (${MISSION_IN_CAUSE})
+                AND EXISTS (SELECT 1 FROM missions m WHERE CAST(m.id AS TEXT) = j.cause AND m.sector_id = j.sector_id)))`
+          )
+          .get()
+      )?.n ?? 0;
+      if (lost) throw new Error(`${lost} journal entries name a mission and didn't get it`);
+      if (!db.query("SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'journal_no_update'").get()) throw new Error("the journal's update trigger is gone");
+      if (!db.query("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'journal_by_mission'").get()) throw new Error("journal_by_mission is missing");
+    },
+  },
+  {
+    // Build plan 6.7c. A mission's first state is `exploring`, not `opening`; drop `entry_tried`; store an open action's USD.
+    id: "0027-mission-exploring",
+    sql: `
+      PRAGMA defer_foreign_keys = ON;
+      CREATE TEMP TABLE missions_was AS SELECT * FROM missions;
+      DROP TABLE missions;
+      CREATE TABLE missions (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        sector_id     INTEGER NOT NULL REFERENCES sectors (id),
+        orb_id        INTEGER NOT NULL REFERENCES orbs (id),
+        thread_id     INTEGER NOT NULL REFERENCES threads (id),
+        deployment_id INTEGER,
+        version_id    INTEGER,
+        display       TEXT NOT NULL,
+        assets        TEXT NOT NULL DEFAULT '[]',
+        started_by    TEXT NOT NULL,
+        state         TEXT NOT NULL CHECK (state IN ('exploring', 'live', 'closing', 'closed')),
+        command_id    TEXT NOT NULL UNIQUE,
+        command_hash  TEXT NOT NULL,
+        created_at    INTEGER NOT NULL
+      ) STRICT;
+      INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, version_id, display, assets, started_by, state, command_id, command_hash, created_at)
+      SELECT id, sector_id, orb_id, thread_id, deployment_id, version_id, display, assets, started_by,
+        CASE state WHEN 'opening' THEN 'exploring' ELSE state END,
+        command_id, command_hash, created_at
+      FROM missions_was;
+      DROP TABLE missions_was;
+      CREATE UNIQUE INDEX one_open_mission_per_position ON missions (orb_id, assets) WHERE state != 'closed';
+      CREATE TRIGGER mission_closed_stays BEFORE UPDATE OF state ON missions
+      WHEN OLD.state = 'closed' BEGIN SELECT RAISE(ABORT, 'a closed mission stays closed'); END;
+      ALTER TABLE actions ADD COLUMN usd REAL NOT NULL DEFAULT 0;
+    `,
+    verify(db) {
+      const fk = db.query("PRAGMA foreign_key_check").all();
+      if (fk.length) throw new Error(`foreign key check failed after 0027: ${JSON.stringify(fk)}`);
+      hasColumns(db, "missions", ["id", "sector_id", "orb_id", "thread_id", "deployment_id", "version_id", "display", "assets", "started_by", "state", "command_id", "command_hash", "created_at"]);
+      hasColumns(db, "actions", ["usd"]);
+      if (db.query("SELECT name FROM pragma_table_info('missions') WHERE name = 'entry_tried'").get()) throw new Error("entry_tried is still on missions");
+      if (!db.query("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'one_open_mission_per_position'").get()) throw new Error("one_open_mission_per_position is missing");
+      if (!db.query("SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'mission_closed_stays'").get()) throw new Error("mission_closed_stays is missing");
     },
   },
 ];

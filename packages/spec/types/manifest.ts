@@ -220,20 +220,16 @@ export interface Manifest {
    */
   permissions: ("storage::isolated" | "storage::network" | "store" | "secrets" | "journal:fills" | "wallet")[];
   /**
-   * [Rooms](/reference/threads/rooms/overview) of its own: each one's `body` schema, its `max` length, and the `history` tool that serves its past. The rooms a capability implies need no entry.
+   * [Rooms](/reference/threads/rooms/overview) of its own: each one's `body` schema, the shape of one item in its list, and the `history` tool that serves its past. The rooms a capability implies need no entry.
    */
   rooms?: {
     [k: string]: {
       /**
-       * The schema of each item's body. Required.
+       * The schema of each item in the room's list. Required.
        */
       body: {
         [k: string]: unknown;
       };
-      /**
-       * The longest list a listener may ask for. 1,000 when left out.
-       */
-      max?: number;
       /**
        * The tool that serves its past.
        */
@@ -266,7 +262,10 @@ export interface Manifest {
   /**
    * The rooms it listens to, from the host and other threads, shown at install like any permission. `{orb}` is filled in when its sandbox starts.
    */
-  listens?: string[];
+  listens?: {
+    room: string;
+    last: number;
+  }[];
   /**
    * The tools of other threads it calls, shown at install like any permission.
    */

@@ -216,7 +216,7 @@
           "now": 2000,
           "replies": [{ "from": "door", "ask": "@1.1", "status": "refused", "reason": "no funds" }],
           "expect": {
-            "asks": [{ "block": "1.1", "to": "scout", "body": { "type": "block.failed", "content": { "block": "1.1", "error": { "kind": "door", "message": "the door: no funds" }, "to": "scout" } } }],
+            "asks": [{ "block": "1.1", "to": "scout", "body": { "type": "block.failed", "content": { "block": "1.1", "error": { "kind": "door", "message": "the door: no funds" }, "to": "scout", "values": {} } } }],
             "journal": []
           }
         }
@@ -266,7 +266,7 @@
           "expect": {
             "asks": [],
             "journal": [
-              { "block": "1.1", "body": { "type": "block.failed", "content": { "block": "1.1", "to": "user", "error": { "kind": "door", "message": "the door: no funds" } } } }
+              { "block": "1.1", "body": { "type": "block.failed", "content": { "block": "1.1", "to": "user", "error": { "kind": "door", "message": "the door: no funds" }, "values": {} } } }
             ],
             "trace": ["1 failed: 1.1 failed up to you: the scout can't take it"]
           }

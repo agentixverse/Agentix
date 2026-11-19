@@ -1,8 +1,8 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { AssetList, fromKey } from "../modes/assets";
-import { Amounts, isOneOf, Money, MoneyWire, move, newActionId, row, rows } from "@agentix/kernel";
-import { MISSION_CLOSABLE, missionMachine } from "../lifecycle/machines";
+import { Amounts, isOneOf, Money, MoneyWire, move, newActionId, row, rows, sqlList } from "@agentix/kernel";
+import { MISSION_CLOSABLE, MISSION_HOLDING, missionMachine } from "../lifecycle/machines";
 import { parseStored } from "../threads/manifest";
 import { asJson, declaresOrder, type OrderType, type ReadTrade, simulatesOrder } from "../modes";
 import type { Instrument } from "../threads/market";
@@ -26,9 +26,14 @@ export const OrbPolicy = z.strictObject({
   assets: z.array(AssetList).optional(),
   max_per_trade: Limit.optional(),
   max_position: Limit.optional(),
+  max_trades_per_day: z.number().int().min(0).optional(),
+  max_out_per_day: Limit.optional(),
 });
 export const SectorPolicy = z.strictObject({
   max_open_missions: z.number().int().min(0).optional(),
+  max_trades_per_run: z.number().int().min(0).optional(),
+  max_trades_per_day: z.number().int().min(0).optional(),
+  max_out_per_day: Limit.optional(),
   // Your mandate: the modes this sector may open. Unset, any built mode the thread declares.
   // Shorting is a mode of its own, so this is also where a short is allowed.
   modes: z.array(z.string().min(1)).min(1).optional(),
@@ -114,7 +119,7 @@ export function sectorFacts(d: Database, sectorId: number) {
     const pnl = z.object({ pnl: MoneyWire.optional() }).parse(JSON.parse(r.content)).pnl;
     if (pnl) realized.add(Money.from(pnl));
   }
-  const open = row(z.object({ n: z.number() }), d.query("SELECT COUNT(*) AS n FROM missions WHERE sector_id = ? AND state != 'closed'").get(sectorId))?.n ?? 0;
+  const open = row(z.object({ n: z.number() }), d.query(`SELECT COUNT(*) AS n FROM missions WHERE sector_id = ? AND state IN ${sqlList(MISSION_HOLDING)}`).get(sectorId))?.n ?? 0;
   return { open_missions: open, realized: realized.toRecord(), fills: fills.length };
 }
 
@@ -144,7 +149,10 @@ export function orbView(db: Database, orbId: number): OrbView | null {
     rules = { unreadable: (error as Error).message };
   }
   const open = rows(z.object({ assets: z.string() }), db.query("SELECT assets FROM missions WHERE orb_id = ? AND state != 'closed'").all(orbId));
-  const openMissions = row(z.object({ n: z.number() }), db.query("SELECT COUNT(*) AS n FROM missions WHERE sector_id = ? AND state != 'closed'").get(orb.sector_id))?.n ?? 0;
+  const openMissions = row(z.object({ n: z.number() }), db.query(`SELECT COUNT(*) AS n FROM missions WHERE sector_id = ? AND state IN ${sqlList(MISSION_HOLDING)}`).get(orb.sector_id))?.n ?? 0;
+  const utcDayStart = Math.floor(Date.now() / 86_400_000) * 86_400_000;
+  const orbToday = row(z.object({ n: z.number(), usd: z.number() }), db.query("SELECT COUNT(*) AS n, COALESCE(SUM(usd), 0) AS usd FROM actions WHERE orb_id = ? AND effect = 'open' AND state != 'failed' AND created_at >= ?").get(orbId, utcDayStart)) ?? { n: 0, usd: 0 };
+  const sectorToday = row(z.object({ n: z.number(), usd: z.number() }), db.query("SELECT COUNT(*) AS n, COALESCE(SUM(usd), 0) AS usd FROM actions WHERE sector_id = ? AND effect = 'open' AND state != 'failed' AND created_at >= ?").get(orb.sector_id, utcDayStart)) ?? { n: 0, usd: 0 };
   return {
     id: orb.id,
     sectorId: orb.sector_id,
@@ -153,6 +161,10 @@ export function orbView(db: Database, orbId: number): OrbView | null {
     traders: declaring(db, orbId, "trade").length,
     busy: new Set(open.map((m) => m.assets)),
     openMissions,
+    orbTradesToday: orbToday.n,
+    sectorTradesToday: sectorToday.n,
+    orbOutTodayUsd: BigInt(Math.round(orbToday.usd)),
+    sectorOutTodayUsd: BigInt(Math.round(sectorToday.usd)),
     rules,
     kills: killsOn(db, orbTarget(db, orb.sector_id, orb.id)),
   };
@@ -161,6 +173,7 @@ export function orbView(db: Database, orbId: number): OrbView | null {
 /** A mission as the engine sees it. */
 export function missionView(db: Database, m: Mission): MissionView {
   const stop = activeStop(db, m);
+  const tradesInMission = row(z.object({ n: z.number() }), db.query("SELECT COUNT(*) AS n FROM actions WHERE mission_id = ? AND effect = 'open' AND state != 'failed'").get(m.id))?.n ?? 0;
   return {
     id: m.id,
     assets: m.assets,
@@ -169,6 +182,7 @@ export function missionView(db: Database, m: Mission): MissionView {
     closable: closableOf(db, m.id),
     stop: stop ? { id: stop.id, cancelAsked: actionsOf(db, m.id).some((a) => a.effect === "cancel" && a.target_id === stop.id && a.state !== "failed") } : null,
     kills: killsOn(db, missionTarget(db, m)),
+    tradesInMission,
   };
 }
 
@@ -185,12 +199,12 @@ export function checkStart(db: Database, c: { orb_id: number; assets: AssetList;
   return requireOrb(db, c.orb_id);
 }
 
-function mint(db: Database, a: Omit<Action, "id" | "state" | "mismatches" | "reason" | "created_at">): Action {
+function mint(db: Database, a: Omit<Action, "id" | "state" | "mismatches" | "reason" | "created_at">, usd = 0n): Action {
   const id = newActionId();
   db.query(
-    `INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, target_id, trade, state, started_by, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'requested', ?, ?)`
-  ).run(id, a.sector_id, a.orb_id, a.mission_id, a.thread_id, a.kind, a.effect, a.target_id, a.trade === null ? null : JSON.stringify(a.trade), a.started_by, Date.now());
+    `INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, target_id, trade, usd, state, started_by, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'requested', ?, ?)`
+  ).run(id, a.sector_id, a.orb_id, a.mission_id, a.thread_id, a.kind, a.effect, a.target_id, a.trade === null ? null : JSON.stringify(a.trade), Number(usd), a.started_by, Date.now());
   return row(ActionRow, db.query("SELECT * FROM actions WHERE id = ?").get(id))!;
 }
 
@@ -206,13 +220,12 @@ const activeStop = (db: Database, m: Mission) => actionsOf(db, m.id).find((a) =>
 /** The entry. Checks everything again: the answer the pre-check gave may be stale. */
 export function admitEntry(db: Database, missionId: number, trade: ReadTrade, by: By, usd?: UsdMeasure): Action {
   const m = requireOpen(db, missionId);
-  db.query("UPDATE missions SET entry_tried = 1 WHERE id = ?").run(m.id);
   refuse(decideEntry({ ...orbView(db, m.orb_id)!, usd }, missionView(db, m), trade.mode.name, by.kind));
   requireDeclared(db, m.thread_id, { mode: trade.mode.name });
   return mint(db, {
     sector_id: m.sector_id, orb_id: m.orb_id, mission_id: m.id, thread_id: m.thread_id, kind: "trade", effect: "open",
     target_id: null, trade: trade.json, started_by: by.kind,
-  });
+  }, usd?.trade ?? 0n);
 }
 
 /**
@@ -265,6 +278,6 @@ export function admitStop(db: Database, missionId: number, triggerPrice: string,
   });
 }
 
-export function journalRefusal(db: Database, sectorId: number, missionId: number | null, effect: string, r: Refused, by: By) {
-  append(db, { sector_id: sectorId, type: "refused", by, cause: missionId === null ? null : String(missionId), content: { mission_id: missionId, effect, step: r.step, reason: r.message } });
+export function journalRefusal(db: Database, sectorId: number, missionId: number | null, effect: string, r: Refused) {
+  append(db, { sector_id: sectorId, mission_id: missionId, type: "refused", by: { kind: "door" }, cause: missionId === null ? null : String(missionId), content: { mission_id: missionId, effect, step: r.step, reason: r.message } });
 }

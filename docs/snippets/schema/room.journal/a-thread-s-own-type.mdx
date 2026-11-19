@@ -1,10 +1,8 @@
 {/* Made by packages/spec/build.ts from the shape "room.journal", a thread's own type. Don't edit: run `bun run build` there. */}
 
 <ResponseField name="id" type={"integer"} required>
-  
 </ResponseField>
 <ResponseField name="sector_id" type={"integer"} required>
-  
 </ResponseField>
 <ResponseField name="mission_id" type={"integer | null"} required>
   The mission it belongs to, or null.
@@ -22,13 +20,10 @@
   Epoch ms.
 </ResponseField>
 <ResponseField name="by" type={"object"} required>
-  
   <Expandable title="fields">
     <ResponseField name="kind" type={"\"thread\""} required>
-      
     </ResponseField>
     <ResponseField name="id" type={"string"} required>
-      
     </ResponseField>
   </Expandable>
 </ResponseField>
@@ -39,5 +34,4 @@
   `&#60;thread&#62;.&#60;name&#62;`, a type the thread declares in `contributes.journal_types`.
 </ResponseField>
 <ResponseField name="content" type={"object"} required>
-  
 </ResponseField>

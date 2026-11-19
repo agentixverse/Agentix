@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "journal.issue-resolved.schema.json",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "sector_id": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "mission_id": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The mission it belongs to, or null."
+    },
+    "deployment_id": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The deployment it is about while fitting, or null."
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991,
+      "description": "Its order in its sector."
+    },
+    "at": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Epoch ms."
+    },
+    "visible_at": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Epoch ms."
+    },
+    "by": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "thread",
+            "composer",
+            "scout",
+            "compliance",
+            "door",
+            "policy",
+            "user",
+            "host"
+          ]
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false,
+      "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+    },
+    "cause": {
+      "description": "The id of what led to it, or null.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "type": {
+      "type": "string",
+      "const": "issue.resolved"
+    },
+    "content": {
+      "type": "object",
+      "properties": {
+        "issue_id": {
+          "type": "number"
+        },
+        "why": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "issue_id",
+        "why"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "id",
+    "sector_id",
+    "mission_id",
+    "deployment_id",
+    "seq",
+    "at",
+    "visible_at",
+    "by",
+    "cause",
+    "type",
+    "content"
+  ],
+  "additionalProperties": false,
+  "title": "issue.resolved"
+}

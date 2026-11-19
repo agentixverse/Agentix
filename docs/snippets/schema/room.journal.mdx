@@ -1,12 +1,10 @@
 {/* Made by packages/spec/build.ts from the shape "room.journal". Don't edit: run `bun run build` there. */}
 
 <AccordionGroup>
-<Accordion title="mission.started">
+<Accordion title="action.written_off">
   <ResponseField name="id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="sector_id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="mission_id" type={"integer | null"} required>
     The mission it belongs to, or null.
@@ -27,40 +25,29 @@
     Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
     <Expandable title="fields">
       <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
       </ResponseField>
       <ResponseField name="id" type={"string"}>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
   <ResponseField name="cause" type={"string | null"} required>
     The id of what led to it, or null.
   </ResponseField>
-  <ResponseField name="type" type={"\"mission.started\""} required>
-    
+  <ResponseField name="type" type={"\"action.written_off\""} required>
   </ResponseField>
   <ResponseField name="content" type={"object"} required>
-    
     <Expandable title="fields">
-      <ResponseField name="deployment_id" type={"integer"} required>
-        
+      <ResponseField name="action_id" type={"string"} required>
       </ResponseField>
-      <ResponseField name="version" type={"string"} required>
-        The strategy's version.
-      </ResponseField>
-      <ResponseField name="lane" type={"object"} required>
-        Each trade connection's orb.
+      <ResponseField name="note" type={"string"} required>
       </ResponseField>
     </Expandable>
   </ResponseField>
 </Accordion>
-<Accordion title="mission.live">
+<Accordion title="adjustment.posted">
   <ResponseField name="id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="sector_id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="mission_id" type={"integer | null"} required>
     The mission it belongs to, or null.
@@ -81,34 +68,44 @@
     Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
     <Expandable title="fields">
       <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
       </ResponseField>
       <ResponseField name="id" type={"string"}>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
   <ResponseField name="cause" type={"string | null"} required>
     The id of what led to it, or null.
   </ResponseField>
-  <ResponseField name="type" type={"\"mission.live\""} required>
-    
+  <ResponseField name="type" type={"\"adjustment.posted\""} required>
   </ResponseField>
   <ResponseField name="content" type={"object"} required>
-    
     <Expandable title="fields">
-      <ResponseField name="fill" type={"integer"} required>
-        The seq of the first `fill` entry.
+      <ResponseField name="adjustment_id" type={"number"} required>
+      </ResponseField>
+      <ResponseField name="issue_id" type={"number"} required>
+      </ResponseField>
+      <ResponseField name="moved" type={"object"}>
+        <Expandable title="fields">
+          <ResponseField name="amount" type={"string"} required>
+            A whole number in a string, in the asset's smallest unit. Negative for money that left.
+          </ResponseField>
+          <ResponseField name="asset" type={"string"} required>
+            The asset, named `type:address`, such as `binance:SOL`.
+          </ResponseField>
+          <ResponseField name="decimals" type={"integer"} required>
+            How many decimal places the asset has.
+          </ResponseField>
+        </Expandable>
+      </ResponseField>
+      <ResponseField name="approved_by" type={"string"} required>
       </ResponseField>
     </Expandable>
   </ResponseField>
 </Accordion>
-<Accordion title="mission.closing">
+<Accordion title="adjustment.proposed">
   <ResponseField name="id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="sector_id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="mission_id" type={"integer | null"} required>
     The mission it belongs to, or null.
@@ -129,139 +126,228 @@
     Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
     <Expandable title="fields">
       <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
       </ResponseField>
       <ResponseField name="id" type={"string"}>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
   <ResponseField name="cause" type={"string | null"} required>
     The id of what led to it, or null.
   </ResponseField>
-  <ResponseField name="type" type={"\"mission.closing\""} required>
-    
+  <ResponseField name="type" type={"\"adjustment.proposed\""} required>
   </ResponseField>
   <ResponseField name="content" type={"object"} required>
-    
     <Expandable title="fields">
-      <ResponseField name="by" type={"\"block\" | \"scout\" | \"user\" | \"kill\""} required>
-        
+      <ResponseField name="adjustment_id" type={"number"} required>
       </ResponseField>
-      <ResponseField name="block" type={"string"}>
+      <ResponseField name="issue_id" type={"number"} required>
+      </ResponseField>
+      <ResponseField name="kind" type={"string"} required>
+      </ResponseField>
+      <ResponseField name="asset" type={"string"}>
+      </ResponseField>
+      <ResponseField name="amount" type={"string"}>
+      </ResponseField>
+      <ResponseField name="account" type={"string"}>
+      </ResponseField>
+      <ResponseField name="explanation" type={"string"} required>
+      </ResponseField>
+      <ResponseField name="cites" type={"string[]"} required>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+<Accordion title="adjustment.refused">
+  <ResponseField name="id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="sector_id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="mission_id" type={"integer | null"} required>
+    The mission it belongs to, or null.
+  </ResponseField>
+  <ResponseField name="deployment_id" type={"integer | null"} required>
+    The deployment it is about while fitting, or null.
+  </ResponseField>
+  <ResponseField name="seq" type={"integer"} required>
+    Its order in its sector.
+  </ResponseField>
+  <ResponseField name="at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="by" type={"object"} required>
+    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+      </ResponseField>
+      <ResponseField name="id" type={"string"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="cause" type={"string | null"} required>
+    The id of what led to it, or null.
+  </ResponseField>
+  <ResponseField name="type" type={"\"adjustment.refused\""} required>
+  </ResponseField>
+  <ResponseField name="content" type={"object"} required>
+    <Expandable title="fields">
+      <ResponseField name="issue_id" type={"number"} required>
+      </ResponseField>
+      <ResponseField name="reason" type={"string"} required>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+<Accordion title="adjustment.rejected">
+  <ResponseField name="id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="sector_id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="mission_id" type={"integer | null"} required>
+    The mission it belongs to, or null.
+  </ResponseField>
+  <ResponseField name="deployment_id" type={"integer | null"} required>
+    The deployment it is about while fitting, or null.
+  </ResponseField>
+  <ResponseField name="seq" type={"integer"} required>
+    Its order in its sector.
+  </ResponseField>
+  <ResponseField name="at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="by" type={"object"} required>
+    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+      </ResponseField>
+      <ResponseField name="id" type={"string"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="cause" type={"string | null"} required>
+    The id of what led to it, or null.
+  </ResponseField>
+  <ResponseField name="type" type={"\"adjustment.rejected\""} required>
+  </ResponseField>
+  <ResponseField name="content" type={"object"} required>
+    <Expandable title="fields">
+      <ResponseField name="adjustment_id" type={"number"} required>
+      </ResponseField>
+      <ResponseField name="issue_id" type={"number"} required>
+      </ResponseField>
+      <ResponseField name="note" type={"string"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+<Accordion title="agent.read">
+  <ResponseField name="id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="sector_id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="mission_id" type={"integer | null"} required>
+    The mission it belongs to, or null.
+  </ResponseField>
+  <ResponseField name="deployment_id" type={"integer | null"} required>
+    The deployment it is about while fitting, or null.
+  </ResponseField>
+  <ResponseField name="seq" type={"integer"} required>
+    Its order in its sector.
+  </ResponseField>
+  <ResponseField name="at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="by" type={"object"} required>
+    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+      </ResponseField>
+      <ResponseField name="id" type={"string"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="cause" type={"string | null"} required>
+    The id of what led to it, or null.
+  </ResponseField>
+  <ResponseField name="type" type={"\"agent.read\""} required>
+  </ResponseField>
+  <ResponseField name="content" type={"object"} required>
+    <Expandable title="fields">
+      <ResponseField name="tool" type={"string"} required>
+      </ResponseField>
+      <ResponseField name="input" type={"any"} required>
+      </ResponseField>
+      <ResponseField name="answer" type={"any"} required>
+        Cut at 64 KB.
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+<Accordion title="block.asked">
+  <ResponseField name="id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="sector_id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="mission_id" type={"integer | null"} required>
+    The mission it belongs to, or null.
+  </ResponseField>
+  <ResponseField name="deployment_id" type={"integer | null"} required>
+    The deployment it is about while fitting, or null.
+  </ResponseField>
+  <ResponseField name="seq" type={"integer"} required>
+    Its order in its sector.
+  </ResponseField>
+  <ResponseField name="at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="by" type={"object"} required>
+    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+      </ResponseField>
+      <ResponseField name="id" type={"string"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="cause" type={"string | null"} required>
+    The id of what led to it, or null.
+  </ResponseField>
+  <ResponseField name="type" type={"\"block.asked\""} required>
+  </ResponseField>
+  <ResponseField name="content" type={"object"} required>
+    <Expandable title="fields">
+      <ResponseField name="block" type={"string"} required>
         The block's number, such as `1.3a`.
       </ResponseField>
-      <ResponseField name="kill" type={"string"}>
-        
+      <ResponseField name="title" type={"string"}>
       </ResponseField>
-    </Expandable>
-  </ResponseField>
-</Accordion>
-<Accordion title="mission.closed">
-  <ResponseField name="id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="sector_id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="mission_id" type={"integer | null"} required>
-    The mission it belongs to, or null.
-  </ResponseField>
-  <ResponseField name="deployment_id" type={"integer | null"} required>
-    The deployment it is about while fitting, or null.
-  </ResponseField>
-  <ResponseField name="seq" type={"integer"} required>
-    Its order in its sector.
-  </ResponseField>
-  <ResponseField name="at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="visible_at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="by" type={"object"} required>
-    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
-    <Expandable title="fields">
-      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
+      <ResponseField name="directions" type={"string"}>
       </ResponseField>
-      <ResponseField name="id" type={"string"}>
-        
+      <ResponseField name="values" type={"object"} required>
       </ResponseField>
-    </Expandable>
-  </ResponseField>
-  <ResponseField name="cause" type={"string | null"} required>
-    The id of what led to it, or null.
-  </ResponseField>
-  <ResponseField name="type" type={"\"mission.closed\""} required>
-    
-  </ResponseField>
-  <ResponseField name="content" type={"object"} required>
-    
-    <Expandable title="fields">
-      <ResponseField name="realized" type={"object[] | null"} required>
-        One amount per quote asset, or null when the venue hasn't said.
+      <ResponseField name="deadline" type={"integer"} required>
+        Epoch ms.
       </ResponseField>
-      <ResponseField name="by" type={"\"block\" | \"scout\" | \"user\" | \"kill\" | \"venue_order\""} required>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-</Accordion>
-<Accordion title="checkin.due">
-  <ResponseField name="id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="sector_id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="mission_id" type={"integer | null"} required>
-    The mission it belongs to, or null.
-  </ResponseField>
-  <ResponseField name="deployment_id" type={"integer | null"} required>
-    The deployment it is about while fitting, or null.
-  </ResponseField>
-  <ResponseField name="seq" type={"integer"} required>
-    Its order in its sector.
-  </ResponseField>
-  <ResponseField name="at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="visible_at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="by" type={"object"} required>
-    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
-    <Expandable title="fields">
-      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
-      </ResponseField>
-      <ResponseField name="id" type={"string"}>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-  <ResponseField name="cause" type={"string | null"} required>
-    The id of what led to it, or null.
-  </ResponseField>
-  <ResponseField name="type" type={"\"checkin.due\""} required>
-    
-  </ResponseField>
-  <ResponseField name="content" type={"object"} required>
-    
-    <Expandable title="fields">
-      <ResponseField name="every_ms" type={"integer"} required>
-        
+      <ResponseField name="to" type={"\"scout\" | \"user\""} required>
       </ResponseField>
     </Expandable>
   </ResponseField>
 </Accordion>
 <Accordion title="block.cant_say">
   <ResponseField name="id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="sector_id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="mission_id" type={"integer | null"} required>
     The mission it belongs to, or null.
@@ -282,10 +368,8 @@
     Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
     <Expandable title="fields">
       <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
       </ResponseField>
       <ResponseField name="id" type={"string"}>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
@@ -293,10 +377,8 @@
     The id of what led to it, or null.
   </ResponseField>
   <ResponseField name="type" type={"\"block.cant_say\""} required>
-    
   </ResponseField>
   <ResponseField name="content" type={"object"} required>
-    
     <Expandable title="fields">
       <ResponseField name="block" type={"string"} required>
         The block's number, such as `1.3a`.
@@ -310,234 +392,10 @@
     </Expandable>
   </ResponseField>
 </Accordion>
-<Accordion title="connection.missed">
-  <ResponseField name="id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="sector_id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="mission_id" type={"integer | null"} required>
-    The mission it belongs to, or null.
-  </ResponseField>
-  <ResponseField name="deployment_id" type={"integer | null"} required>
-    The deployment it is about while fitting, or null.
-  </ResponseField>
-  <ResponseField name="seq" type={"integer"} required>
-    Its order in its sector.
-  </ResponseField>
-  <ResponseField name="at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="visible_at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="by" type={"object"} required>
-    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
-    <Expandable title="fields">
-      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
-      </ResponseField>
-      <ResponseField name="id" type={"string"}>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-  <ResponseField name="cause" type={"string | null"} required>
-    The id of what led to it, or null.
-  </ResponseField>
-  <ResponseField name="type" type={"\"connection.missed\""} required>
-    
-  </ResponseField>
-  <ResponseField name="content" type={"object"} required>
-    
-    <Expandable title="fields">
-      <ResponseField name="connection" type={"string"} required>
-        
-      </ResponseField>
-      <ResponseField name="coins" type={"asset_list[]"} required>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-</Accordion>
-<Accordion title="block.unknown">
-  <ResponseField name="id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="sector_id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="mission_id" type={"integer | null"} required>
-    The mission it belongs to, or null.
-  </ResponseField>
-  <ResponseField name="deployment_id" type={"integer | null"} required>
-    The deployment it is about while fitting, or null.
-  </ResponseField>
-  <ResponseField name="seq" type={"integer"} required>
-    Its order in its sector.
-  </ResponseField>
-  <ResponseField name="at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="visible_at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="by" type={"object"} required>
-    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
-    <Expandable title="fields">
-      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
-      </ResponseField>
-      <ResponseField name="id" type={"string"}>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-  <ResponseField name="cause" type={"string | null"} required>
-    The id of what led to it, or null.
-  </ResponseField>
-  <ResponseField name="type" type={"\"block.unknown\""} required>
-    
-  </ResponseField>
-  <ResponseField name="content" type={"object"} required>
-    
-    <Expandable title="fields">
-      <ResponseField name="block" type={"string"} required>
-        The block's number, such as `1.3a`.
-      </ResponseField>
-      <ResponseField name="type" type={"string"} required>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-</Accordion>
-<Accordion title="block.notified">
-  <ResponseField name="id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="sector_id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="mission_id" type={"integer | null"} required>
-    The mission it belongs to, or null.
-  </ResponseField>
-  <ResponseField name="deployment_id" type={"integer | null"} required>
-    The deployment it is about while fitting, or null.
-  </ResponseField>
-  <ResponseField name="seq" type={"integer"} required>
-    Its order in its sector.
-  </ResponseField>
-  <ResponseField name="at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="visible_at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="by" type={"object"} required>
-    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
-    <Expandable title="fields">
-      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
-      </ResponseField>
-      <ResponseField name="id" type={"string"}>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-  <ResponseField name="cause" type={"string | null"} required>
-    The id of what led to it, or null.
-  </ResponseField>
-  <ResponseField name="type" type={"\"block.notified\""} required>
-    
-  </ResponseField>
-  <ResponseField name="content" type={"object"} required>
-    
-    <Expandable title="fields">
-      <ResponseField name="block" type={"string"} required>
-        The block's number, such as `1.3a`.
-      </ResponseField>
-      <ResponseField name="title" type={"string"}>
-        
-      </ResponseField>
-      <ResponseField name="directions" type={"string"}>
-        
-      </ResponseField>
-      <ResponseField name="values" type={"object"} required>
-        What it read, marked as evidence.
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-</Accordion>
-<Accordion title="block.asked">
-  <ResponseField name="id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="sector_id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="mission_id" type={"integer | null"} required>
-    The mission it belongs to, or null.
-  </ResponseField>
-  <ResponseField name="deployment_id" type={"integer | null"} required>
-    The deployment it is about while fitting, or null.
-  </ResponseField>
-  <ResponseField name="seq" type={"integer"} required>
-    Its order in its sector.
-  </ResponseField>
-  <ResponseField name="at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="visible_at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="by" type={"object"} required>
-    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
-    <Expandable title="fields">
-      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
-      </ResponseField>
-      <ResponseField name="id" type={"string"}>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-  <ResponseField name="cause" type={"string | null"} required>
-    The id of what led to it, or null.
-  </ResponseField>
-  <ResponseField name="type" type={"\"block.asked\""} required>
-    
-  </ResponseField>
-  <ResponseField name="content" type={"object"} required>
-    
-    <Expandable title="fields">
-      <ResponseField name="block" type={"string"} required>
-        The block's number, such as `1.3a`.
-      </ResponseField>
-      <ResponseField name="title" type={"string"}>
-        
-      </ResponseField>
-      <ResponseField name="directions" type={"string"}>
-        
-      </ResponseField>
-      <ResponseField name="values" type={"object"} required>
-        
-      </ResponseField>
-      <ResponseField name="deadline" type={"integer"} required>
-        Epoch ms.
-      </ResponseField>
-      <ResponseField name="to" type={"\"scout\" | \"user\""} required>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-</Accordion>
 <Accordion title="block.failed">
   <ResponseField name="id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="sector_id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="mission_id" type={"integer | null"} required>
     The mission it belongs to, or null.
@@ -558,10 +416,8 @@
     Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
     <Expandable title="fields">
       <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
       </ResponseField>
       <ResponseField name="id" type={"string"}>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
@@ -569,37 +425,37 @@
     The id of what led to it, or null.
   </ResponseField>
   <ResponseField name="type" type={"\"block.failed\""} required>
-    
   </ResponseField>
   <ResponseField name="content" type={"object"} required>
-    
     <Expandable title="fields">
       <ResponseField name="block" type={"string"} required>
         The block's number, such as `1.3a`.
       </ResponseField>
       <ResponseField name="error" type={"object"} required>
-        
         <Expandable title="fields">
           <ResponseField name="kind" type={"string"} required>
-            
           </ResponseField>
           <ResponseField name="message" type={"string"} required>
-            
           </ResponseField>
         </Expandable>
       </ResponseField>
       <ResponseField name="to" type={"\"scout\" | \"user\""} required>
         Who it went to: the scout, or `user` when the scout is down.
       </ResponseField>
+      <ResponseField name="title" type={"string"}>
+      </ResponseField>
+      <ResponseField name="directions" type={"string"}>
+      </ResponseField>
+      <ResponseField name="values" type={"object"} required>
+        What it read, marked as evidence.
+      </ResponseField>
     </Expandable>
   </ResponseField>
 </Accordion>
-<Accordion title="scout.said">
+<Accordion title="block.notified">
   <ResponseField name="id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="sector_id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="mission_id" type={"integer | null"} required>
     The mission it belongs to, or null.
@@ -620,328 +476,35 @@
     Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
     <Expandable title="fields">
       <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
       </ResponseField>
       <ResponseField name="id" type={"string"}>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
   <ResponseField name="cause" type={"string | null"} required>
     The id of what led to it, or null.
   </ResponseField>
-  <ResponseField name="type" type={"\"scout.said\""} required>
-    
+  <ResponseField name="type" type={"\"block.notified\""} required>
   </ResponseField>
   <ResponseField name="content" type={"object"} required>
-    
-    <Expandable title="fields">
-      <ResponseField name="kind" type={"\"analysis\" | \"confidence\" | \"reflection\" | \"reply\""} required>
-        
-      </ResponseField>
-      <ResponseField name="text" type={"string"} required>
-        
-      </ResponseField>
-      <ResponseField name="confidence" type={"number"}>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-</Accordion>
-<Accordion title="scout.answered">
-  <ResponseField name="id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="sector_id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="mission_id" type={"integer | null"} required>
-    The mission it belongs to, or null.
-  </ResponseField>
-  <ResponseField name="deployment_id" type={"integer | null"} required>
-    The deployment it is about while fitting, or null.
-  </ResponseField>
-  <ResponseField name="seq" type={"integer"} required>
-    Its order in its sector.
-  </ResponseField>
-  <ResponseField name="at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="visible_at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="by" type={"object"} required>
-    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
-    <Expandable title="fields">
-      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
-      </ResponseField>
-      <ResponseField name="id" type={"string"}>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-  <ResponseField name="cause" type={"string | null"} required>
-    The id of what led to it, or null.
-  </ResponseField>
-  <ResponseField name="type" type={"\"scout.answered\""} required>
-    
-  </ResponseField>
-  <ResponseField name="content" type={"object"} required>
-    
-    <Expandable title="fields">
-      <ResponseField name="tool" type={"string"} required>
-        
-      </ResponseField>
-      <ResponseField name="input" type={"any"} required>
-        
-      </ResponseField>
-      <ResponseField name="changed" type={"string[]"} required>
-        
-      </ResponseField>
-      <ResponseField name="refused" type={"object[]"} required>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-</Accordion>
-<Accordion title="agent.read">
-  <ResponseField name="id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="sector_id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="mission_id" type={"integer | null"} required>
-    The mission it belongs to, or null.
-  </ResponseField>
-  <ResponseField name="deployment_id" type={"integer | null"} required>
-    The deployment it is about while fitting, or null.
-  </ResponseField>
-  <ResponseField name="seq" type={"integer"} required>
-    Its order in its sector.
-  </ResponseField>
-  <ResponseField name="at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="visible_at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="by" type={"object"} required>
-    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
-    <Expandable title="fields">
-      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
-      </ResponseField>
-      <ResponseField name="id" type={"string"}>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-  <ResponseField name="cause" type={"string | null"} required>
-    The id of what led to it, or null.
-  </ResponseField>
-  <ResponseField name="type" type={"\"agent.read\""} required>
-    
-  </ResponseField>
-  <ResponseField name="content" type={"object"} required>
-    
-    <Expandable title="fields">
-      <ResponseField name="tool" type={"string"} required>
-        
-      </ResponseField>
-      <ResponseField name="input" type={"any"} required>
-        
-      </ResponseField>
-      <ResponseField name="answer" type={"any"} required>
-        Cut at 64 KB.
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-</Accordion>
-<Accordion title="tool.answered">
-  <ResponseField name="id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="sector_id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="mission_id" type={"integer | null"} required>
-    The mission it belongs to, or null.
-  </ResponseField>
-  <ResponseField name="deployment_id" type={"integer | null"} required>
-    The deployment it is about while fitting, or null.
-  </ResponseField>
-  <ResponseField name="seq" type={"integer"} required>
-    Its order in its sector.
-  </ResponseField>
-  <ResponseField name="at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="visible_at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="by" type={"object"} required>
-    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
-    <Expandable title="fields">
-      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
-      </ResponseField>
-      <ResponseField name="id" type={"string"}>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-  <ResponseField name="cause" type={"string | null"} required>
-    The id of what led to it, or null.
-  </ResponseField>
-  <ResponseField name="type" type={"\"tool.answered\""} required>
-    
-  </ResponseField>
-  <ResponseField name="content" type={"object"} required>
-    
-    <Expandable title="fields">
-      <ResponseField name="connection" type={"string"} required>
-        
-      </ResponseField>
-      <ResponseField name="tool" type={"string"} required>
-        
-      </ResponseField>
-      <ResponseField name="input" type={"any"} required>
-        
-      </ResponseField>
-      <ResponseField name="answer" type={"any"} required>
-        Cut at 64 KB.
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-</Accordion>
-<Accordion title="template.proposed">
-  <ResponseField name="id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="sector_id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="mission_id" type={"integer | null"} required>
-    The mission it belongs to, or null.
-  </ResponseField>
-  <ResponseField name="deployment_id" type={"integer | null"} required>
-    The deployment it is about while fitting, or null.
-  </ResponseField>
-  <ResponseField name="seq" type={"integer"} required>
-    Its order in its sector.
-  </ResponseField>
-  <ResponseField name="at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="visible_at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="by" type={"object"} required>
-    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
-    <Expandable title="fields">
-      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
-      </ResponseField>
-      <ResponseField name="id" type={"string"}>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-  <ResponseField name="cause" type={"string | null"} required>
-    The id of what led to it, or null.
-  </ResponseField>
-  <ResponseField name="type" type={"\"template.proposed\""} required>
-    
-  </ResponseField>
-  <ResponseField name="content" type={"object"} required>
-    
-    <Expandable title="fields">
-      <ResponseField name="base_version" type={"string"} required>
-        
-      </ResponseField>
-      <ResponseField name="patch" type={"object[]"} required>
-        A JSON Patch.
-      </ResponseField>
-      <ResponseField name="hash" type={"string"} required>
-        
-      </ResponseField>
-      <ResponseField name="check" type={"object"} required>
-        Passed, or every refusal with its block's number and the reason.
-      </ResponseField>
-      <ResponseField name="evidence" type={"integer[]"}>
-        The seqs of the entries it rests on.
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-</Accordion>
-<Accordion title="expectation.drifted">
-  <ResponseField name="id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="sector_id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="mission_id" type={"integer | null"} required>
-    The mission it belongs to, or null.
-  </ResponseField>
-  <ResponseField name="deployment_id" type={"integer | null"} required>
-    The deployment it is about while fitting, or null.
-  </ResponseField>
-  <ResponseField name="seq" type={"integer"} required>
-    Its order in its sector.
-  </ResponseField>
-  <ResponseField name="at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="visible_at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="by" type={"object"} required>
-    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
-    <Expandable title="fields">
-      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
-      </ResponseField>
-      <ResponseField name="id" type={"string"}>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-  <ResponseField name="cause" type={"string | null"} required>
-    The id of what led to it, or null.
-  </ResponseField>
-  <ResponseField name="type" type={"\"expectation.drifted\""} required>
-    
-  </ResponseField>
-  <ResponseField name="content" type={"object"} required>
-    
     <Expandable title="fields">
       <ResponseField name="block" type={"string"} required>
         The block's number, such as `1.3a`.
       </ResponseField>
-      <ResponseField name="measure" type={"\"slippage_bps\" | \"fill_seconds\" | \"unfilled_pct\" | \"stop_resting_seconds\" | \"bar_late_seconds\""} required>
-        
+      <ResponseField name="title" type={"string"}>
       </ResponseField>
-      <ResponseField name="value" type={"number"} required>
-        
+      <ResponseField name="directions" type={"string"}>
       </ResponseField>
-      <ResponseField name="normal" type={"number"} required>
-        
-      </ResponseField>
-      <ResponseField name="limit" type={"number"} required>
-        
+      <ResponseField name="values" type={"object"} required>
+        What it read, marked as evidence.
       </ResponseField>
     </Expandable>
   </ResponseField>
 </Accordion>
-<Accordion title="expectation.missed">
+<Accordion title="block.unknown">
   <ResponseField name="id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="sector_id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="mission_id" type={"integer | null"} required>
     The mission it belongs to, or null.
@@ -962,214 +525,30 @@
     Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
     <Expandable title="fields">
       <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
       </ResponseField>
       <ResponseField name="id" type={"string"}>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
   <ResponseField name="cause" type={"string | null"} required>
     The id of what led to it, or null.
   </ResponseField>
-  <ResponseField name="type" type={"\"expectation.missed\""} required>
-    
+  <ResponseField name="type" type={"\"block.unknown\""} required>
   </ResponseField>
   <ResponseField name="content" type={"object"} required>
-    
     <Expandable title="fields">
       <ResponseField name="block" type={"string"} required>
         The block's number, such as `1.3a`.
       </ResponseField>
-      <ResponseField name="measure" type={"\"slippage_bps\" | \"fill_seconds\" | \"unfilled_pct\" | \"stop_resting_seconds\" | \"bar_late_seconds\""} required>
-        
-      </ResponseField>
-      <ResponseField name="value" type={"number | null"} required>
-        Null when a measure in seconds had no value by its limit (expectations rule 6).
-      </ResponseField>
-      <ResponseField name="normal" type={"number"} required>
-        
-      </ResponseField>
-      <ResponseField name="limit" type={"number"} required>
-        
-      </ResponseField>
-      <ResponseField name="by" type={"\"limit\" | \"runs\""} required>
-        
-      </ResponseField>
-      <ResponseField name="drifts" type={"integer"}>
-        
-      </ResponseField>
-      <ResponseField name="on_miss" type={"\"note\" | \"issue\" | \"wake\""} required>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-</Accordion>
-<Accordion title="expectation.report">
-  <ResponseField name="id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="sector_id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="mission_id" type={"integer | null"} required>
-    The mission it belongs to, or null.
-  </ResponseField>
-  <ResponseField name="deployment_id" type={"integer | null"} required>
-    The deployment it is about while fitting, or null.
-  </ResponseField>
-  <ResponseField name="seq" type={"integer"} required>
-    Its order in its sector.
-  </ResponseField>
-  <ResponseField name="at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="visible_at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="by" type={"object"} required>
-    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
-    <Expandable title="fields">
-      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
-      </ResponseField>
-      <ResponseField name="id" type={"string"}>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-  <ResponseField name="cause" type={"string | null"} required>
-    The id of what led to it, or null.
-  </ResponseField>
-  <ResponseField name="type" type={"\"expectation.report\""} required>
-    
-  </ResponseField>
-  <ResponseField name="content" type={"object"} required>
-    
-    <Expandable title="fields">
-      <ResponseField name="deployment_id" type={"integer"} required>
-        
-      </ResponseField>
-      <ResponseField name="day" type={"string"} required>
-        
-      </ResponseField>
-      <ResponseField name="measures" type={"object"} required>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-</Accordion>
-<Accordion title="user.answered">
-  <ResponseField name="id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="sector_id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="mission_id" type={"integer | null"} required>
-    The mission it belongs to, or null.
-  </ResponseField>
-  <ResponseField name="deployment_id" type={"integer | null"} required>
-    The deployment it is about while fitting, or null.
-  </ResponseField>
-  <ResponseField name="seq" type={"integer"} required>
-    Its order in its sector.
-  </ResponseField>
-  <ResponseField name="at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="visible_at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="by" type={"object"} required>
-    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
-    <Expandable title="fields">
-      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
-      </ResponseField>
-      <ResponseField name="id" type={"string"}>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-  <ResponseField name="cause" type={"string | null"} required>
-    The id of what led to it, or null.
-  </ResponseField>
-  <ResponseField name="type" type={"\"user.answered\""} required>
-    
-  </ResponseField>
-  <ResponseField name="content" type={"object"} required>
-    
-    <Expandable title="fields">
-      <ResponseField name="block" type={"string"} required>
-        The block's number, such as `1.3a`.
-      </ResponseField>
-      <ResponseField name="answer" type={"\"yes\" | \"no\""} required>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-</Accordion>
-<Accordion title="user.feedback">
-  <ResponseField name="id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="sector_id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="mission_id" type={"integer | null"} required>
-    The mission it belongs to, or null.
-  </ResponseField>
-  <ResponseField name="deployment_id" type={"integer | null"} required>
-    The deployment it is about while fitting, or null.
-  </ResponseField>
-  <ResponseField name="seq" type={"integer"} required>
-    Its order in its sector.
-  </ResponseField>
-  <ResponseField name="at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="visible_at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="by" type={"object"} required>
-    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
-    <Expandable title="fields">
-      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
-      </ResponseField>
-      <ResponseField name="id" type={"string"}>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-  <ResponseField name="cause" type={"string | null"} required>
-    The id of what led to it, or null.
-  </ResponseField>
-  <ResponseField name="type" type={"\"user.feedback\""} required>
-    
-  </ResponseField>
-  <ResponseField name="content" type={"object"} required>
-    
-    <Expandable title="fields">
-      <ResponseField name="about" type={"integer"} required>
-        
-      </ResponseField>
-      <ResponseField name="rating" type={"\"up\" | \"down\" | null"} required>
-        
-      </ResponseField>
-      <ResponseField name="comment" type={"string | null"} required>
-        
+      <ResponseField name="type" type={"string"} required>
       </ResponseField>
     </Expandable>
   </ResponseField>
 </Accordion>
 <Accordion title="blocked">
   <ResponseField name="id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="sector_id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="mission_id" type={"integer | null"} required>
     The mission it belongs to, or null.
@@ -1190,10 +569,8 @@
     Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
     <Expandable title="fields">
       <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
       </ResponseField>
       <ResponseField name="id" type={"string"}>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
@@ -1201,29 +578,23 @@
     The id of what led to it, or null.
   </ResponseField>
   <ResponseField name="type" type={"\"blocked\""} required>
-    
   </ResponseField>
   <ResponseField name="content" type={"object"} required>
-    
     <Expandable title="fields">
       <ResponseField name="orb_id" type={"number"} required>
-        
       </ResponseField>
       <ResponseField name="assets" type={"asset_list"}>
         Each place an asset's full name, or a list of them, as the mode's shape says.
       </ResponseField>
       <ResponseField name="reason" type={"string"} required>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
 </Accordion>
-<Accordion title="refused">
+<Accordion title="chat">
   <ResponseField name="id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="sector_id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="mission_id" type={"integer | null"} required>
     The mission it belongs to, or null.
@@ -1244,43 +615,28 @@
     Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
     <Expandable title="fields">
       <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
       </ResponseField>
       <ResponseField name="id" type={"string"}>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
   <ResponseField name="cause" type={"string | null"} required>
     The id of what led to it, or null.
   </ResponseField>
-  <ResponseField name="type" type={"\"refused\""} required>
-    
+  <ResponseField name="type" type={"\"chat\""} required>
   </ResponseField>
   <ResponseField name="content" type={"object"} required>
-    
+    Its mission is the entry's own column (journal rule 2), never its content.
     <Expandable title="fields">
-      <ResponseField name="mission_id" type={"number | null"} required>
-        
-      </ResponseField>
-      <ResponseField name="effect" type={"string"} required>
-        
-      </ResponseField>
-      <ResponseField name="step" type={"string"} required>
-        
-      </ResponseField>
-      <ResponseField name="reason" type={"string"} required>
-        
+      <ResponseField name="text" type={"string"} required>
       </ResponseField>
     </Expandable>
   </ResponseField>
 </Accordion>
-<Accordion title="fill">
+<Accordion title="checkin.due">
   <ResponseField name="id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="sector_id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="mission_id" type={"integer | null"} required>
     The mission it belongs to, or null.
@@ -1301,10 +657,446 @@
     Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
     <Expandable title="fields">
       <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
       </ResponseField>
       <ResponseField name="id" type={"string"}>
-        
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="cause" type={"string | null"} required>
+    The id of what led to it, or null.
+  </ResponseField>
+  <ResponseField name="type" type={"\"checkin.due\""} required>
+  </ResponseField>
+  <ResponseField name="content" type={"object"} required>
+    <Expandable title="fields">
+      <ResponseField name="every_ms" type={"integer"} required>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+<Accordion title="connection.missed">
+  <ResponseField name="id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="sector_id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="mission_id" type={"integer | null"} required>
+    The mission it belongs to, or null.
+  </ResponseField>
+  <ResponseField name="deployment_id" type={"integer | null"} required>
+    The deployment it is about while fitting, or null.
+  </ResponseField>
+  <ResponseField name="seq" type={"integer"} required>
+    Its order in its sector.
+  </ResponseField>
+  <ResponseField name="at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="by" type={"object"} required>
+    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+      </ResponseField>
+      <ResponseField name="id" type={"string"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="cause" type={"string | null"} required>
+    The id of what led to it, or null.
+  </ResponseField>
+  <ResponseField name="type" type={"\"connection.missed\""} required>
+  </ResponseField>
+  <ResponseField name="content" type={"object"} required>
+    <Expandable title="fields">
+      <ResponseField name="connection" type={"string"} required>
+      </ResponseField>
+      <ResponseField name="coins" type={"asset_list[]"} required>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+<Accordion title="deployment.fitted">
+  <ResponseField name="id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="sector_id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="mission_id" type={"integer | null"} required>
+    The mission it belongs to, or null.
+  </ResponseField>
+  <ResponseField name="deployment_id" type={"integer | null"} required>
+    The deployment it is about while fitting, or null.
+  </ResponseField>
+  <ResponseField name="seq" type={"integer"} required>
+    Its order in its sector.
+  </ResponseField>
+  <ResponseField name="at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="by" type={"object"} required>
+    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+      </ResponseField>
+      <ResponseField name="id" type={"string"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="cause" type={"string | null"} required>
+    The id of what led to it, or null.
+  </ResponseField>
+  <ResponseField name="type" type={"\"deployment.fitted\""} required>
+  </ResponseField>
+  <ResponseField name="content" type={"object"} required>
+    Build plan 7.2a.
+  </ResponseField>
+</Accordion>
+<Accordion title="deployment.fitting">
+  <ResponseField name="id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="sector_id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="mission_id" type={"integer | null"} required>
+    The mission it belongs to, or null.
+  </ResponseField>
+  <ResponseField name="deployment_id" type={"integer | null"} required>
+    The deployment it is about while fitting, or null.
+  </ResponseField>
+  <ResponseField name="seq" type={"integer"} required>
+    Its order in its sector.
+  </ResponseField>
+  <ResponseField name="at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="by" type={"object"} required>
+    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+      </ResponseField>
+      <ResponseField name="id" type={"string"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="cause" type={"string | null"} required>
+    The id of what led to it, or null.
+  </ResponseField>
+  <ResponseField name="type" type={"\"deployment.fitting\""} required>
+  </ResponseField>
+  <ResponseField name="content" type={"object"} required>
+    Build plan 7.2a.
+  </ResponseField>
+</Accordion>
+<Accordion title="deployment.refused">
+  <ResponseField name="id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="sector_id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="mission_id" type={"integer | null"} required>
+    The mission it belongs to, or null.
+  </ResponseField>
+  <ResponseField name="deployment_id" type={"integer | null"} required>
+    The deployment it is about while fitting, or null.
+  </ResponseField>
+  <ResponseField name="seq" type={"integer"} required>
+    Its order in its sector.
+  </ResponseField>
+  <ResponseField name="at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="by" type={"object"} required>
+    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+      </ResponseField>
+      <ResponseField name="id" type={"string"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="cause" type={"string | null"} required>
+    The id of what led to it, or null.
+  </ResponseField>
+  <ResponseField name="type" type={"\"deployment.refused\""} required>
+  </ResponseField>
+  <ResponseField name="content" type={"object"} required>
+    Build plan 7.2a.
+  </ResponseField>
+</Accordion>
+<Accordion title="drill">
+  <ResponseField name="id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="sector_id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="mission_id" type={"integer | null"} required>
+    The mission it belongs to, or null.
+  </ResponseField>
+  <ResponseField name="deployment_id" type={"integer | null"} required>
+    The deployment it is about while fitting, or null.
+  </ResponseField>
+  <ResponseField name="seq" type={"integer"} required>
+    Its order in its sector.
+  </ResponseField>
+  <ResponseField name="at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="by" type={"object"} required>
+    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+      </ResponseField>
+      <ResponseField name="id" type={"string"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="cause" type={"string | null"} required>
+    The id of what led to it, or null.
+  </ResponseField>
+  <ResponseField name="type" type={"\"drill\""} required>
+  </ResponseField>
+  <ResponseField name="content" type={"object"} required>
+    <Expandable title="fields">
+      <ResponseField name="orb_id" type={"number"} required>
+      </ResponseField>
+      <ResponseField name="drill" type={"any"} required>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+<Accordion title="entry.levels">
+  <ResponseField name="id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="sector_id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="mission_id" type={"integer | null"} required>
+    The mission it belongs to, or null.
+  </ResponseField>
+  <ResponseField name="deployment_id" type={"integer | null"} required>
+    The deployment it is about while fitting, or null.
+  </ResponseField>
+  <ResponseField name="seq" type={"integer"} required>
+    Its order in its sector.
+  </ResponseField>
+  <ResponseField name="at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="by" type={"object"} required>
+    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+      </ResponseField>
+      <ResponseField name="id" type={"string"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="cause" type={"string | null"} required>
+    The id of what led to it, or null.
+  </ResponseField>
+  <ResponseField name="type" type={"\"entry.levels\""} required>
+  </ResponseField>
+  <ResponseField name="content" type={"object"} required>
+    <Expandable title="fields">
+      <ResponseField name="mission_id" type={"number"} required>
+      </ResponseField>
+      <ResponseField name="stop" type={"string"}>
+      </ResponseField>
+      <ResponseField name="target" type={"string"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+<Accordion title="expectation.drifted">
+  <ResponseField name="id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="sector_id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="mission_id" type={"integer | null"} required>
+    The mission it belongs to, or null.
+  </ResponseField>
+  <ResponseField name="deployment_id" type={"integer | null"} required>
+    The deployment it is about while fitting, or null.
+  </ResponseField>
+  <ResponseField name="seq" type={"integer"} required>
+    Its order in its sector.
+  </ResponseField>
+  <ResponseField name="at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="by" type={"object"} required>
+    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+      </ResponseField>
+      <ResponseField name="id" type={"string"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="cause" type={"string | null"} required>
+    The id of what led to it, or null.
+  </ResponseField>
+  <ResponseField name="type" type={"\"expectation.drifted\""} required>
+  </ResponseField>
+  <ResponseField name="content" type={"object"} required>
+    <Expandable title="fields">
+      <ResponseField name="block" type={"string"} required>
+        The block's number, such as `1.3a`.
+      </ResponseField>
+      <ResponseField name="measure" type={"\"slippage_bps\" | \"fill_seconds\" | \"unfilled_pct\" | \"stop_resting_seconds\" | \"bar_late_seconds\""} required>
+      </ResponseField>
+      <ResponseField name="value" type={"number"} required>
+      </ResponseField>
+      <ResponseField name="normal" type={"number"} required>
+      </ResponseField>
+      <ResponseField name="limit" type={"number"} required>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+<Accordion title="expectation.missed">
+  <ResponseField name="id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="sector_id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="mission_id" type={"integer | null"} required>
+    The mission it belongs to, or null.
+  </ResponseField>
+  <ResponseField name="deployment_id" type={"integer | null"} required>
+    The deployment it is about while fitting, or null.
+  </ResponseField>
+  <ResponseField name="seq" type={"integer"} required>
+    Its order in its sector.
+  </ResponseField>
+  <ResponseField name="at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="by" type={"object"} required>
+    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+      </ResponseField>
+      <ResponseField name="id" type={"string"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="cause" type={"string | null"} required>
+    The id of what led to it, or null.
+  </ResponseField>
+  <ResponseField name="type" type={"\"expectation.missed\""} required>
+  </ResponseField>
+  <ResponseField name="content" type={"object"} required>
+    <Expandable title="fields">
+      <ResponseField name="block" type={"string"} required>
+        The block's number, such as `1.3a`.
+      </ResponseField>
+      <ResponseField name="measure" type={"\"slippage_bps\" | \"fill_seconds\" | \"unfilled_pct\" | \"stop_resting_seconds\" | \"bar_late_seconds\""} required>
+      </ResponseField>
+      <ResponseField name="value" type={"number | null"} required>
+        Null when a measure in seconds had no value by its limit (expectations rule 6).
+      </ResponseField>
+      <ResponseField name="normal" type={"number"} required>
+      </ResponseField>
+      <ResponseField name="limit" type={"number"} required>
+      </ResponseField>
+      <ResponseField name="by" type={"\"limit\" | \"runs\""} required>
+      </ResponseField>
+      <ResponseField name="drifts" type={"integer"}>
+      </ResponseField>
+      <ResponseField name="on_miss" type={"\"note\" | \"issue\" | \"wake\""} required>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+<Accordion title="expectation.report">
+  <ResponseField name="id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="sector_id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="mission_id" type={"integer | null"} required>
+    The mission it belongs to, or null.
+  </ResponseField>
+  <ResponseField name="deployment_id" type={"integer | null"} required>
+    The deployment it is about while fitting, or null.
+  </ResponseField>
+  <ResponseField name="seq" type={"integer"} required>
+    Its order in its sector.
+  </ResponseField>
+  <ResponseField name="at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="by" type={"object"} required>
+    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+      </ResponseField>
+      <ResponseField name="id" type={"string"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="cause" type={"string | null"} required>
+    The id of what led to it, or null.
+  </ResponseField>
+  <ResponseField name="type" type={"\"expectation.report\""} required>
+  </ResponseField>
+  <ResponseField name="content" type={"object"} required>
+    <Expandable title="fields">
+      <ResponseField name="deployment_id" type={"integer"} required>
+      </ResponseField>
+      <ResponseField name="day" type={"string"} required>
+      </ResponseField>
+      <ResponseField name="measures" type={"object"} required>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+<Accordion title="fill">
+  <ResponseField name="id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="sector_id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="mission_id" type={"integer | null"} required>
+    The mission it belongs to, or null.
+  </ResponseField>
+  <ResponseField name="deployment_id" type={"integer | null"} required>
+    The deployment it is about while fitting, or null.
+  </ResponseField>
+  <ResponseField name="seq" type={"integer"} required>
+    Its order in its sector.
+  </ResponseField>
+  <ResponseField name="at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="by" type={"object"} required>
+    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+      </ResponseField>
+      <ResponseField name="id" type={"string"}>
       </ResponseField>
     </Expandable>
   </ResponseField>
@@ -1312,16 +1104,12 @@
     The id of what led to it, or null.
   </ResponseField>
   <ResponseField name="type" type={"\"fill\""} required>
-    
   </ResponseField>
   <ResponseField name="content" type={"object"} required>
-    
     <Expandable title="fields">
       <ResponseField name="action_id" type={"string"} required>
-        
       </ResponseField>
       <ResponseField name="mission_id" type={"number"} required>
-        
       </ResponseField>
       <ResponseField name="assets" type={"asset_list"} required>
         Each place an asset's full name, or a list of them, as the mode's shape says.
@@ -1344,10 +1132,8 @@
         </Expandable>
       </ResponseField>
       <ResponseField name="price" type={"string"} required>
-        
       </ResponseField>
       <ResponseField name="fee" type={"object"}>
-        
         <Expandable title="fields">
           <ResponseField name="amount" type={"string"} required>
             A whole number in a string, in the asset's smallest unit. Negative for money that left.
@@ -1361,7 +1147,6 @@
         </Expandable>
       </ResponseField>
       <ResponseField name="pnl" type={"object"}>
-        
         <Expandable title="fields">
           <ResponseField name="amount" type={"string"} required>
             A whole number in a string, in the asset's smallest unit. Negative for money that left.
@@ -1375,10 +1160,8 @@
         </Expandable>
       </ResponseField>
       <ResponseField name="moved" type={"object[]"}>
-        
       </ResponseField>
       <ResponseField name="simulated" type={"boolean"} required>
-        
       </ResponseField>
       <ResponseField name="basis" type={"object"}>
         What a simulated fill was priced from.
@@ -1391,10 +1174,8 @@
 </Accordion>
 <Accordion title="fill.not_applied">
   <ResponseField name="id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="sector_id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="mission_id" type={"integer | null"} required>
     The mission it belongs to, or null.
@@ -1415,10 +1196,8 @@
     Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
     <Expandable title="fields">
       <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
       </ResponseField>
       <ResponseField name="id" type={"string"}>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
@@ -1426,573 +1205,22 @@
     The id of what led to it, or null.
   </ResponseField>
   <ResponseField name="type" type={"\"fill.not_applied\""} required>
-    
   </ResponseField>
   <ResponseField name="content" type={"object"} required>
-    
     <Expandable title="fields">
       <ResponseField name="action_id" type={"string"} required>
-        
       </ResponseField>
       <ResponseField name="reason" type={"string"} required>
-        
       </ResponseField>
       <ResponseField name="said" type={"any"} required>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-</Accordion>
-<Accordion title="action.written_off">
-  <ResponseField name="id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="sector_id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="mission_id" type={"integer | null"} required>
-    The mission it belongs to, or null.
-  </ResponseField>
-  <ResponseField name="deployment_id" type={"integer | null"} required>
-    The deployment it is about while fitting, or null.
-  </ResponseField>
-  <ResponseField name="seq" type={"integer"} required>
-    Its order in its sector.
-  </ResponseField>
-  <ResponseField name="at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="visible_at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="by" type={"object"} required>
-    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
-    <Expandable title="fields">
-      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
-      </ResponseField>
-      <ResponseField name="id" type={"string"}>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-  <ResponseField name="cause" type={"string | null"} required>
-    The id of what led to it, or null.
-  </ResponseField>
-  <ResponseField name="type" type={"\"action.written_off\""} required>
-    
-  </ResponseField>
-  <ResponseField name="content" type={"object"} required>
-    
-    <Expandable title="fields">
-      <ResponseField name="action_id" type={"string"} required>
-        
-      </ResponseField>
-      <ResponseField name="note" type={"string"} required>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-</Accordion>
-<Accordion title="entry.levels">
-  <ResponseField name="id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="sector_id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="mission_id" type={"integer | null"} required>
-    The mission it belongs to, or null.
-  </ResponseField>
-  <ResponseField name="deployment_id" type={"integer | null"} required>
-    The deployment it is about while fitting, or null.
-  </ResponseField>
-  <ResponseField name="seq" type={"integer"} required>
-    Its order in its sector.
-  </ResponseField>
-  <ResponseField name="at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="visible_at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="by" type={"object"} required>
-    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
-    <Expandable title="fields">
-      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
-      </ResponseField>
-      <ResponseField name="id" type={"string"}>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-  <ResponseField name="cause" type={"string | null"} required>
-    The id of what led to it, or null.
-  </ResponseField>
-  <ResponseField name="type" type={"\"entry.levels\""} required>
-    
-  </ResponseField>
-  <ResponseField name="content" type={"object"} required>
-    
-    <Expandable title="fields">
-      <ResponseField name="mission_id" type={"number"} required>
-        
-      </ResponseField>
-      <ResponseField name="stop" type={"string"}>
-        
-      </ResponseField>
-      <ResponseField name="target" type={"string"}>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-</Accordion>
-<Accordion title="position.dust">
-  <ResponseField name="id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="sector_id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="mission_id" type={"integer | null"} required>
-    The mission it belongs to, or null.
-  </ResponseField>
-  <ResponseField name="deployment_id" type={"integer | null"} required>
-    The deployment it is about while fitting, or null.
-  </ResponseField>
-  <ResponseField name="seq" type={"integer"} required>
-    Its order in its sector.
-  </ResponseField>
-  <ResponseField name="at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="visible_at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="by" type={"object"} required>
-    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
-    <Expandable title="fields">
-      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
-      </ResponseField>
-      <ResponseField name="id" type={"string"}>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-  <ResponseField name="cause" type={"string | null"} required>
-    The id of what led to it, or null.
-  </ResponseField>
-  <ResponseField name="type" type={"\"position.dust\""} required>
-    
-  </ResponseField>
-  <ResponseField name="content" type={"object"} required>
-    
-    <Expandable title="fields">
-      <ResponseField name="mission_id" type={"number"} required>
-        
-      </ResponseField>
-      <ResponseField name="moved" type={"object"} required>
-        
-        <Expandable title="fields">
-          <ResponseField name="amount" type={"string"} required>
-            A whole number in a string, in the asset's smallest unit. Negative for money that left.
-          </ResponseField>
-          <ResponseField name="asset" type={"string"} required>
-            The asset, named `type:address`, such as `binance:SOL`.
-          </ResponseField>
-          <ResponseField name="decimals" type={"integer"} required>
-            How many decimal places the asset has.
-          </ResponseField>
-        </Expandable>
-      </ResponseField>
-      <ResponseField name="why" type={"string"} required>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-</Accordion>
-<Accordion title="kill">
-  <ResponseField name="id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="sector_id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="mission_id" type={"integer | null"} required>
-    The mission it belongs to, or null.
-  </ResponseField>
-  <ResponseField name="deployment_id" type={"integer | null"} required>
-    The deployment it is about while fitting, or null.
-  </ResponseField>
-  <ResponseField name="seq" type={"integer"} required>
-    Its order in its sector.
-  </ResponseField>
-  <ResponseField name="at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="visible_at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="by" type={"object"} required>
-    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
-    <Expandable title="fields">
-      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
-      </ResponseField>
-      <ResponseField name="id" type={"string"}>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-  <ResponseField name="cause" type={"string | null"} required>
-    The id of what led to it, or null.
-  </ResponseField>
-  <ResponseField name="type" type={"\"kill\""} required>
-    
-  </ResponseField>
-  <ResponseField name="content" type={"object"} required>
-    
-    <Expandable title="fields">
-      <ResponseField name="id" type={"string"} required>
-        
-      </ResponseField>
-      <ResponseField name="reason" type={"string"} required>
-        
-      </ResponseField>
-      <ResponseField name="scope" type={"object"} required>
-        
-      </ResponseField>
-      <ResponseField name="level" type={"\"reduce\" | \"flatten\" | \"freeze\""} required>
-        
-      </ResponseField>
-      <ResponseField name="why" type={"string"} required>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-</Accordion>
-<Accordion title="kill.lifted">
-  <ResponseField name="id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="sector_id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="mission_id" type={"integer | null"} required>
-    The mission it belongs to, or null.
-  </ResponseField>
-  <ResponseField name="deployment_id" type={"integer | null"} required>
-    The deployment it is about while fitting, or null.
-  </ResponseField>
-  <ResponseField name="seq" type={"integer"} required>
-    Its order in its sector.
-  </ResponseField>
-  <ResponseField name="at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="visible_at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="by" type={"object"} required>
-    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
-    <Expandable title="fields">
-      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
-      </ResponseField>
-      <ResponseField name="id" type={"string"}>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-  <ResponseField name="cause" type={"string | null"} required>
-    The id of what led to it, or null.
-  </ResponseField>
-  <ResponseField name="type" type={"\"kill.lifted\""} required>
-    
-  </ResponseField>
-  <ResponseField name="content" type={"object"} required>
-    
-    <Expandable title="fields">
-      <ResponseField name="id" type={"string"} required>
-        
-      </ResponseField>
-      <ResponseField name="why" type={"string"} required>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-</Accordion>
-<Accordion title="policy.changed">
-  <ResponseField name="id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="sector_id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="mission_id" type={"integer | null"} required>
-    The mission it belongs to, or null.
-  </ResponseField>
-  <ResponseField name="deployment_id" type={"integer | null"} required>
-    The deployment it is about while fitting, or null.
-  </ResponseField>
-  <ResponseField name="seq" type={"integer"} required>
-    Its order in its sector.
-  </ResponseField>
-  <ResponseField name="at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="visible_at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="by" type={"object"} required>
-    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
-    <Expandable title="fields">
-      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
-      </ResponseField>
-      <ResponseField name="id" type={"string"}>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-  <ResponseField name="cause" type={"string | null"} required>
-    The id of what led to it, or null.
-  </ResponseField>
-  <ResponseField name="type" type={"\"policy.changed\""} required>
-    
-  </ResponseField>
-  <ResponseField name="content" type={"object"} required>
-    
-    <Expandable title="fields">
-      <ResponseField name="scope" type={"object"} required>
-        
-        <Expandable title="fields">
-          <ResponseField name="kind" type={"\"sector\" | \"orb\""} required>
-            
-          </ResponseField>
-          <ResponseField name="id" type={"integer"} required>
-            
-          </ResponseField>
-        </Expandable>
-      </ResponseField>
-      <ResponseField name="policy" type={"any"} required>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-</Accordion>
-<Accordion title="drill">
-  <ResponseField name="id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="sector_id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="mission_id" type={"integer | null"} required>
-    The mission it belongs to, or null.
-  </ResponseField>
-  <ResponseField name="deployment_id" type={"integer | null"} required>
-    The deployment it is about while fitting, or null.
-  </ResponseField>
-  <ResponseField name="seq" type={"integer"} required>
-    Its order in its sector.
-  </ResponseField>
-  <ResponseField name="at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="visible_at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="by" type={"object"} required>
-    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
-    <Expandable title="fields">
-      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
-      </ResponseField>
-      <ResponseField name="id" type={"string"}>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-  <ResponseField name="cause" type={"string | null"} required>
-    The id of what led to it, or null.
-  </ResponseField>
-  <ResponseField name="type" type={"\"drill\""} required>
-    
-  </ResponseField>
-  <ResponseField name="content" type={"object"} required>
-    
-    <Expandable title="fields">
-      <ResponseField name="orb_id" type={"number"} required>
-        
-      </ResponseField>
-      <ResponseField name="drill" type={"any"} required>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-</Accordion>
-<Accordion title="chat">
-  <ResponseField name="id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="sector_id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="mission_id" type={"integer | null"} required>
-    The mission it belongs to, or null.
-  </ResponseField>
-  <ResponseField name="deployment_id" type={"integer | null"} required>
-    The deployment it is about while fitting, or null.
-  </ResponseField>
-  <ResponseField name="seq" type={"integer"} required>
-    Its order in its sector.
-  </ResponseField>
-  <ResponseField name="at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="visible_at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="by" type={"object"} required>
-    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
-    <Expandable title="fields">
-      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
-      </ResponseField>
-      <ResponseField name="id" type={"string"}>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-  <ResponseField name="cause" type={"string | null"} required>
-    The id of what led to it, or null.
-  </ResponseField>
-  <ResponseField name="type" type={"\"chat\""} required>
-    
-  </ResponseField>
-  <ResponseField name="content" type={"object"} required>
-    Its mission is the entry's own column (journal rule 2), never its content.
-    <Expandable title="fields">
-      <ResponseField name="text" type={"string"} required>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-</Accordion>
-<Accordion title="issue.opened">
-  <ResponseField name="id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="sector_id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="mission_id" type={"integer | null"} required>
-    The mission it belongs to, or null.
-  </ResponseField>
-  <ResponseField name="deployment_id" type={"integer | null"} required>
-    The deployment it is about while fitting, or null.
-  </ResponseField>
-  <ResponseField name="seq" type={"integer"} required>
-    Its order in its sector.
-  </ResponseField>
-  <ResponseField name="at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="visible_at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="by" type={"object"} required>
-    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
-    <Expandable title="fields">
-      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
-      </ResponseField>
-      <ResponseField name="id" type={"string"}>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-  <ResponseField name="cause" type={"string | null"} required>
-    The id of what led to it, or null.
-  </ResponseField>
-  <ResponseField name="type" type={"\"issue.opened\""} required>
-    
-  </ResponseField>
-  <ResponseField name="content" type={"object"} required>
-    
-    <Expandable title="fields">
-      <ResponseField name="issue_id" type={"number"} required>
-        
-      </ResponseField>
-      <ResponseField name="kind" type={"string"} required>
-        
-      </ResponseField>
-      <ResponseField name="summary" type={"string"} required>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-</Accordion>
-<Accordion title="issue.resolved">
-  <ResponseField name="id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="sector_id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="mission_id" type={"integer | null"} required>
-    The mission it belongs to, or null.
-  </ResponseField>
-  <ResponseField name="deployment_id" type={"integer | null"} required>
-    The deployment it is about while fitting, or null.
-  </ResponseField>
-  <ResponseField name="seq" type={"integer"} required>
-    Its order in its sector.
-  </ResponseField>
-  <ResponseField name="at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="visible_at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="by" type={"object"} required>
-    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
-    <Expandable title="fields">
-      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
-      </ResponseField>
-      <ResponseField name="id" type={"string"}>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-  <ResponseField name="cause" type={"string | null"} required>
-    The id of what led to it, or null.
-  </ResponseField>
-  <ResponseField name="type" type={"\"issue.resolved\""} required>
-    
-  </ResponseField>
-  <ResponseField name="content" type={"object"} required>
-    
-    <Expandable title="fields">
-      <ResponseField name="issue_id" type={"number"} required>
-        
-      </ResponseField>
-      <ResponseField name="why" type={"string"} required>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
 </Accordion>
 <Accordion title="issue.chat">
   <ResponseField name="id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="sector_id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="mission_id" type={"integer | null"} required>
     The mission it belongs to, or null.
@@ -2013,10 +1241,8 @@
     Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
     <Expandable title="fields">
       <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
       </ResponseField>
       <ResponseField name="id" type={"string"}>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
@@ -2024,80 +1250,20 @@
     The id of what led to it, or null.
   </ResponseField>
   <ResponseField name="type" type={"\"issue.chat\""} required>
-    
   </ResponseField>
   <ResponseField name="content" type={"object"} required>
-    
     <Expandable title="fields">
       <ResponseField name="issue_id" type={"number"} required>
-        
       </ResponseField>
       <ResponseField name="text" type={"string"} required>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-</Accordion>
-<Accordion title="issue.said">
-  <ResponseField name="id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="sector_id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="mission_id" type={"integer | null"} required>
-    The mission it belongs to, or null.
-  </ResponseField>
-  <ResponseField name="deployment_id" type={"integer | null"} required>
-    The deployment it is about while fitting, or null.
-  </ResponseField>
-  <ResponseField name="seq" type={"integer"} required>
-    Its order in its sector.
-  </ResponseField>
-  <ResponseField name="at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="visible_at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="by" type={"object"} required>
-    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
-    <Expandable title="fields">
-      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
-      </ResponseField>
-      <ResponseField name="id" type={"string"}>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-  <ResponseField name="cause" type={"string | null"} required>
-    The id of what led to it, or null.
-  </ResponseField>
-  <ResponseField name="type" type={"\"issue.said\""} required>
-    
-  </ResponseField>
-  <ResponseField name="content" type={"object"} required>
-    
-    <Expandable title="fields">
-      <ResponseField name="issue_id" type={"number"} required>
-        
-      </ResponseField>
-      <ResponseField name="text" type={"string"} required>
-        
-      </ResponseField>
-      <ResponseField name="through_seq" type={"integer"} required>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
 </Accordion>
 <Accordion title="issue.failed">
   <ResponseField name="id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="sector_id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="mission_id" type={"integer | null"} required>
     The mission it belongs to, or null.
@@ -2118,10 +1284,8 @@
     Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
     <Expandable title="fields">
       <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
       </ResponseField>
       <ResponseField name="id" type={"string"}>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
@@ -2129,29 +1293,22 @@
     The id of what led to it, or null.
   </ResponseField>
   <ResponseField name="type" type={"\"issue.failed\""} required>
-    
   </ResponseField>
   <ResponseField name="content" type={"object"} required>
-    
     <Expandable title="fields">
       <ResponseField name="issue_id" type={"number"} required>
-        
       </ResponseField>
       <ResponseField name="reason" type={"string"} required>
-        
       </ResponseField>
       <ResponseField name="through_seq" type={"integer"} required>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
 </Accordion>
-<Accordion title="review.done">
+<Accordion title="issue.opened">
   <ResponseField name="id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="sector_id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="mission_id" type={"integer | null"} required>
     The mission it belongs to, or null.
@@ -2172,106 +1329,31 @@
     Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
     <Expandable title="fields">
       <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
       </ResponseField>
       <ResponseField name="id" type={"string"}>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
   <ResponseField name="cause" type={"string | null"} required>
     The id of what led to it, or null.
   </ResponseField>
-  <ResponseField name="type" type={"\"review.done\""} required>
-    
+  <ResponseField name="type" type={"\"issue.opened\""} required>
   </ResponseField>
   <ResponseField name="content" type={"object"} required>
-    
     <Expandable title="fields">
-      <ResponseField name="text" type={"string"} required>
-        
-      </ResponseField>
-      <ResponseField name="through_seq" type={"integer"} required>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-</Accordion>
-<Accordion title="adjustment.proposed">
-  <ResponseField name="id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="sector_id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="mission_id" type={"integer | null"} required>
-    The mission it belongs to, or null.
-  </ResponseField>
-  <ResponseField name="deployment_id" type={"integer | null"} required>
-    The deployment it is about while fitting, or null.
-  </ResponseField>
-  <ResponseField name="seq" type={"integer"} required>
-    Its order in its sector.
-  </ResponseField>
-  <ResponseField name="at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="visible_at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="by" type={"object"} required>
-    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
-    <Expandable title="fields">
-      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
-      </ResponseField>
-      <ResponseField name="id" type={"string"}>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-  <ResponseField name="cause" type={"string | null"} required>
-    The id of what led to it, or null.
-  </ResponseField>
-  <ResponseField name="type" type={"\"adjustment.proposed\""} required>
-    
-  </ResponseField>
-  <ResponseField name="content" type={"object"} required>
-    
-    <Expandable title="fields">
-      <ResponseField name="adjustment_id" type={"number"} required>
-        
-      </ResponseField>
       <ResponseField name="issue_id" type={"number"} required>
-        
       </ResponseField>
       <ResponseField name="kind" type={"string"} required>
-        
       </ResponseField>
-      <ResponseField name="asset" type={"string"}>
-        
-      </ResponseField>
-      <ResponseField name="amount" type={"string"}>
-        
-      </ResponseField>
-      <ResponseField name="account" type={"string"}>
-        
-      </ResponseField>
-      <ResponseField name="explanation" type={"string"} required>
-        
-      </ResponseField>
-      <ResponseField name="cites" type={"string[]"} required>
-        
+      <ResponseField name="summary" type={"string"} required>
       </ResponseField>
     </Expandable>
   </ResponseField>
 </Accordion>
-<Accordion title="adjustment.refused">
+<Accordion title="issue.resolved">
   <ResponseField name="id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="sector_id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="mission_id" type={"integer | null"} required>
     The mission it belongs to, or null.
@@ -2292,37 +1374,123 @@
     Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
     <Expandable title="fields">
       <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
       </ResponseField>
       <ResponseField name="id" type={"string"}>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
   <ResponseField name="cause" type={"string | null"} required>
     The id of what led to it, or null.
   </ResponseField>
-  <ResponseField name="type" type={"\"adjustment.refused\""} required>
-    
+  <ResponseField name="type" type={"\"issue.resolved\""} required>
   </ResponseField>
   <ResponseField name="content" type={"object"} required>
-    
     <Expandable title="fields">
       <ResponseField name="issue_id" type={"number"} required>
-        
+      </ResponseField>
+      <ResponseField name="why" type={"string"} required>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+<Accordion title="issue.said">
+  <ResponseField name="id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="sector_id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="mission_id" type={"integer | null"} required>
+    The mission it belongs to, or null.
+  </ResponseField>
+  <ResponseField name="deployment_id" type={"integer | null"} required>
+    The deployment it is about while fitting, or null.
+  </ResponseField>
+  <ResponseField name="seq" type={"integer"} required>
+    Its order in its sector.
+  </ResponseField>
+  <ResponseField name="at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="by" type={"object"} required>
+    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+      </ResponseField>
+      <ResponseField name="id" type={"string"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="cause" type={"string | null"} required>
+    The id of what led to it, or null.
+  </ResponseField>
+  <ResponseField name="type" type={"\"issue.said\""} required>
+  </ResponseField>
+  <ResponseField name="content" type={"object"} required>
+    <Expandable title="fields">
+      <ResponseField name="issue_id" type={"number"} required>
+      </ResponseField>
+      <ResponseField name="text" type={"string"} required>
+      </ResponseField>
+      <ResponseField name="through_seq" type={"integer"} required>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+<Accordion title="kill">
+  <ResponseField name="id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="sector_id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="mission_id" type={"integer | null"} required>
+    The mission it belongs to, or null.
+  </ResponseField>
+  <ResponseField name="deployment_id" type={"integer | null"} required>
+    The deployment it is about while fitting, or null.
+  </ResponseField>
+  <ResponseField name="seq" type={"integer"} required>
+    Its order in its sector.
+  </ResponseField>
+  <ResponseField name="at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="by" type={"object"} required>
+    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+      </ResponseField>
+      <ResponseField name="id" type={"string"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="cause" type={"string | null"} required>
+    The id of what led to it, or null.
+  </ResponseField>
+  <ResponseField name="type" type={"\"kill\""} required>
+  </ResponseField>
+  <ResponseField name="content" type={"object"} required>
+    <Expandable title="fields">
+      <ResponseField name="id" type={"string"} required>
       </ResponseField>
       <ResponseField name="reason" type={"string"} required>
-        
+      </ResponseField>
+      <ResponseField name="scope" type={"object"} required>
+      </ResponseField>
+      <ResponseField name="level" type={"\"reduce\" | \"flatten\" | \"freeze\""} required>
+      </ResponseField>
+      <ResponseField name="why" type={"string"} required>
       </ResponseField>
     </Expandable>
   </ResponseField>
 </Accordion>
-<Accordion title="adjustment.posted">
+<Accordion title="kill.lifted">
   <ResponseField name="id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="sector_id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="mission_id" type={"integer | null"} required>
     The mission it belongs to, or null.
@@ -2343,54 +1511,257 @@
     Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
     <Expandable title="fields">
       <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
       </ResponseField>
       <ResponseField name="id" type={"string"}>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
   <ResponseField name="cause" type={"string | null"} required>
     The id of what led to it, or null.
   </ResponseField>
-  <ResponseField name="type" type={"\"adjustment.posted\""} required>
-    
+  <ResponseField name="type" type={"\"kill.lifted\""} required>
   </ResponseField>
   <ResponseField name="content" type={"object"} required>
-    
     <Expandable title="fields">
-      <ResponseField name="adjustment_id" type={"number"} required>
-        
+      <ResponseField name="id" type={"string"} required>
       </ResponseField>
-      <ResponseField name="issue_id" type={"number"} required>
-        
+      <ResponseField name="why" type={"string"} required>
       </ResponseField>
-      <ResponseField name="moved" type={"object"}>
-        
+    </Expandable>
+  </ResponseField>
+</Accordion>
+<Accordion title="mission.closed">
+  <ResponseField name="id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="sector_id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="mission_id" type={"integer | null"} required>
+    The mission it belongs to, or null.
+  </ResponseField>
+  <ResponseField name="deployment_id" type={"integer | null"} required>
+    The deployment it is about while fitting, or null.
+  </ResponseField>
+  <ResponseField name="seq" type={"integer"} required>
+    Its order in its sector.
+  </ResponseField>
+  <ResponseField name="at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="by" type={"object"} required>
+    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+      </ResponseField>
+      <ResponseField name="id" type={"string"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="cause" type={"string | null"} required>
+    The id of what led to it, or null.
+  </ResponseField>
+  <ResponseField name="type" type={"\"mission.closed\""} required>
+  </ResponseField>
+  <ResponseField name="content" type={"object"} required>
+    <Expandable title="fields">
+      <ResponseField name="realized" type={"object[] | null"} required>
+        One amount per quote asset, or null when the venue hasn't said.
+      </ResponseField>
+      <ResponseField name="by" type={"\"block\" | \"scout\" | \"user\" | \"kill\" | \"venue_order\""} required>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+<Accordion title="mission.closing">
+  <ResponseField name="id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="sector_id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="mission_id" type={"integer | null"} required>
+    The mission it belongs to, or null.
+  </ResponseField>
+  <ResponseField name="deployment_id" type={"integer | null"} required>
+    The deployment it is about while fitting, or null.
+  </ResponseField>
+  <ResponseField name="seq" type={"integer"} required>
+    Its order in its sector.
+  </ResponseField>
+  <ResponseField name="at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="by" type={"object"} required>
+    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+      </ResponseField>
+      <ResponseField name="id" type={"string"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="cause" type={"string | null"} required>
+    The id of what led to it, or null.
+  </ResponseField>
+  <ResponseField name="type" type={"\"mission.closing\""} required>
+  </ResponseField>
+  <ResponseField name="content" type={"object"} required>
+    <Expandable title="fields">
+      <ResponseField name="by" type={"\"block\" | \"scout\" | \"user\" | \"kill\""} required>
+      </ResponseField>
+      <ResponseField name="block" type={"string"}>
+        The block's number, such as `1.3a`.
+      </ResponseField>
+      <ResponseField name="kill" type={"string"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+<Accordion title="mission.live">
+  <ResponseField name="id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="sector_id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="mission_id" type={"integer | null"} required>
+    The mission it belongs to, or null.
+  </ResponseField>
+  <ResponseField name="deployment_id" type={"integer | null"} required>
+    The deployment it is about while fitting, or null.
+  </ResponseField>
+  <ResponseField name="seq" type={"integer"} required>
+    Its order in its sector.
+  </ResponseField>
+  <ResponseField name="at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="by" type={"object"} required>
+    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+      </ResponseField>
+      <ResponseField name="id" type={"string"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="cause" type={"string | null"} required>
+    The id of what led to it, or null.
+  </ResponseField>
+  <ResponseField name="type" type={"\"mission.live\""} required>
+  </ResponseField>
+  <ResponseField name="content" type={"object"} required>
+    <Expandable title="fields">
+      <ResponseField name="fill" type={"integer"} required>
+        The seq of the first `fill` entry.
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+<Accordion title="mission.started">
+  <ResponseField name="id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="sector_id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="mission_id" type={"integer | null"} required>
+    The mission it belongs to, or null.
+  </ResponseField>
+  <ResponseField name="deployment_id" type={"integer | null"} required>
+    The deployment it is about while fitting, or null.
+  </ResponseField>
+  <ResponseField name="seq" type={"integer"} required>
+    Its order in its sector.
+  </ResponseField>
+  <ResponseField name="at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="by" type={"object"} required>
+    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+      </ResponseField>
+      <ResponseField name="id" type={"string"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="cause" type={"string | null"} required>
+    The id of what led to it, or null.
+  </ResponseField>
+  <ResponseField name="type" type={"\"mission.started\""} required>
+  </ResponseField>
+  <ResponseField name="content" type={"object"} required>
+    <Expandable title="fields">
+      <ResponseField name="deployment_id" type={"integer"} required>
+      </ResponseField>
+      <ResponseField name="version" type={"string"} required>
+        The strategy's version.
+      </ResponseField>
+      <ResponseField name="lane" type={"object"} required>
+        Each trade connection's orb.
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+<Accordion title="policy.changed">
+  <ResponseField name="id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="sector_id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="mission_id" type={"integer | null"} required>
+    The mission it belongs to, or null.
+  </ResponseField>
+  <ResponseField name="deployment_id" type={"integer | null"} required>
+    The deployment it is about while fitting, or null.
+  </ResponseField>
+  <ResponseField name="seq" type={"integer"} required>
+    Its order in its sector.
+  </ResponseField>
+  <ResponseField name="at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="by" type={"object"} required>
+    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+      </ResponseField>
+      <ResponseField name="id" type={"string"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="cause" type={"string | null"} required>
+    The id of what led to it, or null.
+  </ResponseField>
+  <ResponseField name="type" type={"\"policy.changed\""} required>
+  </ResponseField>
+  <ResponseField name="content" type={"object"} required>
+    <Expandable title="fields">
+      <ResponseField name="scope" type={"object"} required>
         <Expandable title="fields">
-          <ResponseField name="amount" type={"string"} required>
-            A whole number in a string, in the asset's smallest unit. Negative for money that left.
+          <ResponseField name="kind" type={"\"sector\" | \"orb\""} required>
           </ResponseField>
-          <ResponseField name="asset" type={"string"} required>
-            The asset, named `type:address`, such as `binance:SOL`.
-          </ResponseField>
-          <ResponseField name="decimals" type={"integer"} required>
-            How many decimal places the asset has.
+          <ResponseField name="id" type={"integer"} required>
           </ResponseField>
         </Expandable>
       </ResponseField>
-      <ResponseField name="approved_by" type={"string"} required>
-        
+      <ResponseField name="policy" type={"any"} required>
       </ResponseField>
     </Expandable>
   </ResponseField>
 </Accordion>
-<Accordion title="adjustment.rejected">
+<Accordion title="position.dust">
   <ResponseField name="id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="sector_id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="mission_id" type={"integer | null"} required>
     The mission it belongs to, or null.
@@ -2411,189 +1782,21 @@
     Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
     <Expandable title="fields">
       <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
       </ResponseField>
       <ResponseField name="id" type={"string"}>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
   <ResponseField name="cause" type={"string | null"} required>
     The id of what led to it, or null.
   </ResponseField>
-  <ResponseField name="type" type={"\"adjustment.rejected\""} required>
-    
+  <ResponseField name="type" type={"\"position.dust\""} required>
   </ResponseField>
   <ResponseField name="content" type={"object"} required>
-    
-    <Expandable title="fields">
-      <ResponseField name="adjustment_id" type={"number"} required>
-        
-      </ResponseField>
-      <ResponseField name="issue_id" type={"number"} required>
-        
-      </ResponseField>
-      <ResponseField name="note" type={"string"}>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-</Accordion>
-<Accordion title="reconcile.baseline">
-  <ResponseField name="id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="sector_id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="mission_id" type={"integer | null"} required>
-    The mission it belongs to, or null.
-  </ResponseField>
-  <ResponseField name="deployment_id" type={"integer | null"} required>
-    The deployment it is about while fitting, or null.
-  </ResponseField>
-  <ResponseField name="seq" type={"integer"} required>
-    Its order in its sector.
-  </ResponseField>
-  <ResponseField name="at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="visible_at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="by" type={"object"} required>
-    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
-    <Expandable title="fields">
-      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
-      </ResponseField>
-      <ResponseField name="id" type={"string"}>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-  <ResponseField name="cause" type={"string | null"} required>
-    The id of what led to it, or null.
-  </ResponseField>
-  <ResponseField name="type" type={"\"reconcile.baseline\""} required>
-    
-  </ResponseField>
-  <ResponseField name="content" type={"object"} required>
-    
-    <Expandable title="fields">
-      <ResponseField name="orb_id" type={"number"} required>
-        
-      </ResponseField>
-      <ResponseField name="balances" type={"object[]"} required>
-        
-      </ResponseField>
-      <ResponseField name="lines" type={"string[]"}>
-        
-      </ResponseField>
-      <ResponseField name="as_of" type={"number"} required>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-</Accordion>
-<Accordion title="reconcile.posted">
-  <ResponseField name="id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="sector_id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="mission_id" type={"integer | null"} required>
-    The mission it belongs to, or null.
-  </ResponseField>
-  <ResponseField name="deployment_id" type={"integer | null"} required>
-    The deployment it is about while fitting, or null.
-  </ResponseField>
-  <ResponseField name="seq" type={"integer"} required>
-    Its order in its sector.
-  </ResponseField>
-  <ResponseField name="at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="visible_at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="by" type={"object"} required>
-    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
-    <Expandable title="fields">
-      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
-      </ResponseField>
-      <ResponseField name="id" type={"string"}>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-  <ResponseField name="cause" type={"string | null"} required>
-    The id of what led to it, or null.
-  </ResponseField>
-  <ResponseField name="type" type={"\"reconcile.posted\""} required>
-    
-  </ResponseField>
-  <ResponseField name="content" type={"object"} required>
-    
-    <Expandable title="fields">
-      <ResponseField name="orb_id" type={"number"} required>
-        
-      </ResponseField>
-      <ResponseField name="line" type={"any"} required>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-</Accordion>
-<Accordion title="reconcile.position">
-  <ResponseField name="id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="sector_id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="mission_id" type={"integer | null"} required>
-    The mission it belongs to, or null.
-  </ResponseField>
-  <ResponseField name="deployment_id" type={"integer | null"} required>
-    The deployment it is about while fitting, or null.
-  </ResponseField>
-  <ResponseField name="seq" type={"integer"} required>
-    Its order in its sector.
-  </ResponseField>
-  <ResponseField name="at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="visible_at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="by" type={"object"} required>
-    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
-    <Expandable title="fields">
-      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
-      </ResponseField>
-      <ResponseField name="id" type={"string"}>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-  <ResponseField name="cause" type={"string | null"} required>
-    The id of what led to it, or null.
-  </ResponseField>
-  <ResponseField name="type" type={"\"reconcile.position\""} required>
-    
-  </ResponseField>
-  <ResponseField name="content" type={"object"} required>
-    
     <Expandable title="fields">
       <ResponseField name="mission_id" type={"number"} required>
-        
       </ResponseField>
       <ResponseField name="moved" type={"object"} required>
-        
         <Expandable title="fields">
           <ResponseField name="amount" type={"string"} required>
             A whole number in a string, in the asset's smallest unit. Negative for money that left.
@@ -2607,17 +1810,14 @@
         </Expandable>
       </ResponseField>
       <ResponseField name="why" type={"string"} required>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
 </Accordion>
-<Accordion title="reconcile.dust">
+<Accordion title="reconcile.accepted">
   <ResponseField name="id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="sector_id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="mission_id" type={"integer | null"} required>
     The mission it belongs to, or null.
@@ -2638,10 +1838,192 @@
     Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
     <Expandable title="fields">
       <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
       </ResponseField>
       <ResponseField name="id" type={"string"}>
-        
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="cause" type={"string | null"} required>
+    The id of what led to it, or null.
+  </ResponseField>
+  <ResponseField name="type" type={"\"reconcile.accepted\""} required>
+  </ResponseField>
+  <ResponseField name="content" type={"object"} required>
+    <Expandable title="fields">
+      <ResponseField name="orb_id" type={"number"} required>
+      </ResponseField>
+      <ResponseField name="moved" type={"object[]"} required>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+<Accordion title="reconcile.baseline">
+  <ResponseField name="id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="sector_id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="mission_id" type={"integer | null"} required>
+    The mission it belongs to, or null.
+  </ResponseField>
+  <ResponseField name="deployment_id" type={"integer | null"} required>
+    The deployment it is about while fitting, or null.
+  </ResponseField>
+  <ResponseField name="seq" type={"integer"} required>
+    Its order in its sector.
+  </ResponseField>
+  <ResponseField name="at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="by" type={"object"} required>
+    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+      </ResponseField>
+      <ResponseField name="id" type={"string"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="cause" type={"string | null"} required>
+    The id of what led to it, or null.
+  </ResponseField>
+  <ResponseField name="type" type={"\"reconcile.baseline\""} required>
+  </ResponseField>
+  <ResponseField name="content" type={"object"} required>
+    <Expandable title="fields">
+      <ResponseField name="orb_id" type={"number"} required>
+      </ResponseField>
+      <ResponseField name="balances" type={"object[]"} required>
+      </ResponseField>
+      <ResponseField name="lines" type={"string[]"}>
+      </ResponseField>
+      <ResponseField name="as_of" type={"number"} required>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+<Accordion title="reconcile.day_closed">
+  <ResponseField name="id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="sector_id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="mission_id" type={"integer | null"} required>
+    The mission it belongs to, or null.
+  </ResponseField>
+  <ResponseField name="deployment_id" type={"integer | null"} required>
+    The deployment it is about while fitting, or null.
+  </ResponseField>
+  <ResponseField name="seq" type={"integer"} required>
+    Its order in its sector.
+  </ResponseField>
+  <ResponseField name="at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="by" type={"object"} required>
+    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+      </ResponseField>
+      <ResponseField name="id" type={"string"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="cause" type={"string | null"} required>
+    The id of what led to it, or null.
+  </ResponseField>
+  <ResponseField name="type" type={"\"reconcile.day_closed\""} required>
+  </ResponseField>
+  <ResponseField name="content" type={"object"} required>
+    <Expandable title="fields">
+      <ResponseField name="date" type={"string"} required>
+      </ResponseField>
+      <ResponseField name="agrees" type={"boolean"} required>
+      </ResponseField>
+      <ResponseField name="adjustments" type={"number"} required>
+      </ResponseField>
+      <ResponseField name="open" type={"object[]"} required>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+<Accordion title="reconcile.disputed">
+  <ResponseField name="id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="sector_id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="mission_id" type={"integer | null"} required>
+    The mission it belongs to, or null.
+  </ResponseField>
+  <ResponseField name="deployment_id" type={"integer | null"} required>
+    The deployment it is about while fitting, or null.
+  </ResponseField>
+  <ResponseField name="seq" type={"integer"} required>
+    Its order in its sector.
+  </ResponseField>
+  <ResponseField name="at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="by" type={"object"} required>
+    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+      </ResponseField>
+      <ResponseField name="id" type={"string"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="cause" type={"string | null"} required>
+    The id of what led to it, or null.
+  </ResponseField>
+  <ResponseField name="type" type={"\"reconcile.disputed\""} required>
+  </ResponseField>
+  <ResponseField name="content" type={"object"} required>
+    <Expandable title="fields">
+      <ResponseField name="mission_id" type={"number"} required>
+      </ResponseField>
+      <ResponseField name="ours" type={"string"} required>
+      </ResponseField>
+      <ResponseField name="venue" type={"string"} required>
+      </ResponseField>
+      <ResponseField name="as_of" type={"number"} required>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+<Accordion title="reconcile.dust">
+  <ResponseField name="id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="sector_id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="mission_id" type={"integer | null"} required>
+    The mission it belongs to, or null.
+  </ResponseField>
+  <ResponseField name="deployment_id" type={"integer | null"} required>
+    The deployment it is about while fitting, or null.
+  </ResponseField>
+  <ResponseField name="seq" type={"integer"} required>
+    Its order in its sector.
+  </ResponseField>
+  <ResponseField name="at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="by" type={"object"} required>
+    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+      </ResponseField>
+      <ResponseField name="id" type={"string"}>
       </ResponseField>
     </Expandable>
   </ResponseField>
@@ -2649,16 +2031,12 @@
     The id of what led to it, or null.
   </ResponseField>
   <ResponseField name="type" type={"\"reconcile.dust\""} required>
-    
   </ResponseField>
   <ResponseField name="content" type={"object"} required>
-    
     <Expandable title="fields">
       <ResponseField name="orb_id" type={"number"} required>
-        
       </ResponseField>
       <ResponseField name="moved" type={"object"} required>
-        
         <Expandable title="fields">
           <ResponseField name="amount" type={"string"} required>
             A whole number in a string, in the asset's smallest unit. Negative for money that left.
@@ -2672,17 +2050,14 @@
         </Expandable>
       </ResponseField>
       <ResponseField name="usd" type={"string"} required>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
 </Accordion>
-<Accordion title="reconcile.unexplained">
+<Accordion title="reconcile.position">
   <ResponseField name="id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="sector_id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="mission_id" type={"integer | null"} required>
     The mission it belongs to, or null.
@@ -2703,10 +2078,107 @@
     Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
     <Expandable title="fields">
       <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
       </ResponseField>
       <ResponseField name="id" type={"string"}>
-        
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="cause" type={"string | null"} required>
+    The id of what led to it, or null.
+  </ResponseField>
+  <ResponseField name="type" type={"\"reconcile.position\""} required>
+  </ResponseField>
+  <ResponseField name="content" type={"object"} required>
+    <Expandable title="fields">
+      <ResponseField name="mission_id" type={"number"} required>
+      </ResponseField>
+      <ResponseField name="moved" type={"object"} required>
+        <Expandable title="fields">
+          <ResponseField name="amount" type={"string"} required>
+            A whole number in a string, in the asset's smallest unit. Negative for money that left.
+          </ResponseField>
+          <ResponseField name="asset" type={"string"} required>
+            The asset, named `type:address`, such as `binance:SOL`.
+          </ResponseField>
+          <ResponseField name="decimals" type={"integer"} required>
+            How many decimal places the asset has.
+          </ResponseField>
+        </Expandable>
+      </ResponseField>
+      <ResponseField name="why" type={"string"} required>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+<Accordion title="reconcile.posted">
+  <ResponseField name="id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="sector_id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="mission_id" type={"integer | null"} required>
+    The mission it belongs to, or null.
+  </ResponseField>
+  <ResponseField name="deployment_id" type={"integer | null"} required>
+    The deployment it is about while fitting, or null.
+  </ResponseField>
+  <ResponseField name="seq" type={"integer"} required>
+    Its order in its sector.
+  </ResponseField>
+  <ResponseField name="at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="by" type={"object"} required>
+    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+      </ResponseField>
+      <ResponseField name="id" type={"string"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="cause" type={"string | null"} required>
+    The id of what led to it, or null.
+  </ResponseField>
+  <ResponseField name="type" type={"\"reconcile.posted\""} required>
+  </ResponseField>
+  <ResponseField name="content" type={"object"} required>
+    <Expandable title="fields">
+      <ResponseField name="orb_id" type={"number"} required>
+      </ResponseField>
+      <ResponseField name="line" type={"any"} required>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+<Accordion title="reconcile.unexplained">
+  <ResponseField name="id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="sector_id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="mission_id" type={"integer | null"} required>
+    The mission it belongs to, or null.
+  </ResponseField>
+  <ResponseField name="deployment_id" type={"integer | null"} required>
+    The deployment it is about while fitting, or null.
+  </ResponseField>
+  <ResponseField name="seq" type={"integer"} required>
+    Its order in its sector.
+  </ResponseField>
+  <ResponseField name="at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="by" type={"object"} required>
+    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+      </ResponseField>
+      <ResponseField name="id" type={"string"}>
       </ResponseField>
     </Expandable>
   </ResponseField>
@@ -2714,35 +2186,26 @@
     The id of what led to it, or null.
   </ResponseField>
   <ResponseField name="type" type={"\"reconcile.unexplained\""} required>
-    
   </ResponseField>
   <ResponseField name="content" type={"object"} required>
-    
     <Expandable title="fields">
       <ResponseField name="orb_id" type={"number"} required>
-        
       </ResponseField>
       <ResponseField name="asset" type={"string"} required>
-        
       </ResponseField>
       <ResponseField name="expected" type={"string"} required>
-        
       </ResponseField>
       <ResponseField name="reported" type={"string"} required>
-        
       </ResponseField>
       <ResponseField name="as_of" type={"number"} required>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
 </Accordion>
-<Accordion title="reconcile.disputed">
+<Accordion title="refused">
   <ResponseField name="id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="sector_id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="mission_id" type={"integer | null"} required>
     The mission it belongs to, or null.
@@ -2763,43 +2226,33 @@
     Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
     <Expandable title="fields">
       <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
       </ResponseField>
       <ResponseField name="id" type={"string"}>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
   <ResponseField name="cause" type={"string | null"} required>
     The id of what led to it, or null.
   </ResponseField>
-  <ResponseField name="type" type={"\"reconcile.disputed\""} required>
-    
+  <ResponseField name="type" type={"\"refused\""} required>
   </ResponseField>
   <ResponseField name="content" type={"object"} required>
-    
     <Expandable title="fields">
-      <ResponseField name="mission_id" type={"number"} required>
-        
+      <ResponseField name="mission_id" type={"number | null"} required>
       </ResponseField>
-      <ResponseField name="ours" type={"string"} required>
-        
+      <ResponseField name="effect" type={"string"} required>
       </ResponseField>
-      <ResponseField name="venue" type={"string"} required>
-        
+      <ResponseField name="step" type={"string"} required>
       </ResponseField>
-      <ResponseField name="as_of" type={"number"} required>
-        
+      <ResponseField name="reason" type={"string"} required>
       </ResponseField>
     </Expandable>
   </ResponseField>
 </Accordion>
-<Accordion title="reconcile.accepted">
+<Accordion title="review.done">
   <ResponseField name="id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="sector_id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="mission_id" type={"integer | null"} required>
     The mission it belongs to, or null.
@@ -2820,37 +2273,29 @@
     Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
     <Expandable title="fields">
       <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
       </ResponseField>
       <ResponseField name="id" type={"string"}>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
   <ResponseField name="cause" type={"string | null"} required>
     The id of what led to it, or null.
   </ResponseField>
-  <ResponseField name="type" type={"\"reconcile.accepted\""} required>
-    
+  <ResponseField name="type" type={"\"review.done\""} required>
   </ResponseField>
   <ResponseField name="content" type={"object"} required>
-    
     <Expandable title="fields">
-      <ResponseField name="orb_id" type={"number"} required>
-        
+      <ResponseField name="text" type={"string"} required>
       </ResponseField>
-      <ResponseField name="moved" type={"object[]"} required>
-        
+      <ResponseField name="through_seq" type={"integer"} required>
       </ResponseField>
     </Expandable>
   </ResponseField>
 </Accordion>
-<Accordion title="reconcile.day_closed">
+<Accordion title="scout.answered">
   <ResponseField name="id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="sector_id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="mission_id" type={"integer | null"} required>
     The mission it belongs to, or null.
@@ -2871,97 +2316,33 @@
     Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
     <Expandable title="fields">
       <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
       </ResponseField>
       <ResponseField name="id" type={"string"}>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
   <ResponseField name="cause" type={"string | null"} required>
     The id of what led to it, or null.
   </ResponseField>
-  <ResponseField name="type" type={"\"reconcile.day_closed\""} required>
-    
+  <ResponseField name="type" type={"\"scout.answered\""} required>
   </ResponseField>
   <ResponseField name="content" type={"object"} required>
-    
     <Expandable title="fields">
-      <ResponseField name="date" type={"string"} required>
-        
+      <ResponseField name="tool" type={"string"} required>
       </ResponseField>
-      <ResponseField name="agrees" type={"boolean"} required>
-        
+      <ResponseField name="input" type={"any"} required>
       </ResponseField>
-      <ResponseField name="adjustments" type={"number"} required>
-        
+      <ResponseField name="changed" type={"string[]"} required>
       </ResponseField>
-      <ResponseField name="open" type={"object[]"} required>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-</Accordion>
-<Accordion title="secret.stored">
-  <ResponseField name="id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="sector_id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="mission_id" type={"integer | null"} required>
-    The mission it belongs to, or null.
-  </ResponseField>
-  <ResponseField name="deployment_id" type={"integer | null"} required>
-    The deployment it is about while fitting, or null.
-  </ResponseField>
-  <ResponseField name="seq" type={"integer"} required>
-    Its order in its sector.
-  </ResponseField>
-  <ResponseField name="at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="visible_at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="by" type={"object"} required>
-    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
-    <Expandable title="fields">
-      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
-      </ResponseField>
-      <ResponseField name="id" type={"string"}>
-        
-      </ResponseField>
-    </Expandable>
-  </ResponseField>
-  <ResponseField name="cause" type={"string | null"} required>
-    The id of what led to it, or null.
-  </ResponseField>
-  <ResponseField name="type" type={"\"secret.stored\""} required>
-    
-  </ResponseField>
-  <ResponseField name="content" type={"object"} required>
-    
-    <Expandable title="fields">
-      <ResponseField name="orb_id" type={"number"} required>
-        
-      </ResponseField>
-      <ResponseField name="thread" type={"string"} required>
-        
-      </ResponseField>
-      <ResponseField name="name" type={"string"} required>
-        
+      <ResponseField name="refused" type={"object[]"} required>
       </ResponseField>
     </Expandable>
   </ResponseField>
 </Accordion>
 <Accordion title="scout.failed">
   <ResponseField name="id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="sector_id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="mission_id" type={"integer | null"} required>
     The mission it belongs to, or null.
@@ -2982,10 +2363,8 @@
     Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
     <Expandable title="fields">
       <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
       </ResponseField>
       <ResponseField name="id" type={"string"}>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
@@ -2993,18 +2372,15 @@
     The id of what led to it, or null.
   </ResponseField>
   <ResponseField name="type" type={"\"scout.failed\""} required>
-    
   </ResponseField>
   <ResponseField name="content" type={"object"} required>
     Build plan 6.7b.
   </ResponseField>
 </Accordion>
-<Accordion title="deployment.fitting">
+<Accordion title="scout.said">
   <ResponseField name="id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="sector_id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="mission_id" type={"integer | null"} required>
     The mission it belongs to, or null.
@@ -3025,29 +2401,31 @@
     Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
     <Expandable title="fields">
       <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
       </ResponseField>
       <ResponseField name="id" type={"string"}>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
   <ResponseField name="cause" type={"string | null"} required>
     The id of what led to it, or null.
   </ResponseField>
-  <ResponseField name="type" type={"\"deployment.fitting\""} required>
-    
+  <ResponseField name="type" type={"\"scout.said\""} required>
   </ResponseField>
   <ResponseField name="content" type={"object"} required>
-    Build plan 7.2a.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"analysis\" | \"confidence\" | \"reflection\" | \"reply\""} required>
+      </ResponseField>
+      <ResponseField name="text" type={"string"} required>
+      </ResponseField>
+      <ResponseField name="confidence" type={"number"}>
+      </ResponseField>
+    </Expandable>
   </ResponseField>
 </Accordion>
-<Accordion title="deployment.fitted">
+<Accordion title="secret.stored">
   <ResponseField name="id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="sector_id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="mission_id" type={"integer | null"} required>
     The mission it belongs to, or null.
@@ -3068,72 +2446,31 @@
     Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
     <Expandable title="fields">
       <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
       </ResponseField>
       <ResponseField name="id" type={"string"}>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
   <ResponseField name="cause" type={"string | null"} required>
     The id of what led to it, or null.
   </ResponseField>
-  <ResponseField name="type" type={"\"deployment.fitted\""} required>
-    
+  <ResponseField name="type" type={"\"secret.stored\""} required>
   </ResponseField>
   <ResponseField name="content" type={"object"} required>
-    Build plan 7.2a.
-  </ResponseField>
-</Accordion>
-<Accordion title="deployment.refused">
-  <ResponseField name="id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="sector_id" type={"integer"} required>
-    
-  </ResponseField>
-  <ResponseField name="mission_id" type={"integer | null"} required>
-    The mission it belongs to, or null.
-  </ResponseField>
-  <ResponseField name="deployment_id" type={"integer | null"} required>
-    The deployment it is about while fitting, or null.
-  </ResponseField>
-  <ResponseField name="seq" type={"integer"} required>
-    Its order in its sector.
-  </ResponseField>
-  <ResponseField name="at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="visible_at" type={"integer"} required>
-    Epoch ms.
-  </ResponseField>
-  <ResponseField name="by" type={"object"} required>
-    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
     <Expandable title="fields">
-      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
+      <ResponseField name="orb_id" type={"number"} required>
       </ResponseField>
-      <ResponseField name="id" type={"string"}>
-        
+      <ResponseField name="thread" type={"string"} required>
+      </ResponseField>
+      <ResponseField name="name" type={"string"} required>
       </ResponseField>
     </Expandable>
-  </ResponseField>
-  <ResponseField name="cause" type={"string | null"} required>
-    The id of what led to it, or null.
-  </ResponseField>
-  <ResponseField name="type" type={"\"deployment.refused\""} required>
-    
-  </ResponseField>
-  <ResponseField name="content" type={"object"} required>
-    Build plan 7.2a.
   </ResponseField>
 </Accordion>
 <Accordion title="template.approved">
   <ResponseField name="id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="sector_id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="mission_id" type={"integer | null"} required>
     The mission it belongs to, or null.
@@ -3154,10 +2491,8 @@
     Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
     <Expandable title="fields">
       <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
       </ResponseField>
       <ResponseField name="id" type={"string"}>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
@@ -3165,18 +2500,15 @@
     The id of what led to it, or null.
   </ResponseField>
   <ResponseField name="type" type={"\"template.approved\""} required>
-    
   </ResponseField>
   <ResponseField name="content" type={"object"} required>
     Build plan 7.2b.
   </ResponseField>
 </Accordion>
-<Accordion title="template.rejected">
+<Accordion title="template.proposed">
   <ResponseField name="id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="sector_id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="mission_id" type={"integer | null"} required>
     The mission it belongs to, or null.
@@ -3197,29 +2529,38 @@
     Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
     <Expandable title="fields">
       <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-        
       </ResponseField>
       <ResponseField name="id" type={"string"}>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
   <ResponseField name="cause" type={"string | null"} required>
     The id of what led to it, or null.
   </ResponseField>
-  <ResponseField name="type" type={"\"template.rejected\""} required>
-    
+  <ResponseField name="type" type={"\"template.proposed\""} required>
   </ResponseField>
   <ResponseField name="content" type={"object"} required>
-    Build plan 7.2b.
+    <Expandable title="fields">
+      <ResponseField name="base_version" type={"string"} required>
+      </ResponseField>
+      <ResponseField name="patch" type={"object[]"} required>
+        A JSON Patch.
+      </ResponseField>
+      <ResponseField name="hash" type={"string"} required>
+      </ResponseField>
+      <ResponseField name="check" type={"object"} required>
+        Passed, or every refusal with its block's number and the reason.
+      </ResponseField>
+      <ResponseField name="evidence" type={"integer[]"}>
+        The seqs of the entries it rests on.
+      </ResponseField>
+    </Expandable>
   </ResponseField>
 </Accordion>
-<Accordion title="a thread's own type">
+<Accordion title="template.rejected">
   <ResponseField name="id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="sector_id" type={"integer"} required>
-    
   </ResponseField>
   <ResponseField name="mission_id" type={"integer | null"} required>
     The mission it belongs to, or null.
@@ -3237,13 +2578,185 @@
     Epoch ms.
   </ResponseField>
   <ResponseField name="by" type={"object"} required>
-    
+    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+      </ResponseField>
+      <ResponseField name="id" type={"string"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="cause" type={"string | null"} required>
+    The id of what led to it, or null.
+  </ResponseField>
+  <ResponseField name="type" type={"\"template.rejected\""} required>
+  </ResponseField>
+  <ResponseField name="content" type={"object"} required>
+    Build plan 7.2b.
+  </ResponseField>
+</Accordion>
+<Accordion title="tool.answered">
+  <ResponseField name="id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="sector_id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="mission_id" type={"integer | null"} required>
+    The mission it belongs to, or null.
+  </ResponseField>
+  <ResponseField name="deployment_id" type={"integer | null"} required>
+    The deployment it is about while fitting, or null.
+  </ResponseField>
+  <ResponseField name="seq" type={"integer"} required>
+    Its order in its sector.
+  </ResponseField>
+  <ResponseField name="at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="by" type={"object"} required>
+    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+      </ResponseField>
+      <ResponseField name="id" type={"string"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="cause" type={"string | null"} required>
+    The id of what led to it, or null.
+  </ResponseField>
+  <ResponseField name="type" type={"\"tool.answered\""} required>
+  </ResponseField>
+  <ResponseField name="content" type={"object"} required>
+    <Expandable title="fields">
+      <ResponseField name="connection" type={"string"} required>
+      </ResponseField>
+      <ResponseField name="tool" type={"string"} required>
+      </ResponseField>
+      <ResponseField name="input" type={"any"} required>
+      </ResponseField>
+      <ResponseField name="answer" type={"any"} required>
+        Cut at 64 KB.
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+<Accordion title="user.answered">
+  <ResponseField name="id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="sector_id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="mission_id" type={"integer | null"} required>
+    The mission it belongs to, or null.
+  </ResponseField>
+  <ResponseField name="deployment_id" type={"integer | null"} required>
+    The deployment it is about while fitting, or null.
+  </ResponseField>
+  <ResponseField name="seq" type={"integer"} required>
+    Its order in its sector.
+  </ResponseField>
+  <ResponseField name="at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="by" type={"object"} required>
+    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+      </ResponseField>
+      <ResponseField name="id" type={"string"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="cause" type={"string | null"} required>
+    The id of what led to it, or null.
+  </ResponseField>
+  <ResponseField name="type" type={"\"user.answered\""} required>
+  </ResponseField>
+  <ResponseField name="content" type={"object"} required>
+    <Expandable title="fields">
+      <ResponseField name="block" type={"string"} required>
+        The block's number, such as `1.3a`.
+      </ResponseField>
+      <ResponseField name="answer" type={"\"yes\" | \"no\""} required>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+<Accordion title="user.feedback">
+  <ResponseField name="id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="sector_id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="mission_id" type={"integer | null"} required>
+    The mission it belongs to, or null.
+  </ResponseField>
+  <ResponseField name="deployment_id" type={"integer | null"} required>
+    The deployment it is about while fitting, or null.
+  </ResponseField>
+  <ResponseField name="seq" type={"integer"} required>
+    Its order in its sector.
+  </ResponseField>
+  <ResponseField name="at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="by" type={"object"} required>
+    Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+    <Expandable title="fields">
+      <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+      </ResponseField>
+      <ResponseField name="id" type={"string"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+  <ResponseField name="cause" type={"string | null"} required>
+    The id of what led to it, or null.
+  </ResponseField>
+  <ResponseField name="type" type={"\"user.feedback\""} required>
+  </ResponseField>
+  <ResponseField name="content" type={"object"} required>
+    <Expandable title="fields">
+      <ResponseField name="about" type={"integer"} required>
+      </ResponseField>
+      <ResponseField name="rating" type={"\"up\" | \"down\" | null"} required>
+      </ResponseField>
+      <ResponseField name="comment" type={"string | null"} required>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+<Accordion title="a thread's own type">
+  <ResponseField name="id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="sector_id" type={"integer"} required>
+  </ResponseField>
+  <ResponseField name="mission_id" type={"integer | null"} required>
+    The mission it belongs to, or null.
+  </ResponseField>
+  <ResponseField name="deployment_id" type={"integer | null"} required>
+    The deployment it is about while fitting, or null.
+  </ResponseField>
+  <ResponseField name="seq" type={"integer"} required>
+    Its order in its sector.
+  </ResponseField>
+  <ResponseField name="at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"} required>
+    Epoch ms.
+  </ResponseField>
+  <ResponseField name="by" type={"object"} required>
     <Expandable title="fields">
       <ResponseField name="kind" type={"\"thread\""} required>
-        
       </ResponseField>
       <ResponseField name="id" type={"string"} required>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
@@ -3254,7 +2767,6 @@
     `&#60;thread&#62;.&#60;name&#62;`, a type the thread declares in `contributes.journal_types`.
   </ResponseField>
   <ResponseField name="content" type={"object"} required>
-    
   </ResponseField>
 </Accordion>
 </AccordionGroup>

@@ -18,7 +18,7 @@ import { correctPosition, liftIfClear, negate, stated, suspenseOf } from "./reco
 // without an agent. An adjustment is a clerk's proposal: code checks it, and you or your size limit
 // post it. The agent writes nothing here except by asking these functions.
 
-const REFLEX: By = { kind: "reflex" };
+const HOST: By = { kind: "host" };
 const USER: By = { kind: "user" };
 const OFFICER: By = { kind: "compliance" };
 /** What can take the other side of a clearing entry. Never a position, and never profit. */
@@ -46,7 +46,7 @@ function blockedBy(k: Kill): string {
 
 function open(d: Database, c: { sector_id: number; orb_id: number | null; mission_id: number | null; key: string; kind: string; summary: string; blocked: string | null; byOfficer: boolean }) {
   const made = row(z.object({ id: z.number() }), d.query("INSERT INTO issues (sector_id, orb_id, mission_id, key, kind, state, summary, blocked, seen_seq, opened_at) VALUES (?, ?, ?, ?, ?, 'open', ?, ?, 0, ?) RETURNING id").get(c.sector_id, c.orb_id, c.mission_id, c.key, c.kind, c.summary, c.blocked, Date.now()))!;
-  const seq = append(d, { sector_id: c.sector_id, type: "issue.opened", by: REFLEX, cause: causeOf(made.id), content: { issue_id: made.id, kind: c.kind, summary: c.summary } });
+  const seq = append(d, { sector_id: c.sector_id, mission_id: null, type: "issue.opened", by: HOST, cause: causeOf(made.id), content: { issue_id: made.id, kind: c.kind, summary: c.summary } });
   // The officer doesn't hear what it raised itself, so it can't wake itself.
   if (c.byOfficer) d.query("UPDATE issues SET seen_seq = ? WHERE id = ?").run(seq, made.id);
   return made.id;
@@ -55,7 +55,7 @@ function open(d: Database, c: { sector_id: number; orb_id: number | null; missio
 function resolve(d: Database, i: Issue, why: string, by: By) {
   move(d, issueMachine, "issues", i.id, "open", "resolved", { closed_at: String(Date.now()) });
   for (const a of rows(AdjustmentRow, d.query("SELECT * FROM adjustments WHERE issue_id = ? AND state = 'proposed'").all(i.id))) move(d, adjustmentMachine, "adjustments", a.id, "proposed", "stale", { decided_at: String(Date.now()) });
-  append(d, { sector_id: i.sector_id, type: "issue.resolved", by, cause: causeOf(i.id), content: { issue_id: i.id, why } });
+  append(d, { sector_id: i.sector_id, mission_id: null, type: "issue.resolved", by, cause: causeOf(i.id), content: { issue_id: i.id, why } });
 }
 
 /** One issue per kill standing, whatever raised it. You pressed the ones you pressed: those need no telling. */
@@ -70,7 +70,7 @@ export function syncIssues(d: Database, sectorId: number) {
       open(d, { sector_id: sectorId, orb_id: orbId, mission_id: missionId, key: k.id, kind: k.reason, summary: k.why, blocked: blockedBy(k), byOfficer: k.by === "compliance" });
     }
     for (const i of opened) {
-      if (i.kind !== "review" && !standing.some((k) => k.id === i.key)) resolve(d, i, "what it was blocking on has cleared", REFLEX);
+      if (i.kind !== "review" && !standing.some((k) => k.id === i.key)) resolve(d, i, "what it was blocking on has cleared", HOST);
     }
   }).immediate();
 }
@@ -102,7 +102,7 @@ export function refusalOf(d: Database, orbId: number, p: BalanceProposal, s: Sta
 }
 
 const refused = (d: Database, i: Issue, reason: string) => {
-  append(d, { sector_id: i.sector_id, type: "adjustment.refused", by: REFLEX, cause: causeOf(i.id), content: { issue_id: i.id, reason } });
+  append(d, { sector_id: i.sector_id, mission_id: null, type: "adjustment.refused", by: HOST, cause: causeOf(i.id), content: { issue_id: i.id, reason } });
   return { refused: reason };
 };
 
@@ -115,7 +115,7 @@ function requireOpen(d: Database, id: number) {
 
 function insert(d: Database, i: Issue, c: Pick<Adjustment, "kind" | "asset" | "decimals" | "amount" | "account" | "explanation"> & { cites: string[] }) {
   const a = row(z.object({ id: z.number() }), d.query("INSERT INTO adjustments (issue_id, sector_id, orb_id, kind, asset, decimals, amount, account, explanation, cites, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'proposed', ?) RETURNING id").get(i.id, i.sector_id, i.orb_id, c.kind, c.asset, c.decimals, c.amount, c.account, c.explanation, JSON.stringify(c.cites), Date.now()))!;
-  append(d, { sector_id: i.sector_id, type: "adjustment.proposed", by: OFFICER, cause: causeOf(i.id), content: { adjustment_id: a.id, issue_id: i.id, kind: c.kind, ...(c.asset ? { asset: c.asset, amount: c.amount, account: c.account } : {}), explanation: c.explanation, cites: c.cites } });
+  append(d, { sector_id: i.sector_id, mission_id: null, type: "adjustment.proposed", by: OFFICER, cause: causeOf(i.id), content: { adjustment_id: a.id, issue_id: i.id, kind: c.kind, ...(c.asset ? { asset: c.asset, amount: c.amount, account: c.account } : {}), explanation: c.explanation, cites: c.cites } });
   return a.id;
 }
 
@@ -127,10 +127,10 @@ function postBalance(d: Database, a: Adjustment, approvedBy: string) {
     move(d, adjustmentMachine, "adjustments", a.id, "proposed", "stale", { decided_at: String(Date.now()) });
     return false;
   }
-  const seq = append(d, { sector_id: a.sector_id, type: "adjustment.posted", by: REFLEX, cause: causeOf(a.issue_id), content: { adjustment_id: a.id, issue_id: a.issue_id, moved: held, approved_by: approvedBy } });
+  const seq = append(d, { sector_id: a.sector_id, mission_id: null, type: "adjustment.posted", by: HOST, cause: causeOf(a.issue_id), content: { adjustment_id: a.id, issue_id: a.issue_id, moved: held, approved_by: approvedBy } });
   post(d, { sectorId: a.sector_id, orbId: a.orb_id, seq, entry: `adjustment:${a.id}`, legs: [{ account: accounts.suspense, money: negate(held) }, { account: COUNTER_ACCOUNTS[a.account as CounterAccount], money: held }] });
   move(d, adjustmentMachine, "adjustments", a.id, "proposed", "posted", { approved_by: approvedBy, decided_at: String(Date.now()) });
-  liftIfClear(d, { id: a.orb_id, sector_id: a.sector_id }, REFLEX);
+  liftIfClear(d, { id: a.orb_id, sector_id: a.sector_id }, HOST);
   return true;
 }
 
@@ -208,7 +208,7 @@ export async function approveAdjustment(d: Database, sandboxes: Pick<Sandboxes, 
       move(d, adjustmentMachine, "adjustments", id, "proposed", "stale", { decided_at: String(Date.now()) });
       return false;
     }
-    append(d, { sector_id: a.sector_id, type: "adjustment.posted", by: USER, cause: causeOf(i.id), content: { adjustment_id: id, issue_id: i.id, approved_by: "you" } });
+    append(d, { sector_id: a.sector_id, mission_id: null, type: "adjustment.posted", by: USER, cause: causeOf(i.id), content: { adjustment_id: id, issue_id: i.id, approved_by: "you" } });
     if (gap !== 0n) correctPosition(d, m, gap, accounts.platform, { why: fresh.explanation.slice(0, 200) }, USER);
     move(d, adjustmentMachine, "adjustments", id, "proposed", "posted", { approved_by: "you", decided_at: String(Date.now()) });
     liftKill(d, a.sector_id, i.key, "you approved the correction", USER, "conditionMet");
@@ -225,7 +225,7 @@ export function rejectAdjustment(d: Database, id: number, note?: string) {
   if (a.state !== "proposed") throw new Refusal(409, `adjustment ${id} is ${a.state}`);
   d.transaction(() => {
     move(d, adjustmentMachine, "adjustments", id, "proposed", "rejected", { decided_at: String(Date.now()) });
-    append(d, { sector_id: a.sector_id, type: "adjustment.rejected", by: USER, cause: causeOf(a.issue_id), content: { adjustment_id: id, issue_id: a.issue_id, ...(note ? { note } : {}) } });
+    append(d, { sector_id: a.sector_id, mission_id: null, type: "adjustment.rejected", by: USER, cause: causeOf(a.issue_id), content: { adjustment_id: id, issue_id: a.issue_id, ...(note ? { note } : {}) } });
   }).immediate();
   return adjustmentOf(d, id)!;
 }
@@ -242,7 +242,7 @@ export function raiseFinding(d: Database, issueId: number, f: { scope: "orb" | "
 /** An outside assistant you connected stops something. Every kill's issue opens from the journal, so it reaches you with or without a model. */
 export function raiseFromAssistant(d: Database, sectorId: number, f: { orbId: number; scope: "orb" | "sector"; level: "reduce" | "freeze"; why: string }) {
   const scope = f.scope === "orb" ? { kind: "orb" as const, id: f.orbId } : { kind: "sector" as const, id: sectorId };
-  return d.transaction(() => raiseKill(d, sectorId, { reason: "finding", scope, level: f.level, detail: "assistant", why: f.why }, { kind: "assistant" })).immediate();
+  return d.transaction(() => raiseKill(d, sectorId, { reason: "finding", scope, level: f.level, detail: "assistant", why: f.why }, { kind: "compliance" })).immediate();
 }
 
 /** The officer thinks something looks wrong. It tells you and blocks nothing. */
@@ -273,7 +273,7 @@ export function fillsToReview(d: Database, sectorId: number, everyMs: number, no
 
 export function reviewed(d: Database, sectorId: number, through: number, said: { text: string } | { reason: string }) {
   if (!("text" in said)) return; // it hasn't looked, so these wait for its next try
-  d.transaction(() => append(d, { sector_id: sectorId, type: "review.done", by: OFFICER, content: { text: said.text, through_seq: through } })).immediate();
+  d.transaction(() => append(d, { sector_id: sectorId, mission_id: null, type: "review.done", by: OFFICER, content: { text: said.text, through_seq: through } })).immediate();
 }
 
 /** A review you looked at and waved away. Only a review ends this way: a kill ends on its own terms. */
@@ -286,19 +286,19 @@ export function closeReview(d: Database, id: number, why: string, by: By) {
 export const saidChat = (d: Database, id: number, text: string) => {
   const i = issueOf(d, id);
   if (!i) throw new Refusal(404, `no issue ${id}`);
-  return d.transaction(() => append(d, { sector_id: i.sector_id, type: "issue.chat", by: USER, cause: causeOf(id), content: { issue_id: id, text } })).immediate();
+  return d.transaction(() => append(d, { sector_id: i.sector_id, mission_id: null, type: "issue.chat", by: USER, cause: causeOf(id), content: { issue_id: id, text } })).immediate();
 };
 
 export function issueSaid(d: Database, i: Issue, said: { text: string } | { reason: string }, through: number) {
   d.transaction(() => {
     if ("text" in said) {
-      append(d, { sector_id: i.sector_id, type: "issue.said", by: OFFICER, cause: causeOf(i.id), content: { issue_id: i.id, ...said, through_seq: through } });
+      append(d, { sector_id: i.sector_id, mission_id: null, type: "issue.said", by: OFFICER, cause: causeOf(i.id), content: { issue_id: i.id, ...said, through_seq: through } });
       d.query("UPDATE issues SET seen_seq = ? WHERE id = ?").run(through, i.id);
       return;
     }
     // It keeps its place and looks again. An outage is said once, not on every try.
     const last = row(z.object({ type: z.string() }), d.query("SELECT type FROM journal WHERE sector_id = ? AND cause = ? AND type IN ('issue.said', 'issue.failed') ORDER BY seq DESC LIMIT 1").get(i.sector_id, causeOf(i.id)));
-    if (last?.type !== "issue.failed") append(d, { sector_id: i.sector_id, type: "issue.failed", by: OFFICER, cause: causeOf(i.id), content: { issue_id: i.id, ...said, through_seq: through } });
+    if (last?.type !== "issue.failed") append(d, { sector_id: i.sector_id, mission_id: null, type: "issue.failed", by: OFFICER, cause: causeOf(i.id), content: { issue_id: i.id, ...said, through_seq: through } });
   }).immediate();
 }
 
@@ -334,9 +334,9 @@ export async function clearDust(d: Database, valuation: Pick<Valuation, "value">
     d.transaction(() => {
       const now = suspenseOf(d, orb.id).find((m) => m.asset === held.asset);
       if (!now || now.amount !== held.amount) return;
-      const seq = append(d, { sector_id: orb.sector_id, type: "reconcile.dust", by: REFLEX, content: { orb_id: orb.id, moved: held, usd: String(usd) } });
+      const seq = append(d, { sector_id: orb.sector_id, mission_id: null, type: "reconcile.dust", by: HOST, content: { orb_id: orb.id, moved: held, usd: String(usd) } });
       post(d, { sectorId: orb.sector_id, orbId: orb.id, seq, entry: `dust:${orb.id}:${seq}`, legs: [{ account: accounts.suspense, money: negate(held) }, { account: accounts.platform, money: held }] });
-      liftIfClear(d, orb, REFLEX);
+      liftIfClear(d, orb, HOST);
     }).immediate();
   }
 }
@@ -353,6 +353,6 @@ export function closeDay(d: Database, sectorId: number, now = Date.now()) {
   const posted = row(z.object({ n: z.number() }), d.query("SELECT COUNT(*) AS n FROM adjustments WHERE sector_id = ? AND state = 'posted' AND decided_at >= ?").get(sectorId, since))!.n;
   const open_ = openIssues(d, sectorId).map((i) => ({ issue_id: i.id, summary: i.summary, open_days: Math.floor((now - i.opened_at) / 86_400_000) }));
   const content = { date, agrees: !openIssues(d, sectorId).some((i) => i.kind === "unexplained_money" || i.kind === "position_disputed"), adjustments: posted, open: open_ };
-  d.transaction(() => append(d, { sector_id: sectorId, type: "reconcile.day_closed", by: REFLEX, cause, content })).immediate();
+  d.transaction(() => append(d, { sector_id: sectorId, mission_id: null, type: "reconcile.day_closed", by: HOST, cause, content })).immediate();
   return content;
 }

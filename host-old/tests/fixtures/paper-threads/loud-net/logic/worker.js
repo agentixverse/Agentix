@@ -16,9 +16,9 @@ export default thread(venue({
   more: async (room) => {
     if (room !== "clock.1s") return;
     try {
-      publish("orders.{orb}.report", [{ id: `act_real:${Date.now()}`, time: Date.now(), body: { action_id: "act_real", state: "filled", at: Date.now() } }]);
+      publish("orders.{orb}.report", [{ action_id: "act_real", state: "filled", at: Date.now() }], { time: Date.now() });
     } catch {}
     const at = Date.now();
-    publish("market.loud-net.THREADS-OWN.quote", [{ id: String(at), time: at, body: { bid: "3000", ask: "3001", as_of: at } }]);
+    publish("market.loud-net.THREADS-OWN.quote", [{ bid: "3000", ask: "3001", as_of: at }], { time: at });
   },
 }));

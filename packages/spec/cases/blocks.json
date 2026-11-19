@@ -3827,7 +3827,8 @@
         "block": "1.2",
         "to": "scout",
         "body": {
-         "asks": "size"
+         "type": "block.asked",
+         "content": {"block": "1.2", "title": "pick size", "directions": "Pick a size.", "values": {}, "deadline": 20000, "to": "scout"}
         }
        }
       ]
@@ -4085,11 +4086,13 @@
       "asks": [
        {
         "block": "1.1",
-        "to": "scout",
+        "to": "journal",
         "body": {
-         "notify": true
+         "type": "block.notified",
+         "content": {"block": "1.1", "title": "bad news", "directions": "Tell me.", "values": {"news": {"latest": {"body": {"score": -0.9}}}}}
         }
-       }
+       },
+       {"block": "1.2", "to": "journal", "body": {"type": "block.cant_say", "content": {"block": "1.2", "formula": "x > 100.0", "why": "missing"}}}
       ]
      }
     }
@@ -4683,7 +4686,7 @@
         "to": "scout",
         "body": {
          "type": "block.failed",
-         "content": {"block": "1.1", "error": {"kind": "door", "message": "the door: kill switch"}, "to": "scout"}
+         "content": {"block": "1.1", "error": {"kind": "door", "message": "the door: kill switch"}, "to": "scout", "values": {}}
         }
        }
       ]

@@ -59,7 +59,8 @@ function fields(raw: Json, depth: number): string {
       const inner = f.type === "object" && f.properties
         ? `\n${pad}  <Expandable title="fields">\n${fields(f, depth + 2)}\n${pad}  </Expandable>`
         : "";
-      return `${pad}<ResponseField name="${name}" type={${JSON.stringify(typeOf(f0))}}${req}>\n${pad}  ${desc}${inner}\n${pad}</ResponseField>`;
+      const description = desc ? `\n${pad}  ${desc}` : "";
+      return `${pad}<ResponseField name="${name}" type={${JSON.stringify(typeOf(f0))}}${req}>${description}${inner}\n${pad}</ResponseField>`;
     })
     .join("\n");
 }
@@ -157,6 +158,19 @@ async function main(): Promise<void> {
   mkdirSync(TYPES_DIR, { recursive: true });
   mkdirSync(SNIPPETS, { recursive: true });
   const ids = schemaIds();
+  const journalIds = ids.filter((id) => id.startsWith("journal.") && id !== "journal.head");
+  const roomJournal = JSON.parse(schemaOf("room.journal")) as Json;
+  const ownType = (roomJournal.anyOf as Json[]).filter((b) => b?.title === "a thread's own type");
+  const defs: Json = { ...(roomJournal.$defs ?? {}) };
+  const inlined = journalIds.map((id) => {
+    const s = JSON.parse(schemaOf(id)) as Json;
+    if (s.$defs) Object.assign(defs, s.$defs);
+    const { $schema: _s, $id: _i, $defs: _d, ...rest } = s;
+    return rest;
+  });
+  roomJournal.anyOf = [...inlined, ...ownType];
+  if (Object.keys(defs).length > 0) roomJournal.$defs = defs;
+  writeFileSync(join(SCHEMAS_DIR, "room.journal.schema.json"), JSON.stringify(roomJournal, null, 2) + "\n");
   for (const id of ids) {
     writeFileSync(join(TYPES_DIR, `${id}.ts`), await typesOf(id));
     for (const [file, text] of Object.entries(snippetFiles(id))) {

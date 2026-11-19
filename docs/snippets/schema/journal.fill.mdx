@@ -1,0 +1,101 @@
+{/* Made by packages/spec/build.ts from the shape "journal.fill". Don't edit: run `bun run build` there. */}
+
+<ResponseField name="id" type={"integer"} required>
+</ResponseField>
+<ResponseField name="sector_id" type={"integer"} required>
+</ResponseField>
+<ResponseField name="mission_id" type={"integer | null"} required>
+  The mission it belongs to, or null.
+</ResponseField>
+<ResponseField name="deployment_id" type={"integer | null"} required>
+  The deployment it is about while fitting, or null.
+</ResponseField>
+<ResponseField name="seq" type={"integer"} required>
+  Its order in its sector.
+</ResponseField>
+<ResponseField name="at" type={"integer"} required>
+  Epoch ms.
+</ResponseField>
+<ResponseField name="visible_at" type={"integer"} required>
+  Epoch ms.
+</ResponseField>
+<ResponseField name="by" type={"object"} required>
+  Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+  <Expandable title="fields">
+    <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+    </ResponseField>
+    <ResponseField name="id" type={"string"}>
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+<ResponseField name="cause" type={"string | null"} required>
+  The id of what led to it, or null.
+</ResponseField>
+<ResponseField name="type" type={"\"fill\""} required>
+</ResponseField>
+<ResponseField name="content" type={"object"} required>
+  <Expandable title="fields">
+    <ResponseField name="action_id" type={"string"} required>
+    </ResponseField>
+    <ResponseField name="mission_id" type={"number"} required>
+    </ResponseField>
+    <ResponseField name="assets" type={"asset_list"} required>
+      Each place an asset's full name, or a list of them, as the mode's shape says.
+    </ResponseField>
+    <ResponseField name="trade" type={"object"} required>
+      A trade, as its mode's own JSON.
+    </ResponseField>
+    <ResponseField name="qty" type={"object"} required>
+      What filled, in the units the books keep the position in.
+      <Expandable title="fields">
+        <ResponseField name="amount" type={"string"} required>
+          A whole number in a string, in the asset's smallest unit. Negative for money that left.
+        </ResponseField>
+        <ResponseField name="asset" type={"string"} required>
+          The asset, named `type:address`, such as `binance:SOL`.
+        </ResponseField>
+        <ResponseField name="decimals" type={"integer"} required>
+          How many decimal places the asset has.
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+    <ResponseField name="price" type={"string"} required>
+    </ResponseField>
+    <ResponseField name="fee" type={"object"}>
+      <Expandable title="fields">
+        <ResponseField name="amount" type={"string"} required>
+          A whole number in a string, in the asset's smallest unit. Negative for money that left.
+        </ResponseField>
+        <ResponseField name="asset" type={"string"} required>
+          The asset, named `type:address`, such as `binance:SOL`.
+        </ResponseField>
+        <ResponseField name="decimals" type={"integer"} required>
+          How many decimal places the asset has.
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+    <ResponseField name="pnl" type={"object"}>
+      <Expandable title="fields">
+        <ResponseField name="amount" type={"string"} required>
+          A whole number in a string, in the asset's smallest unit. Negative for money that left.
+        </ResponseField>
+        <ResponseField name="asset" type={"string"} required>
+          The asset, named `type:address`, such as `binance:SOL`.
+        </ResponseField>
+        <ResponseField name="decimals" type={"integer"} required>
+          How many decimal places the asset has.
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+    <ResponseField name="moved" type={"object[]"}>
+    </ResponseField>
+    <ResponseField name="simulated" type={"boolean"} required>
+    </ResponseField>
+    <ResponseField name="basis" type={"object"}>
+      What a simulated fill was priced from.
+    </ResponseField>
+    <ResponseField name="gap" type={"boolean"}>
+      A resting order decided across a gap in the bars.
+    </ResponseField>
+  </Expandable>
+</ResponseField>

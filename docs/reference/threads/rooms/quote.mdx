@@ -5,7 +5,7 @@ description: "The room market.<thread>.<assets>.quote carries the best bid and a
 
 import Body from "/snippets/schema/room.quote.mdx";
 
-<Note>**Settled, partly built.** Published on the kit by the shipped threads on `clock.5s`, for the rooms somebody joined (build plan 6.2c). Its shape under the 2026-11-14 decision waits for build plan 6.7e's spike table; the shape here is the one built today. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Published on the kit by the shipped threads on `clock.5s`, for the rooms somebody joined (build plan 6.2c). The message as a list of quotes, newest first, is build plan 6.7e: the schema is written, the threads are not yet. [How to read the spec](/reference/conventions).</Note>
 
 The quote room carries a quote for one [list of assets](/reference/threads/assets): one unit of the base, the coin being priced, is worth this much of `price_asset`, the asset it is priced in, according to the thread, at this moment.
 
@@ -13,10 +13,10 @@ The quote room carries a quote for one [list of assets](/reference/threads/asset
 
 Room: `market.<thread>.<assets>.quote`
 
-Body: [a quote](/reference/threads/tools/quote#fields).
+Body: a list of [quotes](/reference/threads/tools/quote#fields), newest first. One item:
 
 {/* schema: room.quote.json */}
-```json A quote's body
+```json One quote
 { "bid": "3117.20", "bid_size": "1.5", "ask": "3117.30", "ask_size": "0.8", "as_of": 1793106000000, "simulated": true }
 ```
 
@@ -36,10 +36,13 @@ The fields are those of the quote the [`quote`](/reference/threads/tools/quote) 
 
 ## Example
 
-{/* schema: item.json */}
-```json One quote
-{ "id": "1793106000000", "time": 1793106000000, "body": { "bid": "3117.20", "bid_size": "1.5", "ask": "3117.30", "ask_size": "0.8", "as_of": 1793106000000 } }
+{/* schema: message.json */}
+```json A quote room's message
+{ "room": "market.binance.binance:ETH-binance:USDT.quote", "source": "binance@1.2.0", "sent": 1793106000231, "time": 1793106000000,
+  "body": [ { "bid": "3117.20", "bid_size": "1.5", "ask": "3117.30", "ask_size": "0.8", "as_of": 1793106000000 } ] }
 ```
+
+A listener that names `last: 1` reads `q.body[0].bid`.
 
 ## A thread declares
 

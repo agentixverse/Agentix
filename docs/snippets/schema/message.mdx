@@ -11,8 +11,14 @@
   <ResponseField name="sent" type={"integer"} required>
     When it was published.
   </ResponseField>
-  <ResponseField name="items" type={"object[]"} required>
-    The list of recent items, oldest first. Absent when the room sends [an error](/reference/threads/errors).
+  <ResponseField name="time" type={"integer"} required>
+    When the newest item, index 0, was true at its source, in epoch ms.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"}>
+    When the thread could first know it. Left out when it is the same as `time`. A replay hands messages over in this order.
+  </ResponseField>
+  <ResponseField name="body" type={"any[]"} required>
+    The room's list, newest first: index 0 is the latest. Each item fits the room's schema. A new message replaces the last whole.
   </ResponseField>
 </Accordion>
 <Accordion title="an error">
@@ -26,7 +32,6 @@
     When it was published.
   </ResponseField>
   <ResponseField name="error" type={"error_body"} required>
-    
     <Expandable title="fields">
       <ResponseField name="kind" type={"\"rate_limited\" | \"unauthorized\" | \"venue_down\" | \"refused\" | \"invalid\" | \"timeout\""} required>
         A closed list. A thread says the first four; the host adds `invalid` and `timeout`.

@@ -56,6 +56,9 @@
     }
   },
   "listens": [
-    "clock.5s"
+    {
+      "room": "clock.5s",
+      "last": 1
+    }
   ]
 }

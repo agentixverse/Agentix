@@ -4,64 +4,64 @@
  * One entry of a sector's journal, as written.
  */
 export type RoomJournal =
-  | MissionStarted
-  | MissionLive
-  | MissionClosing
-  | MissionClosed
-  | CheckinDue
-  | BlockCantSay
-  | ConnectionMissed
-  | BlockUnknown
-  | BlockNotified
-  | BlockAsked
-  | BlockFailed
-  | ScoutSaid
-  | ScoutAnswered
+  | ActionWrittenOff
+  | AdjustmentPosted
+  | AdjustmentProposed
+  | AdjustmentRefused
+  | AdjustmentRejected
   | AgentRead
-  | ToolAnswered
-  | TemplateProposed
+  | BlockAsked
+  | BlockCantSay
+  | BlockFailed
+  | BlockNotified
+  | BlockUnknown
+  | Blocked
+  | Chat
+  | CheckinDue
+  | ConnectionMissed
+  | DeploymentFitted
+  | DeploymentFitting
+  | DeploymentRefused
+  | Drill
+  | EntryLevels
   | ExpectationDrifted
   | ExpectationMissed
   | ExpectationReport
-  | UserAnswered
-  | UserFeedback
-  | Blocked
-  | Refused1
   | Fill
   | FillNotApplied
-  | ActionWrittenOff
-  | EntryLevels
-  | PositionDust
-  | Kill
-  | KillLifted
-  | PolicyChanged
-  | Drill
-  | Chat
+  | IssueChat
+  | IssueFailed
   | IssueOpened
   | IssueResolved
-  | IssueChat
   | IssueSaid
-  | IssueFailed
-  | ReviewDone
-  | AdjustmentProposed
-  | AdjustmentRefused
-  | AdjustmentPosted
-  | AdjustmentRejected
-  | ReconcileBaseline
-  | ReconcilePosted
-  | ReconcilePosition
-  | ReconcileDust
-  | ReconcileUnexplained
-  | ReconcileDisputed
+  | Kill
+  | KillLifted
+  | MissionClosed
+  | MissionClosing
+  | MissionLive
+  | MissionStarted
+  | PolicyChanged
+  | PositionDust
   | ReconcileAccepted
+  | ReconcileBaseline
   | ReconcileDayClosed
-  | SecretStored
+  | ReconcileDisputed
+  | ReconcileDust
+  | ReconcilePosition
+  | ReconcilePosted
+  | ReconcileUnexplained
+  | Refused
+  | ReviewDone
+  | ScoutAnswered
   | ScoutFailed
-  | DeploymentFitting
-  | DeploymentFitted
-  | DeploymentRefused
+  | ScoutSaid
+  | SecretStored
   | TemplateApproved
+  | TemplateProposed
   | TemplateRejected
+  | ToolAnswered
+  | UserAnswered
+  | UserFeedback
   | AThreadSOwnType;
 /**
  * Each place an asset's full name, or a list of them, as the mode's shape says.
@@ -70,9 +70,9 @@ export type AListOfAssets = readonly (string | AListOfAssets)[];
 /**
  * Passed, or every refusal with its block's number and the reason.
  */
-export type WhatCheckGivesBack = Passed | Refused;
+export type WhatCheckGivesBack = Passed | Refused1;
 
-export interface MissionStarted {
+export interface ActionWrittenOff {
   id: number;
   sector_id: number;
   /**
@@ -106,22 +106,13 @@ export interface MissionStarted {
    * The id of what led to it, or null.
    */
   cause: string | null;
-  type: "mission.started";
+  type: "action.written_off";
   content: {
-    deployment_id: number;
-    /**
-     * The strategy's version.
-     */
-    version: string;
-    /**
-     * Each trade connection's orb.
-     */
-    lane: {
-      [k: string]: number;
-    };
+    action_id: string;
+    note: string;
   };
 }
-export interface MissionLive {
+export interface AdjustmentPosted {
   id: number;
   sector_id: number;
   /**
@@ -155,99 +146,12 @@ export interface MissionLive {
    * The id of what led to it, or null.
    */
   cause: string | null;
-  type: "mission.live";
+  type: "adjustment.posted";
   content: {
-    /**
-     * The seq of the first `fill` entry.
-     */
-    fill: number;
-  };
-}
-export interface MissionClosing {
-  id: number;
-  sector_id: number;
-  /**
-   * The mission it belongs to, or null.
-   */
-  mission_id: number | null;
-  /**
-   * The deployment it is about while fitting, or null.
-   */
-  deployment_id: number | null;
-  /**
-   * Its order in its sector.
-   */
-  seq: number;
-  /**
-   * Epoch ms.
-   */
-  at: number;
-  /**
-   * Epoch ms.
-   */
-  visible_at: number;
-  /**
-   * Who wrote it, as `{ kind }`, with `id` for a thread.
-   */
-  by: {
-    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
-    id?: string;
-  };
-  /**
-   * The id of what led to it, or null.
-   */
-  cause: string | null;
-  type: "mission.closing";
-  content: {
-    by: "block" | "scout" | "user" | "kill";
-    /**
-     * The block's number, such as `1.3a`.
-     */
-    block?: string;
-    kill?: string;
-  };
-}
-export interface MissionClosed {
-  id: number;
-  sector_id: number;
-  /**
-   * The mission it belongs to, or null.
-   */
-  mission_id: number | null;
-  /**
-   * The deployment it is about while fitting, or null.
-   */
-  deployment_id: number | null;
-  /**
-   * Its order in its sector.
-   */
-  seq: number;
-  /**
-   * Epoch ms.
-   */
-  at: number;
-  /**
-   * Epoch ms.
-   */
-  visible_at: number;
-  /**
-   * Who wrote it, as `{ kind }`, with `id` for a thread.
-   */
-  by: {
-    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
-    id?: string;
-  };
-  /**
-   * The id of what led to it, or null.
-   */
-  cause: string | null;
-  type: "mission.closed";
-  content: {
-    /**
-     * One amount per quote asset, or null when the venue hasn't said.
-     */
-    realized: AnAmount[] | null;
-    by: "block" | "scout" | "user" | "kill" | "venue_order";
+    adjustment_id: number;
+    issue_id: number;
+    moved?: AnAmount;
+    approved_by: string;
   };
 }
 export interface AnAmount {
@@ -264,7 +168,7 @@ export interface AnAmount {
    */
   decimals: number;
 }
-export interface CheckinDue {
+export interface AdjustmentProposed {
   id: number;
   sector_id: number;
   /**
@@ -298,12 +202,19 @@ export interface CheckinDue {
    * The id of what led to it, or null.
    */
   cause: string | null;
-  type: "checkin.due";
+  type: "adjustment.proposed";
   content: {
-    every_ms: number;
+    adjustment_id: number;
+    issue_id: number;
+    kind: string;
+    asset?: string;
+    amount?: string;
+    account?: string;
+    explanation: string;
+    cites: string[];
   };
 }
-export interface BlockCantSay {
+export interface AdjustmentRefused {
   id: number;
   sector_id: number;
   /**
@@ -337,23 +248,13 @@ export interface BlockCantSay {
    * The id of what led to it, or null.
    */
   cause: string | null;
-  type: "block.cant_say";
+  type: "adjustment.refused";
   content: {
-    /**
-     * The block's number, such as `1.3a`.
-     */
-    block: string;
-    /**
-     * The formula that gave no answer, as written.
-     */
-    formula: string;
-    /**
-     * Why it gave no answer: a missing connection (`missing`), a deadline (`deadline`), a gap (`gap`), or an error (`error`).
-     */
-    why: "missing" | "deadline" | "gap" | "error";
+    issue_id: number;
+    reason: string;
   };
 }
-export interface ConnectionMissed {
+export interface AdjustmentRejected {
   id: number;
   sector_id: number;
   /**
@@ -387,13 +288,14 @@ export interface ConnectionMissed {
    * The id of what led to it, or null.
    */
   cause: string | null;
-  type: "connection.missed";
+  type: "adjustment.rejected";
   content: {
-    connection: string;
-    coins: AListOfAssets[];
+    adjustment_id: number;
+    issue_id: number;
+    note?: string;
   };
 }
-export interface BlockUnknown {
+export interface AgentRead {
   id: number;
   sector_id: number;
   /**
@@ -427,63 +329,11 @@ export interface BlockUnknown {
    * The id of what led to it, or null.
    */
   cause: string | null;
-  type: "block.unknown";
+  type: "agent.read";
   content: {
-    /**
-     * The block's number, such as `1.3a`.
-     */
-    block: string;
-    type: string;
-  };
-}
-export interface BlockNotified {
-  id: number;
-  sector_id: number;
-  /**
-   * The mission it belongs to, or null.
-   */
-  mission_id: number | null;
-  /**
-   * The deployment it is about while fitting, or null.
-   */
-  deployment_id: number | null;
-  /**
-   * Its order in its sector.
-   */
-  seq: number;
-  /**
-   * Epoch ms.
-   */
-  at: number;
-  /**
-   * Epoch ms.
-   */
-  visible_at: number;
-  /**
-   * Who wrote it, as `{ kind }`, with `id` for a thread.
-   */
-  by: {
-    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
-    id?: string;
-  };
-  /**
-   * The id of what led to it, or null.
-   */
-  cause: string | null;
-  type: "block.notified";
-  content: {
-    /**
-     * The block's number, such as `1.3a`.
-     */
-    block: string;
-    title?: string;
-    directions?: string;
-    /**
-     * What it read, marked as evidence.
-     */
-    values: {
-      [k: string]: unknown;
-    };
+    tool: string;
+    input: unknown;
+    answer: unknown;
   };
 }
 export interface BlockAsked {
@@ -538,6 +388,56 @@ export interface BlockAsked {
     to: "scout" | "user";
   };
 }
+export interface BlockCantSay {
+  id: number;
+  sector_id: number;
+  /**
+   * The mission it belongs to, or null.
+   */
+  mission_id: number | null;
+  /**
+   * The deployment it is about while fitting, or null.
+   */
+  deployment_id: number | null;
+  /**
+   * Its order in its sector.
+   */
+  seq: number;
+  /**
+   * Epoch ms.
+   */
+  at: number;
+  /**
+   * Epoch ms.
+   */
+  visible_at: number;
+  /**
+   * Who wrote it, as `{ kind }`, with `id` for a thread.
+   */
+  by: {
+    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
+    id?: string;
+  };
+  /**
+   * The id of what led to it, or null.
+   */
+  cause: string | null;
+  type: "block.cant_say";
+  content: {
+    /**
+     * The block's number, such as `1.3a`.
+     */
+    block: string;
+    /**
+     * The formula that gave no answer, as written.
+     */
+    formula: string;
+    /**
+     * Why it gave no answer: a missing connection (`missing`), a deadline (`deadline`), a gap (`gap`), or an error (`error`).
+     */
+    why: "missing" | "deadline" | "gap" | "error";
+  };
+}
 export interface BlockFailed {
   id: number;
   sector_id: number;
@@ -586,288 +486,477 @@ export interface BlockFailed {
      * Who it went to: the scout, or `user` when the scout is down.
      */
     to: "scout" | "user";
-  };
-}
-export interface ScoutSaid {
-  id: number;
-  sector_id: number;
-  /**
-   * The mission it belongs to, or null.
-   */
-  mission_id: number | null;
-  /**
-   * The deployment it is about while fitting, or null.
-   */
-  deployment_id: number | null;
-  /**
-   * Its order in its sector.
-   */
-  seq: number;
-  /**
-   * Epoch ms.
-   */
-  at: number;
-  /**
-   * Epoch ms.
-   */
-  visible_at: number;
-  /**
-   * Who wrote it, as `{ kind }`, with `id` for a thread.
-   */
-  by: {
-    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
-    id?: string;
-  };
-  /**
-   * The id of what led to it, or null.
-   */
-  cause: string | null;
-  type: "scout.said";
-  content: {
-    kind: "analysis" | "confidence" | "reflection" | "reply";
-    text: string;
-    confidence?: number;
-  };
-}
-export interface ScoutAnswered {
-  id: number;
-  sector_id: number;
-  /**
-   * The mission it belongs to, or null.
-   */
-  mission_id: number | null;
-  /**
-   * The deployment it is about while fitting, or null.
-   */
-  deployment_id: number | null;
-  /**
-   * Its order in its sector.
-   */
-  seq: number;
-  /**
-   * Epoch ms.
-   */
-  at: number;
-  /**
-   * Epoch ms.
-   */
-  visible_at: number;
-  /**
-   * Who wrote it, as `{ kind }`, with `id` for a thread.
-   */
-  by: {
-    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
-    id?: string;
-  };
-  /**
-   * The id of what led to it, or null.
-   */
-  cause: string | null;
-  type: "scout.answered";
-  content: {
-    tool: string;
-    input: unknown;
+    title?: string;
+    directions?: string;
     /**
-     * Items: The block's number, such as `1.3a`.
+     * What it read, marked as evidence.
      */
-    changed: string[];
-    refused: {
-      /**
-       * The block's number, such as `1.3a`.
-       */
-      block: string;
-      reason: string;
-    }[];
-  };
-}
-export interface AgentRead {
-  id: number;
-  sector_id: number;
-  /**
-   * The mission it belongs to, or null.
-   */
-  mission_id: number | null;
-  /**
-   * The deployment it is about while fitting, or null.
-   */
-  deployment_id: number | null;
-  /**
-   * Its order in its sector.
-   */
-  seq: number;
-  /**
-   * Epoch ms.
-   */
-  at: number;
-  /**
-   * Epoch ms.
-   */
-  visible_at: number;
-  /**
-   * Who wrote it, as `{ kind }`, with `id` for a thread.
-   */
-  by: {
-    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
-    id?: string;
-  };
-  /**
-   * The id of what led to it, or null.
-   */
-  cause: string | null;
-  type: "agent.read";
-  content: {
-    tool: string;
-    input: unknown;
-    answer: unknown;
-  };
-}
-export interface ToolAnswered {
-  id: number;
-  sector_id: number;
-  /**
-   * The mission it belongs to, or null.
-   */
-  mission_id: number | null;
-  /**
-   * The deployment it is about while fitting, or null.
-   */
-  deployment_id: number | null;
-  /**
-   * Its order in its sector.
-   */
-  seq: number;
-  /**
-   * Epoch ms.
-   */
-  at: number;
-  /**
-   * Epoch ms.
-   */
-  visible_at: number;
-  /**
-   * Who wrote it, as `{ kind }`, with `id` for a thread.
-   */
-  by: {
-    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
-    id?: string;
-  };
-  /**
-   * The id of what led to it, or null.
-   */
-  cause: string | null;
-  type: "tool.answered";
-  content: {
-    connection: string;
-    tool: string;
-    input: unknown;
-    answer: unknown;
-  };
-}
-export interface TemplateProposed {
-  id: number;
-  sector_id: number;
-  /**
-   * The mission it belongs to, or null.
-   */
-  mission_id: number | null;
-  /**
-   * The deployment it is about while fitting, or null.
-   */
-  deployment_id: number | null;
-  /**
-   * Its order in its sector.
-   */
-  seq: number;
-  /**
-   * Epoch ms.
-   */
-  at: number;
-  /**
-   * Epoch ms.
-   */
-  visible_at: number;
-  /**
-   * Who wrote it, as `{ kind }`, with `id` for a thread.
-   */
-  by: {
-    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
-    id?: string;
-  };
-  /**
-   * The id of what led to it, or null.
-   */
-  cause: string | null;
-  type: "template.proposed";
-  content: {
-    base_version: string;
-    /**
-     * A JSON Patch.
-     */
-    patch: {
-      [k: string]: unknown;
-    }[];
-    hash: string;
-    check: WhatCheckGivesBack;
-    /**
-     * The seqs of the entries it rests on.
-     */
-    evidence?: number[];
-  };
-}
-export interface Passed {
-  /**
-   * The file passed every check.
-   */
-  passed: true;
-  /**
-   * Every name a formula in this file can read, by its path, such as `sol.latest.body.close`, each with its JSON Schema from the surface: each connection's `latest`, `range`, `as_of` and `age`, `self`, `event`, what each `$()` reads, and each block's store. What an editor and the scout complete and type-check from ([connections](/reference/composer/connections#the-type-of-every-name)).
-   */
-  names: {
-    [k: string]: {
+    values: {
       [k: string]: unknown;
     };
   };
 }
-export interface Refused {
+export interface BlockNotified {
+  id: number;
+  sector_id: number;
   /**
-   * Refused.
+   * The mission it belongs to, or null.
    */
-  passed: false;
+  mission_id: number | null;
   /**
-   * Every refusal, each with its block's number and the reason.
-   *
-   * @minItems 1
+   * The deployment it is about while fitting, or null.
    */
-  refusals: [
-    {
-      /**
-       * The block's or group's number, such as `1.3a` or `1a.1`, or null for the file's top.
-       */
-      block: string | null;
-      /**
-       * A JSON Pointer to the part refused, such as `/tree/children/1/fields/qty`.
-       */
-      pointer: string;
-      /**
-       * Why, in plain words.
-       */
-      reason: string;
-    },
-    ...{
-      /**
-       * The block's or group's number, such as `1.3a` or `1a.1`, or null for the file's top.
-       */
-      block: string | null;
-      /**
-       * A JSON Pointer to the part refused, such as `/tree/children/1/fields/qty`.
-       */
-      pointer: string;
-      /**
-       * Why, in plain words.
-       */
-      reason: string;
-    }[]
-  ];
+  deployment_id: number | null;
+  /**
+   * Its order in its sector.
+   */
+  seq: number;
+  /**
+   * Epoch ms.
+   */
+  at: number;
+  /**
+   * Epoch ms.
+   */
+  visible_at: number;
+  /**
+   * Who wrote it, as `{ kind }`, with `id` for a thread.
+   */
+  by: {
+    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
+    id?: string;
+  };
+  /**
+   * The id of what led to it, or null.
+   */
+  cause: string | null;
+  type: "block.notified";
+  content: {
+    /**
+     * The block's number, such as `1.3a`.
+     */
+    block: string;
+    title?: string;
+    directions?: string;
+    /**
+     * What it read, marked as evidence.
+     */
+    values: {
+      [k: string]: unknown;
+    };
+  };
+}
+export interface BlockUnknown {
+  id: number;
+  sector_id: number;
+  /**
+   * The mission it belongs to, or null.
+   */
+  mission_id: number | null;
+  /**
+   * The deployment it is about while fitting, or null.
+   */
+  deployment_id: number | null;
+  /**
+   * Its order in its sector.
+   */
+  seq: number;
+  /**
+   * Epoch ms.
+   */
+  at: number;
+  /**
+   * Epoch ms.
+   */
+  visible_at: number;
+  /**
+   * Who wrote it, as `{ kind }`, with `id` for a thread.
+   */
+  by: {
+    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
+    id?: string;
+  };
+  /**
+   * The id of what led to it, or null.
+   */
+  cause: string | null;
+  type: "block.unknown";
+  content: {
+    /**
+     * The block's number, such as `1.3a`.
+     */
+    block: string;
+    type: string;
+  };
+}
+export interface Blocked {
+  id: number;
+  sector_id: number;
+  /**
+   * The mission it belongs to, or null.
+   */
+  mission_id: number | null;
+  /**
+   * The deployment it is about while fitting, or null.
+   */
+  deployment_id: number | null;
+  /**
+   * Its order in its sector.
+   */
+  seq: number;
+  /**
+   * Epoch ms.
+   */
+  at: number;
+  /**
+   * Epoch ms.
+   */
+  visible_at: number;
+  /**
+   * Who wrote it, as `{ kind }`, with `id` for a thread.
+   */
+  by: {
+    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
+    id?: string;
+  };
+  /**
+   * The id of what led to it, or null.
+   */
+  cause: string | null;
+  type: "blocked";
+  content: {
+    orb_id: number;
+    assets?: AListOfAssets;
+    reason: string;
+  };
+}
+export interface Chat {
+  id: number;
+  sector_id: number;
+  /**
+   * The mission it belongs to, or null.
+   */
+  mission_id: number | null;
+  /**
+   * The deployment it is about while fitting, or null.
+   */
+  deployment_id: number | null;
+  /**
+   * Its order in its sector.
+   */
+  seq: number;
+  /**
+   * Epoch ms.
+   */
+  at: number;
+  /**
+   * Epoch ms.
+   */
+  visible_at: number;
+  /**
+   * Who wrote it, as `{ kind }`, with `id` for a thread.
+   */
+  by: {
+    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
+    id?: string;
+  };
+  /**
+   * The id of what led to it, or null.
+   */
+  cause: string | null;
+  type: "chat";
+  /**
+   * Its mission is the entry's own column (journal rule 2), never its content.
+   */
+  content: {
+    text: string;
+  };
+}
+export interface CheckinDue {
+  id: number;
+  sector_id: number;
+  /**
+   * The mission it belongs to, or null.
+   */
+  mission_id: number | null;
+  /**
+   * The deployment it is about while fitting, or null.
+   */
+  deployment_id: number | null;
+  /**
+   * Its order in its sector.
+   */
+  seq: number;
+  /**
+   * Epoch ms.
+   */
+  at: number;
+  /**
+   * Epoch ms.
+   */
+  visible_at: number;
+  /**
+   * Who wrote it, as `{ kind }`, with `id` for a thread.
+   */
+  by: {
+    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
+    id?: string;
+  };
+  /**
+   * The id of what led to it, or null.
+   */
+  cause: string | null;
+  type: "checkin.due";
+  content: {
+    every_ms: number;
+  };
+}
+export interface ConnectionMissed {
+  id: number;
+  sector_id: number;
+  /**
+   * The mission it belongs to, or null.
+   */
+  mission_id: number | null;
+  /**
+   * The deployment it is about while fitting, or null.
+   */
+  deployment_id: number | null;
+  /**
+   * Its order in its sector.
+   */
+  seq: number;
+  /**
+   * Epoch ms.
+   */
+  at: number;
+  /**
+   * Epoch ms.
+   */
+  visible_at: number;
+  /**
+   * Who wrote it, as `{ kind }`, with `id` for a thread.
+   */
+  by: {
+    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
+    id?: string;
+  };
+  /**
+   * The id of what led to it, or null.
+   */
+  cause: string | null;
+  type: "connection.missed";
+  content: {
+    connection: string;
+    coins: AListOfAssets[];
+  };
+}
+export interface DeploymentFitted {
+  id: number;
+  sector_id: number;
+  /**
+   * The mission it belongs to, or null.
+   */
+  mission_id: number | null;
+  /**
+   * The deployment it is about while fitting, or null.
+   */
+  deployment_id: number | null;
+  /**
+   * Its order in its sector.
+   */
+  seq: number;
+  /**
+   * Epoch ms.
+   */
+  at: number;
+  /**
+   * Epoch ms.
+   */
+  visible_at: number;
+  /**
+   * Who wrote it, as `{ kind }`, with `id` for a thread.
+   */
+  by: {
+    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
+    id?: string;
+  };
+  /**
+   * The id of what led to it, or null.
+   */
+  cause: string | null;
+  type: "deployment.fitted";
+  /**
+   * Build plan 7.2a.
+   */
+  content: {
+    [k: string]: unknown;
+  };
+}
+export interface DeploymentFitting {
+  id: number;
+  sector_id: number;
+  /**
+   * The mission it belongs to, or null.
+   */
+  mission_id: number | null;
+  /**
+   * The deployment it is about while fitting, or null.
+   */
+  deployment_id: number | null;
+  /**
+   * Its order in its sector.
+   */
+  seq: number;
+  /**
+   * Epoch ms.
+   */
+  at: number;
+  /**
+   * Epoch ms.
+   */
+  visible_at: number;
+  /**
+   * Who wrote it, as `{ kind }`, with `id` for a thread.
+   */
+  by: {
+    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
+    id?: string;
+  };
+  /**
+   * The id of what led to it, or null.
+   */
+  cause: string | null;
+  type: "deployment.fitting";
+  /**
+   * Build plan 7.2a.
+   */
+  content: {
+    [k: string]: unknown;
+  };
+}
+export interface DeploymentRefused {
+  id: number;
+  sector_id: number;
+  /**
+   * The mission it belongs to, or null.
+   */
+  mission_id: number | null;
+  /**
+   * The deployment it is about while fitting, or null.
+   */
+  deployment_id: number | null;
+  /**
+   * Its order in its sector.
+   */
+  seq: number;
+  /**
+   * Epoch ms.
+   */
+  at: number;
+  /**
+   * Epoch ms.
+   */
+  visible_at: number;
+  /**
+   * Who wrote it, as `{ kind }`, with `id` for a thread.
+   */
+  by: {
+    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
+    id?: string;
+  };
+  /**
+   * The id of what led to it, or null.
+   */
+  cause: string | null;
+  type: "deployment.refused";
+  /**
+   * Build plan 7.2a.
+   */
+  content: {
+    [k: string]: unknown;
+  };
+}
+export interface Drill {
+  id: number;
+  sector_id: number;
+  /**
+   * The mission it belongs to, or null.
+   */
+  mission_id: number | null;
+  /**
+   * The deployment it is about while fitting, or null.
+   */
+  deployment_id: number | null;
+  /**
+   * Its order in its sector.
+   */
+  seq: number;
+  /**
+   * Epoch ms.
+   */
+  at: number;
+  /**
+   * Epoch ms.
+   */
+  visible_at: number;
+  /**
+   * Who wrote it, as `{ kind }`, with `id` for a thread.
+   */
+  by: {
+    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
+    id?: string;
+  };
+  /**
+   * The id of what led to it, or null.
+   */
+  cause: string | null;
+  type: "drill";
+  content: {
+    orb_id: number;
+    drill: unknown;
+  };
+}
+export interface EntryLevels {
+  id: number;
+  sector_id: number;
+  /**
+   * The mission it belongs to, or null.
+   */
+  mission_id: number | null;
+  /**
+   * The deployment it is about while fitting, or null.
+   */
+  deployment_id: number | null;
+  /**
+   * Its order in its sector.
+   */
+  seq: number;
+  /**
+   * Epoch ms.
+   */
+  at: number;
+  /**
+   * Epoch ms.
+   */
+  visible_at: number;
+  /**
+   * Who wrote it, as `{ kind }`, with `id` for a thread.
+   */
+  by: {
+    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
+    id?: string;
+  };
+  /**
+   * The id of what led to it, or null.
+   */
+  cause: string | null;
+  type: "entry.levels";
+  content: {
+    mission_id: number;
+    stop?: string;
+    target?: string;
+  };
 }
 export interface ExpectationDrifted {
   id: number;
@@ -1014,173 +1103,6 @@ export interface ExpectationReport {
         worst: number | null;
       };
     };
-  };
-}
-export interface UserAnswered {
-  id: number;
-  sector_id: number;
-  /**
-   * The mission it belongs to, or null.
-   */
-  mission_id: number | null;
-  /**
-   * The deployment it is about while fitting, or null.
-   */
-  deployment_id: number | null;
-  /**
-   * Its order in its sector.
-   */
-  seq: number;
-  /**
-   * Epoch ms.
-   */
-  at: number;
-  /**
-   * Epoch ms.
-   */
-  visible_at: number;
-  /**
-   * Who wrote it, as `{ kind }`, with `id` for a thread.
-   */
-  by: {
-    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
-    id?: string;
-  };
-  /**
-   * The id of what led to it, or null.
-   */
-  cause: string | null;
-  type: "user.answered";
-  content: {
-    /**
-     * The block's number, such as `1.3a`.
-     */
-    block: string;
-    answer: "yes" | "no";
-  };
-}
-export interface UserFeedback {
-  id: number;
-  sector_id: number;
-  /**
-   * The mission it belongs to, or null.
-   */
-  mission_id: number | null;
-  /**
-   * The deployment it is about while fitting, or null.
-   */
-  deployment_id: number | null;
-  /**
-   * Its order in its sector.
-   */
-  seq: number;
-  /**
-   * Epoch ms.
-   */
-  at: number;
-  /**
-   * Epoch ms.
-   */
-  visible_at: number;
-  /**
-   * Who wrote it, as `{ kind }`, with `id` for a thread.
-   */
-  by: {
-    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
-    id?: string;
-  };
-  /**
-   * The id of what led to it, or null.
-   */
-  cause: string | null;
-  type: "user.feedback";
-  content: {
-    about: number;
-    rating: ("up" | "down") | null;
-    comment: string | null;
-  };
-}
-export interface Blocked {
-  id: number;
-  sector_id: number;
-  /**
-   * The mission it belongs to, or null.
-   */
-  mission_id: number | null;
-  /**
-   * The deployment it is about while fitting, or null.
-   */
-  deployment_id: number | null;
-  /**
-   * Its order in its sector.
-   */
-  seq: number;
-  /**
-   * Epoch ms.
-   */
-  at: number;
-  /**
-   * Epoch ms.
-   */
-  visible_at: number;
-  /**
-   * Who wrote it, as `{ kind }`, with `id` for a thread.
-   */
-  by: {
-    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
-    id?: string;
-  };
-  /**
-   * The id of what led to it, or null.
-   */
-  cause: string | null;
-  type: "blocked";
-  content: {
-    orb_id: number;
-    assets?: AListOfAssets;
-    reason: string;
-  };
-}
-export interface Refused1 {
-  id: number;
-  sector_id: number;
-  /**
-   * The mission it belongs to, or null.
-   */
-  mission_id: number | null;
-  /**
-   * The deployment it is about while fitting, or null.
-   */
-  deployment_id: number | null;
-  /**
-   * Its order in its sector.
-   */
-  seq: number;
-  /**
-   * Epoch ms.
-   */
-  at: number;
-  /**
-   * Epoch ms.
-   */
-  visible_at: number;
-  /**
-   * Who wrote it, as `{ kind }`, with `id` for a thread.
-   */
-  by: {
-    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
-    id?: string;
-  };
-  /**
-   * The id of what led to it, or null.
-   */
-  cause: string | null;
-  type: "refused";
-  content: {
-    mission_id: number | null;
-    effect: string;
-    step: string;
-    reason: string;
   };
 }
 export interface Fill {
@@ -1346,7 +1268,7 @@ export interface FillNotApplied {
     said: unknown;
   };
 }
-export interface ActionWrittenOff {
+export interface IssueChat {
   id: number;
   sector_id: number;
   /**
@@ -1380,13 +1302,13 @@ export interface ActionWrittenOff {
    * The id of what led to it, or null.
    */
   cause: string | null;
-  type: "action.written_off";
+  type: "issue.chat";
   content: {
-    action_id: string;
-    note: string;
+    issue_id: number;
+    text: string;
   };
 }
-export interface EntryLevels {
+export interface IssueFailed {
   id: number;
   sector_id: number;
   /**
@@ -1420,14 +1342,14 @@ export interface EntryLevels {
    * The id of what led to it, or null.
    */
   cause: string | null;
-  type: "entry.levels";
+  type: "issue.failed";
   content: {
-    mission_id: number;
-    stop?: string;
-    target?: string;
+    issue_id: number;
+    reason: string;
+    through_seq: number;
   };
 }
-export interface PositionDust {
+export interface IssueOpened {
   id: number;
   sector_id: number;
   /**
@@ -1461,26 +1383,93 @@ export interface PositionDust {
    * The id of what led to it, or null.
    */
   cause: string | null;
-  type: "position.dust";
+  type: "issue.opened";
   content: {
-    mission_id: number;
-    moved: AnAmount5;
+    issue_id: number;
+    kind: string;
+    summary: string;
+  };
+}
+export interface IssueResolved {
+  id: number;
+  sector_id: number;
+  /**
+   * The mission it belongs to, or null.
+   */
+  mission_id: number | null;
+  /**
+   * The deployment it is about while fitting, or null.
+   */
+  deployment_id: number | null;
+  /**
+   * Its order in its sector.
+   */
+  seq: number;
+  /**
+   * Epoch ms.
+   */
+  at: number;
+  /**
+   * Epoch ms.
+   */
+  visible_at: number;
+  /**
+   * Who wrote it, as `{ kind }`, with `id` for a thread.
+   */
+  by: {
+    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
+    id?: string;
+  };
+  /**
+   * The id of what led to it, or null.
+   */
+  cause: string | null;
+  type: "issue.resolved";
+  content: {
+    issue_id: number;
     why: string;
   };
 }
-export interface AnAmount5 {
+export interface IssueSaid {
+  id: number;
+  sector_id: number;
   /**
-   * A whole number in a string, in the asset's smallest unit. Negative for money that left.
+   * The mission it belongs to, or null.
    */
-  amount: string;
+  mission_id: number | null;
   /**
-   * The asset, named `type:address`, such as `binance:SOL`.
+   * The deployment it is about while fitting, or null.
    */
-  asset: string;
+  deployment_id: number | null;
   /**
-   * How many decimal places the asset has.
+   * Its order in its sector.
    */
-  decimals: number;
+  seq: number;
+  /**
+   * Epoch ms.
+   */
+  at: number;
+  /**
+   * Epoch ms.
+   */
+  visible_at: number;
+  /**
+   * Who wrote it, as `{ kind }`, with `id` for a thread.
+   */
+  by: {
+    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
+    id?: string;
+  };
+  /**
+   * The id of what led to it, or null.
+   */
+  cause: string | null;
+  type: "issue.said";
+  content: {
+    issue_id: number;
+    text: string;
+    through_seq: number;
+  };
 }
 export interface Kill {
   id: number;
@@ -1576,6 +1565,198 @@ export interface KillLifted {
     why: string;
   };
 }
+export interface MissionClosed {
+  id: number;
+  sector_id: number;
+  /**
+   * The mission it belongs to, or null.
+   */
+  mission_id: number | null;
+  /**
+   * The deployment it is about while fitting, or null.
+   */
+  deployment_id: number | null;
+  /**
+   * Its order in its sector.
+   */
+  seq: number;
+  /**
+   * Epoch ms.
+   */
+  at: number;
+  /**
+   * Epoch ms.
+   */
+  visible_at: number;
+  /**
+   * Who wrote it, as `{ kind }`, with `id` for a thread.
+   */
+  by: {
+    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
+    id?: string;
+  };
+  /**
+   * The id of what led to it, or null.
+   */
+  cause: string | null;
+  type: "mission.closed";
+  content: {
+    /**
+     * One amount per quote asset, or null when the venue hasn't said.
+     */
+    realized: AnAmount5[] | null;
+    by: "block" | "scout" | "user" | "kill" | "venue_order";
+  };
+}
+export interface AnAmount5 {
+  /**
+   * A whole number in a string, in the asset's smallest unit. Negative for money that left.
+   */
+  amount: string;
+  /**
+   * The asset, named `type:address`, such as `binance:SOL`.
+   */
+  asset: string;
+  /**
+   * How many decimal places the asset has.
+   */
+  decimals: number;
+}
+export interface MissionClosing {
+  id: number;
+  sector_id: number;
+  /**
+   * The mission it belongs to, or null.
+   */
+  mission_id: number | null;
+  /**
+   * The deployment it is about while fitting, or null.
+   */
+  deployment_id: number | null;
+  /**
+   * Its order in its sector.
+   */
+  seq: number;
+  /**
+   * Epoch ms.
+   */
+  at: number;
+  /**
+   * Epoch ms.
+   */
+  visible_at: number;
+  /**
+   * Who wrote it, as `{ kind }`, with `id` for a thread.
+   */
+  by: {
+    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
+    id?: string;
+  };
+  /**
+   * The id of what led to it, or null.
+   */
+  cause: string | null;
+  type: "mission.closing";
+  content: {
+    by: "block" | "scout" | "user" | "kill";
+    /**
+     * The block's number, such as `1.3a`.
+     */
+    block?: string;
+    kill?: string;
+  };
+}
+export interface MissionLive {
+  id: number;
+  sector_id: number;
+  /**
+   * The mission it belongs to, or null.
+   */
+  mission_id: number | null;
+  /**
+   * The deployment it is about while fitting, or null.
+   */
+  deployment_id: number | null;
+  /**
+   * Its order in its sector.
+   */
+  seq: number;
+  /**
+   * Epoch ms.
+   */
+  at: number;
+  /**
+   * Epoch ms.
+   */
+  visible_at: number;
+  /**
+   * Who wrote it, as `{ kind }`, with `id` for a thread.
+   */
+  by: {
+    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
+    id?: string;
+  };
+  /**
+   * The id of what led to it, or null.
+   */
+  cause: string | null;
+  type: "mission.live";
+  content: {
+    /**
+     * The seq of the first `fill` entry.
+     */
+    fill: number;
+  };
+}
+export interface MissionStarted {
+  id: number;
+  sector_id: number;
+  /**
+   * The mission it belongs to, or null.
+   */
+  mission_id: number | null;
+  /**
+   * The deployment it is about while fitting, or null.
+   */
+  deployment_id: number | null;
+  /**
+   * Its order in its sector.
+   */
+  seq: number;
+  /**
+   * Epoch ms.
+   */
+  at: number;
+  /**
+   * Epoch ms.
+   */
+  visible_at: number;
+  /**
+   * Who wrote it, as `{ kind }`, with `id` for a thread.
+   */
+  by: {
+    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
+    id?: string;
+  };
+  /**
+   * The id of what led to it, or null.
+   */
+  cause: string | null;
+  type: "mission.started";
+  content: {
+    deployment_id: number;
+    /**
+     * The strategy's version.
+     */
+    version: string;
+    /**
+     * Each trade connection's orb.
+     */
+    lane: {
+      [k: string]: number;
+    };
+  };
+}
 export interface PolicyChanged {
   id: number;
   sector_id: number;
@@ -1619,7 +1800,7 @@ export interface PolicyChanged {
     policy: unknown;
   };
 }
-export interface Drill {
+export interface PositionDust {
   id: number;
   sector_id: number;
   /**
@@ -1653,423 +1834,11 @@ export interface Drill {
    * The id of what led to it, or null.
    */
   cause: string | null;
-  type: "drill";
+  type: "position.dust";
   content: {
-    orb_id: number;
-    drill: unknown;
-  };
-}
-export interface Chat {
-  id: number;
-  sector_id: number;
-  /**
-   * The mission it belongs to, or null.
-   */
-  mission_id: number | null;
-  /**
-   * The deployment it is about while fitting, or null.
-   */
-  deployment_id: number | null;
-  /**
-   * Its order in its sector.
-   */
-  seq: number;
-  /**
-   * Epoch ms.
-   */
-  at: number;
-  /**
-   * Epoch ms.
-   */
-  visible_at: number;
-  /**
-   * Who wrote it, as `{ kind }`, with `id` for a thread.
-   */
-  by: {
-    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
-    id?: string;
-  };
-  /**
-   * The id of what led to it, or null.
-   */
-  cause: string | null;
-  type: "chat";
-  /**
-   * Its mission is the entry's own column (journal rule 2), never its content.
-   */
-  content: {
-    text: string;
-  };
-}
-export interface IssueOpened {
-  id: number;
-  sector_id: number;
-  /**
-   * The mission it belongs to, or null.
-   */
-  mission_id: number | null;
-  /**
-   * The deployment it is about while fitting, or null.
-   */
-  deployment_id: number | null;
-  /**
-   * Its order in its sector.
-   */
-  seq: number;
-  /**
-   * Epoch ms.
-   */
-  at: number;
-  /**
-   * Epoch ms.
-   */
-  visible_at: number;
-  /**
-   * Who wrote it, as `{ kind }`, with `id` for a thread.
-   */
-  by: {
-    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
-    id?: string;
-  };
-  /**
-   * The id of what led to it, or null.
-   */
-  cause: string | null;
-  type: "issue.opened";
-  content: {
-    issue_id: number;
-    kind: string;
-    summary: string;
-  };
-}
-export interface IssueResolved {
-  id: number;
-  sector_id: number;
-  /**
-   * The mission it belongs to, or null.
-   */
-  mission_id: number | null;
-  /**
-   * The deployment it is about while fitting, or null.
-   */
-  deployment_id: number | null;
-  /**
-   * Its order in its sector.
-   */
-  seq: number;
-  /**
-   * Epoch ms.
-   */
-  at: number;
-  /**
-   * Epoch ms.
-   */
-  visible_at: number;
-  /**
-   * Who wrote it, as `{ kind }`, with `id` for a thread.
-   */
-  by: {
-    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
-    id?: string;
-  };
-  /**
-   * The id of what led to it, or null.
-   */
-  cause: string | null;
-  type: "issue.resolved";
-  content: {
-    issue_id: number;
+    mission_id: number;
+    moved: AnAmount6;
     why: string;
-  };
-}
-export interface IssueChat {
-  id: number;
-  sector_id: number;
-  /**
-   * The mission it belongs to, or null.
-   */
-  mission_id: number | null;
-  /**
-   * The deployment it is about while fitting, or null.
-   */
-  deployment_id: number | null;
-  /**
-   * Its order in its sector.
-   */
-  seq: number;
-  /**
-   * Epoch ms.
-   */
-  at: number;
-  /**
-   * Epoch ms.
-   */
-  visible_at: number;
-  /**
-   * Who wrote it, as `{ kind }`, with `id` for a thread.
-   */
-  by: {
-    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
-    id?: string;
-  };
-  /**
-   * The id of what led to it, or null.
-   */
-  cause: string | null;
-  type: "issue.chat";
-  content: {
-    issue_id: number;
-    text: string;
-  };
-}
-export interface IssueSaid {
-  id: number;
-  sector_id: number;
-  /**
-   * The mission it belongs to, or null.
-   */
-  mission_id: number | null;
-  /**
-   * The deployment it is about while fitting, or null.
-   */
-  deployment_id: number | null;
-  /**
-   * Its order in its sector.
-   */
-  seq: number;
-  /**
-   * Epoch ms.
-   */
-  at: number;
-  /**
-   * Epoch ms.
-   */
-  visible_at: number;
-  /**
-   * Who wrote it, as `{ kind }`, with `id` for a thread.
-   */
-  by: {
-    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
-    id?: string;
-  };
-  /**
-   * The id of what led to it, or null.
-   */
-  cause: string | null;
-  type: "issue.said";
-  content: {
-    issue_id: number;
-    text: string;
-    through_seq: number;
-  };
-}
-export interface IssueFailed {
-  id: number;
-  sector_id: number;
-  /**
-   * The mission it belongs to, or null.
-   */
-  mission_id: number | null;
-  /**
-   * The deployment it is about while fitting, or null.
-   */
-  deployment_id: number | null;
-  /**
-   * Its order in its sector.
-   */
-  seq: number;
-  /**
-   * Epoch ms.
-   */
-  at: number;
-  /**
-   * Epoch ms.
-   */
-  visible_at: number;
-  /**
-   * Who wrote it, as `{ kind }`, with `id` for a thread.
-   */
-  by: {
-    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
-    id?: string;
-  };
-  /**
-   * The id of what led to it, or null.
-   */
-  cause: string | null;
-  type: "issue.failed";
-  content: {
-    issue_id: number;
-    reason: string;
-    through_seq: number;
-  };
-}
-export interface ReviewDone {
-  id: number;
-  sector_id: number;
-  /**
-   * The mission it belongs to, or null.
-   */
-  mission_id: number | null;
-  /**
-   * The deployment it is about while fitting, or null.
-   */
-  deployment_id: number | null;
-  /**
-   * Its order in its sector.
-   */
-  seq: number;
-  /**
-   * Epoch ms.
-   */
-  at: number;
-  /**
-   * Epoch ms.
-   */
-  visible_at: number;
-  /**
-   * Who wrote it, as `{ kind }`, with `id` for a thread.
-   */
-  by: {
-    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
-    id?: string;
-  };
-  /**
-   * The id of what led to it, or null.
-   */
-  cause: string | null;
-  type: "review.done";
-  content: {
-    text: string;
-    through_seq: number;
-  };
-}
-export interface AdjustmentProposed {
-  id: number;
-  sector_id: number;
-  /**
-   * The mission it belongs to, or null.
-   */
-  mission_id: number | null;
-  /**
-   * The deployment it is about while fitting, or null.
-   */
-  deployment_id: number | null;
-  /**
-   * Its order in its sector.
-   */
-  seq: number;
-  /**
-   * Epoch ms.
-   */
-  at: number;
-  /**
-   * Epoch ms.
-   */
-  visible_at: number;
-  /**
-   * Who wrote it, as `{ kind }`, with `id` for a thread.
-   */
-  by: {
-    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
-    id?: string;
-  };
-  /**
-   * The id of what led to it, or null.
-   */
-  cause: string | null;
-  type: "adjustment.proposed";
-  content: {
-    adjustment_id: number;
-    issue_id: number;
-    kind: string;
-    asset?: string;
-    amount?: string;
-    account?: string;
-    explanation: string;
-    cites: string[];
-  };
-}
-export interface AdjustmentRefused {
-  id: number;
-  sector_id: number;
-  /**
-   * The mission it belongs to, or null.
-   */
-  mission_id: number | null;
-  /**
-   * The deployment it is about while fitting, or null.
-   */
-  deployment_id: number | null;
-  /**
-   * Its order in its sector.
-   */
-  seq: number;
-  /**
-   * Epoch ms.
-   */
-  at: number;
-  /**
-   * Epoch ms.
-   */
-  visible_at: number;
-  /**
-   * Who wrote it, as `{ kind }`, with `id` for a thread.
-   */
-  by: {
-    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
-    id?: string;
-  };
-  /**
-   * The id of what led to it, or null.
-   */
-  cause: string | null;
-  type: "adjustment.refused";
-  content: {
-    issue_id: number;
-    reason: string;
-  };
-}
-export interface AdjustmentPosted {
-  id: number;
-  sector_id: number;
-  /**
-   * The mission it belongs to, or null.
-   */
-  mission_id: number | null;
-  /**
-   * The deployment it is about while fitting, or null.
-   */
-  deployment_id: number | null;
-  /**
-   * Its order in its sector.
-   */
-  seq: number;
-  /**
-   * Epoch ms.
-   */
-  at: number;
-  /**
-   * Epoch ms.
-   */
-  visible_at: number;
-  /**
-   * Who wrote it, as `{ kind }`, with `id` for a thread.
-   */
-  by: {
-    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
-    id?: string;
-  };
-  /**
-   * The id of what led to it, or null.
-   */
-  cause: string | null;
-  type: "adjustment.posted";
-  content: {
-    adjustment_id: number;
-    issue_id: number;
-    moved?: AnAmount6;
-    approved_by: string;
   };
 }
 export interface AnAmount6 {
@@ -2085,338 +1854,6 @@ export interface AnAmount6 {
    * How many decimal places the asset has.
    */
   decimals: number;
-}
-export interface AdjustmentRejected {
-  id: number;
-  sector_id: number;
-  /**
-   * The mission it belongs to, or null.
-   */
-  mission_id: number | null;
-  /**
-   * The deployment it is about while fitting, or null.
-   */
-  deployment_id: number | null;
-  /**
-   * Its order in its sector.
-   */
-  seq: number;
-  /**
-   * Epoch ms.
-   */
-  at: number;
-  /**
-   * Epoch ms.
-   */
-  visible_at: number;
-  /**
-   * Who wrote it, as `{ kind }`, with `id` for a thread.
-   */
-  by: {
-    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
-    id?: string;
-  };
-  /**
-   * The id of what led to it, or null.
-   */
-  cause: string | null;
-  type: "adjustment.rejected";
-  content: {
-    adjustment_id: number;
-    issue_id: number;
-    note?: string;
-  };
-}
-export interface ReconcileBaseline {
-  id: number;
-  sector_id: number;
-  /**
-   * The mission it belongs to, or null.
-   */
-  mission_id: number | null;
-  /**
-   * The deployment it is about while fitting, or null.
-   */
-  deployment_id: number | null;
-  /**
-   * Its order in its sector.
-   */
-  seq: number;
-  /**
-   * Epoch ms.
-   */
-  at: number;
-  /**
-   * Epoch ms.
-   */
-  visible_at: number;
-  /**
-   * Who wrote it, as `{ kind }`, with `id` for a thread.
-   */
-  by: {
-    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
-    id?: string;
-  };
-  /**
-   * The id of what led to it, or null.
-   */
-  cause: string | null;
-  type: "reconcile.baseline";
-  content: {
-    orb_id: number;
-    balances: AnAmount7[];
-    lines?: string[];
-    as_of: number;
-  };
-}
-export interface AnAmount7 {
-  /**
-   * A whole number in a string, in the asset's smallest unit. Negative for money that left.
-   */
-  amount: string;
-  /**
-   * The asset, named `type:address`, such as `binance:SOL`.
-   */
-  asset: string;
-  /**
-   * How many decimal places the asset has.
-   */
-  decimals: number;
-}
-export interface ReconcilePosted {
-  id: number;
-  sector_id: number;
-  /**
-   * The mission it belongs to, or null.
-   */
-  mission_id: number | null;
-  /**
-   * The deployment it is about while fitting, or null.
-   */
-  deployment_id: number | null;
-  /**
-   * Its order in its sector.
-   */
-  seq: number;
-  /**
-   * Epoch ms.
-   */
-  at: number;
-  /**
-   * Epoch ms.
-   */
-  visible_at: number;
-  /**
-   * Who wrote it, as `{ kind }`, with `id` for a thread.
-   */
-  by: {
-    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
-    id?: string;
-  };
-  /**
-   * The id of what led to it, or null.
-   */
-  cause: string | null;
-  type: "reconcile.posted";
-  content: {
-    orb_id: number;
-    line: unknown;
-  };
-}
-export interface ReconcilePosition {
-  id: number;
-  sector_id: number;
-  /**
-   * The mission it belongs to, or null.
-   */
-  mission_id: number | null;
-  /**
-   * The deployment it is about while fitting, or null.
-   */
-  deployment_id: number | null;
-  /**
-   * Its order in its sector.
-   */
-  seq: number;
-  /**
-   * Epoch ms.
-   */
-  at: number;
-  /**
-   * Epoch ms.
-   */
-  visible_at: number;
-  /**
-   * Who wrote it, as `{ kind }`, with `id` for a thread.
-   */
-  by: {
-    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
-    id?: string;
-  };
-  /**
-   * The id of what led to it, or null.
-   */
-  cause: string | null;
-  type: "reconcile.position";
-  content: {
-    mission_id: number;
-    moved: AnAmount8;
-    why: string;
-  };
-}
-export interface AnAmount8 {
-  /**
-   * A whole number in a string, in the asset's smallest unit. Negative for money that left.
-   */
-  amount: string;
-  /**
-   * The asset, named `type:address`, such as `binance:SOL`.
-   */
-  asset: string;
-  /**
-   * How many decimal places the asset has.
-   */
-  decimals: number;
-}
-export interface ReconcileDust {
-  id: number;
-  sector_id: number;
-  /**
-   * The mission it belongs to, or null.
-   */
-  mission_id: number | null;
-  /**
-   * The deployment it is about while fitting, or null.
-   */
-  deployment_id: number | null;
-  /**
-   * Its order in its sector.
-   */
-  seq: number;
-  /**
-   * Epoch ms.
-   */
-  at: number;
-  /**
-   * Epoch ms.
-   */
-  visible_at: number;
-  /**
-   * Who wrote it, as `{ kind }`, with `id` for a thread.
-   */
-  by: {
-    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
-    id?: string;
-  };
-  /**
-   * The id of what led to it, or null.
-   */
-  cause: string | null;
-  type: "reconcile.dust";
-  content: {
-    orb_id: number;
-    moved: AnAmount9;
-    usd: string;
-  };
-}
-export interface AnAmount9 {
-  /**
-   * A whole number in a string, in the asset's smallest unit. Negative for money that left.
-   */
-  amount: string;
-  /**
-   * The asset, named `type:address`, such as `binance:SOL`.
-   */
-  asset: string;
-  /**
-   * How many decimal places the asset has.
-   */
-  decimals: number;
-}
-export interface ReconcileUnexplained {
-  id: number;
-  sector_id: number;
-  /**
-   * The mission it belongs to, or null.
-   */
-  mission_id: number | null;
-  /**
-   * The deployment it is about while fitting, or null.
-   */
-  deployment_id: number | null;
-  /**
-   * Its order in its sector.
-   */
-  seq: number;
-  /**
-   * Epoch ms.
-   */
-  at: number;
-  /**
-   * Epoch ms.
-   */
-  visible_at: number;
-  /**
-   * Who wrote it, as `{ kind }`, with `id` for a thread.
-   */
-  by: {
-    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
-    id?: string;
-  };
-  /**
-   * The id of what led to it, or null.
-   */
-  cause: string | null;
-  type: "reconcile.unexplained";
-  content: {
-    orb_id: number;
-    asset: string;
-    expected: string;
-    reported: string;
-    as_of: number;
-  };
-}
-export interface ReconcileDisputed {
-  id: number;
-  sector_id: number;
-  /**
-   * The mission it belongs to, or null.
-   */
-  mission_id: number | null;
-  /**
-   * The deployment it is about while fitting, or null.
-   */
-  deployment_id: number | null;
-  /**
-   * Its order in its sector.
-   */
-  seq: number;
-  /**
-   * Epoch ms.
-   */
-  at: number;
-  /**
-   * Epoch ms.
-   */
-  visible_at: number;
-  /**
-   * Who wrote it, as `{ kind }`, with `id` for a thread.
-   */
-  by: {
-    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
-    id?: string;
-  };
-  /**
-   * The id of what led to it, or null.
-   */
-  cause: string | null;
-  type: "reconcile.disputed";
-  content: {
-    mission_id: number;
-    ours: string;
-    venue: string;
-    as_of: number;
-  };
 }
 export interface ReconcileAccepted {
   id: number;
@@ -2455,10 +1892,66 @@ export interface ReconcileAccepted {
   type: "reconcile.accepted";
   content: {
     orb_id: number;
-    moved: AnAmount10[];
+    moved: AnAmount7[];
   };
 }
-export interface AnAmount10 {
+export interface AnAmount7 {
+  /**
+   * A whole number in a string, in the asset's smallest unit. Negative for money that left.
+   */
+  amount: string;
+  /**
+   * The asset, named `type:address`, such as `binance:SOL`.
+   */
+  asset: string;
+  /**
+   * How many decimal places the asset has.
+   */
+  decimals: number;
+}
+export interface ReconcileBaseline {
+  id: number;
+  sector_id: number;
+  /**
+   * The mission it belongs to, or null.
+   */
+  mission_id: number | null;
+  /**
+   * The deployment it is about while fitting, or null.
+   */
+  deployment_id: number | null;
+  /**
+   * Its order in its sector.
+   */
+  seq: number;
+  /**
+   * Epoch ms.
+   */
+  at: number;
+  /**
+   * Epoch ms.
+   */
+  visible_at: number;
+  /**
+   * Who wrote it, as `{ kind }`, with `id` for a thread.
+   */
+  by: {
+    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
+    id?: string;
+  };
+  /**
+   * The id of what led to it, or null.
+   */
+  cause: string | null;
+  type: "reconcile.baseline";
+  content: {
+    orb_id: number;
+    balances: AnAmount8[];
+    lines?: string[];
+    as_of: number;
+  };
+}
+export interface AnAmount8 {
   /**
    * A whole number in a string, in the asset's smallest unit. Negative for money that left.
    */
@@ -2518,7 +2011,7 @@ export interface ReconcileDayClosed {
     }[];
   };
 }
-export interface SecretStored {
+export interface ReconcileDisputed {
   id: number;
   sector_id: number;
   /**
@@ -2552,11 +2045,338 @@ export interface SecretStored {
    * The id of what led to it, or null.
    */
   cause: string | null;
-  type: "secret.stored";
+  type: "reconcile.disputed";
+  content: {
+    mission_id: number;
+    ours: string;
+    venue: string;
+    as_of: number;
+  };
+}
+export interface ReconcileDust {
+  id: number;
+  sector_id: number;
+  /**
+   * The mission it belongs to, or null.
+   */
+  mission_id: number | null;
+  /**
+   * The deployment it is about while fitting, or null.
+   */
+  deployment_id: number | null;
+  /**
+   * Its order in its sector.
+   */
+  seq: number;
+  /**
+   * Epoch ms.
+   */
+  at: number;
+  /**
+   * Epoch ms.
+   */
+  visible_at: number;
+  /**
+   * Who wrote it, as `{ kind }`, with `id` for a thread.
+   */
+  by: {
+    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
+    id?: string;
+  };
+  /**
+   * The id of what led to it, or null.
+   */
+  cause: string | null;
+  type: "reconcile.dust";
   content: {
     orb_id: number;
-    thread: string;
-    name: string;
+    moved: AnAmount9;
+    usd: string;
+  };
+}
+export interface AnAmount9 {
+  /**
+   * A whole number in a string, in the asset's smallest unit. Negative for money that left.
+   */
+  amount: string;
+  /**
+   * The asset, named `type:address`, such as `binance:SOL`.
+   */
+  asset: string;
+  /**
+   * How many decimal places the asset has.
+   */
+  decimals: number;
+}
+export interface ReconcilePosition {
+  id: number;
+  sector_id: number;
+  /**
+   * The mission it belongs to, or null.
+   */
+  mission_id: number | null;
+  /**
+   * The deployment it is about while fitting, or null.
+   */
+  deployment_id: number | null;
+  /**
+   * Its order in its sector.
+   */
+  seq: number;
+  /**
+   * Epoch ms.
+   */
+  at: number;
+  /**
+   * Epoch ms.
+   */
+  visible_at: number;
+  /**
+   * Who wrote it, as `{ kind }`, with `id` for a thread.
+   */
+  by: {
+    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
+    id?: string;
+  };
+  /**
+   * The id of what led to it, or null.
+   */
+  cause: string | null;
+  type: "reconcile.position";
+  content: {
+    mission_id: number;
+    moved: AnAmount10;
+    why: string;
+  };
+}
+export interface AnAmount10 {
+  /**
+   * A whole number in a string, in the asset's smallest unit. Negative for money that left.
+   */
+  amount: string;
+  /**
+   * The asset, named `type:address`, such as `binance:SOL`.
+   */
+  asset: string;
+  /**
+   * How many decimal places the asset has.
+   */
+  decimals: number;
+}
+export interface ReconcilePosted {
+  id: number;
+  sector_id: number;
+  /**
+   * The mission it belongs to, or null.
+   */
+  mission_id: number | null;
+  /**
+   * The deployment it is about while fitting, or null.
+   */
+  deployment_id: number | null;
+  /**
+   * Its order in its sector.
+   */
+  seq: number;
+  /**
+   * Epoch ms.
+   */
+  at: number;
+  /**
+   * Epoch ms.
+   */
+  visible_at: number;
+  /**
+   * Who wrote it, as `{ kind }`, with `id` for a thread.
+   */
+  by: {
+    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
+    id?: string;
+  };
+  /**
+   * The id of what led to it, or null.
+   */
+  cause: string | null;
+  type: "reconcile.posted";
+  content: {
+    orb_id: number;
+    line: unknown;
+  };
+}
+export interface ReconcileUnexplained {
+  id: number;
+  sector_id: number;
+  /**
+   * The mission it belongs to, or null.
+   */
+  mission_id: number | null;
+  /**
+   * The deployment it is about while fitting, or null.
+   */
+  deployment_id: number | null;
+  /**
+   * Its order in its sector.
+   */
+  seq: number;
+  /**
+   * Epoch ms.
+   */
+  at: number;
+  /**
+   * Epoch ms.
+   */
+  visible_at: number;
+  /**
+   * Who wrote it, as `{ kind }`, with `id` for a thread.
+   */
+  by: {
+    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
+    id?: string;
+  };
+  /**
+   * The id of what led to it, or null.
+   */
+  cause: string | null;
+  type: "reconcile.unexplained";
+  content: {
+    orb_id: number;
+    asset: string;
+    expected: string;
+    reported: string;
+    as_of: number;
+  };
+}
+export interface Refused {
+  id: number;
+  sector_id: number;
+  /**
+   * The mission it belongs to, or null.
+   */
+  mission_id: number | null;
+  /**
+   * The deployment it is about while fitting, or null.
+   */
+  deployment_id: number | null;
+  /**
+   * Its order in its sector.
+   */
+  seq: number;
+  /**
+   * Epoch ms.
+   */
+  at: number;
+  /**
+   * Epoch ms.
+   */
+  visible_at: number;
+  /**
+   * Who wrote it, as `{ kind }`, with `id` for a thread.
+   */
+  by: {
+    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
+    id?: string;
+  };
+  /**
+   * The id of what led to it, or null.
+   */
+  cause: string | null;
+  type: "refused";
+  content: {
+    mission_id: number | null;
+    effect: string;
+    step: string;
+    reason: string;
+  };
+}
+export interface ReviewDone {
+  id: number;
+  sector_id: number;
+  /**
+   * The mission it belongs to, or null.
+   */
+  mission_id: number | null;
+  /**
+   * The deployment it is about while fitting, or null.
+   */
+  deployment_id: number | null;
+  /**
+   * Its order in its sector.
+   */
+  seq: number;
+  /**
+   * Epoch ms.
+   */
+  at: number;
+  /**
+   * Epoch ms.
+   */
+  visible_at: number;
+  /**
+   * Who wrote it, as `{ kind }`, with `id` for a thread.
+   */
+  by: {
+    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
+    id?: string;
+  };
+  /**
+   * The id of what led to it, or null.
+   */
+  cause: string | null;
+  type: "review.done";
+  content: {
+    text: string;
+    through_seq: number;
+  };
+}
+export interface ScoutAnswered {
+  id: number;
+  sector_id: number;
+  /**
+   * The mission it belongs to, or null.
+   */
+  mission_id: number | null;
+  /**
+   * The deployment it is about while fitting, or null.
+   */
+  deployment_id: number | null;
+  /**
+   * Its order in its sector.
+   */
+  seq: number;
+  /**
+   * Epoch ms.
+   */
+  at: number;
+  /**
+   * Epoch ms.
+   */
+  visible_at: number;
+  /**
+   * Who wrote it, as `{ kind }`, with `id` for a thread.
+   */
+  by: {
+    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
+    id?: string;
+  };
+  /**
+   * The id of what led to it, or null.
+   */
+  cause: string | null;
+  type: "scout.answered";
+  content: {
+    tool: string;
+    input: unknown;
+    /**
+     * Items: The block's number, such as `1.3a`.
+     */
+    changed: string[];
+    refused: {
+      /**
+       * The block's number, such as `1.3a`.
+       */
+      block: string;
+      reason: string;
+    }[];
   };
 }
 export interface ScoutFailed {
@@ -2601,7 +2421,7 @@ export interface ScoutFailed {
     [k: string]: unknown;
   };
 }
-export interface DeploymentFitting {
+export interface ScoutSaid {
   id: number;
   sector_id: number;
   /**
@@ -2635,15 +2455,14 @@ export interface DeploymentFitting {
    * The id of what led to it, or null.
    */
   cause: string | null;
-  type: "deployment.fitting";
-  /**
-   * Build plan 7.2a.
-   */
+  type: "scout.said";
   content: {
-    [k: string]: unknown;
+    kind: "analysis" | "confidence" | "reflection" | "reply";
+    text: string;
+    confidence?: number;
   };
 }
-export interface DeploymentFitted {
+export interface SecretStored {
   id: number;
   sector_id: number;
   /**
@@ -2677,54 +2496,11 @@ export interface DeploymentFitted {
    * The id of what led to it, or null.
    */
   cause: string | null;
-  type: "deployment.fitted";
-  /**
-   * Build plan 7.2a.
-   */
+  type: "secret.stored";
   content: {
-    [k: string]: unknown;
-  };
-}
-export interface DeploymentRefused {
-  id: number;
-  sector_id: number;
-  /**
-   * The mission it belongs to, or null.
-   */
-  mission_id: number | null;
-  /**
-   * The deployment it is about while fitting, or null.
-   */
-  deployment_id: number | null;
-  /**
-   * Its order in its sector.
-   */
-  seq: number;
-  /**
-   * Epoch ms.
-   */
-  at: number;
-  /**
-   * Epoch ms.
-   */
-  visible_at: number;
-  /**
-   * Who wrote it, as `{ kind }`, with `id` for a thread.
-   */
-  by: {
-    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
-    id?: string;
-  };
-  /**
-   * The id of what led to it, or null.
-   */
-  cause: string | null;
-  type: "deployment.refused";
-  /**
-   * Build plan 7.2a.
-   */
-  content: {
-    [k: string]: unknown;
+    orb_id: number;
+    thread: string;
+    name: string;
   };
 }
 export interface TemplateApproved {
@@ -2769,6 +2545,112 @@ export interface TemplateApproved {
     [k: string]: unknown;
   };
 }
+export interface TemplateProposed {
+  id: number;
+  sector_id: number;
+  /**
+   * The mission it belongs to, or null.
+   */
+  mission_id: number | null;
+  /**
+   * The deployment it is about while fitting, or null.
+   */
+  deployment_id: number | null;
+  /**
+   * Its order in its sector.
+   */
+  seq: number;
+  /**
+   * Epoch ms.
+   */
+  at: number;
+  /**
+   * Epoch ms.
+   */
+  visible_at: number;
+  /**
+   * Who wrote it, as `{ kind }`, with `id` for a thread.
+   */
+  by: {
+    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
+    id?: string;
+  };
+  /**
+   * The id of what led to it, or null.
+   */
+  cause: string | null;
+  type: "template.proposed";
+  content: {
+    base_version: string;
+    /**
+     * A JSON Patch.
+     */
+    patch: {
+      [k: string]: unknown;
+    }[];
+    hash: string;
+    check: WhatCheckGivesBack;
+    /**
+     * The seqs of the entries it rests on.
+     */
+    evidence?: number[];
+  };
+}
+export interface Passed {
+  /**
+   * The file passed every check.
+   */
+  passed: true;
+  /**
+   * Every name a formula in this file can read, by its path, such as `sol.latest.body.close`, each with its JSON Schema from the surface: each connection's `latest`, `range`, `as_of` and `age`, `self`, `event`, what each `$()` reads, and each block's store. What an editor and the scout complete and type-check from ([connections](/reference/composer/connections#the-type-of-every-name)).
+   */
+  names: {
+    [k: string]: {
+      [k: string]: unknown;
+    };
+  };
+}
+export interface Refused1 {
+  /**
+   * Refused.
+   */
+  passed: false;
+  /**
+   * Every refusal, each with its block's number and the reason.
+   *
+   * @minItems 1
+   */
+  refusals: [
+    {
+      /**
+       * The block's or group's number, such as `1.3a` or `1a.1`, or null for the file's top.
+       */
+      block: string | null;
+      /**
+       * A JSON Pointer to the part refused, such as `/tree/children/1/fields/qty`.
+       */
+      pointer: string;
+      /**
+       * Why, in plain words.
+       */
+      reason: string;
+    },
+    ...{
+      /**
+       * The block's or group's number, such as `1.3a` or `1a.1`, or null for the file's top.
+       */
+      block: string | null;
+      /**
+       * A JSON Pointer to the part refused, such as `/tree/children/1/fields/qty`.
+       */
+      pointer: string;
+      /**
+       * Why, in plain words.
+       */
+      reason: string;
+    }[]
+  ];
+}
 export interface TemplateRejected {
   id: number;
   sector_id: number;
@@ -2809,6 +2691,132 @@ export interface TemplateRejected {
    */
   content: {
     [k: string]: unknown;
+  };
+}
+export interface ToolAnswered {
+  id: number;
+  sector_id: number;
+  /**
+   * The mission it belongs to, or null.
+   */
+  mission_id: number | null;
+  /**
+   * The deployment it is about while fitting, or null.
+   */
+  deployment_id: number | null;
+  /**
+   * Its order in its sector.
+   */
+  seq: number;
+  /**
+   * Epoch ms.
+   */
+  at: number;
+  /**
+   * Epoch ms.
+   */
+  visible_at: number;
+  /**
+   * Who wrote it, as `{ kind }`, with `id` for a thread.
+   */
+  by: {
+    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
+    id?: string;
+  };
+  /**
+   * The id of what led to it, or null.
+   */
+  cause: string | null;
+  type: "tool.answered";
+  content: {
+    connection: string;
+    tool: string;
+    input: unknown;
+    answer: unknown;
+  };
+}
+export interface UserAnswered {
+  id: number;
+  sector_id: number;
+  /**
+   * The mission it belongs to, or null.
+   */
+  mission_id: number | null;
+  /**
+   * The deployment it is about while fitting, or null.
+   */
+  deployment_id: number | null;
+  /**
+   * Its order in its sector.
+   */
+  seq: number;
+  /**
+   * Epoch ms.
+   */
+  at: number;
+  /**
+   * Epoch ms.
+   */
+  visible_at: number;
+  /**
+   * Who wrote it, as `{ kind }`, with `id` for a thread.
+   */
+  by: {
+    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
+    id?: string;
+  };
+  /**
+   * The id of what led to it, or null.
+   */
+  cause: string | null;
+  type: "user.answered";
+  content: {
+    /**
+     * The block's number, such as `1.3a`.
+     */
+    block: string;
+    answer: "yes" | "no";
+  };
+}
+export interface UserFeedback {
+  id: number;
+  sector_id: number;
+  /**
+   * The mission it belongs to, or null.
+   */
+  mission_id: number | null;
+  /**
+   * The deployment it is about while fitting, or null.
+   */
+  deployment_id: number | null;
+  /**
+   * Its order in its sector.
+   */
+  seq: number;
+  /**
+   * Epoch ms.
+   */
+  at: number;
+  /**
+   * Epoch ms.
+   */
+  visible_at: number;
+  /**
+   * Who wrote it, as `{ kind }`, with `id` for a thread.
+   */
+  by: {
+    kind: "thread" | "composer" | "scout" | "compliance" | "door" | "policy" | "user" | "host";
+    id?: string;
+  };
+  /**
+   * The id of what led to it, or null.
+   */
+  cause: string | null;
+  type: "user.feedback";
+  content: {
+    about: number;
+    rating: ("up" | "down") | null;
+    comment: string | null;
   };
 }
 export interface AThreadSOwnType {

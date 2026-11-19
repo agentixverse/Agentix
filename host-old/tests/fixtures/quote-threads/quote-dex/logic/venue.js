@@ -6,6 +6,7 @@
  *   On each clock message it publishes, for the rooms somebody joined: its bar rooms of that clock's
  *   interval, their recent closed bars (bar rules 1 to 3); its quote rooms, the newest quote; and on
  *   `clock.1s`, its statement and its data rooms' newest items. A room nobody joined isn't published.
+ *   Each message is a list, newest first, with the envelope's times from index 0 (rooms rule 1, 6.7e).
  *
  * A fixture writes its answers plainly: `bars` may answer `[t, open, high, low, close, volume]` tuples,
  * which become items here.
@@ -19,7 +20,7 @@ export const msOf = (interval) => Number(interval.slice(0, -1)) * UNITS[interval
 export const assetsOfWord = (word) => word.split("-").map((part) => (part.includes("+") ? part.split("+").map(decodeURIComponent) : decodeURIComponent(part)));
 
 /** A bar tuple as an item. */
-export const barItem = ([t, open, high, low, close, volume], ms) => ({ id: String(t), time: t, visible_at: t + ms, body: { open, high, low, close, volume } });
+export const barItem = ([t, open, high, low, close, volume], ms) => ({ time: t, visible_at: t + ms, body: { open, high, low, close, volume } });
 
 /** Two lists the same. */
 export const sameAssets = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -40,9 +41,16 @@ export function venue({ serves = {}, tools = {}, statement, data = {}, more, quo
         return out;
       }
     : undefined;
-  const say = (room, work) =>
+  // A fixture says its items plainly, oldest first, as `{ time, visible_at?, body }`; a room's message is
+  // their bodies newest first, a bar's with its time, and the envelope's times are the newest's.
+  const say = (room, work, { withTime = false } = {}) =>
     work().then(
-      (items) => items?.length && publish(room, items),
+      (items) => {
+        if (!items?.length) return;
+        const newest = [...items].reverse();
+        const top = newest[0];
+        publish(room, newest.map((i) => (withTime ? { time: i.time, ...i.body } : i.body)), { time: top.time, ...(top.visible_at !== undefined ? { visible_at: top.visible_at } : {}) });
+      },
       (error) => error instanceof Says && error.kind && publishError(room, error),
     );
   return {
@@ -51,10 +59,10 @@ export function venue({ serves = {}, tools = {}, statement, data = {}, more, quo
     onRooms(next) {
       rooms = next;
     },
-    async on(room, items, env) {
+    async on(room, ticks, env) {
       if (!room.startsWith("clock.")) return;
       const interval = room.slice("clock.".length);
-      const tick = items.at(-1)?.time ?? Date.now();
+      const tick = ticks[0]?.time ?? Date.now();
       const jobs = [];
       for (const r of rooms) {
         if (r.name.startsWith("market.") && r.assets) {
@@ -62,11 +70,11 @@ export function venue({ serves = {}, tools = {}, statement, data = {}, more, quo
           if (bars && r.name.endsWith(`.bar.${interval}`)) {
             const ms = msOf(interval);
             // The most recent closed bars it has, as many as asked: a feed that stopped still says its last ones.
-            jobs.push(say(r.name, async () => (await bars({ assets, interval, from: tick - Math.max(r.last, 60) * ms, to: tick }, env)).items.filter((i) => i.time + ms <= tick).slice(-r.last)));
+            jobs.push(say(r.name, async () => (await bars({ assets, interval, from: tick - Math.max(r.last, 60) * ms, to: tick }, env)).items.filter((i) => i.time + ms <= tick).slice(-r.last), { withTime: true }));
           } else if (serves.quote && r.name.endsWith(".quote") && interval === quoteEvery) {
             jobs.push(say(r.name, async () => {
               const q = await serves.quote({ assets }, env);
-              return q && q.as_of ? [{ id: String(q.as_of), time: q.as_of, body: q }] : [];
+              return q && q.as_of ? [{ time: q.as_of, body: q }] : [];
             }));
           }
         }
@@ -78,7 +86,7 @@ export function venue({ serves = {}, tools = {}, statement, data = {}, more, quo
       if (statement && interval === "1s") {
         jobs.push(say("statement.{orb}", async () => {
           const s = await statement({}, env);
-          return [{ id: `${s.as_of}:${s.next ?? ""}`, time: s.as_of, body: s }];
+          return [{ time: s.as_of, body: s }];
         }));
       }
       await Promise.all(jobs);

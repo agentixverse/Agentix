@@ -11,6 +11,7 @@
 //! Spec: context/build-plan.md, "The composer's shape" and "The composer's calls";
 //! docs/reference/composer/overview.mdx, rule 2.
 pub mod block;
+pub mod channel;
 pub mod check;
 pub mod connection;
 pub mod cycle;

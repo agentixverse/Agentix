@@ -12,12 +12,12 @@ const FAST = { checkMs: 3000, hearMs: 3000 };
 
 const INSTRUMENT = `{ assets: ["agx:eth", "agx:usdc"], display: "ETH/USDC", kind: "spot", base: "agx:eth", quote: "agx:usdc", settle: "agx:usdc", price_asset: "agx:usdc", qty_asset: "agx:eth", contract_size: "1", contract_asset: "agx:eth", lot_step: "0.001", min_qty: "0.001", tick_size: "0.01" }`;
 // A closed one-minute bar, as an item of its room and of `bars`.
-const BAR = `const B = (t, open = 100) => ({ id: String(t), time: t, visible_at: t + 60000, body: { open, high: 101, low: 99, close: 100, volume: 5 } });`;
+const BAR = `const B = (t, open = 100) => ({ time: t, visible_at: t + 60000, body: { open, high: 101, low: 99, close: 100, volume: 5 } });`;
 const GOOD = {
   instrument: INSTRUMENT,
   instruments: `() => [I]`,
   quote: `() => ({ bid: "100", ask: "101", as_of: Date.now(), simulated: true })`,
-  bars: `(i) => { const out = []; const to = Math.min(i.to, Date.now()); for (let t = Math.ceil(i.from / 60000) * 60000; t + 60000 <= to && t < i.to; t += 60000) out.push(B(t)); return { items: out, simulated: true }; }`,
+  bars: `(i) => { const out = []; const to = Math.min(i.to, Date.now()); for (let t = Math.ceil(i.from / 60000) * 60000; t + 60000 <= to && t < i.to; t += 60000) out.push(B(t)); return { items: out.reverse(), simulated: true }; }`,
   statement: `(i) => ({ as_of: Date.now(), next: "1", balances: [{ amount: "1000", asset: "agx:usdc", decimals: 6 }], lines: i.after ? [] : [{ id: "l1", kind: "deposit", moved: [] }], simulated: true })`,
   trade: `async (a, env) => { const { data, version } = await env.storage.read(); if (data.burned?.[a.action_id]) return { action_id: a.action_id, state: "rejected" }; if (data.done?.[a.action_id]) return data.done[a.action_id]; const report = a.spot.type === "stop_loss" ? { action_id: a.action_id, state: "resting", simulated: true } : { action_id: a.action_id, state: "filled", filled: a.spot.qty, price: "100", simulated: true }; await env.storage.write({ ...data, done: { ...data.done, [a.action_id]: report } }, version); return report; }`,
   cancel: `async (a, env) => { const { data, version } = await env.storage.read(); const done = { ...data.done, [a.target]: { ...data.done?.[a.target], state: "cancelled" }, [a.action_id]: { action_id: a.action_id, state: "filled", simulated: true } }; await env.storage.write({ ...data, done }, version); return done[a.action_id]; }`,
@@ -39,11 +39,11 @@ async function said(room) {
     if (SAYS.bars && room === "clock.1m" && r.name.endsWith(".bar.1m")) {
       const t = Math.floor(Date.now() / 60000) * 60000;
       const list = (await bars({ from: t - r.last * 60000, to: t })).items;
-      if (list.length) publish(r.name, list.slice(-r.last));
+      if (list.length) { const newest = list.slice(0, r.last); publish(r.name, newest.map((i) => ({ time: i.time, ...i.body })), { time: newest[0].time, visible_at: newest[0].visible_at }); }
     }
-    if (SAYS.quotes && room === "clock.5s" && r.name.endsWith(".quote")) { const q = await quote({}); publish(r.name, [{ id: String(q.as_of), time: q.as_of, body: q }]); }
+    if (SAYS.quotes && room === "clock.5s" && r.name.endsWith(".quote")) { const q = await quote({}); publish(r.name, [q], { time: q.as_of }); }
   }
-  if (SAYS.statement && room === "clock.5s") { const s = await statement({}); publish("statement.{orb}", [{ id: String(s.as_of), time: s.as_of, body: s }]); }
+  if (SAYS.statement && room === "clock.5s") { const s = await statement({}); publish("statement.{orb}", [s], { time: s.as_of }); }
 }
 export default thread({
   serves: ${o.serves},
@@ -53,7 +53,7 @@ export default thread({
 const MANIFEST = {
   name: "good-net", version: "1.0.0", author: "t", hosts: [], network: { id: "good", custody: "thread" }, permissions: ["storage::isolated"], account: "A test venue.",
   capabilities: { simulated: true, market_data: { intervals: ["1m"], history_days: 1, quotes: true }, instruments: { kinds: ["spot"] }, trade: { spot: { order_types: ["market", "stop_loss"] } }, statement: {} },
-  listens: ["clock.1m", "clock.5s"],
+  listens: [{ room: "clock.1m", last: 1 }, { room: "clock.5s", last: 1 }],
 };
 function thread(over: Partial<typeof GOOD> = {}, manifest: object = {}) {
   const dir = mkdtempSync(join(tmpdir(), "agx-thread-"));
@@ -66,6 +66,7 @@ const failures = async (dir: string, o: TestOptions = {}) => (await testThread(d
 
 describe("what passes", () => {
   test("a good thread passes every check, orders included", async () => {
+    // proves: threads/tools/bars.7
     const r = await testThread(thread(), { ...FAST, orders: true });
     expect(r.checks.filter((c) => c.status === "fail")).toEqual([]);
     expect(r.passed).toBe(true);
@@ -106,7 +107,7 @@ describe("a thread built to break each check fails that check", () => {
     ["a stale quote", { quote: `() => ({ bid: "100", ask: "101", as_of: Date.now() - 3600000 })` }, {}, "quotes"],
     ["a quote from the future", { quote: `() => ({ bid: "100", ask: "101", as_of: Date.now() + 3600000 })` }, {}, "quotes"],
     ["a bar that hasn't closed", { bars: `() => ({ items: [B(Math.floor(Date.now() / 60000) * 60000)] })` }, {}, "bars"],
-    ["bars newest first", { bars: `() => { const t = Math.floor(Date.now() / 60000) * 60000; return { items: [B(t - 60000), B(t - 120000)] }; }` }, {}, "bars"],
+    ["bars oldest first", { bars: `() => { const t = Math.floor(Date.now() / 60000) * 60000; return { items: [B(t - 120000), B(t - 60000)] }; }` }, {}, "bars"],
     ["a past read answered with now", { bars: `() => ({ items: [B(Math.floor(Date.now() / 60000) * 60000 - 60000)] })` }, {}, "bars"],
     ["bars in the wrong shape", { bars: `() => ({ candles: [] })` }, {}, "bars"],
     ["a statement in the wrong shape", { statement: `() => ({ balances: "lots" })` }, {}, "statement"],
@@ -131,7 +132,7 @@ describe("a thread built to break each check fails that check", () => {
   }, 40_000);
 
   test("a statement whose broadcast claims a time after it was heard", async () => {
-    const over = { says: `{ bars: true, quotes: true }`, on: `if (room === "clock.5s") publish("statement.{orb}", [{ id: "s", time: Date.now(), body: { as_of: Date.now() + 3600000, balances: [] } }]); await said(room);` };
+    const over = { says: `{ bars: true, quotes: true }`, on: `if (room === "clock.5s") publish("statement.{orb}", [{ as_of: Date.now() + 3600000, balances: [] }], { time: Date.now() }); await said(room);` };
     expect(await failures(thread(over))).toContain("a statement's as_of is no later than its read");
   }, 40_000);
 });
@@ -141,16 +142,16 @@ describe("conformance: what it checks", () => {
   test("row 1: every room and tool it declares exists, and nothing else answers", async () => {
     expect(await failures(thread({ serves: `{ instruments, bars, statement, status: (i, env) => status(i.action_id, env), trade, cancel }` }))).toContain("declares what answers");
     expect(await failures(thread({ serves: `{ instruments, quote, bars, statement, status: (i, env) => status(i.action_id, env), trade, cancel, secrets: () => "x" }` }))).toContain("declares what answers");
-    expect(await failures(thread({ on: `publish("market.good-net.other.thing", [{ id: "1", time: 1, body: {} }]); await said(room);` }))).toContain("publishes only what it declares");
+    expect(await failures(thread({ on: `publish("market.good-net.other.thing", [{}], { time: 1 }); await said(room);` }))).toContain("publishes only what it declares");
   }, 60_000);
 
-  test("row 2: a room's lists agree with its history tool, and no id's body changes", async () => {
+  test("row 2: a room's lists agree with its history tool, and no item's body changes", async () => {
     const room = "market.good-net.agx:eth-agx:usdc.bar.1m agrees with bars";
     // The room says one price, and `bars` another, for the same bar.
-    const disagrees = { on: `if (room === "clock.1m") for (const r of rooms) if (r.name.endsWith(".bar.1m")) { const t = Math.floor(Date.now() / 60000) * 60000 - 60000; publish(r.name, [B(t, 7)]); } await said(room === "clock.1m" ? "none" : room);` };
+    const disagrees = { on: `if (room === "clock.1m") for (const r of rooms) if (r.name.endsWith(".bar.1m")) { const t = Math.floor(Date.now() / 60000) * 60000 - 60000; { const b = B(t, 7); publish(r.name, [{ time: b.time, ...b.body }], { time: b.time }); } } await said(room === "clock.1m" ? "none" : room);` };
     expect(await failures(thread(disagrees))).toContain(room);
     // The same id, two bodies, in two lists.
-    const changes = { on: `if (room === "clock.1m") for (const r of rooms) if (r.name.endsWith(".bar.1m")) { const t = Math.floor(Date.now() / 60000) * 60000 - 60000; publish(r.name, [B(t, Math.random())]); } await said(room === "clock.1m" ? "none" : room);` };
+    const changes = { on: `if (room === "clock.1m") for (const r of rooms) if (r.name.endsWith(".bar.1m")) { const t = Math.floor(Date.now() / 60000) * 60000 - 60000; { const b = B(t, Math.random()); publish(r.name, [{ time: b.time, ...b.body }], { time: b.time }); } } await said(room === "clock.1m" ? "none" : room);` };
     expect(await failures(thread(changes))).toContain(room);
     const good = await testThread(thread(), FAST);
     expect(good.checks.find((c) => c.name === room)?.status).toBe("pass");

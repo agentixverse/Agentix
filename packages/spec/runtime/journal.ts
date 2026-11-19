@@ -7,10 +7,9 @@ import { fromJson, readSchema, type Json } from "./load";
 import type { ZodOf } from "./typed";
 
 export const NARRATIVE_TYPES = [
-  "mission.started", "mission.live", "mission.closing", "mission.closed", "checkin.due", "block.cant_say",
+  "mission.started", "mission.live", "mission.closing", "mission.closed", "block.cant_say",
   "connection.missed", "block.unknown", "block.notified", "block.asked", "block.failed", "scout.said",
-  "scout.answered", "agent.read", "tool.answered", "template.proposed", "expectation.drifted", "expectation.missed",
-  "expectation.report", "user.answered", "user.feedback",
+  "scout.answered", "agent.read", "tool.answered", "user.feedback",
 ] as const;
 
 export const WRITTEN_TYPES = [
@@ -22,7 +21,12 @@ export const WRITTEN_TYPES = [
 ] as const;
 
 export const UNWRITTEN_TYPES = [
-  "scout.failed", "deployment.fitting", "deployment.fitted", "deployment.refused", "template.approved", "template.rejected",
+  "scout.failed", "deployment.fitting", "deployment.fitted", "deployment.refused",
+] as const;
+
+export const LATER_TYPES = [
+  "checkin.due", "template.proposed", "template.approved", "template.rejected",
+  "expectation.drifted", "expectation.missed", "expectation.report", "user.answered",
 ] as const;
 
 export const BY_KINDS = ["thread", "composer", "scout", "compliance", "door", "policy", "user", "host"] as const;
@@ -36,13 +40,11 @@ const typeOfBranch = (branch: Json): string | undefined => {
   return typeof type?.const === "string" ? type.const : undefined;
 };
 
-/** The content schema of one entry type: the room.journal branch for it, its `content`, with the schema's `$defs`. */
+/** The content schema of one entry type: its own `journal.<type>` schema's `content`, with its `$defs`. */
 export function contentOf(type: string): z.ZodType {
-  const root = readSchema("room.journal");
-  const branch = (root.anyOf as Json[]).find((b) => typeOfBranch(b) === type);
-  if (!branch) throw new Error(`room.journal has no branch for the entry type "${type}"`);
+  const branch = readSchema(`journal.${type.replace(/[._]/g, "-")}`);
   const content = (branch.properties as Json).content as Json;
-  return fromJson({ $defs: root.$defs, ...content });
+  return fromJson({ $defs: branch.$defs, ...content });
 }
 
 export type NarrativeType = (typeof NARRATIVE_TYPES)[number];

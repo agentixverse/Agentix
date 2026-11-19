@@ -1,0 +1,45 @@
+{/* Made by packages/spec/build.ts from the shape "journal.adjustment-rejected". Don't edit: run `bun run build` there. */}
+
+<ResponseField name="id" type={"integer"} required>
+</ResponseField>
+<ResponseField name="sector_id" type={"integer"} required>
+</ResponseField>
+<ResponseField name="mission_id" type={"integer | null"} required>
+  The mission it belongs to, or null.
+</ResponseField>
+<ResponseField name="deployment_id" type={"integer | null"} required>
+  The deployment it is about while fitting, or null.
+</ResponseField>
+<ResponseField name="seq" type={"integer"} required>
+  Its order in its sector.
+</ResponseField>
+<ResponseField name="at" type={"integer"} required>
+  Epoch ms.
+</ResponseField>
+<ResponseField name="visible_at" type={"integer"} required>
+  Epoch ms.
+</ResponseField>
+<ResponseField name="by" type={"object"} required>
+  Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
+  <Expandable title="fields">
+    <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
+    </ResponseField>
+    <ResponseField name="id" type={"string"}>
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+<ResponseField name="cause" type={"string | null"} required>
+  The id of what led to it, or null.
+</ResponseField>
+<ResponseField name="type" type={"\"adjustment.rejected\""} required>
+</ResponseField>
+<ResponseField name="content" type={"object"} required>
+  <Expandable title="fields">
+    <ResponseField name="adjustment_id" type={"number"} required>
+    </ResponseField>
+    <ResponseField name="issue_id" type={"number"} required>
+    </ResponseField>
+    <ResponseField name="note" type={"string"}>
+    </ResponseField>
+  </Expandable>
+</ResponseField>

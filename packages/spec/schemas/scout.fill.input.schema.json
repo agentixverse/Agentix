@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "scout.fill.input.schema.json",
+  "type": "object",
+  "properties": {
+    "selector": {
+      "type": "string",
+      "description": "A block selector."
+    },
+    "name": {
+      "type": "string"
+    },
+    "value": {}
+  },
+  "required": [
+    "selector",
+    "name",
+    "value"
+  ],
+  "additionalProperties": false,
+  "title": "fill, input"
+}

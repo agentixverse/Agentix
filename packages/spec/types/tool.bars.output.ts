@@ -2,13 +2,9 @@
 
 export interface ToolBarsOutput {
   /**
-   * Closed bars, oldest first. Each is an item of the bar room, with the same `id`.
+   * Items, newest first.
    */
   items: {
-    /**
-     * Unique in its room, chosen by the thread. A closed bar's id is its open time.
-     */
-    id: string;
     /**
      * When it was true at its source, in epoch ms.
      */
@@ -20,7 +16,7 @@ export interface ToolBarsOutput {
     body: ABar;
   }[];
   /**
-   * The `from` of the next page, when the range is too long for one answer. Left out on the last page.
+   * The exclusive to of the next page, when more items remain; omitted on the last page.
    */
   next?: number;
   /**

@@ -179,7 +179,7 @@ export function asksForNothingNew(next: Manifest, installed: Manifest): boolean 
   return (
     within(next.hosts, installed.hosts) &&
     within(next.permissions, installed.permissions) &&
-    within(next.listens, installed.listens) &&
+    within(next.listens?.map((entry) => entry.room), installed.listens?.map((entry) => entry.room)) &&
     within(next.calls, installed.calls) &&
     next.network?.custody === installed.network?.custody &&
     (n.simulated === true) === (i.simulated === true) &&

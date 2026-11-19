@@ -31,9 +31,9 @@ describe("decide", () => {
     expect(decideStart(orb({ rules: { unreadable: "bad json" } }), { assets: ["x:a", "x:USDC"], mode: SPOT })?.reason).toBe("the policy can't be read: bad json");
   });
 
-  test("an entry needs an opening mission; the pair being busy is its own mission", () => {
-    expect(decideEntry(orb({ busy: new Set([JSON.stringify(["x:a", "x:USDC"])]) }), mission({ state: "opening", position: 0n }), SPOT, "reflex")).toBeNull();
-    expect(decideEntry(orb(), mission({ state: "live" }), SPOT, "reflex")?.reason).toBe("mission 9 is live, so it can't enter");
+  test("an entry needs an exploring mission; the pair being busy is its own mission", () => {
+    expect(decideEntry(orb({ busy: new Set([JSON.stringify(["x:a", "x:USDC"])]) }), mission({ state: "exploring", position: 0n }), SPOT, "host")).toBeNull();
+    expect(decideEntry(orb(), mission({ state: "live" }), SPOT, "host")?.reason).toBe("mission 9 is live, so it can't enter");
   });
 
   test("a close goes as far as what is left; a resting stop is cancelled first; flatten closes the whole", () => {
@@ -57,11 +57,12 @@ describe("decide", () => {
 
 describe("apply", () => {
   test("a mission follows its facts: live on a fill, closed when flat and quiet", () => {
-    expect(settle({ state: "opening", entryTried: true }, 5n, false)).toBe("live");
-    expect(settle({ state: "opening", entryTried: true }, 0n, false)).toBe("closed");
-    expect(settle({ state: "opening", entryTried: true }, 0n, true)).toBe("opening");
-    expect(settle({ state: "live", entryTried: true }, 0n, true)).toBe("closing");
-    expect(settle({ state: "closing", entryTried: true }, 0n, false)).toBe("closed");
+    expect(settle({ state: "exploring" }, 5n, false)).toBe("live");
+    expect(settle({ state: "exploring" }, 0n, false)).toBe("exploring");
+    expect(settle({ state: "live" }, 0n, false)).toBe("closed");
+    expect(settle({ state: "live" }, 0n, true)).toBe("live");
+    expect(settle({ state: "closing" }, 0n, false)).toBe("closed");
+    expect(settle({ state: "closing" }, 5n, false)).toBe("live");
   });
 
   test("a book in memory runs a mission to closed, and the door's rules read it", () => {
@@ -70,7 +71,7 @@ describe("apply", () => {
     expect(decideStart(orbOf(book), { assets: ["x:a", "x:USDC"], mode: SPOT })?.reason).toBe("x:a / x:USDC is busy on orb 1");
     apply(book, { kind: "sent", mission: m.id });
     expect(apply(book, { kind: "filled", mission: m.id, opens: true, qty: 5n }).state).toBe("live");
-    const close = decideClose({ id: 1, state: "connected" }, missionOf(m), "reflex");
+    const close = decideClose({ id: 1, state: "connected" }, missionOf(m), "host");
     expect(close).toEqual({ closing: true, send: { close: 5n } });
     expect(apply(book, { kind: "sent", mission: m.id, closing: true }).state).toBe("closing");
     expect(apply(book, { kind: "filled", mission: m.id, opens: false, qty: 5n }).state).toBe("closed");

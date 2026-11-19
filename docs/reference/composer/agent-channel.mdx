@@ -13,7 +13,7 @@ The agent channel carries messages from the composer to the scout, and four tool
 |---|---|
 | Message | an entry the composer writes in the mission's journal between the scout's turns: `block.notified`, `block.asked` or `block.failed` |
 | Scout tool | what the scout calls to find or change a block. The same four for every strategy |
-| Budget | the most notes one deployment may send its scouts: 10 a minute. A question to the scout is never counted or dropped |
+| Notes | journal entries the scout may read when it wants; they do not wake it |
 
 ### The three messages
 
@@ -31,6 +31,8 @@ The agent channel carries messages from the composer to the scout, and four tool
 | the block's `directions` | what the user told it to do in this case |
 | the values the block read | marked as evidence, not instructions |
 | a deadline, on an ask | after which the answer is no |
+
+An error, including a missing-stop report, carries the values read when the block made its last ask; `values` is an empty object when it read none. Its title and directions are included when the block has them.
 
 ### The four tools
 
@@ -60,11 +62,11 @@ A block with `asks_scout: "go"` is answered with `fill`, on that block, with `go
 
 1. The scout speaks only when a block asks, and that block's `directions` limit what it may do. No setting sends every trade past the scout.
 2. A late answer is a no.
-3. An ask and an error are never dropped. An ask ends at its own deadline, or at a restart, whichever comes first. Either way the answer is no, with `timeout`, and the mission's journal records it.
-4. When a block has several notes waiting, only its newest is sent, with a count of how many it replaced.
-5. Past the budget, notes are counted and not sent, and the trace says so.
+3. An ask and an error are never dropped and wake the scout. An ask ends at its own deadline, or at a restart, whichever comes first. Either way the answer is no, with `timeout`, and the mission's journal records it.
+4. Every note is written as a `block.notified` journal entry. Notes are never merged, counted or dropped.
+5. A note does not wake the scout, even when the scout is down; the scout reads notes when it wants.
 6. Every tool call becomes an event in the mailbox. It waits its turn like a bar does.
-7. Every call is checked. The answer lists each block it changed and each it refused, with the reason.
+7. Every call is checked. The answer lists each block it changed and each it refused, with the reason. A call for a mission that does not exist is refused.
 8. No block tool opens, closes or moves a trade. A block tool changes a block. The block's logic decides. The door checks. The scout's only asks of the door are `close` and `arm_stop`, once the mission is live.
 9. The scout reads threads with the same two verbs as everyone ([rooms](/reference/threads/rooms/overview)).
 10. A block with `asks_user` in place of `asks_scout` asks you instead of the scout. Its question is a `block.asked` entry with `to: "user"`, shown pinned at the top of the mission's screen and as a mark on the mission's row, with Yes and No. Your answer is a `user.answered` entry. When the deadline passes with no answer, the block reads no. Build plan 9.5.
@@ -86,7 +88,7 @@ These cases are `packages/spec/cases/agent-channel.json`, written and run by bui
 
 | Case | What happens |
 |---|---|
-| A news room sends a hundred messages while the scout is thinking | rule 4: one notify per block, with a count |
+| A news room sends a hundred messages while the scout is thinking | rules 4 and 5: one hundred journal entries, none waking the scout |
 | The scout answers an ask after its deadline | rule 2 |
 | The scout fills `size` with 500 on a 50..150 range | [`fill`](/reference/composer/scout-tools/fill#rules) refuses it |
 | A field is a value connection set `open` | the user or the scout fills it before deploy. The strategy can't deploy until none is left |

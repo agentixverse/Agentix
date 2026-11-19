@@ -18,7 +18,9 @@ import { appendBar, closedBy, intervalMs, isStale, segmentOf, type Bar } from ".
 import { canonicalHash, failPause, failPoint, MoneyWire, row, rows, singleFlight, sqlList, stopIfBroken } from "@agentix/kernel";
 import { DEPLOYMENT_WATCHED, MISSION_HOLDING } from "../lifecycle/machines";
 
-const REFLEX: By = { kind: "reflex" };
+const HOST: By = { kind: "host" };
+const COMPOSER: By = { kind: "composer" };
+const DOOR: By = { kind: "door" };
 const ENOUGH_TO_SEE_STALE = 300;
 const SCOUT: By = { kind: "scout" };
 
@@ -138,9 +140,9 @@ export function createReflex(deps: {
     return d;
   };
 
-  const once = (d: Database, sectorId: number, block: string, reason: string, cause: string) => {
+  const once = (d: Database, sectorId: number, block: string, reason: string, cause: string, missionId: number | null) => {
     const already = d.query("SELECT 1 FROM journal WHERE type = 'block.unknown' AND cause = ?").get(cause);
-    if (!already) d.transaction(() => append(d, { sector_id: sectorId, type: "block.unknown", by: REFLEX, cause, content: { block, reason } })).immediate();
+    if (!already) d.transaction(() => append(d, { sector_id: sectorId, mission_id: missionId, type: "block.unknown", by: COMPOSER, cause, content: { block, reason } })).immediate();
   };
 
   /** What the record says of a mission's entry: its coin, its first price, and the levels it fixed. */
@@ -165,7 +167,7 @@ export function createReflex(deps: {
     // One that failed is tried again: a position with no stop is what this is here to prevent.
     if (actionsOf(d, m.id).some((a) => a.effect === "stop" && a.state !== "failed")) return;
     try {
-      await deps.trading.armStop(m.id, levels.stop, REFLEX);
+      await deps.trading.armStop(m.id, levels.stop, HOST);
     } catch (error) {
       if (!(error instanceof Refused || error instanceof Refusal)) throw error; // the door journaled it
     }
@@ -176,8 +178,8 @@ export function createReflex(deps: {
     const d = db();
     const barT = bar[0];
     const key = `signal:${dep.id}:${assetsSubject(dep.assets)}:${barT}`;
-    const blocked = (reason: string) => void d.transaction(() => append(d, { sector_id: dep.sector_id, type: "blocked", by: REFLEX, cause: key, content: { orb_id: dep.orb_id, assets: dep.assets, reason } })).immediate();
-    let by: By["kind"] = "reflex";
+    const blocked = (reason: string) => void d.transaction(() => append(d, { sector_id: dep.sector_id, mission_id: null, type: "blocked", by: DOOR, cause: key, content: { orb_id: dep.orb_id, assets: dep.assets, reason } })).immediate();
+    let by: By["kind"] = "host";
     return {
       open() {
         const open = rows(MissionRow, d.query(`SELECT * FROM missions WHERE deployment_id = ? AND state IN ${sqlList(MISSION_HOLDING)}`).all(dep.id));
@@ -192,21 +194,22 @@ export function createReflex(deps: {
       protect: (trade) => protectStop(trade.id),
       async close(id) {
         try {
-          await deps.trading.close(id, undefined, REFLEX);
+          await deps.trading.close(id, undefined, HOST);
         } catch (error) {
           if (!(error instanceof Refused)) throw error;
         }
       },
       cantSay(block, reason, mission) {
-        once(d, dep.sector_id, block.name, reason, mission === undefined ? `unknown:${dep.id}:${block.hash}:${barT}` : `unknown:${block.hash}:${mission}:${barT}`);
+        once(d, dep.sector_id, block.name, reason, mission === undefined ? `unknown:${dep.id}:${block.hash}:${barT}` : `unknown:${block.hash}:${mission}:${barT}`, typeof mission === "number" ? mission : null);
       },
       signalled: () => !!d.query("SELECT 1 FROM journal WHERE type = 'signal' AND cause = ?").get(key),
       signal() {
         d.transaction(() =>
           append(d, {
             sector_id: dep.sector_id,
+            mission_id: null,
             type: "signal",
-            by: REFLEX,
+            by: COMPOSER,
             cause: key,
             content: {
               key, deployment_id: dep.id, orb_id: dep.orb_id, assets: dep.assets, bar_t: barT, close: bar[4],
@@ -238,8 +241,8 @@ export function createReflex(deps: {
         if (!(deps.judge && getSector(d, dep.sector_id).scout_on)) return true;
         const j = await deps.judge(d, { key, sector_id: dep.sector_id, orb_id: dep.orb_id, deployment_id: dep.id, assets: dep.assets, interval: dep.interval, trade: dep.trade, bar_t: barT, fingerprint: segment.fingerprint, bars: [...latestBars] });
         d.transaction(() => {
-          append(d, { sector_id: dep.sector_id, type: "scout.decided", by: SCOUT, cause: key, content: { key, go: j.go, reason: j.reason, brief_hash: j.brief_hash, ms: j.ms } });
-          if (!j.go) append(d, { sector_id: dep.sector_id, type: "no_go", by: SCOUT, cause: key, content: { key, reason: j.reason } });
+          append(d, { sector_id: dep.sector_id, mission_id: null, type: "scout.decided", by: SCOUT, cause: key, content: { key, go: j.go, reason: j.reason, brief_hash: j.brief_hash, ms: j.ms } });
+          if (!j.go) append(d, { sector_id: dep.sector_id, mission_id: null, type: "no_go", by: SCOUT, cause: key, content: { key, reason: j.reason } });
         }).immediate();
         if (j.go) by = "scout";
         return j.go;
@@ -247,12 +250,12 @@ export function createReflex(deps: {
       async start(levels: Levels) {
         // A stop asked for while this was being checked wins: draining admits nothing new.
         if (!admitting) {
-          d.transaction(() => append(d, { sector_id: dep.sector_id, type: "no_go", by: REFLEX, cause: key, content: { key, reason: "the host is stopping" } })).immediate();
+          d.transaction(() => append(d, { sector_id: dep.sector_id, mission_id: null, type: "no_go", by: HOST, cause: key, content: { key, reason: "the host is stopping" } })).immediate();
           return;
         }
         try {
           const { mission } = await deps.trading.startMission({ command_id: key, orb_id: dep.orb_id, trade: dep.trade, started_by: by, deployment_id: dep.id, version_id: dep.version_id });
-          if (levels.stop || levels.target) d.transaction(() => append(d, { sector_id: dep.sector_id, type: "entry.levels", by: REFLEX, cause: String(mission.id), content: { mission_id: mission.id, ...levels } })).immediate();
+          if (levels.stop || levels.target) d.transaction(() => append(d, { sector_id: dep.sector_id, mission_id: mission.id, type: "entry.levels", by: DOOR, cause: String(mission.id), content: { mission_id: mission.id, ...levels } })).immediate();
           await protectStop(mission.id);
         } catch (error) {
           if (!(error instanceof Refusal || error instanceof Refused)) throw error; // the door journaled it as blocked
@@ -374,11 +377,11 @@ export function createReflex(deps: {
       if (violated && !held) {
         // One kill, on the record before anything closes: a flatten is a standing order from this
         // moment, so a crash before the closes go out only delays them.
-        d.transaction(() => raiseKill(d, sectorId, { reason, scope, detail: t.id, why }, REFLEX)).immediate();
+        d.transaction(() => raiseKill(d, sectorId, { reason, scope, detail: t.id, why }, HOST)).immediate();
         failPoint("reflex.threshold.before-close");
-        if (t.effect === "flatten") await deps.trading.exitScope(sectorId, scope, REFLEX);
+        if (t.effect === "flatten") await deps.trading.exitScope(sectorId, scope, HOST);
       } else if (!violated && held && t.effect === "reduce") {
-        d.transaction(() => liftKill(d, sectorId, id, `threshold ${t.id} is clear`, REFLEX, "conditionMet")).immediate();
+        d.transaction(() => liftKill(d, sectorId, id, `threshold ${t.id} is clear`, HOST, "conditionMet")).immediate();
       }
     }
   }
@@ -483,7 +486,7 @@ export function createReflex(deps: {
         const rows = d.query("SELECT sector_id, cause FROM journal WHERE type = 'signal'").all() as { sector_id: number; cause: string }[];
         for (const { sector_id, cause } of rows) {
           const settled = d.query("SELECT 1 FROM journal WHERE cause = ? AND type IN ('blocked', 'no_go', 'mission.started') LIMIT 1").get(cause);
-          if (!settled) append(d, { sector_id, type: "no_go", by: REFLEX, cause, content: { key: cause, reason: "the host restarted, and this signal is too old" } });
+          if (!settled) append(d, { sector_id, mission_id: null, type: "no_go", by: HOST, cause, content: { key: cause, reason: "the host restarted, and this signal is too old" } });
         }
       }).immediate();
     },

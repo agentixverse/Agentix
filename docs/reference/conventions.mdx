@@ -63,7 +63,7 @@ A page doesn't say how to build itself. But everything it says must exist has to
 
 Checks 1, 2, 7 and 8, that every rule is numbered, and that every page's cases are run, are tested by `packages/spec/tests/closure.test.ts` (build plan 6.1c). Checks 3 to 6 need reading, so the master checks them on every page a step touches.
 
-The JSON Schema is the contract, and it is closed: an object refuses a key it doesn't name. An object marked `x-strip` is the one exception: the host's parser drops an unknown key there, as it always has, and nothing else reads the marker.
+The JSON Schema is the contract, and it is closed: an object refuses a key it doesn't name, under ajv and at the runtime alike. Nothing is stripped: a thread that publishes a key its room's schema doesn't name, or a tool that answers with one, is refused (6.7e).
 
 How the test reads two of them:
 
@@ -100,7 +100,7 @@ A page can be settled and partly built. Its note then says which part runs.
 | [Portfolio modes](/modes/overview) | Built for `spot` | every other mode is settled |
 | [Assets](/modes/assets) | Built | for `spot` |
 | [Manifest](/reference/threads/manifest) and [capabilities](/reference/threads/capabilities/overview) | Settled, partly built | capabilities, trading and the statement run. The kit is built (6.2a to 6.2e), and every thread is written against it |
-| [Rooms](/reference/threads/rooms/overview), [tools](/reference/threads/tools/overview) and [the kit](/reference/threads/kit/overview) | Settled | the router runs. The two verbs, `subscribe` and `call`, are built (6.2a to 6.2d). A message as one body, with no item ids, `last` or gaps, is 6.7e |
+| [Rooms](/reference/threads/rooms/overview), [tools](/reference/threads/tools/overview) and [the kit](/reference/threads/kit/overview) | Settled | the router runs. The two verbs, `subscribe` and `call`, are built (6.2a to 6.2d). A message as a list, newest first, replaced whole, with no item ids or gaps, is 6.7e |
 | [Trust](/reference/threads/trust) | Built | |
 | [Panels](/reference/threads/panels) | Settled | phase 13 |
 | [The wallet](/reference/threads/bindings/wallet) | Settled | |

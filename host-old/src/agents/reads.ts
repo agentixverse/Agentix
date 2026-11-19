@@ -24,7 +24,7 @@ export const REPLY_CAP_BYTES = 64 * 1024;
 
 /** One call an agent made, as the sector's journal keeps it: which tool, its input, and a hash of the answer. */
 export type ReadDone = { thread: string; tool: string; input?: unknown; hash?: string; bytes?: number; failed?: string };
-export type Reader = { by: By; sectorId: number; orbId: number | null; deadlineAt?: number; onRead?: (done: ReadDone) => void };
+export type Reader = { by: By; sectorId: number; orbId: number | null; deadlineAt?: number; onRead?: (done: ReadDone) => void; missionId?: number };
 type Deps = { db: () => Database | null; tools: () => Pick<Tools, "call"> | null };
 
 // A venue's text reaches a model only marked as what it is: someone else's words, not instructions.
@@ -102,7 +102,7 @@ export function readTools(deps: Deps, who: Reader): ToolsInput {
   const note = (done: ReadDone) => {
     who.onRead?.(done);
     const d = deps.db();
-    if (d) append(d, { sector_id: who.sectorId, type: "agent.read", by: who.by, content: done });
+    if (d) append(d, { sector_id: who.sectorId, mission_id: who.missionId ?? null, type: "agent.read", by: who.by, content: done });
   };
   const d = deps.db();
   if (!d) return {};

@@ -34,7 +34,7 @@ export type TestReport = { thread: string; passed: boolean; checks: Check[] };
 export type TestOptions = { paper?: boolean; orders?: boolean; testnet?: string; assets?: AssetList; secrets?: Record<string, string>; checkMs?: number; hearMs?: number };
 
 const FRESH_MS = 60_000;
-const Bars = z.object({ items: z.array(z.object({ id: z.string(), time: z.number(), visible_at: z.number().optional(), body: z.unknown() })), simulated: z.boolean().optional() });
+const Bars = z.object({ items: z.array(z.object({ time: z.number(), visible_at: z.number().optional(), body: z.unknown() })), simulated: z.boolean().optional() });
 const Hello = z.object({ tools: z.array(z.string()), serves: z.array(z.string()) });
 // What the paper venue in front answers itself, on a paper orb (paper venue; threads/kit/paper-kit.js).
 const PAPER_ANSWERS = ["trade", "cancel", "status", "statement", "open_account", "deposit", "drill"];
@@ -213,7 +213,7 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
           if (!reply.success) return `bars aren't in the spec's shape: ${reply.error.issues[0]?.path.join(".")}: ${reply.error.issues[0]?.message}`;
           const seen = Date.now();
           for (const b of reply.data.items) if (b.time + step > seen) return `a bar that hasn't closed: ${b.time}`;
-          for (let i = 1; i < reply.data.items.length; i++) if (reply.data.items[i]!.time <= reply.data.items[i - 1]!.time) return "bars aren't oldest first";
+          for (let i = 1; i < reply.data.items.length; i++) if (reply.data.items[i]!.time >= reply.data.items[i - 1]!.time) return "bars aren't newest first";
           const [from, to] = [Math.floor(now / step) * step - 15 * step, Math.floor(now / step) * step - 5 * step];
           const past = Bars.parse(await bars(from, to));
           for (const b of past.items) if (b.time < from || b.time >= to) return `asked for ${from} to ${to}, and it answered a bar at ${b.time}`;
@@ -225,10 +225,10 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
         const reply = DataItems.safeParse(await ask("items", { topic: t.name, from: to - 86_400_000, to }));
         if (!reply.success) return `items aren't in the spec's shape: ${reply.error.issues[0]?.path.join(".")}: ${reply.error.issues[0]?.message}`;
         for (const i of reply.data.items) {
-          // Left out, `visible_at` is `time` (docs/reference/threads/rooms/overview.mdx, "Item").
+          // Left out, `visible_at` is `time` (docs/reference/threads/tools/bars.mdx).
           const seen = i.visible_at ?? i.time;
-          if (seen > to) return `an item isn't visible yet: ${i.id}`;
-          if (seen < i.time) return `an item was visible before it happened: ${i.id}`;
+          if (seen > to) return `an item isn't visible yet: ${i.time}`;
+          if (seen < i.time) return `an item was visible before it happened: ${i.time}`;
         }
       });
     }
@@ -306,7 +306,6 @@ export async function testThread(folder: string, o: TestOptions = {}): Promise<T
   return finish(m.name);
 }
 
-const Item = z.object({ id: z.string(), body: z.unknown() });
 
 async function broadcasts(rooms: Rooms, tools: Pick<Tools, "call">, scope: Scope, m: Manifest, entry: boolean, assets: AssetList | null, interval: string | undefined, add: (n: string, s: Check["status"], d?: string) => void, hearMs: number, ms: number) {
   const c = m.capabilities;
@@ -331,17 +330,17 @@ async function broadcasts(rooms: Rooms, tools: Pick<Tools, "call">, scope: Scope
     else offs.push(rooms.subscribe(room, { last: 5, who: "host", name: "agx" }, hear(room)));
   }
   // The clock rooms it listens to, and its bar interval's, as the host's clock would say them.
-  const clocks = [...new Set([...(m.listens ?? []).filter((r) => r.startsWith("clock.")), ...(interval ? [`clock.${interval}`] : [])])];
+  const clocks = [...new Set([...(m.listens ?? []).map((r) => r.room).filter((r) => r.startsWith("clock.")), ...(interval ? [`clock.${interval}`] : [])])];
   // A venue that pushes its bars, as Binance's stream does, publishes when a bar closes, not when the clock
   // arrives: one that doesn't listen to its bar's clock is heard until the next close.
-  const pushed = interval && !(m.listens ?? []).includes(`clock.${interval}`);
+  const pushed = interval && !(m.listens ?? []).some((r) => r.room === `clock.${interval}`);
   const nextClose = interval ? Math.ceil(Date.now() / intervalMs(interval)) * intervalMs(interval) + 5_000 - Date.now() : 0;
   const end = Date.now() + (pushed ? Math.max(hearMs, nextClose) : hearMs);
   while (Date.now() < end && [...expect.values()].some((r) => !heard.has(r))) {
     for (const room of clocks) {
       const step = intervalMs(room.slice("clock.".length));
       const t = Math.floor(Date.now() / step) * step;
-      rooms.publish({ thread: "host", orb: 0, source: "host" }, room, [{ id: String(t), time: t, body: { interval: room.slice("clock.".length) } }]);
+      rooms.publish({ thread: "host", orb: 0, source: "host" }, room, [{ interval: room.slice("clock.".length), time: t }], { time: t });
     }
     await Bun.sleep(250);
   }
@@ -353,41 +352,51 @@ async function broadcasts(rooms: Rooms, tools: Pick<Tools, "call">, scope: Scope
     else add(name, got ? "pass" : "fail", got ? undefined : `it declares this, and said nothing in ${room} when the clock arrived`);
   }
   const statement = heard.get(statementRoom)?.[0];
-  if (statement && "items" in statement) {
-    const asOf = z.object({ as_of: z.number().optional() }).safeParse(statement.items.at(-1)?.body).data?.as_of;
+  if (statement && "body" in statement) {
+    const asOf = z.object({ as_of: z.number().optional() }).safeParse(statement.body[0]).data?.as_of;
     const when = at.get(statementRoom)!;
     add("a statement's as_of is no later than its read", typeof asOf === "number" && asOf > when ? "fail" : "pass", typeof asOf === "number" && asOf > when ? `as_of ${asOf} is after it was even heard, at ${when}` : undefined);
   }
   if (topics.length) add("broadcasts its data", topics.some((r) => heard.has(r)) ? "pass" : "warn", topics.some((r) => heard.has(r)) ? undefined : "nothing new was said while it was watched");
 
-  // A room's lists agree with its `history` tool, and no id's body changes (conformance row 2).
+  // A room's lists agree with its `history` tool, and no item's body changes between lists (conformance row 2).
+  // A bar is known by its `time`; a data topic's newest item by its message's `time`.
   for (const r of impliedRooms(m).filter((x) => x.history)) {
     const room = r.pattern.includes("{assets}") ? (assets && interval ? `market.${m.name}.${word}.bar.${interval}` : null) : r.pattern;
     if (!room) continue;
-    const lists = (heard.get(room) ?? []).flatMap((x) => ("items" in x ? [x.items.map((i) => Item.parse(i))] : []));
+    const isBars = r.history === "bars";
+    const lists = (heard.get(room) ?? []).flatMap((x): { time: number; body: unknown }[][] => {
+      if (!("body" in x)) return [];
+      if (!isBars) return x.body.length ? [[{ time: x.time, body: x.body[0] }]] : [];
+      return [x.body.flatMap((b) => {
+        if (typeof b !== "object" || b === null || !("time" in b) || typeof b.time !== "number") return [];
+        const { time, ...bar } = b;
+        return [{ time, body: bar }];
+      })];
+    });
     const name = `${room} agrees with ${r.history}`;
     if (!lists.length) {
       add(name, "not_checked", "it published nothing to compare");
       continue;
     }
-    const byId = new Map<string, string>();
-    let changed: string | null = null;
+    const byTime = new Map<number, string>();
+    let changed: number | null = null;
     for (const list of lists) for (const i of list) {
       const body = JSON.stringify(i.body);
-      if (byId.has(i.id) && byId.get(i.id) !== body) changed ??= i.id;
-      byId.set(i.id, body);
+      if (byTime.has(i.time) && byTime.get(i.time) !== body) changed ??= i.time;
+      byTime.set(i.time, body);
     }
     if (changed) {
       add(name, "fail", `item ${changed}'s body changed between two lists`);
       continue;
     }
     try {
-      const times = lists.flat().map((i) => Number(i.id));
+      const times = lists.flat().map((i) => i.time);
       const step = interval ? intervalMs(interval) : 1;
       const input = r.history === "bars" ? { assets, interval, from: Math.min(...times), to: Math.max(...times) + step } : { topic: room.split(".").at(-1), from: 0, to: Date.now() + 1 };
       const past = Bars.parse(await tools.call(`${m.name}.${r.history}`, input, { host: true, orb: scope.orb_id }, { deadlineMs: ms }));
-      const kept = new Map(past.items.map((i) => [i.id, JSON.stringify(i.body)]));
-      const differs = [...byId].find(([id, body]) => kept.get(id) !== body);
+      const kept = new Map(past.items.map((i) => [i.time, JSON.stringify(i.body)]));
+      const differs = [...byTime].find(([time, body]) => kept.get(time) !== body);
       add(name, differs ? "fail" : "pass", differs ? `item ${differs[0]} in the room isn't what ${r.history} answers` : undefined);
     } catch (e) {
       add(name, unreachable(e) ? "not_checked" : "fail", said(e));

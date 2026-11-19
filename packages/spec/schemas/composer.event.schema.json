@@ -168,6 +168,17 @@
     {
       "type": "object",
       "properties": {
+        "kind": { "type": "string", "const": "scout_state" },
+        "id": { "type": "string", "minLength": 1 },
+        "scout_down": { "type": "boolean", "description": "Whether the scout is unavailable; the newest state is read at the start of each cycle." }
+      },
+      "required": ["kind", "id", "scout_down"],
+      "additionalProperties": false,
+      "title": "scout_state"
+    },
+    {
+      "type": "object",
+      "properties": {
         "kind": {
           "type": "string",
           "const": "agent",

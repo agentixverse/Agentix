@@ -492,7 +492,7 @@ describe("nothing calls the officer", () => {
     await w.said(i.id);
     const bus = (await w.call("GET", "/bus")).body;
     expect(bus.room_counts[`statement.${w.orb.id}`]).toBeGreaterThan(0);
-    expect(bus.subscribers.map((s: any) => s.name)).toContain("the compliance officer");
+    expect(bus.rooms.map((s: any) => s.name)).toContain("the compliance officer");
   }, 40_000);
 
   test("a model budget caps it, and everything waits: the block stands and nothing is lost", async () => {
@@ -540,6 +540,7 @@ describe("closing the day, and screening fills", () => {
     migrate(db);
     db.exec("PRAGMA foreign_keys = OFF");
     db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, scout_on, command_id, command_hash, created_at) VALUES (1, 1, 'x', 'live', 'active', '{}', 0, 's', 'h', 1)").run();
+    db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, assets, display, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, '[\"x:ETH\",\"x:USDC\"]', 'ETH/USDC', 'user', 'live', 'm', 'h', 1)").run();
     return db;
   };
   test("the day closes once, with what is still open and for how long, and needs no model", () => {
@@ -558,20 +559,20 @@ describe("closing the day, and screening fills", () => {
   test("a quiet sector stays quiet when an agent only read something", () => {
     const db = memory();
     const at = Date.UTC(2026, 10, 6);
-    append(db, { sector_id: 1, type: "agent.read", by: { kind: "compliance" }, content: { thread: "t", tool: "quote" }, at: at - 3_600_000 });
+    append(db, { sector_id: 1, mission_id: null, type: "agent.read", by: { kind: "compliance" }, content: { thread: "t", tool: "quote" }, at: at - 3_600_000 });
     expect(closeDay(db, 1, at)).toBeNull();
   });
 
   test("fills wait for their review, in our own words, and each is reviewed once", () => {
     const db = memory();
-    const fill = () => db.transaction(() => append(db, { sector_id: 1, type: "fill", by: { kind: "thread" }, cause: "a", content: { action_id: "a", mission_id: 1, assets: ["x:ETH", "x:USDC"], trade: { spot: { assets: ["x:ETH", "x:USDC"], side: "buy", qty: { amount: "1", asset: "erc20:eth", decimals: 0 }, type: "market" } }, qty: { amount: "1", asset: "erc20:eth", decimals: 0 }, price: "100", simulated: false, moved: [{ amount: "1", asset: "erc20:eth", decimals: 0 }] } })).immediate();
+    const fill = () => db.transaction(() => append(db, { sector_id: 1, mission_id: 1, type: "fill", by: { kind: "door" }, cause: "a", content: { action_id: "a", mission_id: 1, assets: ["x:ETH", "x:USDC"], trade: { spot: { assets: ["x:ETH", "x:USDC"], side: "buy", qty: { amount: "1", asset: "erc20:eth", decimals: 0 }, type: "market" } }, qty: { amount: "1", asset: "erc20:eth", decimals: 0 }, price: "100", simulated: false, moved: [{ amount: "1", asset: "erc20:eth", decimals: 0 }] } })).immediate();
     expect(fillsToReview(db, 1, 1000)).toBeNull();
     fill();
     const now = Date.now();
     expect(fillsToReview(db, 1, 60_000, now)).toBeNull(); // the first batch waits its turn too
     const batch = fillsToReview(db, 1, 1000, now + 2000)!;
     expect(batch.fills.map((f) => f.price)).toEqual(["100"]);
-    db.transaction(() => append(db, { sector_id: 1, type: "review.done", by: { kind: "compliance" }, content: { text: "fine", through_seq: batch.through } })).immediate();
+    db.transaction(() => append(db, { sector_id: 1, mission_id: null, type: "review.done", by: { kind: "compliance" }, content: { text: "fine", through_seq: batch.through } })).immediate();
     fill();
     expect(fillsToReview(db, 1, 1_000_000, Date.now())).toBeNull(); // not yet time
     expect(fillsToReview(db, 1, 0, Date.now() + 1)!.fills.length).toBe(1); // only the new one

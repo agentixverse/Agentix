@@ -1,10 +1,10 @@
 {/* Made by packages/spec/build.ts from the shape "tool.items.output". Don't edit: run `bun run build` there. */}
 
 <ResponseField name="items" type={"object[]"} required>
-  A list of `&#123; id, time, visible_at, body &#125;`.
+  Items, newest first.
 </ResponseField>
 <ResponseField name="next" type={"integer"}>
-  When present, the `from` of the next page.
+  The exclusive to of the next page, when more items remain; omitted on the last page.
 </ResponseField>
 <ResponseField name="simulated" type={"boolean"}>
   Marks made-up data.

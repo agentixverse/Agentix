@@ -50,6 +50,9 @@ async function attempt(env, method, params) {
 const mine = (handlers = {}) => Object.fromEntries(Object.entries(handlers).map(([name, f]) => [name, (input, env) => f(input, threadsEnv(env))]));
 const tool = (name) => (input, env) => attempt(env, name, input);
 
+/** How many recent reports the orders report room's list holds. The venue decides (rooms rule 5). */
+const RECENT_REPORTS = 50;
+let recentReports = [];
 const MONEY_ROOMS = /^(statement\.|orders\.[^.]+\.report$)/;
 let speaking = false;
 let busy = false;
@@ -59,17 +62,17 @@ async function speak(env) {
   if (busy || !env.PAPER.speaks) return;
   busy = true;
   try {
-    const says = (room, items) => {
+    const says = (room, body, at) => {
       speaking = true;
       try {
-        publish(room, items);
+        publish(room, body, at);
       } finally {
         speaking = false;
       }
     };
     try {
       const statement = await attempt(env, "statement", {});
-      says("statement.{orb}", [{ id: `${statement.as_of}:${statement.next}`, time: statement.as_of, body: statement }]);
+      says("statement.{orb}", [statement], { time: statement.as_of });
     } catch (error) {
       if (error instanceof Says && error.kind) {
         speaking = true;
@@ -81,7 +84,11 @@ async function speak(env) {
       }
     }
     const reports = await attempt(env, "reports", {});
-    if (reports.length) says("orders.{orb}.report", reports.map((r) => ({ id: `${r.action_id}:${r.state}`, time: r.at ?? Date.now(), body: r })));
+    if (reports.length) {
+      // The room's list is the recent reports, newest first (orders report rule 1).
+      recentReports = [...[...reports].reverse(), ...recentReports].slice(0, RECENT_REPORTS);
+      says("orders.{orb}.report", recentReports, { time: recentReports[0].at ?? Date.now() });
+    }
   } finally {
     busy = false;
   }
@@ -98,8 +105,8 @@ export default thread({
     statement: (input, env) => attempt(env, "statement", input ?? {}),
   },
   onRooms: (rooms, env) => own.onRooms?.(rooms, threadsEnv(env)),
-  on: async (room, items, env, error) => {
+  on: async (room, body, env, error, at) => {
     if (room.startsWith("clock.")) await speak(env).catch(() => {});
-    return own.on?.(room, items, threadsEnv(env), error);
+    return own.on?.(room, body, threadsEnv(env), error, at);
   },
 });

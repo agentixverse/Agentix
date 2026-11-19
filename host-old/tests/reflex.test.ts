@@ -305,11 +305,12 @@ describe("live", () => {
     expect(stored.query("SELECT 1 FROM sqlite_master WHERE name = 'tape'").get()).toBeNull();
     stored.close();
     const started = entries.filter((e) => e.type === "mission.started");
-    expect(started.every((e) => e.by.kind === "reflex")).toBe(true);
+    // docs/reference/threads/rooms/journal.mdx:205: "reflex" was retired in 6.7a; mission.started is written by "host".
+    expect(started.every((e) => e.by.kind === "host")).toBe(true);
     const db = new Database(join(dir, "agentix.db"), { readonly: true });
     const closes = db.query("SELECT started_by FROM actions WHERE effect = 'close'").all() as { started_by: string }[];
     db.close();
-    expect(closes.every((c) => c.started_by === "reflex")).toBe(true);
+    expect(closes.every((c) => c.started_by === "host")).toBe(true);
   }, 30_000);
 
   test("while its pair is busy, a firing is blocked and on the record", async () => {
@@ -386,7 +387,8 @@ describe("the bus moves it", () => {
     expect(got).toContain("event: mission.started");
     await reader.cancel();
     const stats = (await h.call("GET", "/bus")).body;
-    expect(stats.subjects[`journal.${sector.id}.fill`].count).toBe(1);
+    // The journal is on rooms since build plan 6.7a: the fill's mission room has carried a message.
+    expect(Object.entries(stats.room_counts as Record<string, number>).some(([room, n]) => room.startsWith(`journal.${sector.id}.`) && n > 0)).toBe(true);
     // Reconciliation and the rechecks listen to rooms since build plan 6.2a.
     expect([...stats.subscribers, ...stats.rooms].map((s: any) => s.name)).toEqual(expect.arrayContaining(["reflex", "managers", "reconciliation", "thresholds", "recheck"]));
   }, 20_000);
@@ -418,7 +420,7 @@ describe("a stop after a late fill", () => {
     const db = new Database(join(dir, "agentix.db"));
     const m = db.query("SELECT id FROM missions WHERE state = 'live' LIMIT 1").get() as { id: number };
     const { append } = await import("../src/trading/journal");
-    db.transaction(() => append(db, { sector_id: sector.id, type: "entry.levels", by: { kind: "reflex" }, cause: String(m.id), content: { mission_id: m.id, stop: "1.00000000" } })).immediate();
+    db.transaction(() => append(db, { sector_id: sector.id, mission_id: m.id, type: "entry.levels", by: { kind: "door" }, cause: String(m.id), content: { mission_id: m.id, stop: "1.00000000" } })).immediate();
     const stops = () => (db.query("SELECT COUNT(*) AS n FROM actions WHERE effect = 'stop'").get() as { n: number }).n;
     await until(async () => stops() > 0, 10_000, "the stop");
     db.close();
@@ -747,7 +749,7 @@ describe("the studio", () => {
     const db = new Database(join(dir, "agentix.db"));
     db.query("UPDATE deployments SET state = 'stopped' WHERE id = ?").run(d.id);
     const { append } = await import("../src/trading/journal");
-    db.transaction(() => append(db, { sector_id: sector.id, type: "scout.decided", by: { kind: "scout" }, cause: `signal:${d.id}:x:ok%2Dok-x:USDC:${T0}`, content: { key: `signal:${d.id}:x:ok%2Dok-x:USDC:${T0}`, go: false, reason: "no", brief_hash: "x", ms: 1 } })).immediate();
+    db.transaction(() => append(db, { sector_id: sector.id, mission_id: null, type: "scout.decided", by: { kind: "scout" }, cause: `signal:${d.id}:x:ok%2Dok-x:USDC:${T0}`, content: { key: `signal:${d.id}:x:ok%2Dok-x:USDC:${T0}`, go: false, reason: "no", brief_hash: "x", ms: 1 } })).immediate();
     db.close();
     const r = (await runStudio(h, t.version_id, T0, T0 + 5000, ["x:ok-ok", "x:USDC"], { deployment_id: d.id })).report;
     expect(r.signals[0]).toBe(T0);
@@ -938,4 +940,25 @@ describe("the old blocks and their expressions", () => {
       expect(inCel).toEqual(inJs);
     }
   });
+});
+
+test("history reads page back and return bars and data in time order", async () => {
+  // proves: threads/tools/bars.7, threads/tools/items.2
+  const { readBars } = await import("../src/reflex/bars");
+  const { readData } = await import("../src/reflex/needs");
+  const bar = (time: number) => ({ time, body: { open: time, high: time, low: time, close: time, volume: 1 } });
+  const barCalls: any[] = [];
+  const result = await readBars(async (_tool, input: any) => {
+    barCalls.push(input);
+    return input.to === 30 ? { items: [bar(20)], next: 20 } : { items: [bar(10)] };
+  }, "venue", ["x:a", "x:b"], "1s", 1, 30);
+  expect(barCalls.map((x) => [x.from, x.to])).toEqual([[1, 30], [1, 20]]);
+  expect(result.bars.map((b) => b[0])).toEqual([10, 20]);
+  const dataCalls: any[] = [];
+  const items = await readData(async (_tool, input: any) => {
+    dataCalls.push(input);
+    return input.to === 30 ? { items: [{ time: 20, body: { value: 20 } }], next: 20 } : { items: [{ time: 10, body: { value: 10 } }] };
+  }, "news", 1, 30);
+  expect(dataCalls.map((x) => [x.from, x.to])).toEqual([[1, 30], [1, 20]]);
+  expect(items.map((i) => i.fields.value)).toEqual([10, 20]);
 });

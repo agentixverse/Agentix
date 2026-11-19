@@ -23,7 +23,7 @@ use crate::formula::{self, Wants};
 use crate::group;
 use crate::instance::{AskStatus, Fill, Instance, Instances, OpenAsk};
 use crate::mailbox::{Mailbox, Queued};
-use crate::shapes::{Answer, Answers, Ask, Call, ClockEvent, CloseFailed, Commit, DataEvent, DoorEvent, DoorStatus, Event, Gather, Gathered, Idle, MissionEvent, Refused, RefusedError, To, Trace};
+use crate::shapes::{Answer, Answers, Ask, Call, ClockEvent, CloseFailed, Commit, DataEvent, DoorEvent, DoorStatus, Event, Gather, Gathered, Idle, MissionEvent, Refused, RefusedError, To, ToolEvent, Trace};
 use crate::trace;
 use crate::tree::{self, Node};
 use ego_tree::Tree;
@@ -44,7 +44,7 @@ pub struct Reads {
 }
 
 /// The formulas a block holds: its `pass`, its `keep` values, and each `{ "cel": … }` in its fields.
-fn formulas(block: &Json) -> Vec<String> {
+pub(crate) fn formulas(block: &Json) -> Vec<String> {
     fn cels(v: &Json, out: &mut Vec<String>) {
         match v {
             Json::Object(o) => {
@@ -210,11 +210,17 @@ struct Cycle {
     /// What the runtime said that isn't a block's move: a late answer, a block that can't say, a door answer no block waits on,
     /// an event this composer can't run here. The journal has no narrative type for these (room.journal), so they are notes.
     notes: Vec<String>,
+    /// The scout's tool call this cycle runs, in its mission (agent-channel rule 6). Its effect is made in `finish`.
+    agent: Option<ToolEvent>,
+    /// Scout availability as held when this cycle started.
+    scout_down: bool,
 }
 
 impl Cycle {
     fn new(event: String, now: i64, snapshot: Snapshot) -> Self {
         Cycle {
+            agent: None,
+            scout_down: false,
             event,
             now,
             snapshot,
@@ -268,6 +274,9 @@ pub struct Program {
     /// Each `wake: all` connection's open round (connections "The wake rules"). Not saved: after a restart the rooms hand over
     /// their newest messages, and a new round opens on them.
     rounds: Rounds,
+    /// Whether the scout can't take a message, as the host last said (overview rule 18): held newest-wins, like a clock tick,
+    /// and read at the start of each cycle. Not saved: the host says it again.
+    scout_down: bool,
 }
 
 /// The `all` rounds (connections "The wake rules"): each connection's open round, and the `time` its last round closed on. An item
@@ -347,6 +356,7 @@ impl Program {
             outside_reads,
             refused: None,
             rounds: Rounds { open: BTreeMap::new(), closed: save.closed },
+            scout_down: false,
         })
     }
 
@@ -382,6 +392,7 @@ impl Program {
         match event {
             Event::Data(d) => crate::profile::span("store", || self.hold_data(d)),
             Event::Clock(c) => self.hold_tick(c),
+            Event::ScoutState(s) => self.scout_down = s.scout_down,
             Event::Door(d) => self.mailbox.push(Queued::Door(d)),
             Event::Agent(e) => self.mailbox.push(Queued::Agent(e)),
             Event::Edit(e) => self.mailbox.push(Queued::Edit(e)),
@@ -403,13 +414,14 @@ impl Program {
         if !self.resend.is_empty() {
             return self.resend_outbox();
         }
-        let cycle = match self.mailbox.take() {
+        let mut cycle = match self.mailbox.take() {
             Some(event) => self.queued(event),
             None => match crate::profile::span("triggered", || self.triggered()) {
                 Some(cycle) => cycle,
                 None => return Answer::Idle(Idle {}),
             },
         };
+        cycle.scout_down = self.scout_down;
         crate::profile::span("gather", || self.gather(cycle))
     }
 
@@ -557,7 +569,7 @@ impl Program {
         match event {
             Queued::Door(d) => self.door(d),
             Queued::Mission(m) => self.mission(m),
-            Queued::Agent(e) => self.unhandled("agent", e.id),
+            Queued::Agent(e) => self.agent(e),
             Queued::Edit(e) => self.unhandled("edit", e.id),
         }
     }
@@ -630,9 +642,17 @@ impl Program {
         Cycle::new(m.id, self.now, Rc::clone(&self.rows))
     }
 
+    /// A scout's tool call (agent-channel rule 6): it waits its turn in the mailbox, and its effect is made in `finish`, in its
+    /// mission's pass.
+    fn agent(&mut self, e: ToolEvent) -> Cycle {
+        let mut cycle = Cycle::new(e.id.clone(), self.now, Rc::clone(&self.rows));
+        cycle.agent = Some(e);
+        cycle
+    }
+
     fn unhandled(&mut self, kind: &str, id: String) -> Cycle {
         let mut cycle = Cycle::new(id.clone(), self.now, Rc::clone(&self.rows));
-        cycle.notes.push(format!("{id}: a {kind} event isn't run here: the scout's tools come with the scout's channel (6.7d)"));
+        cycle.notes.push(format!("{id}: a {kind} event isn't run here yet"));
         cycle
     }
 
@@ -709,11 +729,16 @@ impl Program {
         let mut lines = vec![];
         let mut outbox = vec![];
         let mut close_failed = vec![];
+        let (scout_down, agent) = (cycle.scout_down, cycle.agent.clone());
+        if let Some(call) = agent.as_ref().filter(|call| !self.instances.contains_key(&call.mission)) {
+            let tool = crate::channel::name_of(call.tool);
+            outbox.push(Ask { id: format!("scout.{}.{tool}.{}", cycle.event, call.mission), mission: call.mission, block: "-".into(), to: To::Scout, body: crate::channel::missing_mission(call) });
+        }
         for inst in self.instances.values_mut() {
             let before = crate::profile::span("clone", || inst.mission.clone());
             let holds = inst.holds();
             let (holds_by, in_flight_by) = (inst.holds_by(), inst.in_flight_by());
-            let step = Step {
+            let mut step = Step {
                 event: cycle.event.clone(),
                 now: cycle.now,
                 names: Rc::clone(&names),
@@ -728,13 +753,38 @@ impl Program {
                 in_flight_by,
                 sat_out: cycle.sat_out.clone(),
                 unknown_opens: inst.unknown_opens(),
-                // The host's composer-side events (6.8a, 6.8b, 6.7d): none until it sends them, so the defaults hold.
+                // The host's composer-side events (6.8a, 6.8b): none until it sends them, so the defaults hold.
                 deployment: Default::default(),
                 gone: vec![],
-                scout_down: false,
+                scout_down,
             };
+            // The scout's tool call, in its mission (agent-channel rule 6): made before the pass, so the pass reads its pick or
+            // its set, and a reply to a block that waits reaches it. Its answer goes to the scout, and is journaled.
+            if let Some(call) = agent.as_ref().filter(|call| call.mission == inst.mission.id) {
+                let mut run = block::Run::new(&self.file, &self.tree, &self.programs, &step, std::mem::take(&mut inst.mission));
+                let made = crate::channel::act(&mut run, call);
+                let block::Run { m, trace, .. } = run;
+                inst.mission = m;
+                cycle.notes.extend(trace);
+                step.replies.extend(made.replies);
+                for name in &made.picked {
+                    if let Some(blocks) = self.listeners.get(name) {
+                        step.route.get_or_insert_with(BTreeSet::new).extend(blocks.iter().cloned());
+                    }
+                }
+                let tool = crate::channel::name_of(call.tool);
+                outbox.push(Ask { id: format!("scout.{}.{tool}.{}", cycle.event, inst.mission.id), mission: inst.mission.id, block: "-".into(), to: To::Scout, body: made.body });
+            }
             let passed = crate::profile::span("pass", || group::pass(&self.file, &self.tree, &self.programs, &mut inst.mission, &step));
+            let line_start = lines.len();
             crate::profile::span("trace", || trace::lines(&before, &inst.mission, &mut lines));
+            for line in &lines[line_start..] {
+                let recent = inst.mission.traces.entry(line.block.clone()).or_default();
+                recent.push(line.clone());
+                if recent.len() > 16 {
+                    recent.remove(0);
+                }
+            }
             record_asks(inst, &passed, &self.file, &self.tree);
             for failed in &passed.close_failed {
                 let coin = inst.mission.closes.get(&failed.ask).map(|c| c.coin.clone()).filter(|c| !c.is_empty()).or_else(|| failed.block.split_once('@').map(|(_, w)| w.to_string())).unwrap_or_default();
@@ -743,10 +793,28 @@ impl Program {
             for (coin, block, why) in inst.no_stop_reports() {
                 let named = if coin.is_empty() { "its coin".to_string() } else { connection::label_of_word(&coin) };
                 let message = format!("mission {} holds {named} with no stop resting: {why}", inst.mission.id);
-                let body = json!({ "type": "block.failed", "content": { "block": block.split('@').next().unwrap_or("1"), "error": { "kind": "no_stop", "message": message }, "to": "scout" } });
+                // The scout takes the report, or, while it is down, you do (decision 50): then only the journal holds it, addressed to you.
+                let to = if scout_down { "user" } else { "scout" };
+                let (number, copy) = block.split_once('@').map_or((block.as_str(), None), |(number, word)| (number, Some(word)));
+                let props = match copy {
+                    Some(word) => inst.mission.coins.get(word).and_then(|c| c.blocks.get(number)),
+                    None => inst.mission.blocks.get(number),
+                };
+                let values = props.map(|p| json!(p.evidence)).unwrap_or_else(|| json!({}));
+                let mut body = json!({ "type": "block.failed", "content": { "block": number, "error": { "kind": "no_stop", "message": message }, "to": to, "values": values } });
+                if let Some(node) = tree::in_order(&self.tree).find(|n| n.value().number == number) {
+                    if let Some(title) = &node.value().title {
+                        body["content"]["title"] = json!(title);
+                    }
+                    if let Some(directions) = self.file.pointer(&node.value().pointer).and_then(|block| block.get("directions")) {
+                        body["content"]["directions"] = directions.clone();
+                    }
+                }
                 let id = format!("{}.no_stop.{}.{coin}", cycle.event, inst.mission.id);
                 outbox.push(Ask { id: format!("journal.{id}"), mission: inst.mission.id, block: block.clone(), to: To::Journal, body: body.clone() });
-                outbox.push(Ask { id: format!("scout.{id}"), mission: inst.mission.id, block, to: To::Scout, body });
+                if !scout_down {
+                    outbox.push(Ask { id: format!("scout.{id}"), mission: inst.mission.id, block, to: To::Scout, body });
+                }
                 cycle.notes.push(message);
             }
             for (i, body) in cycle.missed_rounds.iter().enumerate() {

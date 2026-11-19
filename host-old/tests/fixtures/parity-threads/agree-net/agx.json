@@ -40,7 +40,13 @@
     }
   },
   "listens": [
-    "clock.1s",
-    "clock.1m"
+    {
+      "room": "clock.1s",
+      "last": 1
+    },
+    {
+      "room": "clock.1m",
+      "last": 1
+    }
   ]
 }

@@ -23,7 +23,7 @@ import { finishRevoking } from "./revoking";
 import { covers, type KillScope, killsOver, type Level, levelOf, liftKill, missionTarget, raiseKill, standingKills } from "./kills";
 import { fillLegs, post } from "./books";
 import { MoneyWire, append, type By } from "./journal";
-import { ActionRow, actionsOf, askedOf, closableOf, filledOf, getAction, getMission, isInFlight, MissionRow, openingOf, positionOf, settleMission, tradeOf, type Action, type Mission } from "./positions";
+import { ActionRow, actionsOf, askedOf, closableOf, closeMission, filledOf, getAction, getMission, isInFlight, MissionRow, openingOf, positionOf, settleMission, tradeOf, type Action, type Mission } from "./positions";
 
 /** The door's answer before an entry: the trade fitted to the venue's rules, and what it measured. */
 type Prepared = { trade: ReadTrade; usd: UsdMeasure | undefined; facts: string; instrument: Instrument };
@@ -50,6 +50,7 @@ type Report = z.infer<typeof Report>;
 const MISMATCHES_BEFORE_KILL = 3;
 const USER: By = { kind: "user" };
 const HOST: By = { kind: "host" };
+const DOOR: By = { kind: "door" };
 
 /** A kill you press names something in that sector; nothing a caller says about scope is believed. */
 function requireInSector(d: Database, sectorId: number, scope: KillScope) {
@@ -102,7 +103,7 @@ export function createTrading(deps: {
 
   // ── what a thread said ─────────────────────────────────────────────────────
   function notApplied(d: Database, a: Action, reason: string, said: unknown) {
-    append(d, { sector_id: a.sector_id, type: "fill.not_applied", by: { kind: "thread" }, cause: a.id, content: { action_id: a.id, reason, said } });
+    append(d, { sector_id: a.sector_id, mission_id: a.mission_id, type: "fill.not_applied", by: DOOR, cause: a.id, content: { action_id: a.id, reason, said } });
   }
 
   function mismatch(a: Action, reason: string, said: unknown) {
@@ -167,8 +168,9 @@ export function createTrading(deps: {
         const qty = { ...t.mode.moves(t.ticket), amount: String(delta) };
         const seq = append(d, {
           sector_id: a.sector_id,
+          mission_id: a.mission_id,
           type: "fill",
-          by: { kind: "thread", id: String(a.thread_id) },
+          by: DOOR,
           cause: a.id,
           at: r.at,
           content: {
@@ -192,7 +194,7 @@ export function createTrading(deps: {
       const to =
         r.state === "filled" || r.state === "cancelled" ? "done" : r.state === "resting" ? "resting" : "failed";
       if (fresh.state !== to) move(d, actionMachine, "actions", a.id, fresh.state, to, { reason: r.reason ?? (r.state === "not_found" ? "the thread says it never arrived" : null) });
-      if (a.mission_id !== null) settleMission(d, a.mission_id, { kind: "thread", id: String(a.thread_id) });
+      if (a.mission_id !== null) settleMission(d, a.mission_id, { kind: "thread", id: String(a.thread_id) }, a.effect === "close" || a.effect === "stop" || a.effect === "cancel");
       liftResolved(d, a.sector_id, a.orb_id, a.id);
     }).immediate();
   }
@@ -418,7 +420,7 @@ export function createTrading(deps: {
   function leaveDust(d: Database, m: Mission, amount: bigint) {
     const q = heldUnits(d, m);
     const moved = { amount: String(-amount), asset: q.asset, decimals: q.decimals };
-    const seq = append(d, { sector_id: m.sector_id, type: "position.dust", by: HOST, cause: String(m.id), content: { mission_id: m.id, moved, why: "smaller than the venue's lot step, so it can't be sold" } });
+    const seq = append(d, { sector_id: m.sector_id, mission_id: m.id, type: "position.dust", by: DOOR, cause: String(m.id), content: { mission_id: m.id, moved, why: "smaller than the venue's lot step, so it can't be sold" } });
     post(d, { sectorId: m.sector_id, orbId: m.orb_id, seq, entry: `dust:${m.id}:${seq}`, legs: [{ account: accounts.position(m.id), money: moved }, { account: accounts.trading(q.asset), money: { ...moved, amount: String(amount) } }] });
     settleMission(d, m.id, HOST);
   }
@@ -435,6 +437,7 @@ export function createTrading(deps: {
         action = admitClose(d, missionId, by, undefined, fit.cap);
       } catch (error) {
         if (!(error instanceof Refused)) throw error;
+        settleMission(d, missionId, by);
       }
     }).immediate();
     if (action) await track(send((action as Action).id));
@@ -460,7 +463,7 @@ export function createTrading(deps: {
             action = admitClose(d, id, by, undefined, fit.cap);
           } catch (error) {
             if (!(error instanceof Refused)) throw error;
-            journalRefusal(d, sectorId, id, "close", error, by);
+            journalRefusal(d, sectorId, id, "close", error);
           }
         }).immediate();
         if (action) await track(send((action as Action).id));
@@ -533,8 +536,6 @@ export function createTrading(deps: {
         for (const a of d.query("SELECT * FROM actions WHERE state = 'sent'").all() as Action[]) {
           move(d, actionMachine, "actions", a.id, "sent", "unknown");
         }
-        // A mission that never tried its entry has missed its moment.
-        d.query("UPDATE missions SET entry_tried = 1 WHERE state = 'opening' AND entry_tried = 0").run();
         for (const { id } of d.query("SELECT id FROM missions WHERE state != 'closed'").all() as { id: number }[]) settleMission(d, id, HOST);
       }).immediate();
 
@@ -555,6 +556,12 @@ export function createTrading(deps: {
           deps.log("orb-fenced", { orb: a.orb_id, reason });
         }
       }
+      // D5 (context/reports/6.7c.md:57): close explorations with nothing in flight after the boot asks.
+      d.transaction(() => {
+        for (const m of rows(MissionRow, d.query("SELECT * FROM missions WHERE state = 'exploring'").all())) {
+          if (!actionsOf(d, m.id).some(isInFlight)) closeMission(d, m.id, HOST);
+        }
+      }).immediate();
     },
 
     startSweep(ms = deps.sweepMs ?? 5000) {
@@ -623,16 +630,16 @@ export function createTrading(deps: {
           const thread = threadFor(d, c.orb_id, "trade");
           const row = d
             .query(
-              `INSERT INTO missions (sector_id, orb_id, thread_id, deployment_id, version_id, assets, display, started_by, state, entry_tried, command_id, command_hash, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'opening', 0, ?, ?, ?) RETURNING id`
+              `INSERT INTO missions (sector_id, orb_id, thread_id, deployment_id, version_id, assets, display, started_by, state, command_id, command_hash, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'exploring', ?, ?, ?) RETURNING id`
             )
             .get(orb.sector_id, c.orb_id, thread.id, c.deployment_id ?? null, c.version_id ?? null, assetsKey(assets), ready.instrument.display, by.kind, c.command_id, hash, Date.now()) as { id: number };
           missionId = row.id;
-          append(d, { sector_id: orb.sector_id, type: "mission.started", by, cause: c.command_id, content: { mission_id: row.id, orb_id: c.orb_id, assets, trade: ready.trade.json } });
+          append(d, { sector_id: orb.sector_id, mission_id: row.id, type: "mission.started", by, cause: c.command_id, content: { mission_id: row.id, orb_id: c.orb_id, assets, trade: ready.trade.json } });
         }).immediate();
       } catch (error) {
         if (!(error instanceof Refused)) throw error;
-        d.transaction(() => append(d, { sector_id: sectorRow.sector_id, type: "blocked", by, cause: c.command_id, content: { orb_id: c.orb_id, assets, reason: error.message } })).immediate();
+        d.transaction(() => append(d, { sector_id: sectorRow.sector_id, mission_id: null, type: "blocked", by: DOOR, cause: c.command_id, content: { orb_id: c.orb_id, assets, reason: error.message } })).immediate();
         throw new Refusal(409, error.message);
       }
 
@@ -643,7 +650,7 @@ export function createTrading(deps: {
           entry = admitEntry(d, missionId, ready.trade, by, ready.usd);
         } catch (error) {
           if (!(error instanceof Refused)) throw error;
-          journalRefusal(d, sectorRow.sector_id, missionId, "open", error, by);
+          journalRefusal(d, sectorRow.sector_id, missionId, "open", error);
           settleMission(d, missionId, by);
         }
       }).immediate();
@@ -718,7 +725,7 @@ export function createTrading(deps: {
         if (!a) throw new Refusal(404, `no action ${actionId}`);
         if (a.state !== "unknown") throw new Refusal(409, `${actionId} is ${a.state}; only unknown can be written off`);
         move(d, actionMachine, "actions", a.id, "unknown", "failed", { reason: `written off: ${note}` });
-        append(d, { sector_id: a.sector_id, type: "action.written_off", by: USER, cause: a.id, content: { action_id: a.id, note } });
+        append(d, { sector_id: a.sector_id, mission_id: a.mission_id, type: "action.written_off", by: USER, cause: a.id, content: { action_id: a.id, note } });
         if (a.mission_id !== null) settleMission(d, a.mission_id, USER);
         liftResolved(d, a.sector_id, a.orb_id, a.id);
         return getAction(d, a.id)!;

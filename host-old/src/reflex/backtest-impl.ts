@@ -306,7 +306,7 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
       close(id) {
         const m = book.missions.get(id);
         if (!m) return;
-        const close = decideClose(book.orb, missionOf(m), "reflex");
+        const close = decideClose(book.orb, missionOf(m), "host");
         if ("refusal" in close) {
           refused.push({ at: t, ...close.refusal });
           return;

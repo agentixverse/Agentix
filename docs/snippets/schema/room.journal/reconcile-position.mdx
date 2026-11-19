@@ -1,10 +1,8 @@
 {/* Made by packages/spec/build.ts from the shape "room.journal", reconcile.position. Don't edit: run `bun run build` there. */}
 
 <ResponseField name="id" type={"integer"} required>
-  
 </ResponseField>
 <ResponseField name="sector_id" type={"integer"} required>
-  
 </ResponseField>
 <ResponseField name="mission_id" type={"integer | null"} required>
   The mission it belongs to, or null.
@@ -25,10 +23,8 @@
   Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
   <Expandable title="fields">
     <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-      
     </ResponseField>
     <ResponseField name="id" type={"string"}>
-      
     </ResponseField>
   </Expandable>
 </ResponseField>
@@ -36,16 +32,12 @@
   The id of what led to it, or null.
 </ResponseField>
 <ResponseField name="type" type={"\"reconcile.position\""} required>
-  
 </ResponseField>
 <ResponseField name="content" type={"object"} required>
-  
   <Expandable title="fields">
     <ResponseField name="mission_id" type={"number"} required>
-      
     </ResponseField>
     <ResponseField name="moved" type={"object"} required>
-      
       <Expandable title="fields">
         <ResponseField name="amount" type={"string"} required>
           A whole number in a string, in the asset's smallest unit. Negative for money that left.
@@ -59,7 +51,6 @@
       </Expandable>
     </ResponseField>
     <ResponseField name="why" type={"string"} required>
-      
     </ResponseField>
   </Expandable>
 </ResponseField>

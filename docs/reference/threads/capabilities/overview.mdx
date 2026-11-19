@@ -85,7 +85,7 @@ Each rule is checked at install from the manifest alone, except the two marked *
 {/* schema: manifest.json */}
 ```json A live exchange: it holds the user's API key, and trades spot
 { "name": "binance", "version": "1.0.0", "author": "agentix", "network": { "id": "binance", "custody": "thread" },
-  "hosts": ["https://api.binance.com"], "permissions": ["secrets", "store"], "listens": ["clock.1m", "clock.1h", "clock.5s"],
+  "hosts": ["https://api.binance.com"], "permissions": ["secrets", "store"], "listens": [{ "room": "clock.1m", "last": 1 }, { "room": "clock.1h", "last": 1 }, { "room": "clock.5s", "last": 1 }],
   "account": "Reads your balances and orders, and places and cancels spot orders. It can't withdraw.",
   "capabilities": { "market_data": { "intervals": ["1m", "1h"], "history_days": 365, "quotes": true, "depth": true },
     "instruments": { "kinds": ["spot"] },
@@ -96,7 +96,7 @@ Each rule is checked at install from the manifest alone, except the two marked *
 {/* schema: manifest.json */}
 ```json A chain: the network holds the account. A DEX on it would be the pool mode
 { "name": "ethereum", "version": "1.0.0", "author": "agentix", "network": { "id": "ethereum", "custody": "wallet" },
-  "hosts": ["https://eth.llamarpc.com"], "permissions": ["wallet"], "listens": ["clock.5s"],
+  "hosts": ["https://eth.llamarpc.com"], "permissions": ["wallet"], "listens": [{ "room": "clock.5s", "last": 1 }],
   "account": "Reads your balances on Ethereum.",
   "capabilities": { "statement": { "lines": true }, "sign": { "chains": ["eip155:1"], "standards": ["eip1559", "eip712"] } } }
 ```
@@ -113,7 +113,7 @@ Each rule is checked at install from the manifest alone, except the two marked *
 
 {/* schema: manifest.json */}
 ```json A data thread: a news feed
-{ "name": "cryptonews", "version": "1.0.0", "author": "agentix", "hosts": ["https://cryptonews-api.com"], "permissions": [], "listens": ["clock.1m"], "capabilities": { "data": { "topics": [{ "name": "news-eth", "history_days": 90, "body": { "type": "object", "properties": { "title": { "type": "string" }, "score": { "type": "number" } }, "required": ["title"] } }] } } }
+{ "name": "cryptonews", "version": "1.0.0", "author": "agentix", "hosts": ["https://cryptonews-api.com"], "permissions": [], "listens": [{ "room": "clock.1m", "last": 1 }], "capabilities": { "data": { "topics": [{ "name": "news-eth", "history_days": 90, "body": { "type": "object", "properties": { "title": { "type": "string" }, "score": { "type": "number" } }, "required": ["title"] } }] } } }
 ```
 
 {/* schema: manifest.json */}

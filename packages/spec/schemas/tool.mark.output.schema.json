@@ -34,6 +34,5 @@
     "as_of"
   ],
   "additionalProperties": false,
-  "title": "A mark",
-  "x-strip": true
+  "title": "A mark"
 }

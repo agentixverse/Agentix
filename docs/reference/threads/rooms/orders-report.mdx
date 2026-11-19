@@ -5,7 +5,7 @@ description: "The room orders.{orb}.report carries one message per report of the
 
 import Body from "/snippets/schema/room.orders-report.mdx";
 
-<Note>**Settled, partly built.** Published on the kit by `binance-testnet`, and by the paper venue on a paper orb, and heard by the door (build plan 6.2c). Its shape under the 2026-11-14 decision waits for build plan 6.7e's spike table. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Published on the kit by `binance-testnet`, and by the paper venue on a paper orb, and heard by the door (build plan 6.2c). The message as a list of reports, newest first, is build plan 6.7e: the schema is written, the threads are not yet. [How to read the spec](/reference/conventions).</Note>
 
 The orders report room carries one message for each new report of an order on one orb. It is private to that orb.
 
@@ -13,7 +13,7 @@ The orders report room carries one message for each new report of an order on on
 
 Room: `orders.{orb}.report`
 
-Body: [a report](/reference/threads/tools/trade#fields).
+Body: a list of [reports](/reference/threads/tools/trade#fields), newest first. One item:
 
 {/* schema: room.orders-report.json */}
 ```json A report: a stop resting
@@ -29,7 +29,7 @@ The body is a report, as `trade` answers, made from `room.orders-report.schema.j
 
 ## Rules
 
-1. Each new report from `trade`, `cancel` or `status` is also a message in this room.
+1. Each new report from `trade`, `cancel` or `status` goes at index 0 of a new list, which replaces the last. Several reports in one moment are all in the list, so a slow listener doesn't lose one. The door acts once per `action_id` and `state`.
 2. The room is private: only that orb's listeners may join.
 3. A report that doesn't match its trade, as the trade's [mode](/modes/overview) reads it, isn't applied.
 

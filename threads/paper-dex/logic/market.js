@@ -20,8 +20,8 @@ export function assetsOfWord(word) {
   return word.split("-").map((part) => (part.includes("+") ? part.split("+").map(decodeURIComponent) : decodeURIComponent(part)));
 }
 
-/** A bar as an item of its room: its id and time are its open time, and it is known when it closes. */
-export const barItem = (t, ms, body) => ({ id: String(t), time: t, visible_at: t + ms, body });
+/** A bar as an item of its room: its time is its open time, and it is known when it closes. */
+export const barItem = (t, ms, body) => ({ time: t, visible_at: t + ms, body });
 
 const chunkKey = (interval, assets, start) => `bars/${interval}/${JSON.stringify(assets)}/${start}`;
 
@@ -80,26 +80,36 @@ export async function keep(store, { assets, interval }, items) {
  * bar room of that interval publishes its recent closed bars, and on `quoteClock` each quote room its
  * newest quote. A room nobody joined isn't published (kit/thread rule 1).
  */
+/**
+ * A bar room's message from the store's bars, oldest first: the newest `last`, newest first, each with its
+ * open time, and the envelope's times from the newest (bar rules 1 and 3). `publish(room, ...barList(...))`.
+ */
+export function barList(items, last) {
+  const newest = items.slice(-last).reverse();
+  const top = newest[0];
+  return [newest.map((i) => ({ time: i.time, ...i.body })), top ? { time: top.time, ...(top.visible_at !== undefined ? { visible_at: top.visible_at } : {}) } : { time: Date.now() }];
+}
+
 export function marketRooms({ name, bars, quote, quoteClock }) {
   let rooms = [];
   return {
     onRooms(next) {
       rooms = next;
     },
-    async on(room, items, env, publish) {
+    async on(room, ticks, env, publish) {
       if (!room.startsWith("clock.")) return;
       const interval = room.slice("clock.".length);
-      const tick = items.at(-1)?.time ?? Date.now();
+      const tick = ticks[0]?.time ?? Date.now();
       for (const r of rooms) {
         if (!r.name.startsWith(`market.${name}.`)) continue;
         const assets = assetsOfWord(r.assets);
         if (r.name.endsWith(`.bar.${interval}`)) {
           const ms = msOf(interval);
           const list = await bars({ assets, interval, from: tick - r.last * ms, to: tick }, env);
-          if (list.length) publish(r.name, list.slice(-r.last));
+          if (list.length) publish(r.name, ...barList(list, r.last));
         } else if (r.name.endsWith(".quote") && interval === quoteClock) {
           const q = await quote({ assets }, env);
-          publish(r.name, [{ id: String(q.as_of), time: q.as_of, body: q }]);
+          publish(r.name, [q], { time: q.as_of });
         }
       }
     },

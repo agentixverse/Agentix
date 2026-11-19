@@ -8,7 +8,7 @@ import { onPaper } from "../threads/paper";
 import { MONEY_TOOLS, impliedRoomList, type Manifest } from "../threads/manifest";
 import { Statement } from "../sandbox/sandboxes";
 import type { Sandboxes } from "../sandbox/sandboxes";
-import { DEFAULT_MAX, type Declared } from "./rooms";
+import type { Declared } from "./rooms";
 import type { Check, Delivered, ToolSpec } from "./tools";
 
 // What the router routes: the host's own rooms (build plan 6.2a); the rooms and tools each installed
@@ -43,11 +43,11 @@ export function schemaCheck(schema: object): Check {
 
 /** The host's own rooms. */
 export const HOST_ROOMS: readonly Declared[] = [
-  { thread: "host", pattern: "clock.{interval}", check: zodCheck(ClockBody), max: DEFAULT_MAX },
+  { thread: "host", pattern: "clock.{interval}", check: zodCheck(ClockBody) },
   // On a paper orb the kit's paper venue publishes the orb's statement and its order reports as the host,
   // checked against the same shapes a live thread's are (rooms rule 8).
-  { thread: "host", pattern: "statement.{orb}", check: zodCheck(Statement), max: 1 },
-  { thread: "host", pattern: "orders.{orb}.report", check: zodCheck(SHAPES["room.orders-report"]!), max: DEFAULT_MAX },
+  { thread: "host", pattern: "statement.{orb}", check: zodCheck(Statement) },
+  { thread: "host", pattern: "orders.{orb}.report", check: zodCheck(SHAPES["room.orders-report"]!) },
 ];
 
 const shape = (key: string): Check => zodCheck(SHAPES[key]!);
@@ -82,9 +82,9 @@ export function declaredRooms(d: Database | null): Declared[] {
   if (d) {
     for (const t of installedThreads(d)) {
       const m = t.manifest;
-      for (const r of impliedRooms(m)) out.push({ thread: m.name, pattern: r.pattern, check: r.check, max: DEFAULT_MAX, ...(r.history ? { history: r.history } : {}) });
+      for (const r of impliedRooms(m)) out.push({ thread: m.name, pattern: r.pattern, check: r.check, ...(r.history ? { history: r.history } : {}) });
       for (const [pattern, room] of Object.entries(m.rooms ?? {})) {
-        out.push({ thread: m.name, pattern, check: schemaCheck(room.body), max: room.max ?? DEFAULT_MAX, ...(room.history ? { history: room.history } : {}) });
+        out.push({ thread: m.name, pattern, check: schemaCheck(room.body), ...(room.history ? { history: room.history } : {}) });
       }
     }
   }

@@ -192,8 +192,8 @@ export default thread({
   serves: {
     instruments: () => INSTRUMENTS,
     quote: ({ assets, at }) => quoteOf(assets, at),
-    bars: async (input, env) => ({ items: await bars(input, env), simulated: true }),
+    bars: async (input, env) => ({ items: (await bars(input, env)).map(({ time, visible_at, body }) => ({ time, ...(visible_at !== undefined ? { visible_at } : {}), body })).reverse(), simulated: true }),
   },
   onRooms: (rooms) => market.onRooms(rooms),
-  on: (room, items, env) => market.on(room, items, env, publish),
+  on: (room, body, env) => market.on(room, body, env, publish),
 });

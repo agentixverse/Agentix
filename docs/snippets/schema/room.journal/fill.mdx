@@ -1,10 +1,8 @@
 {/* Made by packages/spec/build.ts from the shape "room.journal", fill. Don't edit: run `bun run build` there. */}
 
 <ResponseField name="id" type={"integer"} required>
-  
 </ResponseField>
 <ResponseField name="sector_id" type={"integer"} required>
-  
 </ResponseField>
 <ResponseField name="mission_id" type={"integer | null"} required>
   The mission it belongs to, or null.
@@ -25,10 +23,8 @@
   Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
   <Expandable title="fields">
     <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-      
     </ResponseField>
     <ResponseField name="id" type={"string"}>
-      
     </ResponseField>
   </Expandable>
 </ResponseField>
@@ -36,16 +32,12 @@
   The id of what led to it, or null.
 </ResponseField>
 <ResponseField name="type" type={"\"fill\""} required>
-  
 </ResponseField>
 <ResponseField name="content" type={"object"} required>
-  
   <Expandable title="fields">
     <ResponseField name="action_id" type={"string"} required>
-      
     </ResponseField>
     <ResponseField name="mission_id" type={"number"} required>
-      
     </ResponseField>
     <ResponseField name="assets" type={"asset_list"} required>
       Each place an asset's full name, or a list of them, as the mode's shape says.
@@ -68,10 +60,8 @@
       </Expandable>
     </ResponseField>
     <ResponseField name="price" type={"string"} required>
-      
     </ResponseField>
     <ResponseField name="fee" type={"object"}>
-      
       <Expandable title="fields">
         <ResponseField name="amount" type={"string"} required>
           A whole number in a string, in the asset's smallest unit. Negative for money that left.
@@ -85,7 +75,6 @@
       </Expandable>
     </ResponseField>
     <ResponseField name="pnl" type={"object"}>
-      
       <Expandable title="fields">
         <ResponseField name="amount" type={"string"} required>
           A whole number in a string, in the asset's smallest unit. Negative for money that left.
@@ -99,10 +88,8 @@
       </Expandable>
     </ResponseField>
     <ResponseField name="moved" type={"object[]"}>
-      
     </ResponseField>
     <ResponseField name="simulated" type={"boolean"} required>
-      
     </ResponseField>
     <ResponseField name="basis" type={"object"}>
       What a simulated fill was priced from.

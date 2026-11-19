@@ -1,10 +1,8 @@
 {/* Made by packages/spec/build.ts from the shape "room.journal", expectation.missed. Don't edit: run `bun run build` there. */}
 
 <ResponseField name="id" type={"integer"} required>
-  
 </ResponseField>
 <ResponseField name="sector_id" type={"integer"} required>
-  
 </ResponseField>
 <ResponseField name="mission_id" type={"integer | null"} required>
   The mission it belongs to, or null.
@@ -25,10 +23,8 @@
   Who wrote it, as `&#123; kind &#125;`, with `id` for a thread.
   <Expandable title="fields">
     <ResponseField name="kind" type={"\"thread\" | \"composer\" | \"scout\" | \"compliance\" | \"door\" | \"policy\" | \"user\" | \"host\""} required>
-      
     </ResponseField>
     <ResponseField name="id" type={"string"}>
-      
     </ResponseField>
   </Expandable>
 </ResponseField>
@@ -36,34 +32,26 @@
   The id of what led to it, or null.
 </ResponseField>
 <ResponseField name="type" type={"\"expectation.missed\""} required>
-  
 </ResponseField>
 <ResponseField name="content" type={"object"} required>
-  
   <Expandable title="fields">
     <ResponseField name="block" type={"string"} required>
       The block's number, such as `1.3a`.
     </ResponseField>
     <ResponseField name="measure" type={"\"slippage_bps\" | \"fill_seconds\" | \"unfilled_pct\" | \"stop_resting_seconds\" | \"bar_late_seconds\""} required>
-      
     </ResponseField>
     <ResponseField name="value" type={"number | null"} required>
       Null when a measure in seconds had no value by its limit (expectations rule 6).
     </ResponseField>
     <ResponseField name="normal" type={"number"} required>
-      
     </ResponseField>
     <ResponseField name="limit" type={"number"} required>
-      
     </ResponseField>
     <ResponseField name="by" type={"\"limit\" | \"runs\""} required>
-      
     </ResponseField>
     <ResponseField name="drifts" type={"integer"}>
-      
     </ResponseField>
     <ResponseField name="on_miss" type={"\"note\" | \"issue\" | \"wake\""} required>
-      
     </ResponseField>
   </Expandable>
 </ResponseField>

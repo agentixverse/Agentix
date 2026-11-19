@@ -105,7 +105,7 @@ async function host(dir: string, threads: string, env: Record<string, string>) {
     const res = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { authorization: `Bearer ${token}` }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     return { status: res.status, body: (await res.json()) as any };
   };
-  return { proc, call, kill: async () => (proc.kill("SIGKILL"), await proc.exited) };
+  return { proc, call, dir, kill: async () => (proc.kill("SIGKILL"), await proc.exited) };
 }
 type Host = Awaited<ReturnType<typeof host>>;
 async function until(check: () => Promise<boolean>, ms = 10_000, what = "") {
@@ -213,7 +213,7 @@ describe("the scout", () => {
     await h.call("PATCH", `/sectors/${sector.id}`, { scout_on: false });
     await deploy(h, orb);
     await until(async () => of(await journal(h, sector), "mission.started").length > 0, 8000, "a mission");
-    expect(of(await journal(h, sector), "mission.started")[0].by.kind).toBe("reflex");
+    expect(of(await journal(h, sector), "mission.started")[0].by.kind).toBe("host");
     expect(scoutAsks()).toBe(0);
   });
 
@@ -233,7 +233,20 @@ describe("the scout", () => {
 
 describe("managers", () => {
   const start = (h: Host, orb: any, assets = ["x:ok-ok", "x:USDC"]) => h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets, side: "buy", qty: QTY } } });
-  const said = async (h: Host, id: number) => (await h.call("GET", `/missions/${id}/chat`)).body;
+  // The chat and the manager's answers are the mission's journal now (build plan 6.7a: the route that held them is gone).
+  // The manager's state is its row, read as the other reads of this file read the database.
+  const said = async (h: Host, id: number) => {
+    const journal = (await h.call("GET", `/missions/${id}/journal`)).body as { seq: number; type: string; at: number; content: Record<string, unknown> }[];
+    const messages = journal
+      .filter((e) => ["chat", "manager.said", "manager.failed"].includes(e.type))
+      .map((e) => ({ seq: e.seq, type: e.type, at: e.at, ...e.content }));
+    const db = new Database(join(h.dir, "agentix.db"), { readonly: true });
+    try {
+      return { manager: db.query("SELECT state, seen_seq FROM managers WHERE id = ?").get(id) as any, messages };
+    } finally {
+      db.close();
+    }
+  };
 
   test("a mission's fill wakes its manager, which says so, once", async () => {
     const { h, orb } = await setup();
@@ -269,7 +282,7 @@ describe("managers", () => {
     await until(async () => (await h.call("GET", `/missions/${m.id}`)).body.state === "closed", 8000, "the close");
     await until(async () => (await said(h, m.id)).manager.state === "ended", 8000, "ended");
     const db = new Database(join(dir, "agentix.db"), { readonly: true });
-    expect((db.query("SELECT started_by FROM actions WHERE effect = 'close'").get() as { started_by: string }).started_by).toBe("manager");
+    expect((db.query("SELECT started_by FROM actions WHERE effect = 'close'").get() as { started_by: string }).started_by).toBe("scout");
     db.close();
   });
 

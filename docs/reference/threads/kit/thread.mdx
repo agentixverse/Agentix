@@ -3,7 +3,7 @@ title: "thread"
 description: "thread(definition) is the default export of a thread."
 ---
 
-<Note>**Settled, partly built.** Built in the old host (build plan 6.2b), beside the old kit that the shipped threads use until they are rewritten on this one. Decided 2026-11-14 and not built yet: `on` takes one body, and no room is joined with a `last`. Built in 6.7e. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built in the old host (build plan 6.2b), beside the old kit that the shipped threads use until they are rewritten on this one. Decided 2026-11-14, corrected 2026-11-15, and not built yet: `on` takes the room's list, newest first, and each room is joined with the `last` its listeners named. Built in 6.7e. [How to read the spec](/reference/conventions).</Note>
 
 `thread(definition)` is the default export. It holds the thread's handlers, and nothing it declares: rooms, tools, `listens` and `calls` are declared once, in [the manifest](/reference/threads/manifest).
 
@@ -28,7 +28,7 @@ export default thread({ tools, serves, onRooms, on })
 1. A venue with thousands of pairs publishes only the rooms somebody joined.
 2. A thread whose venue sends it updates publishes each one at once. Any other thread listens to a clock room, reads its venue on each message, and publishes.
 3. When a clock message arrives, a thread answers at once and reads its venue afterwards, so a slow venue doesn't hold up the next message.
-4. What a thread declares is in its manifest only. A room in `listens` is joined when the sandbox starts, and its messages arrive at `on`.
+4. What a thread declares is in its manifest only. A room in `listens` is joined with its declared `last` when the sandbox starts, and its messages arrive at `on`.
 
 ## Example
 
@@ -37,7 +37,7 @@ import { thread, publish } from "agentix:thread";
 
 let mine = [];
 
-// agx.json declares the room "data.noaa.rainfall.{city}", the tool "rainfall_history" and listens: ["clock.5m"].
+// agx.json declares the room "data.noaa.rainfall.{city}", the tool "rainfall_history" and listens: [{ room: "clock.5m", last: 1 }].
 export default thread({
   tools: { rainfall_history: ({ city, from, to }) => history(city, from, to) },
 

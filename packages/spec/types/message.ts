@@ -1,7 +1,7 @@
 /* Made by packages/spec/build.ts from schemas/message.schema.json. Don't edit: run `bun run build` there. */
 
 /**
- * What a room sends: its recent items, or an error.
+ * One body in a fixed envelope. Each new message replaces the last.
  */
 export type Message = AList | AnError;
 
@@ -19,27 +19,17 @@ export interface AList {
    */
   sent: number;
   /**
-   * The list of recent items, oldest first. Absent when the room sends [an error](/reference/threads/errors).
-   */
-  items: AnItem[];
-}
-/**
- * One entry in a room's list.
- */
-export interface AnItem {
-  /**
-   * Unique in its room, chosen by the thread. A closed bar's id is its open time.
-   */
-  id: string;
-  /**
-   * When it was true at its source, in epoch ms.
+   * When the newest item, index 0, was true at its source, in epoch ms.
    */
   time: number;
   /**
-   * When the thread could first know it. Left out when it is the same as `time`. A replay hands items over in this order.
+   * When the thread could first know it. Left out when it is the same as `time`. A replay hands messages over in this order.
    */
   visible_at?: number;
-  body: unknown;
+  /**
+   * The room's list, newest first: index 0 is the latest. Each item fits the room's schema. A new message replaces the last whole.
+   */
+  body: unknown[];
 }
 export interface AnError {
   /**

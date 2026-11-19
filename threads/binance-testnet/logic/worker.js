@@ -7,7 +7,7 @@
  * its store and serving `bars` from it. Its quotes, statement and order reports go out on `clock.5s`.
  */
 import { thread, publish, publishError, Says } from "agentix:thread";
-import { assetsOfWord, barItem, keep, keptBars } from "./market.js";
+import { assetsOfWord, barItem, barList, keep, keptBars } from "./market.js";
 import { assetOf, barsFrom, coinOf, decimalOf, instrumentOf, reportFrom, statementFrom, symbolOf, units, whyFrom } from "./binance.js";
 
 const HOST = "https://testnet.binance.vision";
@@ -210,6 +210,10 @@ async function cancel(a, env) {
 }
 
 // ── what it says on the clock: its statement, its quotes, and every order that changed ──
+/** How many recent reports the orders report room's list holds. The thread decides (rooms rule 5). */
+const RECENT_REPORTS = 50;
+let recentReports = [];
+
 async function sayReports(env) {
   const r = await recorded(env);
   const reports = [];
@@ -220,14 +224,18 @@ async function sayReports(env) {
     reports.push(report);
     await record(env, (x) => ({ ...x, orders: { ...x.orders, [id]: { ...x.orders[id], done: true } } }));
   }
-  if (reports.length) publish("orders.{orb}.report", reports.map((x) => ({ id: `${x.action_id}:${x.state}`, time: x.at ?? Date.now(), body: x })));
+  if (!reports.length) return;
+  // The room's list is the recent reports, newest first: a new one goes at index 0, so a slow listener that
+  // missed a message still finds it in the next (orders report rule 1).
+  recentReports = [...reports.reverse(), ...recentReports].slice(0, RECENT_REPORTS);
+  publish("orders.{orb}.report", recentReports, { time: recentReports[0].at ?? Date.now() });
 }
 
 async function sayStatement(env) {
   const began = Date.now();
   try {
     const s = await statement(env, began);
-    publish("statement.{orb}", [{ id: `${s.as_of}:${s.next ?? ""}`, time: s.as_of, body: s }]);
+    publish("statement.{orb}", [s], { time: s.as_of });
   } catch (e) {
     if (e instanceof Says && e.kind) publishError("statement.{orb}", e);
   }
@@ -271,7 +279,7 @@ async function heardKline(env, message) {
     const item = barItem(k.t, step, { open: Number(k.o), high: Number(k.h), low: Number(k.l), close: Number(k.c), volume: Number(k.v) });
     await keep(env.store, { assets, interval: k.i }, [item]);
     const list = await bars({ assets, interval: k.i, from: k.t - (r.last - 1) * step, to: k.t + step }, env);
-    publish(r.name, list.slice(-r.last));
+    publish(r.name, ...barList(list, r.last));
   }
 }
 
@@ -280,7 +288,7 @@ async function onClock(env) {
   for (const r of rooms) {
     if (!r.name.endsWith(".quote")) continue;
     const q = await quote({ assets: assetsOfWord(r.assets) }, Date.now()).catch(() => null);
-    if (q) publish(r.name, [{ id: String(q.as_of), time: q.as_of, body: q }]);
+    if (q) publish(r.name, [q], { time: q.as_of });
   }
   await sayReports(env).catch(() => {});
 }
@@ -290,7 +298,7 @@ export default thread({
     instruments: () => instruments(),
     quote: (input) => quote(input, Date.now()),
     depth: (input) => depth(input, Date.now()),
-    bars: async (input, env) => ({ items: await bars(input, env), simulated: true }),
+    bars: async (input, env) => ({ items: (await bars(input, env)).map(({ time, visible_at, body }) => ({ time, ...(visible_at !== undefined ? { visible_at } : {}), body })).reverse(), simulated: true }),
     status: (input, env) => status(input, env),
     statement: (_input, env) => statement(env, Date.now()),
     trade,
@@ -300,7 +308,7 @@ export default thread({
     rooms = next;
     await follow(env);
   },
-  async on(room, _items, env) {
+  async on(room, _ticks, env) {
     if (room === "clock.5s") await onClock(env);
   },
 });

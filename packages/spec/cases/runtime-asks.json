@@ -353,7 +353,9 @@
                   "kind": "no_stop",
                   "message": "mission 1 holds binance:SOL/binance:USDT with no stop resting: stop not reached: its entry filled, and the pass hasn't sent its stop"
                 },
-                "to": "scout"
+                "to": "scout",
+                "title": "buy",
+                "values": {}
               }
             }
           }

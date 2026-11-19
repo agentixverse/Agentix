@@ -24,15 +24,20 @@ describe("the schemas convert, and serialize back to JSON Schema", () => {
 });
 
 describe("x-strip, loose and strict objects", () => {
-  test("an x-strip object strips the keys it doesn't name", () => {
-    const stripped = schemaIds().filter((id) => root(id)["x-strip"] === true);
-    expect(stripped.length).toBeGreaterThan(0);
-    for (const id of stripped) {
-      const r = root(id);
-      const value = instanceOf(r, r, "full") as Json;
-      const parsed = SHAPES[id]!.safeParse({ ...value, zz_extra: 1 });
-      expect({ id, ok: parsed.success, kept: parsed.success && "zz_extra" in (parsed.data as Json) }).toEqual({ id, ok: true, kept: false });
-    }
+  test("no schema marks an object x-strip: every closed object refuses an unknown key", () => {
+    const marked: string[] = [];
+    const walk = (n: unknown, id: string): void => {
+      if (Array.isArray(n)) return n.forEach((x) => walk(x, id));
+      if (n === null || typeof n !== "object") return;
+      if ((n as Json)["x-strip"] !== undefined) marked.push(id);
+      for (const v of Object.values(n as Json)) walk(v, id);
+    };
+    for (const id of schemaIds()) walk(root(id), id);
+    expect([...new Set(marked)]).toEqual([]);
+  });
+
+  test("a quote with a key it doesn't name is refused, not stripped", () => {
+    expect(SHAPES["room.quote"]!.safeParse({ bid: "1", ask: "2", as_of: 1, venue_note: "hi" }).success).toBe(false);
   });
 
   test("a looseObject keeps the keys it doesn't name", () => {

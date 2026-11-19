@@ -271,29 +271,33 @@ describe("what can go wrong at the venue", () => {
     checkInvariants(dir, orb.id);
   }, budget(1));
 
-  test("the request is lost: asked, not found, failed, the mission ends and frees the pair", async () => {
+  test("the request is lost: asked, not found, failed, the mission keeps looking", async () => {
     const { h, orb, dir } = await setup();
     const m = (await start(h, orb, ["x:lost_request-ok", "x:USDC"])).body;
-    await settled(h, m.id, "closed");
-    expect((await mission(h, m.id)).actions[0].state).toBe("failed");
+    // missions.mdx:45 (rule 9) and context/reports/6.7c.md:26 (D4): a failed first entry keeps the mission in exploring.
+    await until(async () => (await mission(h, m.id)).actions[0].state === "failed", 8000, "action failed");
+    expect((await mission(h, m.id)).state).toBe("exploring");
     expect(venue(dir, orb.id).positions[JSON.stringify(["x:lost_request-ok", "x:USDC"])]).toBeUndefined();
-    expect((await start(h, orb, ["x:lost_request-ok", "x:USDC"])).status).toBe(201);
+    expect((await start(h, orb, ["x:lost_request-ok", "x:USDC"])).status).toBe(409);
     checkInvariants(dir, orb.id);
   }, budget(1));
 
   test("a slow message, answered not found, then arrives: refused by the burned id", async () => {
     const { h, orb, dir } = await setup();
     const m = (await start(h, orb, ["x:slow-ok", "x:USDC"])).body;
-    await settled(h, m.id, "closed");
+    // missions.mdx:45 (rule 9) and context/reports/6.7c.md:26 (D4): stays exploring after not_found.
+    await until(async () => (await mission(h, m.id)).actions[0].state === "failed", 8000, "action failed");
+    expect((await mission(h, m.id)).state).toBe("exploring");
     await Bun.sleep(900);
     expect(venue(dir, orb.id).executed[(await mission(h, m.id)).actions[0].id]).toBeUndefined();
     checkInvariants(dir, orb.id);
   }, budget(1));
 
-  test("the venue rejects the entry: the mission ends with no fills and frees the pair", async () => {
+  test("the venue rejects the entry: the mission keeps looking with no fills", async () => {
     const { h, orb, dir } = await setup();
     const m = (await start(h, orb, ["x:reject-ok", "x:USDC"])).body;
-    expect(m.state).toBe("closed");
+    // missions.mdx:45 (rule 9) and context/reports/6.7c.md:26 (D4): a rejected first entry keeps the mission in exploring.
+    expect(m.state).toBe("exploring");
     expect(m.position).toBe("0");
     checkInvariants(dir, orb.id);
   }, budget(0));
@@ -597,8 +601,8 @@ describe("crashes", () => {
     const { dir, threads, h, orb } = await setup({ SWEEP_MS: "100000" });
     await h.kill();
     const db = new Database(join(dir, "agentix.db"));
-    db.run(`INSERT INTO missions (sector_id, orb_id, thread_id, assets, display, started_by, state, entry_tried, command_id, command_hash, created_at)
-            VALUES (1, ${orb.id}, ${orb.threads.find((t: any) => t.name === "fault-dex").id}, '["x:ok-ok","x:USDC"]', 'ok-ok/USDC', 'user', 'opening', 1, 'x', 'x', 1)`);
+    db.run(`INSERT INTO missions (sector_id, orb_id, thread_id, assets, display, started_by, state, command_id, command_hash, created_at)
+            VALUES (1, ${orb.id}, ${orb.threads.find((t: any) => t.name === "fault-dex").id}, '["x:ok-ok","x:USDC"]', 'ok-ok/USDC', 'user', 'exploring', 'x', 'x', 1)`);
     db.run(`INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, trade, state, started_by, created_at)
             VALUES ('act_never', 1, ${orb.id}, 1, ${orb.threads.find((t: any) => t.name === "fault-dex").id}, 'trade', 'open', '{"spot":{"assets":["x:ok-ok","x:USDC"],"side":"buy","qty":{"amount":"10","asset":"paper:eth","decimals":0},"type":"market"}}', 'requested', 'user', 1)`);
     db.close();
@@ -613,8 +617,8 @@ describe("crashes", () => {
     const { dir, threads, h, orb } = await setup({ SWEEP_MS: "100000" });
     await h.kill();
     const db = new Database(join(dir, "agentix.db"));
-    db.run(`INSERT INTO missions (sector_id, orb_id, thread_id, assets, display, started_by, state, entry_tried, command_id, command_hash, created_at)
-            VALUES (1, ${orb.id}, ${orb.threads.find((t: any) => t.name === "fault-dex").id}, '["x:ok-ok","x:USDC"]', 'ok-ok/USDC', 'user', 'opening', 0, 'y', 'y', 1)`);
+    db.run(`INSERT INTO missions (sector_id, orb_id, thread_id, assets, display, started_by, state, command_id, command_hash, created_at)
+            VALUES (1, ${orb.id}, ${orb.threads.find((t: any) => t.name === "fault-dex").id}, '["x:ok-ok","x:USDC"]', 'ok-ok/USDC', 'user', 'exploring', 'y', 'y', 1)`);
     db.close();
     const b = await host(dir, threads);
     expect((await b.call("GET", "/missions/1")).body.state).toBe("closed");
@@ -667,7 +671,8 @@ describe("a thread that can't answer at boot", () => {
     expect(m.actions[0].state).toBe("unknown");
     const done = (await h.call("POST", `/actions/${id}/write_off`, { note: "that venue is gone" })).body;
     expect(done.state).toBe("failed");
-    expect((await mission(h, m.id)).state).toBe("closed");
+    // missions.mdx:45 (rule 9) and context/reports/6.7c.md:26 (D4): writing off an unknown entry keeps the mission in exploring.
+    expect((await mission(h, m.id)).state).toBe("exploring");
     expect((await h.call("POST", `/actions/${id}/write_off`, { note: "again" })).status).toBe(409);
     const journal = (await h.call("GET", `/sectors/${sector.id}/journal`)).body;
     expect(journal.find((e: any) => e.type === "action.written_off").by.kind).toBe("user");
@@ -755,7 +760,7 @@ describe("what's committed on an orb", () => {
   // A fill goes into the journal and the books together, as the door's record of it does.
   const fill = (actionId: string, missionId: number, amount: string, asset = "paper:eth") => {
     const qty = { amount, asset, decimals: 0 };
-    const seq = append(db, { sector_id: 1, type: "fill", by: { kind: "thread" }, cause: actionId, content: { action_id: actionId, mission_id: missionId, assets: ["x:A", "x:B"], trade: { spot: { assets: ["x:A", "x:B"], side: "buy", qty, type: "market" } }, qty, price: "100", simulated: true } });
+    const seq = append(db, { sector_id: 1, mission_id: missionId, type: "fill", by: { kind: "door" }, cause: actionId, content: { action_id: actionId, mission_id: missionId, assets: ["x:A", "x:B"], trade: { spot: { assets: ["x:A", "x:B"], side: "buy", qty, type: "market" } }, qty, price: "100", simulated: true } });
     post(db, { sectorId: 1, orbId: 1, seq, entry: `fill:${actionId}:${seq}`, legs: fillLegs({ missionId, opens: true, qty }) });
   };
 

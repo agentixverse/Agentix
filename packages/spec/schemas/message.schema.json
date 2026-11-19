@@ -21,49 +21,29 @@
           "maximum": 9007199254740991,
           "description": "When it was published."
         },
-        "items": {
+        "time": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "When the newest item, index 0, was true at its source, in epoch ms."
+        },
+        "visible_at": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "When the thread could first know it. Left out when it is the same as `time`. A replay hands messages over in this order."
+        },
+        "body": {
           "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string",
-                "minLength": 1,
-                "description": "Unique in its room, chosen by the thread. A closed bar's id is its open time."
-              },
-              "time": {
-                "type": "integer",
-                "exclusiveMinimum": 0,
-                "maximum": 9007199254740991,
-                "description": "When it was true at its source, in epoch ms."
-              },
-              "visible_at": {
-                "description": "When the thread could first know it. Left out when it is the same as `time`. A replay hands items over in this order.",
-                "type": "integer",
-                "exclusiveMinimum": 0,
-                "maximum": 9007199254740991
-              },
-              "body": {
-                "description": "The data, fitting the room's schema."
-              }
-            },
-            "required": [
-              "id",
-              "time",
-              "body"
-            ],
-            "additionalProperties": false,
-            "title": "An item",
-            "description": "One entry in a room's list."
-          },
-          "description": "The list of recent items, oldest first. Absent when the room sends [an error](/reference/threads/errors)."
+          "description": "The room's list, newest first: index 0 is the latest. Each item fits the room's schema. A new message replaces the last whole."
         }
       },
       "required": [
         "room",
         "source",
         "sent",
-        "items"
+        "time",
+        "body"
       ],
       "additionalProperties": false,
       "title": "a list"
@@ -102,7 +82,7 @@
     }
   ],
   "title": "A message",
-  "description": "What a room sends: its recent items, or an error.",
+  "description": "One body in a fixed envelope. Each new message replaces the last.",
   "$defs": {
     "error_body": {
       "type": "object",

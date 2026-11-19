@@ -32,7 +32,7 @@ The cases are on [capabilities](/reference/threads/capabilities/overview#refused
 - **`transfer: { assets: ["*"] }`** is refused because every asset must be named.
 - **`spot` with `short` sides** is refused because `spot` only opens long: shorting is a mode of its own.
 - **`intervals: ["1M"]`** is refused because a month has no one length.
-- **A room outside a thread's own name** is refused because a thread publishes only under its own name. **A room with `max` and no `body`** is refused because a room's body is checked against its schema.
+- **A room outside a thread's own name** is refused because a thread publishes only under its own name. **A room with no `body`** is refused because each item of a room's list is checked against its schema.
 - **A call to `binance.trade`** is refused because only the door calls a tool that moves money.
 - **A host with no scheme** is refused so you can see whether it is encrypted. **A host with a path** is refused because nothing checks a path, so it would promise too much. **A host that isn't `http` or `https`** is refused, and a WebSocket counts as its origin.
 

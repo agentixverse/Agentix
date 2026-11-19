@@ -102,6 +102,5 @@
     "state"
   ],
   "additionalProperties": false,
-  "title": "A transfer report",
-  "x-strip": true
+  "title": "A transfer report"
 }

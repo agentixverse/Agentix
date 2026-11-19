@@ -21,10 +21,20 @@ pub fn turn(run: &mut Run, id: NodeId) -> Act {
         Some(Err(why)) => return Act::CantSay { formula: pass.unwrap_or_default().to_string(), why },
     }
     if block.get("notify") == Some(&Value::Bool(true)) {
-        let number = run.node(id).number.clone();
-        let tries = run.props(&number).runs as u32;
-        let ask = Ask { id: run.ask_id(&number, tries), mission: run.m.id, block: run.block_key(&number), to: To::Scout, body: json!({ "notify": true, "on": on, "directions": block.get("directions").cloned().unwrap_or(Value::Null) }) };
-        run.outbox.push(ask);
+        // A note is a `block.notified` entry in the journal. It never wakes the scout, and nothing merges or drops it (agent-channel
+        // rules 3 to 5, decision 27): the scout reads its notes when it wants.
+        let node = run.node(id);
+        let number = node.number.clone();
+        let mut content = json!({ "block": number, "values": run.evidence(id) });
+        if let Some(title) = &node.title {
+            content["title"] = json!(title);
+        }
+        if let Some(directions) = block.get("directions") {
+            content["directions"] = directions.clone();
+        }
+        let key = run.block_key(&number);
+        let entry = Ask { id: format!("journal.{}.block.notified.{}.{key}", run.step.event, run.m.id), mission: run.m.id, block: key, to: To::Journal, body: json!({ "type": "block.notified", "content": content }) };
+        run.outbox.push(entry);
     }
     Act::Pass
 }

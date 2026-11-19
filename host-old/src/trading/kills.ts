@@ -2,7 +2,8 @@ import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { rows } from "@agentix/kernel";
 import type { Level } from "./engine";
-import { append, BY_KINDS, type By, KILL_LEVELS, KillEntry, KillScope } from "./journal";
+import { BY_KINDS } from "@agentix/spec";
+import { append, type By, KILL_LEVELS, KillEntry, KillScope } from "./journal";
 
 // The kill switch (docs/reference/laws/kill-switch.mdx). One way to stop, for every reason: a kill has a
 // scope, a level, a registered reason and the lifter that reason fixes. Kills are journal entries,
@@ -25,19 +26,19 @@ export const REASONS = {
   /** You press it. */
   pressed: { raisedBy: ["user"], scopes: ["sector", "orb", "release", "strategy", "mission"], levels: LEVELS, lifter: "you" },
   /** A threshold with effect `reduce`: it lifts when the threshold clears. */
-  threshold_reduce: { raisedBy: ["reflex"], scopes: ["sector"], levels: ["reduce"], lifter: "condition" },
+  threshold_reduce: { raisedBy: ["host"], scopes: ["sector"], levels: ["reduce"], lifter: "condition" },
   /** A threshold with effect `flatten`: closing everything was its call; reopening is yours. */
-  threshold_flatten: { raisedBy: ["reflex"], scopes: ["sector"], levels: ["flatten"], lifter: "you" },
+  threshold_flatten: { raisedBy: ["host"], scopes: ["sector"], levels: ["flatten"], lifter: "you" },
   /** A trade's position the venue doesn't agree with: its automatic actions freeze until the venue or you settle it. */
-  position_disputed: { raisedBy: ["reflex"], scopes: ["mission"], levels: ["freeze"], lifter: "condition" },
+  position_disputed: { raisedBy: ["host"], scopes: ["mission"], levels: ["freeze"], lifter: "condition" },
   /** No statement from the platform: no new risk, and only closes you start. A statement arriving lifts it. */
-  no_statement: { raisedBy: ["reflex"], scopes: ["orb"], levels: ["reduce"], lifter: "condition" },
+  no_statement: { raisedBy: ["host"], scopes: ["orb"], levels: ["reduce"], lifter: "condition" },
   /** A position Agentix never opened: never adopted. It lifts when it is gone, or you mark it outside Agentix's care. */
-  foreign_position: { raisedBy: ["reflex"], scopes: ["orb"], levels: ["reduce"], lifter: "condition" },
+  foreign_position: { raisedBy: ["host"], scopes: ["orb"], levels: ["reduce"], lifter: "condition" },
   /** Money nobody has explained, found by reconciliation: it lifts when suspense clears. */
-  unexplained_money: { raisedBy: ["reflex"], scopes: ["orb"], levels: ["reduce"], lifter: "condition" },
+  unexplained_money: { raisedBy: ["host"], scopes: ["orb"], levels: ["reduce"], lifter: "condition" },
   /** Something the compliance officer, or an outside assistant you connected, thinks is wrong. Either can stop things, and only you lift it. */
-  finding: { raisedBy: ["compliance", "assistant"], scopes: ["orb", "sector"], levels: ["reduce", "freeze"], lifter: "you" },
+  finding: { raisedBy: ["compliance"], scopes: ["orb", "sector"], levels: ["reduce", "freeze"], lifter: "you" },
   /** A thread not answering: it lifts when it answers, or at a restart. */
   unanswering: { raisedBy: ["host"], scopes: ["orb"], levels: ["reduce"], lifter: "condition" },
   /** A thread says its login is the trouble: it lifts when a call succeeds, or at a restart. */
@@ -62,7 +63,7 @@ export type Kill = z.infer<typeof Kill> & { by: By["kind"] };
 export class KillRefused extends Error {}
 
 // Agents can stop things and never start them: no flatten, and no lifting (rule 7).
-const AGENTS: readonly By["kind"][] = ["scout", "manager", "compliance", "assistant"];
+const AGENTS: readonly By["kind"][] = ["scout", "compliance"];
 
 const scopeKey = (s: KillScope) => (s.kind === "tradespace" ? "tradespace" : s.kind === "release" ? `release-${s.hash}` : `${s.kind}-${s.id}`);
 
@@ -104,7 +105,7 @@ export function raiseKill(
   const standing = standingKills(db, sectorId).find((x) => x.id === id);
   if (standing) return standing;
   const kill = { id, reason: k.reason, scope: k.scope, level, why: k.why };
-  append(db, { sector_id: sectorId, type: "kill", by, content: kill });
+  append(db, { sector_id: sectorId, mission_id: k.scope.kind === "mission" ? k.scope.id : null, type: "kill", by, content: kill });
   return { ...kill, by: by.kind };
 }
 
@@ -124,7 +125,7 @@ export function liftKill(db: Database, sectorId: number, id: string, why: string
     throw new KillRefused(`this one ends on its own: ${k.why}. Lifting it by hand would bring it straight back, or be unsafe`);
   }
   if (how === "conditionMet" && lifter !== "condition") throw new KillRefused(`a ${k.reason} kill is lifted by you`);
-  append(db, { sector_id: sectorId, type: "kill.lifted", by, content: { id, why } });
+  append(db, { sector_id: sectorId, mission_id: k.scope.kind === "mission" ? k.scope.id : null, type: "kill.lifted", by, content: { id, why } });
   return true;
 }
 

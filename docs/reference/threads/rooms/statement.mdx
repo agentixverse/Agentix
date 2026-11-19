@@ -5,7 +5,7 @@ description: "The room statement.{orb} carries the newest statement of the orb's
 
 import Body from "/snippets/schema/room.statement.mdx";
 
-<Note>**Settled, partly built.** Published on the kit by `binance-testnet` on `clock.5s`, and by the paper venue on a paper orb, and heard by reconciliation (build plan 6.2c). Its shape under the 2026-11-14 decision waits for build plan 6.7e's spike table. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Published on the kit by `binance-testnet` on `clock.5s`, and by the paper venue on a paper orb, and heard by reconciliation (build plan 6.2c). The message as a list of statements, newest first, is build plan 6.7e: the schema is written, the threads are not yet. [How to read the spec](/reference/conventions).</Note>
 
 The statement room carries the newest [statement](/reference/threads/tools/statement) of one orb's account. It is private to that orb.
 
@@ -13,7 +13,7 @@ The statement room carries the newest [statement](/reference/threads/tools/state
 
 Room: `statement.{orb}`
 
-Body: [a statement](/reference/threads/tools/statement#schema).
+Body: a list of [statements](/reference/threads/tools/statement#schema), newest first.
 
 ## Fields
 
@@ -29,7 +29,7 @@ The envelope's fields, in this room:
 
 ## Rules
 
-1. The newest statement is the room's one message.
+1. The newest statement, `body[0]`, is the whole truth of the account. Reconciliation reads it and nothing older.
 2. A statement's `lines` can repeat from one statement to the next. Agentix records each line once.
 3. A statement's `as_of` is no later than when the read began.
 4. A thread that declares `statement` and publishes none for 3 minutes leaves its orb [unverified](/reference/laws/reconciliation#what-each-case-becomes).

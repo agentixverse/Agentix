@@ -35,7 +35,7 @@ export interface ComposerCommit {
      */
     block: string;
     /**
-     * The door for an order; the scout for a note or a question; the journal for a report such as `block.failed`.
+     * The door for an order; the scout for a question or an error; the journal for notes and reports such as `block.failed`.
      */
     to: "door" | "scout" | "journal";
     body: unknown;

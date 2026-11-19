@@ -17,7 +17,7 @@ import { setOutsideCare, statementRead } from "../tradespace/orbs";
 // readings, so they must be of one moment: nothing unanswered before the read, and no action
 // started since. A stop still waiting at the venue is no such thing: open_orders says where it stands.
 
-const REFLEX: By = { kind: "reflex" };
+const HOST: By = { kind: "host" };
 const USER: By = { kind: "user" };
 // One failed read is a slow thread. Three in a row is an orb nobody can check.
 const MISSES_BEFORE_UNVERIFIED = 3;
@@ -50,7 +50,7 @@ function heldIn(d: Database, missionId: number) {
 /** Sets a mission's position to what the venue holds, and closes it if that is nothing. */
 export function correctPosition(d: Database, m: z.infer<typeof MissionRow>, by_: bigint, against: string, content: object, by: By) {
   const money = { ...heldIn(d, m.id)!, amount: String(by_) };
-  const seq = append(d, { sector_id: m.sector_id, type: "reconcile.position", by, cause: String(m.id), content: { mission_id: m.id, moved: money, ...content } });
+  const seq = append(d, { sector_id: m.sector_id, mission_id: m.id, type: "reconcile.position", by, cause: String(m.id), content: { mission_id: m.id, moved: money, ...content } });
   post(d, { sectorId: m.sector_id, orbId: m.orb_id, seq, entry: `position:${m.id}:${seq}`, legs: [{ account: accounts.position(m.id), money }, { account: against, money: negate(money) }] });
   settleMission(d, m.id, by);
 }
@@ -76,7 +76,7 @@ function checkPositions(d: Database, orb: { id: number; sector_id: number }, s: 
     const venue = stated(d, s, m);
     const id = `position_disputed:mission-${m.id}`;
     if (venue >= have) {
-      liftKill(d, orb.sector_id, id, "the venue holds it again", REFLEX, "conditionMet");
+      liftKill(d, orb.sector_id, id, "the venue holds it again", HOST, "conditionMet");
       continue;
     }
     const gone = have - venue;
@@ -84,23 +84,23 @@ function checkPositions(d: Database, orb: { id: number; sector_id: number }, s: 
     const line = asset && explaining.find((x) => x.asset === asset.asset && x.amount === String(-gone));
     if (line) {
       // The venue said why: a liquidation, or a close on its website. The trade ends there.
-      correctPosition(d, m, -gone, accounts.platform, { why: "a line on the venue's statement explains it" }, REFLEX);
+      correctPosition(d, m, -gone, accounts.platform, { why: "a line on the venue's statement explains it" }, HOST);
       continue;
     }
     if (!standingKills(d, orb.sector_id).some((k) => k.id === id)) {
-      append(d, { sector_id: orb.sector_id, type: "reconcile.disputed", by: REFLEX, cause: String(m.id), content: { mission_id: m.id, ours: String(have), venue: String(venue), as_of: s.as_of } });
-      raiseKill(d, orb.sector_id, { reason: "position_disputed", scope: { kind: "mission", id: m.id }, why: `we hold ${have} of ${m.display}, and the venue says ${venue}` }, REFLEX);
+      append(d, { sector_id: orb.sector_id, mission_id: m.id, type: "reconcile.disputed", by: HOST, cause: String(m.id), content: { mission_id: m.id, ours: String(have), venue: String(venue), as_of: s.as_of } });
+      raiseKill(d, orb.sector_id, { reason: "position_disputed", scope: { kind: "mission", id: m.id }, why: `we hold ${have} of ${m.display}, and the venue says ${venue}` }, HOST);
     }
   }
   // A position Agentix never opened is never adopted: no new risk, until you decide.
   const outside: string[] = JSON.parse(orbFacts(d, orb.id).outside_care ?? "[]");
   const foreign = new Set(s.positions.filter((p) => !outside.includes(assetsKey(p.assets)) && BigInt(p.qty.amount) > (ours.get(`${assetsKey(p.assets)} ${p.side}`) ?? 0n)).map((p) => assetsKey(p.assets)));
   for (const p of s.positions) {
-    if (foreign.has(assetsKey(p.assets))) raiseKill(d, orb.sector_id, { reason: "foreign_position", scope: { kind: "orb", id: orb.id }, detail: assetsKey(p.assets), why: `the venue holds ${p.qty.amount} of ${assetsText(p.assets)}, and no trade here opened it` }, REFLEX);
+    if (foreign.has(assetsKey(p.assets))) raiseKill(d, orb.sector_id, { reason: "foreign_position", scope: { kind: "orb", id: orb.id }, detail: assetsKey(p.assets), why: `the venue holds ${p.qty.amount} of ${assetsText(p.assets)}, and no trade here opened it` }, HOST);
   }
   for (const k of standingKills(d, orb.sector_id)) {
     const prefix = `foreign_position:orb-${orb.id}:`;
-    if (k.id.startsWith(prefix) && !foreign.has(k.id.slice(prefix.length))) liftKill(d, orb.sector_id, k.id, "it is gone, or outside Agentix's care", REFLEX, "conditionMet");
+    if (k.id.startsWith(prefix) && !foreign.has(k.id.slice(prefix.length))) liftKill(d, orb.sector_id, k.id, "it is gone, or outside Agentix's care", HOST, "conditionMet");
   }
 }
 
@@ -129,7 +129,7 @@ function applyStatement(d: Database, orb: { id: number; sector_id: number }, s: 
       if (opened.has(line.id)) continue; // the opening balance already holds it
       if (d.query("SELECT 1 FROM postings WHERE entry = ? LIMIT 1").get(`line:${orb.id}:${line.id}`)) continue; // a statement repeats its recent lines
       explaining.push(...line.moved);
-      const seq = append(d, { sector_id: orb.sector_id, type: "reconcile.posted", by: REFLEX, content: { orb_id: orb.id, line } });
+      const seq = append(d, { sector_id: orb.sector_id, mission_id: null, type: "reconcile.posted", by: HOST, content: { orb_id: orb.id, line } });
       const legs: Leg[] = line.moved.flatMap((m) => [{ account: accounts.asset(m.asset), money: m }, { account: counterAccount(line.kind), money: negate(m) }]);
       post(d, { sectorId: orb.sector_id, orbId: orb.id, seq, entry: `line:${orb.id}:${line.id}`, legs });
     }
@@ -141,7 +141,7 @@ function applyStatement(d: Database, orb: { id: number; sector_id: number }, s: 
   const off = books.differences(new Amounts().addAll(s.balances.map(Money.from))).filter((d_) => !untouched.has(d_.asset));
   if (opening) {
     // Where the account stands when Agentix first looks. Nothing to compare it with.
-    const seq = append(d, { sector_id: orb.sector_id, type: "reconcile.baseline", by: REFLEX, content: { orb_id: orb.id, balances: s.balances, as_of: s.as_of, lines: (s.lines ?? []).map((l) => l.id) } });
+    const seq = append(d, { sector_id: orb.sector_id, mission_id: null, type: "reconcile.baseline", by: HOST, content: { orb_id: orb.id, balances: s.balances, as_of: s.as_of, lines: (s.lines ?? []).map((l) => l.id) } });
     const legs: Leg[] = off.flatMap(({ asset, want, got }) => {
       const money = { amount: String(BigInt(got) - BigInt(want)), asset, decimals: decimals.get(asset)! };
       return [{ account: accounts.asset(asset), money }, { account: accounts.external, money: negate(money) }];
@@ -150,11 +150,11 @@ function applyStatement(d: Database, orb: { id: number; sector_id: number }, s: 
   } else {
     for (const { asset, want, got } of off) {
       const money = { amount: String(BigInt(got) - BigInt(want)), asset, decimals: decimals.get(asset)! };
-      const seq = append(d, { sector_id: orb.sector_id, type: "reconcile.unexplained", by: REFLEX, cause: `reconcile:${orb.id}:${asset}`, content: { orb_id: orb.id, asset, expected: String(want), reported: String(got), as_of: s.as_of } });
+      const seq = append(d, { sector_id: orb.sector_id, mission_id: null, type: "reconcile.unexplained", by: HOST, cause: `reconcile:${orb.id}:${asset}`, content: { orb_id: orb.id, asset, expected: String(want), reported: String(got), as_of: s.as_of } });
       post(d, { sectorId: orb.sector_id, orbId: orb.id, seq, entry: `suspense:${orb.id}:${seq}`, legs: [{ account: accounts.asset(asset), money }, { account: accounts.suspense, money: negate(money) }] });
-      raiseKill(d, orb.sector_id, { reason: "unexplained_money", scope: { kind: "orb", id: orb.id }, why: `${asset} is ${got}, and the record explains ${want}` }, REFLEX);
+      raiseKill(d, orb.sector_id, { reason: "unexplained_money", scope: { kind: "orb", id: orb.id }, why: `${asset} is ${got}, and the record explains ${want}` }, HOST);
     }
-    liftIfClear(d, orb, REFLEX);
+    liftIfClear(d, orb, HOST);
   }
   checkPositions(d, orb, s, explaining);
   statementRead(d, orb.id, s.next ?? "");
@@ -215,7 +215,7 @@ export async function statementHeard(d: Database, sandboxes: Pick<Sandboxes, "st
   try {
     asks = d.transaction(() => {
       const answer = applyStatement(d, orb, statement, untouched);
-      liftKill(d, orb.sector_id, `no_statement:orb-${orb.id}`, "a statement arrived", REFLEX, "conditionMet");
+      liftKill(d, orb.sector_id, `no_statement:orb-${orb.id}`, "a statement arrived", HOST, "conditionMet");
       return answer;
     }).immediate();
   } catch (error) {
@@ -237,7 +237,7 @@ export function noticeSilence(d: Database, sandboxes: Pick<Sandboxes, "statement
   if (since !== null && now - since <= sandboxes.gateMaxMs) heard.set(orb.id, now);
   const quiet = since !== null ? now - since > sandboxes.gateMaxMs : now - heard.get(orb.id)! > dueMs;
   if (!quiet) return;
-  d.transaction(() => raiseKill(d, orb.sector_id, { reason: "no_statement", scope: { kind: "orb", id: orb.id }, why: `no statement for ${Math.round((now - heard.get(orb.id)!) / 1000)} seconds` }, REFLEX)).immediate();
+  d.transaction(() => raiseKill(d, orb.sector_id, { reason: "no_statement", scope: { kind: "orb", id: orb.id }, why: `no statement for ${Math.round((now - heard.get(orb.id)!) / 1000)} seconds` }, HOST)).immediate();
 }
 
 /** You looked. What sits in suspense is yours, on the record under your name, and the kill ends on that. */
@@ -245,7 +245,7 @@ export function acceptBalances(d: Database, orb: { id: number; sector_id: number
   d.transaction(() => {
     const held = suspenseOf(d, orb.id);
     if (held.length) {
-      const seq = append(d, { sector_id: orb.sector_id, type: "reconcile.accepted", by: USER, content: { orb_id: orb.id, moved: held } });
+      const seq = append(d, { sector_id: orb.sector_id, mission_id: null, type: "reconcile.accepted", by: USER, content: { orb_id: orb.id, moved: held } });
       post(d, { sectorId: orb.sector_id, orbId: orb.id, seq, entry: `accepted:${orb.id}:${seq}`, legs: held.flatMap((m) => [{ account: accounts.suspense, money: negate(m) }, { account: accounts.external, money: m }]) });
     }
     liftIfClear(d, orb, USER);

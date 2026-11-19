@@ -5,8 +5,66 @@ description: "The room journal.<sector>.<mission> carries one mission's journal,
 
 import Head from "/snippets/schema/journal.head.mdx";
 import Entry from "/snippets/schema/room.journal.mdx";
+import JournalCheckinDue from "/snippets/schema/journal.checkin-due.mdx";
+import JournalExpectationDrifted from "/snippets/schema/journal.expectation-drifted.mdx";
+import JournalExpectationMissed from "/snippets/schema/journal.expectation-missed.mdx";
+import JournalExpectationReport from "/snippets/schema/journal.expectation-report.mdx";
+import JournalTemplateApproved from "/snippets/schema/journal.template-approved.mdx";
+import JournalTemplateProposed from "/snippets/schema/journal.template-proposed.mdx";
+import JournalTemplateRejected from "/snippets/schema/journal.template-rejected.mdx";
+import JournalUserAnswered from "/snippets/schema/journal.user-answered.mdx";
+import JournalActionWrittenOff from "/snippets/schema/journal.action-written-off.mdx";
+import JournalAdjustmentPosted from "/snippets/schema/journal.adjustment-posted.mdx";
+import JournalAdjustmentProposed from "/snippets/schema/journal.adjustment-proposed.mdx";
+import JournalAdjustmentRefused from "/snippets/schema/journal.adjustment-refused.mdx";
+import JournalAdjustmentRejected from "/snippets/schema/journal.adjustment-rejected.mdx";
+import JournalAgentRead from "/snippets/schema/journal.agent-read.mdx";
+import JournalBlockAsked from "/snippets/schema/journal.block-asked.mdx";
+import JournalBlockCantSay from "/snippets/schema/journal.block-cant-say.mdx";
+import JournalBlockFailed from "/snippets/schema/journal.block-failed.mdx";
+import JournalBlockNotified from "/snippets/schema/journal.block-notified.mdx";
+import JournalBlockUnknown from "/snippets/schema/journal.block-unknown.mdx";
+import JournalBlocked from "/snippets/schema/journal.blocked.mdx";
+import JournalChat from "/snippets/schema/journal.chat.mdx";
+import JournalConnectionMissed from "/snippets/schema/journal.connection-missed.mdx";
+import JournalDeploymentFitted from "/snippets/schema/journal.deployment-fitted.mdx";
+import JournalDeploymentFitting from "/snippets/schema/journal.deployment-fitting.mdx";
+import JournalDeploymentRefused from "/snippets/schema/journal.deployment-refused.mdx";
+import JournalDrill from "/snippets/schema/journal.drill.mdx";
+import JournalEntryLevels from "/snippets/schema/journal.entry-levels.mdx";
+import JournalFillNotApplied from "/snippets/schema/journal.fill-not-applied.mdx";
+import JournalFill from "/snippets/schema/journal.fill.mdx";
+import JournalIssueChat from "/snippets/schema/journal.issue-chat.mdx";
+import JournalIssueFailed from "/snippets/schema/journal.issue-failed.mdx";
+import JournalIssueOpened from "/snippets/schema/journal.issue-opened.mdx";
+import JournalIssueResolved from "/snippets/schema/journal.issue-resolved.mdx";
+import JournalIssueSaid from "/snippets/schema/journal.issue-said.mdx";
+import JournalKillLifted from "/snippets/schema/journal.kill-lifted.mdx";
+import JournalKill from "/snippets/schema/journal.kill.mdx";
+import JournalMissionClosed from "/snippets/schema/journal.mission-closed.mdx";
+import JournalMissionClosing from "/snippets/schema/journal.mission-closing.mdx";
+import JournalMissionLive from "/snippets/schema/journal.mission-live.mdx";
+import JournalMissionStarted from "/snippets/schema/journal.mission-started.mdx";
+import JournalPolicyChanged from "/snippets/schema/journal.policy-changed.mdx";
+import JournalPositionDust from "/snippets/schema/journal.position-dust.mdx";
+import JournalReconcileAccepted from "/snippets/schema/journal.reconcile-accepted.mdx";
+import JournalReconcileBaseline from "/snippets/schema/journal.reconcile-baseline.mdx";
+import JournalReconcileDayClosed from "/snippets/schema/journal.reconcile-day-closed.mdx";
+import JournalReconcileDisputed from "/snippets/schema/journal.reconcile-disputed.mdx";
+import JournalReconcileDust from "/snippets/schema/journal.reconcile-dust.mdx";
+import JournalReconcilePosition from "/snippets/schema/journal.reconcile-position.mdx";
+import JournalReconcilePosted from "/snippets/schema/journal.reconcile-posted.mdx";
+import JournalReconcileUnexplained from "/snippets/schema/journal.reconcile-unexplained.mdx";
+import JournalRefused from "/snippets/schema/journal.refused.mdx";
+import JournalReviewDone from "/snippets/schema/journal.review-done.mdx";
+import JournalScoutAnswered from "/snippets/schema/journal.scout-answered.mdx";
+import JournalScoutFailed from "/snippets/schema/journal.scout-failed.mdx";
+import JournalScoutSaid from "/snippets/schema/journal.scout-said.mdx";
+import JournalSecretStored from "/snippets/schema/journal.secret-stored.mdx";
+import JournalToolAnswered from "/snippets/schema/journal.tool-answered.mdx";
+import JournalUserFeedback from "/snippets/schema/journal.user-feedback.mdx";
 
-<Note>**Settled, partly built.** Today there is one journal per sector. An entry's mission is inside its content or cause, and there is no room. A mission on every entry, the narrative entry types and the room are build plan 6.7a. Its shape under the 2026-11-14 decision waits for build plan 6.7e's spike table: the room holds the newest entry, and its past is the `agentix.journal` tool. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built in build plan 6.7a: every entry carries its `mission_id` as a column, the two rooms carry the entries, `GET /missions/:id/journal` reads one mission, and `POST /journal/:id/feedback` rates an entry. Not built yet: each type's own schema file (the types are still one `room.journal` schema), and the content of `mission.started` and `mission.closed`, which keeps its old shape until build plan 6.7c. The narrative types are accepted; the composer and the scout write them in 6.7b to 6.8b. Under build plan 6.7e the room's message is a list of entries, newest first, and its past is the `agentix.journal` tool; the entry's schema stays 6.7a's. [How to read the spec](/reference/conventions).</Note>
 
 A journal room carries the entries of one mission, in the order they were written. A second room carries the entries that belong to no mission.
 
@@ -92,7 +150,7 @@ A thread's own types, from `contributes.journal_types` in its manifest, are publ
 | `block.unknown` | a block in the file the composer can't read, with its number and type |
 | `block.notified` | the block's number and title, its `directions`, and the values it read |
 | `block.asked` | the same, plus the deadline, and `to`: `scout` or `user` |
-| `block.failed` | the block, the error that reached the top, and `to`: `scout` or `user` when the scout is down. A holding with no stop resting is one, with `error.kind` `no_stop` ([the composer](/reference/composer/overview#rules), rule 12) |
+| `block.failed` | the block, its optional title and directions, the values it read, the error that reached the top, and `to`: `scout` or `user` when the scout is down. A holding with no stop resting is one, with `error.kind` `no_stop` ([the composer](/reference/composer/overview#rules), rule 12) |
 | `scout.said` | its `kind`, which is `analysis`, `confidence`, `reflection` or `reply` (a reply answers the user), the text, and a confidence from 0 to 1 when the scout gives one |
 | `scout.answered` | the tool it called, its input, each block it changed, and each that refused it with the reason |
 | `agent.read` | a read the scout made: the tool, its input, and the answer it got, cut at 64 KB |
@@ -126,7 +184,7 @@ Each type's fields, made from `room.journal.schema.json`. The narrative table ab
 11. The journal is the only record of what an agent said and did. No agent memory is kept anywhere else.
 12. An agent never writes its own entries with a tool. The agent harness writes one entry for the model's text and one for each tool call with its result, in the turn they happen.
 13. An agent's conversation for a turn is built from its mission's journal: the latest 200 entries, oldest first. The window is measured in build plan 6.7b, and this number changes with it. It reads anything older with the [`agentix.journal`](/reference/threads/tools/journal) tool.
-14. `mission_id` is derived from the entry. A migration that fills it for older entries reads it from `content.mission_id` or `cause`, and changes no entry's content. An older entry with neither has no mission.
+14. `mission_id` is derived from the entry. A migration that fills it for older entries reads it from `content.mission_id`, `cause` where the writer used it for a mission, or the action named by `cause` for `fill.not_applied` and `action.written_off`. It changes no entry's content. Older `agent.read` entries have no mission.
 15. While a deployment is `fitting`, every entry about it carries its `deployment_id`, and the scout's conversation is built from those entries, oldest first, as rule 13 does for a mission. Build plan 7.2a.
 
 ## Routes

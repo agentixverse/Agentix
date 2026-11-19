@@ -3,7 +3,7 @@ title: "The composer"
 description: "One Rust program, built to WebAssembly, that runs a strategy as a tree of blocks kept as data. Threads carry data in and orders out, CEL decides what may pass, and money moves only through the door."
 ---
 
-<Note>**Settled, partly built.** Build plan 6.6a to 6.10b; its connections, formulas, tree, selectors, blocks, groups and stores are built in the composer (6.3, 6.5, 6.4a to 6.4c). What runs today is the simpler engine it replaces, the reflex: blocks written as CEL formulas, run on each closed bar ([roadmap](/project/roadmap)). The bar room's exact field names are 6.7e's spike table. Decided 2026-11-14 and not built yet: a connection gives `body`, `as_of` and `age`, and a room's message is one body with no item ids, `last` or gaps; built in 6.7e. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Build plan 6.6a to 6.10b; its connections, formulas, tree, selectors, blocks, groups and stores are built in the composer (6.3, 6.5, 6.4a to 6.4c). What runs today is the simpler engine it replaces, the reflex: blocks written as CEL formulas, run on each closed bar ([roadmap](/project/roadmap)). Decided 2026-11-14, corrected 2026-11-15, and built in 6.7e: a room's message is a list, newest first, replaced whole, with no item ids or gaps, and a listener names how many items it needs (`last`); a connection gives `body` (the list), `as_of` and `age`, and `range` goes. [How to read the spec](/reference/conventions).</Note>
 
 **A strategy is a tree of blocks, the way a web page is a tree of elements.** Each block has a type, fields and a place in the tree, and any block can be found, read or changed by a selector. The composer is the one program that runs every strategy. Nobody writes a strategy as a program: you, or an agent, fill in blocks.
 
@@ -267,7 +267,7 @@ A web page is one document: a tree of elements, each with a type and attributes.
 | 4 | A selector is used inside standard CEL through one function, `$("selector")` |
 | 5 | Indicators live in a data thread, never in a block and never as a CEL function |
 | 6 | Data moves by two verbs: `subscribe` to a room, `call` a tool. No URLs |
-| 7 | A room carries its newest message, one body in a fixed envelope with no item ids; a list is in the body's shape only where a room needs one |
+| 7 | A room carries its newest message: a list, newest first, in a fixed envelope with no item ids, replaced whole |
 | 8 | A thread is a server with handlers. It is not an MCP server |
 | 9 | Mode and coins come from the thread a block connects to |
 | 10 | Three groups: `line`, `if`, `all`. Three blocks: `logic`, `listen`, `order`. A stop, a take profit or a close is an order block |

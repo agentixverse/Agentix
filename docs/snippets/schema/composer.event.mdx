@@ -18,10 +18,8 @@
     The thread's error, in place of items.
     <Expandable title="fields">
       <ResponseField name="kind" type={"string"} required>
-        
       </ResponseField>
       <ResponseField name="message" type={"string"} required>
-        
       </ResponseField>
     </Expandable>
   </ResponseField>
@@ -61,6 +59,15 @@
   </ResponseField>
   <ResponseField name="time" type={"integer"} required>
     The boundary the tick ended on.
+  </ResponseField>
+</Accordion>
+<Accordion title="scout_state">
+  <ResponseField name="kind" type={"\"scout_state\""} required>
+  </ResponseField>
+  <ResponseField name="id" type={"string"} required>
+  </ResponseField>
+  <ResponseField name="scout_down" type={"boolean"} required>
+    Whether the scout is unavailable; the newest state is read at the start of each cycle.
   </ResponseField>
 </Accordion>
 <Accordion title="agent">

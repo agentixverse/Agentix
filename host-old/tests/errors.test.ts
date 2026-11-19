@@ -159,11 +159,13 @@ describe("a close during a wait", () => {
 });
 
 describe("a send a thread says never left", () => {
-  test("ends failed with the reason, not unknown, and the trade ends", async () => {
+  test("ends failed with the reason, not unknown, and the mission keeps exploring", async () => {
     const w = await world("kinds-net");
     w.storage({ fail: { trade: wait("refused") } });
     const m = (await w.start()).body;
-    await until(async () => (await w.state(m.id)) === "closed", "closed");
+    // missions.mdx:45 (rule 9) and context/reports/6.7c.md:26 (D4): a failed first entry keeps the mission in exploring.
+    await until(async () => (w.db.query("SELECT state FROM actions WHERE mission_id = ?").get(m.id) as { state: string } | null)?.state === "failed", "action failed");
+    expect(await w.state(m.id)).toBe("exploring");
     const a = w.db.query("SELECT state, reason FROM actions WHERE mission_id = ?").get(m.id) as { state: string; reason: string };
     expect(a.state).toBe("failed");
     expect(a.reason).toContain("told to fail");

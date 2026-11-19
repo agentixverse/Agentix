@@ -1,6 +1,6 @@
 import { type AssetList, assetsKey, assetsText, sameAssets } from "../modes/assets";
 import { isOneOf } from "@agentix/kernel";
-import { MISSION_CLOSABLE, type MissionState } from "../lifecycle/machines";
+import { MISSION_CLOSABLE, MISSION_HOLDING, type MissionState } from "../lifecycle/machines";
 import type { By, KILL_LEVELS } from "./journal";
 
 type Who = By["kind"];
@@ -20,7 +20,7 @@ export type Act = "start" | "close" | "close_part" | "arm_stop";
 export function refusal(level: Level | null, act: Act, by: By["kind"]): string | null {
   if (level === null) return null;
   if (act === "start") return `no new risk under ${level}`;
-  if (by === "manager" && level !== "reduce") return level === "flatten" ? "a manager has no tools while its mission is closing" : "nothing is sent under freeze";
+  if (by === "scout" && level !== "reduce") return level === "flatten" ? "a manager has no tools while its mission is closing" : "nothing is sent under freeze";
   if (level === "freeze") return "nothing is sent under freeze";
   if (act === "arm_stop" && level === "flatten") return "no stop under flatten: it is closing anyway";
   return null;
@@ -41,7 +41,10 @@ export type Refusal = { step: Step; reason: string };
 
 /** A policy limit: always USD, whole at 8 places (docs/concepts/policy.mdx). */
 type Limit = { asset: "fiat:usd"; amount: string };
-export type Rules = { orb: { assets?: AssetList[]; max_per_trade?: Limit; max_position?: Limit }; sector: { max_open_missions?: number; modes?: string[] } };
+export type Rules = {
+  orb: { assets?: AssetList[]; max_per_trade?: Limit; max_position?: Limit; max_trades_per_day?: number; max_out_per_day?: Limit };
+  sector: { max_open_missions?: number; max_trades_per_run?: number; max_trades_per_day?: number; max_out_per_day?: Limit; modes?: string[] };
+};
 /**
  * A trade in USD, as the door read it before its transaction: this entry, and everything committed
  * on the orb, whole numbers at 8 places. The prices are read first; the quantities are read inside.
@@ -67,6 +70,10 @@ export type OrbView = {
   kills: Kills;
   /** Absent means nothing was read, so a limit in USD can't be measured and refuses. */
   usd?: UsdMeasure;
+  orbTradesToday?: number;
+  sectorTradesToday?: number;
+  orbOutTodayUsd?: bigint;
+  sectorOutTodayUsd?: bigint;
 };
 
 /** What the door sees of a mission when it decides. */
@@ -80,6 +87,7 @@ export type MissionView = {
   /** A stop resting at the venue, and whether its cancel has been asked for. */
   stop: { id: string; cancelAsked: boolean } | null;
   kills: Kills;
+  tradesInMission?: number;
 };
 
 const refused = (step: Step, reason: string): Refusal => ({ step, reason });
@@ -107,7 +115,7 @@ function killed(k: Kills, act: Act, by: Who): Refusal | null {
  * crash does: it is never skipped, since that let a 100 USDC limit wave through a 5 ETH trade.
  * Policy limits are in USD, so one limit measures every trade, whatever it is in.
  */
-function policy(o: OrbView, assets: AssetList, mode: string, newMission: boolean): Refusal | null {
+function policy(o: OrbView, assets: AssetList, mode: string, newMission: boolean, tradesInMission = 0): Refusal | null {
   if ("unreadable" in o.rules) return refused("policy", `the policy can't be read: ${o.rules.unreadable}`);
   const { orb, sector } = o.rules;
   if (orb.assets && !orb.assets.some((a) => sameAssets(a, assets))) return refused("policy", `${assetsText(assets)} isn't allowed on this orb`);
@@ -128,6 +136,27 @@ function policy(o: OrbView, assets: AssetList, mode: string, newMission: boolean
   if (newMission && sector.max_open_missions !== undefined && o.openMissions >= sector.max_open_missions) {
     return refused("policy", `the sector is at its limit of ${sector.max_open_missions} open missions`);
   }
+  if (sector.max_trades_per_run !== undefined && tradesInMission >= sector.max_trades_per_run) {
+    return refused("policy", `the mission is at its limit of ${sector.max_trades_per_run} trades per run`);
+  }
+  if (orb.max_trades_per_day !== undefined && (o.orbTradesToday ?? 0) >= orb.max_trades_per_day) {
+    return refused("policy", `the orb is at its limit of ${orb.max_trades_per_day} trades per day`);
+  }
+  if (sector.max_trades_per_day !== undefined && (o.sectorTradesToday ?? 0) >= sector.max_trades_per_day) {
+    return refused("policy", `the sector is at its limit of ${sector.max_trades_per_day} trades per day`);
+  }
+  if (orb.max_out_per_day) {
+    const r = unmeasurable("daily out");
+    if (r) return r;
+    const after = (o.orbOutTodayUsd ?? 0n) + o.usd!.trade;
+    if (after > BigInt(orb.max_out_per_day.amount)) return refused("policy", `${after} fiat:usd would pass the orb limit of ${orb.max_out_per_day.amount} out per day`);
+  }
+  if (sector.max_out_per_day) {
+    const r = unmeasurable("daily out");
+    if (r) return r;
+    const after = (o.sectorOutTodayUsd ?? 0n) + o.usd!.trade;
+    if (after > BigInt(sector.max_out_per_day.amount)) return refused("policy", `${after} fiat:usd would pass the sector limit of ${sector.max_out_per_day.amount} out per day`);
+  }
   return null;
 }
 
@@ -138,8 +167,8 @@ export const decideStart = (o: OrbView, c: { assets: AssetList; mode: string }):
 /** The entry. Checks everything again: the answer the pre-check gave may be stale. */
 export function decideEntry(o: OrbView, m: MissionView, mode: string, by: Who): Refusal | null {
   if (m.state === "closed") return refused("mission", `mission ${m.id} is closed`);
-  if (m.state !== "opening") return refused("mission", `mission ${m.id} is ${m.state}, so it can't enter`);
-  return scope(o) ?? killed(m.kills, "start", by) ?? policy(o, m.assets, mode, false);
+  if (m.state !== "exploring") return refused("mission", `mission ${m.id} is ${m.state}, so it can't enter`);
+  return scope(o) ?? killed(m.kills, "start", by) ?? policy(o, m.assets, mode, false, m.tradesInMission ?? 0);
 }
 
 export type Close = { refusal: Refusal } | { closing: boolean; send: { cancel: string } | { close: bigint } | null };
@@ -153,6 +182,7 @@ export type Close = { refusal: Refusal } | { closing: boolean; send: { cancel: s
 export function decideClose(orb: { id: number; state: string }, m: MissionView, by: Who, partial?: bigint): Close {
   const no = (r: Refusal): Close => ({ refusal: r });
   if (m.state === "closed") return no(refused("mission", `mission ${m.id} is closed`));
+  if (!isOneOf(MISSION_HOLDING, m.state)) return no(refused("mission", `mission ${m.id} is ${m.state}, so it can't close`));
   if (orb.state === "archived") return no(refused("scope", `orb ${orb.id} is archived`));
   const k = killed(m.kills, partial === undefined ? "close" : "close_part", by);
   if (k) return no(k);
@@ -173,6 +203,7 @@ export function decideClose(orb: { id: number; state: string }, m: MissionView, 
 export function decideStop(o: OrbView, m: MissionView, by: Who): { refusal: Refusal } | { qty: bigint } {
   const no = (r: Refusal) => ({ refusal: r });
   if (m.state === "closed") return no(refused("mission", `mission ${m.id} is closed`));
+  if (!isOneOf(MISSION_HOLDING, m.state)) return no(refused("mission", `mission ${m.id} is ${m.state}, so it can't close`));
   if (m.state !== "live") return no(refused("mission", `mission ${m.id} is ${m.state}, so it can't arm a stop`));
   const r = scope(o) ?? killed(m.kills, "arm_stop", by);
   if (r) return no(r);
@@ -185,18 +216,17 @@ export function decideStop(o: OrbView, m: MissionView, by: Who): { refusal: Refu
  * Where a mission goes from its facts, never from anyone's word: live on its first fill, closed
  * once flat with nothing in flight, or closed at once if its entry was tried and nothing filled.
  */
-export function settle(m: { state: MissionState; entryTried: boolean }, position: bigint, busy: boolean): MissionState {
-  let state = m.state;
-  if (state === "opening" && position > 0n) state = "live";
-  if (state === "opening" && m.entryTried && position === 0n && !busy) state = "closed";
-  if (state === "live" && position === 0n) state = "closing";
-  if (state === "closing" && position === 0n && !busy) state = "closed";
-  return state;
+export function settle(m: { state: MissionState }, position: bigint, busy: boolean, afterCloseFill = false): MissionState {
+  if (m.state === "exploring" && position > 0n) return "live";
+  if (m.state === "live" && position === 0n && !busy) return "closed";
+  if (m.state === "closing" && position === 0n && !busy) return "closed";
+  if (m.state === "closing" && position > 0n && !busy && !afterCloseFill) return "live";
+  return m.state;
 }
 
 // ── a book in memory, for a run with no database ─────────────────────────────
 
-export type BookMission = { id: number; assets: AssetList; state: MissionState; entryTried: boolean; position: bigint; inFlight: number };
+export type BookMission = { id: number; assets: AssetList; state: MissionState; position: bigint; inFlight: number };
 export type Book = { orb: Omit<OrbView, "busy" | "committed" | "openMissions">; missions: Map<number, BookMission>; next: number };
 
 export type Event =
@@ -211,7 +241,7 @@ export function orbOf(book: Book): OrbView {
   return {
     ...book.orb,
     busy: new Set(open.map((m) => assetsKey(m.assets))),
-    openMissions: open.length,
+    openMissions: open.filter((m) => isOneOf(MISSION_HOLDING, m.state)).length,
   };
 }
 
@@ -229,7 +259,7 @@ export const missionOf = (m: BookMission): MissionView => ({
 /** Applies one event to the book: entries in, the new state out. Returns the mission it touched. */
 export function apply(book: Book, e: Event): BookMission {
   if (e.kind === "started") {
-    const m: BookMission = { id: ++book.next, assets: e.assets, state: "opening", entryTried: false, position: 0n, inFlight: 0 };
+    const m: BookMission = { id: ++book.next, assets: e.assets, state: "exploring", position: 0n, inFlight: 0 };
     book.missions.set(m.id, m);
     return m;
   }
@@ -237,7 +267,6 @@ export function apply(book: Book, e: Event): BookMission {
   if (!m) throw new Error(`no mission ${e.mission} in the book`);
   if (e.kind === "sent") {
     m.inFlight++;
-    m.entryTried = true;
     if (e.closing && isOneOf(MISSION_CLOSABLE, m.state)) m.state = "closing";
   } else {
     m.inFlight--;

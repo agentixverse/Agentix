@@ -8,6 +8,7 @@ import { join } from "node:path";
 const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
 const THREADS = join(import.meta.dir, "../../threads");
 const PAGE = readFileSync(join(import.meta.dir, "spec-as-built/permutations.mdx"), "utf8");
+const LIVE_PAGE = readFileSync(join(import.meta.dir, "../../docs/reference/laws/permutations.mdx"), "utf8");
 const hosts: ReturnType<typeof Bun.spawn>[] = [];
 afterAll(async () => {
   for (const h of hosts) {
@@ -16,10 +17,10 @@ afterAll(async () => {
   }
 }, 60_000);
 
-function table(name: string) {
-  const start = PAGE.indexOf(`{/* table: ${name} */}`);
+function table(name: string, src = PAGE) {
+  const start = src.indexOf(`{/* table: ${name} */}`);
   if (start < 0) throw new Error(`no table ${name}`);
-  const lines = PAGE.slice(start).split("\n").slice(1).filter((l, i, all) => l.startsWith("|") && all.slice(0, i).every((x) => x.startsWith("|")));
+  const lines = src.slice(start).split("\n").slice(1).filter((l, i, all) => l.startsWith("|") && all.slice(0, i).every((x) => x.startsWith("|")));
   const cells = (l: string) => l.split("|").slice(1, -1).map((c) => c.trim().replaceAll("`", ""));
   const columns = cells(lines[0]!).slice(1);
   return lines.slice(2).map((l) => {
@@ -398,7 +399,7 @@ describe("mission", () => {
   // their own (a fill, a close), so this waits for the state asked for, rather than reading it once right after the call.
   async function missionIn(state: string) {
     const orb = await freshOrb();
-    const assets = state === "opening" ? ["x:lost_request-ok", "x:USDC"] : state === "closing" ? ["x:ok-lost_request", "x:USDC"] : ["x:ok-ok", "x:USDC"];
+    const assets = state === "exploring" ? ["x:lost_request-ok", "x:USDC"] : state === "closing" ? ["x:ok-lost_request", "x:USDC"] : ["x:ok-ok", "x:USDC"];
     const body = { command_id: fresh(), orb_id: orb.id, trade: { spot: { assets, side: "buy", qty: QTY } } };
     const m = (await h.call("POST", "/missions", body)).body;
     if (state === "closing" || state === "closed") await h.call("POST", `/missions/${m.id}/close`, {});
@@ -412,11 +413,25 @@ describe("mission", () => {
     "close part of it": async (s) => (await h.call("POST", `/missions/${(await missionIn(s)).id}/close`, { qty: "1" })).status,
     "close more than it holds": async (s) => (await h.call("POST", `/missions/${(await missionIn(s)).id}/close`, { qty: "99" })).status,
     "arm a stop": async (s) => (await h.call("POST", `/missions/${(await missionIn(s)).id}/stop`, { trigger_price: "0" })).status,
-    "start another on its assets": async (s) => {
+    "a trade past max_trades_per_run": async (s) => {
       const m = await missionIn(s);
-      return (await h.call("POST", "/missions", { ...m.body, command_id: fresh() })).status;
+      await h.call("PUT", `/sectors/${sector.id}/policy`, { max_trades_per_run: 0 });
+      try {
+        return (await h.call("POST", "/missions", { ...m.body, command_id: fresh() })).status;
+      } finally {
+        await h.call("PUT", `/sectors/${sector.id}/policy`, {});
+      }
     },
-    "retry the start": async (s) => {
+    "a trade past max_trades_per_day": async (s) => {
+      const m = await missionIn(s);
+      await h.call("PUT", `/sectors/${sector.id}/policy`, { max_trades_per_day: 0 });
+      try {
+        return (await h.call("POST", "/missions", { ...m.body, command_id: fresh() })).status;
+      } finally {
+        await h.call("PUT", `/sectors/${sector.id}/policy`, {});
+      }
+    },
+    "the same ask, replayed (runtime rule 8)": async (s) => {
       const m = await missionIn(s);
       const r = await h.call("POST", "/missions", m.body);
       expect(r.body.id).toBe(m.id);
@@ -441,11 +456,11 @@ describe("mission", () => {
     await h.opened;
     sector = await sectorOn(h);
   }, SET_UP);
-  for (const row of table("mission")) {
+  for (const row of table("mission", LIVE_PAGE)) {
     for (const [state, want] of Object.entries(row.cells)) {
       test(`${row.label} · ${state}`, async () => {
         expect(ACTIONS[row.label]).toBeDefined();
-        expect(await ACTIONS[row.label]!(state)).toBe(Number(want));
+        expect(await ACTIONS[row.label]!(state)).toBe(parseInt(want, 10));
       }, 30_000);
     }
   }

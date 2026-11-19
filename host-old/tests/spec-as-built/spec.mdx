@@ -41,7 +41,7 @@ What you do, and which part of the spec makes it work.
   account: "Reads your balances and orders, and places and cancels spot and futures orders. It can't withdraw.",
 
   hosts: ["https://api.binance.com", "https://fapi.binance.com"],
-  permissions: ["storage::isolated", "store", "secrets", "read:orb"], listens: ["clock.1s"],
+  permissions: ["storage::isolated", "store", "secrets", "read:orb"], listens: [{ room: "clock.1s", last: 1 }],
   contributes: { panels, journal_types },
   ui: { panels: [{ id, slot, size, file, logic, reads }] },   // planned: see the thread UI plan
 }
@@ -137,7 +137,7 @@ Each rule is checked at install from the manifest alone, except the two marked *
 
 ```js
 // A live exchange: holds your API key, trades spot.
-{ name: "binance", network: { id: "binance", custody: "thread" }, permissions: ["secrets", "store"], listens: ["clock.1s"],
+{ name: "binance", network: { id: "binance", custody: "thread" }, permissions: ["secrets", "store"], listens: [{ room: "clock.1s", last: 1 }],
   account: "Reads your balances and orders, and places and cancels spot orders. It can't withdraw.",
   capabilities: { market_data: { intervals: ["1m", "1h"], history_days: 365, quotes: true, depth: true },
     instruments: { kinds: ["spot"] },
@@ -145,7 +145,7 @@ Each rule is checked at install from the manifest alone, except the two marked *
     statement: { lines: true, positions: true, fees: true }, credentials: { kinds: ["api_key"] } } }
 
 // A chain: the network holds the account. A DEX on it would be the `pool` mode (/modes/outright#pool).
-{ name: "ethereum", network: { id: "ethereum", custody: "wallet" }, permissions: ["wallet"], listens: ["clock.1s"],
+{ name: "ethereum", network: { id: "ethereum", custody: "wallet" }, permissions: ["wallet"], listens: [{ room: "clock.1s", last: 1 }],
   account: "Reads your balances on Ethereum.",
   capabilities: { statement: { lines: true }, sign: { chains: ["eip155:1"], standards: ["eip1559", "eip712"] } } }
 
@@ -154,7 +154,7 @@ Each rule is checked at install from the manifest alone, except the two marked *
 
 // Data threads: a price source, and a news feed. No orb, no money.
 { name: "oracle", capabilities: { market_data: { quotes: true } } }
-{ name: "cryptonews", listens: ["clock.1s"], capabilities: { data: { topics: [{ name: "news-eth", history_days: 90, body: { type: "object", properties: { title: { type: "string" }, score: { type: "number" } }, required: ["title"] } }] } } }
+{ name: "cryptonews", listens: [{ room: "clock.1s", last: 1 }], capabilities: { data: { topics: [{ name: "news-eth", history_days: 90, body: { type: "object", properties: { title: { type: "string" }, score: { type: "number" } }, required: ["title"] } }] } } }
 ```
 
 ### Refused threads

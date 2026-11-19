@@ -1,14 +1,14 @@
-import { Item, Message as SpecMessage, ThreadError } from "@agentix/spec";
+import { Message as SpecMessage, ThreadError } from "@agentix/spec";
 import { stopIfBroken } from "@agentix/kernel";
 import { z } from "zod";
 
-// Rooms (docs/reference/threads/rooms/overview.mdx): a named place a thread publishes lists of recent
-// items in. The router keeps the newest message of each room and nothing older (rule 10), checks every
-// publish against what the publisher declared (rule 8), and hands each listener the newest message when
-// it joins (rule 7). It tells a room's thread which of its rooms have listeners, and the longest `last`
-// each asked for, up to the room's `max` (rule 5).
+// Rooms (docs/reference/threads/rooms/overview.mdx): a named place a thread publishes its newest message
+// in. A message is a list, newest first, in a fixed envelope, and a new one replaces the last whole (rule 1).
+// The router keeps the newest message of each room and nothing older (rule 10), checks each item of every
+// publish against the room's schema (rule 8), and hands each listener the newest message when it joins
+// (rule 7). It tells a room's thread which of its rooms have listeners, and the longest `last` each named
+// (rule 5). No item ids and no gaps (rule 6).
 
-export type RoomItem = z.infer<typeof Item>;
 export type RoomMessage = z.infer<typeof SpecMessage>;
 export type RoomError = z.infer<typeof ThreadError>;
 
@@ -19,8 +19,6 @@ export type Declared = {
   pattern: string;
   /** Why a body doesn't fit the room's schema, or null when it does. */
   check: (body: unknown) => string | null;
-  /** The longest list a listener may ask for. */
-  max: number;
   history?: string;
 };
 
@@ -29,10 +27,21 @@ export type Publisher = { thread: string; orb: number; source: string };
 /** Who listens: an orb's thread, agent or panel, or the host itself, which may join any room. */
 export type Who = { orb: number } | "host";
 
-export class RoomRefused extends Error {}
+export type RoomBar = { time: number; open: number; high: number; low: number; close: number; volume: number };
 
-/** A room a capability implies, or one a thread declares, has this many items at most unless it says otherwise (rule 5). */
-export const DEFAULT_MAX = 1000;
+const RoomBarShape = z.object({ time: z.number(), open: z.number(), high: z.number(), low: z.number(), close: z.number(), volume: z.number() });
+
+/** New bars in time order from a newest-first room list. */
+export function unseenRoomBars(body: readonly unknown[], after: number): RoomBar[] {
+  const out: RoomBar[] = [];
+  for (const item of body) {
+    const parsed = RoomBarShape.safeParse(item);
+    if (parsed.success && parsed.data.time > after) out.push(parsed.data);
+  }
+  return out.reverse();
+}
+
+export class RoomRefused extends Error {}
 
 /** The parts of a name its pattern fills in, or null when they don't match. Words read left to right. */
 export function roomMatch(pattern: string, name: string): Record<string, string> | null {
@@ -58,7 +67,13 @@ type Listening = {
   name: string;
   queue: RoomMessage[];
   running: boolean;
+  /** The `sent` of the newest message it was handed, per room: an older one is ignored (rule 3). */
+  held: Map<string, number>;
 };
+
+/** When a message's newest item was true, and when the thread could first know it (the envelope). */
+export type At = { time: number; visible_at?: number };
+const Time = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 
 export function createRooms(deps: {
   /** Every room declared now: the host's own and every installed thread's. Read at each call, so an install shows at once. */
@@ -117,18 +132,26 @@ export function createRooms(deps: {
     void work.finally(() => running.delete(work));
   }
 
-  /** A newer message of a room replaces an older one still waiting: it holds the recent items already. */
+  /** A newer message of a room replaces an older one still waiting: it holds the recent items already. A message
+   * not later than the one the listener holds is ignored (rule 3). */
   function hand(l: Listening, m: RoomMessage) {
+    if (m.sent <= (l.held.get(m.room) ?? 0)) return;
+    l.held.set(m.room, m.sent);
     const i = l.queue.findIndex((x) => x.room === m.room);
     if (i >= 0) l.queue[i] = m;
     else l.queue.push(m);
     pump(l);
   }
 
+  function sent(room: string): number {
+    return Math.max(now(), (newest.get(room)?.sent ?? 0) + 1);
+  }
+
   const counts = new Map<string, number>();
   /** The host's own watchers: every room a pattern matches, as it is published (build plan 6.2c). */
   const watching = new Map<Listening, string>();
   function deliver(m: RoomMessage) {
+    if (m.sent <= (newest.get(m.room)?.sent ?? 0)) return;
     newest.set(m.room, m);
     counts.set(m.room, (counts.get(m.room) ?? 0) + 1);
     for (const l of listening) if (l.room === m.room) hand(l, m);
@@ -145,19 +168,21 @@ export function createRooms(deps: {
   }
 
   return {
-    /** A thread publishes a list, oldest first (kit/publish rules 1 to 3). Refused for a room it didn't declare, or a body that doesn't fit. */
-    publish(by: Publisher, room: string, items: readonly unknown[]): RoomMessage {
+    /** A thread publishes a list, newest first, with the envelope's times (kit/publish). Refused for a room it
+     * didn't declare, a body that isn't a list, an item that doesn't fit, or no `time`. */
+    publish(by: Publisher, room: string, body: readonly unknown[], when: At): RoomMessage {
       const name = placed(by, room);
       const d = find(name, by.thread)!.d;
-      const checked: RoomItem[] = [];
-      for (const [i, raw] of items.entries()) {
-        const item = Item.safeParse(raw);
-        if (!item.success) throw new RoomRefused(`item ${i} of ${name} isn't an item: ${item.error.issues[0]?.message ?? "wrong shape"}`);
-        const why = d.check(item.data.body);
+      if (!Array.isArray(body)) throw new RoomRefused(`the body of ${name} isn't a list`);
+      const time = Time.safeParse(when?.time);
+      if (!time.success) throw new RoomRefused(`${name}'s message needs a time, in epoch ms`);
+      const seen = when.visible_at === undefined ? null : Time.safeParse(when.visible_at);
+      if (seen && !seen.success) throw new RoomRefused(`${name}'s visible_at isn't a time, in epoch ms`);
+      for (const [i, item] of body.entries()) {
+        const why = d.check(item);
         if (why) throw new RoomRefused(`item ${i} of ${name} doesn't fit the room's schema: ${why}`);
-        checked.push(item.data);
       }
-      const m: RoomMessage = { room: name, source: by.source, sent: now(), items: checked };
+      const m: RoomMessage = { room: name, source: by.source, sent: sent(name), time: time.data, ...(seen && seen.data !== time.data ? { visible_at: seen.data } : {}), body: [...body] };
       deliver(m);
       return m;
     },
@@ -167,20 +192,22 @@ export function createRooms(deps: {
       const name = placed(by, room);
       const e = ThreadError.safeParse({ error });
       if (!e.success) throw new RoomRefused(`${name}'s error isn't in the one error shape`);
-      const m: RoomMessage = { room: name, source: by.source, sent: now(), ...e.data };
+      const m: RoomMessage = { room: name, source: by.source, sent: sent(name), ...e.data };
       deliver(m);
       return m;
     },
 
     /**
-     * Joins a room: its newest message at once, then each one after (rule 7). `last` is capped at the
-     * room's `max`. A room with `{orb}` in its name takes only that orb's listeners, and the host (rule 9).
+     * Joins a room: its newest message at once, then each one after (rule 7). `last` is how many items it
+     * needs, a whole number from 1, with no default and no cap: a thread that publishes fewer is not wrong
+     * (rule 5). A room with `{orb}` in its name takes only that orb's listeners, and the host (rule 9).
      */
     subscribe(room: string, o: { last: number; who: Who; name?: string }, handler: Listening["handler"]): () => void {
+      if (!Number.isSafeInteger(o.last) || o.last < 1) throw new RoomRefused(`a listener of ${room} names last, a whole number from 1`);
       const found = find(room);
       if (!found) throw new RoomRefused(`nobody declares the room ${room}`);
       if ("orb" in found.parts && o.who !== "host" && found.parts.orb !== String(o.who.orb)) throw new RoomRefused(`${room} is private to orb ${found.parts.orb}`);
-      const l: Listening = { room, last: Math.max(1, Math.min(Math.floor(o.last), found.d.max)), thread: found.d.thread, handler, name: o.name ?? room, queue: [], running: false };
+      const l: Listening = { room, last: o.last, thread: found.d.thread, handler, name: o.name ?? room, queue: [], running: false, held: new Map() };
       listening.add(l);
       sayWanted(l.thread);
       const m = newest.get(room);
@@ -197,12 +224,12 @@ export function createRooms(deps: {
      * an orb's statement and its order reports, is heard here the moment it is said.
      */
     watch(pattern: string, o: { name: string }, handler: Listening["handler"]): () => void {
-      const w: Listening = { room: pattern, last: 1, thread: "host", handler, name: o.name, queue: [], running: false };
+      const w: Listening = { room: pattern, last: 1, thread: "host", handler, name: o.name, queue: [], running: false, held: new Map() };
       watching.set(w, pattern);
       return () => void watching.delete(w);
     },
 
-    /** Which of a thread's rooms have listeners, and the longest `last` each, already capped at `max`. */
+    /** Which of a thread's rooms have listeners, and the longest `last` each. */
     wanted,
     newest: (room: string) => newest.get(room) ?? null,
     /** How many messages each room has had since the host started: for authors and tests, as the old bus's counts. */
@@ -213,37 +240,3 @@ export function createRooms(deps: {
   };
 }
 export type Rooms = ReturnType<typeof createRooms>;
-
-/**
- * A listener's memory of a room (rooms rules 3, 4 and 6): the id of the last item it acted on. It posts
- * only the items after that id. A list that doesn't reach back to it is a gap, and the listener is told:
- * it may raise its `last`, fetch the past with the room's `history` tool, or, as reconciliation does,
- * take the newest item as the whole truth.
- */
-export class Listener {
-  readonly last: Map<string, string>;
-  constructor(saved: Iterable<[string, string]> = []) {
-    this.last = new Map(saved);
-  }
-
-  /** The new items of a message, and whether there is a gap before them. An error message has none. */
-  take(m: RoomMessage): { items: RoomItem[]; gap: boolean; error: RoomError | null } {
-    if (!("items" in m)) {
-      return { items: [], gap: false, error: m };
-    }
-    const seen = this.last.get(m.room);
-    let items: RoomItem[] = m.items;
-    let gap = false;
-    if (seen !== undefined) {
-      const at = m.items.findIndex((x) => x.id === seen);
-      if (at >= 0) items = m.items.slice(at + 1);
-      else gap = m.items.length > 0;
-    }
-    const end = m.items.at(-1);
-    if (end && items.length) this.last.set(m.room, end.id);
-    return { items, gap, error: null };
-  }
-}
-
-/** What a reader needs from a list: the last `n` items, or all there are when there are fewer (rule 6). Nothing may depend on a list's length. */
-export const lastOf = <T>(items: readonly T[], n: number): { items: T[]; enough: boolean } => ({ items: items.slice(-n), enough: items.length >= n });

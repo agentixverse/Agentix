@@ -507,7 +507,7 @@ Gone after this step: the separate `composer.event` kinds for the door, the scou
 
 **Waits on you.** Nothing: decisions 51 and 52 settle it.
 
-**Done when.** `cargo test` passes `data-plane.json`, which proves: an author's modifier puts a stop's trigger of 2400.0043 on a 0.01 tick at 2400.01, reading the pair's tick from an `instruments` connection, and it is journaled as asked → sent; two modifiers run in order; a modifier whose output doesn't fit is an error on its connection; ten door answers in one cycle all reach the mission, none replaced; a fill no ask made changes the holding; a resend after a restart is the same order. `bun test` in `packages/spec` passes with the new schemas; `mint validate` passes.
+**Done when.** `cargo test` passes `data-plane.json`, which proves: an author's modifier puts a stop's trigger of 2400.0043 on a 0.01 tick at 2400.01, reading the pair's tick from an `instruments` connection, and it is journaled as asked → sent; two modifiers run in order; a modifier whose output doesn't fit is an error on its connection; ten door answers in one cycle all reach the mission, none replaced; a fill no ask made changes the holding; a resend after a restart is the same order. `bun test` in `packages/spec` passes with the new schemas; `mint validate` passes. A formula reading a trade connection's answer is typed (moved here from 6.7j, the owner, 2026-11-19).
 
 ---
 
@@ -652,11 +652,11 @@ Gone after this step: the per-kind handling in `cycle.rs` that the shells replac
 - [ ] The blocks as shells.
 - [ ] The connections as shells, each on its verb.
 - [ ] The runtime: store, walker and views.
-- [ ] Trade connections in the type trace.
+- [ ] Trade connections in the type trace: the outgoing order and the door's answer, checked at save (their runtime name is 6.7f's).
 
 **Waits on you.** The spike's map of today's code onto the shells, and decision 52.
 
-**Done when.** `cargo test` passes every case it passed before, plus a test that a block's type is answered by its shell and a test that a formula reading a trade connection's answer is typed. `bun test` in `packages/spec` passes; `bun run build:composer` still imports nothing.
+**Done when.** `cargo test` passes every case it passed before, plus a test that a block's type is answered by its shell, and a test that the outgoing order and the door's answer are checked at save against `composer.order.schema.json` and `composer.door-answer.schema.json`. A formula reading a trade connection's answer is typed in 6.7f, where that answer becomes a name (the owner, 2026-11-19). `bun test` in `packages/spec` passes; `bun run build:composer` still imports nothing.
 
 ---
 
@@ -2520,7 +2520,7 @@ What is built, how you reach it today, and which step finishes it. A row leaves 
 | Secrets | `PUT /orbs/:id/secrets/:sub`, `GET /orbs/:id/secrets` | the app's own field, asked for by a `connect` panel; the route's `:sub` renamed `:name`, as `secrets.mdx` writes it | 13.4 |
 | Your price source | `GET /price_source`, `PUT /price_source` | a screen, and telling you when a revoke cleared it | 9.3 |
 | Values and balances | `POST /sectors/:id/value`, `GET /orbs/:id/balances` | views in USD with `as_of` and coverage (8.1a), and the same sums at the door (8.1b) | 8.1a, 8.1b |
-| The journal | `GET /sectors/:id/journal`, `GET /sectors/:id/stream` | the mission on every entry, the story entries, a room per mission, and the journal as the scout's only memory. Truthful views over it | 6.7a, 6.7b, 8.1a |
+| The journal | `GET /sectors/:id/journal`, `GET /sectors/:id/stream`, `GET /missions/:id/journal`, `POST /journal/:id/feedback` | the mission on every entry, the story entries, a room per mission, and the journal as the scout's only memory. Truthful views over it | 6.7a, 6.7b, 8.1a |
 | Strategies | `POST /templates`, `POST /deployments`, `GET /deployments/:id`, `POST /deployments/:id/approve`, `POST /deployments/:id/decline`, `POST /deployments/:id/pause`, `POST /deployments/:id/resume`, `POST /deployments/:id/undeploy` | the composer: a tree of blocks, connections, selectors, the chart, and missions that explore and go live. No longer under one orb. A trade you ask for. Fitting. An exit that reads a room whose only publisher was revoked holds (composer rule 11). Screens, drawing undeploy's question from its refusal | 6.1a to 6.10b, 7.1, 7.2a, 7.2b, 7.3, 9.2e |
 | The strategy's shapes | `packages/spec/schemas/` (the TypeScript in `packages/spec/types/` is made from it): the strategy file, connections, blocks, groups and the composer's call values, held by `bun test` in `packages/spec` | drawn by the studio (9.2e). Duplicate titles are now refused by `check` (6.4a); the rules only the zod source refused move with 6.6c: titles alike (6.4a) and an if's last branch (6.4b) are already the composer's, and a range's normal within its limit is 6.6b's check. The strategy file page "Settled" once decisions 1, 2, 3 and 17 are answered. Written as JSON Schema, with the TypeScript made from it (6.6c) | 6.6b, 6.6c, 9.2e |
 | The bus's shapes | `packages/spec/schemas/` (`room`, `error`, `manifest`, the rooms, the tools, `journal`), with their TypeScript generated into `packages/spec/types/`, imported by host-old as `@agentix/spec`: the manifest, the market tools, the report, the statement, the asset list and the journal's writer types; the manifest's old bus fields gone, the spot order's own `type` and `stop_loss` inside the host, and host-old's own report and statement fields on the pages (6.2e) | the journal types still written in their old shape moved to the page's (6.7b, 6.7c, 6.8b). A room's message as one body in its shape, with no item ids, `last` or gaps (6.7e). Written as JSON Schema (6.6c) | 6.6c, 6.7b, 6.7c, 6.7e, 6.8b |

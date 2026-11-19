@@ -81,11 +81,14 @@ pub struct Props {
     /// word about that ask finds this block.
     #[serde(default)]
     pub placed: Option<String>,
+    /// Evidence read when the last ask was made, kept for a later failure or missing-stop report.
+    #[serde(default)]
+    pub evidence: BTreeMap<String, Value>,
 }
 
 impl Default for Props {
     fn default() -> Self {
-        Props { state: State::Idle, active: true, runs: 0, passed_at: None, store: json!({}), out: None, tries: 0, since: None, said: None, placed: None }
+        Props { state: State::Idle, active: true, runs: 0, passed_at: None, store: json!({}), out: None, tries: 0, since: None, said: None, placed: None, evidence: BTreeMap::new() }
     }
 }
 
@@ -124,6 +127,13 @@ pub struct Mission {
     /// rule 19; runtime Fields, "Open asks").
     #[serde(default)]
     pub closes: BTreeMap<String, Close>,
+    /// The values the scout picked, or an open value was filled with, by connection name (fill rule 5). They hold for this
+    /// mission only: a formula reads one where no connection gives it, so another mission asks again.
+    #[serde(default)]
+    pub picks: BTreeMap<String, Value>,
+    /// Recent state moves, by block and coin copy, for the scout's read tool.
+    #[serde(default)]
+    pub traces: BTreeMap<String, Vec<crate::shapes::Line>>,
 }
 
 /// A close an `if` asked the door for when its branch switched while the old branch held a trade: the sell of
@@ -527,7 +537,7 @@ impl<'a> Run<'a> {
         let coin = self.coin.as_ref().map(|coin| &coin.names);
         let mut names: BTreeMap<&str, &Value> = BTreeMap::new();
         for name in &f.reads {
-            let found = if name == "self" { own.as_ref() } else { coin.and_then(|own| own.get(name).map(|v| &**v)).or_else(|| self.step.names.get(name)) };
+            let found = if name == "self" { own.as_ref() } else { coin.and_then(|own| own.get(name).map(|v| &**v)).or_else(|| self.step.names.get(name)).or_else(|| self.m.picks.get(name)) };
             if let Some(value) = found {
                 names.insert(name.as_str(), value);
             }
@@ -613,8 +623,27 @@ impl<'a> Run<'a> {
         Ok(found)
     }
 
+    /// What a block read, for its message (agent-channel, "What a message carries"): each name its formulas read, with the value
+    /// this pass sees for it. `self` is left out: the block's own state isn't evidence.
+    pub fn evidence(&self, id: NodeId) -> Value {
+        let mut out = serde_json::Map::new();
+        for text in crate::cycle::formulas(self.json(id)) {
+            let Ok(f) = self.programs.get(&text) else { continue };
+            for name in &f.reads {
+                if name == "self" || out.contains_key(name) {
+                    continue;
+                }
+                let coin = self.coin.as_ref().and_then(|c| c.names.get(name)).map(|v| (**v).clone());
+                if let Some(v) = coin.or_else(|| self.step.names.get(name).cloned()).or_else(|| self.m.picks.get(name).cloned()) {
+                    out.insert(name.clone(), v);
+                }
+            }
+        }
+        Value::Object(out)
+    }
+
     /// A block's label in the trace: its number, with its coin's word where it is a copy's.
-    fn label_of(&self, f: &Found) -> String {
+    pub fn label_of(&self, f: &Found) -> String {
         match (&f.coin, &self.coin) {
             (Some(word), _) => format!("{}@{word}", f.number),
             (None, Some(coin)) if self.copies.contains(&f.number) => format!("{}@{}", f.number, coin.word),
@@ -778,11 +807,17 @@ impl<'a> Run<'a> {
 
     /// An ask to the door or the scout: its outbox entry, and the block waits on it until it is answered or its deadline
     /// passes (blocks "States"). The deadline is the block's `ask.deadline`, from now.
-    fn ask(&mut self, id: NodeId, to: To, body: Value) {
+    fn ask(&mut self, id: NodeId, to: To, mut body: Value) {
         let number = self.node(id).number.clone();
         let tries = self.props(&number).tries;
         let id_ = self.ask_id(&number, tries);
         let deadline_at = self.json(id).get("ask").and_then(|a| a.get("deadline")).and_then(Value::as_str).and_then(crate::connection::ms_of).map(|ms| self.step.now + ms as i64);
+        // A question to the scout is a `block.asked` entry, which says when its answer is due (agent-channel, "What a message carries").
+        if let Some(at) = deadline_at.filter(|_| body.get("type") == Some(&json!("block.asked"))) {
+            body["content"]["deadline"] = json!(at);
+        }
+        let evidence = self.evidence(id).as_object().cloned().unwrap_or_default().into_iter().collect();
+        self.props(&number).evidence = evidence;
         self.outbox.push(Ask { id: id_.clone(), mission: self.m.id, block: self.block_key(&number), to, body });
         self.props(&number).out = Some(Out { id: id_, to, deadline_at });
         self.moved(&number, State::Waiting, if to == To::Door { "asked the door" } else { "asked the scout" });
@@ -825,6 +860,7 @@ impl<'a> Run<'a> {
     /// no second order is sent (overview rule 9; errors rule 3). Its catch's `back`, `end_group` or `up` still runs.
     pub fn catch_as(&mut self, id: NodeId, why: &str, retry: bool) {
         let number = self.node(id).number.clone();
+        let evidence = if self.props(&number).out.is_some() { json!(self.props(&number).evidence) } else { self.evidence(id) };
         self.props(&number).out = None;
         self.moved(&number, State::Failed, why);
         let catch = self.json(id).get("ask").and_then(|a| a.get("catch")).cloned().unwrap_or(json!("up"));
@@ -865,7 +901,13 @@ impl<'a> Run<'a> {
         }
         // The error's entry (room.journal, `block.failed`): to the scout, or to you when the scout can't take it.
         let to = if self.step.scout_down { "user" } else { "scout" };
-        let body = json!({ "type": "block.failed", "content": { "block": number, "error": error_of(why), "to": to } });
+        let mut body = json!({ "type": "block.failed", "content": { "block": number, "error": error_of(why), "to": to, "values": evidence } });
+        if let Some(title) = &self.node(id).title {
+            body["content"]["title"] = json!(title);
+        }
+        if let Some(directions) = self.json(id).get("directions") {
+            body["content"]["directions"] = directions.clone();
+        }
         if self.step.scout_down {
             let key = self.block_key(&number);
             let id_ = format!("journal.{}.block.failed.{}.{key}", self.step.event, self.m.id);

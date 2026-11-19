@@ -6,6 +6,12 @@
     "bar": {
       "type": "object",
       "properties": {
+        "time": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "The bar's open time, in epoch ms."
+        },
         "open": {
           "type": "number",
           "description": "The first price over the interval."
@@ -28,6 +34,7 @@
         }
       },
       "required": [
+        "time",
         "open",
         "high",
         "low",
@@ -36,8 +43,7 @@
       ],
       "additionalProperties": false,
       "title": "A bar",
-      "description": "One candle over one interval. Plain numbers.",
-      "x-strip": true
+      "description": "One candle over one interval, with its open time. Plain numbers. The room's body is a list of them, newest first."
     }
   }
 }

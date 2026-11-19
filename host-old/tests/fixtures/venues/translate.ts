@@ -100,6 +100,6 @@ export const yahooStock = (now: number) => {
 export const YAHOO_OPEN = captured.yahoo_goog.currentTradingPeriod.regular.start * 1000 + 1000;
 
 export const hnItems = () => ({
-  items: captured.hn_items.map((h) => ({ id: h.objectID, time: h.created_at_i * 1000, visible_at: h.created_at_i * 1000, body: { title: h.title } })),
+  items: captured.hn_items.map((h) => ({ time: h.created_at_i * 1000, visible_at: h.created_at_i * 1000, body: { title: h.title } })),
 });
 export const USD_ASSET = USD;

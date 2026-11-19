@@ -3,7 +3,7 @@
 /**
  * Everything that can change a strategy, one at a time.
  */
-export type ComposerEvent = Data | Door | Clock | Agent | Edit | Mission;
+export type ComposerEvent = Data | Door | Clock | ScoutState | Agent | Edit | Mission;
 
 export interface Data {
   /**
@@ -88,6 +88,14 @@ export interface Clock {
    * The boundary the tick ended on.
    */
   time: number;
+}
+export interface ScoutState {
+  kind: "scout_state";
+  id: string;
+  /**
+   * Whether the scout is unavailable; the newest state is read at the start of each cycle.
+   */
+  scout_down: boolean;
 }
 export interface Agent {
   /**

@@ -3,6 +3,9 @@ title: "fill"
 description: "The scout's tool for setting a field's value on the blocks a selector finds."
 ---
 
+import InputFields from "/snippets/schema/scout.fill.input.mdx";
+import OutputFields from "/snippets/schema/scout.fill.output.mdx";
+
 <Note>**Settled, not built.** Build plan 6.7d. [How to read the spec](/reference/conventions).</Note>
 
 `fill(selector, name, value)` sets a value on the matching blocks, where they allow it. The name is a field of the block, or the value connection the block asks the scout for.
@@ -21,6 +24,14 @@ fill("#pick-size", "size", 100)
 | | `name` | a field of the block, or the value connection its `asks_scout` names, or `go` for a go or no-go |
 | | `value` | the value to set |
 | Output | | each block changed, and each refused with the reason |
+
+### Input shape
+
+<InputFields />
+
+### Output shape
+
+<OutputFields />
 
 ## Rules
 

@@ -3,9 +3,12 @@ title: "read"
 description: "The scout's tool for reading the fields, properties, store and trace of the blocks a selector finds."
 ---
 
+import InputFields from "/snippets/schema/scout.read.input.mdx";
+import OutputFields from "/snippets/schema/scout.read.output.mdx";
+
 <Note>**Settled, not built.** Build plan 6.7d. [How to read the spec](/reference/conventions).</Note>
 
-`read(selector)` gives the fields, properties, store and last trace lines of the matching blocks. It only reads.
+`read(selector)` gives the configured fields, properties, store and up to 16 recent state-move trace lines of each matching block, oldest first. It only reads.
 
 ## Schema
 
@@ -19,6 +22,14 @@ read("#buy-full")
 |---|---|---|
 | Input | `selector` | a [selector](/reference/composer/selectors) |
 | Output | per block | its fields, properties, store and last trace lines |
+
+### Input shape
+
+<InputFields />
+
+### Output shape
+
+<OutputFields />
 
 ## Rules
 

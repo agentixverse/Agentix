@@ -6,7 +6,7 @@ import type { Manifest } from "../threads/manifest";
 
 // The host's side of `agentix:thread` (packages/sandbox/src/kit/thread.js), build plan 6.2b. One WebSocket
 // on the worker's own socket carries everything both ways (rooms "The transport"; spike 2 of 6.2b): the
-// rooms with listeners, a room's list and a call in; a publish, a call of its own, a raised `last` and
+// rooms with listeners, a room's list (newest first) and a call in; a publish, a call of its own, a raised `last` and
 // each answer out. The thread never sees the socket.
 //
 // A thread has only what its manifest declares (kit overview rule 1): its publishes go through the
@@ -27,7 +27,7 @@ export type KitLink = {
   close(): void;
 };
 
-type Out = { t: "publish"; room: string; items?: unknown[]; error?: { kind: string; message: string; retry_after_ms?: number } } | { t: "call"; id: number; tool: string; input: unknown } | { t: "answer"; id: number; output?: unknown; error?: unknown } | { t: "subscribe"; room: string; last: number };
+type Out = { t: "publish"; room: string; body?: unknown[]; time?: number; visible_at?: number; error?: { kind: string; message: string; retry_after_ms?: number } } | { t: "call"; id: number; tool: string; input: unknown } | { t: "answer"; id: number; output?: unknown; error?: unknown } | { t: "subscribe"; room: string; last: number };
 
 /** The most of a message in one frame; past it, it goes in parts. */
 const PART_CHARS = 512 * 1024;
@@ -68,14 +68,14 @@ export async function connectKit(o: { socket: string; thread: string; orb: numbe
   // On a paper orb the paper venue in front of the thread speaks for the account, in these two rooms;
   // the kit's guard keeps the thread's own words out of them (paper venue page; build plan 6.2c).
   const paperRoom = (room: string) => !!o.paper && (room === `statement.${orb}` || room === `orders.${orb}.report`);
-  const listens = (o.manifest.listens ?? []).map((r) => r.replaceAll("{orb}", String(orb)));
+  const listens = (o.manifest.listens ?? []).map((r) => ({ ...r, room: r.room.replaceAll("{orb}", String(orb)) }));
 
   function join(room: string, last: number) {
     listening.get(room)?.();
     try {
       listening.set(
         room,
-        host.rooms.subscribe(room, { last, who: { orb }, name: `kit:${thread}:${orb}` }, (m: RoomMessage) => send("items" in m ? { t: "list", room: m.room, items: m.items } : { t: "list", room: m.room, error: m.error })),
+        host.rooms.subscribe(room, { last, who: { orb }, name: `kit:${thread}:${orb}` }, (m: RoomMessage) => send("body" in m ? { t: "list", room: m.room, body: m.body, time: m.time, ...(m.visible_at !== undefined ? { visible_at: m.visible_at } : {}) } : { t: "list", room: m.room, error: m.error })),
       );
     } catch (error) {
       if (!(error instanceof RoomRefused)) throw error;
@@ -92,7 +92,11 @@ export async function connectKit(o: { socket: string; thread: string; orb: numbe
           const said = ThreadError.shape.error.safeParse(m.error);
           if (!said.success) throw new RoomRefused(`${m.room}'s error isn't in the one error shape`);
           host.rooms.publishError(as, room, said.data);
-        } else host.rooms.publish(as, room, m.items ?? []);
+        } else {
+          if (!Array.isArray(m.body)) throw new RoomRefused(`${m.room}'s body must be a list`);
+          if (typeof m.time !== "number") throw new RoomRefused(`${m.room}'s message needs a time, in epoch ms`);
+          host.rooms.publish(as, room, m.body, { time: m.time, ...(m.visible_at !== undefined ? { visible_at: m.visible_at } : {}) });
+        }
       } catch (error) {
         if (!(error instanceof RoomRefused)) throw error;
         host.log("kit-publish-refused", { thread, orb, room: m.room, reason: error.message });
@@ -113,8 +117,8 @@ export async function connectKit(o: { socket: string; thread: string; orb: numbe
       done(m.error !== undefined ? { error: m.error } : { output: m.output });
     } else if (m.t === "subscribe") {
       const room = m.room.replaceAll("{orb}", String(orb));
-      if (!listens.includes(room)) host.log("kit-listen-refused", { thread, orb, room, reason: "not in listens" });
-      else join(room, Number(m.last) || 1);
+      if (!listens.some((r) => r.room === room)) host.log("kit-listen-refused", { thread, orb, room, reason: "not in listens" });
+      else join(room, m.last);
     }
   }
 
@@ -179,8 +183,8 @@ export async function connectKit(o: { socket: string; thread: string; orb: numbe
     close,
   };
 
-  // A room in `listens` is joined at start, with `last: 1` (kit/thread rule 4).
-  for (const room of listens) join(room, 1);
+  // A room in `listens` is joined at start with its declared count (kit/thread rule 4).
+  for (const { room, last } of listens) join(room, last);
   link.sayRooms();
   return link;
 }

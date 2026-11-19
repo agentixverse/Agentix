@@ -386,7 +386,7 @@ export function createSandboxes(deps: {
     void proc.exited.then(() => spawned.delete(proc));
     // A thread on no orb has nothing to say for one, unless what it says is its own data.
     const hears = scope.orb_id !== 0 || !!manifest.capabilities.data;
-    const s: Live = { id, scope, state: "starting", proc, socket, dir, hostServer, timeouts: [], stopping: null, calls: 0, usedAt: Date.now(), kit: null, hearing: hears ? [...(manifest.listens ?? [])] : [] };
+    const s: Live = { id, scope, state: "starting", proc, socket, dir, hostServer, timeouts: [], stopping: null, calls: 0, usedAt: Date.now(), kit: null, hearing: hears ? (manifest.listens ?? []).map((entry) => entry.room) : [] };
     log("sandbox", { id: id.slice(0, 12), thread: scope.thread, orb: scope.orb_id, state: "starting", pid: proc.pid });
 
     let stderr = "";

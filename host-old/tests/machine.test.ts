@@ -20,9 +20,13 @@ describe("machine", () => {
   });
 
   test("every machine in code is the one drawn on the docs page", () => {
-    const page = readFileSync(join(import.meta.dir, "spec-as-built/state-machine.mdx"), "utf8");
-    const blocks = [...page.matchAll(/```mermaid\n([\s\S]*?)```/g)].map((m) => m[1]!);
+    const frozen = readFileSync(join(import.meta.dir, "spec-as-built/state-machine.mdx"), "utf8");
+    const live = readFileSync(join(import.meta.dir, "../../docs/reference/laws/state-machine.mdx"), "utf8");
+    const blocksOf = (page: string) => [...page.matchAll(/```mermaid\n([\s\S]*?)```/g)].map((m) => m[1]!);
+    const frozenBlocks = blocksOf(frozen);
+    const liveBlocks = blocksOf(live);
     for (const m of [...STORED.map((s) => s.machine), sandboxMachine]) {
+      const blocks = m.name === "mission" ? liveBlocks : frozenBlocks;
       const block = blocks.find((b) => b.includes(`%% machine: ${m.name}\n`))!;
       const drawn = [...block.matchAll(/^\s*(\w+) --> (\w+)/gm)].map((x) => `${x[1]}>${x[2]}`).sort();
       const states = m.states as readonly string[];

@@ -35,13 +35,13 @@ import { createValuation } from "../trading/valuation";
 import { createBus, type Bus } from "../infrastructure/bus";
 import { clockFor, startClockRooms } from "../infrastructure/clock";
 import { createGates } from "../infrastructure/gate";
-import { createRooms, Listener, RoomRefused, type RoomError, type RoomItem, type Rooms } from "../infrastructure/rooms";
+import { createRooms, RoomRefused, unseenRoomBars, type RoomError, type RoomMessage, type Rooms } from "../infrastructure/rooms";
 import { assetsSubject } from "../modes/assets";
 import { createTools, type Tools } from "../infrastructure/tools";
 import { declaredRooms, declaredTool, deliverTool } from "../infrastructure/declared";
 import { ThreadError } from "@agentix/spec";
 import { onPaper } from "../threads/paper";
-import { onAppended } from "../trading/journal";
+import { journalRooms, journalWatcher, relayJournal } from "../trading/journal";
 import { readBars } from "../reflex/bars";
 import { createTrading, type Trading } from "../trading/trading";
 import { threadFor } from "../trading/door";
@@ -173,7 +173,7 @@ export function createHost(config: Config, deps: Deps = {}) {
     // The two verbs (build plan 6.2a): rooms, and calls checked on the way in and out, sharing the old calls' gate.
     const gates = createGates({ maxMs: deps.gateMaxMs, log, onPaper: (orbId) => !!db && onPaper(db, orbId) });
     // A thread on the kit hears which of its rooms have listeners whenever that changes (build plan 6.2b).
-    const rm = createRooms({ declared: () => declaredRooms(db), log, onWanted: (thread) => sandboxes?.roomsChanged(thread) });
+    const rm = createRooms({ declared: () => [...declaredRooms(db), ...journalRooms()], log, onWanted: (thread) => sandboxes?.roomsChanged(thread) });
     rooms = rm;
     if (config.devMode) log("dev-mode", { says: "threads with hosts can reach this machine and its network" });
     const sb = createSandboxes({ ...(deps.masterKey ? { secrets: createSecrets({ db: () => db, masterKey: deps.masterKey }) } : {}), devMode: config.devMode, dataDir: config.dataDir, db: () => db, log, idleMs: deps.blockIdleMs, gates, kit: { rooms: rm, tools: () => tools, declared: () => declaredRooms(db) }, onHealth: (s, bad) => trading?.healthChanged(s, bad), onThreadSaid: (s, kind, standing) => trading?.threadSaid(s, kind, standing) });
@@ -341,33 +341,31 @@ export function createHost(config: Config, deps: Deps = {}) {
   function subscribeUnits(d: Database, r: Reflex, sb: Sandboxes) {
     const b = bus!;
     const recheckMs = (deps.reflexMs ?? 1000) * 5;
-    let read = (d.query("SELECT COALESCE(MAX(id), 0) AS id FROM journal").get() as { id: number }).id;
-    onAppended(d, () => {
-      if (!db) return;
-      const fresh = d.query("SELECT id, sector_id, seq, type, cause FROM journal WHERE id > ? ORDER BY id").all(read) as { id: number; sector_id: number; seq: number; type: string; cause: string | null }[];
-      for (const e of fresh) {
-        read = e.id;
-        b.publish({ source: "host", type: e.type, subject: `journal.${e.sector_id}.${e.type}`, body: { seq: e.seq, cause: e.cause } });
+    // Rooms wake each independent watcher; its own cursor reads every entry by sector and seq (journal rule 10).
+    relayJournal(d, rooms!);
+    const heardJournal = (name: string, types: ((t: string) => boolean) | null, act: (sector: number) => void) => {
+      const wake = journalWatcher(d, types, (entry) => act(entry.sector_id));
+      for (const pattern of ["journal.{sector}", "journal.{sector}.{mission}"]) {
+        rooms!.watch(pattern, { name }, (m) => wake(Number(m.room.split(".")[1])));
       }
-    });
-    const sectorOf = (subject: string) => Number(subject.split(".")[1]);
-    for (const pattern of ["journal.*.fill", "journal.*.mission.*", "journal.*.policy.changed"]) b.subscribe(pattern, (m) => r.checkThresholds(sectorOf(m.subject)), "thresholds");
-    b.subscribe("journal.*.fill", (m) => r.keepStops(sectorOf(m.subject)), "reflex");
-    b.subscribe("journal.*", () => managers?.tick(), "managers");
-    for (const pattern of ["journal.*.kill", "journal.*.kill.lifted"]) b.subscribe(pattern, (m) => syncIssues(d, sectorOf(m.subject)), "issues");
-    for (const pattern of ["journal.*.issue.opened", "journal.*.issue.chat", "journal.*.adjustment.rejected"]) b.subscribe(pattern, (m) => officer?.tick(sectorOf(m.subject)), "the compliance officer");
+    };
+    heardJournal("thresholds", (t) => t === "fill" || t.startsWith("mission.") || t === "policy.changed", (s) => r.checkThresholds(s));
+    heardJournal("reflex", (t) => t === "fill", (s) => r.keepStops(s));
+    heardJournal("managers", null, () => managers?.tick());
+    heardJournal("issues", (t) => t === "kill" || t === "kill.lifted", (s) => syncIssues(d, s));
+    heardJournal("the compliance officer", (t) => t === "issue.opened" || t === "issue.chat" || t === "adjustment.rejected", (s) => officer?.tick(s));
     // The host hears rooms (build plan 6.2c): reconciliation the statement rooms, the door the orders rooms,
-    // the reflex the bar, quote and data rooms its deployments read. Each through a Listener, so each item
-    // is acted on once, and a statement on a gap is the newest whole truth (rooms rule 4).
+    // the reflex the bar, quote and data rooms its deployments read. Each message is the room's list, newest
+    // first, and the newest is the whole truth (rooms rules 1 and 4); the router hands each message once.
     const rm = rooms!;
-    const heard = new Listener();
     const joined = new Map<string, () => void>();
-    const join = (room: string, name: string, handle: (items: RoomItem[], error: RoomError | null) => Promise<void> | void) => {
+    const barsSeen = new Map<string, number>();
+    const join = (room: string, name: string, handle: (msg: Extract<RoomMessage, { body: unknown[] }> | null, error: RoomError | null) => Promise<void> | void) => {
       if (joined.has(room)) return;
       try {
         joined.set(room, rm.subscribe(room, { last: 1, who: "host", name }, async (msg) => {
-          const { items, error } = heard.take(msg);
-          if (items.length || error) await handle(items, error);
+          if ("body" in msg) await handle(msg, null);
+          else await handle(null, msg);
         }));
       } catch (error) {
         if (!(error instanceof RoomRefused)) throw error;
@@ -383,17 +381,18 @@ export function createHost(config: Config, deps: Deps = {}) {
           const word = assetsSubject(w.assets);
           const bar = `market.${venue}.${word}.bar.${w.interval}`;
           want.add(bar);
-          join(bar, "reflex", (items) => {
-            for (const i of items) {
-              const b = i.body as { open: number; high: number; low: number; close: number; volume: number };
-              r.barHeard(venue, word, w.interval, [i.time, b.open, b.high, b.low, b.close, b.volume]);
+          // Process all unseen bars in order, including those in a merged message.
+          join(bar, "reflex", (msg) => {
+            for (const b of unseenRoomBars(msg?.body ?? [], barsSeen.get(bar) ?? -Infinity)) {
+              barsSeen.set(bar, b.time);
+              r.barHeard(venue, word, w.interval, [b.time, b.open, b.high, b.low, b.close, b.volume]);
             }
           });
           if (!w.quotes) continue;
           const quote = `market.${venue}.${word}.quote`;
           want.add(quote);
-          join(quote, "reflex", (items) => {
-            const q = Quote.safeParse(items.at(-1)?.body);
+          join(quote, "reflex", (msg) => {
+            const q = Quote.safeParse(msg?.body[0]);
             if (q.success) r.quoteHeard(venue, word, { ...(q.data.bid ? { bid: Number(q.data.bid) } : {}), ...(q.data.ask ? { ask: Number(q.data.ask) } : {}) });
           });
         }
@@ -402,11 +401,10 @@ export function createHost(config: Config, deps: Deps = {}) {
         for (const topic of t.manifest.capabilities.data?.topics ?? []) {
           const room = `data.${t.manifest.name}.${topic.name}`;
           want.add(room);
-          join(room, "reflex", (items) => {
-            for (const i of items) {
-              const item = itemOf(i);
-              if (item) r.itemHeard(topic.name, item);
-            }
+          join(room, "reflex", (msg) => {
+            // The newest item, index 0, at the envelope's times, read as the `items` tool's items are.
+            const item = msg && msg.body.length ? itemOf({ time: msg.time, ...(msg.visible_at !== undefined ? { visible_at: msg.visible_at } : {}), body: msg.body[0] }) : null;
+            if (item) r.itemHeard(topic.name, item);
           });
         }
       }
@@ -419,17 +417,18 @@ export function createHost(config: Config, deps: Deps = {}) {
     // An orb's statement and its order reports are said whether or not anyone joined: the host watches
     // every one, from the moment it is said.
     rm.watch("statement.{orb}", { name: "reconciliation" }, async (msg) => {
-      const { items, error } = heard.take(msg);
-      const newest = items.at(-1);
-      if (!newest && !error) return;
+      const newest = "body" in msg ? msg.body[0] : undefined;
+      if (newest === undefined && !("error" in msg)) return;
       const o = orbOf(msg.room);
       if (!o) return;
-      await statementHeard(d, sb, o, error ? { error: error.error } : newest!.body, (id) => trading?.askAbout(id) ?? Promise.resolve());
+      await statementHeard(d, sb, o, "error" in msg ? { error: msg.error } : newest, (id) => trading?.askAbout(id) ?? Promise.resolve());
       if (valuation_) await clearDust(d, valuation_, o);
     });
     rm.watch("orders.{orb}.report", { name: "the door" }, (msg) => {
       const orbId = Number(msg.room.split(".")[1]);
-      for (const i of heard.take(msg).items) trading?.reported(orbId, i.body);
+      // The recent reports, newest first: applied oldest first. A report applied already moves nothing,
+      // since a fill is a running total and a final action stays final (trading's `apply`).
+      if ("body" in msg) for (const report of [...msg.body].reverse()) trading?.reported(orbId, report);
     });
     joinRooms();
     roomsChanged = joinRooms;

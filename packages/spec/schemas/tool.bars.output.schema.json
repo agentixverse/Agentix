@@ -8,11 +8,6 @@
       "items": {
         "type": "object",
         "properties": {
-          "id": {
-            "type": "string",
-            "minLength": 1,
-            "description": "Unique in its room, chosen by the thread. A closed bar's id is its open time."
-          },
           "time": {
             "type": "integer",
             "exclusiveMinimum": 0,
@@ -30,16 +25,15 @@
           }
         },
         "required": [
-          "id",
           "time",
           "body"
         ],
         "additionalProperties": false
       },
-      "description": "Closed bars, oldest first. Each is an item of the bar room, with the same `id`."
+      "description": "Items, newest first."
     },
     "next": {
-      "description": "The `from` of the next page, when the range is too long for one answer. Left out on the last page.",
+      "description": "The exclusive to of the next page, when more items remain; omitted on the last page.",
       "type": "integer",
       "exclusiveMinimum": 0,
       "maximum": 9007199254740991
@@ -54,7 +48,6 @@
   ],
   "additionalProperties": false,
   "title": "Bars",
-  "x-strip": true,
   "$defs": {
     "bar": {
       "type": "object",
@@ -89,8 +82,7 @@
       ],
       "additionalProperties": false,
       "title": "A bar",
-      "description": "One candle over one interval. Plain numbers.",
-      "x-strip": true
+      "description": "One candle over one interval. Plain numbers."
     }
   }
 }

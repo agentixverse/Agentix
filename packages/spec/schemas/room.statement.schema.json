@@ -98,8 +98,7 @@
               "side",
               "qty"
             ],
-            "additionalProperties": false,
-            "x-strip": true
+            "additionalProperties": false
           }
         },
         "open_orders": {
@@ -148,8 +147,7 @@
               ]
             }
           },
-          "additionalProperties": false,
-          "x-strip": true
+          "additionalProperties": false
         },
         "lines": {
           "description": "The venue's own record since `after`: trades, fees, funding, liquidations, transfers.",
@@ -212,8 +210,7 @@
               "kind",
               "moved"
             ],
-            "additionalProperties": false,
-            "x-strip": true
+            "additionalProperties": false
           }
         }
       },
@@ -222,8 +219,7 @@
         "balances"
       ],
       "additionalProperties": false,
-      "title": "A statement",
-      "x-strip": true
+      "title": "A statement"
     },
     "asset_list": {
       "title": "A list of assets",

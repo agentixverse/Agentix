@@ -67,16 +67,16 @@ export const ACTION_UNANSWERED: readonly ActionState[] = ["sent", "unknown"];
 export const ACTION_ASKED_ABOUT: readonly ActionState[] = ["unknown", "resting"];
 
 export const missionMachine = machine("mission", {
-  opening: ["live", "closed", "closing"],
-  live: ["closing"],
-  closing: ["closed"],
+  exploring: ["live", "closed"],
+  live: ["closing", "closed"],
+  closing: ["live", "closed"],
   closed: [],
 });
 export type MissionState = (typeof missionMachine.states)[number];
 /** Holding a position, so its exits run. */
 export const MISSION_HOLDING: readonly MissionState[] = ["live", "closing"];
-/** Not closing or closed yet. */
-export const MISSION_CLOSABLE = missionMachine.into("closing");
+/** Not closing or closed yet, and holding a position. */
+export const MISSION_CLOSABLE: readonly MissionState[] = ["live"];
 
 export const deploymentMachine = machine("deployment", {
   fitting: ["awaiting_approval", "stopped"],

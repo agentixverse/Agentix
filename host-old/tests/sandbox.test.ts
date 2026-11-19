@@ -526,22 +526,22 @@ export default thread({
     says: () => { throw new Says("the venue says wait", { kind: "rate_limited", retry_after_ms: 1000 }); },
     boom: () => { throw new Error("broken"); },
     bad: () => ({ n: "not a number" }),
-    rain: ({ city, mm }) => { publish("data.probe-kit.rain." + city, [{ id: String(mm), time: 1_700_000_000_000, body: mm === undefined ? {} : { mm } }]); return { n: 0 }; },
+    rain: ({ city, mm }) => { publish("data.probe-kit.rain." + city, [mm === undefined ? {} : { mm }], { time: 1_700_000_000_000 }); return { n: 0 }; },
     secret: () => ({ n: 1 }),
   },
   onRooms(rooms) { wanted = rooms; },
   // A clock message: it reads its venue afterwards, which here takes 300 ms.
-  async on(room, items) {
+  async on(room, body, _env, _error, at) {
     if (room === "clock.1s") await new Promise((r) => setTimeout(r, 300));
-    heard.push({ room, ids: items.map((i) => i.id) });
+    heard.push({ room, body, time: at?.time });
   },
 });`;
 const obj = { type: "object" };
 const num = { type: "object", required: ["n"], properties: { n: { type: "number" } } };
 const KIT_MANIFEST = {
-  rooms: { "data.probe-kit.rain.{city}": { body: { type: "object", required: ["mm"], properties: { mm: { type: "number" } } }, max: 50 } },
+  rooms: { "data.probe-kit.rain.{city}": { body: { type: "object", required: ["mm"], properties: { mm: { type: "number" } } } } },
   tools: { double: { input: obj, output: num }, heard: { input: obj, output: obj }, via: { input: obj, output: obj }, says: { input: obj, output: obj }, boom: { input: obj, output: obj }, bad: { input: obj, output: num }, rain: { input: obj, output: num } },
-  listens: ["clock.1s"],
+  listens: [{ room: "clock.1s", last: 3 }],
   calls: ["probe-kit.double"],
 };
 const HOST = { host: true as const, orb: 0 };
@@ -567,7 +567,9 @@ describe("a thread on the kit", () => {
     w.rooms.subscribe("data.probe-kit.rain.miami", { last: 5, who: "host" }, (m) => void got.push(m));
     await w.tools.call("probe-kit.rain", { city: "miami", mm: 3 }, HOST);
     await settle(w);
-    expect(got.map((m) => ("items" in m ? m.items.map((i) => i.body) : m))).toEqual([[{ mm: 3 }]]);
+    // proves: threads/rooms/overview.1
+    expect(got.map((m) => ("body" in m ? m.body : m))).toEqual([[{ mm: 3 }]]);
+    expect(got[0]).toMatchObject({ time: 1_700_000_000_000 });
     expect(got[0]!.source).toBe("probe-kit@1.0.0");
   });
 
@@ -582,12 +584,12 @@ describe("a thread on the kit", () => {
     expect(w.logs).toContainEqual(expect.objectContaining({ event: "kit-publish-refused", room: "data.probe-kit.rain.miami" }));
   });
 
-  test("it hears which of its rooms have listeners with each `last`, and joins `listens` at start with last 1", async () => {
+  test("it hears which of its rooms have listeners with each `last`, and joins `listens` at start with its declared last", async () => {
     // proves: threads/kit/thread.1, threads/kit/thread.4, threads/kit/overview.4
     const w = kitWorld();
     await w.tools.call("probe-kit.double", { n: 1 }, HOST); // it starts
     w.rooms.subscribe("data.probe-kit.rain.miami", { last: 7, who: "host" }, () => {});
-    w.rooms.publish({ thread: "host", orb: 0, source: "host" }, "clock.1s", [{ id: "1700000000000", time: 1_700_000_000_000, body: { interval: "1s" } }]);
+    w.rooms.publish({ thread: "host", orb: 0, source: "host" }, "clock.1s", [{ interval: "1s", time: 1_700_000_000_000 }], { time: 1_700_000_000_000 });
     await settle(w);
     // proves: threads/kit/thread.3
     // Its read on the clock message takes 300 ms, and the next message doesn't wait for it.
@@ -597,8 +599,8 @@ describe("a thread on the kit", () => {
     await Bun.sleep(400);
     const seen = (await w.tools.call("probe-kit.heard", {}, HOST)) as any;
     expect(seen.rooms).toEqual([{ name: "data.probe-kit.rain.miami", last: 7, city: "miami" }]);
-    expect(seen.heard).toEqual([{ room: "clock.1s", ids: ["1700000000000"] }]);
-    expect(w.rooms.listeners()).toContainEqual(expect.objectContaining({ room: "clock.1s", last: 1 }));
+    expect(seen.heard).toEqual([{ room: "clock.1s", body: [{ interval: "1s", time: 1_700_000_000_000 }], time: 1_700_000_000_000 }]);
+    expect(w.rooms.listeners()).toContainEqual(expect.objectContaining({ room: "clock.1s", last: 3 }));
   });
 
   test("Says is the one error shape; anything else counts as the thread failing", async () => {
@@ -675,7 +677,7 @@ describe("paper-dex's bars, from its store", () => {
     const H = 3_600_000;
     const from = Date.UTC(2026, 1, 1);
     const got = await bars(w, { assets: ETH, interval: "1h", from, to: from + 3 * H });
-    expect(got.items.map((i: any) => i.time)).toEqual([from, from + H, from + 2 * H]);
+    expect(got.items.map((i: any) => i.time)).toEqual([from + 2 * H, from + H, from]);
     const now = Date.now();
     const recent = await bars(w, { assets: ETH, interval: "1m", from: now - 5 * 60_000, to: now + 5 * 60_000 });
     for (const i of recent.items) expect(i.time + 60_000).toBeLessThanOrEqual(Date.now());
@@ -689,7 +691,7 @@ describe("paper-dex's bars, from its store", () => {
     const b = await bars(w, input);
     expect(b).toEqual(a);
     expect(a.simulated).toBe(true);
-    expect(Object.keys(a.items[0]).sort()).toEqual(["body", "id", "time", "visible_at"]);
+    expect(Object.keys(a.items[0]).sort()).toEqual(["body", "time", "visible_at"]);
   });
 
   test("it serves bars from its store, every bar it published kept there, and gaps filled from the venue", async () => {
@@ -700,7 +702,7 @@ describe("paper-dex's bars, from its store", () => {
     w.rooms.subscribe(room, { last: 3, who: "host" }, () => {});
     await Bun.sleep(200);
     const tick = Math.floor(Date.now() / 3_600_000) * 3_600_000;
-    w.rooms.publish({ thread: "host", orb: 0, source: "host" }, "clock.1h", [{ id: String(tick), time: tick, body: { interval: "1h" } }]);
+    w.rooms.publish({ thread: "host", orb: 0, source: "host" }, "clock.1h", [{ interval: "1h", time: tick }], { time: tick });
     await Bun.sleep(500);
     const kept = w.db.query("SELECT key, value FROM thread_store WHERE thread = 'paper-dex' AND key LIKE 'bars/1h/%'").all() as { key: string; value: string }[];
     expect(kept.length).toBeGreaterThan(0);
@@ -711,7 +713,7 @@ describe("paper-dex's bars, from its store", () => {
     items[0] = { ...first, body: { ...first.body, close: 12345 } };
     w.db.query("UPDATE thread_store SET value = ? WHERE thread = 'paper-dex' AND key = ?").run(JSON.stringify(items), row.key);
     const got = await bars(w, { assets: ETH, interval: "1h", from: first.time - 2 * 3_600_000, to: first.time + 3_600_000 });
-    expect(got.items.at(-1)).toMatchObject({ time: first.time, body: { close: 12345 } });
+    expect(got.items[0]).toMatchObject({ time: first.time, body: { close: 12345 } });
     // The two before it weren't published: filled from the venue.
     expect(got.items).toHaveLength(3);
   });
@@ -726,13 +728,17 @@ describe("paper-dex's bars, from its store", () => {
     w.rooms.subscribe(room, { last: 5, who: "host" }, () => {});
     await Bun.sleep(200);
     const tick = Math.floor(Date.now() / 3_600_000) * 3_600_000;
-    w.rooms.publish({ thread: "host", orb: 0, source: "host" }, "clock.1h", [{ id: String(tick), time: tick, body: { interval: "1h" } }]);
+    w.rooms.publish({ thread: "host", orb: 0, source: "host" }, "clock.1h", [{ interval: "1h", time: tick }], { time: tick });
     await Bun.sleep(500);
     await w.rooms.drain();
-    const items = "items" in got.at(-1)! ? (got.at(-1) as any).items : [];
-    expect(items).toHaveLength(5);
-    expect(items.at(-1).time).toBe(tick - 3_600_000);
-    for (const i of items) expect(i.time + 3_600_000).toBeLessThanOrEqual(tick);
+    const last = got.at(-1)!;
+    const list = ("body" in last ? last.body : []) as { time: number; close: number }[];
+    // Newest first: index 0 is the bar that just closed, and the envelope's time is its open time.
+    expect(list).toHaveLength(5);
+    expect(list[0]!.time).toBe(tick - 3_600_000);
+    expect(last).toMatchObject({ time: tick - 3_600_000 });
+    for (let i = 1; i < list.length; i++) expect(list[i]!.time).toBe(list[i - 1]!.time - 3_600_000);
+    for (const b of list) expect(typeof b.close).toBe("number");
   });
 });
 
@@ -807,7 +813,7 @@ export default thread({
     if (socket || !rooms.length) return;
     socket = (await fetch("http://127.0.0.1:${venue.port}/", { headers: { Upgrade: "websocket" } })).webSocket;
     socket.accept();
-    socket.addEventListener("message", (e) => publish("data.push-feed.ticks", [{ id: String(e.data), time: 1700000000000, body: { v: String(e.data) } }]));
+    socket.addEventListener("message", (e) => publish("data.push-feed.ticks", [{ v: String(e.data) }], { time: 1700000000000 }));
   },
 });`;
     const w = world((t) => writeThread(t, "push-feed", { hosts: [`http://127.0.0.1:${venue.port}`], rooms: { "data.push-feed.ticks": { body: { type: "object" } } } }, PUSH), { devMode: true });
@@ -815,7 +821,7 @@ export default thread({
     // It reaches this machine, so it waits for your trust at install, as any such release does.
     for (const r of listReleases(w.db)) if (r.name === "push-feed" && r.state === "scanned") trustRelease(w.db, r.hash);
     await w.sandboxes.get(w.scope("push-feed", 0) as any).catch(() => {});
-    w.rooms.subscribe("data.push-feed.ticks", { last: 1, who: "host" }, (m) => void ("items" in m && got.push(m.items[0]!.id)));
+    w.rooms.subscribe("data.push-feed.ticks", { last: 1, who: "host" }, (m) => void ("body" in m && got.push((m.body[0] as { v: string }).v)));
     await Bun.sleep(1500);
     await w.rooms.drain();
     // Nothing from the host after it was told its room had a listener: each push reached the room.

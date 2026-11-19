@@ -87,6 +87,13 @@ pub struct ClockEvent {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+pub struct ScoutStateEvent {
+    pub id: String,
+    pub scout_down: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct ToolEvent {
     pub id: String,
     pub mission: i64,
@@ -108,6 +115,7 @@ pub enum Event {
     Data(DataEvent),
     Door(DoorEvent),
     Clock(ClockEvent),
+    ScoutState(ScoutStateEvent),
     Agent(ToolEvent),
     Edit(ToolEvent),
     Mission(MissionEvent),

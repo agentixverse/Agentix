@@ -40,13 +40,37 @@
     }
   },
   "listens": [
-    "clock.1s",
-    "clock.1m",
-    "clock.5m",
-    "clock.15m",
-    "clock.1h",
-    "clock.4h",
-    "clock.1d",
-    "clock.1w"
+    {
+      "room": "clock.1s",
+      "last": 1
+    },
+    {
+      "room": "clock.1m",
+      "last": 1
+    },
+    {
+      "room": "clock.5m",
+      "last": 1
+    },
+    {
+      "room": "clock.15m",
+      "last": 1
+    },
+    {
+      "room": "clock.1h",
+      "last": 1
+    },
+    {
+      "room": "clock.4h",
+      "last": 1
+    },
+    {
+      "room": "clock.1d",
+      "last": 1
+    },
+    {
+      "room": "clock.1w",
+      "last": 1
+    }
   ]
 }

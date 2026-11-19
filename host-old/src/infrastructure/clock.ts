@@ -47,10 +47,12 @@ export function startClockRooms(deps: {
       if (boundary <= prev) continue;
       for (let t = Math.max(prev + ms, boundary - last * ms); t <= boundary; t += ms) kept.push(t);
       kept.splice(0, Math.max(0, kept.length - last));
+      // A list, newest first: index 0 is this boundary (clock rule 8).
       deps.rooms.publish(
         { thread: "host", orb: 0, source: "host" },
         room,
-        kept.map((t) => ({ id: String(t), time: t, body: { interval: room.slice(6) } })),
+        kept.map((t) => ({ interval: room.slice(6), time: t })).reverse(),
+        { time: boundary },
       );
     }
     for (const room of ticks.keys()) if (!deps.rooms.wanted("host").some((w) => w.room === room)) ticks.delete(room);

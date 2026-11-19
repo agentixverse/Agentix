@@ -2,11 +2,11 @@
 
 export interface ToolItemsOutput {
   /**
-   * A list of `{ id, time, visible_at, body }`.
+   * Items, newest first.
    */
   items: AnItem[];
   /**
-   * When present, the `from` of the next page.
+   * The exclusive to of the next page, when more items remain; omitted on the last page.
    */
   next?: number;
   /**
@@ -18,10 +18,6 @@ export interface ToolItemsOutput {
  * One entry in a room's list.
  */
 export interface AnItem {
-  /**
-   * Unique in its room, chosen by the thread. A closed bar's id is its open time.
-   */
-  id: string;
   /**
    * When it was true at its source, in epoch ms.
    */

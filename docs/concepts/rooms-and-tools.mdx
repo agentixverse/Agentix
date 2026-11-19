@@ -3,15 +3,15 @@ title: "Rooms and tools"
 description: "Why data moves as messages in rooms and answers from tools, what the design costs, and what it copies."
 ---
 
-<Note>**Settled, partly built.** The message as one body, in a fixed envelope, with no item ids, `last` or gaps, is decided 2026-11-14 and built in build plan 6.7e. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** The message as a list, newest first, in a fixed envelope, replaced whole, with no item ids or gaps, is decided 2026-11-14, corrected 2026-11-15, and built in build plan 6.7e. [How to read the spec](/reference/conventions).</Note>
 
 **The host is the government. Threads build on its roads.** The host doesn't make data or trade. It builds the roads, keeps them safe and fast, and enforces who may use which. Everything else is a thread or a strategy built on top. The facts of the roads are in [rooms](/reference/threads/rooms/overview) and [tools](/reference/threads/tools/overview).
 
 ## Why
 
-A room works the way a bank's closing statement does. The newest one is the whole account as of its date, so a reader needs nothing older to read it. So a room's message is one body in a fixed envelope, and each new message replaces the last. A reader takes in each message once, and nothing it reads can have a part missing.
+A room works the way a bank's closing statement does. The newest one is the whole account as of its date, so a reader needs nothing older to read it. So a room's message is a list, newest first, in a fixed envelope, and each new message replaces the last list whole. A reader takes in each message once, and nothing it reads can have a part missing.
 
-A room that needs a list puts one in its shape, with its longest length in the schema. A room that needs its past declares a `history` tool. That one idea covers bars, quotes, news, fills and the statement itself. A thread that never trades is declared the same way a venue is.
+Index 0 is the latest, index 1 the one before, so `sol.body[1].close` reads the bar before the newest. A listener names how many items it needs, and gets what the thread publishes. A room that needs a longer past declares a `history` tool. That one idea covers bars, quotes, news, fills and the statement itself. A thread that never trades is declared the same way a venue is.
 
 ## Why a message has two times
 

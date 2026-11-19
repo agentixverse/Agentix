@@ -3110,7 +3110,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                 "scout",
                 "journal"
               ],
-              "description": "The door for an order; the scout for a note or a question; the journal for a report such as `block.failed`."
+              "description": "The door for an order; the scout for a question or an error; the journal for notes and reports such as `block.failed`."
             },
             "body": {
               "description": "The order, the message, or the entry."
@@ -3427,6 +3427,30 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
         ],
         "additionalProperties": false,
         "title": "clock"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "scout_state"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "scout_down": {
+            "type": "boolean",
+            "description": "Whether the scout is unavailable; the newest state is read at the start of each cycle."
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "scout_down"
+        ],
+        "additionalProperties": false,
+        "title": "scout_state"
       },
       {
         "type": "object",
@@ -6643,40 +6667,3694 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
       }
     }
   },
-  "item": {
+  "journal.action-written-off": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "$id": "item.schema.json",
+    "$id": "journal.action-written-off.schema.json",
     "type": "object",
     "properties": {
       "id": {
-        "type": "string",
-        "minLength": 1,
-        "description": "Unique in its room, chosen by the thread. A closed bar's id is its open time."
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
       },
-      "time": {
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
         "type": "integer",
         "exclusiveMinimum": 0,
         "maximum": 9007199254740991,
-        "description": "When it was true at its source, in epoch ms."
+        "description": "Epoch ms."
       },
       "visible_at": {
-        "description": "When the thread could first know it. Left out when it is the same as `time`. A replay hands items over in this order.",
         "type": "integer",
         "exclusiveMinimum": 0,
-        "maximum": 9007199254740991
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
       },
-      "body": {
-        "description": "The data, fitting the room's schema."
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "action.written_off"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "action_id": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action_id",
+          "note"
+        ],
+        "additionalProperties": false
       }
     },
     "required": [
       "id",
-      "time",
-      "body"
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
     ],
     "additionalProperties": false,
-    "title": "An item",
-    "description": "One entry in a room's list."
+    "title": "action.written_off"
+  },
+  "journal.adjustment-posted": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.adjustment-posted.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "adjustment.posted"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "adjustment_id": {
+            "type": "number"
+          },
+          "issue_id": {
+            "type": "number"
+          },
+          "moved": {
+            "type": "object",
+            "properties": {
+              "amount": {
+                "type": "string",
+                "pattern": "^-?\\d+$",
+                "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
+              },
+              "asset": {
+                "type": "string",
+                "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+                "description": "The asset, named `type:address`, such as `binance:SOL`."
+              },
+              "decimals": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 36,
+                "description": "How many decimal places the asset has."
+              }
+            },
+            "required": [
+              "amount",
+              "asset",
+              "decimals"
+            ],
+            "additionalProperties": false,
+            "title": "An amount"
+          },
+          "approved_by": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "adjustment_id",
+          "issue_id",
+          "approved_by"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "adjustment.posted"
+  },
+  "journal.adjustment-proposed": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.adjustment-proposed.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "adjustment.proposed"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "adjustment_id": {
+            "type": "number"
+          },
+          "issue_id": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "asset": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "string"
+          },
+          "account": {
+            "type": "string"
+          },
+          "explanation": {
+            "type": "string"
+          },
+          "cites": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "adjustment_id",
+          "issue_id",
+          "kind",
+          "explanation",
+          "cites"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "adjustment.proposed"
+  },
+  "journal.adjustment-refused": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.adjustment-refused.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "adjustment.refused"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "issue_id": {
+            "type": "number"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "issue_id",
+          "reason"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "adjustment.refused"
+  },
+  "journal.adjustment-rejected": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.adjustment-rejected.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "adjustment.rejected"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "adjustment_id": {
+            "type": "number"
+          },
+          "issue_id": {
+            "type": "number"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "adjustment_id",
+          "issue_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "adjustment.rejected"
+  },
+  "journal.agent-read": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.agent-read.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "agent.read"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "tool": {
+            "type": "string"
+          },
+          "input": {},
+          "answer": {
+            "description": "Cut at 64 KB."
+          }
+        },
+        "required": [
+          "tool",
+          "input",
+          "answer"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "agent.read"
+  },
+  "journal.block-asked": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.block-asked.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "block.asked"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "block": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The block's number, such as `1.3a`."
+          },
+          "title": {
+            "type": "string"
+          },
+          "directions": {
+            "type": "string"
+          },
+          "values": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          },
+          "deadline": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "to": {
+            "type": "string",
+            "enum": [
+              "scout",
+              "user"
+            ]
+          }
+        },
+        "required": [
+          "block",
+          "values",
+          "deadline",
+          "to"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "block.asked"
+  },
+  "journal.block-cant-say": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.block-cant-say.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "block.cant_say"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "block": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The block's number, such as `1.3a`."
+          },
+          "formula": {
+            "type": "string",
+            "description": "The formula that gave no answer, as written."
+          },
+          "why": {
+            "type": "string",
+            "enum": [
+              "missing",
+              "deadline",
+              "gap",
+              "error"
+            ],
+            "description": "Why it gave no answer: a missing connection (`missing`), a deadline (`deadline`), a gap (`gap`), or an error (`error`)."
+          }
+        },
+        "required": [
+          "block",
+          "formula",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "block.cant_say"
+  },
+  "journal.block-failed": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.block-failed.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "block.failed"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "block": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The block's number, such as `1.3a`."
+          },
+          "error": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "message"
+            ],
+            "additionalProperties": false
+          },
+          "to": {
+            "type": "string",
+            "enum": [
+              "scout",
+              "user"
+            ],
+            "description": "Who it went to: the scout, or `user` when the scout is down."
+          },
+          "title": {
+            "type": "string"
+          },
+          "directions": {
+            "type": "string"
+          },
+          "values": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {},
+            "description": "What it read, marked as evidence."
+          }
+        },
+        "required": [
+          "block",
+          "error",
+          "to",
+          "values"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "block.failed"
+  },
+  "journal.block-notified": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.block-notified.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "block.notified"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "block": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The block's number, such as `1.3a`."
+          },
+          "title": {
+            "type": "string"
+          },
+          "directions": {
+            "type": "string"
+          },
+          "values": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {},
+            "description": "What it read, marked as evidence."
+          }
+        },
+        "required": [
+          "block",
+          "values"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "block.notified"
+  },
+  "journal.block-unknown": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.block-unknown.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "block.unknown"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "block": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The block's number, such as `1.3a`."
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "block",
+          "type"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "block.unknown"
+  },
+  "journal.blocked": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.blocked.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "blocked"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "orb_id": {
+            "type": "number"
+          },
+          "assets": {
+            "$ref": "#/$defs/asset_list"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "orb_id",
+          "reason"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "blocked",
+    "$defs": {
+      "asset_list": {
+        "title": "A list of assets",
+        "description": "Each place an asset's full name, or a list of them, as the mode's shape says.",
+        "readOnly": true,
+        "type": "array",
+        "items": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/asset_list"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "journal.chat": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.chat.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "chat"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false,
+        "description": "Its mission is the entry's own column (journal rule 2), never its content."
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "chat"
+  },
+  "journal.checkin-due": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.checkin-due.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "checkin.due"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "every_ms": {
+            "type": "integer",
+            "minimum": 60000,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "every_ms"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "checkin.due"
+  },
+  "journal.connection-missed": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.connection-missed.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "connection.missed"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "connection": {
+            "type": "string"
+          },
+          "coins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/asset_list"
+            }
+          }
+        },
+        "required": [
+          "connection",
+          "coins"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "connection.missed",
+    "$defs": {
+      "asset_list": {
+        "title": "A list of assets",
+        "description": "Each place an asset's full name, or a list of them, as the mode's shape says.",
+        "readOnly": true,
+        "type": "array",
+        "items": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/asset_list"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "journal.deployment-fitted": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.deployment-fitted.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "deployment.fitted"
+      },
+      "content": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string"
+        },
+        "additionalProperties": {},
+        "description": "Build plan 7.2a."
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "deployment.fitted"
+  },
+  "journal.deployment-fitting": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.deployment-fitting.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "deployment.fitting"
+      },
+      "content": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string"
+        },
+        "additionalProperties": {},
+        "description": "Build plan 7.2a."
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "deployment.fitting"
+  },
+  "journal.deployment-refused": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.deployment-refused.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "deployment.refused"
+      },
+      "content": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string"
+        },
+        "additionalProperties": {},
+        "description": "Build plan 7.2a."
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "deployment.refused"
+  },
+  "journal.drill": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.drill.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "drill"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "orb_id": {
+            "type": "number"
+          },
+          "drill": {}
+        },
+        "required": [
+          "orb_id",
+          "drill"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "drill"
+  },
+  "journal.entry-levels": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.entry-levels.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "entry.levels"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "mission_id": {
+            "type": "number"
+          },
+          "stop": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "mission_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "entry.levels"
+  },
+  "journal.expectation-drifted": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.expectation-drifted.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "expectation.drifted"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "block": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The block's number, such as `1.3a`."
+          },
+          "measure": {
+            "type": "string",
+            "enum": [
+              "slippage_bps",
+              "fill_seconds",
+              "unfilled_pct",
+              "stop_resting_seconds",
+              "bar_late_seconds"
+            ]
+          },
+          "value": {
+            "type": "number"
+          },
+          "normal": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "block",
+          "measure",
+          "value",
+          "normal",
+          "limit"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "expectation.drifted"
+  },
+  "journal.expectation-missed": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.expectation-missed.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "expectation.missed"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "block": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The block's number, such as `1.3a`."
+          },
+          "measure": {
+            "type": "string",
+            "enum": [
+              "slippage_bps",
+              "fill_seconds",
+              "unfilled_pct",
+              "stop_resting_seconds",
+              "bar_late_seconds"
+            ]
+          },
+          "value": {
+            "description": "Null when a measure in seconds had no value by its limit (expectations rule 6).",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "normal": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "by": {
+            "type": "string",
+            "enum": [
+              "limit",
+              "runs"
+            ]
+          },
+          "drifts": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "on_miss": {
+            "type": "string",
+            "enum": [
+              "note",
+              "issue",
+              "wake"
+            ]
+          }
+        },
+        "required": [
+          "block",
+          "measure",
+          "value",
+          "normal",
+          "limit",
+          "by",
+          "on_miss"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "expectation.missed"
+  },
+  "journal.expectation-report": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.expectation-report.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "expectation.report"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "deployment_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "day": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "measures": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "enum": [
+                "slippage_bps",
+                "fill_seconds",
+                "unfilled_pct",
+                "stop_resting_seconds",
+                "bar_late_seconds"
+              ]
+            },
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "met": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "drifted": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "missed": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "middle": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "worst": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "met",
+                "drifted",
+                "missed",
+                "middle",
+                "worst"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "deployment_id",
+          "day",
+          "measures"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "expectation.report"
+  },
+  "journal.fill": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.fill.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "fill"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "action_id": {
+            "type": "string"
+          },
+          "mission_id": {
+            "type": "number"
+          },
+          "assets": {
+            "$ref": "#/$defs/asset_list"
+          },
+          "trade": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {},
+            "description": "A trade, as its mode's own JSON."
+          },
+          "qty": {
+            "type": "object",
+            "properties": {
+              "amount": {
+                "type": "string",
+                "pattern": "^-?\\d+$",
+                "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
+              },
+              "asset": {
+                "type": "string",
+                "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+                "description": "The asset, named `type:address`, such as `binance:SOL`."
+              },
+              "decimals": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 36,
+                "description": "How many decimal places the asset has."
+              }
+            },
+            "required": [
+              "amount",
+              "asset",
+              "decimals"
+            ],
+            "additionalProperties": false,
+            "title": "An amount",
+            "description": "What filled, in the units the books keep the position in."
+          },
+          "price": {
+            "type": "string"
+          },
+          "fee": {
+            "type": "object",
+            "properties": {
+              "amount": {
+                "type": "string",
+                "pattern": "^-?\\d+$",
+                "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
+              },
+              "asset": {
+                "type": "string",
+                "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+                "description": "The asset, named `type:address`, such as `binance:SOL`."
+              },
+              "decimals": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 36,
+                "description": "How many decimal places the asset has."
+              }
+            },
+            "required": [
+              "amount",
+              "asset",
+              "decimals"
+            ],
+            "additionalProperties": false,
+            "title": "An amount"
+          },
+          "pnl": {
+            "type": "object",
+            "properties": {
+              "amount": {
+                "type": "string",
+                "pattern": "^-?\\d+$",
+                "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
+              },
+              "asset": {
+                "type": "string",
+                "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+                "description": "The asset, named `type:address`, such as `binance:SOL`."
+              },
+              "decimals": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 36,
+                "description": "How many decimal places the asset has."
+              }
+            },
+            "required": [
+              "amount",
+              "asset",
+              "decimals"
+            ],
+            "additionalProperties": false,
+            "title": "An amount"
+          },
+          "moved": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "amount": {
+                  "type": "string",
+                  "pattern": "^-?\\d+$",
+                  "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
+                },
+                "asset": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+                  "description": "The asset, named `type:address`, such as `binance:SOL`."
+                },
+                "decimals": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 36,
+                  "description": "How many decimal places the asset has."
+                }
+              },
+              "required": [
+                "amount",
+                "asset",
+                "decimals"
+              ],
+              "additionalProperties": false,
+              "title": "An amount"
+            }
+          },
+          "simulated": {
+            "type": "boolean"
+          },
+          "basis": {
+            "description": "What a simulated fill was priced from.",
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          },
+          "gap": {
+            "description": "A resting order decided across a gap in the bars.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "action_id",
+          "mission_id",
+          "assets",
+          "trade",
+          "qty",
+          "price",
+          "simulated"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "fill",
+    "$defs": {
+      "asset_list": {
+        "title": "A list of assets",
+        "description": "Each place an asset's full name, or a list of them, as the mode's shape says.",
+        "readOnly": true,
+        "type": "array",
+        "items": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/asset_list"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "journal.fill-not-applied": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.fill-not-applied.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "fill.not_applied"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "action_id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "said": {}
+        },
+        "required": [
+          "action_id",
+          "reason",
+          "said"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "fill.not_applied"
   },
   "journal.head": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -6798,6 +10476,4831 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
     ],
     "additionalProperties": false,
     "title": "Every entry"
+  },
+  "journal.issue-chat": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.issue-chat.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "issue.chat"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "issue_id": {
+            "type": "number"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "issue_id",
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "issue.chat"
+  },
+  "journal.issue-failed": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.issue-failed.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "issue.failed"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "issue_id": {
+            "type": "number"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "through_seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "issue_id",
+          "reason",
+          "through_seq"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "issue.failed"
+  },
+  "journal.issue-opened": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.issue-opened.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "issue.opened"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "issue_id": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "issue_id",
+          "kind",
+          "summary"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "issue.opened"
+  },
+  "journal.issue-resolved": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.issue-resolved.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "issue.resolved"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "issue_id": {
+            "type": "number"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "issue_id",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "issue.resolved"
+  },
+  "journal.issue-said": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.issue-said.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "issue.said"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "issue_id": {
+            "type": "number"
+          },
+          "text": {
+            "type": "string"
+          },
+          "through_seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "issue_id",
+          "text",
+          "through_seq"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "issue.said"
+  },
+  "journal.kill": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.kill.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "kill"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "tradespace"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "sector",
+                      "orb",
+                      "strategy",
+                      "mission"
+                    ]
+                  },
+                  "id": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "kind",
+                  "id"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "release"
+                  },
+                  "hash": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "kind",
+                  "hash"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "reduce",
+              "flatten",
+              "freeze"
+            ]
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "reason",
+          "scope",
+          "level",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "kill"
+  },
+  "journal.kill-lifted": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.kill-lifted.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "kill.lifted"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "kill.lifted"
+  },
+  "journal.mission-closed": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.mission-closed.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "mission.closed"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "realized": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "amount": {
+                      "type": "string",
+                      "pattern": "^-?\\d+$",
+                      "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
+                    },
+                    "asset": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+                      "description": "The asset, named `type:address`, such as `binance:SOL`."
+                    },
+                    "decimals": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 36,
+                      "description": "How many decimal places the asset has."
+                    }
+                  },
+                  "required": [
+                    "amount",
+                    "asset",
+                    "decimals"
+                  ],
+                  "additionalProperties": false,
+                  "title": "An amount"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "One amount per quote asset, or null when the venue hasn't said."
+          },
+          "by": {
+            "type": "string",
+            "enum": [
+              "block",
+              "scout",
+              "user",
+              "kill",
+              "venue_order"
+            ]
+          }
+        },
+        "required": [
+          "realized",
+          "by"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "mission.closed"
+  },
+  "journal.mission-closing": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.mission-closing.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "mission.closing"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "by": {
+            "type": "string",
+            "enum": [
+              "block",
+              "scout",
+              "user",
+              "kill"
+            ]
+          },
+          "block": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The block's number, such as `1.3a`."
+          },
+          "kill": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "by"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "mission.closing"
+  },
+  "journal.mission-live": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.mission-live.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "mission.live"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "fill": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "The seq of the first `fill` entry."
+          }
+        },
+        "required": [
+          "fill"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "mission.live"
+  },
+  "journal.mission-started": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.mission-started.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "mission.started"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "deployment_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "version": {
+            "type": "string",
+            "description": "The strategy's version."
+          },
+          "lane": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "description": "Each trade connection's orb."
+          }
+        },
+        "required": [
+          "deployment_id",
+          "version",
+          "lane"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "mission.started"
+  },
+  "journal.policy-changed": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.policy-changed.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "policy.changed"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "sector",
+                  "orb"
+                ]
+              },
+              "id": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "policy": {}
+        },
+        "required": [
+          "scope",
+          "policy"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "policy.changed"
+  },
+  "journal.position-dust": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.position-dust.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "position.dust"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "mission_id": {
+            "type": "number"
+          },
+          "moved": {
+            "type": "object",
+            "properties": {
+              "amount": {
+                "type": "string",
+                "pattern": "^-?\\d+$",
+                "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
+              },
+              "asset": {
+                "type": "string",
+                "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+                "description": "The asset, named `type:address`, such as `binance:SOL`."
+              },
+              "decimals": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 36,
+                "description": "How many decimal places the asset has."
+              }
+            },
+            "required": [
+              "amount",
+              "asset",
+              "decimals"
+            ],
+            "additionalProperties": false,
+            "title": "An amount"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "mission_id",
+          "moved",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "position.dust"
+  },
+  "journal.reconcile-accepted": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.reconcile-accepted.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "reconcile.accepted"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "orb_id": {
+            "type": "number"
+          },
+          "moved": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "amount": {
+                  "type": "string",
+                  "pattern": "^-?\\d+$",
+                  "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
+                },
+                "asset": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+                  "description": "The asset, named `type:address`, such as `binance:SOL`."
+                },
+                "decimals": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 36,
+                  "description": "How many decimal places the asset has."
+                }
+              },
+              "required": [
+                "amount",
+                "asset",
+                "decimals"
+              ],
+              "additionalProperties": false,
+              "title": "An amount"
+            }
+          }
+        },
+        "required": [
+          "orb_id",
+          "moved"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "reconcile.accepted"
+  },
+  "journal.reconcile-baseline": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.reconcile-baseline.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "reconcile.baseline"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "orb_id": {
+            "type": "number"
+          },
+          "balances": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "amount": {
+                  "type": "string",
+                  "pattern": "^-?\\d+$",
+                  "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
+                },
+                "asset": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+                  "description": "The asset, named `type:address`, such as `binance:SOL`."
+                },
+                "decimals": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 36,
+                  "description": "How many decimal places the asset has."
+                }
+              },
+              "required": [
+                "amount",
+                "asset",
+                "decimals"
+              ],
+              "additionalProperties": false,
+              "title": "An amount"
+            }
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "as_of": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "orb_id",
+          "balances",
+          "as_of"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "reconcile.baseline"
+  },
+  "journal.reconcile-day-closed": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.reconcile-day-closed.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "reconcile.day_closed"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string"
+          },
+          "agrees": {
+            "type": "boolean"
+          },
+          "adjustments": {
+            "type": "number"
+          },
+          "open": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "issue_id": {
+                  "type": "number"
+                },
+                "summary": {
+                  "type": "string"
+                },
+                "open_days": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "issue_id",
+                "summary",
+                "open_days"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "date",
+          "agrees",
+          "adjustments",
+          "open"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "reconcile.day_closed"
+  },
+  "journal.reconcile-disputed": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.reconcile-disputed.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "reconcile.disputed"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "mission_id": {
+            "type": "number"
+          },
+          "ours": {
+            "type": "string"
+          },
+          "venue": {
+            "type": "string"
+          },
+          "as_of": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "mission_id",
+          "ours",
+          "venue",
+          "as_of"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "reconcile.disputed"
+  },
+  "journal.reconcile-dust": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.reconcile-dust.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "reconcile.dust"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "orb_id": {
+            "type": "number"
+          },
+          "moved": {
+            "type": "object",
+            "properties": {
+              "amount": {
+                "type": "string",
+                "pattern": "^-?\\d+$",
+                "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
+              },
+              "asset": {
+                "type": "string",
+                "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+                "description": "The asset, named `type:address`, such as `binance:SOL`."
+              },
+              "decimals": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 36,
+                "description": "How many decimal places the asset has."
+              }
+            },
+            "required": [
+              "amount",
+              "asset",
+              "decimals"
+            ],
+            "additionalProperties": false,
+            "title": "An amount"
+          },
+          "usd": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "orb_id",
+          "moved",
+          "usd"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "reconcile.dust"
+  },
+  "journal.reconcile-position": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.reconcile-position.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "reconcile.position"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "mission_id": {
+            "type": "number"
+          },
+          "moved": {
+            "type": "object",
+            "properties": {
+              "amount": {
+                "type": "string",
+                "pattern": "^-?\\d+$",
+                "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
+              },
+              "asset": {
+                "type": "string",
+                "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+                "description": "The asset, named `type:address`, such as `binance:SOL`."
+              },
+              "decimals": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 36,
+                "description": "How many decimal places the asset has."
+              }
+            },
+            "required": [
+              "amount",
+              "asset",
+              "decimals"
+            ],
+            "additionalProperties": false,
+            "title": "An amount"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "mission_id",
+          "moved",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "reconcile.position"
+  },
+  "journal.reconcile-posted": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.reconcile-posted.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "reconcile.posted"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "orb_id": {
+            "type": "number"
+          },
+          "line": {}
+        },
+        "required": [
+          "orb_id",
+          "line"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "reconcile.posted"
+  },
+  "journal.reconcile-unexplained": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.reconcile-unexplained.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "reconcile.unexplained"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "orb_id": {
+            "type": "number"
+          },
+          "asset": {
+            "type": "string"
+          },
+          "expected": {
+            "type": "string"
+          },
+          "reported": {
+            "type": "string"
+          },
+          "as_of": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "orb_id",
+          "asset",
+          "expected",
+          "reported",
+          "as_of"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "reconcile.unexplained"
+  },
+  "journal.refused": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.refused.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "refused"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "mission_id": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "effect": {
+            "type": "string"
+          },
+          "step": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "mission_id",
+          "effect",
+          "step",
+          "reason"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "refused"
+  },
+  "journal.review-done": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.review-done.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "review.done"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "through_seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "text",
+          "through_seq"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "review.done"
+  },
+  "journal.scout-answered": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.scout-answered.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "scout.answered"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "tool": {
+            "type": "string"
+          },
+          "input": {},
+          "changed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The block's number, such as `1.3a`."
+            }
+          },
+          "refused": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "block": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The block's number, such as `1.3a`."
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "block",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "tool",
+          "input",
+          "changed",
+          "refused"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "scout.answered"
+  },
+  "journal.scout-failed": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.scout-failed.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "scout.failed"
+      },
+      "content": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string"
+        },
+        "additionalProperties": {},
+        "description": "Build plan 6.7b."
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "scout.failed"
+  },
+  "journal.scout-said": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.scout-said.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "scout.said"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "analysis",
+              "confidence",
+              "reflection",
+              "reply"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "confidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "kind",
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "scout.said"
+  },
+  "journal.secret-stored": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.secret-stored.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "secret.stored"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "orb_id": {
+            "type": "number"
+          },
+          "thread": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "orb_id",
+          "thread",
+          "name"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "secret.stored"
+  },
+  "journal.template-approved": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.template-approved.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "template.approved"
+      },
+      "content": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string"
+        },
+        "additionalProperties": {},
+        "description": "Build plan 7.2b."
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "template.approved"
+  },
+  "journal.template-proposed": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.template-proposed.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "template.proposed"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "base_version": {
+            "type": "string"
+          },
+          "patch": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            },
+            "description": "A JSON Patch."
+          },
+          "hash": {
+            "type": "string"
+          },
+          "check": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "passed": {
+                    "type": "boolean",
+                    "const": true,
+                    "description": "The file passed every check."
+                  },
+                  "names": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "description": "Every name a formula in this file can read, by its path, such as `sol.latest.body.close`, each with its JSON Schema from the surface: each connection's `latest`, `range`, `as_of` and `age`, `self`, `event`, what each `$()` reads, and each block's store. What an editor and the scout complete and type-check from ([connections](/reference/composer/connections#the-type-of-every-name))."
+                  }
+                },
+                "required": [
+                  "passed",
+                  "names"
+                ],
+                "additionalProperties": false,
+                "title": "passed"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "passed": {
+                    "type": "boolean",
+                    "const": false,
+                    "description": "Refused."
+                  },
+                  "refusals": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "block": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^[0-9]+[a-z]?([.\\u00B7][0-9]+[a-z]?)*$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The block's or group's number, such as `1.3a` or `1a.1`, or null for the file's top."
+                        },
+                        "pointer": {
+                          "type": "string",
+                          "description": "A JSON Pointer to the part refused, such as `/tree/children/1/fields/qty`."
+                        },
+                        "reason": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "Why, in plain words."
+                        }
+                      },
+                      "required": [
+                        "block",
+                        "pointer",
+                        "reason"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "description": "Every refusal, each with its block's number and the reason."
+                  }
+                },
+                "required": [
+                  "passed",
+                  "refusals"
+                ],
+                "additionalProperties": false,
+                "title": "refused"
+              }
+            ],
+            "title": "What check gives back",
+            "description": "Passed, or every refusal with its block's number and the reason."
+          },
+          "evidence": {
+            "description": "The seqs of the entries it rests on.",
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          }
+        },
+        "required": [
+          "base_version",
+          "patch",
+          "hash",
+          "check"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "template.proposed"
+  },
+  "journal.template-rejected": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.template-rejected.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "template.rejected"
+      },
+      "content": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string"
+        },
+        "additionalProperties": {},
+        "description": "Build plan 7.2b."
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "template.rejected"
+  },
+  "journal.tool-answered": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.tool-answered.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "tool.answered"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "connection": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "input": {},
+          "answer": {
+            "description": "Cut at 64 KB."
+          }
+        },
+        "required": [
+          "connection",
+          "tool",
+          "input",
+          "answer"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "tool.answered"
+  },
+  "journal.user-answered": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.user-answered.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "user.answered"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "block": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The block's number, such as `1.3a`."
+          },
+          "answer": {
+            "type": "string",
+            "enum": [
+              "yes",
+              "no"
+            ]
+          }
+        },
+        "required": [
+          "block",
+          "answer"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "user.answered"
+  },
+  "journal.user-feedback": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.user-feedback.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "user.feedback"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "about": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "up",
+                  "down"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "about",
+          "rating",
+          "comment"
+        ],
+        "additionalProperties": false,
+        "not": {
+          "properties": {
+            "rating": {
+              "type": "null"
+            },
+            "comment": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "rating",
+            "comment"
+          ]
+        }
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "user.feedback"
   },
   "kill.entry": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -7288,7 +15791,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
         "description": "Which modules it gets, each one a binding. See [bindings](/reference/threads/bindings/overview)."
       },
       "rooms": {
-        "description": "[Rooms](/reference/threads/rooms/overview) of its own: each one's `body` schema, its `max` length, and the `history` tool that serves its past. The rooms a capability implies need no entry.",
+        "description": "[Rooms](/reference/threads/rooms/overview) of its own: each one's `body` schema, the shape of one item in its list, and the `history` tool that serves its past. The rooms a capability implies need no entry.",
         "type": "object",
         "propertyNames": {
           "type": "string"
@@ -7302,13 +15805,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                 "type": "string"
               },
               "additionalProperties": {},
-              "description": "The schema of each item's body. Required."
-            },
-            "max": {
-              "description": "The longest list a listener may ask for. 1,000 when left out.",
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 9007199254740991
+              "description": "The schema of each item in the room's list. Required."
             },
             "history": {
               "description": "The tool that serves its past.",
@@ -7363,7 +15860,23 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
         "description": "The rooms it listens to, from the host and other threads, shown at install like any permission. `{orb}` is filled in when its sandbox starts.",
         "type": "array",
         "items": {
-          "type": "string"
+          "type": "object",
+          "properties": {
+            "room": {
+              "type": "string",
+              "minLength": 1
+            },
+            "last": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "room",
+            "last"
+          ],
+          "additionalProperties": false
         }
       },
       "calls": {
@@ -7426,49 +15939,29 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             "maximum": 9007199254740991,
             "description": "When it was published."
           },
-          "items": {
+          "time": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "When the newest item, index 0, was true at its source, in epoch ms."
+          },
+          "visible_at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "When the thread could first know it. Left out when it is the same as `time`. A replay hands messages over in this order."
+          },
+          "body": {
             "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "minLength": 1,
-                  "description": "Unique in its room, chosen by the thread. A closed bar's id is its open time."
-                },
-                "time": {
-                  "type": "integer",
-                  "exclusiveMinimum": 0,
-                  "maximum": 9007199254740991,
-                  "description": "When it was true at its source, in epoch ms."
-                },
-                "visible_at": {
-                  "description": "When the thread could first know it. Left out when it is the same as `time`. A replay hands items over in this order.",
-                  "type": "integer",
-                  "exclusiveMinimum": 0,
-                  "maximum": 9007199254740991
-                },
-                "body": {
-                  "description": "The data, fitting the room's schema."
-                }
-              },
-              "required": [
-                "id",
-                "time",
-                "body"
-              ],
-              "additionalProperties": false,
-              "title": "An item",
-              "description": "One entry in a room's list."
-            },
-            "description": "The list of recent items, oldest first. Absent when the room sends [an error](/reference/threads/errors)."
+            "description": "The room's list, newest first: index 0 is the latest. Each item fits the room's schema. A new message replaces the last whole."
           }
         },
         "required": [
           "room",
           "source",
           "sent",
-          "items"
+          "time",
+          "body"
         ],
         "additionalProperties": false,
         "title": "a list"
@@ -7507,7 +16000,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
       }
     ],
     "title": "A message",
-    "description": "What a room sends: its recent items, or an error.",
+    "description": "One body in a fixed envelope. Each new message replaces the last.",
     "$defs": {
       "error_body": {
         "type": "object",
@@ -7679,6 +16172,12 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
       "bar": {
         "type": "object",
         "properties": {
+          "time": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "The bar's open time, in epoch ms."
+          },
           "open": {
             "type": "number",
             "description": "The first price over the interval."
@@ -7701,6 +16200,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           }
         },
         "required": [
+          "time",
           "open",
           "high",
           "low",
@@ -7709,8 +16209,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
         ],
         "additionalProperties": false,
         "title": "A bar",
-        "description": "One candle over one interval. Plain numbers.",
-        "x-strip": true
+        "description": "One candle over one interval, with its open time. Plain numbers. The room's body is a list of them, newest first."
       }
     }
   },
@@ -7723,10 +16222,17 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
         "type": "string",
         "pattern": "^[1-9][0-9]*[smhdw]$",
         "description": "The interval, as in the room's name: a whole number followed by `s`, `m`, `h`, `d` or `w`, such as `5s` or `15m`. Months aren't allowed, since a month has no one length."
+      },
+      "time": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "The tick's time, in epoch ms."
       }
     },
     "required": [
-      "interval"
+      "interval",
+      "time"
     ],
     "additionalProperties": false,
     "title": "A clock tick"
@@ -7799,8 +16305,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
       "as_of"
     ],
     "additionalProperties": false,
-    "title": "The order book",
-    "x-strip": true
+    "title": "The order book"
   },
   "room.journal": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -7898,470 +16403,180 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           },
           "type": {
             "type": "string",
-            "const": "mission.started"
+            "const": "action.written_off"
           },
           "content": {
             "type": "object",
             "properties": {
-              "deployment_id": {
+              "action_id": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action_id",
+              "note"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "sector_id",
+          "mission_id",
+          "deployment_id",
+          "seq",
+          "at",
+          "visible_at",
+          "by",
+          "cause",
+          "type",
+          "content"
+        ],
+        "additionalProperties": false,
+        "title": "action.written_off"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "sector_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "mission_id": {
+            "anyOf": [
+              {
                 "type": "integer",
                 "minimum": -9007199254740991,
                 "maximum": 9007199254740991
               },
-              "version": {
-                "type": "string",
-                "description": "The strategy's version."
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mission it belongs to, or null."
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
               },
-              "lane": {
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment it is about while fitting, or null."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Its order in its sector."
+          },
+          "at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "visible_at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "by": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "thread",
+                  "composer",
+                  "scout",
+                  "compliance",
+                  "door",
+                  "policy",
+                  "user",
+                  "host"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false,
+            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+          },
+          "cause": {
+            "description": "The id of what led to it, or null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "adjustment.posted"
+          },
+          "content": {
+            "type": "object",
+            "properties": {
+              "adjustment_id": {
+                "type": "number"
+              },
+              "issue_id": {
+                "type": "number"
+              },
+              "moved": {
                 "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
-                },
-                "description": "Each trade connection's orb."
-              }
-            },
-            "required": [
-              "deployment_id",
-              "version",
-              "lane"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "id",
-          "sector_id",
-          "mission_id",
-          "deployment_id",
-          "seq",
-          "at",
-          "visible_at",
-          "by",
-          "cause",
-          "type",
-          "content"
-        ],
-        "additionalProperties": false,
-        "title": "mission.started"
-      },
-      {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "sector_id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "mission_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The mission it belongs to, or null."
-          },
-          "deployment_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The deployment it is about while fitting, or null."
-          },
-          "seq": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "Its order in its sector."
-          },
-          "at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "visible_at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "by": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "thread",
-                  "composer",
-                  "scout",
-                  "compliance",
-                  "door",
-                  "policy",
-                  "user",
-                  "host"
-                ]
-              },
-              "id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "additionalProperties": false,
-            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
-          },
-          "cause": {
-            "description": "The id of what led to it, or null.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "type": {
-            "type": "string",
-            "const": "mission.live"
-          },
-          "content": {
-            "type": "object",
-            "properties": {
-              "fill": {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991,
-                "description": "The seq of the first `fill` entry."
-              }
-            },
-            "required": [
-              "fill"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "id",
-          "sector_id",
-          "mission_id",
-          "deployment_id",
-          "seq",
-          "at",
-          "visible_at",
-          "by",
-          "cause",
-          "type",
-          "content"
-        ],
-        "additionalProperties": false,
-        "title": "mission.live"
-      },
-      {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "sector_id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "mission_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The mission it belongs to, or null."
-          },
-          "deployment_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The deployment it is about while fitting, or null."
-          },
-          "seq": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "Its order in its sector."
-          },
-          "at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "visible_at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "by": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "thread",
-                  "composer",
-                  "scout",
-                  "compliance",
-                  "door",
-                  "policy",
-                  "user",
-                  "host"
-                ]
-              },
-              "id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "additionalProperties": false,
-            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
-          },
-          "cause": {
-            "description": "The id of what led to it, or null.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "type": {
-            "type": "string",
-            "const": "mission.closing"
-          },
-          "content": {
-            "type": "object",
-            "properties": {
-              "by": {
-                "type": "string",
-                "enum": [
-                  "block",
-                  "scout",
-                  "user",
-                  "kill"
-                ]
-              },
-              "block": {
-                "type": "string",
-                "minLength": 1,
-                "description": "The block's number, such as `1.3a`."
-              },
-              "kill": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "by"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "id",
-          "sector_id",
-          "mission_id",
-          "deployment_id",
-          "seq",
-          "at",
-          "visible_at",
-          "by",
-          "cause",
-          "type",
-          "content"
-        ],
-        "additionalProperties": false,
-        "title": "mission.closing"
-      },
-      {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "sector_id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "mission_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The mission it belongs to, or null."
-          },
-          "deployment_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The deployment it is about while fitting, or null."
-          },
-          "seq": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "Its order in its sector."
-          },
-          "at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "visible_at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "by": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "thread",
-                  "composer",
-                  "scout",
-                  "compliance",
-                  "door",
-                  "policy",
-                  "user",
-                  "host"
-                ]
-              },
-              "id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "additionalProperties": false,
-            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
-          },
-          "cause": {
-            "description": "The id of what led to it, or null.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "type": {
-            "type": "string",
-            "const": "mission.closed"
-          },
-          "content": {
-            "type": "object",
-            "properties": {
-              "realized": {
-                "anyOf": [
-                  {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "amount": {
-                          "type": "string",
-                          "pattern": "^-?\\d+$",
-                          "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
-                        },
-                        "asset": {
-                          "type": "string",
-                          "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
-                          "description": "The asset, named `type:address`, such as `binance:SOL`."
-                        },
-                        "decimals": {
-                          "type": "integer",
-                          "minimum": 0,
-                          "maximum": 36,
-                          "description": "How many decimal places the asset has."
-                        }
-                      },
-                      "required": [
-                        "amount",
-                        "asset",
-                        "decimals"
-                      ],
-                      "additionalProperties": false,
-                      "title": "An amount"
-                    }
+                "properties": {
+                  "amount": {
+                    "type": "string",
+                    "pattern": "^-?\\d+$",
+                    "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
                   },
-                  {
-                    "type": "null"
+                  "asset": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+                    "description": "The asset, named `type:address`, such as `binance:SOL`."
+                  },
+                  "decimals": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 36,
+                    "description": "How many decimal places the asset has."
                   }
+                },
+                "required": [
+                  "amount",
+                  "asset",
+                  "decimals"
                 ],
-                "description": "One amount per quote asset, or null when the venue hasn't said."
+                "additionalProperties": false,
+                "title": "An amount"
               },
-              "by": {
-                "type": "string",
-                "enum": [
-                  "block",
-                  "scout",
-                  "user",
-                  "kill",
-                  "venue_order"
-                ]
+              "approved_by": {
+                "type": "string"
               }
             },
             "required": [
-              "realized",
-              "by"
+              "adjustment_id",
+              "issue_id",
+              "approved_by"
             ],
             "additionalProperties": false
           }
@@ -8380,7 +16595,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "content"
         ],
         "additionalProperties": false,
-        "title": "mission.closed"
+        "title": "adjustment.posted"
       },
       {
         "type": "object",
@@ -8474,290 +16689,45 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           },
           "type": {
             "type": "string",
-            "const": "checkin.due"
+            "const": "adjustment.proposed"
           },
           "content": {
             "type": "object",
             "properties": {
-              "every_ms": {
-                "type": "integer",
-                "minimum": 60000,
-                "maximum": 9007199254740991
-              }
-            },
-            "required": [
-              "every_ms"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "id",
-          "sector_id",
-          "mission_id",
-          "deployment_id",
-          "seq",
-          "at",
-          "visible_at",
-          "by",
-          "cause",
-          "type",
-          "content"
-        ],
-        "additionalProperties": false,
-        "title": "checkin.due"
-      },
-      {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "sector_id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "mission_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
+              "adjustment_id": {
+                "type": "number"
               },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The mission it belongs to, or null."
-          },
-          "deployment_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
+              "issue_id": {
+                "type": "number"
               },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The deployment it is about while fitting, or null."
-          },
-          "seq": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "Its order in its sector."
-          },
-          "at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "visible_at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "by": {
-            "type": "object",
-            "properties": {
               "kind": {
-                "type": "string",
-                "enum": [
-                  "thread",
-                  "composer",
-                  "scout",
-                  "compliance",
-                  "door",
-                  "policy",
-                  "user",
-                  "host"
-                ]
-              },
-              "id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "additionalProperties": false,
-            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
-          },
-          "cause": {
-            "description": "The id of what led to it, or null.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "type": {
-            "type": "string",
-            "const": "block.cant_say"
-          },
-          "content": {
-            "type": "object",
-            "properties": {
-              "block": {
-                "type": "string",
-                "minLength": 1,
-                "description": "The block's number, such as `1.3a`."
-              },
-              "formula": {
-                "type": "string",
-                "description": "The formula that gave no answer, as written."
-              },
-              "why": {
-                "type": "string",
-                "enum": [
-                  "missing",
-                  "deadline",
-                  "gap",
-                  "error"
-                ],
-                "description": "Why it gave no answer: a missing connection (`missing`), a deadline (`deadline`), a gap (`gap`), or an error (`error`)."
-              }
-            },
-            "required": [
-              "block",
-              "formula",
-              "why"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "id",
-          "sector_id",
-          "mission_id",
-          "deployment_id",
-          "seq",
-          "at",
-          "visible_at",
-          "by",
-          "cause",
-          "type",
-          "content"
-        ],
-        "additionalProperties": false,
-        "title": "block.cant_say"
-      },
-      {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "sector_id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "mission_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The mission it belongs to, or null."
-          },
-          "deployment_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The deployment it is about while fitting, or null."
-          },
-          "seq": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "Its order in its sector."
-          },
-          "at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "visible_at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "by": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "thread",
-                  "composer",
-                  "scout",
-                  "compliance",
-                  "door",
-                  "policy",
-                  "user",
-                  "host"
-                ]
-              },
-              "id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "additionalProperties": false,
-            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
-          },
-          "cause": {
-            "description": "The id of what led to it, or null.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "type": {
-            "type": "string",
-            "const": "connection.missed"
-          },
-          "content": {
-            "type": "object",
-            "properties": {
-              "connection": {
                 "type": "string"
               },
-              "coins": {
+              "asset": {
+                "type": "string"
+              },
+              "amount": {
+                "type": "string"
+              },
+              "account": {
+                "type": "string"
+              },
+              "explanation": {
+                "type": "string"
+              },
+              "cites": {
                 "type": "array",
                 "items": {
-                  "$ref": "#/$defs/asset_list"
+                  "type": "string"
                 }
               }
             },
             "required": [
-              "connection",
-              "coins"
+              "adjustment_id",
+              "issue_id",
+              "kind",
+              "explanation",
+              "cites"
             ],
             "additionalProperties": false
           }
@@ -8776,7 +16746,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "content"
         ],
         "additionalProperties": false,
-        "title": "connection.missed"
+        "title": "adjustment.proposed"
       },
       {
         "type": "object",
@@ -8870,23 +16840,21 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           },
           "type": {
             "type": "string",
-            "const": "block.unknown"
+            "const": "adjustment.refused"
           },
           "content": {
             "type": "object",
             "properties": {
-              "block": {
-                "type": "string",
-                "minLength": 1,
-                "description": "The block's number, such as `1.3a`."
+              "issue_id": {
+                "type": "number"
               },
-              "type": {
+              "reason": {
                 "type": "string"
               }
             },
             "required": [
-              "block",
-              "type"
+              "issue_id",
+              "reason"
             ],
             "additionalProperties": false
           }
@@ -8905,7 +16873,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "content"
         ],
         "additionalProperties": false,
-        "title": "block.unknown"
+        "title": "adjustment.refused"
       },
       {
         "type": "object",
@@ -8999,34 +16967,24 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           },
           "type": {
             "type": "string",
-            "const": "block.notified"
+            "const": "adjustment.rejected"
           },
           "content": {
             "type": "object",
             "properties": {
-              "block": {
-                "type": "string",
-                "minLength": 1,
-                "description": "The block's number, such as `1.3a`."
+              "adjustment_id": {
+                "type": "number"
               },
-              "title": {
+              "issue_id": {
+                "type": "number"
+              },
+              "note": {
                 "type": "string"
-              },
-              "directions": {
-                "type": "string"
-              },
-              "values": {
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": {},
-                "description": "What it read, marked as evidence."
               }
             },
             "required": [
-              "block",
-              "values"
+              "adjustment_id",
+              "issue_id"
             ],
             "additionalProperties": false
           }
@@ -9045,7 +17003,136 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "content"
         ],
         "additionalProperties": false,
-        "title": "block.notified"
+        "title": "adjustment.rejected"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "sector_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "mission_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mission it belongs to, or null."
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment it is about while fitting, or null."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Its order in its sector."
+          },
+          "at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "visible_at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "by": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "thread",
+                  "composer",
+                  "scout",
+                  "compliance",
+                  "door",
+                  "policy",
+                  "user",
+                  "host"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false,
+            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+          },
+          "cause": {
+            "description": "The id of what led to it, or null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "agent.read"
+          },
+          "content": {
+            "type": "object",
+            "properties": {
+              "tool": {
+                "type": "string"
+              },
+              "input": {},
+              "answer": {
+                "description": "Cut at 64 KB."
+              }
+            },
+            "required": [
+              "tool",
+              "input",
+              "answer"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "sector_id",
+          "mission_id",
+          "deployment_id",
+          "seq",
+          "at",
+          "visible_at",
+          "by",
+          "cause",
+          "type",
+          "content"
+        ],
+        "additionalProperties": false,
+        "title": "agent.read"
       },
       {
         "type": "object",
@@ -9293,6 +17380,147 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           },
           "type": {
             "type": "string",
+            "const": "block.cant_say"
+          },
+          "content": {
+            "type": "object",
+            "properties": {
+              "block": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The block's number, such as `1.3a`."
+              },
+              "formula": {
+                "type": "string",
+                "description": "The formula that gave no answer, as written."
+              },
+              "why": {
+                "type": "string",
+                "enum": [
+                  "missing",
+                  "deadline",
+                  "gap",
+                  "error"
+                ],
+                "description": "Why it gave no answer: a missing connection (`missing`), a deadline (`deadline`), a gap (`gap`), or an error (`error`)."
+              }
+            },
+            "required": [
+              "block",
+              "formula",
+              "why"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "sector_id",
+          "mission_id",
+          "deployment_id",
+          "seq",
+          "at",
+          "visible_at",
+          "by",
+          "cause",
+          "type",
+          "content"
+        ],
+        "additionalProperties": false,
+        "title": "block.cant_say"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "sector_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "mission_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mission it belongs to, or null."
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment it is about while fitting, or null."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Its order in its sector."
+          },
+          "at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "visible_at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "by": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "thread",
+                  "composer",
+                  "scout",
+                  "compliance",
+                  "door",
+                  "policy",
+                  "user",
+                  "host"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false,
+            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+          },
+          "cause": {
+            "description": "The id of what led to it, or null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
             "const": "block.failed"
           },
           "content": {
@@ -9326,12 +17554,27 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                   "user"
                 ],
                 "description": "Who it went to: the scout, or `user` when the scout is down."
+              },
+              "title": {
+                "type": "string"
+              },
+              "directions": {
+                "type": "string"
+              },
+              "values": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {},
+                "description": "What it read, marked as evidence."
               }
             },
             "required": [
               "block",
               "error",
-              "to"
+              "to",
+              "values"
             ],
             "additionalProperties": false
           }
@@ -9444,34 +17687,419 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           },
           "type": {
             "type": "string",
-            "const": "scout.said"
+            "const": "block.notified"
           },
           "content": {
+            "type": "object",
+            "properties": {
+              "block": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The block's number, such as `1.3a`."
+              },
+              "title": {
+                "type": "string"
+              },
+              "directions": {
+                "type": "string"
+              },
+              "values": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {},
+                "description": "What it read, marked as evidence."
+              }
+            },
+            "required": [
+              "block",
+              "values"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "sector_id",
+          "mission_id",
+          "deployment_id",
+          "seq",
+          "at",
+          "visible_at",
+          "by",
+          "cause",
+          "type",
+          "content"
+        ],
+        "additionalProperties": false,
+        "title": "block.notified"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "sector_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "mission_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mission it belongs to, or null."
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment it is about while fitting, or null."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Its order in its sector."
+          },
+          "at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "visible_at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "by": {
             "type": "object",
             "properties": {
               "kind": {
                 "type": "string",
                 "enum": [
-                  "analysis",
-                  "confidence",
-                  "reflection",
-                  "reply"
+                  "thread",
+                  "composer",
+                  "scout",
+                  "compliance",
+                  "door",
+                  "policy",
+                  "user",
+                  "host"
                 ]
               },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false,
+            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+          },
+          "cause": {
+            "description": "The id of what led to it, or null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "block.unknown"
+          },
+          "content": {
+            "type": "object",
+            "properties": {
+              "block": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The block's number, such as `1.3a`."
+              },
+              "type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "block",
+              "type"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "sector_id",
+          "mission_id",
+          "deployment_id",
+          "seq",
+          "at",
+          "visible_at",
+          "by",
+          "cause",
+          "type",
+          "content"
+        ],
+        "additionalProperties": false,
+        "title": "block.unknown"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "sector_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "mission_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mission it belongs to, or null."
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment it is about while fitting, or null."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Its order in its sector."
+          },
+          "at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "visible_at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "by": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "thread",
+                  "composer",
+                  "scout",
+                  "compliance",
+                  "door",
+                  "policy",
+                  "user",
+                  "host"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false,
+            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+          },
+          "cause": {
+            "description": "The id of what led to it, or null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "blocked"
+          },
+          "content": {
+            "type": "object",
+            "properties": {
+              "orb_id": {
+                "type": "number"
+              },
+              "assets": {
+                "$ref": "#/$defs/asset_list"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "orb_id",
+              "reason"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "sector_id",
+          "mission_id",
+          "deployment_id",
+          "seq",
+          "at",
+          "visible_at",
+          "by",
+          "cause",
+          "type",
+          "content"
+        ],
+        "additionalProperties": false,
+        "title": "blocked"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "sector_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "mission_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mission it belongs to, or null."
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment it is about while fitting, or null."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Its order in its sector."
+          },
+          "at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "visible_at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "by": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "thread",
+                  "composer",
+                  "scout",
+                  "compliance",
+                  "door",
+                  "policy",
+                  "user",
+                  "host"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false,
+            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+          },
+          "cause": {
+            "description": "The id of what led to it, or null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "chat"
+          },
+          "content": {
+            "type": "object",
+            "properties": {
               "text": {
                 "type": "string"
-              },
-              "confidence": {
-                "type": "number",
-                "minimum": 0,
-                "maximum": 1
               }
             },
             "required": [
-              "kind",
               "text"
             ],
-            "additionalProperties": false
+            "additionalProperties": false,
+            "description": "Its mission is the entry's own column (journal rule 2), never its content."
           }
         },
         "required": [
@@ -9488,7 +18116,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "content"
         ],
         "additionalProperties": false,
-        "title": "scout.said"
+        "title": "chat"
       },
       {
         "type": "object",
@@ -9582,50 +18210,19 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           },
           "type": {
             "type": "string",
-            "const": "scout.answered"
+            "const": "checkin.due"
           },
           "content": {
             "type": "object",
             "properties": {
-              "tool": {
-                "type": "string"
-              },
-              "input": {},
-              "changed": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "minLength": 1,
-                  "description": "The block's number, such as `1.3a`."
-                }
-              },
-              "refused": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "block": {
-                      "type": "string",
-                      "minLength": 1,
-                      "description": "The block's number, such as `1.3a`."
-                    },
-                    "reason": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "block",
-                    "reason"
-                  ],
-                  "additionalProperties": false
-                }
+              "every_ms": {
+                "type": "integer",
+                "minimum": 60000,
+                "maximum": 9007199254740991
               }
             },
             "required": [
-              "tool",
-              "input",
-              "changed",
-              "refused"
+              "every_ms"
             ],
             "additionalProperties": false
           }
@@ -9644,7 +18241,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "content"
         ],
         "additionalProperties": false,
-        "title": "scout.answered"
+        "title": "checkin.due"
       },
       {
         "type": "object",
@@ -9738,136 +18335,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           },
           "type": {
             "type": "string",
-            "const": "agent.read"
-          },
-          "content": {
-            "type": "object",
-            "properties": {
-              "tool": {
-                "type": "string"
-              },
-              "input": {},
-              "answer": {
-                "description": "Cut at 64 KB."
-              }
-            },
-            "required": [
-              "tool",
-              "input",
-              "answer"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "id",
-          "sector_id",
-          "mission_id",
-          "deployment_id",
-          "seq",
-          "at",
-          "visible_at",
-          "by",
-          "cause",
-          "type",
-          "content"
-        ],
-        "additionalProperties": false,
-        "title": "agent.read"
-      },
-      {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "sector_id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "mission_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The mission it belongs to, or null."
-          },
-          "deployment_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The deployment it is about while fitting, or null."
-          },
-          "seq": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "Its order in its sector."
-          },
-          "at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "visible_at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "by": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "thread",
-                  "composer",
-                  "scout",
-                  "compliance",
-                  "door",
-                  "policy",
-                  "user",
-                  "host"
-                ]
-              },
-              "id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "additionalProperties": false,
-            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
-          },
-          "cause": {
-            "description": "The id of what led to it, or null.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "type": {
-            "type": "string",
-            "const": "tool.answered"
+            "const": "connection.missed"
           },
           "content": {
             "type": "object",
@@ -9875,19 +18343,16 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
               "connection": {
                 "type": "string"
               },
-              "tool": {
-                "type": "string"
-              },
-              "input": {},
-              "answer": {
-                "description": "Cut at 64 KB."
+              "coins": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/asset_list"
+                }
               }
             },
             "required": [
               "connection",
-              "tool",
-              "input",
-              "answer"
+              "coins"
             ],
             "additionalProperties": false
           }
@@ -9906,7 +18371,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "content"
         ],
         "additionalProperties": false,
-        "title": "tool.answered"
+        "title": "connection.missed"
       },
       {
         "type": "object",
@@ -10000,132 +18465,376 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           },
           "type": {
             "type": "string",
-            "const": "template.proposed"
+            "const": "deployment.fitted"
+          },
+          "content": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {},
+            "description": "Build plan 7.2a."
+          }
+        },
+        "required": [
+          "id",
+          "sector_id",
+          "mission_id",
+          "deployment_id",
+          "seq",
+          "at",
+          "visible_at",
+          "by",
+          "cause",
+          "type",
+          "content"
+        ],
+        "additionalProperties": false,
+        "title": "deployment.fitted"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "sector_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "mission_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mission it belongs to, or null."
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment it is about while fitting, or null."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Its order in its sector."
+          },
+          "at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "visible_at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "by": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "thread",
+                  "composer",
+                  "scout",
+                  "compliance",
+                  "door",
+                  "policy",
+                  "user",
+                  "host"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false,
+            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+          },
+          "cause": {
+            "description": "The id of what led to it, or null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "deployment.fitting"
+          },
+          "content": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {},
+            "description": "Build plan 7.2a."
+          }
+        },
+        "required": [
+          "id",
+          "sector_id",
+          "mission_id",
+          "deployment_id",
+          "seq",
+          "at",
+          "visible_at",
+          "by",
+          "cause",
+          "type",
+          "content"
+        ],
+        "additionalProperties": false,
+        "title": "deployment.fitting"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "sector_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "mission_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mission it belongs to, or null."
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment it is about while fitting, or null."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Its order in its sector."
+          },
+          "at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "visible_at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "by": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "thread",
+                  "composer",
+                  "scout",
+                  "compliance",
+                  "door",
+                  "policy",
+                  "user",
+                  "host"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false,
+            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+          },
+          "cause": {
+            "description": "The id of what led to it, or null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "deployment.refused"
+          },
+          "content": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {},
+            "description": "Build plan 7.2a."
+          }
+        },
+        "required": [
+          "id",
+          "sector_id",
+          "mission_id",
+          "deployment_id",
+          "seq",
+          "at",
+          "visible_at",
+          "by",
+          "cause",
+          "type",
+          "content"
+        ],
+        "additionalProperties": false,
+        "title": "deployment.refused"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "sector_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "mission_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mission it belongs to, or null."
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment it is about while fitting, or null."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Its order in its sector."
+          },
+          "at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "visible_at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "by": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "thread",
+                  "composer",
+                  "scout",
+                  "compliance",
+                  "door",
+                  "policy",
+                  "user",
+                  "host"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false,
+            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+          },
+          "cause": {
+            "description": "The id of what led to it, or null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "drill"
           },
           "content": {
             "type": "object",
             "properties": {
-              "base_version": {
-                "type": "string"
+              "orb_id": {
+                "type": "number"
               },
-              "patch": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "propertyNames": {
-                    "type": "string"
-                  },
-                  "additionalProperties": {}
-                },
-                "description": "A JSON Patch."
-              },
-              "hash": {
-                "type": "string"
-              },
-              "check": {
-                "anyOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "passed": {
-                        "type": "boolean",
-                        "const": true,
-                        "description": "The file passed every check."
-                      },
-                      "names": {
-                        "type": "object",
-                        "propertyNames": {
-                          "type": "string"
-                        },
-                        "additionalProperties": {
-                          "type": "object",
-                          "propertyNames": {
-                            "type": "string"
-                          },
-                          "additionalProperties": {}
-                        },
-                        "description": "Every name a formula in this file can read, by its path, such as `sol.latest.body.close`, each with its JSON Schema from the surface: each connection's `latest`, `range`, `as_of` and `age`, `self`, `event`, what each `$()` reads, and each block's store. What an editor and the scout complete and type-check from ([connections](/reference/composer/connections#the-type-of-every-name))."
-                      }
-                    },
-                    "required": [
-                      "passed",
-                      "names"
-                    ],
-                    "additionalProperties": false,
-                    "title": "passed"
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "passed": {
-                        "type": "boolean",
-                        "const": false,
-                        "description": "Refused."
-                      },
-                      "refusals": {
-                        "minItems": 1,
-                        "type": "array",
-                        "items": {
-                          "type": "object",
-                          "properties": {
-                            "block": {
-                              "anyOf": [
-                                {
-                                  "type": "string",
-                                  "pattern": "^[0-9]+[a-z]?([.\\u00B7][0-9]+[a-z]?)*$"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ],
-                              "description": "The block's or group's number, such as `1.3a` or `1a.1`, or null for the file's top."
-                            },
-                            "pointer": {
-                              "type": "string",
-                              "description": "A JSON Pointer to the part refused, such as `/tree/children/1/fields/qty`."
-                            },
-                            "reason": {
-                              "type": "string",
-                              "minLength": 1,
-                              "description": "Why, in plain words."
-                            }
-                          },
-                          "required": [
-                            "block",
-                            "pointer",
-                            "reason"
-                          ],
-                          "additionalProperties": false
-                        },
-                        "description": "Every refusal, each with its block's number and the reason."
-                      }
-                    },
-                    "required": [
-                      "passed",
-                      "refusals"
-                    ],
-                    "additionalProperties": false,
-                    "title": "refused"
-                  }
-                ],
-                "title": "What check gives back",
-                "description": "Passed, or every refusal with its block's number and the reason."
-              },
-              "evidence": {
-                "description": "The seqs of the entries it rests on.",
-                "type": "array",
-                "items": {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
-                }
-              }
+              "drill": {}
             },
             "required": [
-              "base_version",
-              "patch",
-              "hash",
-              "check"
+              "orb_id",
+              "drill"
             ],
             "additionalProperties": false
           }
@@ -10144,7 +18853,136 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "content"
         ],
         "additionalProperties": false,
-        "title": "template.proposed"
+        "title": "drill"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "sector_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "mission_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mission it belongs to, or null."
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment it is about while fitting, or null."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Its order in its sector."
+          },
+          "at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "visible_at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "by": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "thread",
+                  "composer",
+                  "scout",
+                  "compliance",
+                  "door",
+                  "policy",
+                  "user",
+                  "host"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false,
+            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+          },
+          "cause": {
+            "description": "The id of what led to it, or null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "entry.levels"
+          },
+          "content": {
+            "type": "object",
+            "properties": {
+              "mission_id": {
+                "type": "number"
+              },
+              "stop": {
+                "type": "string"
+              },
+              "target": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "mission_id"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "sector_id",
+          "mission_id",
+          "deployment_id",
+          "seq",
+          "at",
+          "visible_at",
+          "by",
+          "cause",
+          "type",
+          "content"
+        ],
+        "additionalProperties": false,
+        "title": "entry.levels"
       },
       {
         "type": "object",
@@ -10744,573 +19582,6 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           },
           "type": {
             "type": "string",
-            "const": "user.answered"
-          },
-          "content": {
-            "type": "object",
-            "properties": {
-              "block": {
-                "type": "string",
-                "minLength": 1,
-                "description": "The block's number, such as `1.3a`."
-              },
-              "answer": {
-                "type": "string",
-                "enum": [
-                  "yes",
-                  "no"
-                ]
-              }
-            },
-            "required": [
-              "block",
-              "answer"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "id",
-          "sector_id",
-          "mission_id",
-          "deployment_id",
-          "seq",
-          "at",
-          "visible_at",
-          "by",
-          "cause",
-          "type",
-          "content"
-        ],
-        "additionalProperties": false,
-        "title": "user.answered"
-      },
-      {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "sector_id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "mission_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The mission it belongs to, or null."
-          },
-          "deployment_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The deployment it is about while fitting, or null."
-          },
-          "seq": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "Its order in its sector."
-          },
-          "at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "visible_at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "by": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "thread",
-                  "composer",
-                  "scout",
-                  "compliance",
-                  "door",
-                  "policy",
-                  "user",
-                  "host"
-                ]
-              },
-              "id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "additionalProperties": false,
-            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
-          },
-          "cause": {
-            "description": "The id of what led to it, or null.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "type": {
-            "type": "string",
-            "const": "user.feedback"
-          },
-          "content": {
-            "type": "object",
-            "properties": {
-              "about": {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              "rating": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "enum": [
-                      "up",
-                      "down"
-                    ]
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "comment": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "maxLength": 2000
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            },
-            "required": [
-              "about",
-              "rating",
-              "comment"
-            ],
-            "additionalProperties": false,
-            "not": {
-              "properties": {
-                "rating": {
-                  "type": "null"
-                },
-                "comment": {
-                  "type": "null"
-                }
-              },
-              "required": [
-                "rating",
-                "comment"
-              ]
-            }
-          }
-        },
-        "required": [
-          "id",
-          "sector_id",
-          "mission_id",
-          "deployment_id",
-          "seq",
-          "at",
-          "visible_at",
-          "by",
-          "cause",
-          "type",
-          "content"
-        ],
-        "additionalProperties": false,
-        "title": "user.feedback"
-      },
-      {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "sector_id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "mission_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The mission it belongs to, or null."
-          },
-          "deployment_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The deployment it is about while fitting, or null."
-          },
-          "seq": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "Its order in its sector."
-          },
-          "at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "visible_at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "by": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "thread",
-                  "composer",
-                  "scout",
-                  "compliance",
-                  "door",
-                  "policy",
-                  "user",
-                  "host"
-                ]
-              },
-              "id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "additionalProperties": false,
-            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
-          },
-          "cause": {
-            "description": "The id of what led to it, or null.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "type": {
-            "type": "string",
-            "const": "blocked"
-          },
-          "content": {
-            "type": "object",
-            "properties": {
-              "orb_id": {
-                "type": "number"
-              },
-              "assets": {
-                "$ref": "#/$defs/asset_list"
-              },
-              "reason": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "orb_id",
-              "reason"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "id",
-          "sector_id",
-          "mission_id",
-          "deployment_id",
-          "seq",
-          "at",
-          "visible_at",
-          "by",
-          "cause",
-          "type",
-          "content"
-        ],
-        "additionalProperties": false,
-        "title": "blocked"
-      },
-      {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "sector_id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "mission_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The mission it belongs to, or null."
-          },
-          "deployment_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The deployment it is about while fitting, or null."
-          },
-          "seq": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "Its order in its sector."
-          },
-          "at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "visible_at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "by": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "thread",
-                  "composer",
-                  "scout",
-                  "compliance",
-                  "door",
-                  "policy",
-                  "user",
-                  "host"
-                ]
-              },
-              "id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "additionalProperties": false,
-            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
-          },
-          "cause": {
-            "description": "The id of what led to it, or null.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "type": {
-            "type": "string",
-            "const": "refused"
-          },
-          "content": {
-            "type": "object",
-            "properties": {
-              "mission_id": {
-                "type": [
-                  "number",
-                  "null"
-                ]
-              },
-              "effect": {
-                "type": "string"
-              },
-              "step": {
-                "type": "string"
-              },
-              "reason": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "mission_id",
-              "effect",
-              "step",
-              "reason"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "id",
-          "sector_id",
-          "mission_id",
-          "deployment_id",
-          "seq",
-          "at",
-          "visible_at",
-          "by",
-          "cause",
-          "type",
-          "content"
-        ],
-        "additionalProperties": false,
-        "title": "refused"
-      },
-      {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "sector_id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "mission_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The mission it belongs to, or null."
-          },
-          "deployment_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The deployment it is about while fitting, or null."
-          },
-          "seq": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "Its order in its sector."
-          },
-          "at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "visible_at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "by": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "thread",
-                  "composer",
-                  "scout",
-                  "compliance",
-                  "door",
-                  "policy",
-                  "user",
-                  "host"
-                ]
-              },
-              "id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "additionalProperties": false,
-            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
-          },
-          "cause": {
-            "description": "The id of what led to it, or null.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "type": {
-            "type": "string",
             "const": "fill"
           },
           "content": {
@@ -11717,21 +19988,21 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           },
           "type": {
             "type": "string",
-            "const": "action.written_off"
+            "const": "issue.chat"
           },
           "content": {
             "type": "object",
             "properties": {
-              "action_id": {
-                "type": "string"
+              "issue_id": {
+                "type": "number"
               },
-              "note": {
+              "text": {
                 "type": "string"
               }
             },
             "required": [
-              "action_id",
-              "note"
+              "issue_id",
+              "text"
             ],
             "additionalProperties": false
           }
@@ -11750,7 +20021,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "content"
         ],
         "additionalProperties": false,
-        "title": "action.written_off"
+        "title": "issue.chat"
       },
       {
         "type": "object",
@@ -11844,23 +20115,27 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           },
           "type": {
             "type": "string",
-            "const": "entry.levels"
+            "const": "issue.failed"
           },
           "content": {
             "type": "object",
             "properties": {
-              "mission_id": {
+              "issue_id": {
                 "type": "number"
               },
-              "stop": {
+              "reason": {
                 "type": "string"
               },
-              "target": {
-                "type": "string"
+              "through_seq": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
               }
             },
             "required": [
-              "mission_id"
+              "issue_id",
+              "reason",
+              "through_seq"
             ],
             "additionalProperties": false
           }
@@ -11879,7 +20154,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "content"
         ],
         "additionalProperties": false,
-        "title": "entry.levels"
+        "title": "issue.failed"
       },
       {
         "type": "object",
@@ -11973,49 +20248,151 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           },
           "type": {
             "type": "string",
-            "const": "position.dust"
+            "const": "issue.opened"
           },
           "content": {
             "type": "object",
             "properties": {
-              "mission_id": {
+              "issue_id": {
                 "type": "number"
               },
-              "moved": {
-                "type": "object",
-                "properties": {
-                  "amount": {
-                    "type": "string",
-                    "pattern": "^-?\\d+$",
-                    "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
-                  },
-                  "asset": {
-                    "type": "string",
-                    "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
-                    "description": "The asset, named `type:address`, such as `binance:SOL`."
-                  },
-                  "decimals": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 36,
-                    "description": "How many decimal places the asset has."
-                  }
-                },
-                "required": [
-                  "amount",
-                  "asset",
-                  "decimals"
-                ],
-                "additionalProperties": false,
-                "title": "An amount"
+              "kind": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "issue_id",
+              "kind",
+              "summary"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "sector_id",
+          "mission_id",
+          "deployment_id",
+          "seq",
+          "at",
+          "visible_at",
+          "by",
+          "cause",
+          "type",
+          "content"
+        ],
+        "additionalProperties": false,
+        "title": "issue.opened"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "sector_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "mission_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mission it belongs to, or null."
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment it is about while fitting, or null."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Its order in its sector."
+          },
+          "at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "visible_at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "by": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "thread",
+                  "composer",
+                  "scout",
+                  "compliance",
+                  "door",
+                  "policy",
+                  "user",
+                  "host"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false,
+            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+          },
+          "cause": {
+            "description": "The id of what led to it, or null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "issue.resolved"
+          },
+          "content": {
+            "type": "object",
+            "properties": {
+              "issue_id": {
+                "type": "number"
               },
               "why": {
                 "type": "string"
               }
             },
             "required": [
-              "mission_id",
-              "moved",
+              "issue_id",
               "why"
             ],
             "additionalProperties": false
@@ -12035,7 +20412,140 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "content"
         ],
         "additionalProperties": false,
-        "title": "position.dust"
+        "title": "issue.resolved"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "sector_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "mission_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mission it belongs to, or null."
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment it is about while fitting, or null."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Its order in its sector."
+          },
+          "at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "visible_at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "by": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "thread",
+                  "composer",
+                  "scout",
+                  "compliance",
+                  "door",
+                  "policy",
+                  "user",
+                  "host"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false,
+            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+          },
+          "cause": {
+            "description": "The id of what led to it, or null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "issue.said"
+          },
+          "content": {
+            "type": "object",
+            "properties": {
+              "issue_id": {
+                "type": "number"
+              },
+              "text": {
+                "type": "string"
+              },
+              "through_seq": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "issue_id",
+              "text",
+              "through_seq"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "sector_id",
+          "mission_id",
+          "deployment_id",
+          "seq",
+          "at",
+          "visible_at",
+          "by",
+          "cause",
+          "type",
+          "content"
+        ],
+        "additionalProperties": false,
+        "title": "issue.said"
       },
       {
         "type": "object",
@@ -12456,6 +20966,582 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           },
           "type": {
             "type": "string",
+            "const": "mission.closed"
+          },
+          "content": {
+            "type": "object",
+            "properties": {
+              "realized": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "amount": {
+                          "type": "string",
+                          "pattern": "^-?\\d+$",
+                          "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
+                        },
+                        "asset": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+                          "description": "The asset, named `type:address`, such as `binance:SOL`."
+                        },
+                        "decimals": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 36,
+                          "description": "How many decimal places the asset has."
+                        }
+                      },
+                      "required": [
+                        "amount",
+                        "asset",
+                        "decimals"
+                      ],
+                      "additionalProperties": false,
+                      "title": "An amount"
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "One amount per quote asset, or null when the venue hasn't said."
+              },
+              "by": {
+                "type": "string",
+                "enum": [
+                  "block",
+                  "scout",
+                  "user",
+                  "kill",
+                  "venue_order"
+                ]
+              }
+            },
+            "required": [
+              "realized",
+              "by"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "sector_id",
+          "mission_id",
+          "deployment_id",
+          "seq",
+          "at",
+          "visible_at",
+          "by",
+          "cause",
+          "type",
+          "content"
+        ],
+        "additionalProperties": false,
+        "title": "mission.closed"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "sector_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "mission_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mission it belongs to, or null."
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment it is about while fitting, or null."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Its order in its sector."
+          },
+          "at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "visible_at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "by": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "thread",
+                  "composer",
+                  "scout",
+                  "compliance",
+                  "door",
+                  "policy",
+                  "user",
+                  "host"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false,
+            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+          },
+          "cause": {
+            "description": "The id of what led to it, or null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "mission.closing"
+          },
+          "content": {
+            "type": "object",
+            "properties": {
+              "by": {
+                "type": "string",
+                "enum": [
+                  "block",
+                  "scout",
+                  "user",
+                  "kill"
+                ]
+              },
+              "block": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The block's number, such as `1.3a`."
+              },
+              "kill": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "by"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "sector_id",
+          "mission_id",
+          "deployment_id",
+          "seq",
+          "at",
+          "visible_at",
+          "by",
+          "cause",
+          "type",
+          "content"
+        ],
+        "additionalProperties": false,
+        "title": "mission.closing"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "sector_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "mission_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mission it belongs to, or null."
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment it is about while fitting, or null."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Its order in its sector."
+          },
+          "at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "visible_at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "by": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "thread",
+                  "composer",
+                  "scout",
+                  "compliance",
+                  "door",
+                  "policy",
+                  "user",
+                  "host"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false,
+            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+          },
+          "cause": {
+            "description": "The id of what led to it, or null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "mission.live"
+          },
+          "content": {
+            "type": "object",
+            "properties": {
+              "fill": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "The seq of the first `fill` entry."
+              }
+            },
+            "required": [
+              "fill"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "sector_id",
+          "mission_id",
+          "deployment_id",
+          "seq",
+          "at",
+          "visible_at",
+          "by",
+          "cause",
+          "type",
+          "content"
+        ],
+        "additionalProperties": false,
+        "title": "mission.live"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "sector_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "mission_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mission it belongs to, or null."
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment it is about while fitting, or null."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Its order in its sector."
+          },
+          "at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "visible_at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "by": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "thread",
+                  "composer",
+                  "scout",
+                  "compliance",
+                  "door",
+                  "policy",
+                  "user",
+                  "host"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false,
+            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+          },
+          "cause": {
+            "description": "The id of what led to it, or null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "mission.started"
+          },
+          "content": {
+            "type": "object",
+            "properties": {
+              "deployment_id": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "version": {
+                "type": "string",
+                "description": "The strategy's version."
+              },
+              "lane": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "description": "Each trade connection's orb."
+              }
+            },
+            "required": [
+              "deployment_id",
+              "version",
+              "lane"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "sector_id",
+          "mission_id",
+          "deployment_id",
+          "seq",
+          "at",
+          "visible_at",
+          "by",
+          "cause",
+          "type",
+          "content"
+        ],
+        "additionalProperties": false,
+        "title": "mission.started"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "sector_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "mission_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mission it belongs to, or null."
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment it is about while fitting, or null."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Its order in its sector."
+          },
+          "at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "visible_at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "by": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "thread",
+                  "composer",
+                  "scout",
+                  "compliance",
+                  "door",
+                  "policy",
+                  "user",
+                  "host"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false,
+            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+          },
+          "cause": {
+            "description": "The id of what led to it, or null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
             "const": "policy.changed"
           },
           "content": {
@@ -12600,1322 +21686,12 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           },
           "type": {
             "type": "string",
-            "const": "drill"
+            "const": "position.dust"
           },
           "content": {
             "type": "object",
             "properties": {
-              "orb_id": {
-                "type": "number"
-              },
-              "drill": {}
-            },
-            "required": [
-              "orb_id",
-              "drill"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "id",
-          "sector_id",
-          "mission_id",
-          "deployment_id",
-          "seq",
-          "at",
-          "visible_at",
-          "by",
-          "cause",
-          "type",
-          "content"
-        ],
-        "additionalProperties": false,
-        "title": "drill"
-      },
-      {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "sector_id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "mission_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The mission it belongs to, or null."
-          },
-          "deployment_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The deployment it is about while fitting, or null."
-          },
-          "seq": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "Its order in its sector."
-          },
-          "at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "visible_at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "by": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "thread",
-                  "composer",
-                  "scout",
-                  "compliance",
-                  "door",
-                  "policy",
-                  "user",
-                  "host"
-                ]
-              },
-              "id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "additionalProperties": false,
-            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
-          },
-          "cause": {
-            "description": "The id of what led to it, or null.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "type": {
-            "type": "string",
-            "const": "chat"
-          },
-          "content": {
-            "type": "object",
-            "properties": {
-              "text": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "text"
-            ],
-            "additionalProperties": false,
-            "description": "Its mission is the entry's own column (journal rule 2), never its content."
-          }
-        },
-        "required": [
-          "id",
-          "sector_id",
-          "mission_id",
-          "deployment_id",
-          "seq",
-          "at",
-          "visible_at",
-          "by",
-          "cause",
-          "type",
-          "content"
-        ],
-        "additionalProperties": false,
-        "title": "chat"
-      },
-      {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "sector_id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "mission_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The mission it belongs to, or null."
-          },
-          "deployment_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The deployment it is about while fitting, or null."
-          },
-          "seq": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "Its order in its sector."
-          },
-          "at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "visible_at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "by": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "thread",
-                  "composer",
-                  "scout",
-                  "compliance",
-                  "door",
-                  "policy",
-                  "user",
-                  "host"
-                ]
-              },
-              "id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "additionalProperties": false,
-            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
-          },
-          "cause": {
-            "description": "The id of what led to it, or null.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "type": {
-            "type": "string",
-            "const": "issue.opened"
-          },
-          "content": {
-            "type": "object",
-            "properties": {
-              "issue_id": {
-                "type": "number"
-              },
-              "kind": {
-                "type": "string"
-              },
-              "summary": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "issue_id",
-              "kind",
-              "summary"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "id",
-          "sector_id",
-          "mission_id",
-          "deployment_id",
-          "seq",
-          "at",
-          "visible_at",
-          "by",
-          "cause",
-          "type",
-          "content"
-        ],
-        "additionalProperties": false,
-        "title": "issue.opened"
-      },
-      {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "sector_id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "mission_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The mission it belongs to, or null."
-          },
-          "deployment_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The deployment it is about while fitting, or null."
-          },
-          "seq": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "Its order in its sector."
-          },
-          "at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "visible_at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "by": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "thread",
-                  "composer",
-                  "scout",
-                  "compliance",
-                  "door",
-                  "policy",
-                  "user",
-                  "host"
-                ]
-              },
-              "id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "additionalProperties": false,
-            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
-          },
-          "cause": {
-            "description": "The id of what led to it, or null.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "type": {
-            "type": "string",
-            "const": "issue.resolved"
-          },
-          "content": {
-            "type": "object",
-            "properties": {
-              "issue_id": {
-                "type": "number"
-              },
-              "why": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "issue_id",
-              "why"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "id",
-          "sector_id",
-          "mission_id",
-          "deployment_id",
-          "seq",
-          "at",
-          "visible_at",
-          "by",
-          "cause",
-          "type",
-          "content"
-        ],
-        "additionalProperties": false,
-        "title": "issue.resolved"
-      },
-      {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "sector_id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "mission_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The mission it belongs to, or null."
-          },
-          "deployment_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The deployment it is about while fitting, or null."
-          },
-          "seq": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "Its order in its sector."
-          },
-          "at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "visible_at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "by": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "thread",
-                  "composer",
-                  "scout",
-                  "compliance",
-                  "door",
-                  "policy",
-                  "user",
-                  "host"
-                ]
-              },
-              "id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "additionalProperties": false,
-            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
-          },
-          "cause": {
-            "description": "The id of what led to it, or null.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "type": {
-            "type": "string",
-            "const": "issue.chat"
-          },
-          "content": {
-            "type": "object",
-            "properties": {
-              "issue_id": {
-                "type": "number"
-              },
-              "text": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "issue_id",
-              "text"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "id",
-          "sector_id",
-          "mission_id",
-          "deployment_id",
-          "seq",
-          "at",
-          "visible_at",
-          "by",
-          "cause",
-          "type",
-          "content"
-        ],
-        "additionalProperties": false,
-        "title": "issue.chat"
-      },
-      {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "sector_id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "mission_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The mission it belongs to, or null."
-          },
-          "deployment_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The deployment it is about while fitting, or null."
-          },
-          "seq": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "Its order in its sector."
-          },
-          "at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "visible_at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "by": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "thread",
-                  "composer",
-                  "scout",
-                  "compliance",
-                  "door",
-                  "policy",
-                  "user",
-                  "host"
-                ]
-              },
-              "id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "additionalProperties": false,
-            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
-          },
-          "cause": {
-            "description": "The id of what led to it, or null.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "type": {
-            "type": "string",
-            "const": "issue.said"
-          },
-          "content": {
-            "type": "object",
-            "properties": {
-              "issue_id": {
-                "type": "number"
-              },
-              "text": {
-                "type": "string"
-              },
-              "through_seq": {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              }
-            },
-            "required": [
-              "issue_id",
-              "text",
-              "through_seq"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "id",
-          "sector_id",
-          "mission_id",
-          "deployment_id",
-          "seq",
-          "at",
-          "visible_at",
-          "by",
-          "cause",
-          "type",
-          "content"
-        ],
-        "additionalProperties": false,
-        "title": "issue.said"
-      },
-      {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "sector_id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "mission_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The mission it belongs to, or null."
-          },
-          "deployment_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The deployment it is about while fitting, or null."
-          },
-          "seq": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "Its order in its sector."
-          },
-          "at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "visible_at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "by": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "thread",
-                  "composer",
-                  "scout",
-                  "compliance",
-                  "door",
-                  "policy",
-                  "user",
-                  "host"
-                ]
-              },
-              "id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "additionalProperties": false,
-            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
-          },
-          "cause": {
-            "description": "The id of what led to it, or null.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "type": {
-            "type": "string",
-            "const": "issue.failed"
-          },
-          "content": {
-            "type": "object",
-            "properties": {
-              "issue_id": {
-                "type": "number"
-              },
-              "reason": {
-                "type": "string"
-              },
-              "through_seq": {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              }
-            },
-            "required": [
-              "issue_id",
-              "reason",
-              "through_seq"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "id",
-          "sector_id",
-          "mission_id",
-          "deployment_id",
-          "seq",
-          "at",
-          "visible_at",
-          "by",
-          "cause",
-          "type",
-          "content"
-        ],
-        "additionalProperties": false,
-        "title": "issue.failed"
-      },
-      {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "sector_id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "mission_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The mission it belongs to, or null."
-          },
-          "deployment_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The deployment it is about while fitting, or null."
-          },
-          "seq": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "Its order in its sector."
-          },
-          "at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "visible_at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "by": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "thread",
-                  "composer",
-                  "scout",
-                  "compliance",
-                  "door",
-                  "policy",
-                  "user",
-                  "host"
-                ]
-              },
-              "id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "additionalProperties": false,
-            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
-          },
-          "cause": {
-            "description": "The id of what led to it, or null.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "type": {
-            "type": "string",
-            "const": "review.done"
-          },
-          "content": {
-            "type": "object",
-            "properties": {
-              "text": {
-                "type": "string"
-              },
-              "through_seq": {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              }
-            },
-            "required": [
-              "text",
-              "through_seq"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "id",
-          "sector_id",
-          "mission_id",
-          "deployment_id",
-          "seq",
-          "at",
-          "visible_at",
-          "by",
-          "cause",
-          "type",
-          "content"
-        ],
-        "additionalProperties": false,
-        "title": "review.done"
-      },
-      {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "sector_id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "mission_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The mission it belongs to, or null."
-          },
-          "deployment_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The deployment it is about while fitting, or null."
-          },
-          "seq": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "Its order in its sector."
-          },
-          "at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "visible_at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "by": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "thread",
-                  "composer",
-                  "scout",
-                  "compliance",
-                  "door",
-                  "policy",
-                  "user",
-                  "host"
-                ]
-              },
-              "id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "additionalProperties": false,
-            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
-          },
-          "cause": {
-            "description": "The id of what led to it, or null.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "type": {
-            "type": "string",
-            "const": "adjustment.proposed"
-          },
-          "content": {
-            "type": "object",
-            "properties": {
-              "adjustment_id": {
-                "type": "number"
-              },
-              "issue_id": {
-                "type": "number"
-              },
-              "kind": {
-                "type": "string"
-              },
-              "asset": {
-                "type": "string"
-              },
-              "amount": {
-                "type": "string"
-              },
-              "account": {
-                "type": "string"
-              },
-              "explanation": {
-                "type": "string"
-              },
-              "cites": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              }
-            },
-            "required": [
-              "adjustment_id",
-              "issue_id",
-              "kind",
-              "explanation",
-              "cites"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "id",
-          "sector_id",
-          "mission_id",
-          "deployment_id",
-          "seq",
-          "at",
-          "visible_at",
-          "by",
-          "cause",
-          "type",
-          "content"
-        ],
-        "additionalProperties": false,
-        "title": "adjustment.proposed"
-      },
-      {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "sector_id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "mission_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The mission it belongs to, or null."
-          },
-          "deployment_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The deployment it is about while fitting, or null."
-          },
-          "seq": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "Its order in its sector."
-          },
-          "at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "visible_at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "by": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "thread",
-                  "composer",
-                  "scout",
-                  "compliance",
-                  "door",
-                  "policy",
-                  "user",
-                  "host"
-                ]
-              },
-              "id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "additionalProperties": false,
-            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
-          },
-          "cause": {
-            "description": "The id of what led to it, or null.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "type": {
-            "type": "string",
-            "const": "adjustment.refused"
-          },
-          "content": {
-            "type": "object",
-            "properties": {
-              "issue_id": {
-                "type": "number"
-              },
-              "reason": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "issue_id",
-              "reason"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "id",
-          "sector_id",
-          "mission_id",
-          "deployment_id",
-          "seq",
-          "at",
-          "visible_at",
-          "by",
-          "cause",
-          "type",
-          "content"
-        ],
-        "additionalProperties": false,
-        "title": "adjustment.refused"
-      },
-      {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "sector_id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "mission_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The mission it belongs to, or null."
-          },
-          "deployment_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The deployment it is about while fitting, or null."
-          },
-          "seq": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "Its order in its sector."
-          },
-          "at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "visible_at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "by": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "thread",
-                  "composer",
-                  "scout",
-                  "compliance",
-                  "door",
-                  "policy",
-                  "user",
-                  "host"
-                ]
-              },
-              "id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "additionalProperties": false,
-            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
-          },
-          "cause": {
-            "description": "The id of what led to it, or null.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "type": {
-            "type": "string",
-            "const": "adjustment.posted"
-          },
-          "content": {
-            "type": "object",
-            "properties": {
-              "adjustment_id": {
-                "type": "number"
-              },
-              "issue_id": {
+              "mission_id": {
                 "type": "number"
               },
               "moved": {
@@ -13946,14 +21722,14 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                 "additionalProperties": false,
                 "title": "An amount"
               },
-              "approved_by": {
+              "why": {
                 "type": "string"
               }
             },
             "required": [
-              "adjustment_id",
-              "issue_id",
-              "approved_by"
+              "mission_id",
+              "moved",
+              "why"
             ],
             "additionalProperties": false
           }
@@ -13972,7 +21748,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "content"
         ],
         "additionalProperties": false,
-        "title": "adjustment.posted"
+        "title": "position.dust"
       },
       {
         "type": "object",
@@ -14066,24 +21842,49 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           },
           "type": {
             "type": "string",
-            "const": "adjustment.rejected"
+            "const": "reconcile.accepted"
           },
           "content": {
             "type": "object",
             "properties": {
-              "adjustment_id": {
+              "orb_id": {
                 "type": "number"
               },
-              "issue_id": {
-                "type": "number"
-              },
-              "note": {
-                "type": "string"
+              "moved": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "amount": {
+                      "type": "string",
+                      "pattern": "^-?\\d+$",
+                      "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
+                    },
+                    "asset": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+                      "description": "The asset, named `type:address`, such as `binance:SOL`."
+                    },
+                    "decimals": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 36,
+                      "description": "How many decimal places the asset has."
+                    }
+                  },
+                  "required": [
+                    "amount",
+                    "asset",
+                    "decimals"
+                  ],
+                  "additionalProperties": false,
+                  "title": "An amount"
+                }
               }
             },
             "required": [
-              "adjustment_id",
-              "issue_id"
+              "orb_id",
+              "moved"
             ],
             "additionalProperties": false
           }
@@ -14102,7 +21903,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "content"
         ],
         "additionalProperties": false,
-        "title": "adjustment.rejected"
+        "title": "reconcile.accepted"
       },
       {
         "type": "object",
@@ -14361,19 +22162,49 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           },
           "type": {
             "type": "string",
-            "const": "reconcile.posted"
+            "const": "reconcile.day_closed"
           },
           "content": {
             "type": "object",
             "properties": {
-              "orb_id": {
+              "date": {
+                "type": "string"
+              },
+              "agrees": {
+                "type": "boolean"
+              },
+              "adjustments": {
                 "type": "number"
               },
-              "line": {}
+              "open": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "issue_id": {
+                      "type": "number"
+                    },
+                    "summary": {
+                      "type": "string"
+                    },
+                    "open_days": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "issue_id",
+                    "summary",
+                    "open_days"
+                  ],
+                  "additionalProperties": false
+                }
+              }
             },
             "required": [
-              "orb_id",
-              "line"
+              "date",
+              "agrees",
+              "adjustments",
+              "open"
             ],
             "additionalProperties": false
           }
@@ -14392,7 +22223,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "content"
         ],
         "additionalProperties": false,
-        "title": "reconcile.posted"
+        "title": "reconcile.day_closed"
       },
       {
         "type": "object",
@@ -14486,7 +22317,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           },
           "type": {
             "type": "string",
-            "const": "reconcile.position"
+            "const": "reconcile.disputed"
           },
           "content": {
             "type": "object",
@@ -14494,42 +22325,21 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
               "mission_id": {
                 "type": "number"
               },
-              "moved": {
-                "type": "object",
-                "properties": {
-                  "amount": {
-                    "type": "string",
-                    "pattern": "^-?\\d+$",
-                    "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
-                  },
-                  "asset": {
-                    "type": "string",
-                    "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
-                    "description": "The asset, named `type:address`, such as `binance:SOL`."
-                  },
-                  "decimals": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 36,
-                    "description": "How many decimal places the asset has."
-                  }
-                },
-                "required": [
-                  "amount",
-                  "asset",
-                  "decimals"
-                ],
-                "additionalProperties": false,
-                "title": "An amount"
-              },
-              "why": {
+              "ours": {
                 "type": "string"
+              },
+              "venue": {
+                "type": "string"
+              },
+              "as_of": {
+                "type": "number"
               }
             },
             "required": [
               "mission_id",
-              "moved",
-              "why"
+              "ours",
+              "venue",
+              "as_of"
             ],
             "additionalProperties": false
           }
@@ -14548,7 +22358,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "content"
         ],
         "additionalProperties": false,
-        "title": "reconcile.position"
+        "title": "reconcile.disputed"
       },
       {
         "type": "object",
@@ -14798,6 +22608,287 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           },
           "type": {
             "type": "string",
+            "const": "reconcile.position"
+          },
+          "content": {
+            "type": "object",
+            "properties": {
+              "mission_id": {
+                "type": "number"
+              },
+              "moved": {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "string",
+                    "pattern": "^-?\\d+$",
+                    "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
+                  },
+                  "asset": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
+                    "description": "The asset, named `type:address`, such as `binance:SOL`."
+                  },
+                  "decimals": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 36,
+                    "description": "How many decimal places the asset has."
+                  }
+                },
+                "required": [
+                  "amount",
+                  "asset",
+                  "decimals"
+                ],
+                "additionalProperties": false,
+                "title": "An amount"
+              },
+              "why": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "mission_id",
+              "moved",
+              "why"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "sector_id",
+          "mission_id",
+          "deployment_id",
+          "seq",
+          "at",
+          "visible_at",
+          "by",
+          "cause",
+          "type",
+          "content"
+        ],
+        "additionalProperties": false,
+        "title": "reconcile.position"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "sector_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "mission_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mission it belongs to, or null."
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment it is about while fitting, or null."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Its order in its sector."
+          },
+          "at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "visible_at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "by": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "thread",
+                  "composer",
+                  "scout",
+                  "compliance",
+                  "door",
+                  "policy",
+                  "user",
+                  "host"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false,
+            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+          },
+          "cause": {
+            "description": "The id of what led to it, or null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "reconcile.posted"
+          },
+          "content": {
+            "type": "object",
+            "properties": {
+              "orb_id": {
+                "type": "number"
+              },
+              "line": {}
+            },
+            "required": [
+              "orb_id",
+              "line"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "sector_id",
+          "mission_id",
+          "deployment_id",
+          "seq",
+          "at",
+          "visible_at",
+          "by",
+          "cause",
+          "type",
+          "content"
+        ],
+        "additionalProperties": false,
+        "title": "reconcile.posted"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "sector_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "mission_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mission it belongs to, or null."
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment it is about while fitting, or null."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Its order in its sector."
+          },
+          "at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "visible_at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "by": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "thread",
+                  "composer",
+                  "scout",
+                  "compliance",
+                  "door",
+                  "policy",
+                  "user",
+                  "host"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false,
+            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+          },
+          "cause": {
+            "description": "The id of what led to it, or null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
             "const": "reconcile.unexplained"
           },
           "content": {
@@ -14937,29 +23028,32 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           },
           "type": {
             "type": "string",
-            "const": "reconcile.disputed"
+            "const": "refused"
           },
           "content": {
             "type": "object",
             "properties": {
               "mission_id": {
-                "type": "number"
+                "type": [
+                  "number",
+                  "null"
+                ]
               },
-              "ours": {
+              "effect": {
                 "type": "string"
               },
-              "venue": {
+              "step": {
                 "type": "string"
               },
-              "as_of": {
-                "type": "number"
+              "reason": {
+                "type": "string"
               }
             },
             "required": [
               "mission_id",
-              "ours",
-              "venue",
-              "as_of"
+              "effect",
+              "step",
+              "reason"
             ],
             "additionalProperties": false
           }
@@ -14978,7 +23072,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "content"
         ],
         "additionalProperties": false,
-        "title": "reconcile.disputed"
+        "title": "refused"
       },
       {
         "type": "object",
@@ -15072,204 +23166,179 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           },
           "type": {
             "type": "string",
-            "const": "reconcile.accepted"
+            "const": "review.done"
           },
           "content": {
             "type": "object",
             "properties": {
-              "orb_id": {
-                "type": "number"
+              "text": {
+                "type": "string"
               },
-              "moved": {
+              "through_seq": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "text",
+              "through_seq"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "sector_id",
+          "mission_id",
+          "deployment_id",
+          "seq",
+          "at",
+          "visible_at",
+          "by",
+          "cause",
+          "type",
+          "content"
+        ],
+        "additionalProperties": false,
+        "title": "review.done"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "sector_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "mission_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mission it belongs to, or null."
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment it is about while fitting, or null."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Its order in its sector."
+          },
+          "at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "visible_at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "by": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "thread",
+                  "composer",
+                  "scout",
+                  "compliance",
+                  "door",
+                  "policy",
+                  "user",
+                  "host"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false,
+            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+          },
+          "cause": {
+            "description": "The id of what led to it, or null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "scout.answered"
+          },
+          "content": {
+            "type": "object",
+            "properties": {
+              "tool": {
+                "type": "string"
+              },
+              "input": {},
+              "changed": {
                 "type": "array",
                 "items": {
-                  "type": "object",
-                  "properties": {
-                    "amount": {
-                      "type": "string",
-                      "pattern": "^-?\\d+$",
-                      "description": "A whole number in a string, in the asset's smallest unit. Negative for money that left."
-                    },
-                    "asset": {
-                      "type": "string",
-                      "pattern": "^[a-z0-9_]+:[^\\s:]+(:[^\\s:]+)*$",
-                      "description": "The asset, named `type:address`, such as `binance:SOL`."
-                    },
-                    "decimals": {
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 36,
-                      "description": "How many decimal places the asset has."
-                    }
-                  },
-                  "required": [
-                    "amount",
-                    "asset",
-                    "decimals"
-                  ],
-                  "additionalProperties": false,
-                  "title": "An amount"
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The block's number, such as `1.3a`."
                 }
-              }
-            },
-            "required": [
-              "orb_id",
-              "moved"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "id",
-          "sector_id",
-          "mission_id",
-          "deployment_id",
-          "seq",
-          "at",
-          "visible_at",
-          "by",
-          "cause",
-          "type",
-          "content"
-        ],
-        "additionalProperties": false,
-        "title": "reconcile.accepted"
-      },
-      {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "sector_id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "mission_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
               },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The mission it belongs to, or null."
-          },
-          "deployment_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The deployment it is about while fitting, or null."
-          },
-          "seq": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "Its order in its sector."
-          },
-          "at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "visible_at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "by": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "thread",
-                  "composer",
-                  "scout",
-                  "compliance",
-                  "door",
-                  "policy",
-                  "user",
-                  "host"
-                ]
-              },
-              "id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "additionalProperties": false,
-            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
-          },
-          "cause": {
-            "description": "The id of what led to it, or null.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "type": {
-            "type": "string",
-            "const": "reconcile.day_closed"
-          },
-          "content": {
-            "type": "object",
-            "properties": {
-              "date": {
-                "type": "string"
-              },
-              "agrees": {
-                "type": "boolean"
-              },
-              "adjustments": {
-                "type": "number"
-              },
-              "open": {
+              "refused": {
                 "type": "array",
                 "items": {
                   "type": "object",
                   "properties": {
-                    "issue_id": {
-                      "type": "number"
+                    "block": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The block's number, such as `1.3a`."
                     },
-                    "summary": {
+                    "reason": {
                       "type": "string"
-                    },
-                    "open_days": {
-                      "type": "number"
                     }
                   },
                   "required": [
-                    "issue_id",
-                    "summary",
-                    "open_days"
+                    "block",
+                    "reason"
                   ],
                   "additionalProperties": false
                 }
               }
             },
             "required": [
-              "date",
-              "agrees",
-              "adjustments",
-              "open"
+              "tool",
+              "input",
+              "changed",
+              "refused"
             ],
             "additionalProperties": false
           }
@@ -15288,7 +23357,264 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "content"
         ],
         "additionalProperties": false,
-        "title": "reconcile.day_closed"
+        "title": "scout.answered"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "sector_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "mission_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mission it belongs to, or null."
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment it is about while fitting, or null."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Its order in its sector."
+          },
+          "at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "visible_at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "by": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "thread",
+                  "composer",
+                  "scout",
+                  "compliance",
+                  "door",
+                  "policy",
+                  "user",
+                  "host"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false,
+            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+          },
+          "cause": {
+            "description": "The id of what led to it, or null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "scout.failed"
+          },
+          "content": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {},
+            "description": "Build plan 6.7b."
+          }
+        },
+        "required": [
+          "id",
+          "sector_id",
+          "mission_id",
+          "deployment_id",
+          "seq",
+          "at",
+          "visible_at",
+          "by",
+          "cause",
+          "type",
+          "content"
+        ],
+        "additionalProperties": false,
+        "title": "scout.failed"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "sector_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "mission_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mission it belongs to, or null."
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment it is about while fitting, or null."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Its order in its sector."
+          },
+          "at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "visible_at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "by": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "thread",
+                  "composer",
+                  "scout",
+                  "compliance",
+                  "door",
+                  "policy",
+                  "user",
+                  "host"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false,
+            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+          },
+          "cause": {
+            "description": "The id of what led to it, or null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "scout.said"
+          },
+          "content": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "analysis",
+                  "confidence",
+                  "reflection",
+                  "reply"
+                ]
+              },
+              "text": {
+                "type": "string"
+              },
+              "confidence": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "kind",
+              "text"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "sector_id",
+          "mission_id",
+          "deployment_id",
+          "seq",
+          "at",
+          "visible_at",
+          "by",
+          "cause",
+          "type",
+          "content"
+        ],
+        "additionalProperties": false,
+        "title": "scout.said"
       },
       {
         "type": "object",
@@ -15513,482 +23839,6 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           },
           "type": {
             "type": "string",
-            "const": "scout.failed"
-          },
-          "content": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string"
-            },
-            "additionalProperties": {},
-            "description": "Build plan 6.7b."
-          }
-        },
-        "required": [
-          "id",
-          "sector_id",
-          "mission_id",
-          "deployment_id",
-          "seq",
-          "at",
-          "visible_at",
-          "by",
-          "cause",
-          "type",
-          "content"
-        ],
-        "additionalProperties": false,
-        "title": "scout.failed"
-      },
-      {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "sector_id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "mission_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The mission it belongs to, or null."
-          },
-          "deployment_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The deployment it is about while fitting, or null."
-          },
-          "seq": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "Its order in its sector."
-          },
-          "at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "visible_at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "by": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "thread",
-                  "composer",
-                  "scout",
-                  "compliance",
-                  "door",
-                  "policy",
-                  "user",
-                  "host"
-                ]
-              },
-              "id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "additionalProperties": false,
-            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
-          },
-          "cause": {
-            "description": "The id of what led to it, or null.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "type": {
-            "type": "string",
-            "const": "deployment.fitting"
-          },
-          "content": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string"
-            },
-            "additionalProperties": {},
-            "description": "Build plan 7.2a."
-          }
-        },
-        "required": [
-          "id",
-          "sector_id",
-          "mission_id",
-          "deployment_id",
-          "seq",
-          "at",
-          "visible_at",
-          "by",
-          "cause",
-          "type",
-          "content"
-        ],
-        "additionalProperties": false,
-        "title": "deployment.fitting"
-      },
-      {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "sector_id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "mission_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The mission it belongs to, or null."
-          },
-          "deployment_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The deployment it is about while fitting, or null."
-          },
-          "seq": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "Its order in its sector."
-          },
-          "at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "visible_at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "by": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "thread",
-                  "composer",
-                  "scout",
-                  "compliance",
-                  "door",
-                  "policy",
-                  "user",
-                  "host"
-                ]
-              },
-              "id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "additionalProperties": false,
-            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
-          },
-          "cause": {
-            "description": "The id of what led to it, or null.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "type": {
-            "type": "string",
-            "const": "deployment.fitted"
-          },
-          "content": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string"
-            },
-            "additionalProperties": {},
-            "description": "Build plan 7.2a."
-          }
-        },
-        "required": [
-          "id",
-          "sector_id",
-          "mission_id",
-          "deployment_id",
-          "seq",
-          "at",
-          "visible_at",
-          "by",
-          "cause",
-          "type",
-          "content"
-        ],
-        "additionalProperties": false,
-        "title": "deployment.fitted"
-      },
-      {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "sector_id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "mission_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The mission it belongs to, or null."
-          },
-          "deployment_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The deployment it is about while fitting, or null."
-          },
-          "seq": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "Its order in its sector."
-          },
-          "at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "visible_at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "by": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "thread",
-                  "composer",
-                  "scout",
-                  "compliance",
-                  "door",
-                  "policy",
-                  "user",
-                  "host"
-                ]
-              },
-              "id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "additionalProperties": false,
-            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
-          },
-          "cause": {
-            "description": "The id of what led to it, or null.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "type": {
-            "type": "string",
-            "const": "deployment.refused"
-          },
-          "content": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string"
-            },
-            "additionalProperties": {},
-            "description": "Build plan 7.2a."
-          }
-        },
-        "required": [
-          "id",
-          "sector_id",
-          "mission_id",
-          "deployment_id",
-          "seq",
-          "at",
-          "visible_at",
-          "by",
-          "cause",
-          "type",
-          "content"
-        ],
-        "additionalProperties": false,
-        "title": "deployment.refused"
-      },
-      {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "sector_id": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "mission_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The mission it belongs to, or null."
-          },
-          "deployment_id": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The deployment it is about while fitting, or null."
-          },
-          "seq": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "Its order in its sector."
-          },
-          "at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "visible_at": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Epoch ms."
-          },
-          "by": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "thread",
-                  "composer",
-                  "scout",
-                  "compliance",
-                  "door",
-                  "policy",
-                  "user",
-                  "host"
-                ]
-              },
-              "id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "additionalProperties": false,
-            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
-          },
-          "cause": {
-            "description": "The id of what led to it, or null.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "type": {
-            "type": "string",
             "const": "template.approved"
           },
           "content": {
@@ -16108,6 +23958,244 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           },
           "type": {
             "type": "string",
+            "const": "template.proposed"
+          },
+          "content": {
+            "type": "object",
+            "properties": {
+              "base_version": {
+                "type": "string"
+              },
+              "patch": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                },
+                "description": "A JSON Patch."
+              },
+              "hash": {
+                "type": "string"
+              },
+              "check": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "passed": {
+                        "type": "boolean",
+                        "const": true,
+                        "description": "The file passed every check."
+                      },
+                      "names": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        },
+                        "description": "Every name a formula in this file can read, by its path, such as `sol.latest.body.close`, each with its JSON Schema from the surface: each connection's `latest`, `range`, `as_of` and `age`, `self`, `event`, what each `$()` reads, and each block's store. What an editor and the scout complete and type-check from ([connections](/reference/composer/connections#the-type-of-every-name))."
+                      }
+                    },
+                    "required": [
+                      "passed",
+                      "names"
+                    ],
+                    "additionalProperties": false,
+                    "title": "passed"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "passed": {
+                        "type": "boolean",
+                        "const": false,
+                        "description": "Refused."
+                      },
+                      "refusals": {
+                        "minItems": 1,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "block": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "pattern": "^[0-9]+[a-z]?([.\\u00B7][0-9]+[a-z]?)*$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The block's or group's number, such as `1.3a` or `1a.1`, or null for the file's top."
+                            },
+                            "pointer": {
+                              "type": "string",
+                              "description": "A JSON Pointer to the part refused, such as `/tree/children/1/fields/qty`."
+                            },
+                            "reason": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "Why, in plain words."
+                            }
+                          },
+                          "required": [
+                            "block",
+                            "pointer",
+                            "reason"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "description": "Every refusal, each with its block's number and the reason."
+                      }
+                    },
+                    "required": [
+                      "passed",
+                      "refusals"
+                    ],
+                    "additionalProperties": false,
+                    "title": "refused"
+                  }
+                ],
+                "title": "What check gives back",
+                "description": "Passed, or every refusal with its block's number and the reason."
+              },
+              "evidence": {
+                "description": "The seqs of the entries it rests on.",
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              }
+            },
+            "required": [
+              "base_version",
+              "patch",
+              "hash",
+              "check"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "sector_id",
+          "mission_id",
+          "deployment_id",
+          "seq",
+          "at",
+          "visible_at",
+          "by",
+          "cause",
+          "type",
+          "content"
+        ],
+        "additionalProperties": false,
+        "title": "template.proposed"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "sector_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "mission_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mission it belongs to, or null."
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment it is about while fitting, or null."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Its order in its sector."
+          },
+          "at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "visible_at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "by": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "thread",
+                  "composer",
+                  "scout",
+                  "compliance",
+                  "door",
+                  "policy",
+                  "user",
+                  "host"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false,
+            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+          },
+          "cause": {
+            "description": "The id of what led to it, or null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
             "const": "template.rejected"
           },
           "content": {
@@ -16134,6 +24222,438 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
         ],
         "additionalProperties": false,
         "title": "template.rejected"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "sector_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "mission_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mission it belongs to, or null."
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment it is about while fitting, or null."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Its order in its sector."
+          },
+          "at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "visible_at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "by": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "thread",
+                  "composer",
+                  "scout",
+                  "compliance",
+                  "door",
+                  "policy",
+                  "user",
+                  "host"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false,
+            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+          },
+          "cause": {
+            "description": "The id of what led to it, or null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "tool.answered"
+          },
+          "content": {
+            "type": "object",
+            "properties": {
+              "connection": {
+                "type": "string"
+              },
+              "tool": {
+                "type": "string"
+              },
+              "input": {},
+              "answer": {
+                "description": "Cut at 64 KB."
+              }
+            },
+            "required": [
+              "connection",
+              "tool",
+              "input",
+              "answer"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "sector_id",
+          "mission_id",
+          "deployment_id",
+          "seq",
+          "at",
+          "visible_at",
+          "by",
+          "cause",
+          "type",
+          "content"
+        ],
+        "additionalProperties": false,
+        "title": "tool.answered"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "sector_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "mission_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mission it belongs to, or null."
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment it is about while fitting, or null."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Its order in its sector."
+          },
+          "at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "visible_at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "by": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "thread",
+                  "composer",
+                  "scout",
+                  "compliance",
+                  "door",
+                  "policy",
+                  "user",
+                  "host"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false,
+            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+          },
+          "cause": {
+            "description": "The id of what led to it, or null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "user.answered"
+          },
+          "content": {
+            "type": "object",
+            "properties": {
+              "block": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The block's number, such as `1.3a`."
+              },
+              "answer": {
+                "type": "string",
+                "enum": [
+                  "yes",
+                  "no"
+                ]
+              }
+            },
+            "required": [
+              "block",
+              "answer"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "sector_id",
+          "mission_id",
+          "deployment_id",
+          "seq",
+          "at",
+          "visible_at",
+          "by",
+          "cause",
+          "type",
+          "content"
+        ],
+        "additionalProperties": false,
+        "title": "user.answered"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "sector_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "mission_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mission it belongs to, or null."
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment it is about while fitting, or null."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Its order in its sector."
+          },
+          "at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "visible_at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "by": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "thread",
+                  "composer",
+                  "scout",
+                  "compliance",
+                  "door",
+                  "policy",
+                  "user",
+                  "host"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false,
+            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+          },
+          "cause": {
+            "description": "The id of what led to it, or null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "user.feedback"
+          },
+          "content": {
+            "type": "object",
+            "properties": {
+              "about": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "rating": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "up",
+                      "down"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "comment": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "about",
+              "rating",
+              "comment"
+            ],
+            "additionalProperties": false,
+            "not": {
+              "properties": {
+                "rating": {
+                  "type": "null"
+                },
+                "comment": {
+                  "type": "null"
+                }
+              },
+              "required": [
+                "rating",
+                "comment"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "sector_id",
+          "mission_id",
+          "deployment_id",
+          "seq",
+          "at",
+          "visible_at",
+          "by",
+          "cause",
+          "type",
+          "content"
+        ],
+        "additionalProperties": false,
+        "title": "user.feedback"
       },
       {
         "type": "object",
@@ -16518,8 +25038,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
         ],
         "additionalProperties": false,
         "title": "A report",
-        "description": "What a thread says about an action.",
-        "x-strip": true
+        "description": "What a thread says about an action."
       },
       "asset_list": {
         "title": "A list of assets",
@@ -16622,8 +25141,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
       "as_of"
     ],
     "additionalProperties": false,
-    "title": "A quote",
-    "x-strip": true
+    "title": "A quote"
   },
   "room.statement": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -16725,8 +25243,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                 "side",
                 "qty"
               ],
-              "additionalProperties": false,
-              "x-strip": true
+              "additionalProperties": false
             }
           },
           "open_orders": {
@@ -16775,8 +25292,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                 ]
               }
             },
-            "additionalProperties": false,
-            "x-strip": true
+            "additionalProperties": false
           },
           "lines": {
             "description": "The venue's own record since `after`: trades, fees, funding, liquidations, transfers.",
@@ -16839,8 +25355,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                 "kind",
                 "moved"
               ],
-              "additionalProperties": false,
-              "x-strip": true
+              "additionalProperties": false
             }
           }
         },
@@ -16849,8 +25364,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "balances"
         ],
         "additionalProperties": false,
-        "title": "A statement",
-        "x-strip": true
+        "title": "A statement"
       },
       "asset_list": {
         "title": "A list of assets",
@@ -16869,6 +25383,345 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
         }
       }
     }
+  },
+  "scout.fill.input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "scout.fill.input.schema.json",
+    "type": "object",
+    "properties": {
+      "selector": {
+        "type": "string",
+        "description": "A block selector."
+      },
+      "name": {
+        "type": "string"
+      },
+      "value": {}
+    },
+    "required": [
+      "selector",
+      "name",
+      "value"
+    ],
+    "additionalProperties": false,
+    "title": "fill, input"
+  },
+  "scout.fill.output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "scout.fill.output.schema.json",
+    "type": "object",
+    "properties": {
+      "changed": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "refused": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "block": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "block",
+            "reason"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "changed",
+      "refused"
+    ],
+    "additionalProperties": false,
+    "title": "fill, output"
+  },
+  "scout.read.input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "scout.read.input.schema.json",
+    "type": "object",
+    "properties": {
+      "selector": {
+        "type": "string",
+        "description": "A block selector."
+      }
+    },
+    "required": [
+      "selector"
+    ],
+    "additionalProperties": false,
+    "title": "read, input"
+  },
+  "scout.read.output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "scout.read.output.schema.json",
+    "anyOf": [
+      {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "number": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string"
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "idle",
+                "listening",
+                "waiting",
+                "passed",
+                "spent",
+                "locked",
+                "failed"
+              ]
+            },
+            "active": {
+              "type": "boolean"
+            },
+            "runs": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "store": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "passed_at": {
+              "type": "integer"
+            },
+            "fields": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "trace": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "mission": {
+                    "type": "integer"
+                  },
+                  "block": {
+                    "type": "string"
+                  },
+                  "from": {
+                    "type": "string",
+                    "enum": [
+                      "idle",
+                      "listening",
+                      "waiting",
+                      "passed",
+                      "spent",
+                      "locked",
+                      "failed"
+                    ]
+                  },
+                  "to": {
+                    "type": "string",
+                    "enum": [
+                      "idle",
+                      "listening",
+                      "waiting",
+                      "passed",
+                      "spent",
+                      "locked",
+                      "failed"
+                    ]
+                  }
+                },
+                "required": [
+                  "mission",
+                  "block",
+                  "from",
+                  "to"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "number",
+            "type",
+            "tags",
+            "state",
+            "active",
+            "runs",
+            "store",
+            "fields",
+            "trace"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "additionalProperties": false
+      }
+    ],
+    "title": "read, output"
+  },
+  "scout.select.input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "scout.select.input.schema.json",
+    "type": "object",
+    "properties": {
+      "selector": {
+        "type": "string",
+        "description": "A block selector."
+      }
+    },
+    "required": [
+      "selector"
+    ],
+    "additionalProperties": false,
+    "title": "select, input"
+  },
+  "scout.select.output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "scout.select.output.schema.json",
+    "anyOf": [
+      {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "number": {
+              "type": "string"
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string"
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "idle",
+                "listening",
+                "waiting",
+                "passed",
+                "spent",
+                "locked",
+                "failed"
+              ]
+            }
+          },
+          "required": [
+            "number",
+            "title",
+            "type",
+            "state"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "additionalProperties": false
+      }
+    ],
+    "title": "select, output"
+  },
+  "scout.set.input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "scout.set.input.schema.json",
+    "type": "object",
+    "properties": {
+      "selector": {
+        "type": "string",
+        "description": "A block selector."
+      },
+      "property": {
+        "type": "string"
+      },
+      "value": {}
+    },
+    "required": [
+      "selector",
+      "property",
+      "value"
+    ],
+    "additionalProperties": false,
+    "title": "set, input"
+  },
+  "scout.set.output": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "scout.set.output.schema.json",
+    "type": "object",
+    "properties": {
+      "changed": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "refused": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "block": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "block",
+            "reason"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "changed",
+      "refused"
+    ],
+    "additionalProperties": false,
+    "title": "set, output"
   },
   "spot.order": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -20609,11 +29462,6 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
         "items": {
           "type": "object",
           "properties": {
-            "id": {
-              "type": "string",
-              "minLength": 1,
-              "description": "Unique in its room, chosen by the thread. A closed bar's id is its open time."
-            },
             "time": {
               "type": "integer",
               "exclusiveMinimum": 0,
@@ -20631,16 +29479,15 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             }
           },
           "required": [
-            "id",
             "time",
             "body"
           ],
           "additionalProperties": false
         },
-        "description": "Closed bars, oldest first. Each is an item of the bar room, with the same `id`."
+        "description": "Items, newest first."
       },
       "next": {
-        "description": "The `from` of the next page, when the range is too long for one answer. Left out on the last page.",
+        "description": "The exclusive to of the next page, when more items remain; omitted on the last page.",
         "type": "integer",
         "exclusiveMinimum": 0,
         "maximum": 9007199254740991
@@ -20655,7 +29502,6 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
     ],
     "additionalProperties": false,
     "title": "Bars",
-    "x-strip": true,
     "$defs": {
       "bar": {
         "type": "object",
@@ -20690,8 +29536,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
         ],
         "additionalProperties": false,
         "title": "A bar",
-        "description": "One candle over one interval. Plain numbers.",
-        "x-strip": true
+        "description": "One candle over one interval. Plain numbers."
       }
     }
   },
@@ -20908,8 +29753,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
         ],
         "additionalProperties": false,
         "title": "A report",
-        "description": "What a thread says about an action.",
-        "x-strip": true
+        "description": "What a thread says about an action."
       },
       "asset_list": {
         "title": "A list of assets",
@@ -21034,8 +29878,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
       "as_of"
     ],
     "additionalProperties": false,
-    "title": "The order book",
-    "x-strip": true
+    "title": "The order book"
   },
   "tool.funding.input": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -21127,8 +29970,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "interval_ms"
         ],
         "additionalProperties": false,
-        "description": "The next rate: `rate`, `at`, `interval_ms`.",
-        "x-strip": true
+        "description": "The next rate: `rate`, `at`, `interval_ms`."
       },
       "past": {
         "type": "array",
@@ -21150,8 +29992,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             "rate",
             "at"
           ],
-          "additionalProperties": false,
-          "x-strip": true
+          "additionalProperties": false
         },
         "description": "A list of `{ rate, at }`."
       }
@@ -21161,8 +30002,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
       "past"
     ],
     "additionalProperties": false,
-    "title": "Funding",
-    "x-strip": true
+    "title": "Funding"
   },
   "tool.instruments.input": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -21356,8 +30196,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
               ]
             }
           }
-        },
-        "x-strip": true
+        }
       },
       "__schema0": {
         "readOnly": true,
@@ -21421,11 +30260,6 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
         "items": {
           "type": "object",
           "properties": {
-            "id": {
-              "type": "string",
-              "minLength": 1,
-              "description": "Unique in its room, chosen by the thread. A closed bar's id is its open time."
-            },
             "time": {
               "type": "integer",
               "exclusiveMinimum": 0,
@@ -21443,7 +30277,6 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             }
           },
           "required": [
-            "id",
             "time",
             "body"
           ],
@@ -21451,10 +30284,10 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "title": "An item",
           "description": "One entry in a room's list."
         },
-        "description": "A list of `{ id, time, visible_at, body }`."
+        "description": "Items, newest first."
       },
       "next": {
-        "description": "When present, the `from` of the next page.",
+        "description": "The exclusive to of the next page, when more items remain; omitted on the last page.",
         "type": "integer",
         "exclusiveMinimum": 0,
         "maximum": 9007199254740991
@@ -21468,8 +30301,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
       "items"
     ],
     "additionalProperties": false,
-    "title": "Items",
-    "x-strip": true
+    "title": "Items"
   },
   "tool.mark.input": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -21550,8 +30382,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
       "as_of"
     ],
     "additionalProperties": false,
-    "title": "A mark",
-    "x-strip": true
+    "title": "A mark"
   },
   "tool.quote.input": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -21684,8 +30515,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
       "as_of"
     ],
     "additionalProperties": false,
-    "title": "A quote",
-    "x-strip": true
+    "title": "A quote"
   },
   "tool.statement.input": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -21800,8 +30630,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                 "side",
                 "qty"
               ],
-              "additionalProperties": false,
-              "x-strip": true
+              "additionalProperties": false
             }
           },
           "open_orders": {
@@ -21850,8 +30679,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                 ]
               }
             },
-            "additionalProperties": false,
-            "x-strip": true
+            "additionalProperties": false
           },
           "lines": {
             "description": "The venue's own record since `after`: trades, fees, funding, liquidations, transfers.",
@@ -21914,8 +30742,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                 "kind",
                 "moved"
               ],
-              "additionalProperties": false,
-              "x-strip": true
+              "additionalProperties": false
             }
           }
         },
@@ -21924,8 +30751,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "balances"
         ],
         "additionalProperties": false,
-        "title": "A statement",
-        "x-strip": true
+        "title": "A statement"
       },
       "asset_list": {
         "title": "A list of assets",
@@ -22151,8 +30977,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
         ],
         "additionalProperties": false,
         "title": "A report",
-        "description": "What a thread says about an action.",
-        "x-strip": true
+        "description": "What a thread says about an action."
       },
       "asset_list": {
         "title": "A list of assets",
@@ -23169,8 +31994,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
         ],
         "additionalProperties": false,
         "title": "A report",
-        "description": "What a thread says about an action.",
-        "x-strip": true
+        "description": "What a thread says about an action."
       },
       "asset_list": {
         "title": "A list of assets",
@@ -23362,7 +32186,6 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
       "state"
     ],
     "additionalProperties": false,
-    "title": "A transfer report",
-    "x-strip": true
+    "title": "A transfer report"
   }
 };
