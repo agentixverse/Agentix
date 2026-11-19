@@ -456,7 +456,7 @@ Exists after this step:
 - The composer's names: a connection names how many items it needs (`last`, required, no default) and gives its message's `body` (the list), `as_of` (the envelope's `time`) and `age`; `range` goes. A manifest room's `max` goes: the thread decides how many items it publishes. The type bridge (6.3c) reads the room's schema as the body.
 - The threads and the kit publish whole bodies; reconciliation, reflex and trading read the newest message as the whole truth.
 
-Gone after this step: rooms rules 3 to 6 as written; `take()` and its gap; `last` on `subscribe`; the manifest room's `max`.
+Gone after this step: rooms rules 3 to 6 as written; `take()` and its gap; a default for `last`: every listener, a connection or a `subscribe`, names how many it needs (the owner, 2026-11-15); the manifest room's `max`.
 
 **Spikes.**
 1. *What does each shipped room carry?* List every room, its readers, and whether any reader needs more than the newest message. Decides: each room's new shape, in a table for you, before any code changes.
