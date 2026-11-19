@@ -530,7 +530,6 @@ Exists after this step:
 - A tagged choice: records that share a field holding a different fixed value in each, whether a schema's `anyOf` or `oneOf` or a ternary's branches, are one tagged choice. A field every shape has with one type is read freely; a field only some shapes have is refused at save unless a check of the tag guards it in the same formula.
 - Guards: a `has()` or a tag check covers a read only inside one formula: the right side of `&&`, a ternary's branch, or the right side of `||` after the negated check. A `filter` whose condition is a tag check, alone or joined by `&&`, gives a list of that shape only.
 - Refused at save, naming the block, the formula and the check it needs: an unguarded read of an optional or shape-specific field; ternary branches that give one field two types with no tag; a mixed list. Refused once, when a connection is added: a source schema with an untagged union of different types, keys with no value schema, no type at all, or two shapes with one tag value.
-- A store's value is checked against its traced type when its block writes it; one that doesn't fit is the block's error (overview.18).
 - The rules and their cases on a reference page of their own, the composer's types, linked from CEL and connections; the tutorial `shape-your-data.mdx` written in full.
 
 Gone after this step: a store whose formula builds an object of mixed fields, refused as untyped when read; `null` dropped from a union, so that a real `null` failed only at run time.
@@ -544,7 +543,7 @@ Gone after this step: a store whose formula builds an object of mixed fields, re
 - [ ] Records from object literals.
 - [ ] Optional fields, and `null` as optional.
 - [ ] Tagged choices, the guards and the filter rule.
-- [ ] Source schemas refused at the connection, and a store's value checked when written.
+- [ ] Source schemas refused at the connection.
 - [ ] The reference page, and the tutorial written in full.
 
 **Waits on you.** Nothing: decision 53 settles it.
@@ -726,6 +725,7 @@ Exists after this step:
 - The schedule: on each tick of the strategy file's `explore`, if none of the deployment's missions is `exploring` and the door's pre-check of the caps passes, the host mints a mission id, writes `mission.started` and hands the composer a `mission` event (missions.2, missions.3, missions.5; runtime "Events", the `mission` row).
 - The scout hears its mission's `block.notified`, `block.asked` and `block.failed`, and its four block tools reach the composer as `agent` events (agent-channel.6; agents "The scout").
 - The host raises the kill `close_failed` (mission scope, `reduce`, lifted by the user) when the composer reports a close failed 3 times; the kill opens an issue (composer/overview.19; reconciliation.1; kill-switch's registry, `close_failed`).
+- `load(file, saved, surface)`: the composer types every store from the surface it was checked against, and checks a store's value against that type when its block writes it; a value that doesn't fit is the block's error (overview.18). This moved here from 6.7g, which has no surface at load (the manager, 2026-11-19).
 - Each deployment keeps the hash of the surface it was checked against; a thread update that changes a room or tool it reads waits for you, and the deployment keeps running on the old shapes (connections rule 13; decision 9). Before a deployment is loaded or restarted, the host runs `check(file, surface)` against the exact installed surface whose hash it records and refuses deployment if that check fails; `load(file, saved)` alone checks only the file and cannot establish installed names or types.
 
 Gone after this step: nothing yet. Today's deployments still run on the old engine until 6.8c moves them.
@@ -740,6 +740,7 @@ Gone after this step: nothing yet. Today's deployments still run on the old engi
 - [ ] The explore schedule, one exploration at a time, no new one past a cap; `mission.started` moved onto it.
 - [ ] The scout hearing block messages, its tools as `agent` events, and `close_failed`.
 - [ ] The surface checked before deployment and restart, and its hash kept per deployment.
+- [ ] `load` takes the surface, and a store's value is checked against its traced type (6.7g) when its block writes it; one that doesn't fit is the block's error (overview.18).
 
 **Waits on you.** Decisions 9, 26 and 30.
 
