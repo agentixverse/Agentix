@@ -230,7 +230,8 @@
         "score": {
          "type": "number"
         }
-       }
+       },
+       "required": ["score"]
       },
       "max": 100
      }
@@ -526,7 +527,8 @@
         "score": {
          "type": "number"
         }
-       }
+       },
+       "required": ["score"]
       },
       "max": 100
      }
@@ -938,7 +940,8 @@
         "score": {
          "type": "number"
         }
-       }
+       },
+       "required": ["score"]
       },
       "max": 100
      }
@@ -2353,7 +2356,8 @@
         "score": {
          "type": "number"
         }
-       }
+       },
+       "required": ["score"]
       },
       "max": 100
      }
@@ -2654,7 +2658,8 @@
         "score": {
          "type": "number"
         }
-       }
+       },
+       "required": ["score"]
       },
       "max": 100
      }
@@ -2951,7 +2956,8 @@
         "score": {
          "type": "number"
         }
-       }
+       },
+       "required": ["score"]
       },
       "max": 100
      }
@@ -3248,7 +3254,8 @@
         "score": {
          "type": "number"
         }
-       }
+       },
+       "required": ["score"]
       },
       "max": 100
      }
@@ -3546,7 +3553,8 @@
         "score": {
          "type": "number"
         }
-       }
+       },
+       "required": ["score"]
       },
       "max": 100
      }
@@ -4039,7 +4047,8 @@
         "score": {
          "type": "number"
         }
-       }
+       },
+       "required": ["score"]
       },
       "max": 100
      }
@@ -4346,7 +4355,8 @@
         "score": {
          "type": "number"
         }
-       }
+       },
+       "required": ["score"]
       },
       "max": 100
      }
@@ -4642,7 +4652,8 @@
         "score": {
          "type": "number"
         }
-       }
+       },
+       "required": ["score"]
       },
       "max": 100
      }

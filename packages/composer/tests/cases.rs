@@ -494,7 +494,7 @@ fn omitted_room_last_uses_surface_max() {
 fn room_schema_local_refs_are_used_for_formula_checks() {
     use agentix_composer::{connection, formula};
     let doc = json!({"connections": {"bars": {"room": "market.x.bar", "last": 1}}});
-    let surface = json!({"rooms": {"market.x.bar": {"body": {"$defs": {"bar": {"type": "object", "properties": {"close": {"type": "number"}}}}, "$ref": "#/$defs/bar"}, "max": 200}}});
+    let surface = json!({"rooms": {"market.x.bar": {"body": {"$defs": {"bar": {"type": "object", "properties": {"close": {"type": "number"}}, "required": ["close"]}}, "$ref": "#/$defs/bar"}, "max": 200}}});
     let names = connection::names(&connection::read(&doc), &surface);
     let blocks = |_: &str| (0, json!([]));
     let why = formula::refused("true || bars.latest.body.clos > 0.0", &names, &blocks, formula::Wants::Bool);

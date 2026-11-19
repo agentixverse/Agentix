@@ -52,8 +52,16 @@ fn the_tools_schema_is_read_through_types_rs() {
 #[test]
 fn a_field_counts_as_given_only_if_its_schema_requires_it() {
     // proves: composer/connections.5
+    let (doc, mut surface) = example();
+    if let Some(req) = surface["rooms"]["data.cryptonews.news-sol"]["body"]["required"].as_array_mut() {
+        req.retain(|v| v != "score");
+    }
     let score = json!({ "type": "object", "properties": { "score": { "type": "number" } }, "required": ["score"] });
-    let a = with_input(score, "news.latest.body");
+    let mut s = surface;
+    s["tools"]["indicators.sma"]["input"] = score;
+    let mut d = doc;
+    d["connections"]["sma50"]["input"] = json!("news.latest.body");
+    let a = answer(&d, &s);
     assert!(refused(&a, "sma50's input"), "news's score isn't required: {a}");
 }
 
@@ -207,6 +215,7 @@ fn a_cross_block_cycle_needs_a_first_value() {
     let a = answer(&doc, &surface);
     assert!(refused(&a, "first value"), "neither block has the other's initial store: {}", a["refusals"]);
     doc["tree"]["children"][0]["keep"] = json!({ "a": "has($(\"#pick-size\")[0].store.b) ? $(\"#pick-size\")[0].store.b + 1.0 : 0.0" });
+    doc["tree"]["children"][1]["keep"] = json!({ "b": "has($(\"#breakout\")[0].store.a) ? $(\"#breakout\")[0].store.a + sol.latest.body.close : sol.latest.body.close" });
     let a = answer(&doc, &surface);
     assert_eq!(a["passed"], true, "a guarded cross-block cycle can initialize: {}", a["refusals"]);
 }

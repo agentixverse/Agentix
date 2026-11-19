@@ -19,7 +19,7 @@
 //!
 //! Spec: docs/reference/composer/cel.mdx; selectors.mdx rule 8; runtime.mdx rule 14.
 use crate::types::{Resolver, Types};
-use cel_core::{CelType, CheckErrorKind, CompileError, Env, Expr, FunctionDecl, MapActivation, OverloadDecl, SpannedExpr, Value};
+use cel_core::{BinaryOp, CelType, CheckErrorKind, CompileError, Env, Expr, FunctionDecl, MapActivation, OverloadDecl, SpannedExpr, UnaryOp, Value};
 use serde_json::Value as Json;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -268,6 +268,32 @@ fn parse(rewritten: &str) -> Result<SpannedExpr, String> {
     parsed.ast.ok_or_else(|| "it doesn't parse".to_string())
 }
 
+/// A null object field is absent for `has`, while the value itself stays unchanged.
+fn null_aware_has(e: &mut SpannedExpr) {
+    match &mut e.node {
+        Expr::List(items) => for item in items { null_aware_has(&mut item.expr); },
+        Expr::Map(entries) => for entry in entries { null_aware_has(&mut entry.key); null_aware_has(&mut entry.value); },
+        Expr::Unary { expr, .. } | Expr::Member { expr, .. } => null_aware_has(expr),
+        Expr::Binary { left, right, .. } => { null_aware_has(left); null_aware_has(right); },
+        Expr::Ternary { cond, then_expr, else_expr } => { null_aware_has(cond); null_aware_has(then_expr); null_aware_has(else_expr); },
+        Expr::Index { expr, index, .. } => { null_aware_has(expr); null_aware_has(index); },
+        Expr::Call { expr, args } => { null_aware_has(expr); for arg in args { null_aware_has(arg); } },
+        Expr::Struct { type_name, fields } => { null_aware_has(type_name); for field in fields { null_aware_has(&mut field.value); } },
+        Expr::Comprehension(c) => { null_aware_has(&mut c.iter_range); null_aware_has(&mut c.accu_init); null_aware_has(&mut c.loop_condition); null_aware_has(&mut c.loop_step); null_aware_has(&mut c.result); },
+        Expr::Bind { init, body, .. } => { null_aware_has(init); null_aware_has(body); },
+        Expr::MemberTestOnly { expr, .. } => {
+            null_aware_has(expr);
+            let tested = e.clone();
+            let Expr::MemberTestOnly { expr, field } = &tested.node else { unreachable!() };
+            let member = SpannedExpr { id: e.id, span: e.span.clone(), node: Expr::Member { expr: expr.clone(), field: field.clone(), optional: false } };
+            let null = SpannedExpr { id: e.id, span: e.span.clone(), node: Expr::Null };
+            let nonnull = SpannedExpr { id: e.id, span: e.span.clone(), node: Expr::Binary { op: BinaryOp::Ne, left: Box::new(member), right: Box::new(null) } };
+            e.node = Expr::Binary { op: BinaryOp::And, left: Box::new(tested), right: Box::new(nonnull) };
+        }
+        _ => {}
+    }
+}
+
 /// What one formula reads is compiled once, at save (rule 6).
 pub fn compile(text: &str) -> Result<Formula, String> {
     let (rewritten, selectors) = take_selectors(text)?;
@@ -279,7 +305,9 @@ pub fn compile(text: &str) -> Result<Formula, String> {
     free(&expression, &mut vec![], &mut reads);
     reads.retain(|n| !n.starts_with("__blocks_"));
     let env = base();
-    let ast = env.parse_only(&rewritten).map_err(|e| e.to_string())?;
+    let mut runtime_expr = expression.clone();
+    null_aware_has(&mut runtime_expr);
+    let ast = cel_core::Ast::new_unchecked(runtime_expr, rewritten.clone());
     let program = env.program(&ast).map_err(|e| e.to_string())?;
     Ok(Formula { text: text.into(), rewritten, program, selectors, reads, expression })
 }
@@ -500,11 +528,46 @@ impl Formula {
         crate::profile::span("out", || from_value(&value))
     }
 
+    /// If every occurrence of selector `selector_idx` is indexed by the same literal integer, return that index.
+    fn unique_selector_index(&self, selector_idx: usize) -> Option<usize> {
+        fn walk(e: &SpannedExpr, target_name: &str, found: &mut Option<Option<usize>>) {
+            if let Some((sel, item)) = selected_index(e) {
+                if sel == target_name.strip_prefix("__blocks_").and_then(|s| s.parse().ok()).unwrap_or(usize::MAX) {
+                    match (*found, item) {
+                        (None, Some(i)) => *found = Some(Some(i)),
+                        (Some(Some(prev)), Some(i)) if prev == i => {}
+                        _ => *found = Some(None),
+                    }
+                    return;
+                }
+            }
+            if matches!(&e.node, Expr::Ident(n) if n == target_name) {
+                *found = Some(None);
+                return;
+            }
+            for k in kids(e) {
+                walk(k, target_name, found);
+            }
+        }
+        let mut found = None;
+        walk(&self.expression, &format!("__blocks_{selector_idx}"), &mut found);
+        found.flatten()
+    }
+
     /// Its type, checked by cel-core with every name it reads typed (types.rs): `names` each connection's
     /// schema and, when given, `self`'s and `event`'s; `blocks` the schema of one item each selector finds.
     /// Why it's refused, if it is.
     pub fn typed(&self, names: &BTreeMap<String, Name>, blocks: &dyn Fn(&str) -> (u64, Json), wants: Wants, types: &Arc<Types>) -> Result<CelType, String> {
-        let ast = self.checked(names, blocks, types)?;
+        self.typed_at(names, &|s, _| blocks(s), wants, types)
+    }
+
+    /// Like `typed`, but `blocks` receives a literal index when the selector only picks one block.
+    pub fn typed_at(&self, names: &BTreeMap<String, Name>, blocks: BlocksAt<'_>, wants: Wants, types: &Arc<Types>) -> Result<CelType, String> {
+        let ast = self.checked_at(names, blocks, types)?;
+        optional_reads(ast.expr(), ast.type_info(), types, &BTreeSet::new())?;
+        if mixed_lists(ast.expr(), ast.type_info()) {
+            return Err("it mixes types in one list: give every item one type".into());
+        }
         let ty = ast.result_type().cloned().unwrap_or(CelType::Dyn);
         if let Some(why) = types.reason(&ty) {
             return Err(why);
@@ -525,11 +588,31 @@ impl Formula {
         Ok(ty)
     }
 
+    /// The schema of a formula's result, retaining schemas for values passed through.
+    pub fn output_schema(&self, names: &BTreeMap<String, Name>, blocks: &dyn Fn(&str) -> (u64, Json), wants: Wants, types: &Arc<Types>) -> Result<Json, String> {
+        self.output_schema_at(names, &|s, _| blocks(s), wants, types)
+    }
+
+    /// Like `output_schema`, but `blocks` receives a literal index when the selector only picks one block.
+    pub fn output_schema_at(&self, names: &BTreeMap<String, Name>, blocks: BlocksAt<'_>, wants: Wants, types: &Arc<Types>) -> Result<Json, String> {
+        self.typed_at(names, blocks, wants, types)?;
+        let ast = self.checked_at(names, blocks, types)?;
+        let schema = expression_schema(ast.expr(), ast.type_info(), types);
+        let ty = types.of(&schema, "the formula's result");
+        if let Some(reason) = types.reason(&ty) { return Err(reason); }
+        Ok(schema)
+    }
+
     /// Why a function connection's input doesn't fit its tool's input schema, by type, on every branch it
     /// can take (cel "Our three checks"; connections rule 5), or nothing.
     pub fn input_refused(&self, names: &BTreeMap<String, Name>, blocks: &dyn Fn(&str) -> (u64, Json), schema: &Json) -> Option<String> {
+        self.input_refused_at(names, &|s, _| blocks(s), schema)
+    }
+
+    /// Like `input_refused`, but `blocks` receives a literal index when the selector only picks one block.
+    pub fn input_refused_at(&self, names: &BTreeMap<String, Name>, blocks: BlocksAt<'_>, schema: &Json) -> Option<String> {
         let types = Types::new();
-        let ast = match self.checked(names, blocks, &types) {
+        let ast = match self.checked_at(names, blocks, &types) {
             Ok(a) => a,
             Err(why) => return Some(why),
         };
@@ -542,7 +625,7 @@ impl Formula {
     }
 
     /// The formula checked by cel-core with every name it reads typed.
-    fn checked(&self, names: &BTreeMap<String, Name>, blocks: &dyn Fn(&str) -> (u64, Json), types: &Arc<Types>) -> Result<cel_core::Ast, String> {
+    fn checked_at(&self, names: &BTreeMap<String, Name>, blocks: BlocksAt<'_>, types: &Arc<Types>) -> Result<cel_core::Ast, String> {
         let mut env = base().with_proto_registry(Arc::new(Resolver(types.clone())));
         for name in &self.reads {
             let schema = match (names.get(name), name.as_str()) {
@@ -554,11 +637,311 @@ impl Formula {
             env = env.with_variable(name.clone(), types.of(&schema, name));
         }
         for (n, s) in self.selectors.iter().enumerate() {
-            let item = blocks(s).1;
+            let item = blocks(s, self.unique_selector_index(n)).1;
             env = env.with_variable(format!("__blocks_{n}"), CelType::list(types.of(&item, &format!("$({s:?})[]"))));
         }
-        env.compile(&self.rewritten).map_err(|e| said(&e, types, &self.text))
+        let ast = env.compile(&self.rewritten).map_err(|e| said(&e, types, &self.text))?;
+        narrow_ast(&self.rewritten, ast, &mut env, types, &self.text)
     }
+}
+
+/// A stable path for a presence check within this formula.
+fn access_path(e: &SpannedExpr) -> Option<String> {
+    match &e.node {
+        Expr::Ident(n) => Some(n.clone()),
+        Expr::Member { expr, field, .. } => Some(format!("{}.{field}", access_path(expr)?)),
+        Expr::Index { expr, index, .. } => match &index.node {
+            Expr::Int(n) => Some(format!("{}[{n}]", access_path(expr)?)),
+            Expr::UInt(n) => Some(format!("{}[{n}u]", access_path(expr)?)),
+            Expr::String(n) => Some(format!("{}[{}]", access_path(expr)?, serde_json::json!(n))),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn presence_guard(e: &SpannedExpr, positive: bool) -> Option<String> {
+    match &e.node {
+        Expr::MemberTestOnly { expr, field } if positive => Some(format!("{}.{field}", access_path(expr)?)),
+        Expr::Binary { op, left, right } if (*op == BinaryOp::Eq) == positive && matches!(op, BinaryOp::Eq | BinaryOp::Ne) => {
+            match (&left.node, &right.node) {
+                (_, Expr::String(value)) => Some(format!("{}={}", access_path(left)?, serde_json::json!(value))),
+                (Expr::String(value), _) => Some(format!("{}={}", access_path(right)?, serde_json::json!(value))),
+                _ => None,
+            }
+        }
+        Expr::Unary { op: UnaryOp::Not, expr } => presence_guard(expr, !positive),
+        _ => None,
+    }
+}
+
+/// A filter preserves only items satisfying its tag check; rebind that check to the next iterator.
+fn filter_guards(range: &SpannedExpr, next_var: &str) -> Vec<String> {
+    let Expr::Comprehension(c) = &range.node else { return vec![] };
+    let Expr::Ternary { cond, then_expr, else_expr } = &c.loop_step.node else { return vec![] };
+    let Expr::Binary { op: BinaryOp::Add, left, right } = &then_expr.node else { return vec![] };
+    if !matches!(&left.node, Expr::Ident(n) if n == &c.accu_var)
+        || !matches!(&else_expr.node, Expr::Ident(n) if n == &c.accu_var)
+        || !matches!(&right.node, Expr::List(items) if items.len() == 1 && matches!(&items[0].expr.node, Expr::Ident(n) if n == &c.iter_var)) { return vec![]; }
+    fn checks(e: &SpannedExpr, out: &mut Vec<String>) {
+        if let Expr::Binary { op: BinaryOp::And, left, right } = &e.node {
+            checks(left, out); checks(right, out);
+        } else if let Some(g) = presence_guard(e, true) { if g.contains('=') { out.push(g); } }
+    }
+    let mut found = vec![]; checks(cond, &mut found);
+    let prefix = format!("{}.", c.iter_var);
+    found.into_iter().filter_map(|g| g.strip_prefix(&prefix).map(|tail| format!("{next_var}.{tail}"))).collect()
+}
+
+fn tag_guards(e: &SpannedExpr, positive: bool, out: &mut BTreeMap<String, (String, Json)>) {
+    match &e.node {
+        Expr::Binary { op: BinaryOp::And, left, right } if positive => {
+            tag_guards(left, true, out);
+            tag_guards(right, true, out);
+        }
+        Expr::Binary { op: BinaryOp::Or, left, right } if !positive => {
+            tag_guards(left, false, out);
+            tag_guards(right, false, out);
+        }
+        Expr::Unary { op: UnaryOp::Not, expr } => tag_guards(expr, !positive, out),
+        Expr::Binary { op, left, right } if (*op == BinaryOp::Eq) == positive && matches!(op, BinaryOp::Eq | BinaryOp::Ne) => {
+            let lit = |node: &Expr| -> Option<Json> {
+                match node {
+                    Expr::String(s) => Some(Json::String(s.clone())),
+                    Expr::Bool(b) => Some(Json::Bool(*b)),
+                    Expr::Int(i) => Some(Json::from(*i)),
+                    Expr::UInt(u) => Some(Json::from(*u)),
+                    _ => None,
+                }
+            };
+            let pair = if let Some(v) = lit(&right.node) {
+                Some((left.as_ref(), v))
+            } else {
+                lit(&left.node).map(|v| (right.as_ref(), v))
+            };
+            if let Some((member, val)) = pair {
+                if let Expr::Member { expr: base, field, .. } = &member.node {
+                    if let Some(base_path) = access_path(base) {
+                        out.insert(base_path, (field.clone(), val));
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn is_filter_comprehension(e: &SpannedExpr) -> Option<(&cel_core::ComprehensionData, &SpannedExpr)> {
+    let Expr::Comprehension(c) = &e.node else { return None };
+    let Expr::Ternary { cond, then_expr, else_expr } = &c.loop_step.node else { return None };
+    let Expr::Binary { op: BinaryOp::Add, left, right } = &then_expr.node else { return None };
+    if !matches!(&left.node, Expr::Ident(n) if n == &c.accu_var)
+        || !matches!(&else_expr.node, Expr::Ident(n) if n == &c.accu_var)
+        || !matches!(&right.node, Expr::List(items) if items.len() == 1 && matches!(&items[0].expr.node, Expr::Ident(n) if n == &c.iter_var))
+    {
+        return None;
+    }
+    Some((c, cond))
+}
+
+fn narrow_ast(
+    source: &str,
+    ast: cel_core::Ast,
+    env: &mut cel_core::Env,
+    types: &Arc<Types>,
+    original_text: &str,
+) -> Result<cel_core::Ast, String> {
+    fn collect(
+        e: &SpannedExpr,
+        info: Option<&cel_core::CheckResult>,
+        types: &Types,
+        guards: &BTreeMap<String, (String, Json)>,
+        out: &mut Vec<(std::ops::Range<usize>, String, CelType)>,
+    ) {
+        if let Some((c, cond)) = is_filter_comprehension(e) {
+            let mut fguards = BTreeMap::new();
+            tag_guards(cond, true, &mut fguards);
+            if let Some((tag, val)) = fguards.get(&c.iter_var) {
+                if let Some(CelType::List(inner)) = info.and_then(|i| i.get_type(c.iter_range.id)) {
+                    if let CelType::Message(item_msg) = inner.as_ref() {
+                        if let Some(branch) = types.narrowed_branch(item_msg, tag, val) {
+                            let var = format!("__narrow_{}", out.len());
+                            let ty = CelType::list(types.of(&branch, &c.iter_var));
+                            out.push((e.span.clone(), var, ty));
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+        match &e.node {
+            Expr::Binary { op: BinaryOp::And, left, right } => {
+                collect(left, info, types, guards, out);
+                let mut next = guards.clone();
+                tag_guards(left, true, &mut next);
+                collect(right, info, types, &next, out);
+            }
+            Expr::Binary { op: BinaryOp::Or, left, right } => {
+                collect(left, info, types, guards, out);
+                let mut next = guards.clone();
+                tag_guards(left, false, &mut next);
+                collect(right, info, types, &next, out);
+            }
+            Expr::Ternary { cond, then_expr, else_expr } => {
+                collect(cond, info, types, guards, out);
+                let mut yes = guards.clone();
+                let mut no = guards.clone();
+                tag_guards(cond, true, &mut yes);
+                tag_guards(cond, false, &mut no);
+                collect(then_expr, info, types, &yes, out);
+                collect(else_expr, info, types, &no, out);
+            }
+            Expr::Ident(_) | Expr::Member { .. } => {
+                if let Some(path) = access_path(e) {
+                    if let Some((tag, val)) = guards.get(&path) {
+                        if let Some(CelType::Message(msg)) = info.and_then(|i| i.get_type(e.id)) {
+                            if let Some(branch) = types.narrowed_branch(msg, tag, val) {
+                                let var = format!("__narrow_{}", out.len());
+                                let ty = types.of(&branch, &path);
+                                out.push((e.span.clone(), var, ty));
+                                return;
+                            }
+                        }
+                    }
+                }
+                for child in kids(e) {
+                    collect(child, info, types, guards, out);
+                }
+            }
+            _ => {
+                for child in kids(e) {
+                    collect(child, info, types, guards, out);
+                }
+            }
+        }
+    }
+
+    let mut replacements = vec![];
+    collect(ast.expr(), ast.type_info(), types, &BTreeMap::new(), &mut replacements);
+    if replacements.is_empty() {
+        return Ok(ast);
+    }
+    let mut rewritten = source.to_string();
+    replacements.sort_by_key(|b| std::cmp::Reverse(b.0.start));
+    let mut last_start = usize::MAX;
+    for (span, var, ty) in replacements {
+        if span.end <= last_start && span.end <= rewritten.len() {
+            rewritten.replace_range(span.clone(), &var);
+            last_start = span.start;
+            *env = std::mem::replace(env, base()).with_variable(var, ty);
+        }
+    }
+    env.compile(&rewritten).map_err(|e| said(&e, types, original_text))
+}
+
+fn optional_reads(e: &SpannedExpr, info: Option<&cel_core::CheckResult>, types: &Types, guards: &BTreeSet<String>) -> Result<(), String> {
+    match &e.node {
+        Expr::Comprehension(c) => {
+            optional_reads(&c.iter_range, info, types, guards)?;
+            optional_reads(&c.accu_init, info, types, guards)?;
+            let mut narrowed = guards.clone();
+            narrowed.extend(filter_guards(&c.iter_range, &c.iter_var));
+            optional_reads(&c.loop_condition, info, types, &narrowed)?;
+            optional_reads(&c.loop_step, info, types, &narrowed)?;
+            optional_reads(&c.result, info, types, &narrowed)
+        }
+        Expr::MemberTestOnly { expr, .. } => if access_path(expr).is_some() { Ok(()) } else { optional_reads(expr, info, types, guards) },
+        Expr::Binary { op: BinaryOp::And, left, right } | Expr::Binary { op: BinaryOp::Or, left, right } => {
+            optional_reads(left, info, types, guards)?;
+            let positive = matches!(&e.node, Expr::Binary { op: BinaryOp::And, .. });
+            let mut next = guards.clone();
+            if let Some(path) = presence_guard(left, positive) { next.insert(path); }
+            optional_reads(right, info, types, &next)
+        }
+        Expr::Ternary { cond, then_expr, else_expr } => {
+            optional_reads(cond, info, types, guards)?;
+            let mut yes = guards.clone();
+            let mut no = guards.clone();
+            if let Some(path) = presence_guard(cond, true) { yes.insert(path); }
+            if let Some(path) = presence_guard(cond, false) { no.insert(path); }
+            optional_reads(then_expr, info, types, &yes)?;
+            optional_reads(else_expr, info, types, &no)
+        }
+        Expr::Member { expr, field, .. } => {
+            optional_reads(expr, info, types, guards)?;
+            if let Some(CelType::Message(name)) = info.and_then(|i| i.get_type(expr.id)) {
+                if let Some((fields, required)) = types.fields_of(name) {
+                    let nullable = types.field_schema(name, field).is_some_and(|s| s.get("type").and_then(Json::as_array).is_some_and(|a| a.contains(&Json::from("null"))) || ["anyOf", "oneOf"].iter().any(|k| s.get(k).and_then(Json::as_array).is_some_and(|a| a.iter().any(|x| x.get("type") == Some(&Json::from("null"))))));
+                    let disagreeing = types.is_disagreeing(name, field);
+                    if fields.contains(field) && (!required.contains(field) || nullable || disagreeing) {
+                        let path = access_path(e).unwrap_or_else(|| field.clone());
+                        let tagged = types.tag_for_field(name, field).is_some_and(|(tag, values)| {
+                            access_path(expr).is_some_and(|base| values.iter().any(|value| guards.contains(&format!("{base}.{tag}={value}"))))
+                        });
+                        let guarded = !disagreeing && (guards.contains(&path) || guards.iter().any(|g| g.starts_with(&path) && g.as_bytes().get(path.len()) == Some(&b'.')));
+                        if !guarded && !tagged { return Err(format!("it reads optional {path}: check has({path}) or its tag first in this formula")); }
+                    }
+                }
+            }
+            Ok(())
+        }
+        _ => { for child in kids(e) { optional_reads(child, info, types, guards)?; } Ok(()) }
+    }
+}
+
+/// Trace fixed record fields and source field accesses before falling back to CEL's type.
+fn expression_schema(e: &SpannedExpr, info: Option<&cel_core::CheckResult>, types: &Types) -> Json {
+    let fallback = || info.and_then(|i| i.get_type(e.id)).map(|t| crate::types::schema_of(t, types))
+        .unwrap_or_else(|| serde_json::json!({ crate::types::REFUSED: "an untyped expression" }));
+    match &e.node {
+        Expr::Member { expr, field, .. } => {
+            if let Some(CelType::Message(name)) = info.and_then(|i| i.get_type(expr.id)) {
+                if let Some(schema) = types.field_schema(name, field) { return schema; }
+            }
+            fallback()
+        }
+        Expr::Call { expr, args } if args.is_empty() => {
+            if let Expr::Member { expr: list, field, .. } = &expr.node {
+                if field == "sort" { return expression_schema(list, info, types); }
+            }
+            fallback()
+        }
+        Expr::Comprehension(c) => {
+            if let Expr::Binary { right, .. } = &c.loop_step.node {
+                if let Expr::List(items) = &right.node {
+                    if items.len() == 1 {
+                        return serde_json::json!({"type":"array", "items":expression_schema(&items[0].expr, info, types)});
+                    }
+                }
+            }
+            fallback()
+        }
+        Expr::Ternary { then_expr, else_expr, .. } => {
+            let yes = expression_schema(then_expr, info, types);
+            let no = expression_schema(else_expr, info, types);
+            if yes == no { yes } else { serde_json::json!({"oneOf":[yes, no]}) }
+        }
+        Expr::Map(entries) => {
+            let mut fields = serde_json::Map::new();
+            for entry in entries {
+                let Expr::String(key) = &entry.key.node else { return fallback() };
+                let field_schema = match &entry.value.node {
+                    Expr::String(value) => serde_json::json!({"type":"string", "const":value}),
+                    _ => expression_schema(&entry.value, info, types),
+                };
+                fields.insert(key.clone(), field_schema);
+            }
+            let required: Vec<String> = fields.keys().cloned().collect();
+            serde_json::json!({"type":"object", "properties":fields, "required":required, "additionalProperties":false})
+        }
+        _ => fallback(),
+    }
+}
+
+fn mixed_lists(e: &SpannedExpr, info: Option<&cel_core::CheckResult>) -> bool {
+    let here = matches!(&e.node, Expr::List(items) if !items.is_empty())
+        && matches!(info.and_then(|i| i.get_type(e.id)), Some(CelType::List(item)) if **item == CelType::Dyn);
+    here || kids(e).into_iter().any(|child| mixed_lists(child, info))
 }
 
 /// Whether a list or map literal in it holds mixed types: its type, as the checker gives it, holds dyn.
@@ -952,7 +1335,7 @@ pub fn block_schema(store: &Json) -> Json {
         "state": { "type": "string", "enum": ["idle", "listening", "waiting", "passed", "spent", "locked", "failed"] },
         "active": { "type": "boolean" }, "runs": { "type": "number" }, "passed_at": { "type": "number" },
         "store": store
-    }})
+    }, "required": ["number", "title", "type", "tags", "state", "active", "runs", "store"] })
 }
 
 /// What one block a selector finds is, across every block it can find (6.3c): a store field every one of
@@ -969,7 +1352,8 @@ pub fn found_schema(selector: &str, stores: &[Json]) -> Json {
         };
         fields.insert(k.clone(), schema);
     }
-    block_schema(&serde_json::json!({ "type": "object", "properties": fields, "additionalProperties": false }))
+    let required: Vec<String> = fields.keys().cloned().collect();
+    block_schema(&serde_json::json!({ "type": "object", "properties": fields, "required": required, "additionalProperties": false }))
 }
 
 /// The schema of a JSON value, for a store's value as a case gives it.
@@ -1034,6 +1418,13 @@ pub fn sample(schema: &Json, last: u64) -> Json {
 /// name typed from its schema. `blocks` gives, for a selector, how many blocks it finds and the schema of
 /// one of them.
 pub fn refused(text: &str, names: &BTreeMap<String, Name>, blocks: &dyn Fn(&str) -> (u64, Json), wants: Wants) -> Option<String> {
+    refused_at(text, names, &|s, _| blocks(s), wants)
+}
+
+pub type BlocksAt<'a> = &'a dyn Fn(&str, Option<usize>) -> (u64, Json);
+
+/// Like `refused`, but `blocks` receives a literal index when the selector only picks one block.
+pub fn refused_at(text: &str, names: &BTreeMap<String, Name>, blocks: BlocksAt<'_>, wants: Wants) -> Option<String> {
     let f = match compile(text) {
         Ok(f) => f,
         Err(why) => return Some(why),
@@ -1047,12 +1438,12 @@ pub fn refused(text: &str, names: &BTreeMap<String, Name>, blocks: &dyn Fn(&str)
         return Some(not_offered(&unknown));
     }
     let sizes: BTreeMap<String, u64> = names.iter().filter_map(|(k, v)| v.last.map(|l| (k.clone(), l))).collect();
-    let counts: Vec<u64> = f.selectors.iter().map(|s| blocks(s).0).collect();
+    let counts: Vec<u64> = f.selectors.iter().map(|s| blocks(s, None).0).collect();
     let cost = f.cost(&sizes, &counts);
     if cost > COST_LIMIT {
         return Some(format!("its cost is {cost}, over the limit of {COST_LIMIT} (rule 8)"));
     }
-    f.typed(names, blocks, wants, &Types::new()).err()
+    f.typed_at(names, blocks, wants, &Types::new()).err()
 }
 
 // ── At save, over a whole file ──
@@ -1151,3 +1542,4 @@ pub fn check(doc: &Json, tree: &ego_tree::Tree<crate::tree::Node>) -> Vec<crate:
     }
     out
 }
+

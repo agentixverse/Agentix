@@ -38,9 +38,21 @@
           "volume": {
            "type": "number"
           }
-         }
+         },
+         "required": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume"
+         ]
         }
-       }
+       },
+       "required": [
+        "id",
+        "time",
+        "body"
+       ]
       },
       "range": {
        "type": "array",
@@ -71,9 +83,21 @@
            "volume": {
             "type": "number"
            }
-          }
+          },
+          "required": [
+           "open",
+           "high",
+           "low",
+           "close",
+           "volume"
+          ]
          }
-        }
+        },
+        "required": [
+         "id",
+         "time",
+         "body"
+        ]
        }
       },
       "as_of": {
@@ -82,7 +106,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 200,
     "value": {
@@ -157,9 +187,21 @@
           "volume": {
            "type": "number"
           }
-         }
+         },
+         "required": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume"
+         ]
         }
-       }
+       },
+       "required": [
+        "id",
+        "time",
+        "body"
+       ]
       },
       "range": {
        "type": "array",
@@ -190,9 +232,21 @@
            "volume": {
             "type": "number"
            }
-          }
+          },
+          "required": [
+           "open",
+           "high",
+           "low",
+           "close",
+           "volume"
+          ]
          }
-        }
+        },
+        "required": [
+         "id",
+         "time",
+         "body"
+        ]
        }
       },
       "as_of": {
@@ -201,7 +255,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 200,
     "value": {
@@ -261,9 +321,15 @@
             3598
            ]
           }
-         }
+         },
+         "required": [
+          "close"
+         ]
         }
-       }
+       },
+       "required": [
+        "body"
+       ]
       },
       "range": {
        "type": "array",
@@ -294,9 +360,21 @@
            "volume": {
             "type": "number"
            }
-          }
+          },
+          "required": [
+           "open",
+           "high",
+           "low",
+           "close",
+           "volume"
+          ]
          }
-        }
+        },
+        "required": [
+         "id",
+         "time",
+         "body"
+        ]
        }
       },
       "as_of": {
@@ -305,7 +383,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 200,
     "value": {
@@ -376,9 +460,21 @@
           "volume": {
            "type": "number"
           }
-         }
+         },
+         "required": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume"
+         ]
         }
-       }
+       },
+       "required": [
+        "id",
+        "time",
+        "body"
+       ]
       },
       "range": {
        "type": "array",
@@ -409,9 +505,21 @@
            "volume": {
             "type": "number"
            }
-          }
+          },
+          "required": [
+           "open",
+           "high",
+           "low",
+           "close",
+           "volume"
+          ]
          }
-        }
+        },
+        "required": [
+         "id",
+         "time",
+         "body"
+        ]
        }
       },
       "as_of": {
@@ -420,7 +528,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 1000,
     "value": {
@@ -495,9 +609,21 @@
           "volume": {
            "type": "number"
           }
-         }
+         },
+         "required": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume"
+         ]
         }
-       }
+       },
+       "required": [
+        "id",
+        "time",
+        "body"
+       ]
       },
       "range": {
        "type": "array",
@@ -528,9 +654,21 @@
            "volume": {
             "type": "number"
            }
-          }
+          },
+          "required": [
+           "open",
+           "high",
+           "low",
+           "close",
+           "volume"
+          ]
          }
-        }
+        },
+        "required": [
+         "id",
+         "time",
+         "body"
+        ]
        }
       },
       "as_of": {
@@ -539,7 +677,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 50,
     "value": {
@@ -601,9 +745,17 @@
           "score": {
            "type": "number"
           }
-         }
+         },
+         "required": [
+          "score"
+         ]
         }
-       }
+       },
+       "required": [
+        "id",
+        "time",
+        "body"
+       ]
       },
       "range": {
        "type": "array",
@@ -622,9 +774,17 @@
            "score": {
             "type": "number"
            }
-          }
+          },
+          "required": [
+           "score"
+          ]
          }
-        }
+        },
+        "required": [
+         "id",
+         "time",
+         "body"
+        ]
        }
       },
       "as_of": {
@@ -633,7 +793,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 50,
     "value": {
@@ -1046,7 +1212,7 @@
      "store": {}
     },
     {
-     "number": "1.4·1",
+     "number": "1.4\u00b71",
      "title": "stop",
      "type": "order",
      "tags": [],
@@ -1097,9 +1263,21 @@
           "volume": {
            "type": "number"
           }
-         }
+         },
+         "required": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume"
+         ]
         }
-       }
+       },
+       "required": [
+        "id",
+        "time",
+        "body"
+       ]
       },
       "range": {
        "type": "array",
@@ -1130,9 +1308,21 @@
            "volume": {
             "type": "number"
            }
-          }
+          },
+          "required": [
+           "open",
+           "high",
+           "low",
+           "close",
+           "volume"
+          ]
          }
-        }
+        },
+        "required": [
+         "id",
+         "time",
+         "body"
+        ]
        }
       },
       "as_of": {
@@ -1141,7 +1331,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 200,
     "value": {
@@ -1192,7 +1388,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 1,
     "value": {
@@ -1301,9 +1503,21 @@
           "volume": {
            "type": "number"
           }
-         }
+         },
+         "required": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume"
+         ]
         }
-       }
+       },
+       "required": [
+        "id",
+        "time",
+        "body"
+       ]
       },
       "range": {
        "type": "array",
@@ -1334,9 +1548,21 @@
            "volume": {
             "type": "number"
            }
-          }
+          },
+          "required": [
+           "open",
+           "high",
+           "low",
+           "close",
+           "volume"
+          ]
          }
-        }
+        },
+        "required": [
+         "id",
+         "time",
+         "body"
+        ]
        }
       },
       "as_of": {
@@ -1345,7 +1571,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 200,
     "value": {
@@ -1420,9 +1652,21 @@
           "volume": {
            "type": "number"
           }
-         }
+         },
+         "required": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume"
+         ]
         }
-       }
+       },
+       "required": [
+        "id",
+        "time",
+        "body"
+       ]
       },
       "range": {
        "type": "array",
@@ -1453,9 +1697,21 @@
            "volume": {
             "type": "number"
            }
-          }
+          },
+          "required": [
+           "open",
+           "high",
+           "low",
+           "close",
+           "volume"
+          ]
          }
-        }
+        },
+        "required": [
+         "id",
+         "time",
+         "body"
+        ]
        }
       },
       "as_of": {
@@ -1464,7 +1720,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 200,
     "value": {
@@ -1550,9 +1812,21 @@
           "volume": {
            "type": "number"
           }
-         }
+         },
+         "required": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume"
+         ]
         }
-       }
+       },
+       "required": [
+        "id",
+        "time",
+        "body"
+       ]
       },
       "range": {
        "type": "array",
@@ -1583,9 +1857,21 @@
            "volume": {
             "type": "number"
            }
-          }
+          },
+          "required": [
+           "open",
+           "high",
+           "low",
+           "close",
+           "volume"
+          ]
          }
-        }
+        },
+        "required": [
+         "id",
+         "time",
+         "body"
+        ]
        }
       },
       "as_of": {
@@ -1594,7 +1880,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 200,
     "value": {
@@ -1673,9 +1965,21 @@
           "volume": {
            "type": "number"
           }
-         }
+         },
+         "required": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume"
+         ]
         }
-       }
+       },
+       "required": [
+        "id",
+        "time",
+        "body"
+       ]
       },
       "range": {
        "type": "array",
@@ -1706,9 +2010,21 @@
            "volume": {
             "type": "number"
            }
-          }
+          },
+          "required": [
+           "open",
+           "high",
+           "low",
+           "close",
+           "volume"
+          ]
          }
-        }
+        },
+        "required": [
+         "id",
+         "time",
+         "body"
+        ]
        }
       },
       "as_of": {
@@ -1717,7 +2033,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 200,
     "value": {
@@ -1794,9 +2116,21 @@
           "volume": {
            "type": "number"
           }
-         }
+         },
+         "required": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume"
+         ]
         }
-       }
+       },
+       "required": [
+        "id",
+        "time",
+        "body"
+       ]
       },
       "range": {
        "type": "array",
@@ -1827,9 +2161,21 @@
            "volume": {
             "type": "number"
            }
-          }
+          },
+          "required": [
+           "open",
+           "high",
+           "low",
+           "close",
+           "volume"
+          ]
          }
-        }
+        },
+        "required": [
+         "id",
+         "time",
+         "body"
+        ]
        }
       },
       "as_of": {
@@ -1838,7 +2184,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 200,
     "value": {
@@ -1889,7 +2241,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 1,
     "value": {
@@ -1920,7 +2278,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 1,
     "value": {
@@ -1969,7 +2333,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 1,
     "value": {
@@ -2000,7 +2370,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 1,
     "value": {
@@ -2031,7 +2407,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 1,
     "value": {
@@ -2092,9 +2474,21 @@
           "volume": {
            "type": "number"
           }
-         }
+         },
+         "required": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume"
+         ]
         }
-       }
+       },
+       "required": [
+        "id",
+        "time",
+        "body"
+       ]
       },
       "range": {
        "type": "array",
@@ -2125,9 +2519,21 @@
            "volume": {
             "type": "number"
            }
-          }
+          },
+          "required": [
+           "open",
+           "high",
+           "low",
+           "close",
+           "volume"
+          ]
          }
-        }
+        },
+        "required": [
+         "id",
+         "time",
+         "body"
+        ]
        }
       },
       "as_of": {
@@ -2136,7 +2542,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 200,
     "value": {
@@ -2217,9 +2629,21 @@
           "volume": {
            "type": "number"
           }
-         }
+         },
+         "required": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume"
+         ]
         }
-       }
+       },
+       "required": [
+        "id",
+        "time",
+        "body"
+       ]
       },
       "range": {
        "type": "array",
@@ -2250,9 +2674,21 @@
            "volume": {
             "type": "number"
            }
-          }
+          },
+          "required": [
+           "open",
+           "high",
+           "low",
+           "close",
+           "volume"
+          ]
          }
-        }
+        },
+        "required": [
+         "id",
+         "time",
+         "body"
+        ]
        }
       },
       "as_of": {
@@ -2261,7 +2697,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 200,
     "value": {
@@ -2312,7 +2754,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 1,
     "value": {
@@ -2374,9 +2822,21 @@
           "volume": {
            "type": "number"
           }
-         }
+         },
+         "required": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume"
+         ]
         }
-       }
+       },
+       "required": [
+        "id",
+        "time",
+        "body"
+       ]
       },
       "range": {
        "type": "array",
@@ -2407,9 +2867,21 @@
            "volume": {
             "type": "number"
            }
-          }
+          },
+          "required": [
+           "open",
+           "high",
+           "low",
+           "close",
+           "volume"
+          ]
          }
-        }
+        },
+        "required": [
+         "id",
+         "time",
+         "body"
+        ]
        }
       },
       "as_of": {
@@ -2418,7 +2890,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 200,
     "value": {
@@ -2469,7 +2947,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 1,
     "value": {
@@ -2525,9 +3009,21 @@
           "volume": {
            "type": "number"
           }
-         }
+         },
+         "required": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume"
+         ]
         }
-       }
+       },
+       "required": [
+        "id",
+        "time",
+        "body"
+       ]
       },
       "range": {
        "type": "array",
@@ -2558,9 +3054,21 @@
            "volume": {
             "type": "number"
            }
-          }
+          },
+          "required": [
+           "open",
+           "high",
+           "low",
+           "close",
+           "volume"
+          ]
          }
-        }
+        },
+        "required": [
+         "id",
+         "time",
+         "body"
+        ]
        }
       },
       "as_of": {
@@ -2569,7 +3077,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 200,
     "value": {
@@ -2620,7 +3134,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 1,
     "value": {
@@ -2678,9 +3198,21 @@
           "volume": {
            "type": "number"
           }
-         }
+         },
+         "required": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume"
+         ]
         }
-       }
+       },
+       "required": [
+        "id",
+        "time",
+        "body"
+       ]
       },
       "range": {
        "type": "array",
@@ -2711,9 +3243,21 @@
            "volume": {
             "type": "number"
            }
-          }
+          },
+          "required": [
+           "open",
+           "high",
+           "low",
+           "close",
+           "volume"
+          ]
          }
-        }
+        },
+        "required": [
+         "id",
+         "time",
+         "body"
+        ]
        }
       },
       "as_of": {
@@ -2722,7 +3266,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 200,
     "value": {
@@ -2840,9 +3390,21 @@
           "volume": {
            "type": "number"
           }
-         }
+         },
+         "required": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume"
+         ]
         }
-       }
+       },
+       "required": [
+        "id",
+        "time",
+        "body"
+       ]
       },
       "range": {
        "type": "array",
@@ -2873,9 +3435,21 @@
            "volume": {
             "type": "number"
            }
-          }
+          },
+          "required": [
+           "open",
+           "high",
+           "low",
+           "close",
+           "volume"
+          ]
          }
-        }
+        },
+        "required": [
+         "id",
+         "time",
+         "body"
+        ]
        }
       },
       "as_of": {
@@ -2884,7 +3458,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 200,
     "value": {
@@ -2935,7 +3515,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 1,
     "value": {
@@ -2996,9 +3582,21 @@
           "volume": {
            "type": "number"
           }
-         }
+         },
+         "required": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume"
+         ]
         }
-       }
+       },
+       "required": [
+        "id",
+        "time",
+        "body"
+       ]
       },
       "range": {
        "type": "array",
@@ -3029,9 +3627,21 @@
            "volume": {
             "type": "number"
            }
-          }
+          },
+          "required": [
+           "open",
+           "high",
+           "low",
+           "close",
+           "volume"
+          ]
          }
-        }
+        },
+        "required": [
+         "id",
+         "time",
+         "body"
+        ]
        }
       },
       "as_of": {
@@ -3040,7 +3650,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 200,
     "value": {
@@ -3091,7 +3707,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 1,
     "value": {
@@ -3152,9 +3774,21 @@
           "volume": {
            "type": "number"
           }
-         }
+         },
+         "required": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume"
+         ]
         }
-       }
+       },
+       "required": [
+        "id",
+        "time",
+        "body"
+       ]
       },
       "range": {
        "type": "array",
@@ -3185,9 +3819,21 @@
            "volume": {
             "type": "number"
            }
-          }
+          },
+          "required": [
+           "open",
+           "high",
+           "low",
+           "close",
+           "volume"
+          ]
          }
-        }
+        },
+        "required": [
+         "id",
+         "time",
+         "body"
+        ]
        }
       },
       "as_of": {
@@ -3196,7 +3842,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 200,
     "value": {
@@ -3247,7 +3899,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 1,
     "value": {
@@ -3302,9 +3960,21 @@
           "volume": {
            "type": "number"
           }
-         }
+         },
+         "required": [
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume"
+         ]
         }
-       }
+       },
+       "required": [
+        "id",
+        "time",
+        "body"
+       ]
       },
       "range": {
        "type": "array",
@@ -3335,9 +4005,21 @@
            "volume": {
             "type": "number"
            }
-          }
+          },
+          "required": [
+           "open",
+           "high",
+           "low",
+           "close",
+           "volume"
+          ]
          }
-        }
+        },
+        "required": [
+         "id",
+         "time",
+         "body"
+        ]
        }
       },
       "as_of": {
@@ -3346,7 +4028,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 200,
     "value": {
@@ -3397,7 +4085,13 @@
       "age": {
        "type": "number"
       }
-     }
+     },
+     "required": [
+      "latest",
+      "range",
+      "as_of",
+      "age"
+     ]
     },
     "last": 1,
     "value": {

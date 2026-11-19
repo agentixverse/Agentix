@@ -26,6 +26,8 @@ description: "The formulas that decide what may pass. A formula gives an answer,
 
 ### The checks
 
+See [the composer’s types](/reference/composer/types) for records, optional fields, and tagged choices.
+
 | Check | When | Catches |
 |---|---|---|
 | Every name and field exists, and every operator fits what it is given | at save, by the engine's type checker, each name typed from its JSON Schema ([connections](/reference/composer/connections#the-type-of-every-name)), on every branch, taken or not | a connection, block or field that isn't there; text read as a number; `a \|\| b` where `b` is a number |

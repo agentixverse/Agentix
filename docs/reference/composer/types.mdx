@@ -1,0 +1,49 @@
+---
+title: "The composer's types"
+description: "How formulas trace source schemas, build records, and guard optional and tagged fields."
+---
+
+Every value a formula reads has a type traced from a source: a room's item, a tool's input or output, a value, or an order. A formula that returns a value, field, item, or filtered or sorted list unchanged keeps its source schema, including limits such as `pattern` and `minimum`. A formula that builds a value gets the type of what it builds. A schema's limits are checked on values as they arrive.
+
+## Shapes
+
+A value is a number, text, true or false, a list of one type, a record of named fields, an optional field, or a tagged choice. An object literal with fixed keys is a record: `{'x': p.x, 'z': p.y}` gives `x` and `z` their respective types. A list cannot mix types.
+
+A field not listed in a schema's `required`, or whose schema allows `null`, is optional. Check it in the formula before reading it:
+
+```text
+has(news.body[0].score) && news.body[0].score > 0.0
+```
+
+`has()` treats a null field as absent. Its guard covers the right side of `&&`, the corresponding branch of a ternary, and the right side of `||` after a negated check. A check in another formula does not cover the read.
+
+## Tagged choices
+
+A tagged choice is a set of records sharing a required field whose fixed value differs in every branch. The tag may have any name. A field every branch has with one type may be read freely. Check the tag before reading a field specific to a branch:
+
+```text
+o.type == 'limit' && o.price > 100.0
+```
+
+The same guard positions apply as for `has()`. A ternary can build a choice: `c ? {'kind': 'buy', 'size': 1.0} : {'kind': 'wait'}`. A filter whose condition is a tag check, alone or joined by `&&` to other conditions, yields that branch's list:
+
+```text
+journal.filter(e, e.type == 'block.failed').map(e, e.content.error.kind)
+```
+
+## Refusals
+
+A source the strategy reads is refused at its connection if its schema has an untagged union of different types, an open key with no value schema, no type, or ambiguous tag values. A tool's input is a receiver, not a source the strategy reads: an input array without `items` accepts any items. Its input is still checked for fit.
+
+A formula is refused at save, naming its block and formula, if it reads an optional or branch-specific field without its guard, builds a mixed list, or gives a field incompatible types across untagged branches. Guard the read in that formula, give list items one type, or add a tag. See [Shape your data](/tutorials/shape-your-data) for examples.
+
+## Rules
+
+1. A formula that returns a value, field, item, or filtered or sorted list unchanged keeps its source schema.
+2. An object literal with fixed keys is a record whose fields keep the types of their expressions.
+3. A field not listed in `required` is optional and must be guarded in the same formula with `has()`, or by its tag.
+4. A tagged choice is a set of records sharing a required tag field with distinct fixed values; branch-specific fields require the tag check.
+5. A list cannot mix types, and untagged branches cannot give a field incompatible types.
+6. A source the strategy reads is refused at its connection if it has an untagged union, an open key with no value schema, no type, or ambiguous tag values; a tool's input array without `items` is accepted.
+7. A `filter` whose condition is a tag check (alone or joined by `&&`) yields that branch's list.
+8. A field whose schema allows `null` is optional; `has()` treats a `null` field as absent.
