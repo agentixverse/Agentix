@@ -47,7 +47,8 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.body[0].close > sma.body"
+            "pass": "sol.body[0].close > sma.body",
+            "id": "n_1_1"
           },
           {
             "type": "order",
@@ -64,7 +65,8 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_2"
           },
           {
             "type": "order",
@@ -81,7 +83,8 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_3"
           },
           {
             "type": "order",
@@ -101,9 +104,11 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_4"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "script": [
@@ -287,7 +292,8 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.body[0].close > sma.body"
+            "pass": "sol.body[0].close > sma.body",
+            "id": "n_1_1"
           },
           {
             "type": "order",
@@ -304,7 +310,8 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_2"
           },
           {
             "type": "order",
@@ -321,7 +328,8 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_3"
           },
           {
             "type": "order",
@@ -341,9 +349,11 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_4"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "script": [
@@ -565,7 +575,8 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.body[0].close > sma.body"
+            "pass": "sol.body[0].close > sma.body",
+            "id": "n_1_1"
           },
           {
             "type": "order",
@@ -582,7 +593,8 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_2"
           },
           {
             "type": "order",
@@ -599,7 +611,8 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_3"
           },
           {
             "type": "order",
@@ -619,9 +632,11 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_4"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "script": [
@@ -773,7 +788,8 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.body[0].close > sma.body"
+            "pass": "sol.body[0].close > sma.body",
+            "id": "n_1_1"
           },
           {
             "type": "order",
@@ -790,7 +806,8 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_2"
           },
           {
             "type": "order",
@@ -807,7 +824,8 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_3"
           },
           {
             "type": "order",
@@ -827,9 +845,11 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_4"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "script": [
@@ -963,7 +983,8 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.body[0].close > sma.body"
+            "pass": "sol.body[0].close > sma.body",
+            "id": "n_1_1"
           },
           {
             "type": "order",
@@ -980,7 +1001,8 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_2"
           },
           {
             "type": "order",
@@ -997,7 +1019,8 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_3"
           },
           {
             "type": "order",
@@ -1017,9 +1040,11 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_4"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "script": [
@@ -1105,7 +1130,7 @@
             "mission": 1,
             "block": "1.2",
             "to": "door",
-            "id": "ask_234083cc39e2dd6d"
+            "id": "ask_01597a63338d7781"
           }
         ]
       },
@@ -1175,7 +1200,8 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.body[0].close > sma.body"
+            "pass": "sol.body[0].close > sma.body",
+            "id": "n_1_1"
           },
           {
             "type": "order",
@@ -1192,7 +1218,8 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_2"
           },
           {
             "type": "order",
@@ -1209,7 +1236,8 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_3"
           },
           {
             "type": "order",
@@ -1229,9 +1257,11 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_4"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "script": [
@@ -1322,6 +1352,7 @@
               "type": "block.cant_say",
               "content": {
                 "block": "1.1",
+                "id": "n_1_1",
                 "formula": "sol.body[0].close > sma.body",
                 "why": "missing"
               }
@@ -1358,6 +1389,7 @@
               "type": "block.cant_say",
               "content": {
                 "block": "1.1",
+                "id": "n_1_1",
                 "formula": "sol.body[0].close > sma.body",
                 "why": "missing"
               }
@@ -1391,7 +1423,7 @@
             "mission": 1,
             "block": "1.2",
             "to": "door",
-            "id": "ask_234083cc39e2dd6d"
+            "id": "ask_01597a63338d7781"
           }
         ]
       }
@@ -1446,7 +1478,8 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.body[0].close > sma.body"
+            "pass": "sol.body[0].close > sma.body",
+            "id": "n_1_1"
           },
           {
             "type": "order",
@@ -1463,7 +1496,8 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_2"
           },
           {
             "type": "order",
@@ -1480,7 +1514,8 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_3"
           },
           {
             "type": "order",
@@ -1500,9 +1535,11 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_4"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "script": [
@@ -1649,7 +1686,8 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.body[0].close > sma.body"
+            "pass": "sol.body[0].close > sma.body",
+            "id": "n_1_1"
           },
           {
             "type": "order",
@@ -1666,7 +1704,8 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_2"
           },
           {
             "type": "order",
@@ -1683,7 +1722,8 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_3"
           },
           {
             "type": "order",
@@ -1703,9 +1743,11 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_4"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "script": [
@@ -1817,7 +1859,8 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.body[0].close > sma.body"
+            "pass": "sol.body[0].close > sma.body",
+            "id": "n_1_1"
           },
           {
             "type": "order",
@@ -1834,7 +1877,8 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_2"
           },
           {
             "type": "order",
@@ -1851,7 +1895,8 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_3"
           },
           {
             "type": "order",
@@ -1871,9 +1916,11 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_4"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "script": [
@@ -2207,7 +2254,8 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.body[0].close > sma.body"
+            "pass": "sol.body[0].close > sma.body",
+            "id": "n_1_1"
           },
           {
             "type": "order",
@@ -2224,7 +2272,8 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_2"
           },
           {
             "type": "order",
@@ -2241,7 +2290,8 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_3"
           },
           {
             "type": "order",
@@ -2261,9 +2311,11 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_4"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "script": [
@@ -2642,7 +2694,8 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.body[0].close > sma.body"
+            "pass": "sol.body[0].close > sma.body",
+            "id": "n_1_1"
           },
           {
             "type": "order",
@@ -2659,7 +2712,8 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_2"
           },
           {
             "type": "order",
@@ -2676,7 +2730,8 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_3"
           },
           {
             "type": "order",
@@ -2696,9 +2751,11 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_4"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "script": [
@@ -2898,12 +2955,14 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.body[0].close > sma.body"
+            "pass": "sol.body[0].close > sma.body",
+            "id": "n_1_1"
           },
           {
             "type": "logic",
             "title": "watch",
-            "pass": "$(\"#breakout\")[0].state == \"passed\""
+            "pass": "$(\"#breakout\")[0].state == \"passed\"",
+            "id": "n_1_2"
           },
           {
             "type": "order",
@@ -2920,7 +2979,8 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_3"
           },
           {
             "type": "order",
@@ -2937,7 +2997,8 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_4"
           },
           {
             "type": "order",
@@ -2957,9 +3018,11 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_5"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "script": [
@@ -3102,7 +3165,8 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "coins.body[0].close > sma.body"
+            "pass": "coins.body[0].close > sma.body",
+            "id": "n_1_1"
           },
           {
             "type": "order",
@@ -3119,7 +3183,8 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_2"
           },
           {
             "type": "order",
@@ -3136,7 +3201,8 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_3"
           },
           {
             "type": "order",
@@ -3156,9 +3222,11 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_4"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "script": [
@@ -3294,12 +3362,14 @@
         "lines": [
           {
             "mission": 1,
-            "block": "1.1@binance:SOL-binance:USDT",
+            "block": "1.1",
+            "coin": "binance:SOL-binance:USDT",
             "to": "passed"
           },
           {
             "mission": 1,
-            "block": "1.2@binance:SOL-binance:USDT",
+            "block": "1.2",
+            "coin": "binance:SOL-binance:USDT",
             "to": "waiting"
           }
         ]
@@ -3339,7 +3409,8 @@
         "lines": [
           {
             "mission": 1,
-            "block": "1.1@binance:ETH-binance:USDT",
+            "block": "1.1",
+            "coin": "binance:ETH-binance:USDT",
             "to": "passed"
           }
         ]
@@ -3404,7 +3475,8 @@
           {
             "type": "logic",
             "title": "stale signal",
-            "pass": "sma.age > 60000"
+            "pass": "sma.age > 60000",
+            "id": "n_1_1"
           },
           {
             "type": "order",
@@ -3421,9 +3493,11 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_2"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "script": [
@@ -3530,12 +3604,14 @@
         "lines": [
           {
             "mission": 1,
-            "block": "1.1@binance:SOL-binance:USDT",
+            "block": "1.1",
+            "coin": "binance:SOL-binance:USDT",
             "to": "passed"
           },
           {
             "mission": 1,
-            "block": "1.2@binance:SOL-binance:USDT",
+            "block": "1.2",
+            "coin": "binance:SOL-binance:USDT",
             "to": "waiting"
           }
         ]
@@ -3596,7 +3672,8 @@
           {
             "type": "logic",
             "title": "stale signal",
-            "pass": "sma.age > 60000"
+            "pass": "sma.age > 60000",
+            "id": "n_1_1"
           },
           {
             "type": "order",
@@ -3613,9 +3690,11 @@
             "ask": {
               "deadline": "1h",
               "catch": "up"
-            }
+            },
+            "id": "n_1_2"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "script": [
@@ -3831,7 +3910,8 @@
             "type": "logic",
             "title": "all at once",
             "bound": "once",
-            "pass": "coins.map(c, c.body[0].close).size() == 2"
+            "pass": "coins.map(c, c.body[0].close).size() == 2",
+            "id": "n_1_1"
           },
           {
             "type": "line",
@@ -3841,11 +3921,14 @@
               {
                 "type": "logic",
                 "title": "breakout",
-                "pass": "coins.body[0].close > 0.0"
+                "pass": "coins.body[0].close > 0.0",
+                "id": "n_1_2_1"
               }
-            ]
+            ],
+            "id": "n_1_2"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "script": [

@@ -48,5 +48,9 @@ export interface JournalBlockCantSay {
      * Why it gave no answer: a missing connection (`missing`), a deadline (`deadline`), a gap (`gap`), or an error (`error`).
      */
     why: "missing" | "deadline" | "gap" | "error";
+    /**
+     * The block's stable id.
+     */
+    id?: string;
   };
 }

@@ -16,21 +16,21 @@ fn strategy() -> Value {
             "bars": { "room": "market.x.bar", "last": 1, "wake": "each" },
             "venue": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] }
         },
-        "tree": { "type": "line", "title": "top", "children": [
-            { "type": "if", "title": "pick", "children": [
-                { "guard": "bars.body[0].close > 0.0", "children": [
-                    { "type": "order", "title": "buy", "via": "venue", "bound": "once",
+        "tree": { "id": "t_54", "type": "line", "title": "top", "children": [
+            { "id": "t_55", "type": "if", "title": "pick", "children": [
+                { "id": "t_62", "guard": "bars.body[0].close > 0.0", "children": [
+                    { "id": "t_56", "type": "order", "title": "buy", "via": "venue", "bound": "once",
                       "fields": { "side": "buy", "type": "market", "qty": { "cel": "1.0" } },
                       "ask": { "deadline": "1h", "catch": "up" } },
-                    { "type": "logic", "title": "hold", "pass": "bars.body[0].close > 1000.0" }
+                    { "id": "t_57", "type": "logic", "title": "hold", "pass": "bars.body[0].close > 1000.0" }
                 ] },
-                { "children": [ { "type": "logic", "title": "flat", "pass": "true" } ] }
+                { "id": "t_63", "children": [ { "id": "t_58", "type": "logic", "title": "flat", "pass": "true" } ] }
             ] },
-            { "type": "logic", "title": "gate", "pass": "bars.body[0].close > 100.0" },
-            { "type": "order", "title": "sell", "via": "venue", "bound": "once",
+            { "id": "t_59", "type": "logic", "title": "gate", "pass": "bars.body[0].close > 100.0" },
+            { "id": "t_60", "type": "order", "title": "sell", "via": "venue", "bound": "once",
               "fields": { "side": "sell", "type": "market", "qty": { "cel": "1.0" } },
               "ask": { "deadline": "1h", "catch": "up" } },
-            { "type": "order", "title": "stop", "via": "venue", "bound": "once",
+            { "id": "t_61", "type": "order", "title": "stop", "via": "venue", "bound": "once",
               "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "1.0" }, "trigger_price": { "cel": "1.0" } },
               "ask": { "deadline": "1h", "catch": "up" } }
         ] }

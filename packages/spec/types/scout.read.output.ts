@@ -19,6 +19,8 @@ export type ScoutReadOutput =
       trace: {
         mission: number;
         block: string;
+        id?: string;
+        coin?: string;
         from: "idle" | "listening" | "waiting" | "passed" | "spent" | "locked" | "failed";
         to: "idle" | "listening" | "waiting" | "passed" | "spent" | "locked" | "failed";
       }[];

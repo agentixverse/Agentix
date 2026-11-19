@@ -386,6 +386,10 @@ export interface BlockAsked {
      */
     deadline: number;
     to: "scout" | "user";
+    /**
+     * The block's stable id.
+     */
+    id?: string;
   };
 }
 export interface BlockCantSay {
@@ -436,6 +440,10 @@ export interface BlockCantSay {
      * Why it gave no answer: a missing connection (`missing`), a deadline (`deadline`), a gap (`gap`), or an error (`error`).
      */
     why: "missing" | "deadline" | "gap" | "error";
+    /**
+     * The block's stable id.
+     */
+    id?: string;
   };
 }
 export interface BlockFailed {
@@ -494,6 +502,10 @@ export interface BlockFailed {
     values: {
       [k: string]: unknown;
     };
+    /**
+     * The block's stable id.
+     */
+    id?: string;
   };
 }
 export interface BlockNotified {
@@ -544,6 +556,10 @@ export interface BlockNotified {
     values: {
       [k: string]: unknown;
     };
+    /**
+     * The block's stable id.
+     */
+    id?: string;
   };
 }
 export interface BlockUnknown {

@@ -102,7 +102,10 @@ fn read(run: &Run, call: &ToolEvent) -> Outcome {
                     let mut v = run.value_for(f.id, f.coin.as_deref());
                     v["number"] = json!(label(run, f));
                     v["fields"] = run.json(f.id).clone();
-                    v["trace"] = json!(run.m.traces.get(&label(run, f)).cloned().unwrap_or_default());
+                    v["trace"] = json!(match &f.coin {
+                        Some(word) => run.m.coins.get(word).and_then(|c| c.traces.get(&f.key)).cloned().unwrap_or_default(),
+                        None => run.m.traces.get(&f.key).cloned().unwrap_or_default(),
+                    });
                     v
                 })
                 .collect(),
@@ -115,8 +118,8 @@ fn read(run: &Run, call: &ToolEvent) -> Outcome {
 /// The props a block has in its mission, its copy's when it is a coin's copy.
 fn props_of(run: &Run, f: &Found) -> Option<Rc<Props>> {
     match &f.coin {
-        Some(word) => run.m.coins.get(word).and_then(|c| c.blocks.get(&f.number)).cloned(),
-        None => run.m.blocks.get(&f.number).cloned(),
+        Some(word) => run.m.coins.get(word).and_then(|c| c.blocks.get(&f.key)).cloned(),
+        None => run.m.blocks.get(&f.key).cloned(),
     }
 }
 
@@ -281,9 +284,10 @@ fn set(run: &mut Run, call: &ToolEvent) -> Outcome {
     run.set("scout", &selector, "active", &value);
     let mut changed: Vec<String> = vec![];
     for w in &run.set_log[before..] {
+        let num = crate::tree::by_key(run.tree, &w.number).map(|n| n.value().number.as_str()).unwrap_or(&w.number);
         let name = match &w.coin {
-            Some(word) => format!("{}@{word}", w.number),
-            None => w.number.clone(),
+            Some(word) => format!("{num}@{word}"),
+            None => num.to_string(),
         };
         if !changed.contains(&name) {
             changed.push(name);

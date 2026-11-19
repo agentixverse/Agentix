@@ -326,7 +326,7 @@
         "title": "A connection",
         "description": "A named source the blocks read: a value, a room, a tool's answer, or the thread its orders go to."
       },
-      "description": "Name → connection."
+      "description": "Name \u2192 connection."
     },
     "tree": {
       "description": "One group, holding blocks and groups.",
@@ -392,6 +392,11 @@
             "$ref": "#/$defs/node"
           },
           "description": "Blocks and groups, in order."
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The node's stable id, unique in the file."
         }
       },
       "required": [
@@ -569,7 +574,7 @@
               }
             },
             "keep": {
-              "description": "What to keep in its store when it passes: name → CEL. At most 64 values, each at most 1 MiB of JSON.",
+              "description": "What to keep in its store when it passes: name \u2192 CEL. At most 64 values, each at most 1 MiB of JSON.",
               "type": "object",
               "propertyNames": {
                 "type": "string",
@@ -616,6 +621,11 @@
               "description": "Asks you for a go or no-go, in place of the scout.",
               "type": "string",
               "const": "go"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The node's stable id, unique in the file."
             }
           },
           "required": [
@@ -786,7 +796,7 @@
               }
             },
             "keep": {
-              "description": "What to keep in its store when it passes: name → CEL. At most 64 values, each at most 1 MiB of JSON.",
+              "description": "What to keep in its store when it passes: name \u2192 CEL. At most 64 values, each at most 1 MiB of JSON.",
               "type": "object",
               "propertyNames": {
                 "type": "string",
@@ -824,6 +834,11 @@
               "description": "Tell the scout when it passes.",
               "type": "boolean",
               "const": true
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The node's stable id, unique in the file."
             }
           },
           "required": [
@@ -990,7 +1005,7 @@
               }
             },
             "keep": {
-              "description": "What to keep in its store when it passes: name → CEL. At most 64 values, each at most 1 MiB of JSON.",
+              "description": "What to keep in its store when it passes: name \u2192 CEL. At most 64 values, each at most 1 MiB of JSON.",
               "type": "object",
               "propertyNames": {
                 "type": "string",
@@ -1046,7 +1061,7 @@
                   "limit": {
                     "type": "number",
                     "minimum": 0,
-                    "description": "The most it may be at all. Past it, the expectation is missed. `normal` ≤ `limit`."
+                    "description": "The most it may be at all. Past it, the expectation is missed. `normal` \u2264 `limit`."
                   },
                   "on_miss": {
                     "description": "What a miss does: `note`, the default, writes it in the journal only; `issue` also opens an issue for you; `wake` also wakes the mission's scout.",
@@ -1087,6 +1102,11 @@
                 "title": "A range"
               },
               "description": "The ranges this order is measured against, by measure."
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The node's stable id, unique in the file."
             }
           },
           "required": [
@@ -2786,6 +2806,11 @@
                     "items": {
                       "$ref": "#/$defs/node"
                     }
+                  },
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The node's stable id, unique in the file."
                   }
                 },
                 "required": [
@@ -2794,6 +2819,11 @@
                 "additionalProperties": false
               },
               "description": "Branches, read top to bottom. The last has no guard: it is the `else`."
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The node's stable id, unique in the file."
             }
           },
           "required": [
@@ -2852,6 +2882,11 @@
                 "$ref": "#/$defs/node"
               },
               "description": "Blocks and groups, listening at the same time."
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The node's stable id, unique in the file."
             }
           },
           "required": [

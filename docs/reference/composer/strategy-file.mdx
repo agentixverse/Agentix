@@ -37,7 +37,7 @@ Any connection may also give `in_test`: `"pass"` or `"block"`. It says how a blo
 
 <Group />
 
-A branch of an `if` is `{ "guard": "<CEL>", "children": [...] }`, with an optional `title`. The last has no `guard`: it is the `else`.
+A branch of an `if` is `{ "id": "ex_13", "guard": "<CEL>", "children": [...] }`, with an optional `title`. The last has no `guard`: it is the `else`.
 
 ### A block
 
@@ -80,40 +80,39 @@ A branch of an `if` is `{ "guard": "<CEL>", "children": [...] }`, with an option
     "venue": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] }
   },
 
-  "tree": {
-    "type": "line", "title": "trend trade",
+  "tree": { "id": "ex_1", "type": "line", "title": "trend trade",
     "children": [
-      { "type": "logic", "title": "breakout",
+      { "id": "ex_2", "type": "logic", "title": "breakout",
         "pass": "sol.body.bars[0].close > sma50.body" },
 
-      { "type": "logic", "title": "pick size", "asks_scout": "size",
+      { "id": "ex_3", "type": "logic", "title": "pick size", "asks_scout": "size",
         "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
         "ask": { "deadline": "20s", "catch": "up" } },
 
-      { "type": "order", "title": "buy", "tags": ["buys"], "bound": "once", "via": "venue",
+      { "id": "ex_4", "type": "order", "title": "buy", "tags": ["buys"], "bound": "once", "via": "venue",
         "fields": { "side": "buy", "type": "market", "qty": { "cel": "size" } },
         "ask": { "deadline": "30s", "catch": { "retry": 3 } },
         "no_return": true },
 
-      { "type": "all", "title": "guard",
+      { "id": "ex_5", "type": "all", "title": "guard",
         "children": [
-          { "type": "order", "title": "stop 2 atr", "via": "venue",
+          { "id": "ex_6", "type": "order", "title": "stop 2 atr", "via": "venue",
             "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "size" },
                         "trigger_price": { "cel": "sol.body.bars[0].close - 2.0 * atr14.body" } },
             "ask": { "deadline": "30s", "catch": { "retry": 3 } } },
 
-          { "type": "line", "children": [
-            { "type": "logic", "title": "lost trend",
+          { "id": "ex_7", "type": "line", "children": [
+            { "id": "ex_8", "type": "logic", "title": "lost trend",
               "pass": "sol.body.bars[0].close < sma50.body" },
-            { "type": "order", "title": "sell", "via": "venue",
+            { "id": "ex_9", "type": "order", "title": "sell", "via": "venue",
               "fields": { "side": "sell", "type": "market", "qty": { "cel": "size" } },
               "ask": { "deadline": "30s", "catch": { "retry": 3 } } } ] },
 
-          { "type": "line", "children": [
-            { "type": "listen", "title": "bad news", "on": "news", "notify": true,
+          { "id": "ex_10", "type": "line", "children": [
+            { "id": "ex_11", "type": "listen", "title": "bad news", "on": "news", "notify": true,
               "pass": "news.body.score < -0.5",
               "directions": "Tell me what the news was." },
-            { "type": "order", "title": "sell on news", "via": "venue",
+            { "id": "ex_12", "type": "order", "title": "sell on news", "via": "venue",
               "fields": { "side": "sell", "type": "market", "qty": { "cel": "size" } },
               "ask": { "deadline": "30s", "catch": { "retry": 3 } } } ] }
         ] }

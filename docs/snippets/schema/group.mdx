@@ -23,6 +23,9 @@
   <ResponseField name="children" type={"node[]"} required>
     Blocks and groups, in order.
   </ResponseField>
+  <ResponseField name="id" type={"string"}>
+    The node's stable id, unique in the file.
+  </ResponseField>
 </Accordion>
 <Accordion title="if">
   <ResponseField name="type" type={"\"if\""} required>
@@ -46,6 +49,9 @@
   <ResponseField name="children" type={"object[]"} required>
     Branches, read top to bottom. The last has no guard: it is the `else`.
   </ResponseField>
+  <ResponseField name="id" type={"string"}>
+    The node's stable id, unique in the file.
+  </ResponseField>
 </Accordion>
 <Accordion title="all">
   <ResponseField name="type" type={"\"all\""} required>
@@ -68,6 +74,9 @@
   </ResponseField>
   <ResponseField name="children" type={"node[]"} required>
     Blocks and groups, listening at the same time.
+  </ResponseField>
+  <ResponseField name="id" type={"string"}>
+    The node's stable id, unique in the file.
   </ResponseField>
 </Accordion>
 </AccordionGroup>

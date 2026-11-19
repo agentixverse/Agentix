@@ -63,6 +63,12 @@
                 "block": {
                   "type": "string"
                 },
+                "id": {
+                  "type": "string"
+                },
+                "coin": {
+                  "type": "string"
+                },
                 "from": {
                   "type": "string",
                   "enum": [

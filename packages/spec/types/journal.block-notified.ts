@@ -48,5 +48,9 @@ export interface JournalBlockNotified {
     values: {
       [k: string]: unknown;
     };
+    /**
+     * The block's stable id.
+     */
+    id?: string;
   };
 }

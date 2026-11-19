@@ -92,18 +92,30 @@ impl Default for Props {
     }
 }
 
+fn de_opt_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    match Option::<Value>::deserialize(d)? {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) => Ok(Some(format!("#{n}"))),
+        Some(Value::String(s)) => Ok(Some(s)),
+        Some(other) => Err(serde::de::Error::custom(format!("expected id or index, got {other}"))),
+    }
+}
+
 /// A group's place: where a `line` is, which branch an `if` runs, how an `all` ends.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct GroupProps {
     pub started: bool,
     pub done: bool,
     pub failed: bool,
-    /// A line's (or a branch's) child whose turn it is.
-    pub at: usize,
-    /// An `if`'s branch.
-    pub branch: Option<usize>,
-    /// An `if`'s next branch, idle until the old branch's sells land (if rule 4).
-    pub closing: Option<usize>,
+    /// A line's (or a branch's) child whose turn it is, by child id.
+    #[serde(default, deserialize_with = "de_opt_id")]
+    pub at: Option<String>,
+    /// An `if`'s branch, by branch id.
+    #[serde(default, deserialize_with = "de_opt_id")]
+    pub branch: Option<String>,
+    /// An `if`'s next branch, idle until the old branch's sells land (if rule 4), by branch id.
+    #[serde(default, deserialize_with = "de_opt_id")]
+    pub closing: Option<String>,
     /// The coins that switch closed, by word: the new branch waits on these alone, never on a coin outside the branch. Empty for
     /// a close with no coin (a save from before coins were recorded): it waits on the whole mission.
     #[serde(default)]
@@ -164,6 +176,8 @@ pub struct Close {
 pub struct Coin {
     pub blocks: BTreeMap<String, Rc<Props>>,
     pub groups: BTreeMap<String, GroupProps>,
+    #[serde(default)]
+    pub traces: BTreeMap<String, Vec<crate::shapes::Line>>,
 }
 
 /// What a pass gives one coin's copy: the coin's word (its asset list in `word_of`, which keys the copy), the names
@@ -181,7 +195,7 @@ impl Mission {
         let mut m = Mission { id, ..Default::default() };
         for n in crate::tree::in_order(tree) {
             if is_block(n.value()) && !n.ancestors().any(|a| a.value().each.is_some()) {
-                m.blocks.insert(n.value().number.clone(), Rc::new(Props::default()));
+                m.blocks.insert(crate::tree::key(n.value()).to_string(), Rc::new(Props::default()));
             }
         }
         m
@@ -324,6 +338,7 @@ fn snapshot_of(p: &Props) -> std::collections::HashMap<String, String> {
 #[derive(Clone, Debug)]
 pub struct Found {
     pub coin: Option<String>,
+    pub key: String,
     pub number: String,
     pub id: NodeId,
 }
@@ -429,8 +444,8 @@ pub struct Run<'a> {
 impl<'a> Run<'a> {
     /// A pass over `m`: its state is taken, and given back as the pass's `m` when the pass ends.
     pub fn new(doc: &'a Value, tree: &'a Tree<Node>, programs: &'a formula::Programs, step: &'a Step, m: Mission) -> Self {
-        let copies: BTreeSet<String> = crate::tree::in_order(tree).filter(|n| n.ancestors().any(|a| a.value().each.is_some())).map(|n| n.value().number.clone()).collect();
-        let at: BTreeMap<String, (usize, NodeId)> = crate::tree::in_order(tree).enumerate().map(|(i, n)| (n.value().number.clone(), (i, n.id()))).collect();
+        let copies: BTreeSet<String> = crate::tree::in_order(tree).filter(|n| n.ancestors().any(|a| a.value().each.is_some())).map(|n| crate::tree::key(n.value()).to_string()).collect();
+        let at: BTreeMap<String, (usize, NodeId)> = crate::tree::in_order(tree).enumerate().map(|(i, n)| (crate::tree::key(n.value()).to_string(), (i, n.id()))).collect();
         let visible_coins: BTreeMap<String, BTreeMap<String, Rc<Props>>> = m.coins.iter().map(|(word, coin)| (word.clone(), coin.blocks.clone())).collect();
         Run { doc, tree, programs, step, before: m.clone(), visible_blocks: m.blocks.clone(), visible_coins, copies, at, m, coin: None, parked: None, no_return: vec![], outbox: vec![], trace: vec![], rested: Default::default(), close_failed: vec![], unknown: vec![], superseded: vec![], replaced: vec![], set_by: Default::default(), set_log: vec![] }
     }
@@ -495,7 +510,8 @@ impl<'a> Run<'a> {
     pub fn leave(&mut self) {
         let main = self.parked.take().expect("leave follows enter");
         let coin = self.coin.take().expect("leave follows enter");
-        let live = Coin { blocks: std::mem::replace(&mut self.m.blocks, main.blocks), groups: std::mem::replace(&mut self.m.groups, main.groups) };
+        let traces = self.m.coins.get(&coin.word).map(|c| c.traces.clone()).unwrap_or_default();
+        let live = Coin { blocks: std::mem::replace(&mut self.m.blocks, main.blocks), groups: std::mem::replace(&mut self.m.groups, main.groups), traces };
         self.m.coins.insert(coin.word.clone(), live);
         self.before.blocks = main.before_blocks;
         self.before.groups = main.before_groups;
@@ -524,7 +540,10 @@ impl<'a> Run<'a> {
         if to == State::Listening && p.since.is_none() {
             p.since = Some(now);
         }
-        let label = self.block_key(number);
+        let tree_number = crate::tree::by_key(self.tree, number)
+            .map(|n| n.value().number.as_str())
+            .unwrap_or(number);
+        let label = self.block_key(tree_number);
         self.trace.push(format!("{label} {} → {}: {why}", from.word(), to.word()));
     }
 
@@ -559,8 +578,8 @@ impl<'a> Run<'a> {
     pub fn value_for(&self, id: NodeId, coin: Option<&str>) -> Value {
         let n = self.node(id);
         let p = match coin {
-            Some(word) => self.visible_coins.get(word).and_then(|blocks| blocks.get(&n.number)).cloned(),
-            None => self.visible_blocks.get(&n.number).cloned(),
+            Some(word) => self.visible_coins.get(word).and_then(|blocks| blocks.get(crate::tree::key(n))).cloned(),
+            None => self.visible_blocks.get(crate::tree::key(n)).cloned(),
         }
         .unwrap_or_default();
         let mut v = json!({
@@ -582,14 +601,14 @@ impl<'a> Run<'a> {
     pub fn publish_line_child(&mut self, id: NodeId) {
         let tree = self.tree;
         for node in tree.get(id).unwrap().descendants() {
-            let number = &node.value().number;
-            if let Some(props) = self.m.blocks.get(number) {
-                self.visible_blocks.insert(number.clone(), Rc::clone(props));
+            let key = crate::tree::key(node.value());
+            if let Some(props) = self.m.blocks.get(key) {
+                self.visible_blocks.insert(key.to_string(), Rc::clone(props));
             }
             if self.coin.is_none() {
                 for (word, coin) in &self.m.coins {
-                    if let Some(props) = coin.blocks.get(number) {
-                        self.visible_coins.entry(word.clone()).or_default().insert(number.clone(), Rc::clone(props));
+                    if let Some(props) = coin.blocks.get(key) {
+                        self.visible_coins.entry(word.clone()).or_default().insert(key.to_string(), Rc::clone(props));
                     }
                 }
             }
@@ -602,24 +621,26 @@ impl<'a> Run<'a> {
     pub fn find(&self, selector: &str) -> Result<Vec<Found>, String> {
         let parsed = crate::select::parse(selector)?;
         let mut found: Vec<Found> = vec![];
-        for number in crate::select::find(self.tree, &parsed, &snapshot_of_view(&self.visible_blocks)) {
-            if self.coin.is_none() && self.copies.contains(&number) {
+        for key in crate::select::find_keys(self.tree, &parsed, &snapshot_of_view(&self.visible_blocks)) {
+            if self.coin.is_none() && self.copies.contains(&key) {
                 continue;
             }
-            let (_, id) = self.at[&number];
-            found.push(Found { coin: None, number, id });
+            let (_, id) = self.at[&key];
+            let number = self.node(id).number.clone();
+            found.push(Found { coin: None, key, number, id });
         }
         if self.coin.is_none() {
             for (word, blocks) in &self.visible_coins {
-                for number in crate::select::find(self.tree, &parsed, &snapshot_of_view(blocks)) {
-                    if self.copies.contains(&number) && blocks.contains_key(&number) {
-                        let (_, id) = self.at[&number];
-                        found.push(Found { coin: Some(word.clone()), number, id });
+                for key in crate::select::find_keys(self.tree, &parsed, &snapshot_of_view(blocks)) {
+                    if self.copies.contains(&key) && blocks.contains_key(&key) {
+                        let (_, id) = self.at[&key];
+                        let number = self.node(id).number.clone();
+                        found.push(Found { coin: Some(word.clone()), key, number, id });
                     }
                 }
             }
         }
-        found.sort_by_key(|f| (self.at[&f.number].0, f.coin.clone()));
+        found.sort_by_key(|f| (self.at[&f.key].0, f.coin.clone()));
         Ok(found)
     }
 
@@ -660,17 +681,17 @@ impl<'a> Run<'a> {
         match &f.coin {
             Some(word) => {
                 let Some(coin) = self.m.coins.get_mut(word) else { return false };
-                set_active(&mut coin.blocks, self.visible_coins.entry(word.clone()).or_default(), &f.number, on);
+                set_active(&mut coin.blocks, self.visible_coins.entry(word.clone()).or_default(), &f.key, on);
             }
             // A block outside the copy, from inside it: the main pass's blocks are parked, and the copy reads them through its view.
-            None if self.coin.is_some() && !self.copies.contains(&f.number) => {
+            None if self.coin.is_some() && !self.copies.contains(&f.key) => {
                 let parked = self.parked.as_mut().expect("a copy is entered");
-                set_active(&mut parked.blocks, &mut parked.visible_blocks, &f.number, on);
-                if let Some(p) = parked.visible_blocks.get(&f.number) {
-                    self.visible_blocks.insert(f.number.clone(), Rc::clone(p));
+                set_active(&mut parked.blocks, &mut parked.visible_blocks, &f.key, on);
+                if let Some(p) = parked.visible_blocks.get(&f.key) {
+                    self.visible_blocks.insert(f.key.clone(), Rc::clone(p));
                 }
             }
-            None => set_active(&mut self.m.blocks, &mut self.visible_blocks, &f.number, on),
+            None => set_active(&mut self.m.blocks, &mut self.visible_blocks, &f.key, on),
         }
         true
     }
@@ -690,7 +711,7 @@ impl<'a> Run<'a> {
             if !self.write_active(&f, on) {
                 continue;
             }
-            self.set_log.push(Written { coin: f.coin.clone(), number: f.number.clone(), active: on });
+            self.set_log.push(Written { coin: f.coin.clone(), number: f.key.clone(), active: on });
             let note = match self.set_by.insert(label.clone(), (by.to_string(), on)) {
                 Some((who, was)) => format!(", overriding {who}'s set of {was}"),
                 None => String::new(),
@@ -714,41 +735,41 @@ impl<'a> Run<'a> {
     /// Starts a block: `listening` when its `bound` allows another pass, else `spent` (blocks "States";
     /// composer rule 16). A `locked` or `spent` block stays where it is.
     pub fn start_block(&mut self, id: NodeId) {
-        let number = self.node(id).number.clone();
-        let p = self.props(&number).clone();
+        let key = crate::tree::key(self.node(id)).to_string();
+        let p = self.props(&key).clone();
         if matches!(p.state, State::Locked | State::Spent | State::Waiting | State::Listening) {
             return;
         }
         if bound_allows(self.json(id).get("bound"), &p, self.step.now) {
-            self.props(&number).tries = 0;
-            self.moved(&number, State::Listening, "its turn came");
+            self.props(&key).tries = 0;
+            self.moved(&key, State::Listening, "its turn came");
         } else {
-            self.moved(&number, State::Spent, "its bound is used up");
+            self.moved(&key, State::Spent, "its bound is used up");
         }
     }
 
     /// A block's turn in the walk. `true` when it has passed.
     pub fn turn(&mut self, id: NodeId) -> bool {
-        let number = self.node(id).number.clone();
-        if matches!(self.props(&number).state, State::Idle) && !self.rested.contains(&number) {
+        let key = crate::tree::key(self.node(id)).to_string();
+        if matches!(self.props(&key).state, State::Idle) && !self.rested.contains(&key) {
             self.start_block(id);
         }
-        let p = self.props(&number).clone();
+        let p = self.props(&key).clone();
         if p.state == State::Passed {
             return true;
         }
-        if p.state != State::Listening || self.rested.contains(&number) {
+        if p.state != State::Listening || self.rested.contains(&key) {
             return false;
         }
         // Listening since before this cycle, and not routed: none of what it reads changed, so it holds as before.
-        let listening_before = self.before.blocks.get(&number).is_some_and(|b| b.state == State::Listening);
+        let listening_before = self.before.blocks.get(&key).is_some_and(|b| b.state == State::Listening);
         // A coin's copy always runs: its routing is the same as the main pass's, once per coin, later.
-        if self.coin.is_none() && listening_before && self.step.route.as_ref().is_some_and(|route| !route.contains(&number)) {
+        if self.coin.is_none() && listening_before && self.step.route.as_ref().is_some_and(|route| !route.contains(&key)) {
             return false;
         }
         // A block switched off doesn't run (rule 6). Its `active` is the pass's view of it (rule 13): a `set` made earlier in
         // the pass is in it, including one an earlier sibling of an `all` made (`all` rule 5); nothing else crosses.
-        if !self.visible_blocks.get(&number).map(|b| b.active).unwrap_or(true) {
+        if !self.visible_blocks.get(&key).map(|b| b.active).unwrap_or(true) {
             return false;
         }
         // `cooldown`: no pass again until it has run out since the last.
@@ -769,6 +790,7 @@ impl<'a> Run<'a> {
     /// What a block's turn gave (blocks "States"): nothing yet, a pass, an ask, a failure, or a formula that can't say. A
     /// can't say holds the block and is journaled, once for each reason it gives (overview rule 11). `true` when it passed.
     fn apply(&mut self, id: NodeId, act: Act) -> bool {
+        let key = crate::tree::key(self.node(id)).to_string();
         let number = self.node(id).number.clone();
         match act {
             Act::Hold(why) => {
@@ -779,12 +801,12 @@ impl<'a> Run<'a> {
             }
             Act::CantSay { formula, why } => {
                 self.trace.push(format!("{number} holds: can't say: {why}"));
-                if self.props(&number).said.as_deref() != Some(why.as_str()) {
-                    self.props(&number).said = Some(why.clone());
-                    let key = self.block_key(&number);
-                    let id_ = format!("journal.{}.block.cant_say.{}.{key}", self.step.event, self.m.id);
-                    let body = json!({ "type": "block.cant_say", "content": { "block": number, "formula": formula, "why": cant_say_reason(&why) } });
-                    self.outbox.push(Ask { id: id_, mission: self.m.id, block: key, to: To::Journal, body });
+                if self.props(&key).said.as_deref() != Some(why.as_str()) {
+                    self.props(&key).said = Some(why.clone());
+                    let bkey = self.block_key(&number);
+                    let id_ = format!("journal.{}.block.cant_say.{}.{}", self.step.event, self.m.id, self.block_key(&key));
+                    let body = json!({ "type": "block.cant_say", "content": { "block": number, "id": key, "formula": formula, "why": cant_say_reason(&why) } });
+                    self.outbox.push(Ask { id: id_, mission: self.m.id, block: bkey, block_id: Some(key), to: To::Journal, body });
                 }
                 false
             }
@@ -793,12 +815,12 @@ impl<'a> Run<'a> {
                 true
             }
             Act::Fail(why) => {
-                self.props(&number).said = None;
+                self.props(&key).said = None;
                 self.catch(id, &why);
                 false
             }
             Act::Ask(to, body) => {
-                self.props(&number).said = None;
+                self.props(&key).said = None;
                 self.ask(id, to, body);
                 false
             }
@@ -808,26 +830,29 @@ impl<'a> Run<'a> {
     /// An ask to the door or the scout: its outbox entry, and the block waits on it until it is answered or its deadline
     /// passes (blocks "States"). The deadline is the block's `ask.deadline`, from now.
     fn ask(&mut self, id: NodeId, to: To, mut body: Value) {
+        let key = crate::tree::key(self.node(id)).to_string();
         let number = self.node(id).number.clone();
-        let tries = self.props(&number).tries;
-        let id_ = self.ask_id(&number, tries);
+        let tries = self.props(&key).tries;
+        let id_ = self.ask_id(&key, tries);
         let deadline_at = self.json(id).get("ask").and_then(|a| a.get("deadline")).and_then(Value::as_str).and_then(crate::connection::ms_of).map(|ms| self.step.now + ms as i64);
         // A question to the scout is a `block.asked` entry, which says when its answer is due (agent-channel, "What a message carries").
         if let Some(at) = deadline_at.filter(|_| body.get("type") == Some(&json!("block.asked"))) {
             body["content"]["deadline"] = json!(at);
+            body["content"]["id"] = json!(key);
         }
         let evidence = self.evidence(id).as_object().cloned().unwrap_or_default().into_iter().collect();
-        self.props(&number).evidence = evidence;
-        self.outbox.push(Ask { id: id_.clone(), mission: self.m.id, block: self.block_key(&number), to, body });
-        self.props(&number).out = Some(Out { id: id_, to, deadline_at });
-        self.moved(&number, State::Waiting, if to == To::Door { "asked the door" } else { "asked the scout" });
+        self.props(&key).evidence = evidence;
+        self.outbox.push(Ask { id: id_.clone(), mission: self.m.id, block: self.block_key(&number), block_id: Some(key.clone()), to, body });
+        self.props(&key).out = Some(Out { id: id_, to, deadline_at });
+        self.moved(&key, State::Waiting, if to == To::Door { "asked the door" } else { "asked the scout" });
     }
 
     /// It passes: its runs, the event, its store, its sets (writes, applied now: rule 13) and `no_return`.
     pub fn pass(&mut self, id: NodeId) {
+        let key = crate::tree::key(self.node(id)).to_string();
         let number = self.node(id).number.clone();
         let now = self.step.now;
-        let p = self.props(&number);
+        let p = self.props(&key);
         p.runs += 1;
         p.passed_at = Some(now);
         // A door answer that stood the order placed it: its ask is kept, so the venue's word about it finds this block (rule 13).
@@ -835,7 +860,7 @@ impl<'a> Run<'a> {
             p.placed = Some(out.id);
         }
         p.said = None;
-        self.moved(&number, State::Passed, "it passed");
+        self.moved(&key, State::Passed, "it passed");
         // Only its own block writes its store, when it passes (blocks rule 5).
         crate::instance::keep(self, id);
         let block = self.json(id);
@@ -845,7 +870,7 @@ impl<'a> Run<'a> {
             self.set(&by, s, prop, &set.get(2).cloned().unwrap_or(Value::Null));
         }
         if block.get("no_return") == Some(&Value::Bool(true)) {
-            self.no_return.push(number);
+            self.no_return.push(key);
         }
     }
 
@@ -859,16 +884,17 @@ impl<'a> Run<'a> {
     /// A failed ask, by its catch; `retry: false` skips a `retry` catch, as for an order whose deadline passed: it is unknown, and
     /// no second order is sent (overview rule 9; errors rule 3). Its catch's `back`, `end_group` or `up` still runs.
     pub fn catch_as(&mut self, id: NodeId, why: &str, retry: bool) {
+        let key = crate::tree::key(self.node(id)).to_string();
         let number = self.node(id).number.clone();
-        let evidence = if self.props(&number).out.is_some() { json!(self.props(&number).evidence) } else { self.evidence(id) };
-        self.props(&number).out = None;
-        self.moved(&number, State::Failed, why);
+        let evidence = if self.props(&key).out.is_some() { json!(self.props(&key).evidence) } else { self.evidence(id) };
+        self.props(&key).out = None;
+        self.moved(&key, State::Failed, why);
         let catch = self.json(id).get("ask").and_then(|a| a.get("catch")).cloned().unwrap_or(json!("up"));
-        let tries = self.props(&number).tries;
+        let tries = self.props(&key).tries;
         if let Some(n) = catch.get("retry").and_then(Value::as_u64).filter(|_| retry) {
             if (tries as u64) < n {
-                self.props(&number).tries = tries + 1;
-                self.moved(&number, State::Listening, &format!("retry {} of {n}", tries + 1));
+                self.props(&key).tries = tries + 1;
+                self.moved(&key, State::Listening, &format!("retry {} of {n}", tries + 1));
                 return;
             }
         }
@@ -877,31 +903,35 @@ impl<'a> Run<'a> {
             if let Some(parent) = parent {
                 let kids: Vec<NodeId> = self.tree.get(parent).unwrap().children().map(|c| c.id()).collect();
                 if let Some(at) = kids.iter().position(|k| self.node(*k).title.as_deref().map(crate::tree::id_of) == Some(crate::tree::id_of(title))) {
-                    let (group, back) = (self.node(parent).number.clone(), self.node(kids[at]).number.clone());
-                    self.moved(&number, State::Idle, &format!("back to {back}"));
-                    self.group(&group).at = at;
+                    let group_key = crate::tree::key(self.node(parent)).to_string();
+                    let back_key = crate::tree::key(self.node(kids[at])).to_string();
+                    let back = self.node(kids[at]).number.clone();
+                    self.moved(&key, State::Idle, &format!("back to {back}"));
+                    self.group(&group_key).at = Some(back_key.clone());
                     self.start_block(kids[at]);
-                    self.rested.insert(back);
+                    self.rested.insert(back_key);
                     return;
                 }
             }
         }
-        self.moved(&number, State::Idle, "its catch handed it on");
+        self.moved(&key, State::Idle, "its catch handed it on");
         let Some(parent) = parent else { return };
         if catch == json!("end_group") {
+            let group_key = crate::tree::key(self.node(parent)).to_string();
             let group = self.node(parent).number.clone();
-            self.group(&group).done = true;
+            self.group(&group_key).done = true;
             self.trace.push(format!("{group} ends: {number} failed with end_group"));
             return;
         }
         // Up: every group above it fails, and the error goes to the scout, or, when the scout can't take it, to you (rule 18).
-        let above: Vec<String> = self.tree.get(id).unwrap().ancestors().map(|a| a.value().number.clone()).collect();
-        for g in &above {
+        let above_keys: Vec<String> = self.tree.get(id).unwrap().ancestors().map(|a| crate::tree::key(a.value()).to_string()).collect();
+        let above_nums: Vec<String> = self.tree.get(id).unwrap().ancestors().map(|a| a.value().number.clone()).collect();
+        for g in &above_keys {
             self.group(g).failed = true;
         }
         // The error's entry (room.journal, `block.failed`): to the scout, or to you when the scout can't take it.
         let to = if self.step.scout_down { "user" } else { "scout" };
-        let mut body = json!({ "type": "block.failed", "content": { "block": number, "error": error_of(why), "to": to, "values": evidence } });
+        let mut body = json!({ "type": "block.failed", "content": { "block": number, "id": key, "error": error_of(why), "to": to, "values": evidence } });
         if let Some(title) = &self.node(id).title {
             body["content"]["title"] = json!(title);
         }
@@ -909,14 +939,14 @@ impl<'a> Run<'a> {
             body["content"]["directions"] = directions.clone();
         }
         if self.step.scout_down {
-            let key = self.block_key(&number);
-            let id_ = format!("journal.{}.block.failed.{}.{key}", self.step.event, self.m.id);
-            self.outbox.push(Ask { id: id_, mission: self.m.id, block: key, to: To::Journal, body });
-            self.trace.push(format!("{} failed: {number} failed up to you: the scout can't take it", above.join(", ")));
+            let bkey = self.block_key(&number);
+            let id_ = format!("journal.{}.block.failed.{}.{}", self.step.event, self.m.id, self.block_key(&key));
+            self.outbox.push(Ask { id: id_, mission: self.m.id, block: bkey, block_id: Some(key), to: To::Journal, body });
+            self.trace.push(format!("{} failed: {number} failed up to you: the scout can't take it", above_nums.join(", ")));
         } else {
-            let id_ = self.ask_id(&number, tries + 1000);
-            self.outbox.push(Ask { id: id_, mission: self.m.id, block: self.block_key(&number), to: To::Scout, body });
-            self.trace.push(format!("{} failed: {number} failed up", above.join(", ")));
+            let id_ = self.ask_id(&key, tries + 1000);
+            self.outbox.push(Ask { id: id_, mission: self.m.id, block: self.block_key(&number), block_id: Some(key), to: To::Scout, body });
+            self.trace.push(format!("{} failed: {number} failed up", above_nums.join(", ")));
         }
     }
 }
@@ -970,7 +1000,7 @@ fn settle_gone(run: &mut Run, ids: &BTreeMap<String, NodeId>) {
             continue;
         };
         let id = ids[&number];
-        let label = run.block_key(&number);
+        let label = run.block_key(&run.node(id).number);
         if run.json(id).pointer("/fields/type") != Some(&json!("stop_loss")) {
             run.trace.push(format!("{label}: the venue says its order is gone, but it isn't a stop: nothing is placed again"));
         } else if gone.by_us {
@@ -992,7 +1022,7 @@ fn settle_gone(run: &mut Run, ids: &BTreeMap<String, NodeId>) {
 
 /// Before the walk: each answer to its waiting block, each deadline past, each `ttl` run out.
 pub fn settle(run: &mut Run) {
-    let ids: BTreeMap<String, NodeId> = crate::tree::in_order(run.tree).filter(|n| is_block(n.value())).map(|n| (n.value().number.clone(), n.id())).collect();
+    let ids: BTreeMap<String, NodeId> = crate::tree::in_order(run.tree).filter(|n| is_block(n.value())).map(|n| (crate::tree::key(n.value()).to_string(), n.id())).collect();
     let waiting_on = |m: &Mission, ask: &str| m.blocks.iter().find(|(_, p)| p.state == State::Waiting && p.out.as_ref().is_some_and(|o| o.id == ask)).map(|(n, _)| n.clone());
     for reply in run.step.replies.clone() {
         let ask = match &reply {

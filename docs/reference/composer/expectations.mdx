@@ -19,7 +19,7 @@ Nothing is simulated. The order says what it expects, and reality is measured ag
 
 {/* schema: block.json */}
 ```json Expectations on an order block
-{ "type": "order", "title": "buy", "via": "venue",
+{ "id": "ex_34", "type": "order", "title": "buy", "via": "venue",
   "fields": { "side": "buy", "type": "market", "qty": { "cel": "size" } },
   "expect": {
     "slippage_bps":         { "normal": 15, "limit": 50 },

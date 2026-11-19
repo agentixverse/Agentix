@@ -65,10 +65,10 @@ fn a_file_that_is_not_json_is_refused() {
 #[test]
 fn numbers_come_from_the_place_in_the_tree() {
     // proves: composer/strategy-file.5
-    let doc = json!({ "tree": { "type": "line", "children": [
-        { "type": "logic" },
-        { "type": "if", "children": [ { "guard": "x", "children": [ { "type": "order" } ] }, { "children": [ { "type": "order" } ] } ] },
-        { "type": "all", "children": [ { "type": "order" }, { "type": "line", "children": [ { "type": "logic" } ] } ] }
+    let doc = json!({ "tree": { "id": "t_1", "type": "line", "children": [
+        { "id": "t_2", "type": "logic" },
+        { "id": "t_3", "type": "if", "children": [ { "id": "t_48", "guard": "x", "children": [ { "id": "t_4", "type": "order" } ] }, { "id": "t_51", "children": [ { "id": "t_5", "type": "order" } ] } ] },
+        { "id": "t_6", "type": "all", "children": [ { "id": "t_7", "type": "order" }, { "id": "t_8", "type": "line", "children": [ { "id": "t_9", "type": "logic" } ] } ] }
     ] } });
     for (pointer, number) in [
         ("/tree", "1"),
@@ -259,7 +259,7 @@ fn every_selector_case() {
 fn a_node_with_no_type_is_numbered_by_where_it_sits() {
     // The master's review of 6.1e: a node the file left untyped is numbered from its place, as its parent
     // says, not as a line's child.
-    let doc = json!({ "tree": { "type": "all", "children": [ { "type": "order" }, { "title": "untyped", "children": [ { "type": "logic" } ] } ] } });
+    let doc = json!({ "tree": { "id": "t_10", "type": "all", "children": [ { "id": "t_11", "type": "order" }, { "title": "untyped", "children": [ { "id": "t_12", "type": "logic" } ] } ] } });
     assert_eq!(file::number_at(&doc, "/tree/children/1/title").as_deref(), Some("1·2"));
     assert_eq!(file::number_at(&doc, "/tree/children/1/children/0/pass").as_deref(), Some("1·2.1"));
 }
@@ -490,7 +490,7 @@ fn invalid_or_incomplete_surfaces_are_refused() {
 #[test]
 fn omitted_room_last_has_no_default_and_is_refused() {
     use agentix_composer::connection;
-    let doc = json!({"connections": {"bars": {"room": "market.x.bar"}}, "tree": {"type": "line", "children": []}});
+    let doc = json!({"connections": {"bars": {"room": "market.x.bar"}}, "tree": { "id": "t_13", "type": "line", "children": []}});
     let surface = json!({"rooms": {"market.x.bar": {"body": {"type": "number"}}}});
     assert_eq!(connection::names(&connection::read(&doc), &surface)["bars"].last, Some(0));
     let tree = agentix_composer::tree::read(&doc).unwrap();
@@ -607,13 +607,14 @@ fn run_block_cases(file: &str, at_least: usize) -> Vec<Value> {
                 if let Some(down) = s.get("scout_down") {
                     step_json["scout_down"] = down.clone();
                 }
+                let key_of = |num: &str| tree::in_order(&t).find(|n| n.value().number == num).map(|n| tree::key(n.value()).to_string()).unwrap_or_else(|| num.to_string());
                 if let Some(gone) = s.get("gone").and_then(Value::as_array) {
                     step_json["gone"] = gone
                         .iter()
                         .map(|g| {
                             let ask = g["ask"].as_str().unwrap_or_default();
                             let ask = match ask.strip_prefix('@') {
-                                Some(block) => m.blocks[block].placed.clone().unwrap_or_default(),
+                                Some(block) => m.blocks[&key_of(block)].placed.clone().unwrap_or_default(),
                                 None => ask.to_string(),
                             };
                             json!({ "ask": ask, "by_us": g["by_us"] == true })
@@ -624,28 +625,31 @@ fn run_block_cases(file: &str, at_least: usize) -> Vec<Value> {
                 for reply in s["replies"].as_array().into_iter().flatten() {
                     let mut reply = reply.clone();
                     if let Some(block) = reply["ask"].as_str().and_then(|a| a.strip_prefix('@')) {
-                        reply["ask"] = json!(m.blocks[block].out.as_ref().map(|o| o.id.clone()).unwrap_or_default());
+                        reply["ask"] = json!(m.blocks[&key_of(block)].out.as_ref().map(|o| o.id.clone()).unwrap_or_default());
                     }
                     step.replies.push(serde_json::from_value(reply).unwrap());
                 }
                 group::pass(&doc, &t, &agentix_composer::formula::Programs::default(), &mut m, &step)
             };
+            let key_of = |num: &str| tree::in_order(&t).find(|n| n.value().number == num).map(|n| tree::key(n.value()).to_string()).unwrap_or_else(|| num.to_string());
             let said = format!("{:#?}", passed.trace);
             for a in passed.outbox.iter().filter(|a| a.body.get("type").is_some()) {
                 journal.push(a.body.clone());
             }
             for (n, want) in e["states"].as_object().into_iter().flatten() {
-                if m.state(n).word() != want.as_str().unwrap() {
-                    wrong.push(format!("{at}: {n} is {}, wants {want}; trace {said}", m.state(n).word()));
+                let k = key_of(n);
+                if m.state(&k).word() != want.as_str().unwrap() {
+                    wrong.push(format!("{at}: {n} is {}, wants {want}; trace {said}", m.state(&k).word()));
                 }
             }
             for (n, want) in e["runs"].as_object().into_iter().flatten() {
-                if Some(m.blocks[n].runs) != want.as_u64() {
-                    wrong.push(format!("{at}: {n} ran {}, wants {want}", m.blocks[n].runs));
+                let k = key_of(n);
+                if Some(m.blocks[&k].runs) != want.as_u64() {
+                    wrong.push(format!("{at}: {n} ran {}, wants {want}", m.blocks[&k].runs));
                 }
             }
             for (n, want) in e["stores"].as_object().into_iter().flatten() {
-                let got = &m.blocks[n].store;
+                let got = &m.blocks[&key_of(n)].store;
                 let same = got.as_object().map(|o| o.len()) == want.as_object().map(|o| o.len())
                     && want.as_object().unwrap().iter().all(|(k, v)| got.get(k).is_some_and(|g| g.as_f64().zip(v.as_f64()).map_or(g == v, |(a, b)| (a - b).abs() < 1e-9)));
                 if !same {
@@ -653,8 +657,9 @@ fn run_block_cases(file: &str, at_least: usize) -> Vec<Value> {
                 }
             }
             for (n, want) in e["active"].as_object().into_iter().flatten() {
-                if Some(m.blocks[n].active) != want.as_bool() {
-                    wrong.push(format!("{at}: {n} active {}, wants {want}; trace {said}", m.blocks[n].active));
+                let k = key_of(n);
+                if Some(m.blocks[&k].active) != want.as_bool() {
+                    wrong.push(format!("{at}: {n} active {}, wants {want}; trace {said}", m.blocks[&k].active));
                 }
             }
             for want in e["trace"].as_array().into_iter().flatten() {
@@ -711,7 +716,8 @@ fn run_block_cases(file: &str, at_least: usize) -> Vec<Value> {
                 }
             }
             if let Some(n) = e["new_ask_id"].as_str() {
-                let now = m.blocks[n].out.as_ref().map(|o| o.id.clone());
+                let k = key_of(n);
+                let now = m.blocks[&k].out.as_ref().map(|o| o.id.clone());
                 if now.is_none() || now.as_ref() == last_ids.get(n) {
                     wrong.push(format!("{at}: {n}'s retry kept the id {now:?}"));
                 }
@@ -947,8 +953,8 @@ fn the_listeners_are_known_at_load() {
     let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/runtime-cycle.json")).unwrap()).unwrap();
     let program = Program::load(&cases[0]["strategy"], &Value::Null).ok().unwrap();
     let listeners = program.listeners();
-    assert_eq!(listeners["sol"], std::collections::BTreeSet::from(["1.1".to_string()]), "sol is read by block 1.1, and only it");
-    assert_eq!(listeners["sma"], std::collections::BTreeSet::from(["1.1".to_string()]), "sma is read by block 1.1");
+    assert_eq!(listeners["sol"], std::collections::BTreeSet::from(["n_1_1".to_string()]), "sol is read by block 1.1, and only it");
+    assert_eq!(listeners["sma"], std::collections::BTreeSet::from(["n_1_1".to_string()]), "sma is read by block 1.1");
     assert!(!listeners.contains_key("1.0"), "a number read by no formula isn't a name");
 }
 
@@ -1000,7 +1006,7 @@ fn what_a_copy_cannot_run_yet_is_refused_at_load() {
     assert!(Program::load(&coin["strategy"], &Value::Null).is_ok(), "the copies load");
     let mut outside = coin["strategy"].clone();
     let per_coin = outside["tree"].clone();
-    outside["tree"] = json!({ "type": "line", "title": "top", "children": [per_coin, { "type": "logic", "title": "all at once", "pass": "coins.body[0].close > 1.0" }] });
+    outside["tree"] = json!({ "id": "t_14", "type": "line", "title": "top", "children": [per_coin, { "id": "t_15", "type": "logic", "title": "all at once", "pass": "coins.body[0].close > 1.0" }] });
     assert!(Program::load(&outside, &Value::Null).is_ok(), "a block outside a copy sees every coin together (connections rule 8): {}", refused(&outside));
     let mut no_each = coin["strategy"].clone();
     no_each["tree"].as_object_mut().unwrap().remove("each");
@@ -1009,7 +1015,7 @@ fn what_a_copy_cannot_run_yet_is_refused_at_load() {
     over_one["tree"]["each"] = json!("venue");
     assert!(refused(&over_one).contains("runs each over venue, which isn't a connection over several coins"), "{}", refused(&over_one));
     let mut nested = coin["strategy"].clone();
-    nested["tree"] = json!({ "type": "line", "title": "top", "children": [{ "type": "line", "title": "outer", "each": "coins", "children": [{ "type": "line", "title": "inner", "each": "coins", "children": [{ "type": "logic", "title": "b", "pass": "true" }] }] }] });
+    nested["tree"] = json!({ "id": "t_16", "type": "line", "title": "top", "children": [{ "id": "t_17", "type": "line", "title": "outer", "each": "coins", "children": [{ "id": "t_18", "type": "line", "title": "inner", "each": "coins", "children": [{ "id": "t_19", "type": "logic", "title": "b", "pass": "true" }] }] }] });
     assert!(refused(&nested).contains("runs each inside another each"), "{}", refused(&nested));
 }
 
@@ -1048,9 +1054,9 @@ fn outside_each_names_give_the_coin_list() {
         "directions": "A block outside the copies sees every coin.",
         "explore": { "every": "1h" },
         "connections": { "majors": { "room": "market.binance.{assets}.bar.1h", "assets": [["binance:BTC", "binance:USDT"], ["binance:ETH", "binance:USDT"]], "last": 200, "wake": "each" } },
-        "tree": { "type": "line", "title": "outside", "children": [
-            { "type": "line", "title": "per coin", "each": "majors", "children": [{ "type": "logic", "title": "in copy", "pass": "majors.body[0].close > 0.0" }] },
-            { "type": "logic", "title": "outside view", "pass": "majors.map(c, c.body[0].close).size() > 0" }
+        "tree": { "id": "t_20", "type": "line", "title": "outside", "children": [
+            { "id": "t_21", "type": "line", "title": "per coin", "each": "majors", "children": [{ "id": "t_22", "type": "logic", "title": "in copy", "pass": "majors.body[0].close > 0.0" }] },
+            { "id": "t_23", "type": "logic", "title": "outside view", "pass": "majors.map(c, c.body[0].close).size() > 0" }
         ] }
     });
     let answer: Value = serde_json::from_str(&check(&strategy.to_string(), &surface.to_string())).unwrap();
@@ -1077,7 +1083,7 @@ fn a_commit_over_the_write_limit_is_refused_by_name() {
             "bars": { "room": "market.x.bar", "last": 5, "wake": "each" },
             "sma": { "function": "indicators.sma", "when": "bars", "deadline": "2s", "input": "{'values': bars.body.map(b, b.close), 'period': 1}" }
         },
-        "tree": { "type": "line", "title": "t", "children": [{ "type": "logic", "title": "l", "pass": "sma.body > 0.0" }] }
+        "tree": { "id": "t_24", "type": "line", "title": "t", "children": [{ "id": "t_25", "type": "logic", "title": "l", "pass": "sma.body > 0.0" }] }
     });
     let loaded: Value = serde_json::from_str(&load(&file.to_string(), "")).unwrap();
     assert!(loaded["refused"].is_null(), "{loaded}");
@@ -1127,7 +1133,7 @@ fn a_function_error_keeps_the_last_good_answer_for_later_cycles() {
 fn unreadable_fill_does_not_look_flat() {
     use agentix_composer::instance::{Fill, Instance};
     let mut inst = Instance { mission: Default::default(), fills: Default::default(), asks: Default::default(), no_stop: Default::default() };
-    inst.fills.insert("ask-1".into(), Fill { side: "buy".into(), filled: "not-an-amount".into(), coin: String::new(), block: String::new() });
+    inst.fills.insert("ask-1".into(), Fill { side: "buy".into(), filled: "not-an-amount".into(), coin: String::new(), block: String::new(), block_id: None });
     assert!(inst.holds().unwrap_err().contains("ask-1"));
 }
 
@@ -1135,8 +1141,7 @@ fn unreadable_fill_does_not_look_flat() {
 fn unknown_holdings_block_entries_but_allow_exits() {
     use agentix_composer::{block::{Mission, Step}, formula::Programs, group, tree};
     for (side, expected_asks) in [("buy", 0), ("sell", 1)] {
-        let doc = json!({"tree": {"type":"line", "title":"test", "children":[{
-            "type":"order", "title":"order", "via":"venue", "bound":"once",
+        let doc = json!({"tree": { "id": "t_26", "type":"line", "title":"test", "children":[{ "id": "t_27", "type":"order", "title":"order", "via":"venue", "bound":"once",
             "fields":{"side":side,"type":"market","qty":{"cel":"1.0"}},
             "ask":{"deadline":"1h","catch":"up"}
         }]}});
@@ -1164,9 +1169,9 @@ fn a_job_error_preserves_its_last_good_answer() {
 #[test]
 fn unknown_holdings_keep_old_if_branch_and_its_exit_active() {
     use agentix_composer::{block::{Mission, Step}, formula::Programs, group, tree};
-    let doc = json!({"tree":{"type":"line","children":[{"type":"if","children":[
-        {"guard":"x > 0", "children":[{"type":"order","title":"exit","via":"venue","bound":"once","fields":{"side":"sell","type":"market","qty":{"cel":"1.0"}},"ask":{"deadline":"1h","catch":"up"}}]},
-        {"children":[{"type":"order","title":"entry","via":"venue","bound":"once","fields":{"side":"buy","type":"market","qty":{"cel":"1.0"}},"ask":{"deadline":"1h","catch":"up"}}]}
+    let doc = json!({"tree":{ "id": "t_28", "type":"line","children":[{ "id": "t_29", "type":"if","children":[
+        { "id": "t_49", "guard":"x > 0", "children":[{ "id": "t_30", "type":"order","title":"exit","via":"venue","bound":"once","fields":{"side":"sell","type":"market","qty":{"cel":"1.0"}},"ask":{"deadline":"1h","catch":"up"}}]},
+        { "id": "t_52", "children":[{ "id": "t_31", "type":"order","title":"entry","via":"venue","bound":"once","fields":{"side":"buy","type":"market","qty":{"cel":"1.0"}},"ask":{"deadline":"1h","catch":"up"}}]}
     ]}]}});
     let tree = tree::read(&doc).unwrap();
     let mut mission = Mission::new(1, &tree);
@@ -1184,7 +1189,7 @@ fn unknown_holdings_keep_old_if_branch_and_its_exit_active() {
 #[test]
 fn unknown_holdings_do_not_stop_an_all_groups_exit() {
     use agentix_composer::{block::{Mission, Step}, formula::Programs, group, tree};
-    let doc = json!({"tree":{"type":"all","title":"protect","children":[{"type":"order","title":"exit","via":"venue","bound":"once","fields":{"side":"sell","type":"market","qty":{"cel":"1.0"}},"ask":{"deadline":"1h","catch":"up"}}]}});
+    let doc = json!({"tree":{ "id": "t_32", "type":"all","title":"protect","children":[{ "id": "t_33", "type":"order","title":"exit","via":"venue","bound":"once","fields":{"side":"sell","type":"market","qty":{"cel":"1.0"}},"ask":{"deadline":"1h","catch":"up"}}]}});
     let tree = tree::read(&doc).unwrap();
     let mut mission = Mission::new(1, &tree);
     let step = Step { event:"e".into(), holds:true, holds_error:Some("fill is unreadable".into()), ..Default::default() };
@@ -1195,12 +1200,12 @@ fn unknown_holdings_do_not_stop_an_all_groups_exit() {
 #[test]
 fn unknown_holdings_allow_exit_that_becomes_ready_after_switch_request() {
     use agentix_composer::{block::{Mission, Step}, formula::Programs, group, tree};
-    let doc = json!({"tree":{"type":"line","children":[{"type":"if","children":[
-        {"guard":"x > 0", "children":[
-            {"type":"logic","title":"wait for exit","pass":"ready"},
-            {"type":"order","title":"exit","via":"venue","bound":"once","fields":{"side":"sell","type":"market","qty":{"cel":"1.0"}},"ask":{"deadline":"1h","catch":"up"}}
+    let doc = json!({"tree":{ "id": "t_34", "type":"line","children":[{ "id": "t_35", "type":"if","children":[
+        { "id": "t_50", "guard":"x > 0", "children":[
+            { "id": "t_36", "type":"logic","title":"wait for exit","pass":"ready"},
+            { "id": "t_37", "type":"order","title":"exit","via":"venue","bound":"once","fields":{"side":"sell","type":"market","qty":{"cel":"1.0"}},"ask":{"deadline":"1h","catch":"up"}}
         ]},
-        {"children":[{"type":"order","title":"entry","via":"venue","bound":"once","fields":{"side":"buy","type":"market","qty":{"cel":"1.0"}},"ask":{"deadline":"1h","catch":"up"}}]}
+        { "id": "t_53", "children":[{ "id": "t_38", "type":"order","title":"entry","via":"venue","bound":"once","fields":{"side":"buy","type":"market","qty":{"cel":"1.0"}},"ask":{"deadline":"1h","catch":"up"}}]}
     ]}]}});
     let tree = tree::read(&doc).unwrap();
     let mut mission = Mission::new(1, &tree);
@@ -1244,7 +1249,7 @@ fn load_repeats_file_only_validation_and_rejects_bad_saved_data() {
     missing.as_object_mut().unwrap().remove("agentix");
     assert!(load_json(&missing.to_string(), "").get("refused").is_some(), "missing required field");
     let mut too_many = valid.clone();
-    too_many["tree"]["children"] = Value::Array((0..501).map(|i| json!({"type":"logic","title":format!("item {i}")})).collect());
+    too_many["tree"]["children"] = Value::Array((0..501).map(|i| json!({ "id": "t_39", "type":"logic","title":format!("item {i}")})).collect());
     let limited = load_json(&too_many.to_string(), "");
     assert!(limited["refused"].to_string().contains("over 500"), "{limited}");
     for saved in ["{broken", r#"{"missions":"wrong"}"#] {
@@ -1325,7 +1330,7 @@ fn door_answer_reaches_the_coin_copy_that_asked() {
     assert!(take(&json!({"kind":"door","id":"reply","ask":id,"status":"done","filled":"1"}).to_string()).is_empty());
     let replied: Value = serde_json::from_str(&next()).unwrap();
     assert_eq!(replied["answer"], "commit", "{replied}");
-    assert!(replied["trace"]["lines"].as_array().unwrap().iter().any(|line| line["block"].as_str().unwrap_or("").contains("1.2@") && line["to"] == "passed"), "the copy must settle its answer: {replied}");
+    assert!(replied["trace"]["lines"].as_array().unwrap().iter().any(|line| line["block"] == "1.2" && line["coin"].is_string() && line["to"] == "passed"), "the copy must settle its answer: {replied}");
 }
 
 /// Staged writes are in memory until commit: a commit refused for size sends nothing from its pass, including the ask
@@ -1342,11 +1347,11 @@ fn a_refused_commit_sends_nothing_from_the_pass() {
             "sma": { "function": "indicators.sma", "when": "bars", "deadline": "2s", "input": "{'values': bars.body.map(b, b.close), 'period': 1}" },
             "venue": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] }
         },
-        "tree": { "type": "line", "title": "t", "children": [
-            { "type": "logic", "title": "stage", "pass": "true", "keep": { "peak": "1.0" } },
-            { "type": "order", "title": "buy", "via": "venue", "bound": "once", "fields": { "side": "buy", "type": "market", "qty": { "cel": "1.0" } }, "ask": { "deadline": "1h", "catch": "up" } },
-            { "type": "order", "title": "sell", "via": "venue", "bound": "once", "fields": { "side": "sell", "type": "market", "qty": { "cel": "1.0" } }, "ask": { "deadline": "1h", "catch": "up" } },
-            { "type": "order", "title": "stop", "via": "venue", "bound": "once", "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "1.0" }, "trigger_price": { "cel": "1.0" } }, "ask": { "deadline": "1h", "catch": "up" } }
+        "tree": { "id": "t_40", "type": "line", "title": "t", "children": [
+            { "id": "t_41", "type": "logic", "title": "stage", "pass": "true", "keep": { "peak": "1.0" } },
+            { "id": "t_42", "type": "order", "title": "buy", "via": "venue", "bound": "once", "fields": { "side": "buy", "type": "market", "qty": { "cel": "1.0" } }, "ask": { "deadline": "1h", "catch": "up" } },
+            { "id": "t_43", "type": "order", "title": "sell", "via": "venue", "bound": "once", "fields": { "side": "sell", "type": "market", "qty": { "cel": "1.0" } }, "ask": { "deadline": "1h", "catch": "up" } },
+            { "id": "t_44", "type": "order", "title": "stop", "via": "venue", "bound": "once", "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "1.0" }, "trigger_price": { "cel": "1.0" } }, "ask": { "deadline": "1h", "catch": "up" } }
         ] }
     });
     assert!(load(&file.to_string(), "").contains("\"rooms\""));
@@ -1368,15 +1373,15 @@ fn a_refused_commit_sends_nothing_from_the_pass() {
 #[test]
 fn a_failed_child_keeps_the_writes_its_earlier_siblings_staged() {
     use agentix_composer::{block::{Mission, State, Step}, formula::Programs, group, tree};
-    let doc = json!({ "tree": { "type": "line", "title": "t", "children": [
-        { "type": "logic", "title": "stage", "pass": "true", "keep": { "peak": "1.0" } },
-        { "type": "order", "title": "bad", "via": "venue", "bound": "once", "fields": { "side": "buy", "type": "market", "qty": { "cel": "0.0" } }, "ask": { "deadline": "1h", "catch": "up" } }
+    let doc = json!({ "tree": { "id": "t_45", "type": "line", "title": "t", "children": [
+        { "id": "t_46", "type": "logic", "title": "stage", "pass": "true", "keep": { "peak": "1.0" } },
+        { "id": "t_47", "type": "order", "title": "bad", "via": "venue", "bound": "once", "fields": { "side": "buy", "type": "market", "qty": { "cel": "0.0" } }, "ask": { "deadline": "1h", "catch": "up" } }
     ] } });
     let tree = tree::read(&doc).unwrap();
     let mut mission = Mission::new(1, &tree);
     let result = group::pass(&doc, &tree, &Programs::default(), &mut mission, &Step { event: "e".into(), ..Default::default() });
-    assert_eq!(mission.blocks["1.1"].store, json!({ "peak": 1.0 }), "the earlier sibling's write is kept: {:?}", result.trace);
-    assert_eq!(mission.state("1.2"), State::Idle, "its catch handed the failure up: {:?}", result.trace);
+    assert_eq!(mission.blocks["t_46"].store, json!({ "peak": 1.0 }), "the earlier sibling's write is kept: {:?}", result.trace);
+    assert_eq!(mission.state("t_47"), State::Idle, "its catch handed the failure up: {:?}", result.trace);
     assert!(result.trace.iter().any(|line| line.starts_with("1 failed")), "the failure reaches the top: {:?}", result.trace);
     assert!(result.outbox.iter().all(|a| format!("{:?}", a.to) == "Scout"), "no door order goes out for the failed child: {:?}", result.outbox);
     assert_eq!(result.outbox.len(), 1, "only the failure reaches the scout (composer rule 18): {:?}", result.outbox);

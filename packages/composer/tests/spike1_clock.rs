@@ -11,11 +11,11 @@ fn strategy() -> Value {
         "agentix": 1, "name": "spike1-clock", "directions": "A 20-second ask, and the clock decides it.",
         "explore": { "every": "1h" },
         "connections": { "venue": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] } },
-        "tree": { "type": "line", "title": "t", "children": [
-            { "type": "order", "title": "buy", "via": "venue", "bound": "once",
+        "tree": { "id": "t_136", "type": "line", "title": "t", "children": [
+            { "id": "t_137", "type": "order", "title": "buy", "via": "venue", "bound": "once",
               "fields": { "side": "buy", "type": "market", "qty": { "cel": "1.0" } },
               "ask": { "deadline": "20s", "catch": "up" } },
-            { "type": "order", "title": "stop", "via": "venue", "bound": "once",
+            { "id": "t_138", "type": "order", "title": "stop", "via": "venue", "bound": "once",
               "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "1.0" }, "trigger_price": { "cel": "1.0" } },
               "ask": { "deadline": "1h", "catch": "up" } }
         ] }
@@ -41,7 +41,7 @@ fn spike1_a_deadline_on_clock_1s_is_decided_on_the_first_tick_past_it() {
     assert!(take(&json!({ "kind": "mission", "id": "m1", "mission": 1 }).to_string()).is_empty());
     let started = call_next();
     assert_eq!(started["outbox"][0]["block"], "1.1", "{started}");
-    let deadline = started["save"]["missions"]["1"]["mission"]["blocks"]["1.1"]["out"]["deadline_at"].as_i64().unwrap();
+    let deadline = started["save"]["missions"]["1"]["mission"]["blocks"]["t_137"]["out"]["deadline_at"].as_i64().unwrap();
     assert_eq!(deadline, 20_001, "{started}");
 
     let mut decided_at = None;

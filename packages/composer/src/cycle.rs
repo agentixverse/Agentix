@@ -104,7 +104,7 @@ pub fn references(file: &Json, tree: &Tree<Node>, programs: &formula::Programs) 
                 Err(_) => reads.always = true,
             }
         }
-        out.insert(node.number.clone(), reads);
+        out.insert(tree::key(node).to_string(), reads);
     }
     out
 }
@@ -149,11 +149,20 @@ pub struct Posted {
 
 /// What is saved at each commit, and read back by `load`: every mission, the posted messages, the clock, and the
 /// outbox, which stays saved until the host has sent it (runtime "The composer dies between Commit and Send").
+fn default_save_version() -> u32 {
+    1
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 struct Save {
+    #[serde(default = "default_save_version")]
+    version: u32,
     missions: Instances,
+    #[serde(default)]
     posted: BTreeMap<String, Posted>,
+    #[serde(default)]
     now: i64,
+    #[serde(default)]
     outbox: Vec<Ask>,
     #[serde(default)]
     answers: BTreeMap<String, Held>,
@@ -165,6 +174,7 @@ struct Save {
 /// `Save`, written from the state by reference: the same fields in the same order, without copying the state each cycle.
 #[derive(Serialize)]
 struct SaveRef<'a> {
+    version: u32,
     missions: &'a Instances,
     posted: &'a BTreeMap<String, Posted>,
     now: i64,
@@ -321,12 +331,21 @@ impl Program {
                 programs.preload(input);
             }
         }
-        let save: Save = if saved.is_null() { Save::default() } else { serde_json::from_value(saved.clone()).map_err(|e| vec![format!("the saved state isn't readable: {e}")])? };
+        let mut save: Save = if saved.is_null() {
+            Save { version: 2, ..Default::default() }
+        } else {
+            serde_json::from_value(saved.clone()).map_err(|e| vec![format!("the saved state isn't readable: {e}")])?
+        };
+        match save.version {
+            1 => migrate_v1(&tree, &mut save)?,
+            2 => validate_groups(&tree, &save)?,
+            v => return Err(vec![format!("unsupported save version {v}")]),
+        }
         let reads = references(file, &tree, &programs);
         let mut outside_reads = BTreeSet::new();
         for n in tree::in_order(&tree) {
             if block::is_block(n.value()) && !n.ancestors().any(|a| a.value().each.is_some()) {
-                outside_reads.extend(reads.get(&n.value().number).into_iter().flat_map(|r| r.names.iter().cloned()));
+                outside_reads.extend(reads.get(tree::key(n.value())).into_iter().flat_map(|r| r.names.iter().cloned()));
             }
         }
         let mut listeners: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
@@ -603,16 +622,19 @@ impl Program {
         // What leaves a holding without its stop, for the report (decision 50): a stop the door refused or failed, whatever its
         // catch, and a late fill on an entry whose deadline had passed, so its stop never ran.
         if let Some(open) = inst.asks.get(&d.ask) {
+            let bkey = open.block_id.clone().unwrap_or_else(|| open.block.clone());
             if open.stop && matches!(d.status, DoorStatus::Refused | DoorStatus::Failed) {
                 let why = format!("the door {} its stop: {}", if d.status == DoorStatus::Refused { "refused" } else { "failed" }, d.reason.clone().unwrap_or_else(|| "no reason given".into()));
-                inst.no_stop.causes.insert(coin.clone(), (open.block.clone(), why));
+                inst.no_stop.causes.insert(coin.clone(), (bkey, why));
             } else if open.status == AskStatus::Unknown && open.side == "buy" && d.filled.is_some() {
-                inst.no_stop.causes.insert(coin.clone(), (open.block.clone(), "its entry filled after its deadline had passed, so its stop never ran".into()));
+                inst.no_stop.causes.insert(coin.clone(), (bkey, "its entry filled after its deadline had passed, so its stop never ran".into()));
             }
         }
         if let Some(filled) = &d.filled {
-            let block = inst.asks.get(&d.ask).map(|a| a.block.clone()).unwrap_or_default();
-            inst.fills.insert(d.ask.clone(), Fill { side, filled: filled.clone(), coin, block });
+            let open = inst.asks.get(&d.ask);
+            let block = open.map(|a| a.block.clone()).unwrap_or_default();
+            let block_id = open.and_then(|a| a.block_id.clone());
+            inst.fills.insert(d.ask.clone(), Fill { side, filled: filled.clone(), coin, block, block_id });
         }
         match d.status {
             // An entry with its stop attached: once it fills, its stop rests with it (decision 50, brackets).
@@ -739,7 +761,7 @@ impl Program {
         let (scout_down, agent) = (cycle.scout_down, cycle.agent.clone());
         if let Some(call) = agent.as_ref().filter(|call| !self.instances.contains_key(&call.mission)) {
             let tool = crate::channel::name_of(call.tool);
-            outbox.push(Ask { id: format!("scout.{}.{tool}.{}", cycle.event, call.mission), mission: call.mission, block: "-".into(), to: To::Scout, body: crate::channel::missing_mission(call) });
+            outbox.push(Ask { id: format!("scout.{}.{tool}.{}", cycle.event, call.mission), mission: call.mission, block: "-".into(), block_id: None, to: To::Scout, body: crate::channel::missing_mission(call) });
         }
         for inst in self.instances.values_mut() {
             let before = crate::profile::span("clone", || inst.mission.clone());
@@ -780,13 +802,17 @@ impl Program {
                     }
                 }
                 let tool = crate::channel::name_of(call.tool);
-                outbox.push(Ask { id: format!("scout.{}.{tool}.{}", cycle.event, inst.mission.id), mission: inst.mission.id, block: "-".into(), to: To::Scout, body: made.body });
+                outbox.push(Ask { id: format!("scout.{}.{tool}.{}", cycle.event, inst.mission.id), mission: inst.mission.id, block: "-".into(), block_id: None, to: To::Scout, body: made.body });
             }
             let passed = crate::profile::span("pass", || group::pass(&self.file, &self.tree, &self.programs, &mut inst.mission, &step));
             let line_start = lines.len();
-            crate::profile::span("trace", || trace::lines(&before, &inst.mission, &mut lines));
+            crate::profile::span("trace", || trace::lines(&self.tree, &before, &inst.mission, &mut lines));
             for line in &lines[line_start..] {
-                let recent = inst.mission.traces.entry(line.block.clone()).or_default();
+                let key = line.id.as_deref().unwrap_or(&line.block).to_string();
+                let recent = match &line.coin {
+                    Some(word) => inst.mission.coins.entry(word.clone()).or_default().traces.entry(key).or_default(),
+                    None => inst.mission.traces.entry(key).or_default(),
+                };
                 recent.push(line.clone());
                 if recent.len() > 16 {
                     recent.remove(0);
@@ -795,21 +821,24 @@ impl Program {
             record_asks(inst, &passed, &self.file, &self.tree);
             for failed in &passed.close_failed {
                 let coin = inst.mission.closes.get(&failed.ask).map(|c| c.coin.clone()).filter(|c| !c.is_empty()).or_else(|| failed.block.split_once('@').map(|(_, w)| w.to_string())).unwrap_or_default();
-                inst.no_stop.causes.insert(coin, (failed.block.clone(), format!("its close failed {} times: {}", failed.tries, failed.reason)));
+                let group_id = inst.mission.closes.get(&failed.ask).map(|c| c.group.clone()).unwrap_or_else(|| failed.block.clone());
+                inst.no_stop.causes.insert(coin, (group_id, format!("its close failed {} times: {}", failed.tries, failed.reason)));
             }
-            for (coin, block, why) in inst.no_stop_reports() {
+            for (coin, key_or_block, why) in inst.no_stop_reports() {
                 let named = if coin.is_empty() { "its coin".to_string() } else { connection::label_of_word(&coin) };
                 let message = format!("mission {} holds {named} with no stop resting: {why}", inst.mission.id);
                 // The scout takes the report, or, while it is down, you do (decision 50): then only the journal holds it, addressed to you.
                 let to = if scout_down { "user" } else { "scout" };
-                let (number, copy) = block.split_once('@').map_or((block.as_str(), None), |(number, word)| (number, Some(word)));
+                let (key, copy) = key_or_block.split_once('@').map_or((key_or_block.as_str(), None), |(k, word)| (k, Some(word)));
+                let node = tree::by_key(&self.tree, key);
+                let number = node.map(|n| n.value().number.clone()).unwrap_or_else(|| key.to_string());
                 let props = match copy {
-                    Some(word) => inst.mission.coins.get(word).and_then(|c| c.blocks.get(number)),
-                    None => inst.mission.blocks.get(number),
+                    Some(word) => inst.mission.coins.get(word).and_then(|c| c.blocks.get(key)),
+                    None => inst.mission.blocks.get(key),
                 };
                 let values = props.map(|p| json!(p.evidence)).unwrap_or_else(|| json!({}));
-                let mut body = json!({ "type": "block.failed", "content": { "block": number, "error": { "kind": "no_stop", "message": message }, "to": to, "values": values } });
-                if let Some(node) = tree::in_order(&self.tree).find(|n| n.value().number == number) {
+                let mut body = json!({ "type": "block.failed", "content": { "block": number, "id": key, "error": { "kind": "no_stop", "message": message }, "to": to, "values": values } });
+                if let Some(node) = node {
                     if let Some(title) = &node.value().title {
                         body["content"]["title"] = json!(title);
                     }
@@ -817,16 +846,17 @@ impl Program {
                         body["content"]["directions"] = directions.clone();
                     }
                 }
+                let out_block = copy.map_or_else(|| number.clone(), |w| format!("{number}@{w}"));
                 let id = format!("{}.no_stop.{}.{coin}", cycle.event, inst.mission.id);
-                outbox.push(Ask { id: format!("journal.{id}"), mission: inst.mission.id, block: block.clone(), to: To::Journal, body: body.clone() });
+                outbox.push(Ask { id: format!("journal.{id}"), mission: inst.mission.id, block: out_block.clone(), block_id: Some(key.to_string()), to: To::Journal, body: body.clone() });
                 if !scout_down {
-                    outbox.push(Ask { id: format!("scout.{id}"), mission: inst.mission.id, block, to: To::Scout, body });
+                    outbox.push(Ask { id: format!("scout.{id}"), mission: inst.mission.id, block: out_block, block_id: Some(key.to_string()), to: To::Scout, body });
                 }
                 cycle.notes.push(message);
             }
             for (i, body) in cycle.missed_rounds.iter().enumerate() {
                 let connection = body["content"]["connection"].as_str().unwrap_or_default().to_string();
-                outbox.push(Ask { id: format!("journal.{}.connection.missed.{}.{connection}.{i}", cycle.event, inst.mission.id), mission: inst.mission.id, block: connection, to: To::Journal, body: body.clone() });
+                outbox.push(Ask { id: format!("journal.{}.connection.missed.{}.{connection}.{i}", cycle.event, inst.mission.id), mission: inst.mission.id, block: connection, block_id: None, to: To::Journal, body: body.clone() });
             }
             outbox.extend(passed.outbox);
             close_failed.extend(passed.close_failed);
@@ -1019,7 +1049,7 @@ impl Program {
     }
 
     fn save(&self, outbox: &[Ask]) -> Json {
-        serde_json::to_value(SaveRef { missions: &self.instances, posted: &self.posted, now: self.now, outbox, answers: &self.answers, closed: &self.rounds.closed }).expect("serializing the save must succeed; trap rather than overwrite the last good save")
+        serde_json::to_value(SaveRef { version: 2, missions: &self.instances, posted: &self.posted, now: self.now, outbox, answers: &self.answers, closed: &self.rounds.closed }).expect("serializing the save must succeed; trap rather than overwrite the last good save")
     }
 }
 
@@ -1159,7 +1189,7 @@ fn record_asks(inst: &mut Instance, passed: &group::Passed, file: &Json, tree: &
         let attached = ask.body.pointer("/order/stop_loss").is_some();
         let stop = (ask.body.pointer("/order/type").and_then(Json::as_str) == Some("stop_loss") && side == "sell") || attached;
         let bracket = attached && side == "buy";
-        inst.asks.insert(ask.id.clone(), OpenAsk { side, coin, status: AskStatus::Out, stop, bracket, block: ask.block.clone() });
+        inst.asks.insert(ask.id.clone(), OpenAsk { side, coin, status: AskStatus::Out, stop, bracket, block: ask.block.clone(), block_id: ask.block_id.clone() });
     }
     for id in &passed.unknown {
         if let Some(open) = inst.asks.get_mut(id) {
@@ -1187,8 +1217,11 @@ fn coin_of_ask(ask: &Ask, file: &Json, tree: &Tree<Node>) -> String {
     if let Some(coin) = ask.body.get("close").and(ask.body.get("coin")) {
         return connection::word_of(coin);
     }
-    let number = ask.body.get("close").and_then(Json::as_str).unwrap_or(&ask.block);
-    let Some(node) = tree::in_order(tree).find(|n| n.value().number == number) else { return String::new() };
+    let node = ask.block_id.as_deref().and_then(|id| tree::by_key(tree, id)).or_else(|| {
+        let number = ask.body.get("close").and_then(Json::as_str).unwrap_or(&ask.block);
+        tree::in_order(tree).find(|n| n.value().number == number)
+    });
+    let Some(node) = node else { return String::new() };
     node.descendants().find(|n| n.value().kind.as_deref() == Some("order")).map(|n| crate::check::pair_word(file, n.value())).unwrap_or_default()
 }
 
@@ -1222,4 +1255,158 @@ pub fn to_text(answer: &Answer) -> String {
 /// readers can't say, with a note in the trace (the same as a late answer).
 pub fn answers_of(text: &str) -> Answers {
     serde_json::from_str(text).unwrap_or(Answers { answers: vec![] })
+}
+
+fn migrate_v1(tree: &Tree<Node>, save: &mut Save) -> Result<(), Vec<String>> {
+    use std::collections::HashMap;
+    let num_to_id: HashMap<String, String> = tree::in_order(tree).map(|n| (n.value().number.clone(), tree::key(n.value()).to_string())).collect();
+    let children_of: HashMap<String, Vec<String>> = tree::in_order(tree)
+        .map(|n| (tree::key(n.value()).to_string(), n.children().map(|c| tree::key(c.value()).to_string()).collect()))
+        .collect();
+    let map_id = |num: &str| -> Result<String, String> {
+        num_to_id.get(num).cloned().ok_or_else(|| format!("saved state references unknown block {num}"))
+    };
+    let migrate_groups = |groups: BTreeMap<String, block::GroupProps>| -> Result<BTreeMap<String, block::GroupProps>, String> {
+        let mut out = BTreeMap::new();
+        for (num, mut gp) in groups {
+            let gid = map_id(&num)?;
+            let kids = children_of.get(&gid).map(Vec::as_slice).unwrap_or(&[]);
+            if let Some(at) = gp.at.as_deref().and_then(|s| s.strip_prefix('#')) {
+                let idx: usize = at.parse().map_err(|_| format!("invalid saved group index {at}"))?;
+                gp.at = kids.get(idx).cloned();
+            }
+            if let Some(br) = gp.branch.as_deref().and_then(|s| s.strip_prefix('#')) {
+                let idx: usize = br.parse().map_err(|_| format!("invalid saved branch index {br}"))?;
+                gp.branch = Some(kids.get(idx).cloned().ok_or_else(|| format!("saved branch index {idx} out of range for {num}"))?);
+            }
+            if let Some(cl) = gp.closing.as_deref().and_then(|s| s.strip_prefix('#')) {
+                let idx: usize = cl.parse().map_err(|_| format!("invalid saved closing index {cl}"))?;
+                gp.closing = Some(kids.get(idx).cloned().ok_or_else(|| format!("saved closing index {idx} out of range for {num}"))?);
+            }
+            out.insert(gid, gp);
+        }
+        Ok(out)
+    };
+    let migrate_blocks = |blocks: BTreeMap<String, Rc<block::Props>>| -> Result<BTreeMap<String, Rc<block::Props>>, String> {
+        let mut out = BTreeMap::new();
+        for (num, props) in blocks {
+            out.insert(map_id(&num)?, props);
+        }
+        Ok(out)
+    };
+    let mut errors = vec![];
+    for inst in save.missions.values_mut() {
+        match migrate_blocks(std::mem::take(&mut inst.mission.blocks)) {
+            Ok(b) => inst.mission.blocks = b,
+            Err(e) => errors.push(e),
+        }
+        match migrate_groups(std::mem::take(&mut inst.mission.groups)) {
+            Ok(g) => inst.mission.groups = g,
+            Err(e) => errors.push(e),
+        }
+        for coin in inst.mission.coins.values_mut() {
+            match migrate_blocks(std::mem::take(&mut coin.blocks)) {
+                Ok(b) => coin.blocks = b,
+                Err(e) => errors.push(e),
+            }
+            match migrate_groups(std::mem::take(&mut coin.groups)) {
+                Ok(g) => coin.groups = g,
+                Err(e) => errors.push(e),
+            }
+        }
+        for close in inst.mission.closes.values_mut() {
+            let gnum = close.group.split('@').next().unwrap_or(&close.group);
+            match map_id(gnum) {
+                Ok(gid) => close.group = gid,
+                Err(e) => errors.push(e),
+            }
+            match map_id(&close.from) {
+                Ok(fid) => close.from = fid,
+                Err(e) => errors.push(e),
+            }
+        }
+        let old_traces = std::mem::take(&mut inst.mission.traces);
+        for (k, lines) in old_traces {
+            let (num, coin) = k.split_once('@').map_or((k.as_str(), None), |(n, c)| (n, Some(c)));
+            match map_id(num) {
+                Ok(id) => match coin {
+                    Some(word) => {
+                        inst.mission.coins.entry(word.to_string()).or_default().traces.insert(id, lines);
+                    }
+                    None => {
+                        inst.mission.traces.insert(id, lines);
+                    }
+                },
+                Err(e) => errors.push(e),
+            }
+        }
+        for fill in inst.fills.values_mut() {
+            if !fill.block.is_empty() && fill.block_id.is_none() {
+                let num = fill.block.split('@').next().unwrap_or(&fill.block);
+                match map_id(num) {
+                    Ok(id) => fill.block_id = Some(id),
+                    Err(e) => errors.push(e),
+                }
+            }
+        }
+        for open in inst.asks.values_mut() {
+            if !open.block.is_empty() && open.block != "-" && open.block_id.is_none() {
+                let num = open.block.split('@').next().unwrap_or(&open.block);
+                match map_id(num) {
+                    Ok(id) => open.block_id = Some(id),
+                    Err(e) => errors.push(e),
+                }
+            }
+        }
+        for (b, _) in inst.no_stop.causes.values_mut() {
+            let num = b.split('@').next().unwrap_or(b);
+            if let Ok(id) = map_id(num) {
+                *b = id;
+            }
+        }
+    }
+    for ask in &mut save.outbox {
+        if ask.block != "-" && ask.block_id.is_none() {
+            let is_missed = ask.body.get("type").and_then(Json::as_str) == Some("connection.missed");
+            if !is_missed {
+                let num = ask.block.split('@').next().unwrap_or(&ask.block);
+                match map_id(num) {
+                    Ok(id) => ask.block_id = Some(id),
+                    Err(e) => errors.push(e),
+                }
+            }
+        }
+    }
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    save.version = 2;
+    validate_groups(tree, save)
+}
+
+fn validate_groups(tree: &Tree<Node>, save: &Save) -> Result<(), Vec<String>> {
+    use std::collections::HashMap;
+    let children_of: HashMap<String, Vec<String>> = tree::in_order(tree)
+        .map(|n| (tree::key(n.value()).to_string(), n.children().map(|c| tree::key(c.value()).to_string()).collect()))
+        .collect();
+    let check_groups = |groups: &BTreeMap<String, block::GroupProps>| -> Result<(), String> {
+        for (gid, gp) in groups {
+            let Some(kids) = children_of.get(gid) else {
+                return Err(format!("saved state references unknown group {gid}"));
+            };
+            for child in [&gp.at, &gp.branch, &gp.closing].into_iter().flatten() {
+                if !kids.contains(child) {
+                    return Err(format!("saved group {gid} references unknown child {child}"));
+                }
+            }
+        }
+        Ok(())
+    };
+    for inst in save.missions.values() {
+        check_groups(&inst.mission.groups).map_err(|e| vec![e])?;
+        for coin in inst.mission.coins.values() {
+            check_groups(&coin.groups).map_err(|e| vec![e])?;
+        }
+    }
+    Ok(())
 }

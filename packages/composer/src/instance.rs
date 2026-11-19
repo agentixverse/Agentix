@@ -25,6 +25,7 @@ pub const VALUE_BYTES: usize = 1024 * 1024;
 /// When a block passes: each `keep` formula is run on the pass's snapshot and written to its own store. A
 /// formula that can't say, or a value over 1 MiB, leaves that value as it was, and the trace says why.
 pub fn keep(run: &mut Run, id: NodeId) {
+    let bkey = crate::tree::key(run.node(id)).to_string();
     let number = run.node(id).number.clone();
     let Some(keep) = run.json(id).get("keep").and_then(Value::as_object).cloned() else { return };
     for (at, (key, f)) in keep.iter().enumerate() {
@@ -36,7 +37,7 @@ pub fn keep(run: &mut Run, id: NodeId) {
         match run.formula(id, text, Wants::Any) {
             Ok(v) if v.to_string().len() > VALUE_BYTES => run.trace.push(format!("{number} can't keep {key}: {} bytes of JSON, over {VALUE_BYTES}", v.to_string().len())),
             Ok(v) => {
-                let store = &mut run.props(&number).store;
+                let store = &mut run.props(&bkey).store;
                 if !store.is_object() {
                     *store = Value::Object(Default::default());
                 }
@@ -59,6 +60,8 @@ pub struct Fill {
     /// The block that asked, with its coin's word in a copy.
     #[serde(default)]
     pub block: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block_id: Option<String>,
 }
 
 /// Where one of the mission's asks to the door stands, by its id, from the door's own answers (order rule 10; runtime Fields,
@@ -78,6 +81,8 @@ pub struct OpenAsk {
     /// The block that asked, with its coin's word in a copy: what a report names.
     #[serde(default)]
     pub block: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block_id: Option<String>,
 }
 
 /// A holding with no stop resting (decision 50; overview rule 12): why, by coin, and the coins reported since a stop last rested.
@@ -198,9 +203,9 @@ impl Instance {
             }
             // What decision 50 names: a stop refused or failed, tries spent, a late fill; or else, at the end of the cycle that held
             // the coin, its stop not reached (behind a gate that hasn't opened).
-            let unknown = stops().find(|a| a.status == AskStatus::Unknown).map(|a| (a.block.clone(), "stop unknown (no answer from the door)".to_string()));
+            let unknown = stops().find(|a| a.status == AskStatus::Unknown).map(|a| (a.block_id.clone().unwrap_or_else(|| a.block.clone()), "stop unknown (no answer from the door)".to_string()));
             let (block, why) = self.no_stop.causes.get(&coin).cloned().or(unknown).unwrap_or_else(|| {
-                let block = self.fills.values().rev().find(|f| f.coin == coin && f.side == "buy" && !f.block.is_empty()).map(|f| f.block.clone()).unwrap_or_else(|| "1".into());
+                let block = self.fills.values().rev().find(|f| f.coin == coin && f.side == "buy" && !f.block.is_empty()).map(|f| f.block_id.clone().unwrap_or_else(|| f.block.clone())).unwrap_or_else(|| "1".into());
                 (block, "stop not reached: its entry filled, and the pass hasn't sent its stop".into())
             });
             self.no_stop.reported.insert(coin.clone());

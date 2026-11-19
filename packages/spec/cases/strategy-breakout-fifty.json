@@ -252,7 +252,8 @@
               {
                 "type": "logic",
                 "title": "breakout",
-                "pass": "majors.body[0].close > sma50.body"
+                "pass": "majors.body[0].close > sma50.body",
+                "id": "n_1_1_1"
               },
               {
                 "type": "order",
@@ -279,9 +280,11 @@
                   "catch": {
                     "retry": 3
                   }
-                }
+                },
+                "id": "n_1_1_2"
               }
-            ]
+            ],
+            "id": "n_1_1"
           },
           {
             "type": "logic",
@@ -296,9 +299,11 @@
                 "active",
                 true
               ]
-            ]
+            ],
+            "id": "n_1_2"
           }
-        ]
+        ],
+        "id": "n_1"
       }
     },
     "fits": true

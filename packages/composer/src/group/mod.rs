@@ -53,7 +53,7 @@ pub fn pass(doc: &Value, tree: &Tree<Node>, programs: &crate::formula::Programs,
     each::settle(&mut run);
     when::settle_closes(&mut run);
     let root = tree.root().id();
-    if walk(&mut run, root) == Flow::Passed && !run.m.groups.get(&tree.root().value().number).is_some_and(|g| g.failed) {
+    if walk(&mut run, root) == Flow::Passed && !run.m.groups.get(crate::tree::key(tree.root().value())).is_some_and(|g| g.failed) {
         // The top starts again (blocks "States"); its blocks run on the next event.
         run.trace.push("1 starts again: its last child passed".into());
         start(&mut run, root);
@@ -79,15 +79,15 @@ pub fn walk(run: &mut Run, id: NodeId) -> Flow {
 /// A group's turn in the pass's own state, or in the coin's copy the pass is in.
 pub fn walk_group(run: &mut Run, id: NodeId) -> Flow {
     let node = run.node(id);
-    let number = node.number.clone();
-    let g = run.group(&number).clone();
+    let key = crate::tree::key(node).to_string();
+    let g = run.group(&key).clone();
     if g.failed {
         return Flow::Failed;
     }
     if !g.started {
         start(run, id);
     }
-    if run.group(&number).done {
+    if run.group(&key).done {
         return Flow::Passed;
     }
     let flow = match node.kind.as_deref() {
@@ -95,11 +95,11 @@ pub fn walk_group(run: &mut Run, id: NodeId) -> Flow {
         Some("if") => when::walk(run, id),
         _ => line::walk(run, id),
     };
-    if run.group(&number).failed {
+    if run.group(&key).failed {
         return Flow::Failed;
     }
-    if flow == Flow::Passed || run.group(&number).done {
-        run.group(&number).done = true;
+    if flow == Flow::Passed || run.group(&key).done {
+        run.group(&key).done = true;
         return Flow::Passed;
     }
     flow
@@ -122,14 +122,15 @@ pub fn start(run: &mut Run, id: NodeId) {
 /// A group starts again from its beginning, and so do its children that it starts first.
 pub fn start_group(run: &mut Run, id: NodeId) {
     let node = run.node(id);
-    let number = node.number.clone();
-    *run.group(&number) = Default::default();
-    run.group(&number).started = true;
+    let key = crate::tree::key(node).to_string();
+    *run.group(&key) = Default::default();
+    run.group(&key).started = true;
     match node.kind.as_deref() {
         Some("all") => all::start(run, id),
         Some("if") => {}
         _ => {
             if let Some(first) = run.tree.get(id).unwrap().first_child().map(|c| c.id()) {
+                run.group(&key).at = Some(crate::tree::key(run.node(first)).to_string());
                 start(run, first);
             }
         }
@@ -146,14 +147,15 @@ fn commit(run: &mut Run) {
 /// listening or passed is locked. Within the pass's own state, or the coin's copy the pass is in.
 pub fn lock_before(run: &mut Run) {
     for by in std::mem::take(&mut run.no_return) {
+        let by_num = crate::tree::by_key(run.tree, &by).map(|n| n.value().number.clone()).unwrap_or_else(|| by.clone());
         let before: Vec<String> = crate::tree::in_order(run.tree)
-            .take_while(|n| n.value().number != by)
+            .take_while(|n| crate::tree::key(n.value()) != by)
             .filter(|n| block::is_block(n.value()))
-            .map(|n| n.value().number.clone())
+            .map(|n| crate::tree::key(n.value()).to_string())
             .collect();
-        for number in before {
-            if matches!(run.m.state(&number), State::Idle | State::Listening | State::Passed) {
-                run.moved(&number, State::Locked, &format!("{by} has no_return and passed"));
+        for key in before {
+            if matches!(run.m.state(&key), State::Idle | State::Listening | State::Passed) {
+                run.moved(&key, State::Locked, &format!("{by_num} has no_return and passed"));
             }
         }
     }
@@ -162,10 +164,10 @@ pub fn lock_before(run: &mut Run) {
 /// Every block under a node that is still `listening` moves to `idle`: it won't be run, so it mustn't say it
 /// listens (blocks "States": its `all` ends, or its `if` takes another branch).
 pub fn stop(run: &mut Run, id: NodeId, why: &str) {
-    let under: Vec<String> = run.tree.get(id).unwrap().descendants().filter(|n| block::is_block(n.value())).map(|n| n.value().number.clone()).collect();
-    for number in under {
-        if run.m.state(&number) == State::Listening {
-            run.moved(&number, State::Idle, why);
+    let under: Vec<String> = run.tree.get(id).unwrap().descendants().filter(|n| block::is_block(n.value())).map(|n| crate::tree::key(n.value()).to_string()).collect();
+    for key in under {
+        if run.m.state(&key) == State::Listening {
+            run.moved(&key, State::Idle, why);
         }
     }
 }

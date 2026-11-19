@@ -13,7 +13,7 @@ An `order` block asks the door to place one order. Its fields are exactly the or
 
 {/* schema: block.json */}
 ```json A market buy
-{ "type": "order", "title": "buy", "via": "venue",
+{ "id": "ex_17", "type": "order", "title": "buy", "via": "venue",
   "fields": { "side": "buy", "type": "market", "qty": { "cel": "size" } } }
 ```
 
@@ -42,7 +42,7 @@ An entry with a stop the venue places when it fills:
 
 {/* schema: block.json */}
 ```json An entry with a stop the venue places when it fills
-{ "type": "order", "title": "buy", "via": "venue", "bound": "once",
+{ "id": "ex_18", "type": "order", "title": "buy", "via": "venue", "bound": "once",
   "fields": { "side": "buy", "type": "limit", "price": "142.50",
               "qty": { "cel": "size" },
               "stop_loss": { "trigger_price": "138.00" } },
@@ -53,7 +53,7 @@ A stop as its own order block, and a close:
 
 {/* schema: block.json */}
 ```json A stop as its own order block
-{ "type": "order", "title": "stop 2 atr", "via": "venue",
+{ "id": "ex_19", "type": "order", "title": "stop 2 atr", "via": "venue",
   "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "size" },
               "trigger_price": { "cel": "sol.body.bars[0].close - 2.0 * atr14.body" } },
   "ask": { "deadline": "30s", "catch": { "retry": 3 } } }
@@ -61,7 +61,7 @@ A stop as its own order block, and a close:
 
 {/* schema: block.json */}
 ```json A close
-{ "type": "order", "title": "sell", "via": "venue",
+{ "id": "ex_20", "type": "order", "title": "sell", "via": "venue",
   "fields": { "side": "sell", "type": "market", "qty": { "cel": "size" } },
   "ask": { "deadline": "30s", "catch": { "retry": 3 } } }
 ```

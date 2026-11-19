@@ -139,6 +139,8 @@ pub struct Ask {
     pub id: String,
     pub mission: i64,
     pub block: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block_id: Option<String>,
     pub to: To,
     pub body: Value,
 }
@@ -159,6 +161,10 @@ pub struct Gather {
 pub struct Line {
     pub mission: i64,
     pub block: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coin: Option<String>,
     pub from: crate::block::State,
     pub to: crate::block::State,
 }

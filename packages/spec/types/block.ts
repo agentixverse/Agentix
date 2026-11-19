@@ -95,6 +95,10 @@ export interface Logic {
    * Asks you for a go or no-go, in place of the scout.
    */
   asks_user?: "go";
+  /**
+   * The node's stable id, unique in the file.
+   */
+  id?: string;
 }
 export interface Listen {
   /**
@@ -186,6 +190,10 @@ export interface Listen {
    * Tell the scout when it passes.
    */
   notify?: true;
+  /**
+   * The node's stable id, unique in the file.
+   */
+  id?: string;
 }
 export interface Order {
   /**
@@ -280,6 +288,10 @@ export interface Order {
   expect?: {
     [k: string]: ARange;
   };
+  /**
+   * The node's stable id, unique in the file.
+   */
+  id?: string;
 }
 export interface MarketByQuantity {
   /**

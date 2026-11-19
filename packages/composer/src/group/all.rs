@@ -10,8 +10,8 @@ use crate::block::{cross, Run};
 use ego_tree::NodeId;
 
 pub fn start(run: &mut Run, id: NodeId) {
-    let number = run.node(id).number.clone();
-    run.group(&number).any = !run.holds() && !run.in_flight();
+    let key = crate::tree::key(run.node(id)).to_string();
+    run.group(&key).any = !run.holds() && !run.in_flight();
     let kids: Vec<NodeId> = run.tree.get(id).unwrap().children().map(|c| c.id()).collect();
     for k in kids {
         start_node(run, k);
@@ -19,6 +19,7 @@ pub fn start(run: &mut Run, id: NodeId) {
 }
 
 pub fn walk(run: &mut Run, id: NodeId) -> Flow {
+    let key = crate::tree::key(run.node(id)).to_string();
     let number = run.node(id).number.clone();
     let kids: Vec<NodeId> = run.tree.get(id).unwrap().children().map(|c| c.id()).collect();
     let mut any_passed = false;
@@ -43,7 +44,7 @@ pub fn walk(run: &mut Run, id: NodeId) -> Flow {
         }
     }
     (run.visible_blocks, run.visible_coins) = baseline;
-    let any = run.group(&number).any;
+    let any = run.group(&key).any;
     let out = !run.holds() && !run.in_flight();
     if (any && any_passed) || (!any && out) {
         run.trace.push(format!("{number} ends: {}", if any { "a child passed, and it started holding nothing" } else { "the trade it guards is out" }));

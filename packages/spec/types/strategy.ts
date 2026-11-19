@@ -209,6 +209,10 @@ export interface Line {
    * @minItems 1
    */
   children: [Node, ...Node[]];
+  /**
+   * The node's stable id, unique in the file.
+   */
+  id?: string;
 }
 export interface Logic {
   /**
@@ -300,6 +304,10 @@ export interface Logic {
    * Asks you for a go or no-go, in place of the scout.
    */
   asks_user?: "go";
+  /**
+   * The node's stable id, unique in the file.
+   */
+  id?: string;
 }
 export interface Listen {
   /**
@@ -391,6 +399,10 @@ export interface Listen {
    * Tell the scout when it passes.
    */
   notify?: true;
+  /**
+   * The node's stable id, unique in the file.
+   */
+  id?: string;
 }
 export interface Order {
   /**
@@ -485,6 +497,10 @@ export interface Order {
   expect?: {
     [k: string]: ARange;
   };
+  /**
+   * The node's stable id, unique in the file.
+   */
+  id?: string;
 }
 export interface MarketByQuantity {
   /**
@@ -1301,6 +1317,10 @@ export interface If {
        * @minItems 1
        */
       children: [Node, ...Node[]];
+      /**
+       * The node's stable id, unique in the file.
+       */
+      id?: string;
     },
     {
       /**
@@ -1315,6 +1335,10 @@ export interface If {
        * @minItems 1
        */
       children: [Node, ...Node[]];
+      /**
+       * The node's stable id, unique in the file.
+       */
+      id?: string;
     },
     ...{
       /**
@@ -1329,8 +1353,16 @@ export interface If {
        * @minItems 1
        */
       children: [Node, ...Node[]];
+      /**
+       * The node's stable id, unique in the file.
+       */
+      id?: string;
     }[]
   ];
+  /**
+   * The node's stable id, unique in the file.
+   */
+  id?: string;
 }
 export interface All {
   /**
@@ -1358,4 +1390,8 @@ export interface All {
    * @minItems 1
    */
   children: [Node, ...Node[]];
+  /**
+   * The node's stable id, unique in the file.
+   */
+  id?: string;
 }

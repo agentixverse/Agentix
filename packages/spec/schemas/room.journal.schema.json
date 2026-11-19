@@ -952,6 +952,11 @@
                 "scout",
                 "user"
               ]
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The block's stable id."
             }
           },
           "required": [
@@ -1094,6 +1099,11 @@
                 "error"
               ],
               "description": "Why it gave no answer: a missing connection (`missing`), a deadline (`deadline`), a gap (`gap`), or an error (`error`)."
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The block's stable id."
             }
           },
           "required": [
@@ -1259,6 +1269,11 @@
               },
               "additionalProperties": {},
               "description": "What it read, marked as evidence."
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The block's stable id."
             }
           },
           "required": [
@@ -1401,6 +1416,11 @@
               },
               "additionalProperties": {},
               "description": "What it read, marked as evidence."
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The block's stable id."
             }
           },
           "required": [

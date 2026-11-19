@@ -51,6 +51,16 @@
             ],
             "title": "block state",
             "description": "Its state when the cycle committed."
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The block's stable id."
+          },
+          "coin": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The coin word when the block is in a copy."
           }
         },
         "required": [

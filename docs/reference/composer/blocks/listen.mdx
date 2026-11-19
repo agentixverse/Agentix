@@ -13,7 +13,7 @@ A `listen` block reacts when its event arrives: it notifies the scout, lets the 
 
 {/* schema: block.json */}
 ```json A news exit that tells the scout
-{ "type": "listen", "title": "bad news", "on": "news", "notify": true,
+{ "id": "ex_16", "type": "listen", "title": "bad news", "on": "news", "notify": true,
   "pass": "news.body.score < -0.5",
   "directions": "Tell me what the news was." }
 ```

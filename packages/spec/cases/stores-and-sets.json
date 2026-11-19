@@ -65,7 +65,8 @@
             {
               "type": "logic",
               "title": "breakout",
-              "pass": "sol.body[0].close > sma50.body"
+              "pass": "sol.body[0].close > sma50.body",
+              "id": "n_1_1"
             },
             {
               "type": "logic",
@@ -75,7 +76,8 @@
               "ask": {
                 "deadline": "20s",
                 "catch": "up"
-              }
+              },
+              "id": "n_1_2"
             },
             {
               "type": "order",
@@ -98,7 +100,8 @@
                   "retry": 3
                 }
               },
-              "no_return": true
+              "no_return": true,
+              "id": "n_1_3"
             },
             {
               "type": "all",
@@ -123,7 +126,8 @@
                     "catch": {
                       "retry": 3
                     }
-                  }
+                  },
+                  "id": "n_1_4_1"
                 },
                 {
                   "type": "line",
@@ -131,7 +135,8 @@
                     {
                       "type": "logic",
                       "title": "lost trend",
-                      "pass": "sol.body[0].close < sma50.body"
+                      "pass": "sol.body[0].close < sma50.body",
+                      "id": "n_1_4_2_1"
                     },
                     {
                       "type": "order",
@@ -149,9 +154,11 @@
                         "catch": {
                           "retry": 3
                         }
-                      }
+                      },
+                      "id": "n_1_4_2_2"
                     }
-                  ]
+                  ],
+                  "id": "n_1_4_2"
                 },
                 {
                   "type": "line",
@@ -162,7 +169,8 @@
                       "on": "news",
                       "notify": true,
                       "pass": "news.body[0].score < -0.5",
-                      "directions": "Tell me what the news was."
+                      "directions": "Tell me what the news was.",
+                      "id": "n_1_4_3_1"
                     },
                     {
                       "type": "order",
@@ -180,13 +188,17 @@
                         "catch": {
                           "retry": 3
                         }
-                      }
+                      },
+                      "id": "n_1_4_3_2"
                     }
-                  ]
+                  ],
+                  "id": "n_1_4_3"
                 }
-              ]
+              ],
+              "id": "n_1_4"
             }
-          ]
+          ],
+          "id": "n_1"
         }
       },
       "surface": {
@@ -364,7 +376,8 @@
             {
               "type": "logic",
               "title": "breakout",
-              "pass": "sol.body[0].close > sma50.body"
+              "pass": "sol.body[0].close > sma50.body",
+              "id": "n_1_1"
             },
             {
               "type": "logic",
@@ -374,7 +387,8 @@
               "ask": {
                 "deadline": "20s",
                 "catch": "up"
-              }
+              },
+              "id": "n_1_2"
             },
             {
               "type": "order",
@@ -397,9 +411,11 @@
                   "retry": 3
                 }
               },
-              "no_return": true
+              "no_return": true,
+              "id": "n_1_3"
             }
-          ]
+          ],
+          "id": "n_1"
         }
       },
       "surface": {
@@ -578,7 +594,8 @@
             {
               "type": "logic",
               "title": "breakout",
-              "pass": "sol.body[0].close > sma50.body"
+              "pass": "sol.body[0].close > sma50.body",
+              "id": "n_1_1"
             },
             {
               "type": "logic",
@@ -588,7 +605,8 @@
               "ask": {
                 "deadline": "20s",
                 "catch": "up"
-              }
+              },
+              "id": "n_1_2"
             },
             {
               "type": "order",
@@ -614,9 +632,11 @@
                   "retry": 3
                 }
               },
-              "no_return": true
+              "no_return": true,
+              "id": "n_1_3"
             }
-          ]
+          ],
+          "id": "n_1"
         }
       },
       "surface": {
@@ -793,7 +813,8 @@
             {
               "type": "logic",
               "title": "breakout",
-              "pass": "sol.body[0].close > sma50.body"
+              "pass": "sol.body[0].close > sma50.body",
+              "id": "n_1_1"
             },
             {
               "type": "logic",
@@ -803,7 +824,8 @@
               "ask": {
                 "deadline": "20s",
                 "catch": "up"
-              }
+              },
+              "id": "n_1_2"
             },
             {
               "type": "order",
@@ -820,7 +842,8 @@
                   "cel": "size"
                 }
               },
-              "no_return": true
+              "no_return": true,
+              "id": "n_1_3"
             },
             {
               "type": "all",
@@ -845,7 +868,8 @@
                     "catch": {
                       "retry": 3
                     }
-                  }
+                  },
+                  "id": "n_1_4_1"
                 },
                 {
                   "type": "line",
@@ -853,7 +877,8 @@
                     {
                       "type": "logic",
                       "title": "lost trend",
-                      "pass": "sol.body[0].close < sma50.body"
+                      "pass": "sol.body[0].close < sma50.body",
+                      "id": "n_1_4_2_1"
                     },
                     {
                       "type": "order",
@@ -871,9 +896,11 @@
                         "catch": {
                           "retry": 3
                         }
-                      }
+                      },
+                      "id": "n_1_4_2_2"
                     }
-                  ]
+                  ],
+                  "id": "n_1_4_2"
                 },
                 {
                   "type": "line",
@@ -884,7 +911,8 @@
                       "on": "news",
                       "notify": true,
                       "pass": "news.body[0].score < -0.5",
-                      "directions": "Tell me what the news was."
+                      "directions": "Tell me what the news was.",
+                      "id": "n_1_4_3_1"
                     },
                     {
                       "type": "order",
@@ -902,13 +930,17 @@
                         "catch": {
                           "retry": 3
                         }
-                      }
+                      },
+                      "id": "n_1_4_3_2"
                     }
-                  ]
+                  ],
+                  "id": "n_1_4_3"
                 }
-              ]
+              ],
+              "id": "n_1_4"
             }
-          ]
+          ],
+          "id": "n_1"
         }
       },
       "surface": {
@@ -1090,7 +1122,8 @@
               "ask": {
                 "deadline": "10s",
                 "catch": "up"
-              }
+              },
+              "id": "n_1_1"
             },
             {
               "type": "logic",
@@ -1100,7 +1133,8 @@
               "ask": {
                 "deadline": "20s",
                 "catch": "up"
-              }
+              },
+              "id": "n_1_2"
             },
             {
               "type": "order",
@@ -1123,7 +1157,8 @@
                   "retry": 3
                 }
               },
-              "no_return": true
+              "no_return": true,
+              "id": "n_1_3"
             },
             {
               "type": "all",
@@ -1148,7 +1183,8 @@
                     "catch": {
                       "retry": 3
                     }
-                  }
+                  },
+                  "id": "n_1_4_1"
                 },
                 {
                   "type": "line",
@@ -1156,7 +1192,8 @@
                     {
                       "type": "logic",
                       "title": "lost trend",
-                      "pass": "sol.body[0].close < sma50.body"
+                      "pass": "sol.body[0].close < sma50.body",
+                      "id": "n_1_4_2_1"
                     },
                     {
                       "type": "order",
@@ -1174,9 +1211,11 @@
                         "catch": {
                           "retry": 3
                         }
-                      }
+                      },
+                      "id": "n_1_4_2_2"
                     }
-                  ]
+                  ],
+                  "id": "n_1_4_2"
                 },
                 {
                   "type": "line",
@@ -1187,7 +1226,8 @@
                       "on": "news",
                       "notify": true,
                       "pass": "news.body[0].score < -0.5",
-                      "directions": "Tell me what the news was."
+                      "directions": "Tell me what the news was.",
+                      "id": "n_1_4_3_1"
                     },
                     {
                       "type": "order",
@@ -1205,13 +1245,17 @@
                         "catch": {
                           "retry": 3
                         }
-                      }
+                      },
+                      "id": "n_1_4_3_2"
                     }
-                  ]
+                  ],
+                  "id": "n_1_4_3"
                 }
-              ]
+              ],
+              "id": "n_1_4"
             }
-          ]
+          ],
+          "id": "n_1"
         }
       },
       "surface": {
@@ -1390,7 +1434,8 @@
             {
               "type": "logic",
               "title": "breakout",
-              "pass": "sol.body[0].close > sma50.body"
+              "pass": "sol.body[0].close > sma50.body",
+              "id": "n_1_1"
             },
             {
               "type": "logic",
@@ -1402,7 +1447,8 @@
                 "catch": {
                   "back": "buy"
                 }
-              }
+              },
+              "id": "n_1_2"
             },
             {
               "type": "order",
@@ -1425,7 +1471,8 @@
                   "retry": 3
                 }
               },
-              "no_return": true
+              "no_return": true,
+              "id": "n_1_3"
             },
             {
               "type": "all",
@@ -1450,7 +1497,8 @@
                     "catch": {
                       "retry": 3
                     }
-                  }
+                  },
+                  "id": "n_1_4_1"
                 },
                 {
                   "type": "line",
@@ -1458,7 +1506,8 @@
                     {
                       "type": "logic",
                       "title": "lost trend",
-                      "pass": "sol.body[0].close < sma50.body"
+                      "pass": "sol.body[0].close < sma50.body",
+                      "id": "n_1_4_2_1"
                     },
                     {
                       "type": "order",
@@ -1476,9 +1525,11 @@
                         "catch": {
                           "retry": 3
                         }
-                      }
+                      },
+                      "id": "n_1_4_2_2"
                     }
-                  ]
+                  ],
+                  "id": "n_1_4_2"
                 },
                 {
                   "type": "line",
@@ -1489,7 +1540,8 @@
                       "on": "news",
                       "notify": true,
                       "pass": "news.body[0].score < -0.5",
-                      "directions": "Tell me what the news was."
+                      "directions": "Tell me what the news was.",
+                      "id": "n_1_4_3_1"
                     },
                     {
                       "type": "order",
@@ -1507,13 +1559,17 @@
                         "catch": {
                           "retry": 3
                         }
-                      }
+                      },
+                      "id": "n_1_4_3_2"
                     }
-                  ]
+                  ],
+                  "id": "n_1_4_3"
                 }
-              ]
+              ],
+              "id": "n_1_4"
             }
-          ]
+          ],
+          "id": "n_1"
         }
       },
       "surface": {
@@ -1691,7 +1747,8 @@
             {
               "type": "logic",
               "title": "breakout",
-              "pass": "sol.body[0].close > sma50.body"
+              "pass": "sol.body[0].close > sma50.body",
+              "id": "n_1_1"
             },
             {
               "type": "logic",
@@ -1701,7 +1758,8 @@
               "ask": {
                 "deadline": "20s",
                 "catch": "up"
-              }
+              },
+              "id": "n_1_2"
             },
             {
               "type": "order",
@@ -1724,7 +1782,8 @@
                   "back": "breakout"
                 }
               },
-              "no_return": true
+              "no_return": true,
+              "id": "n_1_3"
             },
             {
               "type": "all",
@@ -1749,7 +1808,8 @@
                     "catch": {
                       "retry": 3
                     }
-                  }
+                  },
+                  "id": "n_1_4_1"
                 },
                 {
                   "type": "line",
@@ -1757,7 +1817,8 @@
                     {
                       "type": "logic",
                       "title": "lost trend",
-                      "pass": "sol.body[0].close < sma50.body"
+                      "pass": "sol.body[0].close < sma50.body",
+                      "id": "n_1_4_2_1"
                     },
                     {
                       "type": "order",
@@ -1775,9 +1836,11 @@
                         "catch": {
                           "retry": 3
                         }
-                      }
+                      },
+                      "id": "n_1_4_2_2"
                     }
-                  ]
+                  ],
+                  "id": "n_1_4_2"
                 },
                 {
                   "type": "line",
@@ -1788,7 +1851,8 @@
                       "on": "news",
                       "notify": true,
                       "pass": "news.body[0].score < -0.5",
-                      "directions": "Tell me what the news was."
+                      "directions": "Tell me what the news was.",
+                      "id": "n_1_4_3_1"
                     },
                     {
                       "type": "order",
@@ -1806,13 +1870,17 @@
                         "catch": {
                           "retry": 3
                         }
-                      }
+                      },
+                      "id": "n_1_4_3_2"
                     }
-                  ]
+                  ],
+                  "id": "n_1_4_3"
                 }
-              ]
+              ],
+              "id": "n_1_4"
             }
-          ]
+          ],
+          "id": "n_1"
         }
       },
       "surface": {
@@ -1989,7 +2057,8 @@
             {
               "type": "logic",
               "title": "breakout",
-              "pass": "sol.body[0].close > sma50.body"
+              "pass": "sol.body[0].close > sma50.body",
+              "id": "n_1_1"
             },
             {
               "type": "logic",
@@ -1999,7 +2068,8 @@
               "ask": {
                 "deadline": "20s",
                 "catch": "up"
-              }
+              },
+              "id": "n_1_2"
             },
             {
               "type": "order",
@@ -2029,7 +2099,8 @@
                   "state",
                   "spent"
                 ]
-              ]
+              ],
+              "id": "n_1_3"
             },
             {
               "type": "all",
@@ -2054,7 +2125,8 @@
                     "catch": {
                       "retry": 3
                     }
-                  }
+                  },
+                  "id": "n_1_4_1"
                 },
                 {
                   "type": "line",
@@ -2062,7 +2134,8 @@
                     {
                       "type": "logic",
                       "title": "lost trend",
-                      "pass": "sol.body[0].close < sma50.body"
+                      "pass": "sol.body[0].close < sma50.body",
+                      "id": "n_1_4_2_1"
                     },
                     {
                       "type": "order",
@@ -2080,9 +2153,11 @@
                         "catch": {
                           "retry": 3
                         }
-                      }
+                      },
+                      "id": "n_1_4_2_2"
                     }
-                  ]
+                  ],
+                  "id": "n_1_4_2"
                 },
                 {
                   "type": "line",
@@ -2093,7 +2168,8 @@
                       "on": "news",
                       "notify": true,
                       "pass": "news.body[0].score < -0.5",
-                      "directions": "Tell me what the news was."
+                      "directions": "Tell me what the news was.",
+                      "id": "n_1_4_3_1"
                     },
                     {
                       "type": "order",
@@ -2111,13 +2187,17 @@
                         "catch": {
                           "retry": 3
                         }
-                      }
+                      },
+                      "id": "n_1_4_3_2"
                     }
-                  ]
+                  ],
+                  "id": "n_1_4_3"
                 }
-              ]
+              ],
+              "id": "n_1_4"
             }
-          ]
+          ],
+          "id": "n_1"
         }
       },
       "surface": {
@@ -2295,7 +2375,8 @@
             {
               "type": "logic",
               "title": "breakout",
-              "pass": "sol.body[0].close > sma50.body"
+              "pass": "sol.body[0].close > sma50.body",
+              "id": "n_1_1"
             },
             {
               "type": "logic",
@@ -2305,7 +2386,8 @@
               "ask": {
                 "deadline": "20s",
                 "catch": "up"
-              }
+              },
+              "id": "n_1_2"
             },
             {
               "type": "order",
@@ -2335,7 +2417,8 @@
                   "active",
                   "no"
                 ]
-              ]
+              ],
+              "id": "n_1_3"
             },
             {
               "type": "all",
@@ -2360,7 +2443,8 @@
                     "catch": {
                       "retry": 3
                     }
-                  }
+                  },
+                  "id": "n_1_4_1"
                 },
                 {
                   "type": "line",
@@ -2368,7 +2452,8 @@
                     {
                       "type": "logic",
                       "title": "lost trend",
-                      "pass": "sol.body[0].close < sma50.body"
+                      "pass": "sol.body[0].close < sma50.body",
+                      "id": "n_1_4_2_1"
                     },
                     {
                       "type": "order",
@@ -2386,9 +2471,11 @@
                         "catch": {
                           "retry": 3
                         }
-                      }
+                      },
+                      "id": "n_1_4_2_2"
                     }
-                  ]
+                  ],
+                  "id": "n_1_4_2"
                 },
                 {
                   "type": "line",
@@ -2399,7 +2486,8 @@
                       "on": "news",
                       "notify": true,
                       "pass": "news.body[0].score < -0.5",
-                      "directions": "Tell me what the news was."
+                      "directions": "Tell me what the news was.",
+                      "id": "n_1_4_3_1"
                     },
                     {
                       "type": "order",
@@ -2417,13 +2505,17 @@
                         "catch": {
                           "retry": 3
                         }
-                      }
+                      },
+                      "id": "n_1_4_3_2"
                     }
-                  ]
+                  ],
+                  "id": "n_1_4_3"
                 }
-              ]
+              ],
+              "id": "n_1_4"
             }
-          ]
+          ],
+          "id": "n_1"
         }
       },
       "surface": {
@@ -2668,7 +2760,8 @@
                 "k62": "sol.body[0].close",
                 "k63": "sol.body[0].close",
                 "k64": "sol.body[0].close"
-              }
+              },
+              "id": "n_1_1"
             },
             {
               "type": "logic",
@@ -2678,7 +2771,8 @@
               "ask": {
                 "deadline": "20s",
                 "catch": "up"
-              }
+              },
+              "id": "n_1_2"
             },
             {
               "type": "order",
@@ -2701,7 +2795,8 @@
                   "retry": 3
                 }
               },
-              "no_return": true
+              "no_return": true,
+              "id": "n_1_3"
             },
             {
               "type": "all",
@@ -2726,7 +2821,8 @@
                     "catch": {
                       "retry": 3
                     }
-                  }
+                  },
+                  "id": "n_1_4_1"
                 },
                 {
                   "type": "line",
@@ -2734,7 +2830,8 @@
                     {
                       "type": "logic",
                       "title": "lost trend",
-                      "pass": "sol.body[0].close < sma50.body"
+                      "pass": "sol.body[0].close < sma50.body",
+                      "id": "n_1_4_2_1"
                     },
                     {
                       "type": "order",
@@ -2752,9 +2849,11 @@
                         "catch": {
                           "retry": 3
                         }
-                      }
+                      },
+                      "id": "n_1_4_2_2"
                     }
-                  ]
+                  ],
+                  "id": "n_1_4_2"
                 },
                 {
                   "type": "line",
@@ -2765,7 +2864,8 @@
                       "on": "news",
                       "notify": true,
                       "pass": "news.body[0].score < -0.5",
-                      "directions": "Tell me what the news was."
+                      "directions": "Tell me what the news was.",
+                      "id": "n_1_4_3_1"
                     },
                     {
                       "type": "order",
@@ -2783,13 +2883,17 @@
                         "catch": {
                           "retry": 3
                         }
-                      }
+                      },
+                      "id": "n_1_4_3_2"
                     }
-                  ]
+                  ],
+                  "id": "n_1_4_3"
                 }
-              ]
+              ],
+              "id": "n_1_4"
             }
-          ]
+          ],
+          "id": "n_1"
         }
       },
       "surface": {
@@ -2967,2507 +3071,3008 @@
             {
               "type": "logic",
               "title": "w0",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_1"
             },
             {
               "type": "logic",
               "title": "w1",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_2"
             },
             {
               "type": "logic",
               "title": "w2",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_3"
             },
             {
               "type": "logic",
               "title": "w3",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_4"
             },
             {
               "type": "logic",
               "title": "w4",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_5"
             },
             {
               "type": "logic",
               "title": "w5",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_6"
             },
             {
               "type": "logic",
               "title": "w6",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_7"
             },
             {
               "type": "logic",
               "title": "w7",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_8"
             },
             {
               "type": "logic",
               "title": "w8",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_9"
             },
             {
               "type": "logic",
               "title": "w9",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_10"
             },
             {
               "type": "logic",
               "title": "w10",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_11"
             },
             {
               "type": "logic",
               "title": "w11",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_12"
             },
             {
               "type": "logic",
               "title": "w12",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_13"
             },
             {
               "type": "logic",
               "title": "w13",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_14"
             },
             {
               "type": "logic",
               "title": "w14",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_15"
             },
             {
               "type": "logic",
               "title": "w15",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_16"
             },
             {
               "type": "logic",
               "title": "w16",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_17"
             },
             {
               "type": "logic",
               "title": "w17",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_18"
             },
             {
               "type": "logic",
               "title": "w18",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_19"
             },
             {
               "type": "logic",
               "title": "w19",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_20"
             },
             {
               "type": "logic",
               "title": "w20",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_21"
             },
             {
               "type": "logic",
               "title": "w21",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_22"
             },
             {
               "type": "logic",
               "title": "w22",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_23"
             },
             {
               "type": "logic",
               "title": "w23",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_24"
             },
             {
               "type": "logic",
               "title": "w24",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_25"
             },
             {
               "type": "logic",
               "title": "w25",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_26"
             },
             {
               "type": "logic",
               "title": "w26",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_27"
             },
             {
               "type": "logic",
               "title": "w27",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_28"
             },
             {
               "type": "logic",
               "title": "w28",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_29"
             },
             {
               "type": "logic",
               "title": "w29",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_30"
             },
             {
               "type": "logic",
               "title": "w30",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_31"
             },
             {
               "type": "logic",
               "title": "w31",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_32"
             },
             {
               "type": "logic",
               "title": "w32",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_33"
             },
             {
               "type": "logic",
               "title": "w33",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_34"
             },
             {
               "type": "logic",
               "title": "w34",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_35"
             },
             {
               "type": "logic",
               "title": "w35",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_36"
             },
             {
               "type": "logic",
               "title": "w36",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_37"
             },
             {
               "type": "logic",
               "title": "w37",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_38"
             },
             {
               "type": "logic",
               "title": "w38",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_39"
             },
             {
               "type": "logic",
               "title": "w39",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_40"
             },
             {
               "type": "logic",
               "title": "w40",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_41"
             },
             {
               "type": "logic",
               "title": "w41",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_42"
             },
             {
               "type": "logic",
               "title": "w42",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_43"
             },
             {
               "type": "logic",
               "title": "w43",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_44"
             },
             {
               "type": "logic",
               "title": "w44",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_45"
             },
             {
               "type": "logic",
               "title": "w45",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_46"
             },
             {
               "type": "logic",
               "title": "w46",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_47"
             },
             {
               "type": "logic",
               "title": "w47",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_48"
             },
             {
               "type": "logic",
               "title": "w48",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_49"
             },
             {
               "type": "logic",
               "title": "w49",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_50"
             },
             {
               "type": "logic",
               "title": "w50",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_51"
             },
             {
               "type": "logic",
               "title": "w51",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_52"
             },
             {
               "type": "logic",
               "title": "w52",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_53"
             },
             {
               "type": "logic",
               "title": "w53",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_54"
             },
             {
               "type": "logic",
               "title": "w54",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_55"
             },
             {
               "type": "logic",
               "title": "w55",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_56"
             },
             {
               "type": "logic",
               "title": "w56",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_57"
             },
             {
               "type": "logic",
               "title": "w57",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_58"
             },
             {
               "type": "logic",
               "title": "w58",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_59"
             },
             {
               "type": "logic",
               "title": "w59",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_60"
             },
             {
               "type": "logic",
               "title": "w60",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_61"
             },
             {
               "type": "logic",
               "title": "w61",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_62"
             },
             {
               "type": "logic",
               "title": "w62",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_63"
             },
             {
               "type": "logic",
               "title": "w63",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_64"
             },
             {
               "type": "logic",
               "title": "w64",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_65"
             },
             {
               "type": "logic",
               "title": "w65",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_66"
             },
             {
               "type": "logic",
               "title": "w66",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_67"
             },
             {
               "type": "logic",
               "title": "w67",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_68"
             },
             {
               "type": "logic",
               "title": "w68",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_69"
             },
             {
               "type": "logic",
               "title": "w69",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_70"
             },
             {
               "type": "logic",
               "title": "w70",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_71"
             },
             {
               "type": "logic",
               "title": "w71",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_72"
             },
             {
               "type": "logic",
               "title": "w72",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_73"
             },
             {
               "type": "logic",
               "title": "w73",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_74"
             },
             {
               "type": "logic",
               "title": "w74",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_75"
             },
             {
               "type": "logic",
               "title": "w75",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_76"
             },
             {
               "type": "logic",
               "title": "w76",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_77"
             },
             {
               "type": "logic",
               "title": "w77",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_78"
             },
             {
               "type": "logic",
               "title": "w78",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_79"
             },
             {
               "type": "logic",
               "title": "w79",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_80"
             },
             {
               "type": "logic",
               "title": "w80",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_81"
             },
             {
               "type": "logic",
               "title": "w81",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_82"
             },
             {
               "type": "logic",
               "title": "w82",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_83"
             },
             {
               "type": "logic",
               "title": "w83",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_84"
             },
             {
               "type": "logic",
               "title": "w84",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_85"
             },
             {
               "type": "logic",
               "title": "w85",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_86"
             },
             {
               "type": "logic",
               "title": "w86",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_87"
             },
             {
               "type": "logic",
               "title": "w87",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_88"
             },
             {
               "type": "logic",
               "title": "w88",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_89"
             },
             {
               "type": "logic",
               "title": "w89",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_90"
             },
             {
               "type": "logic",
               "title": "w90",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_91"
             },
             {
               "type": "logic",
               "title": "w91",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_92"
             },
             {
               "type": "logic",
               "title": "w92",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_93"
             },
             {
               "type": "logic",
               "title": "w93",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_94"
             },
             {
               "type": "logic",
               "title": "w94",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_95"
             },
             {
               "type": "logic",
               "title": "w95",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_96"
             },
             {
               "type": "logic",
               "title": "w96",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_97"
             },
             {
               "type": "logic",
               "title": "w97",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_98"
             },
             {
               "type": "logic",
               "title": "w98",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_99"
             },
             {
               "type": "logic",
               "title": "w99",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_100"
             },
             {
               "type": "logic",
               "title": "w100",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_101"
             },
             {
               "type": "logic",
               "title": "w101",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_102"
             },
             {
               "type": "logic",
               "title": "w102",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_103"
             },
             {
               "type": "logic",
               "title": "w103",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_104"
             },
             {
               "type": "logic",
               "title": "w104",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_105"
             },
             {
               "type": "logic",
               "title": "w105",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_106"
             },
             {
               "type": "logic",
               "title": "w106",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_107"
             },
             {
               "type": "logic",
               "title": "w107",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_108"
             },
             {
               "type": "logic",
               "title": "w108",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_109"
             },
             {
               "type": "logic",
               "title": "w109",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_110"
             },
             {
               "type": "logic",
               "title": "w110",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_111"
             },
             {
               "type": "logic",
               "title": "w111",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_112"
             },
             {
               "type": "logic",
               "title": "w112",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_113"
             },
             {
               "type": "logic",
               "title": "w113",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_114"
             },
             {
               "type": "logic",
               "title": "w114",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_115"
             },
             {
               "type": "logic",
               "title": "w115",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_116"
             },
             {
               "type": "logic",
               "title": "w116",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_117"
             },
             {
               "type": "logic",
               "title": "w117",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_118"
             },
             {
               "type": "logic",
               "title": "w118",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_119"
             },
             {
               "type": "logic",
               "title": "w119",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_120"
             },
             {
               "type": "logic",
               "title": "w120",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_121"
             },
             {
               "type": "logic",
               "title": "w121",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_122"
             },
             {
               "type": "logic",
               "title": "w122",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_123"
             },
             {
               "type": "logic",
               "title": "w123",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_124"
             },
             {
               "type": "logic",
               "title": "w124",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_125"
             },
             {
               "type": "logic",
               "title": "w125",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_126"
             },
             {
               "type": "logic",
               "title": "w126",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_127"
             },
             {
               "type": "logic",
               "title": "w127",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_128"
             },
             {
               "type": "logic",
               "title": "w128",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_129"
             },
             {
               "type": "logic",
               "title": "w129",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_130"
             },
             {
               "type": "logic",
               "title": "w130",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_131"
             },
             {
               "type": "logic",
               "title": "w131",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_132"
             },
             {
               "type": "logic",
               "title": "w132",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_133"
             },
             {
               "type": "logic",
               "title": "w133",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_134"
             },
             {
               "type": "logic",
               "title": "w134",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_135"
             },
             {
               "type": "logic",
               "title": "w135",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_136"
             },
             {
               "type": "logic",
               "title": "w136",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_137"
             },
             {
               "type": "logic",
               "title": "w137",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_138"
             },
             {
               "type": "logic",
               "title": "w138",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_139"
             },
             {
               "type": "logic",
               "title": "w139",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_140"
             },
             {
               "type": "logic",
               "title": "w140",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_141"
             },
             {
               "type": "logic",
               "title": "w141",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_142"
             },
             {
               "type": "logic",
               "title": "w142",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_143"
             },
             {
               "type": "logic",
               "title": "w143",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_144"
             },
             {
               "type": "logic",
               "title": "w144",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_145"
             },
             {
               "type": "logic",
               "title": "w145",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_146"
             },
             {
               "type": "logic",
               "title": "w146",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_147"
             },
             {
               "type": "logic",
               "title": "w147",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_148"
             },
             {
               "type": "logic",
               "title": "w148",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_149"
             },
             {
               "type": "logic",
               "title": "w149",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_150"
             },
             {
               "type": "logic",
               "title": "w150",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_151"
             },
             {
               "type": "logic",
               "title": "w151",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_152"
             },
             {
               "type": "logic",
               "title": "w152",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_153"
             },
             {
               "type": "logic",
               "title": "w153",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_154"
             },
             {
               "type": "logic",
               "title": "w154",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_155"
             },
             {
               "type": "logic",
               "title": "w155",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_156"
             },
             {
               "type": "logic",
               "title": "w156",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_157"
             },
             {
               "type": "logic",
               "title": "w157",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_158"
             },
             {
               "type": "logic",
               "title": "w158",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_159"
             },
             {
               "type": "logic",
               "title": "w159",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_160"
             },
             {
               "type": "logic",
               "title": "w160",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_161"
             },
             {
               "type": "logic",
               "title": "w161",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_162"
             },
             {
               "type": "logic",
               "title": "w162",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_163"
             },
             {
               "type": "logic",
               "title": "w163",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_164"
             },
             {
               "type": "logic",
               "title": "w164",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_165"
             },
             {
               "type": "logic",
               "title": "w165",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_166"
             },
             {
               "type": "logic",
               "title": "w166",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_167"
             },
             {
               "type": "logic",
               "title": "w167",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_168"
             },
             {
               "type": "logic",
               "title": "w168",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_169"
             },
             {
               "type": "logic",
               "title": "w169",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_170"
             },
             {
               "type": "logic",
               "title": "w170",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_171"
             },
             {
               "type": "logic",
               "title": "w171",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_172"
             },
             {
               "type": "logic",
               "title": "w172",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_173"
             },
             {
               "type": "logic",
               "title": "w173",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_174"
             },
             {
               "type": "logic",
               "title": "w174",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_175"
             },
             {
               "type": "logic",
               "title": "w175",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_176"
             },
             {
               "type": "logic",
               "title": "w176",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_177"
             },
             {
               "type": "logic",
               "title": "w177",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_178"
             },
             {
               "type": "logic",
               "title": "w178",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_179"
             },
             {
               "type": "logic",
               "title": "w179",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_180"
             },
             {
               "type": "logic",
               "title": "w180",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_181"
             },
             {
               "type": "logic",
               "title": "w181",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_182"
             },
             {
               "type": "logic",
               "title": "w182",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_183"
             },
             {
               "type": "logic",
               "title": "w183",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_184"
             },
             {
               "type": "logic",
               "title": "w184",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_185"
             },
             {
               "type": "logic",
               "title": "w185",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_186"
             },
             {
               "type": "logic",
               "title": "w186",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_187"
             },
             {
               "type": "logic",
               "title": "w187",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_188"
             },
             {
               "type": "logic",
               "title": "w188",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_189"
             },
             {
               "type": "logic",
               "title": "w189",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_190"
             },
             {
               "type": "logic",
               "title": "w190",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_191"
             },
             {
               "type": "logic",
               "title": "w191",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_192"
             },
             {
               "type": "logic",
               "title": "w192",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_193"
             },
             {
               "type": "logic",
               "title": "w193",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_194"
             },
             {
               "type": "logic",
               "title": "w194",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_195"
             },
             {
               "type": "logic",
               "title": "w195",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_196"
             },
             {
               "type": "logic",
               "title": "w196",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_197"
             },
             {
               "type": "logic",
               "title": "w197",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_198"
             },
             {
               "type": "logic",
               "title": "w198",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_199"
             },
             {
               "type": "logic",
               "title": "w199",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_200"
             },
             {
               "type": "logic",
               "title": "w200",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_201"
             },
             {
               "type": "logic",
               "title": "w201",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_202"
             },
             {
               "type": "logic",
               "title": "w202",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_203"
             },
             {
               "type": "logic",
               "title": "w203",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_204"
             },
             {
               "type": "logic",
               "title": "w204",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_205"
             },
             {
               "type": "logic",
               "title": "w205",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_206"
             },
             {
               "type": "logic",
               "title": "w206",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_207"
             },
             {
               "type": "logic",
               "title": "w207",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_208"
             },
             {
               "type": "logic",
               "title": "w208",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_209"
             },
             {
               "type": "logic",
               "title": "w209",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_210"
             },
             {
               "type": "logic",
               "title": "w210",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_211"
             },
             {
               "type": "logic",
               "title": "w211",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_212"
             },
             {
               "type": "logic",
               "title": "w212",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_213"
             },
             {
               "type": "logic",
               "title": "w213",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_214"
             },
             {
               "type": "logic",
               "title": "w214",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_215"
             },
             {
               "type": "logic",
               "title": "w215",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_216"
             },
             {
               "type": "logic",
               "title": "w216",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_217"
             },
             {
               "type": "logic",
               "title": "w217",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_218"
             },
             {
               "type": "logic",
               "title": "w218",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_219"
             },
             {
               "type": "logic",
               "title": "w219",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_220"
             },
             {
               "type": "logic",
               "title": "w220",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_221"
             },
             {
               "type": "logic",
               "title": "w221",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_222"
             },
             {
               "type": "logic",
               "title": "w222",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_223"
             },
             {
               "type": "logic",
               "title": "w223",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_224"
             },
             {
               "type": "logic",
               "title": "w224",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_225"
             },
             {
               "type": "logic",
               "title": "w225",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_226"
             },
             {
               "type": "logic",
               "title": "w226",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_227"
             },
             {
               "type": "logic",
               "title": "w227",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_228"
             },
             {
               "type": "logic",
               "title": "w228",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_229"
             },
             {
               "type": "logic",
               "title": "w229",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_230"
             },
             {
               "type": "logic",
               "title": "w230",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_231"
             },
             {
               "type": "logic",
               "title": "w231",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_232"
             },
             {
               "type": "logic",
               "title": "w232",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_233"
             },
             {
               "type": "logic",
               "title": "w233",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_234"
             },
             {
               "type": "logic",
               "title": "w234",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_235"
             },
             {
               "type": "logic",
               "title": "w235",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_236"
             },
             {
               "type": "logic",
               "title": "w236",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_237"
             },
             {
               "type": "logic",
               "title": "w237",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_238"
             },
             {
               "type": "logic",
               "title": "w238",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_239"
             },
             {
               "type": "logic",
               "title": "w239",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_240"
             },
             {
               "type": "logic",
               "title": "w240",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_241"
             },
             {
               "type": "logic",
               "title": "w241",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_242"
             },
             {
               "type": "logic",
               "title": "w242",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_243"
             },
             {
               "type": "logic",
               "title": "w243",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_244"
             },
             {
               "type": "logic",
               "title": "w244",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_245"
             },
             {
               "type": "logic",
               "title": "w245",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_246"
             },
             {
               "type": "logic",
               "title": "w246",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_247"
             },
             {
               "type": "logic",
               "title": "w247",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_248"
             },
             {
               "type": "logic",
               "title": "w248",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_249"
             },
             {
               "type": "logic",
               "title": "w249",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_250"
             },
             {
               "type": "logic",
               "title": "w250",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_251"
             },
             {
               "type": "logic",
               "title": "w251",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_252"
             },
             {
               "type": "logic",
               "title": "w252",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_253"
             },
             {
               "type": "logic",
               "title": "w253",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_254"
             },
             {
               "type": "logic",
               "title": "w254",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_255"
             },
             {
               "type": "logic",
               "title": "w255",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_256"
             },
             {
               "type": "logic",
               "title": "w256",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_257"
             },
             {
               "type": "logic",
               "title": "w257",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_258"
             },
             {
               "type": "logic",
               "title": "w258",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_259"
             },
             {
               "type": "logic",
               "title": "w259",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_260"
             },
             {
               "type": "logic",
               "title": "w260",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_261"
             },
             {
               "type": "logic",
               "title": "w261",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_262"
             },
             {
               "type": "logic",
               "title": "w262",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_263"
             },
             {
               "type": "logic",
               "title": "w263",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_264"
             },
             {
               "type": "logic",
               "title": "w264",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_265"
             },
             {
               "type": "logic",
               "title": "w265",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_266"
             },
             {
               "type": "logic",
               "title": "w266",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_267"
             },
             {
               "type": "logic",
               "title": "w267",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_268"
             },
             {
               "type": "logic",
               "title": "w268",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_269"
             },
             {
               "type": "logic",
               "title": "w269",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_270"
             },
             {
               "type": "logic",
               "title": "w270",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_271"
             },
             {
               "type": "logic",
               "title": "w271",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_272"
             },
             {
               "type": "logic",
               "title": "w272",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_273"
             },
             {
               "type": "logic",
               "title": "w273",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_274"
             },
             {
               "type": "logic",
               "title": "w274",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_275"
             },
             {
               "type": "logic",
               "title": "w275",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_276"
             },
             {
               "type": "logic",
               "title": "w276",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_277"
             },
             {
               "type": "logic",
               "title": "w277",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_278"
             },
             {
               "type": "logic",
               "title": "w278",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_279"
             },
             {
               "type": "logic",
               "title": "w279",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_280"
             },
             {
               "type": "logic",
               "title": "w280",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_281"
             },
             {
               "type": "logic",
               "title": "w281",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_282"
             },
             {
               "type": "logic",
               "title": "w282",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_283"
             },
             {
               "type": "logic",
               "title": "w283",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_284"
             },
             {
               "type": "logic",
               "title": "w284",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_285"
             },
             {
               "type": "logic",
               "title": "w285",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_286"
             },
             {
               "type": "logic",
               "title": "w286",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_287"
             },
             {
               "type": "logic",
               "title": "w287",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_288"
             },
             {
               "type": "logic",
               "title": "w288",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_289"
             },
             {
               "type": "logic",
               "title": "w289",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_290"
             },
             {
               "type": "logic",
               "title": "w290",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_291"
             },
             {
               "type": "logic",
               "title": "w291",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_292"
             },
             {
               "type": "logic",
               "title": "w292",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_293"
             },
             {
               "type": "logic",
               "title": "w293",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_294"
             },
             {
               "type": "logic",
               "title": "w294",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_295"
             },
             {
               "type": "logic",
               "title": "w295",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_296"
             },
             {
               "type": "logic",
               "title": "w296",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_297"
             },
             {
               "type": "logic",
               "title": "w297",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_298"
             },
             {
               "type": "logic",
               "title": "w298",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_299"
             },
             {
               "type": "logic",
               "title": "w299",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_300"
             },
             {
               "type": "logic",
               "title": "w300",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_301"
             },
             {
               "type": "logic",
               "title": "w301",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_302"
             },
             {
               "type": "logic",
               "title": "w302",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_303"
             },
             {
               "type": "logic",
               "title": "w303",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_304"
             },
             {
               "type": "logic",
               "title": "w304",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_305"
             },
             {
               "type": "logic",
               "title": "w305",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_306"
             },
             {
               "type": "logic",
               "title": "w306",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_307"
             },
             {
               "type": "logic",
               "title": "w307",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_308"
             },
             {
               "type": "logic",
               "title": "w308",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_309"
             },
             {
               "type": "logic",
               "title": "w309",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_310"
             },
             {
               "type": "logic",
               "title": "w310",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_311"
             },
             {
               "type": "logic",
               "title": "w311",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_312"
             },
             {
               "type": "logic",
               "title": "w312",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_313"
             },
             {
               "type": "logic",
               "title": "w313",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_314"
             },
             {
               "type": "logic",
               "title": "w314",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_315"
             },
             {
               "type": "logic",
               "title": "w315",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_316"
             },
             {
               "type": "logic",
               "title": "w316",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_317"
             },
             {
               "type": "logic",
               "title": "w317",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_318"
             },
             {
               "type": "logic",
               "title": "w318",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_319"
             },
             {
               "type": "logic",
               "title": "w319",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_320"
             },
             {
               "type": "logic",
               "title": "w320",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_321"
             },
             {
               "type": "logic",
               "title": "w321",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_322"
             },
             {
               "type": "logic",
               "title": "w322",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_323"
             },
             {
               "type": "logic",
               "title": "w323",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_324"
             },
             {
               "type": "logic",
               "title": "w324",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_325"
             },
             {
               "type": "logic",
               "title": "w325",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_326"
             },
             {
               "type": "logic",
               "title": "w326",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_327"
             },
             {
               "type": "logic",
               "title": "w327",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_328"
             },
             {
               "type": "logic",
               "title": "w328",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_329"
             },
             {
               "type": "logic",
               "title": "w329",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_330"
             },
             {
               "type": "logic",
               "title": "w330",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_331"
             },
             {
               "type": "logic",
               "title": "w331",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_332"
             },
             {
               "type": "logic",
               "title": "w332",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_333"
             },
             {
               "type": "logic",
               "title": "w333",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_334"
             },
             {
               "type": "logic",
               "title": "w334",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_335"
             },
             {
               "type": "logic",
               "title": "w335",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_336"
             },
             {
               "type": "logic",
               "title": "w336",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_337"
             },
             {
               "type": "logic",
               "title": "w337",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_338"
             },
             {
               "type": "logic",
               "title": "w338",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_339"
             },
             {
               "type": "logic",
               "title": "w339",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_340"
             },
             {
               "type": "logic",
               "title": "w340",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_341"
             },
             {
               "type": "logic",
               "title": "w341",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_342"
             },
             {
               "type": "logic",
               "title": "w342",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_343"
             },
             {
               "type": "logic",
               "title": "w343",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_344"
             },
             {
               "type": "logic",
               "title": "w344",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_345"
             },
             {
               "type": "logic",
               "title": "w345",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_346"
             },
             {
               "type": "logic",
               "title": "w346",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_347"
             },
             {
               "type": "logic",
               "title": "w347",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_348"
             },
             {
               "type": "logic",
               "title": "w348",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_349"
             },
             {
               "type": "logic",
               "title": "w349",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_350"
             },
             {
               "type": "logic",
               "title": "w350",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_351"
             },
             {
               "type": "logic",
               "title": "w351",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_352"
             },
             {
               "type": "logic",
               "title": "w352",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_353"
             },
             {
               "type": "logic",
               "title": "w353",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_354"
             },
             {
               "type": "logic",
               "title": "w354",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_355"
             },
             {
               "type": "logic",
               "title": "w355",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_356"
             },
             {
               "type": "logic",
               "title": "w356",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_357"
             },
             {
               "type": "logic",
               "title": "w357",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_358"
             },
             {
               "type": "logic",
               "title": "w358",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_359"
             },
             {
               "type": "logic",
               "title": "w359",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_360"
             },
             {
               "type": "logic",
               "title": "w360",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_361"
             },
             {
               "type": "logic",
               "title": "w361",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_362"
             },
             {
               "type": "logic",
               "title": "w362",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_363"
             },
             {
               "type": "logic",
               "title": "w363",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_364"
             },
             {
               "type": "logic",
               "title": "w364",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_365"
             },
             {
               "type": "logic",
               "title": "w365",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_366"
             },
             {
               "type": "logic",
               "title": "w366",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_367"
             },
             {
               "type": "logic",
               "title": "w367",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_368"
             },
             {
               "type": "logic",
               "title": "w368",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_369"
             },
             {
               "type": "logic",
               "title": "w369",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_370"
             },
             {
               "type": "logic",
               "title": "w370",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_371"
             },
             {
               "type": "logic",
               "title": "w371",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_372"
             },
             {
               "type": "logic",
               "title": "w372",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_373"
             },
             {
               "type": "logic",
               "title": "w373",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_374"
             },
             {
               "type": "logic",
               "title": "w374",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_375"
             },
             {
               "type": "logic",
               "title": "w375",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_376"
             },
             {
               "type": "logic",
               "title": "w376",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_377"
             },
             {
               "type": "logic",
               "title": "w377",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_378"
             },
             {
               "type": "logic",
               "title": "w378",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_379"
             },
             {
               "type": "logic",
               "title": "w379",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_380"
             },
             {
               "type": "logic",
               "title": "w380",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_381"
             },
             {
               "type": "logic",
               "title": "w381",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_382"
             },
             {
               "type": "logic",
               "title": "w382",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_383"
             },
             {
               "type": "logic",
               "title": "w383",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_384"
             },
             {
               "type": "logic",
               "title": "w384",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_385"
             },
             {
               "type": "logic",
               "title": "w385",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_386"
             },
             {
               "type": "logic",
               "title": "w386",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_387"
             },
             {
               "type": "logic",
               "title": "w387",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_388"
             },
             {
               "type": "logic",
               "title": "w388",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_389"
             },
             {
               "type": "logic",
               "title": "w389",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_390"
             },
             {
               "type": "logic",
               "title": "w390",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_391"
             },
             {
               "type": "logic",
               "title": "w391",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_392"
             },
             {
               "type": "logic",
               "title": "w392",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_393"
             },
             {
               "type": "logic",
               "title": "w393",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_394"
             },
             {
               "type": "logic",
               "title": "w394",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_395"
             },
             {
               "type": "logic",
               "title": "w395",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_396"
             },
             {
               "type": "logic",
               "title": "w396",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_397"
             },
             {
               "type": "logic",
               "title": "w397",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_398"
             },
             {
               "type": "logic",
               "title": "w398",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_399"
             },
             {
               "type": "logic",
               "title": "w399",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_400"
             },
             {
               "type": "logic",
               "title": "w400",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_401"
             },
             {
               "type": "logic",
               "title": "w401",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_402"
             },
             {
               "type": "logic",
               "title": "w402",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_403"
             },
             {
               "type": "logic",
               "title": "w403",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_404"
             },
             {
               "type": "logic",
               "title": "w404",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_405"
             },
             {
               "type": "logic",
               "title": "w405",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_406"
             },
             {
               "type": "logic",
               "title": "w406",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_407"
             },
             {
               "type": "logic",
               "title": "w407",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_408"
             },
             {
               "type": "logic",
               "title": "w408",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_409"
             },
             {
               "type": "logic",
               "title": "w409",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_410"
             },
             {
               "type": "logic",
               "title": "w410",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_411"
             },
             {
               "type": "logic",
               "title": "w411",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_412"
             },
             {
               "type": "logic",
               "title": "w412",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_413"
             },
             {
               "type": "logic",
               "title": "w413",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_414"
             },
             {
               "type": "logic",
               "title": "w414",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_415"
             },
             {
               "type": "logic",
               "title": "w415",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_416"
             },
             {
               "type": "logic",
               "title": "w416",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_417"
             },
             {
               "type": "logic",
               "title": "w417",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_418"
             },
             {
               "type": "logic",
               "title": "w418",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_419"
             },
             {
               "type": "logic",
               "title": "w419",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_420"
             },
             {
               "type": "logic",
               "title": "w420",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_421"
             },
             {
               "type": "logic",
               "title": "w421",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_422"
             },
             {
               "type": "logic",
               "title": "w422",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_423"
             },
             {
               "type": "logic",
               "title": "w423",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_424"
             },
             {
               "type": "logic",
               "title": "w424",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_425"
             },
             {
               "type": "logic",
               "title": "w425",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_426"
             },
             {
               "type": "logic",
               "title": "w426",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_427"
             },
             {
               "type": "logic",
               "title": "w427",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_428"
             },
             {
               "type": "logic",
               "title": "w428",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_429"
             },
             {
               "type": "logic",
               "title": "w429",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_430"
             },
             {
               "type": "logic",
               "title": "w430",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_431"
             },
             {
               "type": "logic",
               "title": "w431",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_432"
             },
             {
               "type": "logic",
               "title": "w432",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_433"
             },
             {
               "type": "logic",
               "title": "w433",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_434"
             },
             {
               "type": "logic",
               "title": "w434",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_435"
             },
             {
               "type": "logic",
               "title": "w435",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_436"
             },
             {
               "type": "logic",
               "title": "w436",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_437"
             },
             {
               "type": "logic",
               "title": "w437",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_438"
             },
             {
               "type": "logic",
               "title": "w438",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_439"
             },
             {
               "type": "logic",
               "title": "w439",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_440"
             },
             {
               "type": "logic",
               "title": "w440",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_441"
             },
             {
               "type": "logic",
               "title": "w441",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_442"
             },
             {
               "type": "logic",
               "title": "w442",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_443"
             },
             {
               "type": "logic",
               "title": "w443",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_444"
             },
             {
               "type": "logic",
               "title": "w444",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_445"
             },
             {
               "type": "logic",
               "title": "w445",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_446"
             },
             {
               "type": "logic",
               "title": "w446",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_447"
             },
             {
               "type": "logic",
               "title": "w447",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_448"
             },
             {
               "type": "logic",
               "title": "w448",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_449"
             },
             {
               "type": "logic",
               "title": "w449",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_450"
             },
             {
               "type": "logic",
               "title": "w450",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_451"
             },
             {
               "type": "logic",
               "title": "w451",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_452"
             },
             {
               "type": "logic",
               "title": "w452",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_453"
             },
             {
               "type": "logic",
               "title": "w453",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_454"
             },
             {
               "type": "logic",
               "title": "w454",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_455"
             },
             {
               "type": "logic",
               "title": "w455",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_456"
             },
             {
               "type": "logic",
               "title": "w456",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_457"
             },
             {
               "type": "logic",
               "title": "w457",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_458"
             },
             {
               "type": "logic",
               "title": "w458",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_459"
             },
             {
               "type": "logic",
               "title": "w459",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_460"
             },
             {
               "type": "logic",
               "title": "w460",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_461"
             },
             {
               "type": "logic",
               "title": "w461",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_462"
             },
             {
               "type": "logic",
               "title": "w462",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_463"
             },
             {
               "type": "logic",
               "title": "w463",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_464"
             },
             {
               "type": "logic",
               "title": "w464",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_465"
             },
             {
               "type": "logic",
               "title": "w465",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_466"
             },
             {
               "type": "logic",
               "title": "w466",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_467"
             },
             {
               "type": "logic",
               "title": "w467",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_468"
             },
             {
               "type": "logic",
               "title": "w468",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_469"
             },
             {
               "type": "logic",
               "title": "w469",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_470"
             },
             {
               "type": "logic",
               "title": "w470",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_471"
             },
             {
               "type": "logic",
               "title": "w471",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_472"
             },
             {
               "type": "logic",
               "title": "w472",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_473"
             },
             {
               "type": "logic",
               "title": "w473",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_474"
             },
             {
               "type": "logic",
               "title": "w474",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_475"
             },
             {
               "type": "logic",
               "title": "w475",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_476"
             },
             {
               "type": "logic",
               "title": "w476",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_477"
             },
             {
               "type": "logic",
               "title": "w477",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_478"
             },
             {
               "type": "logic",
               "title": "w478",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_479"
             },
             {
               "type": "logic",
               "title": "w479",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_480"
             },
             {
               "type": "logic",
               "title": "w480",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_481"
             },
             {
               "type": "logic",
               "title": "w481",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_482"
             },
             {
               "type": "logic",
               "title": "w482",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_483"
             },
             {
               "type": "logic",
               "title": "w483",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_484"
             },
             {
               "type": "logic",
               "title": "w484",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_485"
             },
             {
               "type": "logic",
               "title": "w485",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_486"
             },
             {
               "type": "logic",
               "title": "w486",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_487"
             },
             {
               "type": "logic",
               "title": "w487",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_488"
             },
             {
               "type": "logic",
               "title": "w488",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_489"
             },
             {
               "type": "logic",
               "title": "w489",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_490"
             },
             {
               "type": "logic",
               "title": "w490",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_491"
             },
             {
               "type": "logic",
               "title": "w491",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_492"
             },
             {
               "type": "logic",
               "title": "w492",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_493"
             },
             {
               "type": "logic",
               "title": "w493",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_494"
             },
             {
               "type": "logic",
               "title": "w494",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_495"
             },
             {
               "type": "logic",
               "title": "w495",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_496"
             },
             {
               "type": "logic",
               "title": "w496",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_497"
             },
             {
               "type": "logic",
               "title": "w497",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_498"
             },
             {
               "type": "logic",
               "title": "w498",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_499"
             },
             {
               "type": "logic",
               "title": "w499",
-              "pass": "sol.body[0].close > 1.0"
+              "pass": "sol.body[0].close > 1.0",
+              "id": "n_1_500"
             },
             {
               "type": "logic",
               "title": "breakout",
-              "pass": "sol.body[0].close > sma50.body"
+              "pass": "sol.body[0].close > sma50.body",
+              "id": "n_1_501"
             },
             {
               "type": "logic",
@@ -5477,7 +6082,8 @@
               "ask": {
                 "deadline": "20s",
                 "catch": "up"
-              }
+              },
+              "id": "n_1_502"
             },
             {
               "type": "order",
@@ -5500,7 +6106,8 @@
                   "retry": 3
                 }
               },
-              "no_return": true
+              "no_return": true,
+              "id": "n_1_503"
             },
             {
               "type": "all",
@@ -5525,7 +6132,8 @@
                     "catch": {
                       "retry": 3
                     }
-                  }
+                  },
+                  "id": "n_1_504_1"
                 },
                 {
                   "type": "line",
@@ -5533,7 +6141,8 @@
                     {
                       "type": "logic",
                       "title": "lost trend",
-                      "pass": "sol.body[0].close < sma50.body"
+                      "pass": "sol.body[0].close < sma50.body",
+                      "id": "n_1_504_2_1"
                     },
                     {
                       "type": "order",
@@ -5551,9 +6160,11 @@
                         "catch": {
                           "retry": 3
                         }
-                      }
+                      },
+                      "id": "n_1_504_2_2"
                     }
-                  ]
+                  ],
+                  "id": "n_1_504_2"
                 },
                 {
                   "type": "line",
@@ -5564,7 +6175,8 @@
                       "on": "news",
                       "notify": true,
                       "pass": "news.body[0].score < -0.5",
-                      "directions": "Tell me what the news was."
+                      "directions": "Tell me what the news was.",
+                      "id": "n_1_504_3_1"
                     },
                     {
                       "type": "order",
@@ -5582,13 +6194,17 @@
                         "catch": {
                           "retry": 3
                         }
-                      }
+                      },
+                      "id": "n_1_504_3_2"
                     }
-                  ]
+                  ],
+                  "id": "n_1_504_3"
                 }
-              ]
+              ],
+              "id": "n_1_504"
             }
-          ]
+          ],
+          "id": "n_1"
         }
       },
       "surface": {
@@ -5813,44 +6429,62 @@
                                                                             {
                                                                               "type": "logic",
                                                                               "title": "deepest",
-                                                                              "pass": "sol.body[0].close > 1.0"
+                                                                              "pass": "sol.body[0].close > 1.0",
+                                                                              "id": "n_1_1_1_1_1_1_1_1_1_1_1_1_1_1_1_1_1_1"
                                                                             }
-                                                                          ]
+                                                                          ],
+                                                                          "id": "n_1_1_1_1_1_1_1_1_1_1_1_1_1_1_1_1_1"
                                                                         }
-                                                                      ]
+                                                                      ],
+                                                                      "id": "n_1_1_1_1_1_1_1_1_1_1_1_1_1_1_1_1"
                                                                     }
-                                                                  ]
+                                                                  ],
+                                                                  "id": "n_1_1_1_1_1_1_1_1_1_1_1_1_1_1_1"
                                                                 }
-                                                              ]
+                                                              ],
+                                                              "id": "n_1_1_1_1_1_1_1_1_1_1_1_1_1_1"
                                                             }
-                                                          ]
+                                                          ],
+                                                          "id": "n_1_1_1_1_1_1_1_1_1_1_1_1_1"
                                                         }
-                                                      ]
+                                                      ],
+                                                      "id": "n_1_1_1_1_1_1_1_1_1_1_1_1"
                                                     }
-                                                  ]
+                                                  ],
+                                                  "id": "n_1_1_1_1_1_1_1_1_1_1_1"
                                                 }
-                                              ]
+                                              ],
+                                              "id": "n_1_1_1_1_1_1_1_1_1_1"
                                             }
-                                          ]
+                                          ],
+                                          "id": "n_1_1_1_1_1_1_1_1_1"
                                         }
-                                      ]
+                                      ],
+                                      "id": "n_1_1_1_1_1_1_1_1"
                                     }
-                                  ]
+                                  ],
+                                  "id": "n_1_1_1_1_1_1_1"
                                 }
-                              ]
+                              ],
+                              "id": "n_1_1_1_1_1_1"
                             }
-                          ]
+                          ],
+                          "id": "n_1_1_1_1_1"
                         }
-                      ]
+                      ],
+                      "id": "n_1_1_1_1"
                     }
-                  ]
+                  ],
+                  "id": "n_1_1_1"
                 }
-              ]
+              ],
+              "id": "n_1_1"
             },
             {
               "type": "logic",
               "title": "breakout",
-              "pass": "sol.body[0].close > sma50.body"
+              "pass": "sol.body[0].close > sma50.body",
+              "id": "n_1_2"
             },
             {
               "type": "logic",
@@ -5860,7 +6494,8 @@
               "ask": {
                 "deadline": "20s",
                 "catch": "up"
-              }
+              },
+              "id": "n_1_3"
             },
             {
               "type": "order",
@@ -5883,7 +6518,8 @@
                   "retry": 3
                 }
               },
-              "no_return": true
+              "no_return": true,
+              "id": "n_1_4"
             },
             {
               "type": "all",
@@ -5908,7 +6544,8 @@
                     "catch": {
                       "retry": 3
                     }
-                  }
+                  },
+                  "id": "n_1_5_1"
                 },
                 {
                   "type": "line",
@@ -5916,7 +6553,8 @@
                     {
                       "type": "logic",
                       "title": "lost trend",
-                      "pass": "sol.body[0].close < sma50.body"
+                      "pass": "sol.body[0].close < sma50.body",
+                      "id": "n_1_5_2_1"
                     },
                     {
                       "type": "order",
@@ -5934,9 +6572,11 @@
                         "catch": {
                           "retry": 3
                         }
-                      }
+                      },
+                      "id": "n_1_5_2_2"
                     }
-                  ]
+                  ],
+                  "id": "n_1_5_2"
                 },
                 {
                   "type": "line",
@@ -5947,7 +6587,8 @@
                       "on": "news",
                       "notify": true,
                       "pass": "news.body[0].score < -0.5",
-                      "directions": "Tell me what the news was."
+                      "directions": "Tell me what the news was.",
+                      "id": "n_1_5_3_1"
                     },
                     {
                       "type": "order",
@@ -5965,13 +6606,17 @@
                         "catch": {
                           "retry": 3
                         }
-                      }
+                      },
+                      "id": "n_1_5_3_2"
                     }
-                  ]
+                  ],
+                  "id": "n_1_5_3"
                 }
-              ]
+              ],
+              "id": "n_1_5"
             }
-          ]
+          ],
+          "id": "n_1"
         }
       },
       "surface": {
@@ -10148,7 +10793,8 @@
             {
               "type": "logic",
               "title": "breakout",
-              "pass": "sol.body[0].close > sma50.body"
+              "pass": "sol.body[0].close > sma50.body",
+              "id": "n_1_1"
             },
             {
               "type": "logic",
@@ -10158,7 +10804,8 @@
               "ask": {
                 "deadline": "20s",
                 "catch": "up"
-              }
+              },
+              "id": "n_1_2"
             },
             {
               "type": "order",
@@ -10181,7 +10828,8 @@
                   "retry": 3
                 }
               },
-              "no_return": true
+              "no_return": true,
+              "id": "n_1_3"
             },
             {
               "type": "all",
@@ -10206,7 +10854,8 @@
                     "catch": {
                       "retry": 3
                     }
-                  }
+                  },
+                  "id": "n_1_4_1"
                 },
                 {
                   "type": "line",
@@ -10214,7 +10863,8 @@
                     {
                       "type": "logic",
                       "title": "lost trend",
-                      "pass": "sol.body[0].close < sma50.body"
+                      "pass": "sol.body[0].close < sma50.body",
+                      "id": "n_1_4_2_1"
                     },
                     {
                       "type": "order",
@@ -10232,9 +10882,11 @@
                         "catch": {
                           "retry": 3
                         }
-                      }
+                      },
+                      "id": "n_1_4_2_2"
                     }
-                  ]
+                  ],
+                  "id": "n_1_4_2"
                 },
                 {
                   "type": "line",
@@ -10245,7 +10897,8 @@
                       "on": "news",
                       "notify": true,
                       "pass": "news.body[0].score < -0.5",
-                      "directions": "Tell me what the news was."
+                      "directions": "Tell me what the news was.",
+                      "id": "n_1_4_3_1"
                     },
                     {
                       "type": "order",
@@ -10263,13 +10916,17 @@
                         "catch": {
                           "retry": 3
                         }
-                      }
+                      },
+                      "id": "n_1_4_3_2"
                     }
-                  ]
+                  ],
+                  "id": "n_1_4_3"
                 }
-              ]
+              ],
+              "id": "n_1_4"
             }
-          ]
+          ],
+          "id": "n_1"
         }
       },
       "surface": {
@@ -10451,7 +11108,8 @@
               "keep": {
                 "a": "self.store.b + 1.0",
                 "b": "self.store.a + sol.body[0].close"
-              }
+              },
+              "id": "n_1_1"
             },
             {
               "type": "logic",
@@ -10461,7 +11119,8 @@
               "ask": {
                 "deadline": "20s",
                 "catch": "up"
-              }
+              },
+              "id": "n_1_2"
             },
             {
               "type": "order",
@@ -10484,7 +11143,8 @@
                   "retry": 3
                 }
               },
-              "no_return": true
+              "no_return": true,
+              "id": "n_1_3"
             },
             {
               "type": "all",
@@ -10509,7 +11169,8 @@
                     "catch": {
                       "retry": 3
                     }
-                  }
+                  },
+                  "id": "n_1_4_1"
                 },
                 {
                   "type": "line",
@@ -10517,7 +11178,8 @@
                     {
                       "type": "logic",
                       "title": "lost trend",
-                      "pass": "sol.body[0].close < sma50.body"
+                      "pass": "sol.body[0].close < sma50.body",
+                      "id": "n_1_4_2_1"
                     },
                     {
                       "type": "order",
@@ -10535,9 +11197,11 @@
                         "catch": {
                           "retry": 3
                         }
-                      }
+                      },
+                      "id": "n_1_4_2_2"
                     }
-                  ]
+                  ],
+                  "id": "n_1_4_2"
                 },
                 {
                   "type": "line",
@@ -10548,7 +11212,8 @@
                       "on": "news",
                       "notify": true,
                       "pass": "news.body[0].score < -0.5",
-                      "directions": "Tell me what the news was."
+                      "directions": "Tell me what the news was.",
+                      "id": "n_1_4_3_1"
                     },
                     {
                       "type": "order",
@@ -10566,13 +11231,17 @@
                         "catch": {
                           "retry": 3
                         }
-                      }
+                      },
+                      "id": "n_1_4_3_2"
                     }
-                  ]
+                  ],
+                  "id": "n_1_4_3"
                 }
-              ]
+              ],
+              "id": "n_1_4"
             }
-          ]
+          ],
+          "id": "n_1"
         }
       },
       "surface": {
@@ -10754,7 +11423,8 @@
               "keep": {
                 "a": "has(self.store.b) ? self.store.b + 1.0 : 0.0",
                 "b": "has(self.store.a) ? self.store.a + sol.body[0].close : sol.body[0].close"
-              }
+              },
+              "id": "n_1_1"
             },
             {
               "type": "logic",
@@ -10764,7 +11434,8 @@
               "ask": {
                 "deadline": "20s",
                 "catch": "up"
-              }
+              },
+              "id": "n_1_2"
             },
             {
               "type": "order",
@@ -10787,7 +11458,8 @@
                   "retry": 3
                 }
               },
-              "no_return": true
+              "no_return": true,
+              "id": "n_1_3"
             },
             {
               "type": "all",
@@ -10812,7 +11484,8 @@
                     "catch": {
                       "retry": 3
                     }
-                  }
+                  },
+                  "id": "n_1_4_1"
                 },
                 {
                   "type": "line",
@@ -10820,7 +11493,8 @@
                     {
                       "type": "logic",
                       "title": "lost trend",
-                      "pass": "sol.body[0].close < sma50.body"
+                      "pass": "sol.body[0].close < sma50.body",
+                      "id": "n_1_4_2_1"
                     },
                     {
                       "type": "order",
@@ -10838,9 +11512,11 @@
                         "catch": {
                           "retry": 3
                         }
-                      }
+                      },
+                      "id": "n_1_4_2_2"
                     }
-                  ]
+                  ],
+                  "id": "n_1_4_2"
                 },
                 {
                   "type": "line",
@@ -10851,7 +11527,8 @@
                       "on": "news",
                       "notify": true,
                       "pass": "news.body[0].score < -0.5",
-                      "directions": "Tell me what the news was."
+                      "directions": "Tell me what the news was.",
+                      "id": "n_1_4_3_1"
                     },
                     {
                       "type": "order",
@@ -10869,13 +11546,17 @@
                         "catch": {
                           "retry": 3
                         }
-                      }
+                      },
+                      "id": "n_1_4_3_2"
                     }
-                  ]
+                  ],
+                  "id": "n_1_4_3"
                 }
-              ]
+              ],
+              "id": "n_1_4"
             }
-          ]
+          ],
+          "id": "n_1"
         }
       },
       "surface": {
@@ -11054,7 +11735,8 @@
               "pass": "sol.body[0].close > sma50.body",
               "keep": {
                 "peak": "has(self.store.peak) ? [self.store.peak, sol.body[0].close].max() : sol.body[0].close"
-              }
+              },
+              "id": "n_1_1"
             },
             {
               "type": "logic",
@@ -11064,7 +11746,8 @@
               "ask": {
                 "deadline": "20s",
                 "catch": "up"
-              }
+              },
+              "id": "n_1_2"
             },
             {
               "type": "order",
@@ -11087,7 +11770,8 @@
                   "retry": 3
                 }
               },
-              "no_return": true
+              "no_return": true,
+              "id": "n_1_3"
             },
             {
               "type": "all",
@@ -11112,7 +11796,8 @@
                     "catch": {
                       "retry": 3
                     }
-                  }
+                  },
+                  "id": "n_1_4_1"
                 },
                 {
                   "type": "line",
@@ -11120,7 +11805,8 @@
                     {
                       "type": "logic",
                       "title": "lost trend",
-                      "pass": "sol.body[0].close < sma50.body"
+                      "pass": "sol.body[0].close < sma50.body",
+                      "id": "n_1_4_2_1"
                     },
                     {
                       "type": "order",
@@ -11138,9 +11824,11 @@
                         "catch": {
                           "retry": 3
                         }
-                      }
+                      },
+                      "id": "n_1_4_2_2"
                     }
-                  ]
+                  ],
+                  "id": "n_1_4_2"
                 },
                 {
                   "type": "line",
@@ -11151,7 +11839,8 @@
                       "on": "news",
                       "notify": true,
                       "pass": "news.body[0].score < -0.5",
-                      "directions": "Tell me what the news was."
+                      "directions": "Tell me what the news was.",
+                      "id": "n_1_4_3_1"
                     },
                     {
                       "type": "order",
@@ -11169,13 +11858,17 @@
                         "catch": {
                           "retry": 3
                         }
-                      }
+                      },
+                      "id": "n_1_4_3_2"
                     }
-                  ]
+                  ],
+                  "id": "n_1_4_3"
                 }
-              ]
+              ],
+              "id": "n_1_4"
             }
-          ]
+          ],
+          "id": "n_1"
         }
       },
       "surface": {
@@ -11303,19 +11996,23 @@
             "keep": {
               "peak": "x",
               "trade": "'t-1'"
-            }
+            },
+            "id": "n_1_1"
           },
           {
             "type": "logic",
             "title": "watch",
-            "pass": "$(\"#entry\")[0].store.peak > 4.0"
+            "pass": "$(\"#entry\")[0].store.peak > 4.0",
+            "id": "n_1_2"
           },
           {
             "type": "logic",
             "title": "after",
-            "pass": "x > 100.0"
+            "pass": "x > 100.0",
+            "id": "n_1_3"
           }
-        ]
+        ],
+        "id": "n_1"
       },
       "steps": [
         {
@@ -11355,7 +12052,8 @@
             "pass": "x > 1.0",
             "keep": {
               "n": "x"
-            }
+            },
+            "id": "n_1_1"
           },
           {
             "type": "logic",
@@ -11363,14 +12061,17 @@
             "pass": "x > 1.0",
             "keep": {
               "n": "x * 2.0"
-            }
+            },
+            "id": "n_1_2"
           },
           {
             "type": "logic",
             "title": "after",
-            "pass": "x > 100.0"
+            "pass": "x > 100.0",
+            "id": "n_1_3"
           }
-        ]
+        ],
+        "id": "n_1"
       },
       "steps": [
         {
@@ -11407,14 +12108,17 @@
             "keep": {
               "big": "[1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5, 1000.5]",
               "small": "x"
-            }
+            },
+            "id": "n_1_1"
           },
           {
             "type": "logic",
             "title": "after",
-            "pass": "x > 100.0"
+            "pass": "x > 100.0",
+            "id": "n_1_2"
           }
-        ]
+        ],
+        "id": "n_1"
       },
       "steps": [
         {
@@ -11658,7 +12362,8 @@
                 "active",
                 false
               ]
-            ]
+            ],
+            "id": "n_1_1"
           },
           {
             "type": "logic",
@@ -11666,7 +12371,8 @@
             "pass": "x > 100.0",
             "tags": [
               "buys"
-            ]
+            ],
+            "id": "n_1_2"
           },
           {
             "type": "logic",
@@ -11674,14 +12380,17 @@
             "pass": "x > 100.0",
             "tags": [
               "buys"
-            ]
+            ],
+            "id": "n_1_3"
           },
           {
             "type": "logic",
             "title": "other",
-            "pass": "x > 100.0"
+            "pass": "x > 100.0",
+            "id": "n_1_4"
           }
-        ]
+        ],
+        "id": "n_1"
       },
       "steps": [
         {
@@ -11712,7 +12421,8 @@
           {
             "type": "logic",
             "title": "once",
-            "pass": "x > 1.0"
+            "pass": "x > 1.0",
+            "id": "n_1_1"
           },
           {
             "type": "logic",
@@ -11720,14 +12430,17 @@
             "pass": "x > 1.0",
             "bound": {
               "max": 2
-            }
+            },
+            "id": "n_1_2"
           },
           {
             "type": "logic",
             "title": "hold",
-            "pass": "x > 100.0"
+            "pass": "x > 100.0",
+            "id": "n_1_3"
           }
-        ]
+        ],
+        "id": "n_1"
       },
       "steps": [
         {
@@ -11760,7 +12473,8 @@
             "pass": "true",
             "keep": {
               "seen": "has($(\"#entry\")[0].store.peak) ? $(\"#entry\")[0].store.peak : -1.0"
-            }
+            },
+            "id": "n_1_1"
           },
           {
             "type": "logic",
@@ -11768,14 +12482,17 @@
             "pass": "x > 1.0",
             "keep": {
               "peak": "x"
-            }
+            },
+            "id": "n_1_2"
           },
           {
             "type": "logic",
             "title": "last",
-            "pass": "x > 100.0"
+            "pass": "x > 100.0",
+            "id": "n_1_3"
           }
-        ]
+        ],
+        "id": "n_1"
       },
       "steps": [
         {
@@ -11820,9 +12537,11 @@
             },
             "keep": {
               "n": "has(self.store.n) ? self.store.n + 1.0 : 5.0"
-            }
+            },
+            "id": "n_1_1"
           }
-        ]
+        ],
+        "id": "n_1"
       },
       "steps": [
         {
@@ -11876,26 +12595,32 @@
                 "pass": "x > 1.0",
                 "keep": {
                   "peak": "x"
-                }
+                },
+                "id": "n_1_1_1"
               },
               {
                 "type": "logic",
                 "title": "reader",
-                "pass": "$(\"#writer\")[0].store.peak > 4.0"
+                "pass": "$(\"#writer\")[0].store.peak > 4.0",
+                "id": "n_1_1_2"
               }
-            ]
+            ],
+            "id": "n_1_1"
           },
           {
             "type": "logic",
             "title": "after",
-            "pass": "$(\"#writer\")[0].store.peak > 4.0"
+            "pass": "$(\"#writer\")[0].store.peak > 4.0",
+            "id": "n_1_2"
           },
           {
             "type": "logic",
             "title": "last",
-            "pass": "x > 100.0"
+            "pass": "x > 100.0",
+            "id": "n_1_3"
           }
-        ]
+        ],
+        "id": "n_1"
       },
       "steps": [
         {
@@ -11938,16 +12663,20 @@
                 "pass": "x > 1.0",
                 "keep": {
                   "peak": "x"
-                }
+                },
+                "id": "n_1_1_1"
               }
-            ]
+            ],
+            "id": "n_1_1"
           },
           {
             "type": "logic",
             "title": "after",
-            "pass": "true"
+            "pass": "true",
+            "id": "n_1_2"
           }
-        ]
+        ],
+        "id": "n_1"
       },
       "steps": [
         {
@@ -11990,7 +12719,8 @@
                 "pass": "x > 1.0",
                 "keep": {
                   "peak": "x"
-                }
+                },
+                "id": "n_1_1_1"
               },
               {
                 "type": "logic",
@@ -11998,21 +12728,26 @@
                 "pass": "$(\"#entry\")[0].store.peak > 4.0",
                 "keep": {
                   "seen": "$(\"#entry\")[0].store.peak"
-                }
+                },
+                "id": "n_1_1_2"
               }
-            ]
+            ],
+            "id": "n_1_1"
           },
           {
             "type": "logic",
             "title": "after",
-            "pass": "$(\"#watch\")[0].store.seen > 4.0"
+            "pass": "$(\"#watch\")[0].store.seen > 4.0",
+            "id": "n_1_2"
           },
           {
             "type": "logic",
             "title": "last",
-            "pass": "x > 100.0"
+            "pass": "x > 100.0",
+            "id": "n_1_3"
           }
-        ]
+        ],
+        "id": "n_1"
       },
       "steps": [
         {

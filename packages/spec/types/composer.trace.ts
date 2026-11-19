@@ -31,6 +31,14 @@ export interface ComposerTrace {
     block: string;
     from: BlockState;
     to: BlockState1;
+    /**
+     * The block's stable id.
+     */
+    id?: string;
+    /**
+     * The coin word when the block is in a copy.
+     */
+    coin?: string;
   }[];
   /**
    * What the runtime said this cycle: a block that held and why, a group that ended, an answer that came too late, a connection that can't say.

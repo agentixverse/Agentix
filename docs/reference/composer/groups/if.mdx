@@ -13,11 +13,11 @@ An `if` holds branches, each with a CEL guard, read top to bottom. The first bra
 
 {/* schema: group.json */}
 ```json Two regimes
-{ "type": "if", "children": [
-  { "guard": "vol.body < 2", "children": [
-    { "type": "order", "title": "buy full", "via": "venue", "bound": "once", "fields": { "side": "buy", "type": "market", "qty": { "cel": "size" } }, "ask": { "deadline": "30s", "catch": { "retry": 3 } } } ] },
-  { "children": [
-    { "type": "order", "title": "buy half", "via": "venue", "bound": "once", "fields": { "side": "buy", "type": "market", "qty": { "cel": "size / 2" } }, "ask": { "deadline": "30s", "catch": { "retry": 3 } } } ] } ] }
+{ "id": "ex_24", "type": "if", "children": [
+  { "id": "ex_27", "guard": "vol.body < 2", "children": [
+    { "id": "ex_25", "type": "order", "title": "buy full", "via": "venue", "bound": "once", "fields": { "side": "buy", "type": "market", "qty": { "cel": "size" } }, "ask": { "deadline": "30s", "catch": { "retry": 3 } } } ] },
+  { "id": "ex_28", "children": [
+    { "id": "ex_26", "type": "order", "title": "buy half", "via": "venue", "bound": "once", "fields": { "side": "buy", "type": "market", "qty": { "cel": "size / 2" } }, "ask": { "deadline": "30s", "catch": { "retry": 3 } } } ] } ] }
 ```
 
 ## Fields

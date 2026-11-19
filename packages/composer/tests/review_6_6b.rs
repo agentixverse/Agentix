@@ -11,18 +11,18 @@ fn strategy(catch: Value, stop_catch: Value) -> Value {
             "bars": { "room": "market.x.bar", "last": 1, "wake": "each" },
             "venue": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] }
         },
-        "tree": { "type": "line", "title": "top", "children": [
-            { "type": "if", "title": "pick", "children": [
-                { "guard": "bars.body[0].close > 0.0", "children": [
-                    { "type": "order", "title": "buy", "via": "venue", "bound": "once",
+        "tree": { "id": "t_78", "type": "line", "title": "top", "children": [
+            { "id": "t_79", "type": "if", "title": "pick", "children": [
+                { "id": "t_130", "guard": "bars.body[0].close > 0.0", "children": [
+                    { "id": "t_80", "type": "order", "title": "buy", "via": "venue", "bound": "once",
                       "fields": { "side": "buy", "type": "market", "qty": { "cel": "1.0" } },
                       "ask": { "deadline": "5s", "catch": catch } },
-                    { "type": "order", "title": "stop", "via": "venue", "bound": "once",
+                    { "id": "t_81", "type": "order", "title": "stop", "via": "venue", "bound": "once",
                       "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "1.0" }, "trigger_price": { "cel": "1.0" } },
                       "ask": { "deadline": "5s", "catch": stop_catch } },
-                    { "type": "logic", "title": "hold", "pass": "bars.body[0].close > 1000.0" }
+                    { "id": "t_82", "type": "logic", "title": "hold", "pass": "bars.body[0].close > 1000.0" }
                 ] },
-                { "children": [ { "type": "logic", "title": "flat", "pass": "true" } ] }
+                { "id": "t_133", "children": [ { "id": "t_83", "type": "logic", "title": "flat", "pass": "true" } ] }
             ] }
         ] }
     })
@@ -64,7 +64,32 @@ fn net(v: &Value, coin: &str) -> i64 {
         if f["side"] == "buy" { q } else { -q }
     }).sum()
 }
+fn ensure_unique_ids(v: &mut Value, seen: &mut std::collections::HashSet<String>, n: &mut usize) {
+    if let Some(obj) = v.as_object_mut() {
+        if let Some(id) = obj.get("id").and_then(|x| x.as_str()).map(str::to_string) {
+            if !seen.insert(id.clone()) {
+                *n += 1;
+                let fresh = format!("{id}_{n}");
+                seen.insert(fresh.clone());
+                obj.insert("id".to_string(), json!(fresh));
+            }
+        }
+        for key in ["children", "then", "else"] {
+            if let Some(child) = obj.get_mut(key) {
+                if let Some(arr) = child.as_array_mut() {
+                    for item in arr { ensure_unique_ids(item, seen, n); }
+                } else {
+                    ensure_unique_ids(child, seen, n);
+                }
+            }
+        }
+    }
+}
 fn start(file: &Value) {
+    let mut file = file.clone();
+    let mut seen = std::collections::HashSet::new();
+    let mut n = 0;
+    ensure_unique_ids(&mut file["tree"], &mut seen, &mut n);
     let l = load(&file.to_string(), "");
     assert!(!l.contains("refused"), "load: {l}");
     send(json!({ "kind": "mission", "id": "m1", "mission": 1 }));
@@ -177,9 +202,9 @@ fn a_buy_side_stop_is_not_the_entrys_stop() {
     // proves: composer/overview.12
     let s = json!({ "agentix": 1, "name": "p", "directions": "d", "explore": { "every": "1h" },
         "connections": { "venue": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] } },
-        "tree": { "type": "line", "title": "t", "children": [
-            { "type": "order", "title": "buy", "via": "venue", "bound": "once", "fields": { "side": "buy", "type": "market", "qty": { "cel": "1.0" } }, "ask": { "deadline": "5s", "catch": "up" } },
-            { "type": "order", "title": "buystop", "via": "venue", "bound": "once", "fields": { "side": "buy", "type": "stop_loss", "qty": { "cel": "1.0" }, "trigger_price": { "cel": "1.0" } }, "ask": { "deadline": "5s", "catch": "up" } }
+        "tree": { "id": "t_84", "type": "line", "title": "t", "children": [
+            { "id": "t_85", "type": "order", "title": "buy", "via": "venue", "bound": "once", "fields": { "side": "buy", "type": "market", "qty": { "cel": "1.0" } }, "ask": { "deadline": "5s", "catch": "up" } },
+            { "id": "t_86", "type": "order", "title": "buystop", "via": "venue", "bound": "once", "fields": { "side": "buy", "type": "stop_loss", "qty": { "cel": "1.0" }, "trigger_price": { "cel": "1.0" } }, "ask": { "deadline": "5s", "catch": "up" } }
         ] } });
     let v: Value = serde_json::from_str(&check(&s.to_string(), "{}")).unwrap();
     assert_eq!(v["passed"], false, "{v}");
@@ -192,10 +217,10 @@ fn an_entry_cant_switch_off_its_own_stop() {
     // proves: composer/overview.12
     let s = json!({ "agentix": 1, "name": "p", "directions": "d", "explore": { "every": "1h" },
         "connections": { "venue": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] } },
-        "tree": { "type": "line", "title": "t", "children": [
-            { "type": "order", "title": "buy", "via": "venue", "bound": "once", "fields": { "side": "buy", "type": "market", "qty": { "cel": "1.0" } }, "ask": { "deadline": "5s", "catch": "up" },
+        "tree": { "id": "t_87", "type": "line", "title": "t", "children": [
+            { "id": "t_88", "type": "order", "title": "buy", "via": "venue", "bound": "once", "fields": { "side": "buy", "type": "market", "qty": { "cel": "1.0" } }, "ask": { "deadline": "5s", "catch": "up" },
               "on_pass": [["order[title=stop]", "active", false]] },
-            { "type": "order", "title": "stop", "via": "venue", "bound": "once", "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "1.0" }, "trigger_price": { "cel": "1.0" } }, "ask": { "deadline": "5s", "catch": "up" } }
+            { "id": "t_89", "type": "order", "title": "stop", "via": "venue", "bound": "once", "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "1.0" }, "trigger_price": { "cel": "1.0" } }, "ask": { "deadline": "5s", "catch": "up" } }
         ] } });
     let v: Value = serde_json::from_str(&check(&s.to_string(), "{}")).unwrap();
     assert_eq!(v["passed"], false, "{v}");
@@ -216,7 +241,7 @@ fn two_coins(wake: Value, tree: Value) -> Value {
 #[test]
 fn the_all_wake_round_waits_for_every_coin_or_its_deadline() {
     // proves: composer/connections.9
-    let tree = json!({ "type": "line", "title": "top", "each": "bars", "children": [ { "type": "logic", "title": "x", "pass": "bars.body[0].close > 0.0", "bound": { "max": 100 } } ] });
+    let tree = json!({ "id": "t_90", "type": "line", "title": "top", "each": "bars", "children": [ { "id": "t_91", "type": "logic", "title": "x", "pass": "bars.body[0].close > 0.0", "bound": { "max": 100 } } ] });
     let s = two_coins(json!({ "all": "5s" }), tree);
     let v: Value = serde_json::from_str(&check(&s.to_string(), "{}")).unwrap();
     assert_eq!(v["passed"], true, "{v}");
@@ -227,7 +252,7 @@ fn the_all_wake_round_waits_for_every_coin_or_its_deadline() {
     let both = nx();
     assert_eq!(both["answer"], "commit", "{both}");
     for coin in ["binance:SOL-binance:USDT", "binance:ETH-binance:USDT"] {
-        assert_eq!(both["save"]["missions"]["1"]["mission"]["coins"][coin]["blocks"]["1.1"]["runs"], 1, "{coin} ran in the round: {both}");
+        assert_eq!(both["save"]["missions"]["1"]["mission"]["coins"][coin]["blocks"]["t_91"]["runs"], 1, "{coin} ran in the round: {both}");
     }
     // The next round: only SOL comes; 5 seconds later it wakes, and ETH sits it out.
     send(coin_bar("s2", "SOL", 120_000, 1.0));
@@ -251,13 +276,13 @@ fn an_all_in_one_coins_copy_ends_when_that_coin_is_out() {
     let order = |title: &str, side: &str, ty: &str| {
         let mut f = json!({ "side": side, "type": ty, "qty": { "cel": "1.0" } });
         if ty == "stop_loss" { f["trigger_price"] = json!({ "cel": "1.0" }); }
-        json!({ "type": "order", "title": title, "via": "venue", "bound": "once", "fields": f, "ask": { "deadline": "5s", "catch": "up" } })
+        json!({ "id": "t_92", "type": "order", "title": title, "via": "venue", "bound": "once", "fields": f, "ask": { "deadline": "5s", "catch": "up" } })
     };
-    let tree = json!({ "type": "line", "title": "top", "children": [ { "type": "line", "title": "per", "each": "bars", "children": [
-        { "type": "logic", "title": "gate", "pass": "bars.body[0].close > 0.0" },
+    let tree = json!({ "id": "t_93", "type": "line", "title": "top", "children": [ { "id": "t_94", "type": "line", "title": "per", "each": "bars", "children": [
+        { "id": "t_95", "type": "logic", "title": "gate", "pass": "bars.body[0].close > 0.0" },
         order("buy", "buy", "market"), order("stop", "sell", "stop_loss"),
-        { "type": "all", "title": "exits", "children": [ { "type": "logic", "title": "never", "pass": "bars.body[0].close > 1000.0" } ] },
-        { "type": "logic", "title": "after", "pass": "true" }
+        { "id": "t_96", "type": "all", "title": "exits", "children": [ { "id": "t_97", "type": "logic", "title": "never", "pass": "bars.body[0].close > 1000.0" } ] },
+        { "id": "t_98", "type": "logic", "title": "after", "pass": "true" }
     ] } ] });
     start(&two_coins(json!("each"), tree));
     send(coin_bar("s1", "SOL", 60_000, 1.0));
@@ -280,9 +305,9 @@ fn an_all_in_one_coins_copy_ends_when_that_coin_is_out() {
     // ETH's stop fills at the venue: ETH is out, SOL still holds.
     send(door("f2", &eth_stop, "done", Some("1")));
     let out = nx();
-    let lines = out["trace"]["lines"].to_string();
-    assert!(lines.contains("1.1.5@binance:ETH"), "ETH's copy goes on past its all: {lines}");
-    assert!(!lines.contains("SOL"), "SOL's all still holds: {lines}");
+    let lines = out["trace"]["lines"].as_array().unwrap();
+    assert!(lines.iter().any(|l| l["block"] == "1.1.5" && l["coin"] == "binance:ETH-binance:USDT"), "ETH's copy goes on past its all: {lines:?}");
+    assert!(!lines.iter().any(|l| l["coin"].as_str().is_some_and(|c| c.contains("SOL"))), "SOL's all still holds: {lines:?}");
 }
 
 /// Finding 7b: a gone stop on a coin that is out is not placed again while another coin holds (overview.13).
@@ -291,13 +316,13 @@ fn a_gone_stop_on_a_coin_that_is_out_is_not_placed_again() {
     // proves: composer/overview.13
     use agentix_composer::block::{Mission, Step};
     use agentix_composer::{connection::word_of, formula::Programs, group, tree};
-    let doc = two_coins(json!("each"), json!({ "type": "line", "title": "per", "each": "bars", "children": [
-        { "type": "order", "title": "stop", "via": "venue", "bound": "once", "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "1.0" }, "trigger_price": { "cel": "1.0" } }, "ask": { "deadline": "5s", "catch": "up" } }
+    let doc = two_coins(json!("each"), json!({ "id": "t_99", "type": "line", "title": "per", "each": "bars", "children": [
+        { "id": "t_100", "type": "order", "title": "stop", "via": "venue", "bound": "once", "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "1.0" }, "trigger_price": { "cel": "1.0" } }, "ask": { "deadline": "5s", "catch": "up" } }
     ] }));
     let t = tree::read(&doc).unwrap();
     let (sol, eth) = (json!(["binance:SOL", "binance:USDT"]), json!(["binance:ETH", "binance:USDT"]));
     let (ws, we) = (word_of(&sol), word_of(&eth));
-    let placed = |ask: &str| json!({ "blocks": { "1.1": { "state": "passed", "active": true, "runs": 1, "passed_at": 1, "store": {}, "out": null, "tries": 0, "since": 1, "placed": ask } }, "groups": { "1": { "started": true, "done": false, "failed": false, "at": 0, "branch": null, "closing": null, "any": false } } });
+    let placed = |ask: &str| json!({ "blocks": { "t_100": { "state": "passed", "active": true, "runs": 1, "passed_at": 1, "store": {}, "out": null, "tries": 0, "since": 1, "placed": ask } }, "groups": { "t_99": { "started": true, "done": false, "failed": false, "at": "t_100", "branch": null, "closing": null, "any": false } } });
     let mut m: Mission = serde_json::from_value(json!({ "id": 1, "blocks": {}, "groups": {}, "coins": { ws.clone(): placed("ask_sol"), we.clone(): placed("ask_eth") } })).unwrap();
     let names = json!({ "bars": { "latest": { "body": { "close": 1.0 } } } });
     let step: Step = serde_json::from_value(json!({
@@ -381,8 +406,8 @@ fn a_stop_that_rested_and_is_lost_again_is_reported_again() {
     // proves: composer/overview.12
     use agentix_composer::instance::{AskStatus, Fill, Instance, OpenAsk};
     let mut inst = Instance { mission: Default::default(), fills: Default::default(), asks: Default::default(), no_stop: Default::default() };
-    inst.fills.insert("buy".into(), Fill { side: "buy".into(), filled: "1".into(), coin: String::new(), block: String::new() });
-    let stop = |status| OpenAsk { side: "sell".into(), coin: String::new(), status, stop: true, bracket: false, block: "1.2".into() };
+    inst.fills.insert("buy".into(), Fill { side: "buy".into(), filled: "1".into(), coin: String::new(), block: String::new(), block_id: None });
+    let stop = |status| OpenAsk { side: "sell".into(), coin: String::new(), status, stop: true, bracket: false, block: "1.2".into(), block_id: None };
     inst.no_stop.causes.insert(String::new(), ("1.2".into(), "the door refused its stop".into()));
     assert_eq!(inst.no_stop_reports().len(), 1, "first loss");
     assert!(inst.no_stop_reports().is_empty(), "once");
@@ -399,10 +424,10 @@ fn gated(entry: Value) -> Value {
             "bars": { "room": "market.x.bar", "last": 1, "wake": "each" },
             "venue": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] }
         },
-        "tree": { "type": "line", "title": "top", "children": [
+        "tree": { "id": "t_101", "type": "line", "title": "top", "children": [
             entry,
-            { "type": "logic", "title": "gate", "pass": "bars.body[0].close > 100.0" },
-            { "type": "order", "title": "stop", "via": "venue", "bound": "once",
+            { "id": "t_102", "type": "logic", "title": "gate", "pass": "bars.body[0].close > 100.0" },
+            { "id": "t_103", "type": "order", "title": "stop", "via": "venue", "bound": "once",
               "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "1.0" }, "trigger_price": { "cel": "1.0" } },
               "ask": { "deadline": "5s", "catch": "up" } }
         ] } })
@@ -410,7 +435,7 @@ fn gated(entry: Value) -> Value {
 fn entry(attached: bool) -> Value {
     let mut f = json!({ "side": "buy", "type": "market", "qty": { "cel": "bars.body[0].close > 0.0 ? 1.0 : 0.0" } });
     if attached { f["stop_loss"] = json!({ "trigger_price": { "cel": "1.0" } }); }
-    json!({ "type": "order", "title": "buy", "via": "venue", "bound": "once", "fields": f, "ask": { "deadline": "5s", "catch": "up" } })
+    json!({ "id": "t_104", "type": "order", "title": "buy", "via": "venue", "bound": "once", "fields": f, "ask": { "deadline": "5s", "catch": "up" } })
 }
 
 #[test]
@@ -470,7 +495,7 @@ fn a_stop_the_door_never_answered_is_reported_as_unknown_until_it_rests() {
 fn ord(title: &str, via: &str, side: &str, ty: &str, catch: Value) -> Value {
     let mut f = json!({ "side": side, "type": ty, "qty": { "cel": "1.0" } });
     if ty == "stop_loss" { f["trigger_price"] = json!({ "cel": "1.0" }); }
-    json!({ "type": "order", "title": title, "via": via, "bound": "once", "fields": f, "ask": { "deadline": "5s", "catch": catch } })
+    json!({ "id": "t_105", "type": "order", "title": title, "via": via, "bound": "once", "fields": f, "ask": { "deadline": "5s", "catch": catch } })
 }
 fn scout_reports(v: &Value) -> Vec<String> {
     no_stop(v).into_iter().filter(|a| a["to"] == "scout").map(|a| a["body"]["content"]["error"]["message"].as_str().unwrap().to_string()).collect()
@@ -484,10 +509,10 @@ fn a_buy_stop_entry_is_an_entry_not_a_bracket() {
     let s = json!({ "agentix": 1, "name": "p", "directions": "d", "explore": { "every": "1h" },
         "connections": { "bars": { "room": "market.x.bar", "last": 1, "wake": "each" },
             "venue": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] } },
-        "tree": { "type": "line", "title": "top", "children": [
-            { "type": "logic", "title": "go", "pass": "bars.body[0].close > 0.0" },
+        "tree": { "id": "t_106", "type": "line", "title": "top", "children": [
+            { "id": "t_107", "type": "logic", "title": "go", "pass": "bars.body[0].close > 0.0" },
             ord("buy", "venue", "buy", "stop_loss", json!("up")),
-            { "type": "logic", "title": "gate", "pass": "bars.body[0].close > 100.0" },
+            { "id": "t_108", "type": "logic", "title": "gate", "pass": "bars.body[0].close > 100.0" },
             ord("stop", "venue", "sell", "stop_loss", json!("up"))
         ] } });
     start(&s);
@@ -511,13 +536,13 @@ fn two_pairs_outside_a_copy_are_two_coins() {
         "connections": { "bars": { "room": "market.x.bar", "last": 1, "wake": "each" },
             "v1": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] },
             "v2": { "trade": "binance", "mode": "spot", "assets": ["binance:ETH", "binance:USDT"] } },
-        "tree": { "type": "line", "title": "top", "children": [
-            { "type": "logic", "title": "gate", "pass": "bars.body[0].close > 0.0" },
+        "tree": { "id": "t_109", "type": "line", "title": "top", "children": [
+            { "id": "t_110", "type": "logic", "title": "gate", "pass": "bars.body[0].close > 0.0" },
             ord("buyeth", "v2", "buy", "market", json!("up")),
             ord("stopeth", "v2", "sell", "stop_loss", json!("up")),
             ord("buysol", "v1", "buy", "market", json!("up")),
             ord("stopsol", "v1", "sell", "stop_loss", json!("end_group")),
-            { "type": "logic", "title": "hold", "pass": "bars.body[0].close > 1000.0" }
+            { "id": "t_111", "type": "logic", "title": "hold", "pass": "bars.body[0].close > 1000.0" }
         ] } });
     start(&s);
     send(bar("b1", 60_000, 1.0));
@@ -543,9 +568,9 @@ fn an_unknown_open_holds_every_entry_on_its_coin() {
     let s = json!({ "agentix": 1, "name": "p", "directions": "d", "explore": { "every": "1h" },
         "connections": { "bars": { "room": "market.x.bar", "last": 1, "wake": "each" },
             "venue": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] } },
-        "tree": { "type": "line", "title": "top", "children": [
-            { "type": "logic", "title": "gate", "pass": "bars.body[0].close > 0.0", "bound": { "max": 5 } },
-            { "type": "order", "title": "buy", "via": "venue", "bound": { "max": 5 }, "fields": { "side": "buy", "type": "market", "qty": { "cel": "1.0" } }, "ask": { "deadline": "5s", "catch": { "back": "gate" } } },
+        "tree": { "id": "t_112", "type": "line", "title": "top", "children": [
+            { "id": "t_113", "type": "logic", "title": "gate", "pass": "bars.body[0].close > 0.0", "bound": { "max": 5 } },
+            { "id": "t_114", "type": "order", "title": "buy", "via": "venue", "bound": { "max": 5 }, "fields": { "side": "buy", "type": "market", "qty": { "cel": "1.0" } }, "ask": { "deadline": "5s", "catch": { "back": "gate" } } },
             ord("stop", "venue", "sell", "stop_loss", json!("up"))
         ] } });
     start(&s);
@@ -567,7 +592,7 @@ fn an_unknown_open_holds_every_entry_on_its_coin() {
 #[test]
 fn a_late_item_opens_no_second_round() {
     // proves: composer/connections.9
-    let tree = json!({ "type": "line", "title": "top", "each": "bars", "children": [ { "type": "logic", "title": "x", "pass": "bars.body[0].close > 0.0", "bound": { "max": 100 } } ] });
+    let tree = json!({ "id": "t_115", "type": "line", "title": "top", "each": "bars", "children": [ { "id": "t_116", "type": "logic", "title": "x", "pass": "bars.body[0].close > 0.0", "bound": { "max": 100 } } ] });
     start(&two_coins(json!({ "all": "5s" }), tree));
     let (mut rounds, mut missed) = (0, vec![]);
     let mut step = |event: Value| -> Value {
@@ -591,7 +616,7 @@ fn a_late_item_opens_no_second_round() {
     assert_eq!(s["missed"].as_array().unwrap().len(), 1, "both coins are in it");
     // ETH, which sat the first round out, runs in this one. SOL's copy passed in the first round, so it waits for ETH's copy (line
     // rule 2): the `each` passes now, and the copies start again.
-    assert_eq!(both["save"]["missions"]["1"]["mission"]["coins"]["binance:ETH-binance:USDT"]["blocks"]["1.1"]["passed_at"], 180_000, "ETH ran in the round: {both}");
+    assert_eq!(both["save"]["missions"]["1"]["mission"]["coins"]["binance:ETH-binance:USDT"]["blocks"]["t_116"]["passed_at"], 180_000, "ETH ran in the round: {both}");
 }
 
 /// Review 2, the note on settle_gone: a gone stop placed again gives up its old ask, so the old one can't clear the coin. Its
@@ -604,16 +629,17 @@ fn a_gone_stop_placed_again_gives_up_its_old_ask() {
     use agentix_composer::{formula::Programs, group, tree};
     let doc = json!({ "agentix": 1, "name": "p", "directions": "d", "explore": { "every": "1h" },
         "connections": { "venue": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] } },
-        "tree": { "type": "line", "title": "t", "children": [ ord("stop", "venue", "sell", "stop_loss", json!("up")) ] } });
+        "tree": { "id": "t_117", "type": "line", "title": "t", "children": [ ord("stop", "venue", "sell", "stop_loss", json!("up")) ] } });
     let t = tree::read(&doc).unwrap();
-    let mut m: Mission = serde_json::from_value(json!({ "id": 1, "blocks": { "1.1": { "state": "passed", "active": true, "runs": 1, "passed_at": 1, "store": {}, "out": null, "tries": 0, "since": 1, "placed": "old" } }, "groups": { "1": { "started": true, "done": false, "failed": false, "at": 0, "branch": null, "closing": null, "any": false } } })).unwrap();
+    let bid = doc["tree"]["children"][0]["id"].as_str().unwrap();
+    let mut m: Mission = serde_json::from_value(json!({ "id": 1, "blocks": { bid: { "state": "passed", "active": true, "runs": 1, "passed_at": 1, "store": {}, "out": null, "tries": 0, "since": 1, "placed": "old" } }, "groups": { "t_117": { "started": true, "done": false, "failed": false, "at": bid, "branch": null, "closing": null, "any": false } } })).unwrap();
     let step: Step = serde_json::from_value(json!({ "event": "e", "now": 2, "holds": true, "gone": [ { "ask": "old", "by_us": false } ] })).unwrap();
     let passed = group::pass(&doc, &t, &Programs::default(), &mut m, &step);
     assert_eq!(passed.replaced, vec!["old".to_string()], "{:?}", passed.trace);
     let coin = "binance:SOL-binance:USDT".to_string();
     let mut inst = Instance { mission: m, fills: Default::default(), asks: Default::default(), no_stop: Default::default() };
-    inst.fills.insert("buy".into(), Fill { side: "buy".into(), filled: "1".into(), coin: coin.clone(), block: "1.0".into() });
-    inst.asks.insert("old".into(), OpenAsk { side: "sell".into(), coin: coin.clone(), status: AskStatus::Resting, stop: true, bracket: false, block: "1.1".into() });
+    inst.fills.insert("buy".into(), Fill { side: "buy".into(), filled: "1".into(), coin: coin.clone(), block: "1.0".into(), block_id: None });
+    inst.asks.insert("old".into(), OpenAsk { side: "sell".into(), coin: coin.clone(), status: AskStatus::Resting, stop: true, bracket: false, block: "1.1".into(), block_id: None });
     for id in &passed.replaced { inst.forget(id); }
     // The replacement is refused: its ask is gone, with the refusal as the cause.
     inst.no_stop.causes.insert(coin.clone(), ("1.1".into(), "the door refused its stop".into()));
@@ -626,15 +652,15 @@ fn two_pair_if() -> Value {
         "connections": { "bars": { "room": "market.x.bar", "last": 1, "wake": "each" },
             "v1": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] },
             "v2": { "trade": "binance", "mode": "spot", "assets": ["binance:ETH", "binance:USDT"] } },
-        "tree": { "type": "line", "title": "top", "children": [ { "type": "if", "title": "pick", "children": [
-            { "guard": "bars.body[0].close > 0.0", "children": [
+        "tree": { "id": "t_118", "type": "line", "title": "top", "children": [ { "id": "t_119", "type": "if", "title": "pick", "children": [
+            { "id": "t_131", "guard": "bars.body[0].close > 0.0", "children": [
                 ord("buyeth", "v2", "buy", "market", json!("up")),
                 ord("stopeth", "v2", "sell", "stop_loss", json!("up")),
                 ord("buysol", "v1", "buy", "market", json!("up")),
                 ord("stopsol", "v1", "sell", "stop_loss", json!("up")),
-                { "type": "logic", "title": "hold", "pass": "bars.body[0].close > 1000.0" }
+                { "id": "t_120", "type": "logic", "title": "hold", "pass": "bars.body[0].close > 1000.0" }
             ] },
-            { "children": [ { "type": "logic", "title": "flat", "pass": "true" } ] }
+            { "id": "t_134", "children": [ { "id": "t_121", "type": "logic", "title": "flat", "pass": "true" } ] }
         ] } ] } })
 }
 const SOL: &str = "binance:SOL-binance:USDT";
@@ -710,16 +736,16 @@ fn doge_outside_the_if() -> Vec<Value> {
         "connections": { "bars": { "room": "market.x.bar", "last": 1, "wake": "each" },
             "v1": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] },
             "v3": { "trade": "binance", "mode": "spot", "assets": ["binance:DOGE", "binance:USDT"] } },
-        "tree": { "type": "line", "title": "top", "children": [
-            { "type": "logic", "title": "go", "pass": "bars.body[0].close != 0.0" },
+        "tree": { "id": "t_122", "type": "line", "title": "top", "children": [
+            { "id": "t_123", "type": "logic", "title": "go", "pass": "bars.body[0].close != 0.0" },
             ord("buydoge", "v3", "buy", "market", json!("up")),
             ord("stopdoge", "v3", "sell", "stop_loss", json!("up")),
-            { "type": "if", "title": "pick", "children": [
-                { "guard": "bars.body[0].close > 0.0", "children": [
+            { "id": "t_124", "type": "if", "title": "pick", "children": [
+                { "id": "t_132", "guard": "bars.body[0].close > 0.0", "children": [
                     ord("buysol", "v1", "buy", "market", json!("up")),
                     ord("stopsol", "v1", "sell", "stop_loss", json!("up")),
-                    { "type": "logic", "title": "hold", "pass": "bars.body[0].close > 1000.0" } ] },
-                { "children": [ { "type": "logic", "title": "flat", "pass": "bars.body[0].close < 0.0", "bound": { "max": 9 } } ] }
+                    { "id": "t_125", "type": "logic", "title": "hold", "pass": "bars.body[0].close > 1000.0" } ] },
+                { "id": "t_135", "children": [ { "id": "t_126", "type": "logic", "title": "flat", "pass": "bars.body[0].close < 0.0", "bound": { "max": 9 } } ] }
             ] }
         ] } });
     start(&s);
@@ -735,7 +761,7 @@ fn doge_outside_the_if() -> Vec<Value> {
 }
 /// The `if`'s else branch ("1.4b") woke: its block "flat" ran.
 fn else_woke(v: &Value) -> bool {
-    v["save"]["missions"]["1"]["mission"]["groups"]["1.4"]["branch"] == 1
+    v["save"]["missions"]["1"]["mission"]["groups"]["t_124"]["branch"] == "t_135"
 }
 
 /// Review 3 (if rule 4): the new branch waits only on the coins its switch closed. DOGE, held outside the `if` with its stop
@@ -781,9 +807,10 @@ fn a_gone_stop_on_a_pair_that_is_out_isnt_placed_again() {
     use agentix_composer::{formula::Programs, group, tree};
     let doc = json!({ "agentix": 1, "name": "p", "directions": "d", "explore": { "every": "1h" },
         "connections": { "v1": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] } },
-        "tree": { "type": "line", "title": "t", "children": [ ord("stop", "v1", "sell", "stop_loss", json!("up")) ] } });
+        "tree": { "id": "t_127", "type": "line", "title": "t", "children": [ ord("stop", "v1", "sell", "stop_loss", json!("up")) ] } });
     let t = tree::read(&doc).unwrap();
-    let mut m: Mission = serde_json::from_value(json!({ "id": 1, "blocks": { "1.1": { "state": "passed", "active": true, "runs": 1, "passed_at": 1, "store": {}, "out": null, "tries": 0, "since": 1, "placed": "old" } }, "groups": { "1": { "started": true, "done": false, "failed": false, "at": 0, "branch": null, "closing": null, "any": false } } })).unwrap();
+    let bid = doc["tree"]["children"][0]["id"].as_str().unwrap();
+    let mut m: Mission = serde_json::from_value(json!({ "id": 1, "blocks": { bid: { "state": "passed", "active": true, "runs": 1, "passed_at": 1, "store": {}, "out": null, "tries": 0, "since": 1, "placed": "old" } }, "groups": { "t_127": { "started": true, "done": false, "failed": false, "at": bid, "branch": null, "closing": null, "any": false } } })).unwrap();
     let step: Step = serde_json::from_value(json!({ "event": "e", "now": 2, "holds": true,
         "holds_by": { "binance:SOL-binance:USDT": false, "binance:DOGE-binance:USDT": true },
         "gone": [ { "ask": "old", "by_us": false } ] })).unwrap();
@@ -796,7 +823,7 @@ fn a_gone_stop_on_a_pair_that_is_out_isnt_placed_again() {
 #[test]
 fn a_reload_keeps_the_closed_rounds_time() {
     // proves: composer/connections.9
-    let tree = json!({ "type": "line", "title": "top", "each": "bars", "children": [ { "type": "logic", "title": "x", "pass": "bars.body[0].close > 0.0", "bound": { "max": 100 } } ] });
+    let tree = json!({ "id": "t_128", "type": "line", "title": "top", "each": "bars", "children": [ { "id": "t_129", "type": "logic", "title": "x", "pass": "bars.body[0].close > 0.0", "bound": { "max": 100 } } ] });
     let file = two_coins(json!({ "all": "5s" }), tree);
     start(&file);
     send(coin_bar("s2", "SOL", 120_000, 1.0));

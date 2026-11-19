@@ -24,8 +24,9 @@ pub fn turn(run: &mut Run, id: NodeId) -> Act {
         // A note is a `block.notified` entry in the journal. It never wakes the scout, and nothing merges or drops it (agent-channel
         // rules 3 to 5, decision 27): the scout reads its notes when it wants.
         let node = run.node(id);
+        let bkey = crate::tree::key(node).to_string();
         let number = node.number.clone();
-        let mut content = json!({ "block": number, "values": run.evidence(id) });
+        let mut content = json!({ "block": number, "id": bkey, "values": run.evidence(id) });
         if let Some(title) = &node.title {
             content["title"] = json!(title);
         }
@@ -33,7 +34,8 @@ pub fn turn(run: &mut Run, id: NodeId) -> Act {
             content["directions"] = directions.clone();
         }
         let key = run.block_key(&number);
-        let entry = Ask { id: format!("journal.{}.block.notified.{}.{key}", run.step.event, run.m.id), mission: run.m.id, block: key, to: To::Journal, body: json!({ "type": "block.notified", "content": content }) };
+        let id_ = format!("journal.{}.block.notified.{}.{}", run.step.event, run.m.id, run.block_key(&bkey));
+        let entry = Ask { id: id_, mission: run.m.id, block: key, block_id: Some(bkey), to: To::Journal, body: json!({ "type": "block.notified", "content": content }) };
         run.outbox.push(entry);
     }
     Act::Pass
