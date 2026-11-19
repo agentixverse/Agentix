@@ -130,19 +130,19 @@ pub fn room_names(items: &[Item], error: Option<&str>, now: f64) -> Result<Json,
     if let Some(e) = error {
         return Err(format!("the room said an error in place of its list: {e}"));
     }
-    let latest = items.last().ok_or("the room has no items yet")?;
-    let as_of = latest.get("time").and_then(Json::as_f64).unwrap_or(0.0);
-    Ok(json!({ "latest": latest, "range": items, "as_of": as_of, "age": now - as_of }))
+    let newest = items.first().ok_or("the room has no items yet")?;
+    let as_of = newest.get("time").and_then(Json::as_f64).unwrap_or(0.0);
+    Ok(json!({ "body": items, "as_of": as_of, "age": now - as_of }))
 }
 
-/// What a block reads of one function connection: its newest answer, `range` being `[latest]`. Can't say
+/// What a block reads of one function connection: its newest answer as `body`, `as_of` and `age`. Can't say
 /// when it gave none in time, or answered an error (rule 6; runtime rule 5).
 pub fn function_names(answer: Option<&Json>, answered_at: f64, now: f64) -> Result<Json, String> {
     let answer = answer.ok_or("it gave no answer before its deadline")?;
     if answer.get("error").is_some() && answer.as_object().is_some_and(|o| o.len() == 1) {
         return Err(format!("it answered an error: {}", answer["error"]));
     }
-    Ok(json!({ "latest": answer, "range": [answer], "as_of": answered_at, "age": now - answered_at }))
+    Ok(json!({ "body": answer, "as_of": answered_at, "age": now - answered_at }))
 }
 
 // ── The wake rules (connections "The wake rules"; rule 9) ──
@@ -206,14 +206,12 @@ pub fn names(connections: &BTreeMap<String, Connection>, surface: &Json) -> BTre
         let n = match &c.kind {
             Kind::Value { schema, .. } => Name { schema: schema.clone(), last: None },
             Kind::Room { room, last, .. } => {
-                let body = room_entry(surface, room).and_then(|r| r.get("body")).map(inline_local_refs).unwrap_or(json!({}));
-                let item = json!({ "type": "object", "properties": { "id": { "type": "string" }, "time": { "type": "number" }, "body": body }, "required": ["id", "time", "body"] });
-                let limit = if *last == 0 { room_entry(surface, room).and_then(|r| r.get("max")).and_then(Json::as_u64).unwrap_or(1000) } else { *last };
-                Name { schema: four_names(item), last: Some(limit) }
+                let item = room_entry(surface, room).and_then(|r| r.get("body")).map(inline_local_refs).unwrap_or(json!({}));
+                Name { schema: three_names(json!({ "type": "array", "items": item })), last: Some(*last) }
             }
             Kind::Function { function, .. } => {
                 let output = surface.get("tools").and_then(|t| t.get(function)).and_then(|t| t.get("output")).map(inline_local_refs).unwrap_or(json!({}));
-                Name { schema: four_names(output), last: Some(1) }
+                Name { schema: three_names(output), last: Some(1) }
             }
             Kind::Trade { .. } => continue,
         };
@@ -254,8 +252,8 @@ fn in_copy(doc: &Json, tree: &Tree<Node>, pointer: &str) -> bool {
     }
 }
 
-fn four_names(item: Json) -> Json {
-    json!({ "type": "object", "properties": { "latest": item, "range": { "type": "array", "items": item }, "as_of": { "type": "number" }, "age": { "type": "number" } }, "required": ["latest", "range", "as_of", "age"] })
+fn three_names(body: Json) -> Json {
+    json!({ "type": "object", "properties": { "body": body, "as_of": { "type": "number" }, "age": { "type": "number" } }, "required": ["body", "as_of", "age"] })
 }
 
 fn room_entry<'a>(surface: &'a Json, room: &str) -> Option<&'a Json> {
@@ -485,6 +483,13 @@ pub fn check(doc: &Json, tree: &Tree<Node>, surface: &Json) -> Vec<Refusal> {
     out.extend(refused_values);
     out.extend(named(doc, tree, &connections));
 
+    // Every room connection names a positive whole `last`, with no default (decision of 2026-11-19).
+    for (name, c) in &connections {
+        if let Kind::Room { last: 0, .. } = &c.kind {
+            out.push(refuse(None, format!("/connections/{name}/last"), format!("{name}: a room connection needs a positive whole last, with no default")));
+        }
+    }
+
     // Rule 11: every room, tool and trading thread the file names is on the surface.
     if has_surface(surface) {
         for (name, c) in &connections {
@@ -493,9 +498,6 @@ pub fn check(doc: &Json, tree: &Tree<Node>, surface: &Json) -> Vec<Refusal> {
                 Kind::Room { room, .. } => match room_entry(surface, room) {
                     None => out.push(refuse(None, pointer, format!("{name}: no installed thread has the room {room}"))),
                     Some(entry) => {
-                        if entry.get("max").and_then(Json::as_u64).filter(|n| *n > 0).is_none() {
-                            out.push(refuse(None, pointer.clone(), format!("{name}: room {room} has no valid max")));
-                        }
                         if let Some(why) = schema_problem(entry.get("body"), true) {
                             out.push(refuse(None, pointer, format!("{name}: room {room} body schema {why}")));
                         }
@@ -831,12 +833,10 @@ pub fn typed_names(doc: &Json, tree: &Tree<Node>, surface: &Json) -> BTreeMap<St
             // references are relative to that document, not to the four-names wrapper.
             match &connections[&name].kind {
                 Kind::Room { room, .. } => if let Some(body) = room_entry(surface, room).and_then(|r| r.get("body")) {
-                    flatten(&format!("{base}.latest.body"), body, &mut out);
-                    flatten(&format!("{base}.range[].body"), body, &mut out);
+                    flatten(&format!("{base}.body[]"), body, &mut out);
                 },
                 Kind::Function { function, .. } => if let Some(output) = surface.get("tools").and_then(|t| t.get(function)).and_then(|t| t.get("output")) {
-                    flatten(&format!("{base}.latest"), output, &mut out);
-                    flatten(&format!("{base}.range[]"), output, &mut out);
+                    flatten(&format!("{base}.body"), output, &mut out);
                 },
                 _ => {}
             }

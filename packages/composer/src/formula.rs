@@ -316,7 +316,7 @@ pub fn compile(text: &str) -> Result<Formula, String> {
 /// the blocks a selector finds, and for an unknown list the room's longest.
 fn list_size(e: &SpannedExpr, sizes: &BTreeMap<String, u64>, blocks: &[u64]) -> u64 {
     match &e.node {
-        Expr::Member { expr, field, .. } if field == "range" => match &expr.node {
+        Expr::Member { expr, field, .. } if field == "body" => match &expr.node {
             Expr::Ident(name) => *sizes.get(name).unwrap_or(&UNKNOWN_LIST),
             _ => UNKNOWN_LIST,
         },
@@ -1133,6 +1133,11 @@ fn said(e: &CompileError, types: &Types, text: &str) -> String {
     match &first.kind {
         CheckErrorKind::UndefinedField { type_name, field } => types.reason_in(type_name).unwrap_or_else(|| {
             let of = types.path_of(type_name).unwrap_or_else(|| type_name.clone());
+            if matches!(field.as_str(), "range" | "latest")
+                && types.fields_of(type_name).is_some_and(|(f, _)| ["body", "as_of", "age"].iter().all(|k| f.iter().any(|x| x == k)))
+            {
+                return format!("it reads {field}, which is gone: read body instead");
+            }
             format!("it reads {field}, which is no field of {of}")
         }),
         CheckErrorKind::NoMatchingOverload { function, arg_types } => {

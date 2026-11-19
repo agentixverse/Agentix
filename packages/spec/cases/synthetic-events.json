@@ -18,34 +18,73 @@
       "steps": [
         {
           "expect": {
-            "states": { "1.1": "listening" },
+            "states": {
+              "1.1": "listening"
+            },
             "journal": [
-              { "block": "1.1", "body": { "type": "block.cant_say", "content": { "block": "1.1", "formula": "x > 1.0 && y > 0.0", "why": "missing" } } }
+              {
+                "block": "1.1",
+                "body": {
+                  "type": "block.cant_say",
+                  "content": {
+                    "block": "1.1",
+                    "formula": "x > 1.0 && y > 0.0",
+                    "why": "missing"
+                  }
+                }
+              }
             ],
-            "trace": ["1.1 holds: can't say: unknown identifier: x"]
-          }
-        },
-        {
-          "names": { "x": 2.0 },
-          "expect": {
-            "states": { "1.1": "listening" },
-            "journal": [
-              { "block": "1.1", "body": { "type": "block.cant_say", "content": { "block": "1.1", "formula": "x > 1.0 && y > 0.0", "why": "missing" } } }
+            "trace": [
+              "1.1 holds: can't say: unknown identifier: x"
             ]
           }
         },
         {
-          "names": { "x": 2.0 },
+          "names": {
+            "x": 2.0
+          },
           "expect": {
-            "states": { "1.1": "listening" },
+            "states": {
+              "1.1": "listening"
+            },
+            "journal": [
+              {
+                "block": "1.1",
+                "body": {
+                  "type": "block.cant_say",
+                  "content": {
+                    "block": "1.1",
+                    "formula": "x > 1.0 && y > 0.0",
+                    "why": "missing"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "names": {
+            "x": 2.0
+          },
+          "expect": {
+            "states": {
+              "1.1": "listening"
+            },
             "journal": []
           }
         },
         {
-          "names": { "x": 2.0, "y": 1.0 },
+          "names": {
+            "x": 2.0,
+            "y": 1.0
+          },
           "expect": {
-            "states": { "1.1": "spent" },
-            "runs": { "1.1": 1 },
+            "states": {
+              "1.1": "spent"
+            },
+            "runs": {
+              "1.1": 1
+            },
             "journal": []
           }
         }
@@ -71,16 +110,39 @@
                 "title": "buy",
                 "via": "venue",
                 "bound": "once",
-                "fields": { "side": "buy", "type": "market", "qty": { "cel": "1.0" }, "stop_loss": { "trigger_price": { "cel": "1.0" } } },
-                "ask": { "deadline": "1h", "catch": "up" }
+                "fields": {
+                  "side": "buy",
+                  "type": "market",
+                  "qty": {
+                    "cel": "1.0"
+                  },
+                  "stop_loss": {
+                    "trigger_price": {
+                      "cel": "1.0"
+                    }
+                  }
+                },
+                "ask": {
+                  "deadline": "1h",
+                  "catch": "up"
+                }
               },
               {
                 "type": "order",
                 "title": "sell",
                 "via": "venue",
                 "bound": "once",
-                "fields": { "side": "sell", "type": "market", "qty": { "cel": "1.0" } },
-                "ask": { "deadline": "1h", "catch": "up" }
+                "fields": {
+                  "side": "sell",
+                  "type": "market",
+                  "qty": {
+                    "cel": "1.0"
+                  }
+                },
+                "ask": {
+                  "deadline": "1h",
+                  "catch": "up"
+                }
               }
             ]
           }
@@ -90,16 +152,34 @@
         {
           "deployment": "paused",
           "expect": {
-            "states": { "1.1·1": "listening", "1.1·2": "waiting" },
-            "asks": [{ "block": "1.1·2", "to": "door" }],
-            "trace": ["1.1·1 holds: the deployment is paused: only exits run"]
+            "states": {
+              "1.1\u00b71": "listening",
+              "1.1\u00b72": "waiting"
+            },
+            "asks": [
+              {
+                "block": "1.1\u00b72",
+                "to": "door"
+              }
+            ],
+            "trace": [
+              "1.1\u00b71 holds: the deployment is paused: only exits run"
+            ]
           }
         },
         {
           "deployment": "deployed",
           "expect": {
-            "states": { "1.1·1": "waiting", "1.1·2": "waiting" },
-            "asks": [{ "block": "1.1·1", "to": "door" }]
+            "states": {
+              "1.1\u00b71": "waiting",
+              "1.1\u00b72": "waiting"
+            },
+            "asks": [
+              {
+                "block": "1.1\u00b71",
+                "to": "door"
+              }
+            ]
           }
         }
       ]
@@ -119,8 +199,20 @@
             "title": "stop",
             "via": "venue",
             "bound": "once",
-            "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "1.0" }, "trigger_price": { "cel": "1.0" } },
-            "ask": { "deadline": "1h", "catch": "up" }
+            "fields": {
+              "side": "sell",
+              "type": "stop_loss",
+              "qty": {
+                "cel": "1.0"
+              },
+              "trigger_price": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
           }
         ]
       },
@@ -129,47 +221,94 @@
           "now": 1000,
           "holds": true,
           "expect": {
-            "states": { "1.1": "waiting" },
-            "asks": [{ "block": "1.1", "to": "door" }]
+            "states": {
+              "1.1": "waiting"
+            },
+            "asks": [
+              {
+                "block": "1.1",
+                "to": "door"
+              }
+            ]
           }
         },
         {
           "now": 2000,
           "holds": true,
-          "replies": [{ "from": "door", "ask": "@1.1", "status": "resting" }],
+          "replies": [
+            {
+              "from": "door",
+              "ask": "@1.1",
+              "status": "resting"
+            }
+          ],
           "expect": {
-            "states": { "1.1": "spent" },
-            "runs": { "1.1": 1 },
+            "states": {
+              "1.1": "spent"
+            },
+            "runs": {
+              "1.1": 1
+            },
             "asks": []
           }
         },
         {
           "now": 3000,
           "holds": true,
-          "gone": [{ "ask": "@1.1", "by_us": true }],
+          "gone": [
+            {
+              "ask": "@1.1",
+              "by_us": true
+            }
+          ],
           "expect": {
-            "states": { "1.1": "spent" },
+            "states": {
+              "1.1": "spent"
+            },
             "asks": [],
-            "trace": ["1.1: its stop is gone, and Agentix cancelled it: not placed again"]
+            "trace": [
+              "1.1: its stop is gone, and Agentix cancelled it: not placed again"
+            ]
           }
         },
         {
           "now": 4000,
           "holds": false,
-          "gone": [{ "ask": "@1.1", "by_us": false }],
+          "gone": [
+            {
+              "ask": "@1.1",
+              "by_us": false
+            }
+          ],
           "expect": {
-            "states": { "1.1": "spent" },
+            "states": {
+              "1.1": "spent"
+            },
             "asks": [],
-            "trace": ["1.1: its stop is gone, but the trade doesn't hold: not placed again"]
+            "trace": [
+              "1.1: its stop is gone, but the trade doesn't hold: not placed again"
+            ]
           }
         },
         {
           "now": 5000,
           "holds": true,
-          "gone": [{ "ask": "@1.1", "by_us": false }],
+          "gone": [
+            {
+              "ask": "@1.1",
+              "by_us": false
+            }
+          ],
           "expect": {
-            "states": { "1.1": "waiting" },
-            "asks": [{ "block": "1.1", "to": "door" }],
+            "states": {
+              "1.1": "waiting"
+            },
+            "asks": [
+              {
+                "block": "1.1",
+                "to": "door"
+              }
+            ],
             "new_ask_id": "1.1"
           }
         }
@@ -191,16 +330,37 @@
             "title": "buy",
             "via": "venue",
             "bound": "once",
-            "fields": { "side": "buy", "type": "market", "qty": { "cel": "1.0" } },
-            "ask": { "deadline": "1h", "catch": "up" }
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
           },
           {
             "type": "order",
             "title": "stop",
             "via": "venue",
             "bound": "once",
-            "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "1.0" }, "trigger_price": { "cel": "1.0" } },
-            "ask": { "deadline": "1h", "catch": "up" }
+            "fields": {
+              "side": "sell",
+              "type": "stop_loss",
+              "qty": {
+                "cel": "1.0"
+              },
+              "trigger_price": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
           }
         ]
       },
@@ -208,15 +368,45 @@
         {
           "now": 1000,
           "expect": {
-            "states": { "1.1": "waiting" },
-            "asks": [{ "block": "1.1", "to": "door" }]
+            "states": {
+              "1.1": "waiting"
+            },
+            "asks": [
+              {
+                "block": "1.1",
+                "to": "door"
+              }
+            ]
           }
         },
         {
           "now": 2000,
-          "replies": [{ "from": "door", "ask": "@1.1", "status": "refused", "reason": "no funds" }],
+          "replies": [
+            {
+              "from": "door",
+              "ask": "@1.1",
+              "status": "refused",
+              "reason": "no funds"
+            }
+          ],
           "expect": {
-            "asks": [{ "block": "1.1", "to": "scout", "body": { "type": "block.failed", "content": { "block": "1.1", "error": { "kind": "door", "message": "the door: no funds" }, "to": "scout" } } }],
+            "asks": [
+              {
+                "block": "1.1",
+                "to": "scout",
+                "body": {
+                  "type": "block.failed",
+                  "content": {
+                    "block": "1.1",
+                    "error": {
+                      "kind": "door",
+                      "message": "the door: no funds"
+                    },
+                    "to": "scout"
+                  }
+                }
+              }
+            ],
             "journal": []
           }
         }
@@ -238,16 +428,37 @@
             "title": "buy",
             "via": "venue",
             "bound": "once",
-            "fields": { "side": "buy", "type": "market", "qty": { "cel": "1.0" } },
-            "ask": { "deadline": "1h", "catch": "up" }
+            "fields": {
+              "side": "buy",
+              "type": "market",
+              "qty": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
           },
           {
             "type": "order",
             "title": "stop",
             "via": "venue",
             "bound": "once",
-            "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "1.0" }, "trigger_price": { "cel": "1.0" } },
-            "ask": { "deadline": "1h", "catch": "up" }
+            "fields": {
+              "side": "sell",
+              "type": "stop_loss",
+              "qty": {
+                "cel": "1.0"
+              },
+              "trigger_price": {
+                "cel": "1.0"
+              }
+            },
+            "ask": {
+              "deadline": "1h",
+              "catch": "up"
+            }
           }
         ]
       },
@@ -255,20 +466,49 @@
         {
           "now": 1000,
           "expect": {
-            "states": { "1.1": "waiting" },
-            "asks": [{ "block": "1.1", "to": "door" }]
+            "states": {
+              "1.1": "waiting"
+            },
+            "asks": [
+              {
+                "block": "1.1",
+                "to": "door"
+              }
+            ]
           }
         },
         {
           "now": 2000,
           "scout_down": true,
-          "replies": [{ "from": "door", "ask": "@1.1", "status": "refused", "reason": "no funds" }],
+          "replies": [
+            {
+              "from": "door",
+              "ask": "@1.1",
+              "status": "refused",
+              "reason": "no funds"
+            }
+          ],
           "expect": {
             "asks": [],
             "journal": [
-              { "block": "1.1", "body": { "type": "block.failed", "content": { "block": "1.1", "to": "user", "error": { "kind": "door", "message": "the door: no funds" } } } }
+              {
+                "block": "1.1",
+                "body": {
+                  "type": "block.failed",
+                  "content": {
+                    "block": "1.1",
+                    "to": "user",
+                    "error": {
+                      "kind": "door",
+                      "message": "the door: no funds"
+                    }
+                  }
+                }
+              }
             ],
-            "trace": ["1 failed: 1.1 failed up to you: the scout can't take it"]
+            "trace": [
+              "1 failed: 1.1 failed up to you: the scout can't take it"
+            ]
           }
         }
       ]

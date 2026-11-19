@@ -59,7 +59,7 @@
                 "cel": "1.0"
               },
               "trigger_price": {
-                "cel": "bars.latest.body.close - 2.0"
+                "cel": "bars.body[0].close - 2.0"
               }
             },
             "ask": {

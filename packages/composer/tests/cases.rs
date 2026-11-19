@@ -445,9 +445,9 @@ fn a_passed_check_gives_the_type_of_every_name() {
     let answer: Value = serde_json::from_str(&check(&trend["strategy"].to_string(), &trend["surface"].to_string())).unwrap();
     assert_eq!(answer["passed"], true, "{answer}");
     let names = &answer["names"];
-    assert_eq!(names["sol.latest.body.close"]["type"], "number", "{}", names);
-    assert_eq!(names["sma50.latest"]["type"], "number");
-    assert_eq!(names["sol.range"]["type"], "array");
+    assert_eq!(names["sol.body[].close"]["type"], "number", "{}", names);
+    assert_eq!(names["sma50.body"]["type"], "number");
+    assert_eq!(names["sol.body"]["type"], "array");
     assert_eq!(names["size"]["type"], "number");
     assert_eq!(names["self.state"]["type"], "string");
     assert!(names.get("venue").is_none(), "a trade connection is read by `via`, not by a formula");
@@ -458,7 +458,7 @@ fn a_passed_check_gives_the_type_of_every_name() {
     assert!(schemas.validate(&answer, index).is_ok(), "the passed answer fits its schema");
     // A formula reading a name that isn't among them is refused at save, naming it.
     let mut doc = trend["strategy"].clone();
-    doc["tree"]["children"][0]["pass"] = json!("sol.latest.body.clos > sma50.latest");
+    doc["tree"]["children"][0]["pass"] = json!("sol.body[0].clos > sma50.body");
     let refused: Value = serde_json::from_str(&check(&doc.to_string(), &trend["surface"].to_string())).unwrap();
     assert_eq!(refused["passed"], false);
     assert!(refused["refusals"][0]["reason"].as_str().unwrap().contains("it reads clos"), "{refused}");
@@ -483,11 +483,14 @@ fn invalid_or_incomplete_surfaces_are_refused() {
 }
 
 #[test]
-fn omitted_room_last_uses_surface_max() {
+fn omitted_room_last_has_no_default_and_is_refused() {
     use agentix_composer::connection;
-    let doc = json!({"connections": {"bars": {"room": "market.x.bar"}}});
-    let surface = json!({"rooms": {"market.x.bar": {"body": {"type": "number"}, "max": 200}}});
-    assert_eq!(connection::names(&connection::read(&doc), &surface)["bars"].last, Some(200));
+    let doc = json!({"connections": {"bars": {"room": "market.x.bar"}}, "tree": {"type": "line", "children": []}});
+    let surface = json!({"rooms": {"market.x.bar": {"body": {"type": "number"}}}});
+    assert_eq!(connection::names(&connection::read(&doc), &surface)["bars"].last, Some(0));
+    let tree = agentix_composer::tree::read(&doc).unwrap();
+    let refusals = connection::check(&doc, &tree, &surface);
+    assert!(refusals.iter().any(|r| r.reason.contains("bars") && r.reason.contains("last")), "{refusals:?}");
 }
 
 #[test]
@@ -497,9 +500,9 @@ fn room_schema_local_refs_are_used_for_formula_checks() {
     let surface = json!({"rooms": {"market.x.bar": {"body": {"$defs": {"bar": {"type": "object", "properties": {"close": {"type": "number"}}, "required": ["close"]}}, "$ref": "#/$defs/bar"}, "max": 200}}});
     let names = connection::names(&connection::read(&doc), &surface);
     let blocks = |_: &str| (0, json!([]));
-    let why = formula::refused("true || bars.latest.body.clos > 0.0", &names, &blocks, formula::Wants::Bool);
+    let why = formula::refused("true || bars.body[0].clos > 0.0", &names, &blocks, formula::Wants::Bool);
     assert!(why.as_deref().is_some_and(|s| s.contains("clos")), "{why:?}");
-    assert!(formula::refused("bars.latest.body.close >= 0.0", &names, &blocks, formula::Wants::Bool).is_none());
+    assert!(formula::refused("bars.body[0].close >= 0.0", &names, &blocks, formula::Wants::Bool).is_none());
 }
 
 /// Every row of blocks "Cases", logic, listen, order "Refused when", and the line, if and all rules
@@ -773,6 +776,36 @@ fn every_journal_entry_fits_the_room_schema() {
     assert!(misfits.is_empty(), "{} journal entries don't fit room.journal: {misfits:#?}", misfits.len());
 }
 
+#[test]
+fn a_bad_range_or_missing_last_is_refused_at_save() {
+    let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/connections.json")).unwrap()).unwrap();
+    let surface = &cases[0]["check"]["surface"];
+    let mut doc = cases[0]["check"]["strategy"].clone();
+    doc["connections"]["sol"].as_object_mut().unwrap().remove("last");
+    let no_last: Value = serde_json::from_str(&check(&doc.to_string(), &surface.to_string())).unwrap();
+    assert_eq!(no_last["passed"], false, "missing last must be refused: {no_last}");
+    assert!(no_last["refusals"].as_array().unwrap().iter().any(|r| {
+        r["pointer"].as_str().unwrap().contains("sol") && r["reason"].as_str().unwrap().contains("last")
+    }), "{no_last}");
+    let mut zero_last = cases[0]["check"]["strategy"].clone();
+    zero_last["connections"]["sol"]["last"] = json!(0);
+    let tree = agentix_composer::tree::read(&zero_last).unwrap();
+    let conn_refusals = agentix_composer::connection::check(&zero_last, &tree, surface);
+    assert!(conn_refusals.iter().any(|r| r.reason.contains("sol") && r.reason.contains("last")), "{conn_refusals:?}");
+
+    let mut doc = cases[0]["check"]["strategy"].clone();
+    doc["connections"]["sma50"]["input"] = json!("{'values': sol.range.map(b, b.body.close), 'period': 50}");
+    let bad_range: Value = serde_json::from_str(&check(&doc.to_string(), &surface.to_string())).unwrap();
+    assert_eq!(bad_range["passed"], false, "reading range must be refused: {bad_range}");
+    assert!(bad_range["refusals"].as_array().unwrap().iter().any(|r| r["reason"].as_str().unwrap().contains("range") && r["reason"].as_str().unwrap().contains("body")), "{bad_range}");
+
+    let mut doc = cases[0]["check"]["strategy"].clone();
+    doc["tree"]["children"][0]["pass"] = json!("sol.latest.body.close > 0.0");
+    let bad_latest: Value = serde_json::from_str(&check(&doc.to_string(), &surface.to_string())).unwrap();
+    assert_eq!(bad_latest["passed"], false, "reading latest must be refused: {bad_latest}");
+    assert!(bad_latest["refusals"].as_array().unwrap().iter().any(|r| r["reason"].as_str().unwrap().contains("latest") && r["reason"].as_str().unwrap().contains("body")), "{bad_latest}");
+}
+
 // ── runtime-cycle.json: a program run through its calls as a host runs it (runtime "Cases", build plan 6.6a) ──
 
 /// Every case runs twice: the same events give the same answers, byte for byte (overview.20). Then each answer is
@@ -959,7 +992,7 @@ fn what_a_copy_cannot_run_yet_is_refused_at_load() {
     assert!(Program::load(&coin["strategy"], &Value::Null).is_ok(), "the copies load");
     let mut outside = coin["strategy"].clone();
     let per_coin = outside["tree"].clone();
-    outside["tree"] = json!({ "type": "line", "title": "top", "children": [per_coin, { "type": "logic", "title": "all at once", "pass": "coins.latest.body.close > 1.0" }] });
+    outside["tree"] = json!({ "type": "line", "title": "top", "children": [per_coin, { "type": "logic", "title": "all at once", "pass": "coins.body[0].close > 1.0" }] });
     assert!(Program::load(&outside, &Value::Null).is_ok(), "a block outside a copy sees every coin together (connections rule 8): {}", refused(&outside));
     let mut no_each = coin["strategy"].clone();
     no_each["tree"].as_object_mut().unwrap().remove("each");
@@ -1008,16 +1041,16 @@ fn outside_each_names_give_the_coin_list() {
         "explore": { "every": "1h" },
         "connections": { "majors": { "room": "market.binance.{assets}.bar.1h", "assets": [["binance:BTC", "binance:USDT"], ["binance:ETH", "binance:USDT"]], "last": 200, "wake": "each" } },
         "tree": { "type": "line", "title": "outside", "children": [
-            { "type": "line", "title": "per coin", "each": "majors", "children": [{ "type": "logic", "title": "in copy", "pass": "majors.latest.body.close > 0.0" }] },
-            { "type": "logic", "title": "outside view", "pass": "majors.map(c, c.latest.body.close).size() > 0" }
+            { "type": "line", "title": "per coin", "each": "majors", "children": [{ "type": "logic", "title": "in copy", "pass": "majors.body[0].close > 0.0" }] },
+            { "type": "logic", "title": "outside view", "pass": "majors.map(c, c.body[0].close).size() > 0" }
         ] }
     });
     let answer: Value = serde_json::from_str(&check(&strategy.to_string(), &surface.to_string())).unwrap();
     assert_eq!(answer["passed"], true, "{answer}");
     let names = &answer["names"];
     assert_eq!(names["majors"]["type"], "array", "{names}");
-    assert_eq!(names["majors[].latest.body.close"]["type"], "number", "{names}");
-    assert_eq!(names["majors.latest.body.close"]["type"], "number", "the copy's own coin: {names}");
+    assert_eq!(names["majors[].body[].close"]["type"], "number", "{names}");
+    assert_eq!(names["majors.body[].close"]["type"], "number", "the copy's own coin: {names}");
 }
 
 /// Runtime rule 17: a commit over the host's limit on one write is refused by name. The save holds a held answer of
@@ -1034,9 +1067,9 @@ fn a_commit_over_the_write_limit_is_refused_by_name() {
         "explore": { "every": "1h" },
         "connections": {
             "bars": { "room": "market.x.bar", "last": 5, "wake": "each" },
-            "sma": { "function": "indicators.sma", "when": "bars", "deadline": "2s", "input": "{'values': bars.range.map(b, b.body.close), 'period': 1}" }
+            "sma": { "function": "indicators.sma", "when": "bars", "deadline": "2s", "input": "{'values': bars.body.map(b, b.close), 'period': 1}" }
         },
-        "tree": { "type": "line", "title": "t", "children": [{ "type": "logic", "title": "l", "pass": "sma.latest > 0.0" }] }
+        "tree": { "type": "line", "title": "t", "children": [{ "type": "logic", "title": "l", "pass": "sma.body > 0.0" }] }
     });
     let loaded: Value = serde_json::from_str(&load(&file.to_string(), "")).unwrap();
     assert!(loaded["refused"].is_null(), "{loaded}");
@@ -1298,7 +1331,7 @@ fn a_refused_commit_sends_nothing_from_the_pass() {
         "explore": { "every": "1h" },
         "connections": {
             "bars": { "room": "market.x.bar", "last": 5, "wake": "each" },
-            "sma": { "function": "indicators.sma", "when": "bars", "deadline": "2s", "input": "{'values': bars.range.map(b, b.body.close), 'period': 1}" },
+            "sma": { "function": "indicators.sma", "when": "bars", "deadline": "2s", "input": "{'values': bars.body.map(b, b.close), 'period': 1}" },
             "venue": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] }
         },
         "tree": { "type": "line", "title": "t", "children": [

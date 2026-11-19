@@ -29,17 +29,17 @@ fn issue_6_3c_an_input_is_checked_by_its_full_type() {
     // proves: composer/connections.5
     for input in [
         "{'values': ['a', 'b'], 'period': 50}",
-        "{'values': sol.range, 'period': 50}",
-        "sol.latest.body",
+        "{'values': sol.body, 'period': 50}",
+        "sol.body[0]",
         "[{'values': [1.0], 'period': 50}, {'nope': true}][0]",
-        "(sol.latest.body.close > 0.0 ? [{'nope': true}] : [{'nope': true}])[0]",
+        "(sol.body[0].close > 0.0 ? [{'nope': true}] : [{'nope': true}])[0]",
     ] {
         let (mut doc, surface) = example();
         doc["connections"]["sma50"]["input"] = json!(input);
         assert_refused(&answer(&doc, &surface), "sma50's input");
     }
     let (mut doc, surface) = example();
-    doc["connections"]["sma50"]["input"] = json!("{'values': sol.range.map(b, b.body.close), 'period': 50}");
+    doc["connections"]["sma50"]["input"] = json!("{'values': sol.body.map(b, b.close), 'period': 50}");
     assert_eq!(answer(&doc, &surface)["passed"], true);
 }
 
@@ -47,7 +47,7 @@ fn issue_6_3c_an_input_is_checked_by_its_full_type() {
 fn note_6_5_joined_lists_count_their_sizes() {
     // proves: composer/cel.8
     use agentix_composer::formula;
-    let joined = vec!["sol.range"; 60].join(" + ");
+    let joined = vec!["sol.body"; 60].join(" + ");
     let f = formula::compile(&format!("({joined}).map(b, b.body.close).size() > 0")).unwrap();
     let cost = f.cost(&[("sol".to_string(), 200)].into_iter().collect(), &[]);
     assert!(cost >= 12_000, "60 lists of 200 loop 12,000 items, counted {cost}");

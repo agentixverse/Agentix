@@ -31,18 +31,18 @@ fn sma(period: Value) -> Value {
     json!({ "type": "object", "properties": { "values": { "type": "array", "items": { "type": "number" } }, "period": period }, "required": ["values", "period"] })
 }
 
-const GOOD: &str = "{'values': sol.range.map(b, b.body.close), 'period': 50}";
+const GOOD: &str = "{'values': sol.body.map(b, b.close), 'period': 50}";
 
 #[test]
 fn the_tools_schema_is_read_through_types_rs() {
     // proves: composer/connections.5
-    let text = "{'values': sol.range.map(b, b.body.close), 'period': 'x'}";
+    let text = "{'values': sol.body.map(b, b.close), 'period': 'x'}";
     for period in [json!({ "type": ["integer", "null"] }), json!({ "anyOf": [{ "type": "integer" }, { "type": "null" }] }), json!({ "enum": [14, 50] })] {
         let a = with_input(sma(period.clone()), text);
         assert!(refused(&a, "sma50's input"), "period {period}: {a}");
         assert_eq!(with_input(sma(period.clone()), GOOD)["passed"], true, "period {period} with 50");
     }
-    let a = with_input(sma(json!({ "enum": [14, 50] })), "{'values': sol.range.map(b, b.body.close), 'period': 20}");
+    let a = with_input(sma(json!({ "enum": [14, 50] })), "{'values': sol.body.map(b, b.close), 'period': 20}");
     assert!(refused(&a, "sma50's input"), "20 isn't one of 14, 50: {a}");
     let all = json!({ "allOf": [sma(json!({ "type": "integer" }))] });
     assert!(refused(&with_input(all.clone(), "{'nope': true}"), "sma50's input"));
@@ -60,7 +60,7 @@ fn a_field_counts_as_given_only_if_its_schema_requires_it() {
     let mut s = surface;
     s["tools"]["indicators.sma"]["input"] = score;
     let mut d = doc;
-    d["connections"]["sma50"]["input"] = json!("news.latest.body");
+    d["connections"]["sma50"]["input"] = json!("news.body[0]");
     let a = answer(&d, &s);
     assert!(refused(&a, "sma50's input"), "news's score isn't required: {a}");
 }
@@ -68,13 +68,13 @@ fn a_field_counts_as_given_only_if_its_schema_requires_it() {
 #[test]
 fn no_wrong_refusals_an_extra_key_and_an_empty_list() {
     // proves: composer/connections.5
-    let a = with_input(sma(json!({ "type": "integer" })), "{'values': sol.range.map(b, b.body.close), 'period': 50, 'extra': 1.0}");
+    let a = with_input(sma(json!({ "type": "integer" })), "{'values': sol.body.map(b, b.close), 'period': 50, 'extra': 1.0}");
     assert_eq!(a["passed"], true, "{a}");
     let a = with_input(sma(json!({ "type": "integer" })), "{'values': [], 'period': 50}");
     assert_eq!(a["passed"], true, "{a}");
     let mut closed = sma(json!({ "type": "integer" }));
     closed["additionalProperties"] = json!(false);
-    assert!(refused(&with_input(closed, "{'values': sol.range.map(b, b.body.close), 'period': 50, 'extra': 1.0}"), "extra"));
+    assert!(refused(&with_input(closed, "{'values': sol.body.map(b, b.close), 'period': 50, 'extra': 1.0}"), "extra"));
 }
 
 #[test]
@@ -178,12 +178,12 @@ fn a_selector_index_reads_only_its_chosen_block() {
     let buy = doc["tree"]["children"][2].clone();
     let sell = doc["tree"]["children"][3]["children"][0].clone();
     doc["tree"] = json!({"type":"line", "title":"sequence", "children":[
-        {"type":"logic", "title":"first", "pass":"true", "keep":{"a":"$(\"logic\")[1].store.a + sol.latest.body.close"}},
+        {"type":"logic", "title":"first", "pass":"true", "keep":{"a":"$(\"logic\")[1].store.a + sol.body[0].close"}},
         {"type":"logic", "title":"second", "pass":"true", "keep":{"a":"1.0"}}, buy, sell
     ]});
     let a = answer(&doc, &surface);
     assert_eq!(a["passed"], true, "index 1 reads the independently initialized second block: {}", a["refusals"]);
-    doc["tree"]["children"][0]["keep"]["a"] = json!("$(\"logic\")[0].store.a + sol.latest.body.close");
+    doc["tree"]["children"][0]["keep"]["a"] = json!("$(\"logic\")[0].store.a + sol.body[0].close");
     let a = answer(&doc, &surface);
     assert!(refused(&a, "first value"), "index 0 reads itself: {}", a["refusals"]);
 }
@@ -211,11 +211,11 @@ fn a_cross_block_cycle_needs_a_first_value() {
     // proves: composer/connections.3
     let (mut doc, surface) = example();
     doc["tree"]["children"][0]["keep"] = json!({ "a": "$(\"#pick-size\")[0].store.b + 1.0" });
-    doc["tree"]["children"][1]["keep"] = json!({ "b": "$(\"#breakout\")[0].store.a + sol.latest.body.close" });
+    doc["tree"]["children"][1]["keep"] = json!({ "b": "$(\"#breakout\")[0].store.a + sol.body[0].close" });
     let a = answer(&doc, &surface);
     assert!(refused(&a, "first value"), "neither block has the other's initial store: {}", a["refusals"]);
     doc["tree"]["children"][0]["keep"] = json!({ "a": "has($(\"#pick-size\")[0].store.b) ? $(\"#pick-size\")[0].store.b + 1.0 : 0.0" });
-    doc["tree"]["children"][1]["keep"] = json!({ "b": "has($(\"#breakout\")[0].store.a) ? $(\"#breakout\")[0].store.a + sol.latest.body.close : sol.latest.body.close" });
+    doc["tree"]["children"][1]["keep"] = json!({ "b": "has($(\"#breakout\")[0].store.a) ? $(\"#breakout\")[0].store.a + sol.body[0].close : sol.body[0].close" });
     let a = answer(&doc, &surface);
     assert_eq!(a["passed"], true, "a guarded cross-block cycle can initialize: {}", a["refusals"]);
 }
@@ -235,9 +235,9 @@ fn a_mixed_union_in_an_input_fits_any_branch() {
     // proves: composer/connections.5
     let mixed = json!({ "anyOf": [{ "type": "number" }, { "type": "string" }] });
     for period in ["50", "'fifty'"] {
-        let a = with_input(sma(mixed.clone()), &format!("{{'values': sol.range.map(b, b.body.close), 'period': {period}}}"));
+        let a = with_input(sma(mixed.clone()), &format!("{{'values': sol.body.map(b, b.close), 'period': {period}}}"));
         assert_eq!(a["passed"], true, "period {period}: {a}");
     }
-    let a = with_input(sma(mixed), "{'values': sol.range.map(b, b.body.close), 'period': true}");
+    let a = with_input(sma(mixed), "{'values': sol.body.map(b, b.close), 'period': true}");
     assert!(refused(&a, "sma50's input"), "a bool fits neither: {a}");
 }

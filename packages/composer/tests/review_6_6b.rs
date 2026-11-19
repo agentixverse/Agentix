@@ -13,14 +13,14 @@ fn strategy(catch: Value, stop_catch: Value) -> Value {
         },
         "tree": { "type": "line", "title": "top", "children": [
             { "type": "if", "title": "pick", "children": [
-                { "guard": "bars.latest.body.close > 0.0", "children": [
+                { "guard": "bars.body[0].close > 0.0", "children": [
                     { "type": "order", "title": "buy", "via": "venue", "bound": "once",
                       "fields": { "side": "buy", "type": "market", "qty": { "cel": "1.0" } },
                       "ask": { "deadline": "5s", "catch": catch } },
                     { "type": "order", "title": "stop", "via": "venue", "bound": "once",
                       "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "1.0" }, "trigger_price": { "cel": "1.0" } },
                       "ask": { "deadline": "5s", "catch": stop_catch } },
-                    { "type": "logic", "title": "hold", "pass": "bars.latest.body.close > 1000.0" }
+                    { "type": "logic", "title": "hold", "pass": "bars.body[0].close > 1000.0" }
                 ] },
                 { "children": [ { "type": "logic", "title": "flat", "pass": "true" } ] }
             ] }
@@ -216,7 +216,7 @@ fn two_coins(wake: Value, tree: Value) -> Value {
 #[test]
 fn the_all_wake_round_waits_for_every_coin_or_its_deadline() {
     // proves: composer/connections.9
-    let tree = json!({ "type": "line", "title": "top", "each": "bars", "children": [ { "type": "logic", "title": "x", "pass": "bars.latest.body.close > 0.0", "bound": { "max": 100 } } ] });
+    let tree = json!({ "type": "line", "title": "top", "each": "bars", "children": [ { "type": "logic", "title": "x", "pass": "bars.body[0].close > 0.0", "bound": { "max": 100 } } ] });
     let s = two_coins(json!({ "all": "5s" }), tree);
     let v: Value = serde_json::from_str(&check(&s.to_string(), "{}")).unwrap();
     assert_eq!(v["passed"], true, "{v}");
@@ -254,9 +254,9 @@ fn an_all_in_one_coins_copy_ends_when_that_coin_is_out() {
         json!({ "type": "order", "title": title, "via": "venue", "bound": "once", "fields": f, "ask": { "deadline": "5s", "catch": "up" } })
     };
     let tree = json!({ "type": "line", "title": "top", "children": [ { "type": "line", "title": "per", "each": "bars", "children": [
-        { "type": "logic", "title": "gate", "pass": "bars.latest.body.close > 0.0" },
+        { "type": "logic", "title": "gate", "pass": "bars.body[0].close > 0.0" },
         order("buy", "buy", "market"), order("stop", "sell", "stop_loss"),
-        { "type": "all", "title": "exits", "children": [ { "type": "logic", "title": "never", "pass": "bars.latest.body.close > 1000.0" } ] },
+        { "type": "all", "title": "exits", "children": [ { "type": "logic", "title": "never", "pass": "bars.body[0].close > 1000.0" } ] },
         { "type": "logic", "title": "after", "pass": "true" }
     ] } ] });
     start(&two_coins(json!("each"), tree));
@@ -401,14 +401,14 @@ fn gated(entry: Value) -> Value {
         },
         "tree": { "type": "line", "title": "top", "children": [
             entry,
-            { "type": "logic", "title": "gate", "pass": "bars.latest.body.close > 100.0" },
+            { "type": "logic", "title": "gate", "pass": "bars.body[0].close > 100.0" },
             { "type": "order", "title": "stop", "via": "venue", "bound": "once",
               "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "1.0" }, "trigger_price": { "cel": "1.0" } },
               "ask": { "deadline": "5s", "catch": "up" } }
         ] } })
 }
 fn entry(attached: bool) -> Value {
-    let mut f = json!({ "side": "buy", "type": "market", "qty": { "cel": "bars.latest.body.close > 0.0 ? 1.0 : 0.0" } });
+    let mut f = json!({ "side": "buy", "type": "market", "qty": { "cel": "bars.body[0].close > 0.0 ? 1.0 : 0.0" } });
     if attached { f["stop_loss"] = json!({ "trigger_price": { "cel": "1.0" } }); }
     json!({ "type": "order", "title": "buy", "via": "venue", "bound": "once", "fields": f, "ask": { "deadline": "5s", "catch": "up" } })
 }
@@ -485,9 +485,9 @@ fn a_buy_stop_entry_is_an_entry_not_a_bracket() {
         "connections": { "bars": { "room": "market.x.bar", "last": 1, "wake": "each" },
             "venue": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] } },
         "tree": { "type": "line", "title": "top", "children": [
-            { "type": "logic", "title": "go", "pass": "bars.latest.body.close > 0.0" },
+            { "type": "logic", "title": "go", "pass": "bars.body[0].close > 0.0" },
             ord("buy", "venue", "buy", "stop_loss", json!("up")),
-            { "type": "logic", "title": "gate", "pass": "bars.latest.body.close > 100.0" },
+            { "type": "logic", "title": "gate", "pass": "bars.body[0].close > 100.0" },
             ord("stop", "venue", "sell", "stop_loss", json!("up"))
         ] } });
     start(&s);
@@ -512,12 +512,12 @@ fn two_pairs_outside_a_copy_are_two_coins() {
             "v1": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] },
             "v2": { "trade": "binance", "mode": "spot", "assets": ["binance:ETH", "binance:USDT"] } },
         "tree": { "type": "line", "title": "top", "children": [
-            { "type": "logic", "title": "gate", "pass": "bars.latest.body.close > 0.0" },
+            { "type": "logic", "title": "gate", "pass": "bars.body[0].close > 0.0" },
             ord("buyeth", "v2", "buy", "market", json!("up")),
             ord("stopeth", "v2", "sell", "stop_loss", json!("up")),
             ord("buysol", "v1", "buy", "market", json!("up")),
             ord("stopsol", "v1", "sell", "stop_loss", json!("end_group")),
-            { "type": "logic", "title": "hold", "pass": "bars.latest.body.close > 1000.0" }
+            { "type": "logic", "title": "hold", "pass": "bars.body[0].close > 1000.0" }
         ] } });
     start(&s);
     send(bar("b1", 60_000, 1.0));
@@ -544,7 +544,7 @@ fn an_unknown_open_holds_every_entry_on_its_coin() {
         "connections": { "bars": { "room": "market.x.bar", "last": 1, "wake": "each" },
             "venue": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] } },
         "tree": { "type": "line", "title": "top", "children": [
-            { "type": "logic", "title": "gate", "pass": "bars.latest.body.close > 0.0", "bound": { "max": 5 } },
+            { "type": "logic", "title": "gate", "pass": "bars.body[0].close > 0.0", "bound": { "max": 5 } },
             { "type": "order", "title": "buy", "via": "venue", "bound": { "max": 5 }, "fields": { "side": "buy", "type": "market", "qty": { "cel": "1.0" } }, "ask": { "deadline": "5s", "catch": { "back": "gate" } } },
             ord("stop", "venue", "sell", "stop_loss", json!("up"))
         ] } });
@@ -567,7 +567,7 @@ fn an_unknown_open_holds_every_entry_on_its_coin() {
 #[test]
 fn a_late_item_opens_no_second_round() {
     // proves: composer/connections.9
-    let tree = json!({ "type": "line", "title": "top", "each": "bars", "children": [ { "type": "logic", "title": "x", "pass": "bars.latest.body.close > 0.0", "bound": { "max": 100 } } ] });
+    let tree = json!({ "type": "line", "title": "top", "each": "bars", "children": [ { "type": "logic", "title": "x", "pass": "bars.body[0].close > 0.0", "bound": { "max": 100 } } ] });
     start(&two_coins(json!({ "all": "5s" }), tree));
     let (mut rounds, mut missed) = (0, vec![]);
     let mut step = |event: Value| -> Value {
@@ -627,12 +627,12 @@ fn two_pair_if() -> Value {
             "v1": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] },
             "v2": { "trade": "binance", "mode": "spot", "assets": ["binance:ETH", "binance:USDT"] } },
         "tree": { "type": "line", "title": "top", "children": [ { "type": "if", "title": "pick", "children": [
-            { "guard": "bars.latest.body.close > 0.0", "children": [
+            { "guard": "bars.body[0].close > 0.0", "children": [
                 ord("buyeth", "v2", "buy", "market", json!("up")),
                 ord("stopeth", "v2", "sell", "stop_loss", json!("up")),
                 ord("buysol", "v1", "buy", "market", json!("up")),
                 ord("stopsol", "v1", "sell", "stop_loss", json!("up")),
-                { "type": "logic", "title": "hold", "pass": "bars.latest.body.close > 1000.0" }
+                { "type": "logic", "title": "hold", "pass": "bars.body[0].close > 1000.0" }
             ] },
             { "children": [ { "type": "logic", "title": "flat", "pass": "true" } ] }
         ] } ] } })
@@ -711,15 +711,15 @@ fn doge_outside_the_if() -> Vec<Value> {
             "v1": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] },
             "v3": { "trade": "binance", "mode": "spot", "assets": ["binance:DOGE", "binance:USDT"] } },
         "tree": { "type": "line", "title": "top", "children": [
-            { "type": "logic", "title": "go", "pass": "bars.latest.body.close != 0.0" },
+            { "type": "logic", "title": "go", "pass": "bars.body[0].close != 0.0" },
             ord("buydoge", "v3", "buy", "market", json!("up")),
             ord("stopdoge", "v3", "sell", "stop_loss", json!("up")),
             { "type": "if", "title": "pick", "children": [
-                { "guard": "bars.latest.body.close > 0.0", "children": [
+                { "guard": "bars.body[0].close > 0.0", "children": [
                     ord("buysol", "v1", "buy", "market", json!("up")),
                     ord("stopsol", "v1", "sell", "stop_loss", json!("up")),
-                    { "type": "logic", "title": "hold", "pass": "bars.latest.body.close > 1000.0" } ] },
-                { "children": [ { "type": "logic", "title": "flat", "pass": "bars.latest.body.close < 0.0", "bound": { "max": 9 } } ] }
+                    { "type": "logic", "title": "hold", "pass": "bars.body[0].close > 1000.0" } ] },
+                { "children": [ { "type": "logic", "title": "flat", "pass": "bars.body[0].close < 0.0", "bound": { "max": 9 } } ] }
             ] }
         ] } });
     start(&s);
@@ -796,7 +796,7 @@ fn a_gone_stop_on_a_pair_that_is_out_isnt_placed_again() {
 #[test]
 fn a_reload_keeps_the_closed_rounds_time() {
     // proves: composer/connections.9
-    let tree = json!({ "type": "line", "title": "top", "each": "bars", "children": [ { "type": "logic", "title": "x", "pass": "bars.latest.body.close > 0.0", "bound": { "max": 100 } } ] });
+    let tree = json!({ "type": "line", "title": "top", "each": "bars", "children": [ { "type": "logic", "title": "x", "pass": "bars.body[0].close > 0.0", "bound": { "max": 100 } } ] });
     let file = two_coins(json!({ "all": "5s" }), tree);
     start(&file);
     send(coin_bar("s2", "SOL", 120_000, 1.0));

@@ -29,7 +29,7 @@
           "function": "indicators.sma",
           "when": "sol",
           "deadline": "2s",
-          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+          "input": "{'values': sol.body.map(b, b.close), 'period': 3}"
         },
         "venue": {
           "trade": "binance",
@@ -47,7 +47,7 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.latest.body.close > sma.latest"
+            "pass": "sol.body[0].close > sma.body"
           },
           {
             "type": "order",
@@ -209,11 +209,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                101.0,
-                102.0,
-                103.0,
+                105.0,
                 104.0,
-                105.0
+                103.0,
+                102.0,
+                101.0
               ],
               "period": 3
             }
@@ -288,7 +288,7 @@
           "function": "indicators.sma",
           "when": "sol",
           "deadline": "2s",
-          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+          "input": "{'values': sol.body.map(b, b.close), 'period': 3}"
         },
         "venue": {
           "trade": "binance",
@@ -306,7 +306,7 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.latest.body.close > sma.latest"
+            "pass": "sol.body[0].close > sma.body"
           },
           {
             "type": "order",
@@ -545,11 +545,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                101.0,
-                102.0,
-                103.0,
+                105.0,
                 104.0,
-                105.0
+                103.0,
+                102.0,
+                101.0
               ],
               "period": 3
             }
@@ -574,11 +574,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                102.0,
-                103.0,
-                104.0,
+                106.0,
                 105.0,
-                106.0
+                104.0,
+                103.0,
+                102.0
               ],
               "period": 3
             }
@@ -623,7 +623,7 @@
           "function": "indicators.sma",
           "when": "sol",
           "deadline": "2s",
-          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+          "input": "{'values': sol.body.map(b, b.close), 'period': 3}"
         },
         "venue": {
           "trade": "binance",
@@ -641,7 +641,7 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.latest.body.close > sma.latest"
+            "pass": "sol.body[0].close > sma.body"
           },
           {
             "type": "order",
@@ -789,11 +789,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                101.0,
-                102.0,
-                103.0,
+                105.0,
                 104.0,
-                105.0
+                103.0,
+                102.0,
+                101.0
               ],
               "period": 3
             }
@@ -813,7 +813,9 @@
       {
         "answer": "commit",
         "outbox": [],
-        "notes_has": ["no block waits on that answer"]
+        "notes_has": [
+          "no block waits on that answer"
+        ]
       },
       {
         "answer": "idle"
@@ -848,7 +850,7 @@
           "function": "indicators.sma",
           "when": "sol",
           "deadline": "2s",
-          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+          "input": "{'values': sol.body.map(b, b.close), 'period': 3}"
         },
         "venue": {
           "trade": "binance",
@@ -866,7 +868,7 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.latest.body.close > sma.latest"
+            "pass": "sol.body[0].close > sma.body"
           },
           {
             "type": "order",
@@ -1005,11 +1007,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                101.0,
-                102.0,
-                103.0,
+                105.0,
                 104.0,
-                105.0
+                103.0,
+                102.0,
+                101.0
               ],
               "period": 3
             }
@@ -1057,7 +1059,7 @@
           "function": "indicators.sma",
           "when": "sol",
           "deadline": "2s",
-          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+          "input": "{'values': sol.body.map(b, b.close), 'period': 3}"
         },
         "venue": {
           "trade": "binance",
@@ -1075,7 +1077,7 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.latest.body.close > sma.latest"
+            "pass": "sol.body[0].close > sma.body"
           },
           {
             "type": "order",
@@ -1218,11 +1220,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                101.0,
-                102.0,
-                103.0,
+                105.0,
                 104.0,
-                105.0
+                103.0,
+                102.0,
+                101.0
               ],
               "period": 3
             }
@@ -1288,7 +1290,7 @@
           "function": "indicators.sma",
           "when": "sol",
           "deadline": "2s",
-          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+          "input": "{'values': sol.body.map(b, b.close), 'period': 3}"
         },
         "venue": {
           "trade": "binance",
@@ -1306,7 +1308,7 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.latest.body.close > sma.latest"
+            "pass": "sol.body[0].close > sma.body"
           },
           {
             "type": "order",
@@ -1484,7 +1486,18 @@
       {
         "answer": "commit",
         "outbox": [
-          { "to": "journal", "block": "1.1", "body": { "type": "block.cant_say", "content": { "block": "1.1", "formula": "sol.latest.body.close > sma.latest", "why": "missing" } } }
+          {
+            "to": "journal",
+            "block": "1.1",
+            "body": {
+              "type": "block.cant_say",
+              "content": {
+                "block": "1.1",
+                "formula": "sol.body[0].close > sma.body",
+                "why": "missing"
+              }
+            }
+          }
         ]
       },
       {
@@ -1495,11 +1508,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                101.0,
-                102.0,
-                103.0,
+                105.0,
                 104.0,
-                105.0
+                103.0,
+                102.0,
+                101.0
               ],
               "period": 3
             }
@@ -1509,7 +1522,18 @@
       {
         "answer": "commit",
         "outbox": [
-          { "to": "journal", "block": "1.1", "body": { "type": "block.cant_say", "content": { "block": "1.1", "formula": "sol.latest.body.close > sma.latest", "why": "missing" } } }
+          {
+            "to": "journal",
+            "block": "1.1",
+            "body": {
+              "type": "block.cant_say",
+              "content": {
+                "block": "1.1",
+                "formula": "sol.body[0].close > sma.body",
+                "why": "missing"
+              }
+            }
+          }
         ]
       },
       {
@@ -1520,11 +1544,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                101.0,
-                102.0,
-                103.0,
+                105.0,
                 104.0,
-                105.0
+                103.0,
+                102.0,
+                101.0
               ],
               "period": 3
             }
@@ -1575,7 +1599,7 @@
           "function": "indicators.sma",
           "when": "sol",
           "deadline": "2s",
-          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+          "input": "{'values': sol.body.map(b, b.close), 'period': 3}"
         },
         "venue": {
           "trade": "binance",
@@ -1593,7 +1617,7 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.latest.body.close > sma.latest"
+            "pass": "sol.body[0].close > sma.body"
           },
           {
             "type": "order",
@@ -1744,11 +1768,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                101.0,
-                102.0,
-                103.0,
+                105.0,
                 104.0,
-                105.0
+                103.0,
+                102.0,
+                101.0
               ],
               "period": 3
             }
@@ -1797,7 +1821,7 @@
         "sma": {
           "function": "indicators.sma",
           "when": "sol",
-          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+          "input": "{'values': sol.body.map(b, b.close), 'period': 3}"
         },
         "venue": {
           "trade": "binance",
@@ -1815,7 +1839,7 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.latest.body.close > sma.latest"
+            "pass": "sol.body[0].close > sma.body"
           },
           {
             "type": "order",
@@ -1942,11 +1966,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                101.0,
-                102.0,
-                103.0,
+                105.0,
                 104.0,
-                105.0
+                103.0,
+                102.0,
+                101.0
               ],
               "period": 3
             }
@@ -1984,7 +2008,7 @@
           "function": "indicators.sma",
           "when": "sol",
           "deadline": "2s",
-          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+          "input": "{'values': sol.body.map(b, b.close), 'period': 3}"
         },
         "venue": {
           "trade": "binance",
@@ -2002,7 +2026,7 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.latest.body.close > sma.latest"
+            "pass": "sol.body[0].close > sma.body"
           },
           {
             "type": "order",
@@ -2417,11 +2441,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                101.0,
-                102.0,
-                103.0,
+                105.0,
                 104.0,
-                105.0
+                103.0,
+                102.0,
+                101.0
               ],
               "period": 3
             }
@@ -2440,11 +2464,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                107.0,
-                108.0,
-                109.0,
+                111.0,
                 110.0,
-                111.0
+                109.0,
+                108.0,
+                107.0
               ],
               "period": 3
             }
@@ -2507,7 +2531,7 @@
           "function": "indicators.sma",
           "when": "sol",
           "deadline": "2s",
-          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+          "input": "{'values': sol.body.map(b, b.close), 'period': 3}"
         },
         "venue": {
           "trade": "binance",
@@ -2525,7 +2549,7 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.latest.body.close > sma.latest"
+            "pass": "sol.body[0].close > sma.body"
           },
           {
             "type": "order",
@@ -3028,11 +3052,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                101.0,
-                102.0,
-                103.0,
+                105.0,
                 104.0,
-                105.0
+                103.0,
+                102.0,
+                101.0
               ],
               "period": 3
             }
@@ -3051,11 +3075,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                109.0,
-                110.0,
-                111.0,
+                113.0,
                 112.0,
-                113.0
+                111.0,
+                110.0,
+                109.0
               ],
               "period": 3
             }
@@ -3113,7 +3137,7 @@
           "function": "indicators.sma",
           "when": "sol",
           "deadline": "2s",
-          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+          "input": "{'values': sol.body.map(b, b.close), 'period': 3}"
         },
         "venue": {
           "trade": "binance",
@@ -3131,7 +3155,7 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.latest.body.close > sma.latest"
+            "pass": "sol.body[0].close > sma.body"
           },
           {
             "type": "order",
@@ -3325,11 +3349,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                101.0,
-                102.0,
-                103.0,
+                105.0,
                 104.0,
-                105.0
+                103.0,
+                102.0,
+                101.0
               ],
               "period": 3
             }
@@ -3348,11 +3372,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                102.0,
-                103.0,
-                104.0,
+                106.0,
                 105.0,
-                106.0
+                104.0,
+                103.0,
+                102.0
               ],
               "period": 3
             }
@@ -3407,7 +3431,7 @@
           "function": "indicators.sma",
           "when": "sol",
           "deadline": "2s",
-          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+          "input": "{'values': sol.body.map(b, b.close), 'period': 3}"
         },
         "venue": {
           "trade": "binance",
@@ -3425,7 +3449,7 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.latest.body.close > sma.latest"
+            "pass": "sol.body[0].close > sma.body"
           },
           {
             "type": "logic",
@@ -3568,11 +3592,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                101.0,
-                102.0,
-                103.0,
+                105.0,
                 104.0,
-                105.0
+                103.0,
+                102.0,
+                101.0
               ],
               "period": 3
             }
@@ -3633,7 +3657,7 @@
           "function": "indicators.sma",
           "when": "coins",
           "deadline": "2s",
-          "input": "{'values': coins.range.map(b, b.body.close), 'period': 3}"
+          "input": "{'values': coins.body.map(b, b.close), 'period': 3}"
         },
         "venue": {
           "trade": "binance",
@@ -3648,7 +3672,7 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "coins.latest.body.close > sma.latest"
+            "pass": "coins.body[0].close > sma.body"
           },
           {
             "type": "order",
@@ -3853,11 +3877,11 @@
               "jobs": [
                 {
                   "values": [
-                    101.0,
-                    102.0,
-                    103.0,
+                    105.0,
                     104.0,
-                    105.0
+                    103.0,
+                    102.0,
+                    101.0
                   ],
                   "period": 3
                 }
@@ -3898,11 +3922,11 @@
               "jobs": [
                 {
                   "values": [
-                    101.0,
-                    102.0,
-                    103.0,
+                    105.0,
                     104.0,
-                    105.0
+                    103.0,
+                    102.0,
+                    101.0
                   ],
                   "period": 3
                 }
@@ -3966,7 +3990,7 @@
           "function": "indicators.sma",
           "when": "coins",
           "deadline": "2s",
-          "input": "{'values': coins.range.map(b, b.body.close), 'period': 3}"
+          "input": "{'values': coins.body.map(b, b.close), 'period': 3}"
         },
         "tick": {
           "room": "clock.1s",
@@ -4104,11 +4128,11 @@
               "jobs": [
                 {
                   "values": [
-                    101.0,
-                    102.0,
-                    103.0,
+                    105.0,
                     104.0,
-                    105.0
+                    103.0,
+                    102.0,
+                    101.0
                   ],
                   "period": 3
                 }
@@ -4177,7 +4201,7 @@
           "function": "indicators.sma",
           "when": "coins",
           "deadline": "2s",
-          "input": "{'values': coins.range.map(b, b.body.close), 'period': 3}"
+          "input": "{'values': coins.body.map(b, b.close), 'period': 3}"
         },
         "tick": {
           "room": "clock.1s",
@@ -4375,11 +4399,11 @@
               "jobs": [
                 {
                   "values": [
-                    101.0,
-                    102.0,
-                    103.0,
+                    105.0,
                     104.0,
-                    105.0
+                    103.0,
+                    102.0,
+                    101.0
                   ],
                   "period": 3
                 }
@@ -4402,11 +4426,11 @@
               "jobs": [
                 {
                   "values": [
-                    102.0,
-                    103.0,
-                    104.0,
+                    106.0,
                     105.0,
-                    106.0
+                    104.0,
+                    103.0,
+                    102.0
                   ],
                   "period": 3
                 }
@@ -4472,7 +4496,7 @@
             "type": "logic",
             "title": "all at once",
             "bound": "once",
-            "pass": "coins.map(c, c.latest.body.close).size() == 2"
+            "pass": "coins.map(c, c.body[0].close).size() == 2"
           },
           {
             "type": "line",
@@ -4482,7 +4506,7 @@
               {
                 "type": "logic",
                 "title": "breakout",
-                "pass": "coins.latest.body.close > 0.0"
+                "pass": "coins.body[0].close > 0.0"
               }
             ]
           }
@@ -4602,7 +4626,7 @@
         "answer": "commit",
         "outbox": [],
         "notes_has": [
-          "1.1 listening → passed: it passed"
+          "1.1 listening \u2192 passed: it passed"
         ]
       }
     ]

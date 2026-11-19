@@ -982,7 +982,13 @@ fn assets_of(conn: &Connection) -> Option<&Vec<Json>> {
 /// it is never seen, and that is not a gap (rule 12).
 fn room_names(snapshot: &Snapshot, room: &str, now: i64) -> Result<Json, String> {
     let row = snapshot.get(room).ok_or_else(|| "the room has no items yet".to_string())?;
-    connection::room_names(&row.items, row.error.as_deref(), now as f64)
+    let bodies: Vec<Json> = row.items.iter().rev().map(|i| i["body"].clone()).collect();
+    let mut names = connection::room_names(&bodies, row.error.as_deref(), now as f64)?;
+    if let Some(t) = row.items.last().map(time_of) {
+        names["as_of"] = Json::from(t as f64);
+        names["age"] = Json::from((now - t) as f64);
+    }
+    Ok(names)
 }
 
 /// The keys a call's answers are held under: `function` for one answer, `function@word` for each coin's job.

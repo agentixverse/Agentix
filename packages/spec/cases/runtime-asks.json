@@ -160,7 +160,7 @@
             "title": "pick",
             "children": [
               {
-                "guard": "bars.latest.body.close > 0.0",
+                "guard": "bars.body[0].close > 0.0",
                 "children": [
                   {
                     "type": "order",
@@ -182,7 +182,7 @@
                   {
                     "type": "logic",
                     "title": "hold",
-                    "pass": "bars.latest.body.close > 1000.0"
+                    "pass": "bars.body[0].close > 1000.0"
                   }
                 ]
               },
@@ -200,7 +200,7 @@
           {
             "type": "logic",
             "title": "gate",
-            "pass": "bars.latest.body.close > 100.0"
+            "pass": "bars.body[0].close > 100.0"
           },
           {
             "type": "order",
