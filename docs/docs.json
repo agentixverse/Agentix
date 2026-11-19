@@ -96,7 +96,8 @@
             "group": "Tutorials",
             "pages": [
               "tutorials/overview",
-              "tutorials/snap-to-the-tick"
+              "tutorials/snap-to-the-tick",
+              "tutorials/shape-your-data"
             ]
           }
         ],

@@ -1,0 +1,106 @@
+---
+title: "Shape your data"
+description: "A stub: how Agentix knows the type of every value your formulas read, and the shapes to use so a strategy checks cleanly at save."
+---
+
+<Note>**A stub.** The rules are agreed with the owner (2026-11-19) and not built yet. Written in full once the composer types records, optional fields and tagged choices as below, then followed from a clean checkout before it counts.</Note>
+
+## Why it matters
+
+Agentix checks a strategy when you save it, before any money moves. To do that it has to know the type of every value a formula reads. You never write those types yourself:
+
+- **A source declares its type.** A room's item, a tool's input and answer, a value you set, an order: each has a JSON Schema.
+- **Everything else is traced from the sources.** A formula's result gets its type from what it reads. A value that passes through unchanged keeps its source's type exactly; a value your formula builds gets the type of what it builds.
+
+The limits in a schema, such as "a whole number above 0", are checked on the values that actually arrive, at run time.
+
+## The shapes you can use
+
+| Shape | Example |
+|---|---|
+| number, text, true or false | `close`, `side` |
+| a list of one type | a list of bars |
+| a record: fixed, named fields | `{'price': 1.0, 'side': 'buy'}` |
+| an optional field | a field only some values carry |
+| a tagged choice | one of several records, told apart by one field |
+
+## Optional fields
+
+A field that only some values carry is optional. Check it with `has()` before you read it:
+
+```text
+has(out.z) && out.z == 'up'
+```
+
+A schema that allows `null` for a field makes that field optional too.
+
+## Tagged choices
+
+A tagged choice is a value that can take several shapes, where one field, the tag, always says which shape it is. Any field can be the tag: it is the field every shape carries, with a different fixed value in each.
+
+**An order.** Its tag is `type`:
+
+```text
+{ type: 'market',    side, qty }
+{ type: 'limit',     side, qty, price }
+{ type: 'stop_loss', side, qty, trigger_price }
+```
+
+```text
+o.side == 'buy'                          fine: every shape has side
+o.price > 100.0                          refused: price exists only when type is limit
+o.type == 'limit' && o.price > 100.0     fine: the tag is checked first
+o.type == 'limit' ? o.price : 0.0        fine, and gives a number
+```
+
+**A signal your own block keeps.** Nobody declares the tag: Agentix finds it, because `kind` holds a different fixed value in each branch.
+
+```text
+keep.signal:  c ? {'kind': 'buy', 'size': 1.0} : {'kind': 'wait'}
+```
+
+```text
+s.kind == 'buy' && s.size > 0.5          fine
+s.size > 0.5                             refused: size exists only when kind is buy
+```
+
+**Something that is either an amount or "all".** Don't write a field that is sometimes a number and sometimes text. Tag it:
+
+```text
+{ mode: 'amount', qty: 5 }               not   { qty: 5 }
+{ mode: 'all' }                          not   { qty: "all" }
+```
+
+A tag check, or `has()`, covers the reads in the same formula only: after `&&`, in a ternary's branch, or after `||` when the left side is the check negated. A check in one block never covers a read in another; check the tag in the formula that reads.
+
+## A good habit: filter by the tag first
+
+Some lists hold several shapes, such as a mission's journal, whose entries differ by `type`. Filter by the tag first, and the list that comes out holds only that shape, so the reads after it need no more checks:
+
+```text
+journal.filter(e, e.type == 'block.failed').map(e, e.content.error.kind)
+```
+
+Without the filter you repeat the check in every read, and invent a value for the shapes you didn't want:
+
+```text
+journal.map(e, e.type == 'block.failed' ? e.content.error.kind : '')
+```
+
+This works only when the filter's condition is the tag check, alone or joined with `&&` to other conditions. Any other condition leaves the list's type as it was.
+
+## What gets refused, and what to do instead
+
+| Refused | Example | Do instead |
+|---|---|---|
+| a field that is this or that, untagged | `qty: 5` or `qty: "all"` | add a tag |
+| a mixed list | `[1.0, 'a']` | a record: `{'price': 1.0, 'side': 'a'}` |
+| an object whose keys aren't named, with values of any type | a schema with `additionalProperties: true` | name the fields, or give the values one type |
+| a schema with no type | `{}` | give it a type |
+| reading an optional field unchecked | `out.z == 'up'` | `has(out.z) && out.z == 'up'` |
+| reading a field one shape has, unchecked | `o.price` | `o.type == 'limit' && o.price > 100.0` |
+| branches that disagree | `c ? {'x': 1.0} : {'x': 'a'}` | one type for `x`, or a tag |
+| two shapes with the same tag value | two `kind: 'buy'` shapes | make each tag value its own |
+| checking in one block, reading in another | block A checks `o.type`, block B reads `o.price` | check in the formula that reads |
+
+A schema a source declares is refused once, when you add its connection. A formula is refused when you save, naming the block, the formula and the check it needs.
