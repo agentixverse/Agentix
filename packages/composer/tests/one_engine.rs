@@ -26,14 +26,14 @@ fn checked(doc: &Value, surface: &Value) -> Value {
 fn a_store_kept_from_a_connection_is_typed_and_read_through_a_selector() {
     // proves: composer/connections.3
     let (mut doc, surface) = trend();
-    doc["tree"]["children"][0]["keep"] = json!({ "peak": "sol.latest.body.close + 1.0" });
-    doc["tree"]["children"][1]["pass"] = json!("$(\"#breakout\").exists(b, b.store.peak > 0.0)");
+    doc["tree"]["children"][0]["keep"] = json!({ "peak": "sol.body[0].close + 1.0" });
+    doc["tree"]["children"][1]["pass"] = json!("$(\"#breakout\").exists(b, has(b.store.peak) && b.store.peak > 0.0)");
     let answer = checked(&doc, &surface);
     assert_eq!(answer["passed"], true, "{answer}");
     assert_eq!(answer["names"]["$(\"#breakout\").store.peak"]["type"], "number", "{}", answer["names"]);
     assert_eq!(answer["names"]["$(\"#breakout\").store.peak"]["type"], "number");
     // Read as text, it's refused, naming why.
-    doc["tree"]["children"][1]["pass"] = json!("$(\"#breakout\").exists(b, b.store.peak == 'high')");
+    doc["tree"]["children"][1]["pass"] = json!("$(\"#breakout\").exists(b, has(b.store.peak) && b.store.peak == 'high')");
     let refused = checked(&doc, &surface);
     assert_eq!(refused["passed"], false, "{refused}");
     // A field it doesn't keep is refused by name.
@@ -46,13 +46,13 @@ fn a_store_kept_from_a_connection_is_typed_and_read_through_a_selector() {
 fn a_store_reading_itself_is_settled_and_a_cycle_that_cant_be_is_refused_naming_its_stores() {
     let (mut doc, surface) = trend();
     // peak follows itself: one type, a number, settles it.
-    doc["tree"]["children"][0]["keep"] = json!({ "peak": "has(self.store.peak) ? [self.store.peak, sol.latest.body.close].max() : sol.latest.body.close" });
+    doc["tree"]["children"][0]["keep"] = json!({ "peak": "has(self.store.peak) ? [self.store.peak, sol.body[0].close].max() : sol.body[0].close" });
     let answer = checked(&doc, &surface);
     assert_eq!(answer["passed"], true, "{answer}");
     assert_eq!(answer["names"]["$(\"#breakout\").store.peak"]["type"], "number");
     // a reads b as a number and b reads a as text: no one type settles them. `sol` anchors the cycle, so it is
     // refused for its types, not as a cycle that never holds a value (the master's review 2).
-    doc["tree"]["children"][0]["keep"] = json!({ "a": "self.store.b + sol.latest.body.close", "b": "self.store.a + 'x'" });
+    doc["tree"]["children"][0]["keep"] = json!({ "a": "self.store.b + sol.body[0].close", "b": "self.store.a + 'x'" });
     let refused = checked(&doc, &surface);
     let reason = refused["refusals"].as_array().unwrap().iter().map(|r| r["reason"].as_str().unwrap()).find(|r| r.contains("cycle")).unwrap_or_else(|| panic!("{refused}")).to_string();
     assert!(reason.contains("1.1 a") && reason.contains("1.1 b"), "{reason}");
@@ -87,15 +87,16 @@ fn comparisons_mix_exactly_at_2_53_both_ways() {
 #[test]
 fn every_member_read_is_checked_in_untaken_branches_and_macros() {
     let names = BTreeMap::from([("feed".to_string(), Name { schema: json!({"type":"object", "properties": {
-        "latest": {"type":"object", "properties": {"body": {"type":"object", "properties": {"price": {"type":"number"}}}}},
-        "range": {"type":"array", "items": {"type":"object", "properties": {"price": {"type":"number"}}}}
-    }}), last: Some(1) })]);
+        "body": {"type":"array", "items": {"type":"object", "required": ["price"], "properties": {"price": {"type":"number"}}}},
+        "as_of": {"type":"number"},
+        "age": {"type":"number"}
+    }, "required": ["body", "as_of", "age"]}), last: Some(1) })]);
     let none = |_: &str| (0, formula::found_schema("", &[]));
-    for text in ["true ? 1.0 : feed.latest.body.missing", "true ? 1.0 : feed.range[0].missing", "true || feed.range.exists(x, x.missing > 0.0)", "self.store.peak > 0.0"] {
+    for text in ["true ? 1.0 : feed.body[0].missing", "true ? 1.0 : feed.body[0].missing", "true || feed.body.exists(x, x.missing > 0.0)", "self.store.peak > 0.0"] {
         assert!(formula::refused(text, &names, &none, Wants::Any).is_some(), "{text}");
     }
-    assert_eq!(formula::refused("true ? feed.latest.body.price : 1.0", &names, &none, Wants::Number), None);
-    assert!(formula::refused("feed.latest.body.price * 2 > 1.0", &names, &none, Wants::Bool).unwrap().contains("2.0 for 2"));
+    assert_eq!(formula::refused("true ? feed.body[0].price : 1.0", &names, &none, Wants::Number), None);
+    assert!(formula::refused("feed.body[0].price * 2 > 1.0", &names, &none, Wants::Bool).unwrap().contains("2.0 for 2"));
 }
 
 #[test]
@@ -104,7 +105,7 @@ fn schemas_cel_types_unions_recursion_and_open_keys() {
     let names = |schema: Value| BTreeMap::from([("n".to_string(), Name { schema, last: None })]);
     // Recursion through a local $ref is typed as it is read.
     let tree = json!({ "$defs": { "node": { "type": "object", "properties": { "v": { "type": "number" }, "next": { "$ref": "#/$defs/node" } } } }, "$ref": "#/$defs/node" });
-    assert_eq!(formula::refused("n.next.next.next.v > 0.0", &names(tree), &none, Wants::Bool), None);
+    assert_eq!(formula::refused("has(n.next.next.next.v) && n.next.next.next.v > 0.0", &names(tree), &none, Wants::Bool), None);
     // A union of one type, or with null, is that type; of several, refused by name when read.
     assert_eq!(formula::refused("n > 0.0", &names(json!({ "type": ["number", "null"] })), &none, Wants::Bool), None);
     assert_eq!(formula::refused("n > 0.0", &names(json!({ "anyOf": [{ "type": "number" }, { "type": "integer" }] })), &none, Wants::Bool), None);
@@ -115,7 +116,7 @@ fn schemas_cel_types_unions_recursion_and_open_keys() {
     let why = formula::refused("n.sol > 0.0", &names(json!({ "type": "object" })), &none, Wants::Bool).unwrap();
     assert!(why.contains("whose fields aren't declared"), "{why}");
     // allOf brings its branches' fields together.
-    let both = json!({ "allOf": [{ "type": "object", "properties": { "a": { "type": "number" } } }, { "type": "object", "properties": { "b": { "type": "string" } } }] });
+    let both = json!({ "allOf": [{ "type": "object", "required": ["a"], "properties": { "a": { "type": "number" } } }, { "type": "object", "required": ["b"], "properties": { "b": { "type": "string" } } }] });
     assert_eq!(formula::refused("n.a > 0.0 && n.b == 'x'", &names(both), &none, Wants::Bool), None);
 }
 

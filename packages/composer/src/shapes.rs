@@ -11,17 +11,6 @@ use serde_json::Value;
 
 include!(concat!(env!("OUT_DIR"), "/shapes.rs"));
 
-/// One entry of a room's list.
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct Item {
-    pub id: String,
-    pub time: i64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub visible_at: Option<i64>,
-    pub body: Value,
-}
-
 /// A thread's error, in place of a list.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -58,7 +47,11 @@ pub struct DataEvent {
     pub id: String,
     pub room: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub items: Option<Vec<Item>>,
+    pub body: Option<Vec<Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visible_at: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<EventError>,
 }

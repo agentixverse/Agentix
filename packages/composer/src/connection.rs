@@ -130,19 +130,19 @@ pub fn room_names(items: &[Item], error: Option<&str>, now: f64) -> Result<Json,
     if let Some(e) = error {
         return Err(format!("the room said an error in place of its list: {e}"));
     }
-    let latest = items.last().ok_or("the room has no items yet")?;
-    let as_of = latest.get("time").and_then(Json::as_f64).unwrap_or(0.0);
-    Ok(json!({ "latest": latest, "range": items, "as_of": as_of, "age": now - as_of }))
+    let newest = items.first().ok_or("the room has no items yet")?;
+    let as_of = newest.get("time").and_then(Json::as_f64).unwrap_or(0.0);
+    Ok(json!({ "body": items, "as_of": as_of, "age": now - as_of }))
 }
 
-/// What a block reads of one function connection: its newest answer, `range` being `[latest]`. Can't say
+/// What a block reads of one function connection: its newest answer as `body`, `as_of` and `age`. Can't say
 /// when it gave none in time, or answered an error (rule 6; runtime rule 5).
 pub fn function_names(answer: Option<&Json>, answered_at: f64, now: f64) -> Result<Json, String> {
     let answer = answer.ok_or("it gave no answer before its deadline")?;
     if answer.get("error").is_some() && answer.as_object().is_some_and(|o| o.len() == 1) {
         return Err(format!("it answered an error: {}", answer["error"]));
     }
-    Ok(json!({ "latest": answer, "range": [answer], "as_of": answered_at, "age": now - answered_at }))
+    Ok(json!({ "body": answer, "as_of": answered_at, "age": now - answered_at }))
 }
 
 // ── The wake rules (connections "The wake rules"; rule 9) ──
@@ -206,14 +206,12 @@ pub fn names(connections: &BTreeMap<String, Connection>, surface: &Json) -> BTre
         let n = match &c.kind {
             Kind::Value { schema, .. } => Name { schema: schema.clone(), last: None },
             Kind::Room { room, last, .. } => {
-                let body = room_entry(surface, room).and_then(|r| r.get("body")).map(inline_local_refs).unwrap_or(json!({}));
-                let item = json!({ "type": "object", "properties": { "id": { "type": "string" }, "time": { "type": "number" }, "body": body } });
-                let limit = if *last == 0 { room_entry(surface, room).and_then(|r| r.get("max")).and_then(Json::as_u64).unwrap_or(1000) } else { *last };
-                Name { schema: four_names(item), last: Some(limit) }
+                let item = room_entry(surface, room).and_then(|r| r.get("body")).map(inline_local_refs).unwrap_or(json!({}));
+                Name { schema: three_names(json!({ "type": "array", "items": item })), last: Some(*last) }
             }
             Kind::Function { function, .. } => {
                 let output = surface.get("tools").and_then(|t| t.get(function)).and_then(|t| t.get("output")).map(inline_local_refs).unwrap_or(json!({}));
-                Name { schema: four_names(output), last: Some(1) }
+                Name { schema: three_names(output), last: Some(1) }
             }
             Kind::Trade { .. } => continue,
         };
@@ -254,8 +252,8 @@ fn in_copy(doc: &Json, tree: &Tree<Node>, pointer: &str) -> bool {
     }
 }
 
-fn four_names(item: Json) -> Json {
-    json!({ "type": "object", "properties": { "latest": item, "range": { "type": "array", "items": item }, "as_of": { "type": "number" }, "age": { "type": "number" } } })
+fn three_names(body: Json) -> Json {
+    json!({ "type": "object", "properties": { "body": body, "as_of": { "type": "number" }, "age": { "type": "number" } }, "required": ["body", "as_of", "age"] })
 }
 
 fn room_entry<'a>(surface: &'a Json, room: &str) -> Option<&'a Json> {
@@ -290,7 +288,7 @@ fn found(tree: &Tree<Node>, selector: &str) -> Vec<String> {
 /// together if one type, a number, true or false, or text, settles all of them; if none does, they are
 /// refused, named. A store whose formula is refused is refused when read, with that reason.
 pub fn stores(doc: &Json, tree: &Tree<Node>, names: &BTreeMap<String, Name>) -> (BTreeMap<String, Json>, Vec<Refusal>) {
-    use crate::types::{schema_of, Types, REFUSED};
+    use crate::types::{Types, REFUSED};
     let all = kept(doc, tree);
     let compiled: Vec<Option<formula::Formula>> = all.iter().map(|k| formula::compile(&k.text).ok()).collect();
     // What each store waits on.
@@ -298,9 +296,32 @@ pub fn stores(doc: &Json, tree: &Tree<Node>, names: &BTreeMap<String, Name>) -> 
     let waits: Vec<Vec<usize>> = all.iter().zip(&compiled).map(|(k, f)| {
         let Some(f) = f else { return vec![] };
         let mut on: Vec<usize> = f.own_store_reads().iter().filter_map(|key| index(&k.block, key)).collect();
-        for s in &f.selectors {
-            for b in found(tree, s) {
-                on.extend(all.iter().enumerate().filter(|(_, x)| x.block == b).map(|(i, _)| i));
+        let selected = f.selected_store_reads();
+        for (sel_idx, s) in f.selectors.iter().enumerate() {
+            let at = found(tree, s);
+            let mut indexed: Vec<usize> = vec![];
+            let mut all_indexed = false;
+            for (si, item_idx) in selected.keys() {
+                if *si == sel_idx {
+                    if let Some(idx) = item_idx {
+                        all_indexed = true;
+                        indexed.push(*idx);
+                    } else {
+                        all_indexed = false;
+                        break;
+                    }
+                }
+            }
+            if all_indexed {
+                for idx in indexed {
+                    if let Some(b) = at.get(idx) {
+                        on.extend(all.iter().enumerate().filter(|(_, x)| x.block == *b).map(|(i, _)| i));
+                    }
+                }
+            } else {
+                for b in at {
+                    on.extend(all.iter().enumerate().filter(|(_, x)| x.block == b).map(|(i, _)| i));
+                }
             }
         }
         on.sort();
@@ -313,18 +334,22 @@ pub fn stores(doc: &Json, tree: &Tree<Node>, names: &BTreeMap<String, Name>) -> 
     let mut refusals = vec![];
     let store_of = |block: &str, typed: &BTreeMap<usize, Json>| -> Json {
         let fields: serde_json::Map<String, Json> = typed.iter().filter(|(i, _)| all[**i].block == block).map(|(i, s)| (all[*i].key.clone(), s.clone())).collect();
-        json!({ "type": "object", "properties": fields, "additionalProperties": false })
+        let required: Vec<String> = fields.keys().cloned().collect();
+        json!({ "type": "object", "properties": fields, "required": required, "additionalProperties": false })
     };
     let type_one = |i: usize, typed: &BTreeMap<usize, Json>, types: &std::sync::Arc<Types>| -> Result<Json, String> {
         let f = compiled[i].as_ref().ok_or_else(|| format!("{}'s formula doesn't compile", all[i].key))?;
         let mut seen = names.clone();
         seen.insert("self".into(), Name { schema: formula::block_schema(&store_of(&all[i].block, typed)), last: None });
-        let blocks = |s: &str| -> (u64, Json) {
+        let blocks = |s: &str, idx: Option<usize>| -> (u64, Json) {
             let at = found(tree, s);
-            let stores: Vec<Json> = at.iter().map(|b| store_of(b, typed)).collect();
+            let stores: Vec<Json> = match idx {
+                Some(i) => at.get(i).map(|b| store_of(b, typed)).into_iter().collect(),
+                None => at.iter().map(|b| store_of(b, typed)).collect(),
+            };
             (at.len().max(1) as u64, formula::found_schema(s, &stores))
         };
-        f.typed(&seen, &blocks, Wants::Any, types).map(|ty| schema_of(&ty, types))
+        f.output_schema_at(&seen, &blocks, Wants::Any, types)
     };
     for group in groups {
         let cycle = group.len() > 1 || waits[group[0]].contains(&group[0]);
@@ -333,8 +358,17 @@ pub fn stores(doc: &Json, tree: &Tree<Node>, names: &BTreeMap<String, Name>) -> 
             let types = Types::new();
             // A formula refused is refused once, by the formula checks; a type no store can hold is refused here,
             // naming its block and store (the master's review 1).
-            let schema = type_one(i, &typed, &types).unwrap_or_else(|why| json!({ REFUSED: format!("{} keeps {}, whose formula is refused: {why}", all[i].block, all[i].key) }));
-            if compiled[i].is_some() && type_one(i, &typed, &types).is_ok() && schema.to_string().contains(REFUSED) {
+            let res = type_one(i, &typed, &types);
+            let schema = match &res {
+                Ok(s) => s.clone(),
+                Err(why) => {
+                    if why.contains("which a store can't keep") {
+                        refusals.push(Refusal { block: Some(all[i].block.clone()), pointer: all[i].pointer.clone(), reason: format!("{} keeps {}, which a store can't hold: {why}", all[i].block, all[i].key) });
+                    }
+                    json!({ REFUSED: format!("{} keeps {}, whose formula is refused: {why}", all[i].block, all[i].key) })
+                }
+            };
+            if compiled[i].is_some() && res.is_ok() && schema.to_string().contains(REFUSED) {
                 let why = crate::types::first_reason(&schema).unwrap_or_default();
                 refusals.push(Refusal { block: Some(all[i].block.clone()), pointer: all[i].pointer.clone(), reason: format!("{} keeps {}, which a store can't hold: {why}", all[i].block, all[i].key) });
             }
@@ -449,6 +483,13 @@ pub fn check(doc: &Json, tree: &Tree<Node>, surface: &Json) -> Vec<Refusal> {
     out.extend(refused_values);
     out.extend(named(doc, tree, &connections));
 
+    // Every room connection names a positive whole `last`, with no default (decision of 2026-11-19).
+    for (name, c) in &connections {
+        if let Kind::Room { last: 0, .. } = &c.kind {
+            out.push(refuse(None, format!("/connections/{name}/last"), format!("{name}: a room connection needs a positive whole last, with no default")));
+        }
+    }
+
     // Rule 11: every room, tool and trading thread the file names is on the surface.
     if has_surface(surface) {
         for (name, c) in &connections {
@@ -457,10 +498,7 @@ pub fn check(doc: &Json, tree: &Tree<Node>, surface: &Json) -> Vec<Refusal> {
                 Kind::Room { room, .. } => match room_entry(surface, room) {
                     None => out.push(refuse(None, pointer, format!("{name}: no installed thread has the room {room}"))),
                     Some(entry) => {
-                        if entry.get("max").and_then(Json::as_u64).filter(|n| *n > 0).is_none() {
-                            out.push(refuse(None, pointer.clone(), format!("{name}: room {room} has no valid max")));
-                        }
-                        if let Some(why) = schema_problem(entry.get("body")) {
+                        if let Some(why) = schema_problem(entry.get("body"), true) {
                             out.push(refuse(None, pointer, format!("{name}: room {room} body schema {why}")));
                         }
                     }
@@ -468,7 +506,7 @@ pub fn check(doc: &Json, tree: &Tree<Node>, surface: &Json) -> Vec<Refusal> {
                 Kind::Function { function, .. } => match surface.get("tools").and_then(|t| t.get(function)) {
                     None => out.push(refuse(None, pointer, format!("{name}: no installed thread has the tool {function}"))),
                     Some(entry) => for field in ["input", "output"] {
-                        if let Some(why) = schema_problem(entry.get(field)) {
+                        if let Some(why) = schema_problem(entry.get(field), field == "output") {
                             out.push(refuse(None, pointer.clone(), format!("{name}: tool {function} {field} schema {why}")));
                         }
                     },
@@ -500,9 +538,12 @@ pub fn check(doc: &Json, tree: &Tree<Node>, surface: &Json) -> Vec<Refusal> {
         let outside = names_outside(&connections, surface, &coin_sets_run_each(tree));
         let (kept, cycles) = stores(doc, tree, &seen);
         out.extend(cycles);
-        let blocks = |s: &str| -> (u64, Json) {
+        let blocks = |s: &str, idx: Option<usize>| -> (u64, Json) {
             let at = found(tree, s);
-            let each: Vec<Json> = at.iter().map(|b| kept.get(b).cloned().unwrap_or(json!({}))).collect();
+            let each: Vec<Json> = match idx {
+                Some(i) => at.get(i).map(|b| kept.get(b).cloned().unwrap_or(json!({}))).into_iter().collect(),
+                None => at.iter().map(|b| kept.get(b).cloned().unwrap_or(json!({}))).collect(),
+            };
             (at.len().max(1) as u64, formula::found_schema(s, &each))
         };
         for (pointer, text, wants) in formula::in_file(doc) {
@@ -517,7 +558,7 @@ pub fn check(doc: &Json, tree: &Tree<Node>, surface: &Json) -> Vec<Refusal> {
             if let Some(store) = crate::tree::number_at(doc, &pointer).and_then(|b| kept.get(&b)) {
                 seen.insert("self".into(), Name { schema: formula::block_schema(store), last: None });
             }
-            if let Some(why) = formula::refused(&text, &seen, &blocks, wants) {
+            if let Some(why) = formula::refused_at(&text, &seen, &blocks, wants) {
                 out.push(refuse(crate::tree::number_at(doc, &pointer), pointer.clone(), format!("the formula \"{text}\": {why}")));
                 continue;
             }
@@ -527,7 +568,7 @@ pub fn check(doc: &Json, tree: &Tree<Node>, surface: &Json) -> Vec<Refusal> {
                     // By type, on every branch it can take (the master's review 1), not on one sample.
                     let input_schema = inline_local_refs(&surface["tools"][function]["input"]);
                     if let Ok(f) = formula::compile(&text) {
-                        if let Some(why) = f.input_refused(&seen, &blocks, &input_schema) {
+                        if let Some(why) = f.input_refused_at(&seen, &blocks, &input_schema) {
                             out.push(refuse(None, pointer.clone(), format!("{name}'s input doesn't fit {function}'s: {why}")));
                         }
                     }
@@ -578,7 +619,7 @@ fn values(connections: &BTreeMap<String, Connection>) -> (Vec<Refusal>, BTreeSet
         let Kind::Value { schema, is, .. } = &c.kind else { continue };
         let pointer = format!("/connections/{name}");
         let types = crate::types::Types::new();
-        if let Some(why) = types.reason(&types.of(schema, name)) {
+        if let Some(why) = types.source_problem(schema, name) {
             out.push(Refusal { block: None, pointer: format!("{pointer}/value"), reason: format!("{name}'s value schema: {why}") });
             untyped.insert(name.clone());
             continue;
@@ -655,8 +696,13 @@ fn named(doc: &Json, tree: &Tree<Node>, connections: &BTreeMap<String, Connectio
     out
 }
 
-fn schema_problem(schema: Option<&Json>) -> Option<String> {
+fn schema_problem(schema: Option<&Json>, read: bool) -> Option<String> {
     let Some(schema) = schema else { return Some("is missing".into()) };
+    if read {
+        if let Some(why) = crate::types::Types::new().source_problem(schema, "the source") {
+            return Some(format!("can't be typed: {why}"));
+        }
+    }
     let (mut schemas, mut compiler) = (boon::Schemas::new(), boon::Compiler::new());
     if let Err(e) = compiler.add_resource("https://agentix.invalid/surface.json", schema.clone()) {
         return Some(format!("is invalid: {e}"));
@@ -787,12 +833,10 @@ pub fn typed_names(doc: &Json, tree: &Tree<Node>, surface: &Json) -> BTreeMap<St
             // references are relative to that document, not to the four-names wrapper.
             match &connections[&name].kind {
                 Kind::Room { room, .. } => if let Some(body) = room_entry(surface, room).and_then(|r| r.get("body")) {
-                    flatten(&format!("{base}.latest.body"), body, &mut out);
-                    flatten(&format!("{base}.range[].body"), body, &mut out);
+                    flatten(&format!("{base}.body[]"), body, &mut out);
                 },
                 Kind::Function { function, .. } => if let Some(output) = surface.get("tools").and_then(|t| t.get(function)).and_then(|t| t.get("output")) {
-                    flatten(&format!("{base}.latest"), output, &mut out);
-                    flatten(&format!("{base}.range[]"), output, &mut out);
+                    flatten(&format!("{base}.body"), output, &mut out);
                 },
                 _ => {}
             }

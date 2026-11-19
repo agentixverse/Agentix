@@ -40,21 +40,21 @@ fn the_example_passes() {
 #[test]
 fn finding_1_flatten_counts_inner_lists() {
     // proves: composer/cel.8
-    let a = guard("sol.range.map(a, sol.range).flatten().map(a, sol.range).flatten().map(a, sol.range).flatten().size() > 0");
+    let a = guard("sol.body.map(a, sol.body).flatten().map(a, sol.body).flatten().map(a, sol.body).flatten().size() > 0");
     assert_refused(&a, "over the limit");
 }
 
 #[test]
 fn finding_2_dyn_never_satisfies_a_wanted_type() {
     // proves: composer/cel.3, composer/cel.7
-    for f in ["dyn(sol.latest.body.close)", "dyn(sol.latest).body.clos > 1.0", "dyn(sol.latest.body.close) + 2 > 1.0"] {
+    for f in ["dyn(sol.body[0].close)", "dyn(sol.body).body.clos > 1.0", "dyn(sol.body[0].close) + 2 > 1.0"] {
         assert_refused(&guard(f), "dyn");
     }
     let (mut doc, surface) = example();
     doc["tree"]["children"][2]["fields"]["qty"] = json!({ "cel": "dyn('abc')" });
     assert_refused(&answer(&doc, &surface), "dyn");
     assert_refused(&guard("{'a': 1.0, 'b': true}['a'] > 1.0"), "mixes");
-    assert_refused(&guard("[sol.latest.body.close, 'a'][0] > 1.0"), "mixes");
+    assert_refused(&guard("[sol.body[0].close, 'a'][0] > 1.0"), "mixes");
 }
 
 #[test]
@@ -84,7 +84,7 @@ fn finding_4_a_cycle_nothing_anchors_is_refused() {
 
 #[test]
 fn finding_5_flatten_keeps_a_literals_item_type() {
-    let a = guard("[sol.range, sol.range].flatten().exists(b, b.body.close > 1.0)");
+    let a = guard("[sol.body, sol.body].flatten().exists(b, b.close > 1.0)");
     assert_eq!(a["passed"], true, "{a}");
 }
 
@@ -93,7 +93,7 @@ fn finding_6_every_branch_of_an_input_is_checked() {
     // proves: composer/connections.5
     for op in [">=", "<"] {
         let (mut doc, surface) = example();
-        doc["connections"]["sma50"]["input"] = json!(format!("sol.latest.body.close {op} 0.0 ? {{'values': sol.range.map(b, b.body.close), 'period': 50}} : {{'nope': true}}"));
+        doc["connections"]["sma50"]["input"] = json!(format!("sol.body[0].close {op} 0.0 ? {{'values': sol.body.map(b, b.close), 'period': 50}} : {{'nope': true}}"));
         assert_refused(&answer(&doc, &surface), "sma50's input");
     }
 }
@@ -140,7 +140,7 @@ fn finding_8_a_block_names_a_connection_of_the_right_kind() {
 #[test]
 fn notes_one_refusal_per_cause_and_wording() {
     // One refusal per cause: the file check and the surface check don't both give it.
-    for f in ["foo(1.0)", "sol.latest.body.close > 9007199254740993"] {
+    for f in ["foo(1.0)", "sol.body[0].close > 9007199254740993"] {
         let a = guard(f);
         assert_eq!(a["refusals"].as_array().unwrap().len(), 1, "{f}: {a}");
     }
@@ -149,9 +149,9 @@ fn notes_one_refusal_per_cause_and_wording() {
     let a = answer(&doc, &surface);
     assert_eq!(a["refusals"].as_array().unwrap().len(), 1, "an empty value schema is one cause: {a}");
     assert_refused(&a, "size's value schema");
-    assert_refused(&guard("sol.range.map(b, b.body.close).sum() / size(sol.range) > 1.0"), "size() is a whole number: write double(size(…))");
-    assert_refused(&guard("sol.latest.body.close in [1, 2]"), "write 1.0, 2.0");
+    assert_refused(&guard("sol.body.map(b, b.close).sum() / size(sol.body) > 1.0"), "size() is a whole number: write double(size(…))");
+    assert_refused(&guard("sol.body[0].close in [1, 2]"), "write 1.0, 2.0");
     // A raw string is a string.
-    let a = guard(r#"r"\d" != "" && sol.latest.body.close > 1.0"#);
+    let a = guard(r#"r"\d" != "" && sol.body[0].close > 1.0"#);
     assert_eq!(a["passed"], true, "{a}");
 }

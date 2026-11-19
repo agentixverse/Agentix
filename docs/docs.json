@@ -324,6 +324,7 @@
               },
               "reference/composer/selectors",
               "reference/composer/cel",
+              "reference/composer/types",
               "reference/composer/runtime",
               "reference/composer/deployments",
               "reference/composer/missions",

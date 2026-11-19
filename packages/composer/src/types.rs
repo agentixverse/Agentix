@@ -107,6 +107,37 @@ impl Types {
         Some(self.resolve(&root, &pointer, 0).1)
     }
 
+    /// A tag value that permits a field, when this is a tagged choice.
+    pub fn tag_for_field(&self, message: &str, field: &str) -> Option<(String, Vec<Json>)> {
+        let schema = self.schema_of_message(message)?;
+        let meta = schema.get("x-agx-choice")?;
+        let tag = meta.get("tag")?.as_str()?.to_string();
+        let values = meta.get("fields")?.get(field)?.as_array()?.clone();
+        Some((tag, values))
+    }
+
+    /// Whether `field` in a tagged choice has different types across branches.
+    pub fn is_disagreeing(&self, message: &str, field: &str) -> bool {
+        self.schema_of_message(message)
+            .and_then(|s| s.get("x-agx-choice")?.get("disagree")?.as_array().cloned())
+            .is_some_and(|a| a.contains(&Json::String(field.to_string())))
+    }
+
+    /// The single branch schema of a tagged choice `message` when `tag_field` equals `tag_value`.
+    pub fn narrowed_branch(&self, message: &str, tag_field: &str, tag_value: &Json) -> Option<Json> {
+        let schema = self.schema_of_message(message)?;
+        if schema.get("x-agx-choice")?.get("tag")?.as_str()? != tag_field {
+            return None;
+        }
+        let original = schema.get("x-agx-original")?;
+        let branches = original.get("oneOf").or_else(|| original.get("anyOf"))?.as_array()?;
+        branches.iter().find(|b| {
+            let Some(prop) = b.get("properties").and_then(|p| p.get(tag_field)) else { return false };
+            prop.get("const") == Some(tag_value)
+                || prop.get("enum").and_then(Json::as_array).is_some_and(|e| e.len() == 1 && &e[0] == tag_value)
+        }).cloned()
+    }
+
     /// A refused type whose reason is `reason`.
     pub fn refused(&self, reason: String) -> CelType {
         let n = self.push(Entry::Refused { reason });
@@ -127,6 +158,21 @@ impl Types {
             CelType::Map(k, v) => self.reason(k).or_else(|| self.reason(v)),
             _ => None,
         }
+    }
+
+    /// First untypable part of a source, including nested fields and items.
+    pub fn source_problem(&self, schema: &Json, path: &str) -> Option<String> {
+        fn visit(types: &Types, ty: &CelType, seen: &mut std::collections::BTreeSet<String>) -> Option<String> {
+            if let Some(why) = types.reason(ty) { return Some(why); }
+            match ty {
+                CelType::List(item) => visit(types, item, seen),
+                CelType::Map(key, value) => visit(types, key, seen).or_else(|| visit(types, value, seen)),
+                CelType::Message(name) if seen.insert(name.to_string()) => types.fields(name).iter()
+                    .find_map(|field| types.field(name, field).and_then(|t| visit(types, &t, seen))),
+                _ => None,
+            }
+        }
+        visit(self, &self.of(schema, path), &mut std::collections::BTreeSet::new())
     }
 
     /// The reason a type name carries, from a checker message that names it.
@@ -166,6 +212,9 @@ impl Types {
         // A type the composer itself refuses, such as a store not every block a selector finds keeps.
         if let Some(why) = schema.get(REFUSED).and_then(Json::as_str) {
             return self.refused(why.to_string());
+        }
+        if schema.get("x-agx-disagree").is_some() {
+            return CelType::Dyn;
         }
         if let Some(r) = schema.get("$ref").and_then(Json::as_str) {
             return match r.strip_prefix('#') {
@@ -211,6 +260,10 @@ impl Types {
         }
         for key in ["anyOf", "oneOf"] {
             if let Some(branches) = schema.get(key).and_then(Json::as_array) {
+                if let Some(mut choice) = tagged_choice(branches) {
+                    choice["x-agx-original"] = schema.clone();
+                    return self.of(&choice, path);
+                }
                 let types: Vec<CelType> = (0..branches.len()).map(|i| self.at(root, &format!("{pointer}/{key}/{i}"), path, depth + 1)).filter(|t| *t != CelType::Null).collect();
                 return self.one(types, path, "one of several types");
             }
@@ -306,6 +359,58 @@ impl Types {
     }
 }
 
+fn self_type_for_choice(schema: &Json) -> Option<String> {
+    if let Some(kind) = schema.get("type").and_then(Json::as_str) { return Some(kind.to_string()); }
+    schema.get("const").map(|v| match v { Json::String(_) => "string", Json::Number(_) => "number", Json::Bool(_) => "boolean", Json::Null => "null", Json::Array(_) => "array", Json::Object(_) => "object" }.to_string())
+}
+
+/// Build a checker-visible record from branches distinguished by one fixed field.
+fn tagged_choice(branches: &[Json]) -> Option<Json> {
+    if branches.len() < 2 { return None; }
+    fn properties(b: &Json) -> Option<&serde_json::Map<String, Json>> { b.get("properties")?.as_object() }
+    let first = properties(&branches[0])?;
+    let fixed = |v: &Json| v.get("const").cloned().or_else(|| {
+        let e = v.get("enum")?.as_array()?;
+        (e.len() == 1).then(|| e[0].clone())
+    });
+    let tag = first.keys().find(|k| {
+        let values: Option<Vec<Json>> = branches.iter().map(|b| {
+            let required = b.get("required")?.as_array()?;
+            if !required.contains(&Json::String((*k).clone())) { return None; }
+            fixed(properties(b)?.get(*k)?)
+        }).collect();
+        values.is_some_and(|vs| vs.iter().enumerate().all(|(i, v)| !vs[..i].contains(v)))
+    })?.clone();
+    let tags: Vec<Json> = branches.iter().map(|b| fixed(&b["properties"][&tag]).unwrap()).collect();
+    let mut fields = serde_json::Map::new();
+    let mut availability = serde_json::Map::new();
+    let mut disagree = std::collections::BTreeSet::new();
+    for (branch, tag_value) in branches.iter().zip(tags.iter()) {
+        for (key, value) in properties(branch)? {
+            if key != &tag {
+                if let Some(previous) = fields.get(key) {
+                    let previous_type = self_type_for_choice(previous);
+                    let value_type = self_type_for_choice(value);
+                    if previous_type != value_type {
+                        disagree.insert(key.clone());
+                    }
+                }
+            }
+            fields.entry(key.clone()).or_insert_with(|| value.clone());
+            availability.entry(key.clone()).or_insert_with(|| json!([])).as_array_mut()?.push(tag_value.clone());
+        }
+    }
+    for key in &disagree {
+        fields.insert(key.clone(), json!({"x-agx-disagree": true}));
+    }
+    // A tag can be any of its branch values, not merely the first branch's constant.
+    fields.insert(tag.clone(), json!({"enum": tags}));
+    let required: Vec<String> = fields.keys().filter(|key| branches.iter().all(|b| b.get("required").and_then(Json::as_array).is_some_and(|a| a.contains(&Json::String((*key).clone()))))).cloned().collect();
+    let disagree_list: Vec<String> = disagree.into_iter().collect();
+    Some(json!({"type":"object", "properties":fields, "required":required, "additionalProperties":false,
+        "x-agx-choice":{"tag":tag,"fields":availability,"disagree":disagree_list}, "x-agx-original":{"oneOf":branches}}))
+}
+
 /// Two types are the same for a union: equal, or two objects (message types), which are only the same if
 /// they are one.
 fn same(a: &CelType, b: &CelType, _t: &Types) -> bool {
@@ -386,11 +491,9 @@ pub fn schema_of(ty: &CelType, t: &Types) -> Json {
             CelType::Null => json!({ "type": "null" }),
             CelType::List(item) => json!({ "type": "array", "items": go(item, t, depth + 1) }),
             CelType::Map(_, v) => json!({ "type": "object", "additionalProperties": go(v, t, depth + 1) }),
-            CelType::Message(name) if depth < 8 => {
-                let fields = t.fields(name);
-                json!({ "type": "object", "additionalProperties": false, "properties":
-                    fields.iter().filter_map(|f| t.field(name, f).map(|ft| (f.clone(), go(&ft, t, depth + 1)))).collect::<serde_json::Map<_, _>>() })
-            }
+            CelType::Message(name) if depth < 8 => t.schema_of_message(name)
+                .map(|s| s.get("x-agx-original").cloned().unwrap_or(s))
+                .unwrap_or_else(|| json!({ REFUSED: "an unknown object type" })),
             CelType::Message(_) => json!({ REFUSED: "an object nested deeper than eight" }),
             other => json!({ REFUSED: format!("a value of type {}, which a store can't keep", other.display_name()) }),
         }

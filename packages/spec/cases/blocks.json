@@ -29,13 +29,13 @@
       "function": "indicators.sma",
       "when": "sol",
       "deadline": "2s",
-      "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+      "input": "{'values': sol.body.map(b, b.close), 'period': 50}"
      },
      "atr14": {
       "function": "indicators.atr",
       "when": "sol",
       "deadline": "2s",
-      "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+      "input": "{'bars': sol.body.map(b, b), 'period': 14}"
      },
      "news": {
       "room": "data.cryptonews.news-sol",
@@ -66,7 +66,7 @@
       {
        "type": "logic",
        "title": "breakout",
-       "pass": "sol.latest.body.close > sma50.latest"
+       "pass": "sol.body[0].close > sma50.body"
       },
       {
        "type": "logic",
@@ -116,7 +116,7 @@
            "cel": "size"
           },
           "trigger_price": {
-           "cel": "sol.latest.body.close - 2.0 * atr14.latest"
+           "cel": "sol.body[0].close - 2.0 * atr14.body"
           }
          },
          "ask": {
@@ -132,7 +132,7 @@
           {
            "type": "logic",
            "title": "lost trend",
-           "pass": "sol.latest.body.close < sma50.latest"
+           "pass": "sol.body[0].close < sma50.body"
           },
           {
            "type": "order",
@@ -162,7 +162,7 @@
            "title": "bad news",
            "on": "news",
            "notify": true,
-           "pass": "news.latest.body.score < -0.5",
+           "pass": "news.body[0].score < -0.5",
            "directions": "Tell me what the news was."
           },
           {
@@ -219,8 +219,7 @@
         "close",
         "volume"
        ]
-      },
-      "max": 1000
+      }
      },
      "data.cryptonews.news-sol": {
       "body": {
@@ -229,9 +228,11 @@
         "score": {
          "type": "number"
         }
-       }
-      },
-      "max": 100
+       },
+       "required": [
+        "score"
+       ]
+      }
      }
     },
     "tools": {
@@ -325,13 +326,13 @@
       "function": "indicators.sma",
       "when": "sol",
       "deadline": "2s",
-      "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+      "input": "{'values': sol.body.map(b, b.close), 'period': 50}"
      },
      "atr14": {
       "function": "indicators.atr",
       "when": "sol",
       "deadline": "2s",
-      "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+      "input": "{'bars': sol.body.map(b, b), 'period': 14}"
      },
      "news": {
       "room": "data.cryptonews.news-sol",
@@ -362,7 +363,7 @@
       {
        "type": "logic",
        "title": "breakout",
-       "pass": "sol.latest.body.close > sma50.latest"
+       "pass": "sol.body[0].close > sma50.body"
       },
       {
        "type": "logic",
@@ -378,7 +379,7 @@
        "type": "if",
        "children": [
         {
-         "guard": "sol.latest.body.close > 1.0",
+         "guard": "sol.body[0].close > 1.0",
          "children": [
           {
            "type": "order",
@@ -406,7 +407,7 @@
          ]
         },
         {
-         "guard": "sol.latest.body.close > 0.5",
+         "guard": "sol.body[0].close > 0.5",
          "children": [
           {
            "type": "order",
@@ -449,7 +450,7 @@
            "cel": "size"
           },
           "trigger_price": {
-           "cel": "sol.latest.body.close - 2.0 * atr14.latest"
+           "cel": "sol.body[0].close - 2.0 * atr14.body"
           }
          },
          "ask": {
@@ -465,7 +466,7 @@
           {
            "type": "logic",
            "title": "lost trend",
-           "pass": "sol.latest.body.close < sma50.latest"
+           "pass": "sol.body[0].close < sma50.body"
           },
           {
            "type": "order",
@@ -495,7 +496,7 @@
            "title": "bad news",
            "on": "news",
            "notify": true,
-           "pass": "news.latest.body.score < -0.5",
+           "pass": "news.body[0].score < -0.5",
            "directions": "Tell me what the news was."
           },
           {
@@ -552,8 +553,7 @@
         "close",
         "volume"
        ]
-      },
-      "max": 1000
+      }
      },
      "data.cryptonews.news-sol": {
       "body": {
@@ -562,9 +562,11 @@
         "score": {
          "type": "number"
         }
-       }
-      },
-      "max": 100
+       },
+       "required": [
+        "score"
+       ]
+      }
      }
     },
     "tools": {
@@ -661,13 +663,13 @@
       "function": "indicators.sma",
       "when": "sol",
       "deadline": "2s",
-      "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+      "input": "{'values': sol.body.map(b, b.close), 'period': 50}"
      },
      "atr14": {
       "function": "indicators.atr",
       "when": "sol",
       "deadline": "2s",
-      "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+      "input": "{'bars': sol.body.map(b, b), 'period': 14}"
      },
      "news": {
       "room": "data.cryptonews.news-sol",
@@ -698,7 +700,7 @@
       {
        "type": "logic",
        "title": "breakout",
-       "pass": "sol.latest.body.close > sma50.latest"
+       "pass": "sol.body[0].close > sma50.body"
       },
       {
        "type": "logic",
@@ -714,7 +716,7 @@
        "type": "if",
        "children": [
         {
-         "guard": "sol.latest.body.close > 1.0",
+         "guard": "sol.body[0].close > 1.0",
          "children": [
           {
            "type": "order",
@@ -784,7 +786,7 @@
            "cel": "size"
           },
           "trigger_price": {
-           "cel": "sol.latest.body.close - 2.0 * atr14.latest"
+           "cel": "sol.body[0].close - 2.0 * atr14.body"
           }
          },
          "ask": {
@@ -800,7 +802,7 @@
           {
            "type": "logic",
            "title": "lost trend",
-           "pass": "sol.latest.body.close < sma50.latest"
+           "pass": "sol.body[0].close < sma50.body"
           },
           {
            "type": "order",
@@ -830,7 +832,7 @@
            "title": "bad news",
            "on": "news",
            "notify": true,
-           "pass": "news.latest.body.score < -0.5",
+           "pass": "news.body[0].score < -0.5",
            "directions": "Tell me what the news was."
           },
           {
@@ -887,8 +889,7 @@
         "close",
         "volume"
        ]
-      },
-      "max": 1000
+      }
      },
      "data.cryptonews.news-sol": {
       "body": {
@@ -897,9 +898,11 @@
         "score": {
          "type": "number"
         }
-       }
-      },
-      "max": 100
+       },
+       "required": [
+        "score"
+       ]
+      }
      }
     },
     "tools": {
@@ -993,13 +996,13 @@
       "function": "indicators.sma",
       "when": "sol",
       "deadline": "2s",
-      "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+      "input": "{'values': sol.body.map(b, b.close), 'period': 50}"
      },
      "atr14": {
       "function": "indicators.atr",
       "when": "sol",
       "deadline": "2s",
-      "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+      "input": "{'bars': sol.body.map(b, b), 'period': 14}"
      },
      "news": {
       "room": "data.cryptonews.news-sol",
@@ -1030,7 +1033,7 @@
       {
        "type": "logic",
        "title": "breakout",
-       "pass": "sol.latest.body.close > sma50.latest"
+       "pass": "sol.body[0].close > sma50.body"
       },
       {
        "type": "logic",
@@ -1073,7 +1076,7 @@
          ]
         },
         {
-         "guard": "sol.latest.body.close > 1.0",
+         "guard": "sol.body[0].close > 1.0",
          "children": [
           {
            "type": "order",
@@ -1116,7 +1119,7 @@
            "cel": "size"
           },
           "trigger_price": {
-           "cel": "sol.latest.body.close - 2.0 * atr14.latest"
+           "cel": "sol.body[0].close - 2.0 * atr14.body"
           }
          },
          "ask": {
@@ -1132,7 +1135,7 @@
           {
            "type": "logic",
            "title": "lost trend",
-           "pass": "sol.latest.body.close < sma50.latest"
+           "pass": "sol.body[0].close < sma50.body"
           },
           {
            "type": "order",
@@ -1162,7 +1165,7 @@
            "title": "bad news",
            "on": "news",
            "notify": true,
-           "pass": "news.latest.body.score < -0.5",
+           "pass": "news.body[0].score < -0.5",
            "directions": "Tell me what the news was."
           },
           {
@@ -1219,8 +1222,7 @@
         "close",
         "volume"
        ]
-      },
-      "max": 1000
+      }
      },
      "data.cryptonews.news-sol": {
       "body": {
@@ -1229,9 +1231,11 @@
         "score": {
          "type": "number"
         }
-       }
-      },
-      "max": 100
+       },
+       "required": [
+        "score"
+       ]
+      }
      }
     },
     "tools": {
@@ -1328,13 +1332,13 @@
       "function": "indicators.sma",
       "when": "sol",
       "deadline": "2s",
-      "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+      "input": "{'values': sol.body.map(b, b.close), 'period': 50}"
      },
      "atr14": {
       "function": "indicators.atr",
       "when": "sol",
       "deadline": "2s",
-      "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+      "input": "{'bars': sol.body.map(b, b), 'period': 14}"
      },
      "news": {
       "room": "data.cryptonews.news-sol",
@@ -1365,7 +1369,7 @@
       {
        "type": "logic",
        "title": "breakout",
-       "pass": "sol.latest.body.close > sma50.latest"
+       "pass": "sol.body[0].close > sma50.body"
       },
       {
        "type": "logic",
@@ -1381,7 +1385,7 @@
        "type": "if",
        "children": [
         {
-         "guard": "sol.latest.body.close",
+         "guard": "sol.body[0].close",
          "children": [
           {
            "type": "order",
@@ -1451,7 +1455,7 @@
            "cel": "size"
           },
           "trigger_price": {
-           "cel": "sol.latest.body.close - 2.0 * atr14.latest"
+           "cel": "sol.body[0].close - 2.0 * atr14.body"
           }
          },
          "ask": {
@@ -1467,7 +1471,7 @@
           {
            "type": "logic",
            "title": "lost trend",
-           "pass": "sol.latest.body.close < sma50.latest"
+           "pass": "sol.body[0].close < sma50.body"
           },
           {
            "type": "order",
@@ -1497,7 +1501,7 @@
            "title": "bad news",
            "on": "news",
            "notify": true,
-           "pass": "news.latest.body.score < -0.5",
+           "pass": "news.body[0].score < -0.5",
            "directions": "Tell me what the news was."
           },
           {
@@ -1554,8 +1558,7 @@
         "close",
         "volume"
        ]
-      },
-      "max": 1000
+      }
      },
      "data.cryptonews.news-sol": {
       "body": {
@@ -1564,9 +1567,11 @@
         "score": {
          "type": "number"
         }
-       }
-      },
-      "max": 100
+       },
+       "required": [
+        "score"
+       ]
+      }
      }
     },
     "tools": {
@@ -1663,13 +1668,13 @@
       "function": "indicators.sma",
       "when": "sol",
       "deadline": "2s",
-      "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+      "input": "{'values': sol.body.map(b, b.close), 'period': 50}"
      },
      "atr14": {
       "function": "indicators.atr",
       "when": "sol",
       "deadline": "2s",
-      "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+      "input": "{'bars': sol.body.map(b, b), 'period': 14}"
      },
      "news": {
       "room": "data.cryptonews.news-sol",
@@ -1700,7 +1705,7 @@
       {
        "type": "logic",
        "title": "breakout",
-       "pass": "sol.latest.body.close > sma50.latest"
+       "pass": "sol.body[0].close > sma50.body"
       },
       {
        "type": "logic",
@@ -1751,7 +1756,7 @@
            "cel": "size"
           },
           "trigger_price": {
-           "cel": "sol.latest.body.close - 2.0 * atr14.latest"
+           "cel": "sol.body[0].close - 2.0 * atr14.body"
           }
          },
          "ask": {
@@ -1767,7 +1772,7 @@
           {
            "type": "logic",
            "title": "lost trend",
-           "pass": "sol.latest.body.close < sma50.latest"
+           "pass": "sol.body[0].close < sma50.body"
           },
           {
            "type": "order",
@@ -1797,7 +1802,7 @@
            "title": "bad news",
            "on": "news",
            "notify": true,
-           "pass": "news.latest.body.score < -0.5",
+           "pass": "news.body[0].score < -0.5",
            "directions": "Tell me what the news was."
           },
           {
@@ -1854,8 +1859,7 @@
         "close",
         "volume"
        ]
-      },
-      "max": 1000
+      }
      },
      "data.cryptonews.news-sol": {
       "body": {
@@ -1864,9 +1868,11 @@
         "score": {
          "type": "number"
         }
-       }
-      },
-      "max": 100
+       },
+       "required": [
+        "score"
+       ]
+      }
      }
     },
     "tools": {
@@ -1962,13 +1968,13 @@
       "function": "indicators.sma",
       "when": "sol",
       "deadline": "2s",
-      "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+      "input": "{'values': sol.body.map(b, b.close), 'period': 50}"
      },
      "atr14": {
       "function": "indicators.atr",
       "when": "sol",
       "deadline": "2s",
-      "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+      "input": "{'bars': sol.body.map(b, b), 'period': 14}"
      },
      "news": {
       "room": "data.cryptonews.news-sol",
@@ -1999,7 +2005,7 @@
       {
        "type": "logic",
        "title": "breakout",
-       "pass": "sol.latest.body.close > sma50.latest"
+       "pass": "sol.body[0].close > sma50.body"
       },
       {
        "type": "logic",
@@ -2050,7 +2056,7 @@
            "cel": "size"
           },
           "trigger_price": {
-           "cel": "sol.latest.body.close - 2.0 * atr14.latest"
+           "cel": "sol.body[0].close - 2.0 * atr14.body"
           }
          },
          "ask": {
@@ -2066,7 +2072,7 @@
           {
            "type": "logic",
            "title": "lost trend",
-           "pass": "sol.latest.body.close < sma50.latest"
+           "pass": "sol.body[0].close < sma50.body"
           },
           {
            "type": "order",
@@ -2096,7 +2102,7 @@
            "title": "bad news",
            "on": "news",
            "notify": true,
-           "pass": "news.latest.body.score < -0.5",
+           "pass": "news.body[0].score < -0.5",
            "directions": "Tell me what the news was."
           },
           {
@@ -2153,8 +2159,7 @@
         "close",
         "volume"
        ]
-      },
-      "max": 1000
+      }
      },
      "data.cryptonews.news-sol": {
       "body": {
@@ -2163,9 +2168,11 @@
         "score": {
          "type": "number"
         }
-       }
-      },
-      "max": 100
+       },
+       "required": [
+        "score"
+       ]
+      }
      }
     },
     "tools": {
@@ -2261,13 +2268,13 @@
       "function": "indicators.sma",
       "when": "sol",
       "deadline": "2s",
-      "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+      "input": "{'values': sol.body.map(b, b.close), 'period': 50}"
      },
      "atr14": {
       "function": "indicators.atr",
       "when": "sol",
       "deadline": "2s",
-      "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+      "input": "{'bars': sol.body.map(b, b), 'period': 14}"
      },
      "news": {
       "room": "data.cryptonews.news-sol",
@@ -2298,7 +2305,7 @@
       {
        "type": "logic",
        "title": "breakout",
-       "pass": "sol.latest.body.close > sma50.latest"
+       "pass": "sol.body[0].close > sma50.body"
       },
       {
        "type": "logic",
@@ -2326,7 +2333,7 @@
         },
         "stop_loss": {
          "trigger_price": {
-          "cel": "sol.latest.body.close - 2.0 * atr14.latest"
+          "cel": "sol.body[0].close - 2.0 * atr14.body"
          }
         }
        },
@@ -2353,7 +2360,7 @@
            "cel": "size"
           },
           "trigger_price": {
-           "cel": "sol.latest.body.close - 2.0 * atr14.latest"
+           "cel": "sol.body[0].close - 2.0 * atr14.body"
           }
          },
          "ask": {
@@ -2369,7 +2376,7 @@
           {
            "type": "logic",
            "title": "lost trend",
-           "pass": "sol.latest.body.close < sma50.latest"
+           "pass": "sol.body[0].close < sma50.body"
           },
           {
            "type": "order",
@@ -2399,7 +2406,7 @@
            "title": "bad news",
            "on": "news",
            "notify": true,
-           "pass": "news.latest.body.score < -0.5",
+           "pass": "news.body[0].score < -0.5",
            "directions": "Tell me what the news was."
           },
           {
@@ -2456,8 +2463,7 @@
         "close",
         "volume"
        ]
-      },
-      "max": 1000
+      }
      },
      "data.cryptonews.news-sol": {
       "body": {
@@ -2466,9 +2472,11 @@
         "score": {
          "type": "number"
         }
-       }
-      },
-      "max": 100
+       },
+       "required": [
+        "score"
+       ]
+      }
      }
     },
     "tools": {
@@ -2565,13 +2573,13 @@
       "function": "indicators.sma",
       "when": "sol",
       "deadline": "2s",
-      "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+      "input": "{'values': sol.body.map(b, b.close), 'period': 50}"
      },
      "atr14": {
       "function": "indicators.atr",
       "when": "sol",
       "deadline": "2s",
-      "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+      "input": "{'bars': sol.body.map(b, b), 'period': 14}"
      },
      "news": {
       "room": "data.cryptonews.news-sol",
@@ -2602,7 +2610,7 @@
       {
        "type": "logic",
        "title": "breakout",
-       "pass": "sol.latest.body.close > sma50.latest"
+       "pass": "sol.body[0].close > sma50.body"
       },
       {
        "type": "logic",
@@ -2630,7 +2638,7 @@
         },
         "stop_loss": {
          "trigger_price": {
-          "cel": "sol.latest.body.close - 2.0 * atr14.latest"
+          "cel": "sol.body[0].close - 2.0 * atr14.body"
          }
         }
        },
@@ -2657,7 +2665,7 @@
            "cel": "size"
           },
           "trigger_price": {
-           "cel": "sol.latest.body.close - 2.0 * atr14.latest"
+           "cel": "sol.body[0].close - 2.0 * atr14.body"
           }
          },
          "ask": {
@@ -2673,7 +2681,7 @@
           {
            "type": "logic",
            "title": "lost trend",
-           "pass": "sol.latest.body.close < sma50.latest"
+           "pass": "sol.body[0].close < sma50.body"
           },
           {
            "type": "order",
@@ -2703,7 +2711,7 @@
            "title": "bad news",
            "on": "news",
            "notify": true,
-           "pass": "news.latest.body.score < -0.5",
+           "pass": "news.body[0].score < -0.5",
            "directions": "Tell me what the news was."
           },
           {
@@ -2760,8 +2768,7 @@
         "close",
         "volume"
        ]
-      },
-      "max": 1000
+      }
      },
      "data.cryptonews.news-sol": {
       "body": {
@@ -2770,9 +2777,11 @@
         "score": {
          "type": "number"
         }
-       }
-      },
-      "max": 100
+       },
+       "required": [
+        "score"
+       ]
+      }
      }
     },
     "tools": {
@@ -2867,13 +2876,13 @@
       "function": "indicators.sma",
       "when": "sol",
       "deadline": "2s",
-      "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+      "input": "{'values': sol.body.map(b, b.close), 'period': 50}"
      },
      "atr14": {
       "function": "indicators.atr",
       "when": "sol",
       "deadline": "2s",
-      "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+      "input": "{'bars': sol.body.map(b, b), 'period': 14}"
      },
      "news": {
       "room": "data.cryptonews.news-sol",
@@ -2904,7 +2913,7 @@
       {
        "type": "logic",
        "title": "breakout",
-       "pass": "sol.latest.body.close > sma50.latest"
+       "pass": "sol.body[0].close > sma50.body"
       },
       {
        "type": "logic",
@@ -2954,7 +2963,7 @@
            "cel": "size"
           },
           "trigger_price": {
-           "cel": "sol.latest.body.close - 2.0 * atr14.latest"
+           "cel": "sol.body[0].close - 2.0 * atr14.body"
           }
          },
          "ask": {
@@ -2970,7 +2979,7 @@
           {
            "type": "logic",
            "title": "lost trend",
-           "pass": "sol.latest.body.close < sma50.latest"
+           "pass": "sol.body[0].close < sma50.body"
           },
           {
            "type": "order",
@@ -3000,7 +3009,7 @@
            "title": "bad news",
            "on": "news",
            "notify": true,
-           "pass": "news.latest.body.score < -0.5",
+           "pass": "news.body[0].score < -0.5",
            "directions": "Tell me what the news was."
           },
           {
@@ -3057,8 +3066,7 @@
         "close",
         "volume"
        ]
-      },
-      "max": 1000
+      }
      },
      "data.cryptonews.news-sol": {
       "body": {
@@ -3067,9 +3075,11 @@
         "score": {
          "type": "number"
         }
-       }
-      },
-      "max": 100
+       },
+       "required": [
+        "score"
+       ]
+      }
      }
     },
     "tools": {
@@ -3165,13 +3175,13 @@
       "function": "indicators.sma",
       "when": "sol",
       "deadline": "2s",
-      "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+      "input": "{'values': sol.body.map(b, b.close), 'period': 50}"
      },
      "atr14": {
       "function": "indicators.atr",
       "when": "sol",
       "deadline": "2s",
-      "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+      "input": "{'bars': sol.body.map(b, b), 'period': 14}"
      },
      "news": {
       "room": "data.cryptonews.news-sol",
@@ -3202,7 +3212,7 @@
       {
        "type": "logic",
        "title": "breakout",
-       "pass": "sol.latest.body.close > sma50.latest"
+       "pass": "sol.body[0].close > sma50.body"
       },
       {
        "type": "logic",
@@ -3254,7 +3264,7 @@
            "cel": "size"
           },
           "trigger_price": {
-           "cel": "sol.latest.body.close - 2.0 * atr14.latest"
+           "cel": "sol.body[0].close - 2.0 * atr14.body"
           }
          },
          "ask": {
@@ -3270,7 +3280,7 @@
           {
            "type": "logic",
            "title": "lost trend",
-           "pass": "sol.latest.body.close < sma50.latest"
+           "pass": "sol.body[0].close < sma50.body"
           },
           {
            "type": "order",
@@ -3300,7 +3310,7 @@
            "title": "bad news",
            "on": "news",
            "notify": true,
-           "pass": "news.latest.body.score < -0.5",
+           "pass": "news.body[0].score < -0.5",
            "directions": "Tell me what the news was."
           },
           {
@@ -3357,8 +3367,7 @@
         "close",
         "volume"
        ]
-      },
-      "max": 1000
+      }
      },
      "data.cryptonews.news-sol": {
       "body": {
@@ -3367,9 +3376,11 @@
         "score": {
          "type": "number"
         }
-       }
-      },
-      "max": 100
+       },
+       "required": [
+        "score"
+       ]
+      }
      }
     },
     "tools": {
@@ -3466,13 +3477,13 @@
       "function": "indicators.sma",
       "when": "sol",
       "deadline": "2s",
-      "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+      "input": "{'values': sol.body.map(b, b.close), 'period': 50}"
      },
      "atr14": {
       "function": "indicators.atr",
       "when": "sol",
       "deadline": "2s",
-      "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+      "input": "{'bars': sol.body.map(b, b), 'period': 14}"
      },
      "news": {
       "room": "data.cryptonews.news-sol",
@@ -3503,7 +3514,7 @@
       {
        "type": "logic",
        "title": "breakout",
-       "pass": "sol.latest.body.close > sma50.latest"
+       "pass": "sol.body[0].close > sma50.body"
       },
       {
        "type": "logic",
@@ -3554,7 +3565,7 @@
            "cel": "size"
           },
           "trigger_price": {
-           "cel": "sol.latest.body.close - 2.0 * atr14.latest"
+           "cel": "sol.body[0].close - 2.0 * atr14.body"
           }
          },
          "ask": {
@@ -3570,7 +3581,7 @@
           {
            "type": "logic",
            "title": "lost trend",
-           "pass": "sol.latest.body.close < sma50.latest"
+           "pass": "sol.body[0].close < sma50.body"
           },
           {
            "type": "order",
@@ -3600,7 +3611,7 @@
            "title": "bad news",
            "on": "news",
            "notify": true,
-           "pass": "news.latest.body.score < -0.5",
+           "pass": "news.body[0].score < -0.5",
            "directions": "Tell me what the news was."
           },
           {
@@ -3657,8 +3668,7 @@
         "close",
         "volume"
        ]
-      },
-      "max": 1000
+      }
      },
      "data.cryptonews.news-sol": {
       "body": {
@@ -3667,9 +3677,11 @@
         "score": {
          "type": "number"
         }
-       }
-      },
-      "max": 100
+       },
+       "required": [
+        "score"
+       ]
+      }
      }
     },
     "tools": {
@@ -3828,7 +3840,14 @@
         "to": "scout",
         "body": {
          "type": "block.asked",
-         "content": {"block": "1.2", "title": "pick size", "directions": "Pick a size.", "values": {}, "deadline": 20000, "to": "scout"}
+         "content": {
+          "block": "1.2",
+          "title": "pick size",
+          "directions": "Pick a size.",
+          "values": {},
+          "deadline": 20000,
+          "to": "scout"
+         }
         }
        }
       ]
@@ -4038,7 +4057,7 @@
       "title": "bad news",
       "on": "news",
       "notify": true,
-      "pass": "news.latest.body.score < -0.5",
+      "pass": "news.body[0].score < -0.5",
       "directions": "Tell me."
      },
      {
@@ -4052,11 +4071,11 @@
     {
      "names": {
       "news": {
-       "latest": {
-        "body": {
+       "body": [
+        {
          "score": -0.9
         }
-       }
+       ]
       }
      },
      "expect": {
@@ -4069,11 +4088,11 @@
     {
      "names": {
       "news": {
-       "latest": {
-        "body": {
+       "body": [
+        {
          "score": -0.9
         }
-       }
+       ]
       }
      },
      "new": [
@@ -4089,10 +4108,34 @@
         "to": "journal",
         "body": {
          "type": "block.notified",
-         "content": {"block": "1.1", "title": "bad news", "directions": "Tell me.", "values": {"news": {"latest": {"body": {"score": -0.9}}}}}
+         "content": {
+          "block": "1.1",
+          "title": "bad news",
+          "directions": "Tell me.",
+          "values": {
+           "news": {
+            "body": [
+             {
+              "score": -0.9
+             }
+            ]
+           }
+          }
+         }
         }
        },
-       {"block": "1.2", "to": "journal", "body": {"type": "block.cant_say", "content": {"block": "1.2", "formula": "x > 100.0", "why": "missing"}}}
+       {
+        "block": "1.2",
+        "to": "journal",
+        "body": {
+         "type": "block.cant_say",
+         "content": {
+          "block": "1.2",
+          "formula": "x > 100.0",
+          "why": "missing"
+         }
+        }
+       }
       ]
      }
     }
@@ -4686,7 +4729,15 @@
         "to": "scout",
         "body": {
          "type": "block.failed",
-         "content": {"block": "1.1", "error": {"kind": "door", "message": "the door: kill switch"}, "to": "scout", "values": {}}
+         "content": {
+          "block": "1.1",
+          "error": {
+           "kind": "door",
+           "message": "the door: kill switch"
+          },
+          "to": "scout",
+          "values": {}
+         }
         }
        }
       ]
@@ -6898,12 +6949,70 @@
  },
  {
   "name": "a buy with no stop is refused at save, naming the block: a sell after it isn't enough (overview rule 12)",
-  "proves": ["composer/overview.7", "composer/overview.12", "composer/runtime.15"],
+  "proves": [
+   "composer/overview.7",
+   "composer/overview.12",
+   "composer/runtime.15"
+  ],
   "check": {
-   "strategy": {"agentix": 1, "name": "strict-stop", "directions": "Buy strength on SOL.", "explore": {"every": "1h"}, "connections": {"venue": {"trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"]}}, "tree": {"type": "line", "title": "trade", "children": [
-    {"type": "order", "title": "buy", "via": "venue", "bound": "once", "fields": {"side": "buy", "type": "market", "qty": {"cel": "1.0"}}, "ask": {"deadline": "1h", "catch": "up"}},
-    {"type": "order", "title": "sell", "via": "venue", "bound": "once", "fields": {"side": "sell", "type": "market", "qty": {"cel": "1.0"}}, "ask": {"deadline": "1h", "catch": "up"}}
-   ]}},
+   "strategy": {
+    "agentix": 1,
+    "name": "strict-stop",
+    "directions": "Buy strength on SOL.",
+    "explore": {
+     "every": "1h"
+    },
+    "connections": {
+     "venue": {
+      "trade": "binance",
+      "mode": "spot",
+      "assets": [
+       "binance:SOL",
+       "binance:USDT"
+      ]
+     }
+    },
+    "tree": {
+     "type": "line",
+     "title": "trade",
+     "children": [
+      {
+       "type": "order",
+       "title": "buy",
+       "via": "venue",
+       "bound": "once",
+       "fields": {
+        "side": "buy",
+        "type": "market",
+        "qty": {
+         "cel": "1.0"
+        }
+       },
+       "ask": {
+        "deadline": "1h",
+        "catch": "up"
+       }
+      },
+      {
+       "type": "order",
+       "title": "sell",
+       "via": "venue",
+       "bound": "once",
+       "fields": {
+        "side": "sell",
+        "type": "market",
+        "qty": {
+         "cel": "1.0"
+        }
+       },
+       "ask": {
+        "deadline": "1h",
+        "catch": "up"
+       }
+      }
+     ]
+    }
+   },
    "surface": {}
   },
   "passed": false,
@@ -6912,24 +7021,139 @@
  },
  {
   "name": "a buy with a later stop_loss order that has a trigger_price passes at save",
-  "proves": ["composer/overview.12"],
+  "proves": [
+   "composer/overview.12"
+  ],
   "check": {
-   "strategy": {"agentix": 1, "name": "later-stop", "directions": "Buy strength on SOL.", "explore": {"every": "1h"}, "connections": {"venue": {"trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"]}}, "tree": {"type": "line", "title": "trade", "children": [
-    {"type": "order", "title": "buy", "via": "venue", "bound": "once", "fields": {"side": "buy", "type": "market", "qty": {"cel": "1.0"}}, "ask": {"deadline": "1h", "catch": "up"}},
-    {"type": "order", "title": "stop", "via": "venue", "bound": "once", "fields": {"side": "sell", "type": "stop_loss", "qty": {"cel": "1.0"}, "trigger_price": {"cel": "1.0"}}, "ask": {"deadline": "1h", "catch": "up"}}
-   ]}},
+   "strategy": {
+    "agentix": 1,
+    "name": "later-stop",
+    "directions": "Buy strength on SOL.",
+    "explore": {
+     "every": "1h"
+    },
+    "connections": {
+     "venue": {
+      "trade": "binance",
+      "mode": "spot",
+      "assets": [
+       "binance:SOL",
+       "binance:USDT"
+      ]
+     }
+    },
+    "tree": {
+     "type": "line",
+     "title": "trade",
+     "children": [
+      {
+       "type": "order",
+       "title": "buy",
+       "via": "venue",
+       "bound": "once",
+       "fields": {
+        "side": "buy",
+        "type": "market",
+        "qty": {
+         "cel": "1.0"
+        }
+       },
+       "ask": {
+        "deadline": "1h",
+        "catch": "up"
+       }
+      },
+      {
+       "type": "order",
+       "title": "stop",
+       "via": "venue",
+       "bound": "once",
+       "fields": {
+        "side": "sell",
+        "type": "stop_loss",
+        "qty": {
+         "cel": "1.0"
+        },
+        "trigger_price": {
+         "cel": "1.0"
+        }
+       },
+       "ask": {
+        "deadline": "1h",
+        "catch": "up"
+       }
+      }
+     ]
+    }
+   },
    "surface": {}
   },
   "passed": true
  },
  {
   "name": "a stop_loss order with no trigger_price, after a buy, is refused at save by its schema: the stop's price can't be worked out",
-  "proves": ["composer/overview.12"],
+  "proves": [
+   "composer/overview.12"
+  ],
   "check": {
-   "strategy": {"agentix": 1, "name": "priceless-stop", "directions": "Buy strength on SOL.", "explore": {"every": "1h"}, "connections": {"venue": {"trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"]}}, "tree": {"type": "line", "title": "trade", "children": [
-    {"type": "order", "title": "buy", "via": "venue", "bound": "once", "fields": {"side": "buy", "type": "market", "qty": {"cel": "1.0"}}, "ask": {"deadline": "1h", "catch": "up"}},
-    {"type": "order", "title": "stop", "via": "venue", "bound": "once", "fields": {"side": "sell", "type": "stop_loss", "qty": {"cel": "1.0"}}, "ask": {"deadline": "1h", "catch": "up"}}
-   ]}},
+   "strategy": {
+    "agentix": 1,
+    "name": "priceless-stop",
+    "directions": "Buy strength on SOL.",
+    "explore": {
+     "every": "1h"
+    },
+    "connections": {
+     "venue": {
+      "trade": "binance",
+      "mode": "spot",
+      "assets": [
+       "binance:SOL",
+       "binance:USDT"
+      ]
+     }
+    },
+    "tree": {
+     "type": "line",
+     "title": "trade",
+     "children": [
+      {
+       "type": "order",
+       "title": "buy",
+       "via": "venue",
+       "bound": "once",
+       "fields": {
+        "side": "buy",
+        "type": "market",
+        "qty": {
+         "cel": "1.0"
+        }
+       },
+       "ask": {
+        "deadline": "1h",
+        "catch": "up"
+       }
+      },
+      {
+       "type": "order",
+       "title": "stop",
+       "via": "venue",
+       "bound": "once",
+       "fields": {
+        "side": "sell",
+        "type": "stop_loss",
+        "qty": {
+         "cel": "1.0"
+        }
+       },
+       "ask": {
+        "deadline": "1h",
+        "catch": "up"
+       }
+      }
+     ]
+    }
+   },
    "surface": {}
   },
   "passed": false,
@@ -6938,31 +7162,164 @@
  },
  {
   "name": "a buy with its stop attached, at a trigger_price, passes at save",
-  "proves": ["composer/overview.12"],
+  "proves": [
+   "composer/overview.12"
+  ],
   "check": {
-   "strategy": {"agentix": 1, "name": "attached-stop", "directions": "Buy strength on SOL.", "explore": {"every": "1h"}, "connections": {"venue": {"trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"]}}, "tree": {"type": "line", "title": "trade", "children": [
-    {"type": "order", "title": "buy", "via": "venue", "bound": "once", "fields": {"side": "buy", "type": "market", "qty": {"cel": "1.0"}, "stop_loss": {"trigger_price": {"cel": "1.0"}}}, "ask": {"deadline": "1h", "catch": "up"}}
-   ]}},
+   "strategy": {
+    "agentix": 1,
+    "name": "attached-stop",
+    "directions": "Buy strength on SOL.",
+    "explore": {
+     "every": "1h"
+    },
+    "connections": {
+     "venue": {
+      "trade": "binance",
+      "mode": "spot",
+      "assets": [
+       "binance:SOL",
+       "binance:USDT"
+      ]
+     }
+    },
+    "tree": {
+     "type": "line",
+     "title": "trade",
+     "children": [
+      {
+       "type": "order",
+       "title": "buy",
+       "via": "venue",
+       "bound": "once",
+       "fields": {
+        "side": "buy",
+        "type": "market",
+        "qty": {
+         "cel": "1.0"
+        },
+        "stop_loss": {
+         "trigger_price": {
+          "cel": "1.0"
+         }
+        }
+       },
+       "ask": {
+        "deadline": "1h",
+        "catch": "up"
+       }
+      }
+     ]
+    }
+   },
    "surface": {}
   },
   "passed": true
  },
  {
   "name": "a stop on another coin's copy doesn't protect a buy: the buy on SOL with only an ETH stop after it is refused at save (overview rule 12)",
-  "proves": ["composer/overview.12", "composer/overview.7"],
+  "proves": [
+   "composer/overview.12",
+   "composer/overview.7"
+  ],
   "check": {
-   "strategy": {"agentix": 1, "name": "other-coin-stop", "directions": "Buy strength on SOL.", "explore": {"every": "1h"}, "connections": {
-    "sol": {"room": "market.binance.{assets}.bar.1h", "assets": [["binance:SOL", "binance:USDT"]], "last": 200, "wake": "each"},
-    "eth": {"room": "market.binance.{assets}.bar.1h", "assets": [["binance:ETH", "binance:USDT"]], "last": 200, "wake": "each"},
-    "venue": {"trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"]}
-   }, "tree": {"type": "line", "title": "trade", "children": [
-    {"type": "line", "title": "sol copy", "each": "sol", "children": [
-     {"type": "order", "title": "buy", "via": "venue", "bound": "once", "fields": {"side": "buy", "type": "market", "qty": {"cel": "1.0"}}, "ask": {"deadline": "1h", "catch": "up"}}
-    ]},
-    {"type": "line", "title": "eth copy", "each": "eth", "children": [
-     {"type": "order", "title": "stop", "via": "venue", "bound": "once", "fields": {"side": "sell", "type": "stop_loss", "qty": {"cel": "1.0"}, "trigger_price": {"cel": "1.0"}}, "ask": {"deadline": "1h", "catch": "up"}}
-    ]}
-   ]}},
+   "strategy": {
+    "agentix": 1,
+    "name": "other-coin-stop",
+    "directions": "Buy strength on SOL.",
+    "explore": {
+     "every": "1h"
+    },
+    "connections": {
+     "sol": {
+      "room": "market.binance.{assets}.bar.1h",
+      "assets": [
+       [
+        "binance:SOL",
+        "binance:USDT"
+       ]
+      ],
+      "last": 200,
+      "wake": "each"
+     },
+     "eth": {
+      "room": "market.binance.{assets}.bar.1h",
+      "assets": [
+       [
+        "binance:ETH",
+        "binance:USDT"
+       ]
+      ],
+      "last": 200,
+      "wake": "each"
+     },
+     "venue": {
+      "trade": "binance",
+      "mode": "spot",
+      "assets": [
+       "binance:SOL",
+       "binance:USDT"
+      ]
+     }
+    },
+    "tree": {
+     "type": "line",
+     "title": "trade",
+     "children": [
+      {
+       "type": "line",
+       "title": "sol copy",
+       "each": "sol",
+       "children": [
+        {
+         "type": "order",
+         "title": "buy",
+         "via": "venue",
+         "bound": "once",
+         "fields": {
+          "side": "buy",
+          "type": "market",
+          "qty": {
+           "cel": "1.0"
+          }
+         },
+         "ask": {
+          "deadline": "1h",
+          "catch": "up"
+         }
+        }
+       ]
+      },
+      {
+       "type": "line",
+       "title": "eth copy",
+       "each": "eth",
+       "children": [
+        {
+         "type": "order",
+         "title": "stop",
+         "via": "venue",
+         "bound": "once",
+         "fields": {
+          "side": "sell",
+          "type": "stop_loss",
+          "qty": {
+           "cel": "1.0"
+          },
+          "trigger_price": {
+           "cel": "1.0"
+          }
+         },
+         "ask": {
+          "deadline": "1h",
+          "catch": "up"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   },
    "surface": {}
   },
   "passed": false,
@@ -6971,18 +7328,88 @@
  },
  {
   "name": "a stop in another branch of an if doesn't protect a buy: the buy is refused at save (overview rule 12)",
-  "proves": ["composer/overview.12"],
+  "proves": [
+   "composer/overview.12"
+  ],
   "check": {
-   "strategy": {"agentix": 1, "name": "other-branch-stop", "directions": "Buy strength on SOL.", "explore": {"every": "1h"}, "connections": {"venue": {"trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"]}}, "tree": {"type": "line", "title": "trade", "children": [
-    {"type": "if", "title": "choose", "children": [
-     {"title": "buy branch", "guard": "true", "children": [
-      {"type": "order", "title": "buy", "via": "venue", "bound": "once", "fields": {"side": "buy", "type": "market", "qty": {"cel": "1.0"}}, "ask": {"deadline": "1h", "catch": "up"}}
-     ]},
-     {"title": "stop branch", "children": [
-      {"type": "order", "title": "stop", "via": "venue", "bound": "once", "fields": {"side": "sell", "type": "stop_loss", "qty": {"cel": "1.0"}, "trigger_price": {"cel": "1.0"}}, "ask": {"deadline": "1h", "catch": "up"}}
-     ]}
-    ]}
-   ]}},
+   "strategy": {
+    "agentix": 1,
+    "name": "other-branch-stop",
+    "directions": "Buy strength on SOL.",
+    "explore": {
+     "every": "1h"
+    },
+    "connections": {
+     "venue": {
+      "trade": "binance",
+      "mode": "spot",
+      "assets": [
+       "binance:SOL",
+       "binance:USDT"
+      ]
+     }
+    },
+    "tree": {
+     "type": "line",
+     "title": "trade",
+     "children": [
+      {
+       "type": "if",
+       "title": "choose",
+       "children": [
+        {
+         "title": "buy branch",
+         "guard": "true",
+         "children": [
+          {
+           "type": "order",
+           "title": "buy",
+           "via": "venue",
+           "bound": "once",
+           "fields": {
+            "side": "buy",
+            "type": "market",
+            "qty": {
+             "cel": "1.0"
+            }
+           },
+           "ask": {
+            "deadline": "1h",
+            "catch": "up"
+           }
+          }
+         ]
+        },
+        {
+         "title": "stop branch",
+         "children": [
+          {
+           "type": "order",
+           "title": "stop",
+           "via": "venue",
+           "bound": "once",
+           "fields": {
+            "side": "sell",
+            "type": "stop_loss",
+            "qty": {
+             "cel": "1.0"
+            },
+            "trigger_price": {
+             "cel": "1.0"
+            }
+           },
+           "ask": {
+            "deadline": "1h",
+            "catch": "up"
+           }
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
    "surface": {}
   },
   "passed": false,
@@ -6991,42 +7418,170 @@
  },
  {
   "name": "the entry's own stop_loss attachment counts, even in an if branch: it protects the buy, and a sell in the other branch doesn't matter",
-  "proves": ["composer/overview.12"],
+  "proves": [
+   "composer/overview.12"
+  ],
   "check": {
-   "strategy": {"agentix": 1, "name": "attached-in-branch", "directions": "Buy strength on SOL.", "explore": {"every": "1h"}, "connections": {"venue": {"trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"]}}, "tree": {"type": "line", "title": "trade", "children": [
-    {"type": "if", "title": "choose", "children": [
-     {"title": "buy branch", "guard": "true", "children": [
-      {"type": "order", "title": "buy", "via": "venue", "bound": "once", "fields": {"side": "buy", "type": "market", "qty": {"cel": "1.0"}, "stop_loss": {"trigger_price": {"cel": "1.0"}}}, "ask": {"deadline": "1h", "catch": "up"}}
-     ]},
-     {"title": "sell branch", "children": [
-      {"type": "order", "title": "sell", "via": "venue", "bound": "once", "fields": {"side": "sell", "type": "market", "qty": {"cel": "1.0"}}, "ask": {"deadline": "1h", "catch": "up"}}
-     ]}
-    ]}
-   ]}},
+   "strategy": {
+    "agentix": 1,
+    "name": "attached-in-branch",
+    "directions": "Buy strength on SOL.",
+    "explore": {
+     "every": "1h"
+    },
+    "connections": {
+     "venue": {
+      "trade": "binance",
+      "mode": "spot",
+      "assets": [
+       "binance:SOL",
+       "binance:USDT"
+      ]
+     }
+    },
+    "tree": {
+     "type": "line",
+     "title": "trade",
+     "children": [
+      {
+       "type": "if",
+       "title": "choose",
+       "children": [
+        {
+         "title": "buy branch",
+         "guard": "true",
+         "children": [
+          {
+           "type": "order",
+           "title": "buy",
+           "via": "venue",
+           "bound": "once",
+           "fields": {
+            "side": "buy",
+            "type": "market",
+            "qty": {
+             "cel": "1.0"
+            },
+            "stop_loss": {
+             "trigger_price": {
+              "cel": "1.0"
+             }
+            }
+           },
+           "ask": {
+            "deadline": "1h",
+            "catch": "up"
+           }
+          }
+         ]
+        },
+        {
+         "title": "sell branch",
+         "children": [
+          {
+           "type": "order",
+           "title": "sell",
+           "via": "venue",
+           "bound": "once",
+           "fields": {
+            "side": "sell",
+            "type": "market",
+            "qty": {
+             "cel": "1.0"
+            }
+           },
+           "ask": {
+            "deadline": "1h",
+            "catch": "up"
+           }
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
    "surface": {}
   },
   "passed": true
  },
  {
   "name": "an entry whose only later stop is in another branch of its if is held at run: no stop protects it (overview rule 12)",
-  "proves": ["composer/overview.12"],
+  "proves": [
+   "composer/overview.12"
+  ],
   "run": {
-   "tree": {"type": "line", "title": "trade", "children": [
-    {"type": "if", "title": "choose", "children": [
-     {"title": "buy branch", "guard": "true", "children": [
-      {"type": "order", "title": "buy", "via": "venue", "bound": "once", "fields": {"side": "buy", "type": "market", "qty": {"cel": "1.0"}}, "ask": {"deadline": "1h", "catch": "up"}}
-     ]},
-     {"title": "stop branch", "children": [
-      {"type": "order", "title": "stop", "via": "venue", "bound": "once", "fields": {"side": "sell", "type": "stop_loss", "qty": {"cel": "1.0"}, "trigger_price": {"cel": "1.0"}}, "ask": {"deadline": "1h", "catch": "up"}}
-     ]}
-    ]}
-   ]},
+   "tree": {
+    "type": "line",
+    "title": "trade",
+    "children": [
+     {
+      "type": "if",
+      "title": "choose",
+      "children": [
+       {
+        "title": "buy branch",
+        "guard": "true",
+        "children": [
+         {
+          "type": "order",
+          "title": "buy",
+          "via": "venue",
+          "bound": "once",
+          "fields": {
+           "side": "buy",
+           "type": "market",
+           "qty": {
+            "cel": "1.0"
+           }
+          },
+          "ask": {
+           "deadline": "1h",
+           "catch": "up"
+          }
+         }
+        ]
+       },
+       {
+        "title": "stop branch",
+        "children": [
+         {
+          "type": "order",
+          "title": "stop",
+          "via": "venue",
+          "bound": "once",
+          "fields": {
+           "side": "sell",
+           "type": "stop_loss",
+           "qty": {
+            "cel": "1.0"
+           },
+           "trigger_price": {
+            "cel": "1.0"
+           }
+          },
+          "ask": {
+           "deadline": "1h",
+           "catch": "up"
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
    "steps": [
     {
      "expect": {
-      "states": {"1.1a.1": "listening"},
+      "states": {
+       "1.1a.1": "listening"
+      },
       "asks": [],
-      "trace": ["stop in another branch"]
+      "trace": [
+       "stop in another branch"
+      ]
      }
     }
    ]
@@ -7034,36 +7589,192 @@
  },
  {
   "name": "a buy under an each over one coin passes with a stop on that coin after it (overview rule 12)",
-  "proves": ["composer/overview.12", "composer/groups/line.2"],
+  "proves": [
+   "composer/overview.12",
+   "composer/groups/line.2"
+  ],
   "check": {
-   "strategy": {"agentix": 1, "name": "one-coin-copy", "directions": "Buy strength on SOL.", "explore": {"every": "1h"}, "connections": {
-    "sol": {"room": "market.binance.{assets}.bar.1h", "assets": [["binance:SOL", "binance:USDT"]], "last": 200, "wake": "each"},
-    "copy": {"trade": "binance", "mode": "spot"},
-    "venue": {"trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"]}
-   }, "tree": {"type": "line", "title": "trade", "children": [
-    {"type": "line", "title": "sol copy", "each": "sol", "children": [
-     {"type": "order", "title": "buy", "via": "copy", "bound": "once", "fields": {"side": "buy", "type": "market", "qty": {"cel": "1.0"}}, "ask": {"deadline": "1h", "catch": "up"}}
-    ]},
-    {"type": "order", "title": "stop", "via": "venue", "bound": "once", "fields": {"side": "sell", "type": "stop_loss", "qty": {"cel": "1.0"}, "trigger_price": {"cel": "1.0"}}, "ask": {"deadline": "1h", "catch": "up"}}
-   ]}},
+   "strategy": {
+    "agentix": 1,
+    "name": "one-coin-copy",
+    "directions": "Buy strength on SOL.",
+    "explore": {
+     "every": "1h"
+    },
+    "connections": {
+     "sol": {
+      "room": "market.binance.{assets}.bar.1h",
+      "assets": [
+       [
+        "binance:SOL",
+        "binance:USDT"
+       ]
+      ],
+      "last": 200,
+      "wake": "each"
+     },
+     "copy": {
+      "trade": "binance",
+      "mode": "spot"
+     },
+     "venue": {
+      "trade": "binance",
+      "mode": "spot",
+      "assets": [
+       "binance:SOL",
+       "binance:USDT"
+      ]
+     }
+    },
+    "tree": {
+     "type": "line",
+     "title": "trade",
+     "children": [
+      {
+       "type": "line",
+       "title": "sol copy",
+       "each": "sol",
+       "children": [
+        {
+         "type": "order",
+         "title": "buy",
+         "via": "copy",
+         "bound": "once",
+         "fields": {
+          "side": "buy",
+          "type": "market",
+          "qty": {
+           "cel": "1.0"
+          }
+         },
+         "ask": {
+          "deadline": "1h",
+          "catch": "up"
+         }
+        }
+       ]
+      },
+      {
+       "type": "order",
+       "title": "stop",
+       "via": "venue",
+       "bound": "once",
+       "fields": {
+        "side": "sell",
+        "type": "stop_loss",
+        "qty": {
+         "cel": "1.0"
+        },
+        "trigger_price": {
+         "cel": "1.0"
+        }
+       },
+       "ask": {
+        "deadline": "1h",
+        "catch": "up"
+       }
+      }
+     ]
+    }
+   },
    "surface": {}
   },
   "passed": true
  },
  {
   "name": "a buy under an each over SOL and ETH, with only a SOL stop after it, is refused at save for ETH (overview rule 12)",
-  "proves": ["composer/overview.12", "composer/groups/line.2"],
+  "proves": [
+   "composer/overview.12",
+   "composer/groups/line.2"
+  ],
   "check": {
-   "strategy": {"agentix": 1, "name": "two-coin-copy", "directions": "Buy strength on SOL.", "explore": {"every": "1h"}, "connections": {
-    "majors": {"room": "market.binance.{assets}.bar.1h", "assets": [["binance:SOL", "binance:USDT"], ["binance:ETH", "binance:USDT"]], "last": 200, "wake": "each"},
-    "copy": {"trade": "binance", "mode": "spot"},
-    "venue": {"trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"]}
-   }, "tree": {"type": "line", "title": "trade", "children": [
-    {"type": "line", "title": "per coin", "each": "majors", "children": [
-     {"type": "order", "title": "buy", "via": "copy", "bound": "once", "fields": {"side": "buy", "type": "market", "qty": {"cel": "1.0"}}, "ask": {"deadline": "1h", "catch": "up"}}
-    ]},
-    {"type": "order", "title": "stop", "via": "venue", "bound": "once", "fields": {"side": "sell", "type": "stop_loss", "qty": {"cel": "1.0"}, "trigger_price": {"cel": "1.0"}}, "ask": {"deadline": "1h", "catch": "up"}}
-   ]}},
+   "strategy": {
+    "agentix": 1,
+    "name": "two-coin-copy",
+    "directions": "Buy strength on SOL.",
+    "explore": {
+     "every": "1h"
+    },
+    "connections": {
+     "majors": {
+      "room": "market.binance.{assets}.bar.1h",
+      "assets": [
+       [
+        "binance:SOL",
+        "binance:USDT"
+       ],
+       [
+        "binance:ETH",
+        "binance:USDT"
+       ]
+      ],
+      "last": 200,
+      "wake": "each"
+     },
+     "copy": {
+      "trade": "binance",
+      "mode": "spot"
+     },
+     "venue": {
+      "trade": "binance",
+      "mode": "spot",
+      "assets": [
+       "binance:SOL",
+       "binance:USDT"
+      ]
+     }
+    },
+    "tree": {
+     "type": "line",
+     "title": "trade",
+     "children": [
+      {
+       "type": "line",
+       "title": "per coin",
+       "each": "majors",
+       "children": [
+        {
+         "type": "order",
+         "title": "buy",
+         "via": "copy",
+         "bound": "once",
+         "fields": {
+          "side": "buy",
+          "type": "market",
+          "qty": {
+           "cel": "1.0"
+          }
+         },
+         "ask": {
+          "deadline": "1h",
+          "catch": "up"
+         }
+        }
+       ]
+      },
+      {
+       "type": "order",
+       "title": "stop",
+       "via": "venue",
+       "bound": "once",
+       "fields": {
+        "side": "sell",
+        "type": "stop_loss",
+        "qty": {
+         "cel": "1.0"
+        },
+        "trigger_price": {
+         "cel": "1.0"
+        }
+       },
+       "ask": {
+        "deadline": "1h",
+        "catch": "up"
+       }
+      }
+     ]
+    }
+   },
    "surface": {}
   },
   "passed": false,
@@ -7072,37 +7783,216 @@
  },
  {
   "name": "a buy under an each over SOL and ETH passes with a stop on each coin after it (overview rule 12)",
-  "proves": ["composer/overview.12", "composer/groups/line.2"],
+  "proves": [
+   "composer/overview.12",
+   "composer/groups/line.2"
+  ],
   "check": {
-   "strategy": {"agentix": 1, "name": "stop-per-coin", "directions": "Buy strength on SOL.", "explore": {"every": "1h"}, "connections": {
-    "majors": {"room": "market.binance.{assets}.bar.1h", "assets": [["binance:SOL", "binance:USDT"], ["binance:ETH", "binance:USDT"]], "last": 200, "wake": "each"},
-    "copy": {"trade": "binance", "mode": "spot"},
-    "venue_sol": {"trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"]},
-    "venue_eth": {"trade": "binance", "mode": "spot", "assets": ["binance:ETH", "binance:USDT"]}
-   }, "tree": {"type": "line", "title": "trade", "children": [
-    {"type": "line", "title": "per coin", "each": "majors", "children": [
-     {"type": "order", "title": "buy", "via": "copy", "bound": "once", "fields": {"side": "buy", "type": "market", "qty": {"cel": "1.0"}}, "ask": {"deadline": "1h", "catch": "up"}}
-    ]},
-    {"type": "order", "title": "stop sol", "via": "venue_sol", "bound": "once", "fields": {"side": "sell", "type": "stop_loss", "qty": {"cel": "1.0"}, "trigger_price": {"cel": "1.0"}}, "ask": {"deadline": "1h", "catch": "up"}},
-    {"type": "order", "title": "stop eth", "via": "venue_eth", "bound": "once", "fields": {"side": "sell", "type": "stop_loss", "qty": {"cel": "1.0"}, "trigger_price": {"cel": "1.0"}}, "ask": {"deadline": "1h", "catch": "up"}}
-   ]}},
+   "strategy": {
+    "agentix": 1,
+    "name": "stop-per-coin",
+    "directions": "Buy strength on SOL.",
+    "explore": {
+     "every": "1h"
+    },
+    "connections": {
+     "majors": {
+      "room": "market.binance.{assets}.bar.1h",
+      "assets": [
+       [
+        "binance:SOL",
+        "binance:USDT"
+       ],
+       [
+        "binance:ETH",
+        "binance:USDT"
+       ]
+      ],
+      "last": 200,
+      "wake": "each"
+     },
+     "copy": {
+      "trade": "binance",
+      "mode": "spot"
+     },
+     "venue_sol": {
+      "trade": "binance",
+      "mode": "spot",
+      "assets": [
+       "binance:SOL",
+       "binance:USDT"
+      ]
+     },
+     "venue_eth": {
+      "trade": "binance",
+      "mode": "spot",
+      "assets": [
+       "binance:ETH",
+       "binance:USDT"
+      ]
+     }
+    },
+    "tree": {
+     "type": "line",
+     "title": "trade",
+     "children": [
+      {
+       "type": "line",
+       "title": "per coin",
+       "each": "majors",
+       "children": [
+        {
+         "type": "order",
+         "title": "buy",
+         "via": "copy",
+         "bound": "once",
+         "fields": {
+          "side": "buy",
+          "type": "market",
+          "qty": {
+           "cel": "1.0"
+          }
+         },
+         "ask": {
+          "deadline": "1h",
+          "catch": "up"
+         }
+        }
+       ]
+      },
+      {
+       "type": "order",
+       "title": "stop sol",
+       "via": "venue_sol",
+       "bound": "once",
+       "fields": {
+        "side": "sell",
+        "type": "stop_loss",
+        "qty": {
+         "cel": "1.0"
+        },
+        "trigger_price": {
+         "cel": "1.0"
+        }
+       },
+       "ask": {
+        "deadline": "1h",
+        "catch": "up"
+       }
+      },
+      {
+       "type": "order",
+       "title": "stop eth",
+       "via": "venue_eth",
+       "bound": "once",
+       "fields": {
+        "side": "sell",
+        "type": "stop_loss",
+        "qty": {
+         "cel": "1.0"
+        },
+        "trigger_price": {
+         "cel": "1.0"
+        }
+       },
+       "ask": {
+        "deadline": "1h",
+        "catch": "up"
+       }
+      }
+     ]
+    }
+   },
    "surface": {}
   },
   "passed": true
  },
  {
   "name": "a stop inside the same each covers the coins of its copies (overview rule 12)",
-  "proves": ["composer/overview.12", "composer/groups/line.2"],
+  "proves": [
+   "composer/overview.12",
+   "composer/groups/line.2"
+  ],
   "check": {
-   "strategy": {"agentix": 1, "name": "stop-in-each", "directions": "Buy strength on SOL.", "explore": {"every": "1h"}, "connections": {
-    "majors": {"room": "market.binance.{assets}.bar.1h", "assets": [["binance:SOL", "binance:USDT"], ["binance:ETH", "binance:USDT"]], "last": 200, "wake": "each"},
-    "copy": {"trade": "binance", "mode": "spot"}
-   }, "tree": {"type": "line", "title": "trade", "children": [
-    {"type": "line", "title": "per coin", "each": "majors", "children": [
-     {"type": "order", "title": "buy", "via": "copy", "bound": "once", "fields": {"side": "buy", "type": "market", "qty": {"cel": "1.0"}}, "ask": {"deadline": "1h", "catch": "up"}},
-     {"type": "order", "title": "stop", "via": "copy", "bound": "once", "fields": {"side": "sell", "type": "stop_loss", "qty": {"cel": "1.0"}, "trigger_price": {"cel": "1.0"}}, "ask": {"deadline": "1h", "catch": "up"}}
-    ]}
-   ]}},
+   "strategy": {
+    "agentix": 1,
+    "name": "stop-in-each",
+    "directions": "Buy strength on SOL.",
+    "explore": {
+     "every": "1h"
+    },
+    "connections": {
+     "majors": {
+      "room": "market.binance.{assets}.bar.1h",
+      "assets": [
+       [
+        "binance:SOL",
+        "binance:USDT"
+       ],
+       [
+        "binance:ETH",
+        "binance:USDT"
+       ]
+      ],
+      "last": 200,
+      "wake": "each"
+     },
+     "copy": {
+      "trade": "binance",
+      "mode": "spot"
+     }
+    },
+    "tree": {
+     "type": "line",
+     "title": "trade",
+     "children": [
+      {
+       "type": "line",
+       "title": "per coin",
+       "each": "majors",
+       "children": [
+        {
+         "type": "order",
+         "title": "buy",
+         "via": "copy",
+         "bound": "once",
+         "fields": {
+          "side": "buy",
+          "type": "market",
+          "qty": {
+           "cel": "1.0"
+          }
+         },
+         "ask": {
+          "deadline": "1h",
+          "catch": "up"
+         }
+        },
+        {
+         "type": "order",
+         "title": "stop",
+         "via": "copy",
+         "bound": "once",
+         "fields": {
+          "side": "sell",
+          "type": "stop_loss",
+          "qty": {
+           "cel": "1.0"
+          },
+          "trigger_price": {
+           "cel": "1.0"
+          }
+         },
+         "ask": {
+          "deadline": "1h",
+          "catch": "up"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   },
    "surface": {}
   },
   "passed": true

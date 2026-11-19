@@ -29,7 +29,7 @@
           "function": "indicators.sma",
           "when": "sol",
           "deadline": "2s",
-          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+          "input": "{'values': sol.body.map(b, b.close), 'period': 3}"
         },
         "venue": {
           "trade": "binance",
@@ -47,7 +47,7 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.latest.body.close > sma.latest"
+            "pass": "sol.body[0].close > sma.body"
           },
           {
             "type": "order",
@@ -136,41 +136,22 @@
           "kind": "data",
           "id": "d5",
           "room": "market.binance.SOL-USDT.bar.1m",
-          "items": [
+          "time": 300000,
+          "body": [
             {
-              "id": "b1",
-              "time": 60000,
-              "body": {
-                "close": 101.0
-              }
+              "close": 105.0
             },
             {
-              "id": "b2",
-              "time": 120000,
-              "body": {
-                "close": 102.0
-              }
+              "close": 104.0
             },
             {
-              "id": "b3",
-              "time": 180000,
-              "body": {
-                "close": 103.0
-              }
+              "close": 103.0
             },
             {
-              "id": "b4",
-              "time": 240000,
-              "body": {
-                "close": 104.0
-              }
+              "close": 102.0
             },
             {
-              "id": "b5",
-              "time": 300000,
-              "body": {
-                "close": 105.0
-              }
+              "close": 101.0
             }
           ]
         }
@@ -209,11 +190,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                101.0,
-                102.0,
-                103.0,
+                105.0,
                 104.0,
-                105.0
+                103.0,
+                102.0,
+                101.0
               ],
               "period": 3
             }
@@ -288,7 +269,7 @@
           "function": "indicators.sma",
           "when": "sol",
           "deadline": "2s",
-          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+          "input": "{'values': sol.body.map(b, b.close), 'period': 3}"
         },
         "venue": {
           "trade": "binance",
@@ -306,7 +287,7 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.latest.body.close > sma.latest"
+            "pass": "sol.body[0].close > sma.body"
           },
           {
             "type": "order",
@@ -379,41 +360,22 @@
           "kind": "data",
           "id": "d5",
           "room": "market.binance.SOL-USDT.bar.1m",
-          "items": [
+          "time": 300000,
+          "body": [
             {
-              "id": "b1",
-              "time": 60000,
-              "body": {
-                "close": 101.0
-              }
+              "close": 105.0
             },
             {
-              "id": "b2",
-              "time": 120000,
-              "body": {
-                "close": 102.0
-              }
+              "close": 104.0
             },
             {
-              "id": "b3",
-              "time": 180000,
-              "body": {
-                "close": 103.0
-              }
+              "close": 103.0
             },
             {
-              "id": "b4",
-              "time": 240000,
-              "body": {
-                "close": 104.0
-              }
+              "close": 102.0
             },
             {
-              "id": "b5",
-              "time": 300000,
-              "body": {
-                "close": 105.0
-              }
+              "close": 101.0
             }
           ]
         }
@@ -424,41 +386,22 @@
           "kind": "data",
           "id": "d6",
           "room": "market.binance.SOL-USDT.bar.1m",
-          "items": [
+          "time": 360000,
+          "body": [
             {
-              "id": "b2",
-              "time": 120000,
-              "body": {
-                "close": 102.0
-              }
+              "close": 106.0
             },
             {
-              "id": "b3",
-              "time": 180000,
-              "body": {
-                "close": 103.0
-              }
+              "close": 105.0
             },
             {
-              "id": "b4",
-              "time": 240000,
-              "body": {
-                "close": 104.0
-              }
+              "close": 104.0
             },
             {
-              "id": "b5",
-              "time": 300000,
-              "body": {
-                "close": 105.0
-              }
+              "close": 103.0
             },
             {
-              "id": "b6",
-              "time": 360000,
-              "body": {
-                "close": 106.0
-              }
+              "close": 102.0
             }
           ]
         }
@@ -491,41 +434,22 @@
           "kind": "data",
           "id": "d6-again",
           "room": "market.binance.SOL-USDT.bar.1m",
-          "items": [
+          "time": 360000,
+          "body": [
             {
-              "id": "b2",
-              "time": 120000,
-              "body": {
-                "close": 102.0
-              }
+              "close": 106.0
             },
             {
-              "id": "b3",
-              "time": 180000,
-              "body": {
-                "close": 103.0
-              }
+              "close": 105.0
             },
             {
-              "id": "b4",
-              "time": 240000,
-              "body": {
-                "close": 104.0
-              }
+              "close": 104.0
             },
             {
-              "id": "b5",
-              "time": 300000,
-              "body": {
-                "close": 105.0
-              }
+              "close": 103.0
             },
             {
-              "id": "b6",
-              "time": 360000,
-              "body": {
-                "close": 106.0
-              }
+              "close": 102.0
             }
           ]
         }
@@ -545,11 +469,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                101.0,
-                102.0,
-                103.0,
+                105.0,
                 104.0,
-                105.0
+                103.0,
+                102.0,
+                101.0
               ],
               "period": 3
             }
@@ -574,11 +498,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                102.0,
-                103.0,
-                104.0,
+                106.0,
                 105.0,
-                106.0
+                104.0,
+                103.0,
+                102.0
               ],
               "period": 3
             }
@@ -623,7 +547,7 @@
           "function": "indicators.sma",
           "when": "sol",
           "deadline": "2s",
-          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+          "input": "{'values': sol.body.map(b, b.close), 'period': 3}"
         },
         "venue": {
           "trade": "binance",
@@ -641,7 +565,7 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.latest.body.close > sma.latest"
+            "pass": "sol.body[0].close > sma.body"
           },
           {
             "type": "order",
@@ -714,41 +638,22 @@
           "kind": "data",
           "id": "d5",
           "room": "market.binance.SOL-USDT.bar.1m",
-          "items": [
+          "time": 300000,
+          "body": [
             {
-              "id": "b1",
-              "time": 60000,
-              "body": {
-                "close": 101.0
-              }
+              "close": 105.0
             },
             {
-              "id": "b2",
-              "time": 120000,
-              "body": {
-                "close": 102.0
-              }
+              "close": 104.0
             },
             {
-              "id": "b3",
-              "time": 180000,
-              "body": {
-                "close": 103.0
-              }
+              "close": 103.0
             },
             {
-              "id": "b4",
-              "time": 240000,
-              "body": {
-                "close": 104.0
-              }
+              "close": 102.0
             },
             {
-              "id": "b5",
-              "time": 300000,
-              "body": {
-                "close": 105.0
-              }
+              "close": 101.0
             }
           ]
         }
@@ -789,11 +694,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                101.0,
-                102.0,
-                103.0,
+                105.0,
                 104.0,
-                105.0
+                103.0,
+                102.0,
+                101.0
               ],
               "period": 3
             }
@@ -813,7 +718,9 @@
       {
         "answer": "commit",
         "outbox": [],
-        "notes_has": ["no block waits on that answer"]
+        "notes_has": [
+          "no block waits on that answer"
+        ]
       },
       {
         "answer": "idle"
@@ -848,7 +755,7 @@
           "function": "indicators.sma",
           "when": "sol",
           "deadline": "2s",
-          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+          "input": "{'values': sol.body.map(b, b.close), 'period': 3}"
         },
         "venue": {
           "trade": "binance",
@@ -866,7 +773,7 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.latest.body.close > sma.latest"
+            "pass": "sol.body[0].close > sma.body"
           },
           {
             "type": "order",
@@ -939,41 +846,22 @@
           "kind": "data",
           "id": "d5",
           "room": "market.binance.SOL-USDT.bar.1m",
-          "items": [
+          "time": 300000,
+          "body": [
             {
-              "id": "b1",
-              "time": 60000,
-              "body": {
-                "close": 101.0
-              }
+              "close": 105.0
             },
             {
-              "id": "b2",
-              "time": 120000,
-              "body": {
-                "close": 102.0
-              }
+              "close": 104.0
             },
             {
-              "id": "b3",
-              "time": 180000,
-              "body": {
-                "close": 103.0
-              }
+              "close": 103.0
             },
             {
-              "id": "b4",
-              "time": 240000,
-              "body": {
-                "close": 104.0
-              }
+              "close": 102.0
             },
             {
-              "id": "b5",
-              "time": 300000,
-              "body": {
-                "close": 105.0
-              }
+              "close": 101.0
             }
           ]
         }
@@ -1005,11 +893,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                101.0,
-                102.0,
-                103.0,
+                105.0,
                 104.0,
-                105.0
+                103.0,
+                102.0,
+                101.0
               ],
               "period": 3
             }
@@ -1057,7 +945,7 @@
           "function": "indicators.sma",
           "when": "sol",
           "deadline": "2s",
-          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+          "input": "{'values': sol.body.map(b, b.close), 'period': 3}"
         },
         "venue": {
           "trade": "binance",
@@ -1075,7 +963,7 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.latest.body.close > sma.latest"
+            "pass": "sol.body[0].close > sma.body"
           },
           {
             "type": "order",
@@ -1148,41 +1036,22 @@
           "kind": "data",
           "id": "d5",
           "room": "market.binance.SOL-USDT.bar.1m",
-          "items": [
+          "time": 300000,
+          "body": [
             {
-              "id": "b1",
-              "time": 60000,
-              "body": {
-                "close": 101.0
-              }
+              "close": 105.0
             },
             {
-              "id": "b2",
-              "time": 120000,
-              "body": {
-                "close": 102.0
-              }
+              "close": 104.0
             },
             {
-              "id": "b3",
-              "time": 180000,
-              "body": {
-                "close": 103.0
-              }
+              "close": 103.0
             },
             {
-              "id": "b4",
-              "time": 240000,
-              "body": {
-                "close": 104.0
-              }
+              "close": 102.0
             },
             {
-              "id": "b5",
-              "time": 300000,
-              "body": {
-                "close": 105.0
-              }
+              "close": 101.0
             }
           ]
         }
@@ -1218,11 +1087,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                101.0,
-                102.0,
-                103.0,
+                105.0,
                 104.0,
-                105.0
+                103.0,
+                102.0,
+                101.0
               ],
               "period": 3
             }
@@ -1288,7 +1157,7 @@
           "function": "indicators.sma",
           "when": "sol",
           "deadline": "2s",
-          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+          "input": "{'values': sol.body.map(b, b.close), 'period': 3}"
         },
         "venue": {
           "trade": "binance",
@@ -1306,7 +1175,7 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.latest.body.close > sma.latest"
+            "pass": "sol.body[0].close > sma.body"
           },
           {
             "type": "order",
@@ -1379,41 +1248,22 @@
           "kind": "data",
           "id": "d5",
           "room": "market.binance.SOL-USDT.bar.1m",
-          "items": [
+          "time": 300000,
+          "body": [
             {
-              "id": "b1",
-              "time": 60000,
-              "body": {
-                "close": 101.0
-              }
+              "close": 105.0
             },
             {
-              "id": "b2",
-              "time": 120000,
-              "body": {
-                "close": 102.0
-              }
+              "close": 104.0
             },
             {
-              "id": "b3",
-              "time": 180000,
-              "body": {
-                "close": 103.0
-              }
+              "close": 103.0
             },
             {
-              "id": "b4",
-              "time": 240000,
-              "body": {
-                "close": 104.0
-              }
+              "close": 102.0
             },
             {
-              "id": "b5",
-              "time": 300000,
-              "body": {
-                "close": 105.0
-              }
+              "close": 101.0
             }
           ]
         }
@@ -1428,41 +1278,22 @@
           "kind": "data",
           "id": "d5",
           "room": "market.binance.SOL-USDT.bar.1m",
-          "items": [
+          "time": 300000,
+          "body": [
             {
-              "id": "b1",
-              "time": 60000,
-              "body": {
-                "close": 101.0
-              }
+              "close": 105.0
             },
             {
-              "id": "b2",
-              "time": 120000,
-              "body": {
-                "close": 102.0
-              }
+              "close": 104.0
             },
             {
-              "id": "b3",
-              "time": 180000,
-              "body": {
-                "close": 103.0
-              }
+              "close": 103.0
             },
             {
-              "id": "b4",
-              "time": 240000,
-              "body": {
-                "close": 104.0
-              }
+              "close": 102.0
             },
             {
-              "id": "b5",
-              "time": 300000,
-              "body": {
-                "close": 105.0
-              }
+              "close": 101.0
             }
           ]
         }
@@ -1484,7 +1315,18 @@
       {
         "answer": "commit",
         "outbox": [
-          { "to": "journal", "block": "1.1", "body": { "type": "block.cant_say", "content": { "block": "1.1", "formula": "sol.latest.body.close > sma.latest", "why": "missing" } } }
+          {
+            "to": "journal",
+            "block": "1.1",
+            "body": {
+              "type": "block.cant_say",
+              "content": {
+                "block": "1.1",
+                "formula": "sol.body[0].close > sma.body",
+                "why": "missing"
+              }
+            }
+          }
         ]
       },
       {
@@ -1495,11 +1337,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                101.0,
-                102.0,
-                103.0,
+                105.0,
                 104.0,
-                105.0
+                103.0,
+                102.0,
+                101.0
               ],
               "period": 3
             }
@@ -1509,7 +1351,18 @@
       {
         "answer": "commit",
         "outbox": [
-          { "to": "journal", "block": "1.1", "body": { "type": "block.cant_say", "content": { "block": "1.1", "formula": "sol.latest.body.close > sma.latest", "why": "missing" } } }
+          {
+            "to": "journal",
+            "block": "1.1",
+            "body": {
+              "type": "block.cant_say",
+              "content": {
+                "block": "1.1",
+                "formula": "sol.body[0].close > sma.body",
+                "why": "missing"
+              }
+            }
+          }
         ]
       },
       {
@@ -1520,11 +1373,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                101.0,
-                102.0,
-                103.0,
+                105.0,
                 104.0,
-                105.0
+                103.0,
+                102.0,
+                101.0
               ],
               "period": 3
             }
@@ -1575,7 +1428,7 @@
           "function": "indicators.sma",
           "when": "sol",
           "deadline": "2s",
-          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+          "input": "{'values': sol.body.map(b, b.close), 'period': 3}"
         },
         "venue": {
           "trade": "binance",
@@ -1593,7 +1446,7 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.latest.body.close > sma.latest"
+            "pass": "sol.body[0].close > sma.body"
           },
           {
             "type": "order",
@@ -1666,41 +1519,22 @@
           "kind": "data",
           "id": "d5",
           "room": "market.binance.SOL-USDT.bar.1m",
-          "items": [
+          "time": 300000,
+          "body": [
             {
-              "id": "b1",
-              "time": 60000,
-              "body": {
-                "close": 101.0
-              }
+              "close": 105.0
             },
             {
-              "id": "b2",
-              "time": 120000,
-              "body": {
-                "close": 102.0
-              }
+              "close": 104.0
             },
             {
-              "id": "b3",
-              "time": 180000,
-              "body": {
-                "close": 103.0
-              }
+              "close": 103.0
             },
             {
-              "id": "b4",
-              "time": 240000,
-              "body": {
-                "close": 104.0
-              }
+              "close": 102.0
             },
             {
-              "id": "b5",
-              "time": 300000,
-              "body": {
-                "close": 105.0
-              }
+              "close": 101.0
             }
           ]
         }
@@ -1744,11 +1578,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                101.0,
-                102.0,
-                103.0,
+                105.0,
                 104.0,
-                105.0
+                103.0,
+                102.0,
+                101.0
               ],
               "period": 3
             }
@@ -1797,7 +1631,7 @@
         "sma": {
           "function": "indicators.sma",
           "when": "sol",
-          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+          "input": "{'values': sol.body.map(b, b.close), 'period': 3}"
         },
         "venue": {
           "trade": "binance",
@@ -1815,7 +1649,7 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.latest.body.close > sma.latest"
+            "pass": "sol.body[0].close > sma.body"
           },
           {
             "type": "order",
@@ -1888,41 +1722,22 @@
           "kind": "data",
           "id": "d5",
           "room": "market.binance.SOL-USDT.bar.1m",
-          "items": [
+          "time": 300000,
+          "body": [
             {
-              "id": "b1",
-              "time": 60000,
-              "body": {
-                "close": 101.0
-              }
+              "close": 105.0
             },
             {
-              "id": "b2",
-              "time": 120000,
-              "body": {
-                "close": 102.0
-              }
+              "close": 104.0
             },
             {
-              "id": "b3",
-              "time": 180000,
-              "body": {
-                "close": 103.0
-              }
+              "close": 103.0
             },
             {
-              "id": "b4",
-              "time": 240000,
-              "body": {
-                "close": 104.0
-              }
+              "close": 102.0
             },
             {
-              "id": "b5",
-              "time": 300000,
-              "body": {
-                "close": 105.0
-              }
+              "close": 101.0
             }
           ]
         }
@@ -1942,11 +1757,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                101.0,
-                102.0,
-                103.0,
+                105.0,
                 104.0,
-                105.0
+                103.0,
+                102.0,
+                101.0
               ],
               "period": 3
             }
@@ -1984,7 +1799,7 @@
           "function": "indicators.sma",
           "when": "sol",
           "deadline": "2s",
-          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+          "input": "{'values': sol.body.map(b, b.close), 'period': 3}"
         },
         "venue": {
           "trade": "binance",
@@ -2002,7 +1817,7 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.latest.body.close > sma.latest"
+            "pass": "sol.body[0].close > sma.body"
           },
           {
             "type": "order",
@@ -2075,41 +1890,22 @@
           "kind": "data",
           "id": "d5",
           "room": "market.binance.SOL-USDT.bar.1m",
-          "items": [
+          "time": 300000,
+          "body": [
             {
-              "id": "b1",
-              "time": 60000,
-              "body": {
-                "close": 101.0
-              }
+              "close": 105.0
             },
             {
-              "id": "b2",
-              "time": 120000,
-              "body": {
-                "close": 102.0
-              }
+              "close": 104.0
             },
             {
-              "id": "b3",
-              "time": 180000,
-              "body": {
-                "close": 103.0
-              }
+              "close": 103.0
             },
             {
-              "id": "b4",
-              "time": 240000,
-              "body": {
-                "close": 104.0
-              }
+              "close": 102.0
             },
             {
-              "id": "b5",
-              "time": 300000,
-              "body": {
-                "close": 105.0
-              }
+              "close": 101.0
             }
           ]
         }
@@ -2120,41 +1916,22 @@
           "kind": "data",
           "id": "d6",
           "room": "market.binance.SOL-USDT.bar.1m",
-          "items": [
+          "time": 360000,
+          "body": [
             {
-              "id": "b2",
-              "time": 120000,
-              "body": {
-                "close": 102.0
-              }
+              "close": 106.0
             },
             {
-              "id": "b3",
-              "time": 180000,
-              "body": {
-                "close": 103.0
-              }
+              "close": 105.0
             },
             {
-              "id": "b4",
-              "time": 240000,
-              "body": {
-                "close": 104.0
-              }
+              "close": 104.0
             },
             {
-              "id": "b5",
-              "time": 300000,
-              "body": {
-                "close": 105.0
-              }
+              "close": 103.0
             },
             {
-              "id": "b6",
-              "time": 360000,
-              "body": {
-                "close": 106.0
-              }
+              "close": 102.0
             }
           ]
         }
@@ -2164,41 +1941,22 @@
           "kind": "data",
           "id": "d7",
           "room": "market.binance.SOL-USDT.bar.1m",
-          "items": [
+          "time": 420000,
+          "body": [
             {
-              "id": "b3",
-              "time": 180000,
-              "body": {
-                "close": 103.0
-              }
+              "close": 107.0
             },
             {
-              "id": "b4",
-              "time": 240000,
-              "body": {
-                "close": 104.0
-              }
+              "close": 106.0
             },
             {
-              "id": "b5",
-              "time": 300000,
-              "body": {
-                "close": 105.0
-              }
+              "close": 105.0
             },
             {
-              "id": "b6",
-              "time": 360000,
-              "body": {
-                "close": 106.0
-              }
+              "close": 104.0
             },
             {
-              "id": "b7",
-              "time": 420000,
-              "body": {
-                "close": 107.0
-              }
+              "close": 103.0
             }
           ]
         }
@@ -2208,41 +1966,22 @@
           "kind": "data",
           "id": "d8",
           "room": "market.binance.SOL-USDT.bar.1m",
-          "items": [
+          "time": 480000,
+          "body": [
             {
-              "id": "b4",
-              "time": 240000,
-              "body": {
-                "close": 104.0
-              }
+              "close": 108.0
             },
             {
-              "id": "b5",
-              "time": 300000,
-              "body": {
-                "close": 105.0
-              }
+              "close": 107.0
             },
             {
-              "id": "b6",
-              "time": 360000,
-              "body": {
-                "close": 106.0
-              }
+              "close": 106.0
             },
             {
-              "id": "b7",
-              "time": 420000,
-              "body": {
-                "close": 107.0
-              }
+              "close": 105.0
             },
             {
-              "id": "b8",
-              "time": 480000,
-              "body": {
-                "close": 108.0
-              }
+              "close": 104.0
             }
           ]
         }
@@ -2252,41 +1991,22 @@
           "kind": "data",
           "id": "d9",
           "room": "market.binance.SOL-USDT.bar.1m",
-          "items": [
+          "time": 540000,
+          "body": [
             {
-              "id": "b5",
-              "time": 300000,
-              "body": {
-                "close": 105.0
-              }
+              "close": 109.0
             },
             {
-              "id": "b6",
-              "time": 360000,
-              "body": {
-                "close": 106.0
-              }
+              "close": 108.0
             },
             {
-              "id": "b7",
-              "time": 420000,
-              "body": {
-                "close": 107.0
-              }
+              "close": 107.0
             },
             {
-              "id": "b8",
-              "time": 480000,
-              "body": {
-                "close": 108.0
-              }
+              "close": 106.0
             },
             {
-              "id": "b9",
-              "time": 540000,
-              "body": {
-                "close": 109.0
-              }
+              "close": 105.0
             }
           ]
         }
@@ -2296,41 +2016,22 @@
           "kind": "data",
           "id": "d10",
           "room": "market.binance.SOL-USDT.bar.1m",
-          "items": [
+          "time": 600000,
+          "body": [
             {
-              "id": "b6",
-              "time": 360000,
-              "body": {
-                "close": 106.0
-              }
+              "close": 110.0
             },
             {
-              "id": "b7",
-              "time": 420000,
-              "body": {
-                "close": 107.0
-              }
+              "close": 109.0
             },
             {
-              "id": "b8",
-              "time": 480000,
-              "body": {
-                "close": 108.0
-              }
+              "close": 108.0
             },
             {
-              "id": "b9",
-              "time": 540000,
-              "body": {
-                "close": 109.0
-              }
+              "close": 107.0
             },
             {
-              "id": "b10",
-              "time": 600000,
-              "body": {
-                "close": 110.0
-              }
+              "close": 106.0
             }
           ]
         }
@@ -2340,41 +2041,22 @@
           "kind": "data",
           "id": "d11",
           "room": "market.binance.SOL-USDT.bar.1m",
-          "items": [
+          "time": 660000,
+          "body": [
             {
-              "id": "b7",
-              "time": 420000,
-              "body": {
-                "close": 107.0
-              }
+              "close": 111.0
             },
             {
-              "id": "b8",
-              "time": 480000,
-              "body": {
-                "close": 108.0
-              }
+              "close": 110.0
             },
             {
-              "id": "b9",
-              "time": 540000,
-              "body": {
-                "close": 109.0
-              }
+              "close": 109.0
             },
             {
-              "id": "b10",
-              "time": 600000,
-              "body": {
-                "close": 110.0
-              }
+              "close": 108.0
             },
             {
-              "id": "b11",
-              "time": 660000,
-              "body": {
-                "close": 111.0
-              }
+              "close": 107.0
             }
           ]
         }
@@ -2417,11 +2099,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                101.0,
-                102.0,
-                103.0,
+                105.0,
                 104.0,
-                105.0
+                103.0,
+                102.0,
+                101.0
               ],
               "period": 3
             }
@@ -2440,11 +2122,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                107.0,
-                108.0,
-                109.0,
+                111.0,
                 110.0,
-                111.0
+                109.0,
+                108.0,
+                107.0
               ],
               "period": 3
             }
@@ -2507,7 +2189,7 @@
           "function": "indicators.sma",
           "when": "sol",
           "deadline": "2s",
-          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+          "input": "{'values': sol.body.map(b, b.close), 'period': 3}"
         },
         "venue": {
           "trade": "binance",
@@ -2525,7 +2207,7 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.latest.body.close > sma.latest"
+            "pass": "sol.body[0].close > sma.body"
           },
           {
             "type": "order",
@@ -2598,41 +2280,22 @@
           "kind": "data",
           "id": "d5",
           "room": "market.binance.SOL-USDT.bar.1m",
-          "items": [
+          "time": 300000,
+          "body": [
             {
-              "id": "b1",
-              "time": 60000,
-              "body": {
-                "close": 101.0
-              }
+              "close": 105.0
             },
             {
-              "id": "b2",
-              "time": 120000,
-              "body": {
-                "close": 102.0
-              }
+              "close": 104.0
             },
             {
-              "id": "b3",
-              "time": 180000,
-              "body": {
-                "close": 103.0
-              }
+              "close": 103.0
             },
             {
-              "id": "b4",
-              "time": 240000,
-              "body": {
-                "close": 104.0
-              }
+              "close": 102.0
             },
             {
-              "id": "b5",
-              "time": 300000,
-              "body": {
-                "close": 105.0
-              }
+              "close": 101.0
             }
           ]
         }
@@ -2643,41 +2306,22 @@
           "kind": "data",
           "id": "d6",
           "room": "market.binance.SOL-USDT.bar.1m",
-          "items": [
+          "time": 360000,
+          "body": [
             {
-              "id": "b2",
-              "time": 120000,
-              "body": {
-                "close": 102.0
-              }
+              "close": 106.0
             },
             {
-              "id": "b3",
-              "time": 180000,
-              "body": {
-                "close": 103.0
-              }
+              "close": 105.0
             },
             {
-              "id": "b4",
-              "time": 240000,
-              "body": {
-                "close": 104.0
-              }
+              "close": 104.0
             },
             {
-              "id": "b5",
-              "time": 300000,
-              "body": {
-                "close": 105.0
-              }
+              "close": 103.0
             },
             {
-              "id": "b6",
-              "time": 360000,
-              "body": {
-                "close": 106.0
-              }
+              "close": 102.0
             }
           ]
         }
@@ -2687,41 +2331,22 @@
           "kind": "data",
           "id": "d7",
           "room": "market.binance.SOL-USDT.bar.1m",
-          "items": [
+          "time": 420000,
+          "body": [
             {
-              "id": "b3",
-              "time": 180000,
-              "body": {
-                "close": 103.0
-              }
+              "close": 107.0
             },
             {
-              "id": "b4",
-              "time": 240000,
-              "body": {
-                "close": 104.0
-              }
+              "close": 106.0
             },
             {
-              "id": "b5",
-              "time": 300000,
-              "body": {
-                "close": 105.0
-              }
+              "close": 105.0
             },
             {
-              "id": "b6",
-              "time": 360000,
-              "body": {
-                "close": 106.0
-              }
+              "close": 104.0
             },
             {
-              "id": "b7",
-              "time": 420000,
-              "body": {
-                "close": 107.0
-              }
+              "close": 103.0
             }
           ]
         }
@@ -2731,41 +2356,22 @@
           "kind": "data",
           "id": "d8",
           "room": "market.binance.SOL-USDT.bar.1m",
-          "items": [
+          "time": 480000,
+          "body": [
             {
-              "id": "b4",
-              "time": 240000,
-              "body": {
-                "close": 104.0
-              }
+              "close": 108.0
             },
             {
-              "id": "b5",
-              "time": 300000,
-              "body": {
-                "close": 105.0
-              }
+              "close": 107.0
             },
             {
-              "id": "b6",
-              "time": 360000,
-              "body": {
-                "close": 106.0
-              }
+              "close": 106.0
             },
             {
-              "id": "b7",
-              "time": 420000,
-              "body": {
-                "close": 107.0
-              }
+              "close": 105.0
             },
             {
-              "id": "b8",
-              "time": 480000,
-              "body": {
-                "close": 108.0
-              }
+              "close": 104.0
             }
           ]
         }
@@ -2775,41 +2381,22 @@
           "kind": "data",
           "id": "d9",
           "room": "market.binance.SOL-USDT.bar.1m",
-          "items": [
+          "time": 540000,
+          "body": [
             {
-              "id": "b5",
-              "time": 300000,
-              "body": {
-                "close": 105.0
-              }
+              "close": 109.0
             },
             {
-              "id": "b6",
-              "time": 360000,
-              "body": {
-                "close": 106.0
-              }
+              "close": 108.0
             },
             {
-              "id": "b7",
-              "time": 420000,
-              "body": {
-                "close": 107.0
-              }
+              "close": 107.0
             },
             {
-              "id": "b8",
-              "time": 480000,
-              "body": {
-                "close": 108.0
-              }
+              "close": 106.0
             },
             {
-              "id": "b9",
-              "time": 540000,
-              "body": {
-                "close": 109.0
-              }
+              "close": 105.0
             }
           ]
         }
@@ -2819,41 +2406,22 @@
           "kind": "data",
           "id": "d10",
           "room": "market.binance.SOL-USDT.bar.1m",
-          "items": [
+          "time": 600000,
+          "body": [
             {
-              "id": "b6",
-              "time": 360000,
-              "body": {
-                "close": 106.0
-              }
+              "close": 110.0
             },
             {
-              "id": "b7",
-              "time": 420000,
-              "body": {
-                "close": 107.0
-              }
+              "close": 109.0
             },
             {
-              "id": "b8",
-              "time": 480000,
-              "body": {
-                "close": 108.0
-              }
+              "close": 108.0
             },
             {
-              "id": "b9",
-              "time": 540000,
-              "body": {
-                "close": 109.0
-              }
+              "close": 107.0
             },
             {
-              "id": "b10",
-              "time": 600000,
-              "body": {
-                "close": 110.0
-              }
+              "close": 106.0
             }
           ]
         }
@@ -2863,41 +2431,22 @@
           "kind": "data",
           "id": "d11",
           "room": "market.binance.SOL-USDT.bar.1m",
-          "items": [
+          "time": 660000,
+          "body": [
             {
-              "id": "b7",
-              "time": 420000,
-              "body": {
-                "close": 107.0
-              }
+              "close": 111.0
             },
             {
-              "id": "b8",
-              "time": 480000,
-              "body": {
-                "close": 108.0
-              }
+              "close": 110.0
             },
             {
-              "id": "b9",
-              "time": 540000,
-              "body": {
-                "close": 109.0
-              }
+              "close": 109.0
             },
             {
-              "id": "b10",
-              "time": 600000,
-              "body": {
-                "close": 110.0
-              }
+              "close": 108.0
             },
             {
-              "id": "b11",
-              "time": 660000,
-              "body": {
-                "close": 111.0
-              }
+              "close": 107.0
             }
           ]
         }
@@ -2907,41 +2456,22 @@
           "kind": "data",
           "id": "d12",
           "room": "market.binance.SOL-USDT.bar.1m",
-          "items": [
+          "time": 720000,
+          "body": [
             {
-              "id": "b8",
-              "time": 480000,
-              "body": {
-                "close": 108.0
-              }
+              "close": 112.0
             },
             {
-              "id": "b9",
-              "time": 540000,
-              "body": {
-                "close": 109.0
-              }
+              "close": 111.0
             },
             {
-              "id": "b10",
-              "time": 600000,
-              "body": {
-                "close": 110.0
-              }
+              "close": 110.0
             },
             {
-              "id": "b11",
-              "time": 660000,
-              "body": {
-                "close": 111.0
-              }
+              "close": 109.0
             },
             {
-              "id": "b12",
-              "time": 720000,
-              "body": {
-                "close": 112.0
-              }
+              "close": 108.0
             }
           ]
         }
@@ -2951,41 +2481,22 @@
           "kind": "data",
           "id": "d13",
           "room": "market.binance.SOL-USDT.bar.1m",
-          "items": [
+          "time": 780000,
+          "body": [
             {
-              "id": "b9",
-              "time": 540000,
-              "body": {
-                "close": 109.0
-              }
+              "close": 113.0
             },
             {
-              "id": "b10",
-              "time": 600000,
-              "body": {
-                "close": 110.0
-              }
+              "close": 112.0
             },
             {
-              "id": "b11",
-              "time": 660000,
-              "body": {
-                "close": 111.0
-              }
+              "close": 111.0
             },
             {
-              "id": "b12",
-              "time": 720000,
-              "body": {
-                "close": 112.0
-              }
+              "close": 110.0
             },
             {
-              "id": "b13",
-              "time": 780000,
-              "body": {
-                "close": 113.0
-              }
+              "close": 109.0
             }
           ]
         }
@@ -3028,11 +2539,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                101.0,
-                102.0,
-                103.0,
+                105.0,
                 104.0,
-                105.0
+                103.0,
+                102.0,
+                101.0
               ],
               "period": 3
             }
@@ -3051,11 +2562,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                109.0,
-                110.0,
-                111.0,
+                113.0,
                 112.0,
-                113.0
+                111.0,
+                110.0,
+                109.0
               ],
               "period": 3
             }
@@ -3113,7 +2624,7 @@
           "function": "indicators.sma",
           "when": "sol",
           "deadline": "2s",
-          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+          "input": "{'values': sol.body.map(b, b.close), 'period': 3}"
         },
         "venue": {
           "trade": "binance",
@@ -3131,7 +2642,7 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.latest.body.close > sma.latest"
+            "pass": "sol.body[0].close > sma.body"
           },
           {
             "type": "order",
@@ -3204,41 +2715,22 @@
           "kind": "data",
           "id": "d5",
           "room": "market.binance.SOL-USDT.bar.1m",
-          "items": [
+          "time": 300000,
+          "body": [
             {
-              "id": "b1",
-              "time": 60000,
-              "body": {
-                "close": 101.0
-              }
+              "close": 105.0
             },
             {
-              "id": "b2",
-              "time": 120000,
-              "body": {
-                "close": 102.0
-              }
+              "close": 104.0
             },
             {
-              "id": "b3",
-              "time": 180000,
-              "body": {
-                "close": 103.0
-              }
+              "close": 103.0
             },
             {
-              "id": "b4",
-              "time": 240000,
-              "body": {
-                "close": 104.0
-              }
+              "close": 102.0
             },
             {
-              "id": "b5",
-              "time": 300000,
-              "body": {
-                "close": 105.0
-              }
+              "close": 101.0
             }
           ]
         }
@@ -3260,41 +2752,22 @@
           "kind": "data",
           "id": "d6",
           "room": "market.binance.SOL-USDT.bar.1m",
-          "items": [
+          "time": 360000,
+          "body": [
             {
-              "id": "b2",
-              "time": 120000,
-              "body": {
-                "close": 102.0
-              }
+              "close": 106.0
             },
             {
-              "id": "b3",
-              "time": 180000,
-              "body": {
-                "close": 103.0
-              }
+              "close": 105.0
             },
             {
-              "id": "b4",
-              "time": 240000,
-              "body": {
-                "close": 104.0
-              }
+              "close": 104.0
             },
             {
-              "id": "b5",
-              "time": 300000,
-              "body": {
-                "close": 105.0
-              }
+              "close": 103.0
             },
             {
-              "id": "b6",
-              "time": 360000,
-              "body": {
-                "close": 106.0
-              }
+              "close": 102.0
             }
           ]
         }
@@ -3325,11 +2798,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                101.0,
-                102.0,
-                103.0,
+                105.0,
                 104.0,
-                105.0
+                103.0,
+                102.0,
+                101.0
               ],
               "period": 3
             }
@@ -3348,11 +2821,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                102.0,
-                103.0,
-                104.0,
+                106.0,
                 105.0,
-                106.0
+                104.0,
+                103.0,
+                102.0
               ],
               "period": 3
             }
@@ -3407,7 +2880,7 @@
           "function": "indicators.sma",
           "when": "sol",
           "deadline": "2s",
-          "input": "{'values': sol.range.map(b, b.body.close), 'period': 3}"
+          "input": "{'values': sol.body.map(b, b.close), 'period': 3}"
         },
         "venue": {
           "trade": "binance",
@@ -3425,7 +2898,7 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.latest.body.close > sma.latest"
+            "pass": "sol.body[0].close > sma.body"
           },
           {
             "type": "logic",
@@ -3503,41 +2976,22 @@
           "kind": "data",
           "id": "d5",
           "room": "market.binance.SOL-USDT.bar.1m",
-          "items": [
+          "time": 300000,
+          "body": [
             {
-              "id": "b1",
-              "time": 60000,
-              "body": {
-                "close": 101.0
-              }
+              "close": 105.0
             },
             {
-              "id": "b2",
-              "time": 120000,
-              "body": {
-                "close": 102.0
-              }
+              "close": 104.0
             },
             {
-              "id": "b3",
-              "time": 180000,
-              "body": {
-                "close": 103.0
-              }
+              "close": 103.0
             },
             {
-              "id": "b4",
-              "time": 240000,
-              "body": {
-                "close": 104.0
-              }
+              "close": 102.0
             },
             {
-              "id": "b5",
-              "time": 300000,
-              "body": {
-                "close": 105.0
-              }
+              "close": 101.0
             }
           ]
         }
@@ -3568,11 +3022,11 @@
             "deadline_ms": 2000,
             "input": {
               "values": [
-                101.0,
-                102.0,
-                103.0,
+                105.0,
                 104.0,
-                105.0
+                103.0,
+                102.0,
+                101.0
               ],
               "period": 3
             }
@@ -3633,7 +3087,7 @@
           "function": "indicators.sma",
           "when": "coins",
           "deadline": "2s",
-          "input": "{'values': coins.range.map(b, b.body.close), 'period': 3}"
+          "input": "{'values': coins.body.map(b, b.close), 'period': 3}"
         },
         "venue": {
           "trade": "binance",
@@ -3648,7 +3102,7 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "coins.latest.body.close > sma.latest"
+            "pass": "coins.body[0].close > sma.body"
           },
           {
             "type": "order",
@@ -3721,41 +3175,22 @@
           "kind": "data",
           "id": "sol5",
           "room": "market.binance.binance:SOL-binance:USDT.bar.1m",
-          "items": [
+          "time": 300000,
+          "body": [
             {
-              "id": "b1",
-              "time": 60000,
-              "body": {
-                "close": 101.0
-              }
+              "close": 105.0
             },
             {
-              "id": "b2",
-              "time": 120000,
-              "body": {
-                "close": 102.0
-              }
+              "close": 104.0
             },
             {
-              "id": "b3",
-              "time": 180000,
-              "body": {
-                "close": 103.0
-              }
+              "close": 103.0
             },
             {
-              "id": "b4",
-              "time": 240000,
-              "body": {
-                "close": 104.0
-              }
+              "close": 102.0
             },
             {
-              "id": "b5",
-              "time": 300000,
-              "body": {
-                "close": 105.0
-              }
+              "close": 101.0
             }
           ]
         }
@@ -3781,41 +3216,22 @@
           "kind": "data",
           "id": "eth5",
           "room": "market.binance.binance:ETH-binance:USDT.bar.1m",
-          "items": [
+          "time": 300000,
+          "body": [
             {
-              "id": "b1",
-              "time": 60000,
-              "body": {
-                "close": 101.0
-              }
+              "close": 105.0
             },
             {
-              "id": "b2",
-              "time": 120000,
-              "body": {
-                "close": 102.0
-              }
+              "close": 104.0
             },
             {
-              "id": "b3",
-              "time": 180000,
-              "body": {
-                "close": 103.0
-              }
+              "close": 103.0
             },
             {
-              "id": "b4",
-              "time": 240000,
-              "body": {
-                "close": 104.0
-              }
+              "close": 102.0
             },
             {
-              "id": "b5",
-              "time": 300000,
-              "body": {
-                "close": 105.0
-              }
+              "close": 101.0
             }
           ]
         }
@@ -3853,11 +3269,11 @@
               "jobs": [
                 {
                   "values": [
-                    101.0,
-                    102.0,
-                    103.0,
+                    105.0,
                     104.0,
-                    105.0
+                    103.0,
+                    102.0,
+                    101.0
                   ],
                   "period": 3
                 }
@@ -3898,11 +3314,11 @@
               "jobs": [
                 {
                   "values": [
-                    101.0,
-                    102.0,
-                    103.0,
+                    105.0,
                     104.0,
-                    105.0
+                    103.0,
+                    102.0,
+                    101.0
                   ],
                   "period": 3
                 }
@@ -3966,7 +3382,7 @@
           "function": "indicators.sma",
           "when": "coins",
           "deadline": "2s",
-          "input": "{'values': coins.range.map(b, b.body.close), 'period': 3}"
+          "input": "{'values': coins.body.map(b, b.close), 'period': 3}"
         },
         "tick": {
           "room": "clock.1s",
@@ -4024,41 +3440,22 @@
           "kind": "data",
           "id": "sol5",
           "room": "market.binance.binance:SOL-binance:USDT.bar.1m",
-          "items": [
+          "time": 300000,
+          "body": [
             {
-              "id": "b1",
-              "time": 60000,
-              "body": {
-                "close": 101.0
-              }
+              "close": 105.0
             },
             {
-              "id": "b2",
-              "time": 120000,
-              "body": {
-                "close": 102.0
-              }
+              "close": 104.0
             },
             {
-              "id": "b3",
-              "time": 180000,
-              "body": {
-                "close": 103.0
-              }
+              "close": 103.0
             },
             {
-              "id": "b4",
-              "time": 240000,
-              "body": {
-                "close": 104.0
-              }
+              "close": 102.0
             },
             {
-              "id": "b5",
-              "time": 300000,
-              "body": {
-                "close": 105.0
-              }
+              "close": 101.0
             }
           ]
         }
@@ -4104,11 +3501,11 @@
               "jobs": [
                 {
                   "values": [
-                    101.0,
-                    102.0,
-                    103.0,
+                    105.0,
                     104.0,
-                    105.0
+                    103.0,
+                    102.0,
+                    101.0
                   ],
                   "period": 3
                 }
@@ -4177,7 +3574,7 @@
           "function": "indicators.sma",
           "when": "coins",
           "deadline": "2s",
-          "input": "{'values': coins.range.map(b, b.body.close), 'period': 3}"
+          "input": "{'values': coins.body.map(b, b.close), 'period': 3}"
         },
         "tick": {
           "room": "clock.1s",
@@ -4235,41 +3632,22 @@
           "kind": "data",
           "id": "sol5",
           "room": "market.binance.binance:SOL-binance:USDT.bar.1m",
-          "items": [
+          "time": 300000,
+          "body": [
             {
-              "id": "b1",
-              "time": 60000,
-              "body": {
-                "close": 101.0
-              }
+              "close": 105.0
             },
             {
-              "id": "b2",
-              "time": 120000,
-              "body": {
-                "close": 102.0
-              }
+              "close": 104.0
             },
             {
-              "id": "b3",
-              "time": 180000,
-              "body": {
-                "close": 103.0
-              }
+              "close": 103.0
             },
             {
-              "id": "b4",
-              "time": 240000,
-              "body": {
-                "close": 104.0
-              }
+              "close": 102.0
             },
             {
-              "id": "b5",
-              "time": 300000,
-              "body": {
-                "close": 105.0
-              }
+              "close": 101.0
             }
           ]
         }
@@ -4295,41 +3673,22 @@
           "kind": "data",
           "id": "sol6",
           "room": "market.binance.binance:SOL-binance:USDT.bar.1m",
-          "items": [
+          "time": 360000,
+          "body": [
             {
-              "id": "b2",
-              "time": 120000,
-              "body": {
-                "close": 102.0
-              }
+              "close": 106.0
             },
             {
-              "id": "b3",
-              "time": 180000,
-              "body": {
-                "close": 103.0
-              }
+              "close": 105.0
             },
             {
-              "id": "b4",
-              "time": 240000,
-              "body": {
-                "close": 104.0
-              }
+              "close": 104.0
             },
             {
-              "id": "b5",
-              "time": 300000,
-              "body": {
-                "close": 105.0
-              }
+              "close": 103.0
             },
             {
-              "id": "b6",
-              "time": 360000,
-              "body": {
-                "close": 106.0
-              }
+              "close": 102.0
             }
           ]
         }
@@ -4375,11 +3734,11 @@
               "jobs": [
                 {
                   "values": [
-                    101.0,
-                    102.0,
-                    103.0,
+                    105.0,
                     104.0,
-                    105.0
+                    103.0,
+                    102.0,
+                    101.0
                   ],
                   "period": 3
                 }
@@ -4402,11 +3761,11 @@
               "jobs": [
                 {
                   "values": [
-                    102.0,
-                    103.0,
-                    104.0,
+                    106.0,
                     105.0,
-                    106.0
+                    104.0,
+                    103.0,
+                    102.0
                   ],
                   "period": 3
                 }
@@ -4472,7 +3831,7 @@
             "type": "logic",
             "title": "all at once",
             "bound": "once",
-            "pass": "coins.map(c, c.latest.body.close).size() == 2"
+            "pass": "coins.map(c, c.body[0].close).size() == 2"
           },
           {
             "type": "line",
@@ -4482,7 +3841,7 @@
               {
                 "type": "logic",
                 "title": "breakout",
-                "pass": "coins.latest.body.close > 0.0"
+                "pass": "coins.body[0].close > 0.0"
               }
             ]
           }
@@ -4503,41 +3862,22 @@
           "kind": "data",
           "id": "sol5",
           "room": "market.binance.binance:SOL-binance:USDT.bar.1m",
-          "items": [
+          "time": 300000,
+          "body": [
             {
-              "id": "b1",
-              "time": 60000,
-              "body": {
-                "close": 101.0
-              }
+              "close": 105.0
             },
             {
-              "id": "b2",
-              "time": 120000,
-              "body": {
-                "close": 102.0
-              }
+              "close": 104.0
             },
             {
-              "id": "b3",
-              "time": 180000,
-              "body": {
-                "close": 103.0
-              }
+              "close": 103.0
             },
             {
-              "id": "b4",
-              "time": 240000,
-              "body": {
-                "close": 104.0
-              }
+              "close": 102.0
             },
             {
-              "id": "b5",
-              "time": 300000,
-              "body": {
-                "close": 105.0
-              }
+              "close": 101.0
             }
           ]
         }
@@ -4548,41 +3888,22 @@
           "kind": "data",
           "id": "eth5",
           "room": "market.binance.binance:ETH-binance:USDT.bar.1m",
-          "items": [
+          "time": 300000,
+          "body": [
             {
-              "id": "b1",
-              "time": 60000,
-              "body": {
-                "close": 101.0
-              }
+              "close": 105.0
             },
             {
-              "id": "b2",
-              "time": 120000,
-              "body": {
-                "close": 102.0
-              }
+              "close": 104.0
             },
             {
-              "id": "b3",
-              "time": 180000,
-              "body": {
-                "close": 103.0
-              }
+              "close": 103.0
             },
             {
-              "id": "b4",
-              "time": 240000,
-              "body": {
-                "close": 104.0
-              }
+              "close": 102.0
             },
             {
-              "id": "b5",
-              "time": 300000,
-              "body": {
-                "close": 105.0
-              }
+              "close": 101.0
             }
           ]
         }
@@ -4602,7 +3923,7 @@
         "answer": "commit",
         "outbox": [],
         "notes_has": [
-          "1.1 listening → passed: it passed"
+          "1.1 listening \u2192 passed: it passed"
         ]
       }
     ]

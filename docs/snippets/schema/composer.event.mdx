@@ -11,11 +11,17 @@
   <ResponseField name="room" type={"string"} required>
     The room's name.
   </ResponseField>
-  <ResponseField name="items" type={"object[]"}>
-    The room's recent items, oldest first.
+  <ResponseField name="body" type={"any[]"}>
+    The room's newest-first list of items, index 0 the latest.
+  </ResponseField>
+  <ResponseField name="time" type={"integer"}>
+    Milliseconds since the epoch.
+  </ResponseField>
+  <ResponseField name="visible_at" type={"integer"}>
+    Milliseconds since the epoch, when it differs from time.
   </ResponseField>
   <ResponseField name="error" type={"object"}>
-    The thread's error, in place of items.
+    The thread's error, in place of body.
     <Expandable title="fields">
       <ResponseField name="kind" type={"string"} required>
       </ResponseField>

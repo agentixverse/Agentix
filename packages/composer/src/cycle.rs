@@ -113,16 +113,21 @@ pub fn references(file: &Json, tree: &Tree<Node>, programs: &formula::Programs) 
 /// when it arrived.
 #[derive(Clone, Debug, Default)]
 struct Row {
-    items: Vec<Json>,
+    body: Vec<Json>,
+    time: Option<i64>,
     error: Option<String>,
     event: String,
     arrived: i64,
 }
 
 impl Row {
-    /// What identifies the message for posting: its newest item's id (oldest first until 6.7e), or, for a message with no items, its own id.
+    /// What identifies the message for posting: its newest item/list content when it has a body, or its event id.
     fn key(&self) -> String {
-        self.items.last().and_then(|item| item.get("id")).and_then(Json::as_str).map(str::to_string).unwrap_or_else(|| self.event.clone())
+        if self.body.is_empty() {
+            self.event.clone()
+        } else {
+            serde_json::to_string(&(&self.time, &self.body)).unwrap_or_else(|_| self.event.clone())
+        }
     }
 }
 
@@ -486,11 +491,13 @@ impl Program {
 
     /// A message from a room. It replaces what the room held, if a connection reads the room.
     fn hold_data(&mut self, d: DataEvent) {
-        let items: Vec<Json> = d.items.unwrap_or_default().into_iter().map(item_json).collect();
-        if let Some(t) = items.last().map(knows_at) {
+        let body = d.body.unwrap_or_default();
+        let knows = d.visible_at.or(d.time).or_else(|| body.first().and_then(|i| i.get("time")).and_then(Json::as_i64));
+        if let Some(t) = knows {
             self.now = self.now.max(t);
         }
-        let row = Row { items, error: d.error.map(|e| format!("{}: {}", e.kind, e.message)), event: d.id, arrived: self.now };
+        let time = d.time.or_else(|| body.first().and_then(|i| i.get("time")).and_then(Json::as_i64));
+        let row = Row { body, time, error: d.error.map(|e| format!("{}: {}", e.kind, e.message)), event: d.id, arrived: self.now };
         if self.connections.values().any(|c| connection::rooms(c).contains(&d.room)) {
             Rc::make_mut(&mut self.rows).insert(d.room, Rc::new(row));
         }
@@ -1016,19 +1023,6 @@ impl Program {
     }
 }
 
-/// An item as a room's list holds it: `id`, `time`, `visible_at` when it has one, and `body`. The body moves into the
-/// row, so the event's body is not copied again.
-fn item_json(item: crate::shapes::Item) -> Json {
-    let mut out = serde_json::Map::new();
-    out.insert("id".into(), Json::String(item.id));
-    out.insert("time".into(), Json::from(item.time));
-    if let Some(at) = item.visible_at {
-        out.insert("visible_at".into(), Json::from(at));
-    }
-    out.insert("body".into(), item.body);
-    Json::Object(out)
-}
-
 /// The most one storage write holds, in bytes of JSON: 128 MiB (decision 43, measured on the self-hosted runtime). The
 /// host refuses a larger body before reading it; the composer refuses a commit over it, by name (runtime rule 17).
 pub const WRITE_LIMIT: usize = 128 * 1024 * 1024;
@@ -1050,7 +1044,12 @@ fn assets_of(conn: &Connection) -> Option<&Vec<Json>> {
 /// it is never seen, and that is not a gap (rule 12).
 fn room_names(snapshot: &Snapshot, room: &str, now: i64) -> Result<Json, String> {
     let row = snapshot.get(room).ok_or_else(|| "the room has no items yet".to_string())?;
-    connection::room_names(&row.items, row.error.as_deref(), now as f64)
+    let mut names = connection::room_names(&row.body, row.error.as_deref(), now as f64)?;
+    if let Some(t) = row.time {
+        names["as_of"] = Json::from(t as f64);
+        names["age"] = Json::from((now - t) as f64);
+    }
+    Ok(names)
 }
 
 /// The keys a call's answers are held under: `function` for one answer, `function@word` for each coin's job.
@@ -1072,7 +1071,7 @@ fn all_round(state: &mut Rounds, rows: &Snapshot, now: i64, name: &str, conn: &C
     let Rounds { open: rounds, closed } = state;
     let rooms = connection::rooms(conn);
     let lists: Vec<Json> = assets_of(conn).cloned().unwrap_or_else(|| vec![Json::Null; rooms.len()]);
-    let time_of_room = |room: &str| rows.get(room).and_then(|row| row.items.last()).map(time_of);
+    let time_of_room = |room: &str| rows.get(room).and_then(|row| row.time);
     // An item for a round that already closed opens nothing: its coin sat that round out, and connection.missed named it. It
     // still replaces its room's slot, as every message does.
     let last = closed.get(name).copied();
@@ -1207,17 +1206,6 @@ fn reply_ask(reply: &Reply) -> &str {
     match reply {
         Reply::Door { ask, .. } | Reply::Scout { ask, .. } => ask,
     }
-}
-
-/// An item's time: when the room says it happened.
-fn time_of(item: &Json) -> i64 {
-    item.get("time").and_then(Json::as_i64).unwrap_or(0)
-}
-
-/// When the thread could first know an item: `visible_at`, or its `time` when it has none (decision 6). The
-/// composer's clock moves to it, so deadlines and ages are read against the moment the item was known.
-fn knows_at(item: &Json) -> i64 {
-    item.get("visible_at").and_then(Json::as_i64).unwrap_or_else(|| time_of(item))
 }
 
 /// The answer from `next()` or `answer()` as the host's text.

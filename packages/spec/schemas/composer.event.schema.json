@@ -20,40 +20,24 @@
           "minLength": 1,
           "description": "The room's name."
         },
-        "items": {
-          "description": "The room's recent items, oldest first.",
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string",
-                "minLength": 1
-              },
-              "time": {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991,
-                "description": "Milliseconds since the epoch."
-              },
-              "visible_at": {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991,
-                "description": "Milliseconds since the epoch."
-              },
-              "body": {}
-            },
-            "required": [
-              "id",
-              "time",
-              "body"
-            ],
-            "additionalProperties": false
-          }
+        "body": {
+          "description": "The room's newest-first list of items, index 0 the latest.",
+          "type": "array"
+        },
+        "time": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Milliseconds since the epoch."
+        },
+        "visible_at": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Milliseconds since the epoch, when it differs from time."
         },
         "error": {
-          "description": "The thread's error, in place of items.",
+          "description": "The thread's error, in place of body.",
           "type": "object",
           "properties": {
             "kind": {

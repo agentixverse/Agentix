@@ -25,17 +25,17 @@
         "sma50": {
           "function": "indicators.sma",
           "when": "sol",
-          "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+          "input": "{'values': sol.body.map(b, b.close), 'period': 50}"
         },
         "atr14": {
           "function": "indicators.atr",
           "when": "sol",
-          "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+          "input": "{'bars': sol.body.map(b, b), 'period': 14}"
         },
         "vol": {
           "function": "indicators.volatility",
           "when": "sol",
-          "input": "{'bars': sol.range.map(b, b.body), 'period': 20}"
+          "input": "{'bars': sol.body.map(b, b), 'period': 20}"
         },
         "news": {
           "room": "data.cryptonews.news-sol",
@@ -65,18 +65,18 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.latest.body.close > sma50.latest"
+            "pass": "sol.body[0].close > sma50.body"
           },
           {
             "type": "logic",
             "title": "volume",
-            "pass": "sol.latest.body.volume > 1.5 * sol.range[size(sol.range) - 2].body.volume"
+            "pass": "sol.body[0].volume > 1.5 * sol.body[size(sol.body) - 2].body.volume"
           },
           {
             "type": "if",
             "children": [
               {
-                "guard": "vol.latest < 2",
+                "guard": "vol.body < 2",
                 "children": [
                   {
                     "type": "order",
@@ -144,7 +144,7 @@
                     "cel": "size"
                   },
                   "trigger_price": {
-                    "cel": "sol.latest.body.close - 2.0 * atr14.latest"
+                    "cel": "sol.body[0].close - 2.0 * atr14.body"
                   }
                 },
                 "ask": {
@@ -160,7 +160,7 @@
                   {
                     "type": "logic",
                     "title": "lost trend",
-                    "pass": "sol.latest.body.close < sma50.latest"
+                    "pass": "sol.body[0].close < sma50.body"
                   },
                   {
                     "type": "order",
@@ -190,7 +190,7 @@
                     "title": "bad news",
                     "on": "news",
                     "notify": true,
-                    "pass": "news.latest.body.score < -0.5"
+                    "pass": "news.body[0].score < -0.5"
                   },
                   {
                     "type": "order",
@@ -245,17 +245,17 @@
         "sma50": {
           "function": "indicators.sma",
           "when": "sol",
-          "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+          "input": "{'values': sol.body.map(b, b.close), 'period': 50}"
         },
         "atr14": {
           "function": "indicators.atr",
           "when": "sol",
-          "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+          "input": "{'bars': sol.body.map(b, b), 'period': 14}"
         },
         "vol": {
           "function": "indicators.volatility",
           "when": "sol",
-          "input": "{'bars': sol.range.map(b, b.body), 'period': 20}"
+          "input": "{'bars': sol.body.map(b, b), 'period': 20}"
         },
         "news": {
           "room": "data.cryptonews.news-sol",
@@ -285,18 +285,18 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.latest.body.close > sma50.latest"
+            "pass": "sol.body[0].close > sma50.body"
           },
           {
             "type": "logic",
             "title": "volume",
-            "pass": "sol.latest.body.volume > 1.5 * sol.range[size(sol.range) - 2].body.volume"
+            "pass": "sol.body[0].volume > 1.5 * sol.body[size(sol.body) - 2].body.volume"
           },
           {
             "type": "if",
             "children": [
               {
-                "guard": "vol.latest < 2",
+                "guard": "vol.body < 2",
                 "children": [
                   {
                     "type": "order",
@@ -366,7 +366,7 @@
                     "cel": "size"
                   },
                   "trigger_price": {
-                    "cel": "sol.latest.body.close - 2.0 * atr14.latest"
+                    "cel": "sol.body[0].close - 2.0 * atr14.body"
                   }
                 },
                 "ask": {
@@ -382,7 +382,7 @@
                   {
                     "type": "logic",
                     "title": "lost trend",
-                    "pass": "sol.latest.body.close < sma50.latest"
+                    "pass": "sol.body[0].close < sma50.body"
                   },
                   {
                     "type": "order",
@@ -412,7 +412,7 @@
                     "title": "bad news",
                     "on": "news",
                     "notify": true,
-                    "pass": "news.latest.body.score < -0.5"
+                    "pass": "news.body[0].score < -0.5"
                   },
                   {
                     "type": "order",
@@ -469,17 +469,17 @@
         "sma50": {
           "function": "indicators.sma",
           "when": "sol",
-          "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+          "input": "{'values': sol.body.map(b, b.close), 'period': 50}"
         },
         "atr14": {
           "function": "indicators.atr",
           "when": "sol",
-          "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+          "input": "{'bars': sol.body.map(b, b), 'period': 14}"
         },
         "vol": {
           "function": "indicators.volatility",
           "when": "sol",
-          "input": "{'bars': sol.range.map(b, b.body), 'period': 20}"
+          "input": "{'bars': sol.body.map(b, b), 'period': 20}"
         },
         "news": {
           "room": "data.cryptonews.news-sol",
@@ -509,18 +509,18 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.latest.body.close > sma50.latest"
+            "pass": "sol.body[0].close > sma50.body"
           },
           {
             "type": "logic",
             "title": "volume",
-            "pass": "sol.latest.body.volume > 1.5 * sol.range[size(sol.range) - 2].body.volume"
+            "pass": "sol.body[0].volume > 1.5 * sol.body[size(sol.body) - 2].body.volume"
           },
           {
             "type": "if",
             "children": [
               {
-                "guard": "vol.latest < 2",
+                "guard": "vol.body < 2",
                 "children": [
                   {
                     "type": "order",
@@ -590,7 +590,7 @@
                     "cel": "size"
                   },
                   "trigger_price": {
-                    "cel": "sol.latest.body.close - 2.0 * atr14.latest"
+                    "cel": "sol.body[0].close - 2.0 * atr14.body"
                   }
                 },
                 "ask": {
@@ -606,7 +606,7 @@
                   {
                     "type": "logic",
                     "title": "lost trend",
-                    "pass": "sol.latest.body.close < sma50.latest"
+                    "pass": "sol.body[0].close < sma50.body"
                   },
                   {
                     "type": "order",
@@ -636,7 +636,7 @@
                     "title": "bad news",
                     "on": "news",
                     "notify": true,
-                    "pass": "news.latest.body.score < -0.5"
+                    "pass": "news.body[0].score < -0.5"
                   },
                   {
                     "type": "order",
@@ -693,17 +693,17 @@
         "sma50": {
           "function": "indicators.sma",
           "when": "sol",
-          "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+          "input": "{'values': sol.body.map(b, b.close), 'period': 50}"
         },
         "atr14": {
           "function": "indicators.atr",
           "when": "sol",
-          "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+          "input": "{'bars': sol.body.map(b, b), 'period': 14}"
         },
         "vol": {
           "function": "indicators.volatility",
           "when": "sol",
-          "input": "{'bars': sol.range.map(b, b.body), 'period': 20}"
+          "input": "{'bars': sol.body.map(b, b), 'period': 20}"
         },
         "news": {
           "room": "data.cryptonews.news-sol",
@@ -733,18 +733,18 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.latest.body.close > sma50.latest"
+            "pass": "sol.body[0].close > sma50.body"
           },
           {
             "type": "logic",
             "title": "volume",
-            "pass": "sol.latest.body.volume > 1.5 * sol.range[size(sol.range) - 2].body.volume"
+            "pass": "sol.body[0].volume > 1.5 * sol.body[size(sol.body) - 2].body.volume"
           },
           {
             "type": "if",
             "children": [
               {
-                "guard": "vol.latest < 2",
+                "guard": "vol.body < 2",
                 "children": [
                   {
                     "type": "order",
@@ -813,7 +813,7 @@
                     "cel": "size"
                   },
                   "trigger_price": {
-                    "cel": "sol.latest.body.close - 2.0 * atr14.latest"
+                    "cel": "sol.body[0].close - 2.0 * atr14.body"
                   }
                 },
                 "ask": {
@@ -829,7 +829,7 @@
                   {
                     "type": "logic",
                     "title": "lost trend",
-                    "pass": "sol.latest.body.close < sma50.latest"
+                    "pass": "sol.body[0].close < sma50.body"
                   },
                   {
                     "type": "order",
@@ -859,7 +859,7 @@
                     "title": "bad news",
                     "on": "news",
                     "notify": true,
-                    "pass": "news.latest.body.score < -0.5"
+                    "pass": "news.body[0].score < -0.5"
                   },
                   {
                     "type": "order",
@@ -915,17 +915,17 @@
         "sma50": {
           "function": "indicators.sma",
           "when": "sol",
-          "input": "{'values': sol.range.map(b, b.body.close), 'period': 50}"
+          "input": "{'values': sol.body.map(b, b.close), 'period': 50}"
         },
         "atr14": {
           "function": "indicators.atr",
           "when": "sol",
-          "input": "{'bars': sol.range.map(b, b.body), 'period': 14}"
+          "input": "{'bars': sol.body.map(b, b), 'period': 14}"
         },
         "vol": {
           "function": "indicators.volatility",
           "when": "sol",
-          "input": "{'bars': sol.range.map(b, b.body), 'period': 20}"
+          "input": "{'bars': sol.body.map(b, b), 'period': 20}"
         },
         "news": {
           "room": "data.cryptonews.news-sol",
@@ -955,12 +955,12 @@
           {
             "type": "logic",
             "title": "breakout",
-            "pass": "sol.latest.body.close > sma50.latest"
+            "pass": "sol.body[0].close > sma50.body"
           },
           {
             "type": "logic",
             "title": "volume",
-            "pass": "sol.latest.body.volume > 1.5 * sol.range[size(sol.range) - 2].body.volume"
+            "pass": "sol.body[0].volume > 1.5 * sol.body[size(sol.body) - 2].body.volume"
           },
           {
             "type": "if",
@@ -1007,7 +1007,7 @@
                     "cel": "size"
                   },
                   "trigger_price": {
-                    "cel": "sol.latest.body.close - 2.0 * atr14.latest"
+                    "cel": "sol.body[0].close - 2.0 * atr14.body"
                   }
                 },
                 "ask": {
@@ -1023,7 +1023,7 @@
                   {
                     "type": "logic",
                     "title": "lost trend",
-                    "pass": "sol.latest.body.close < sma50.latest"
+                    "pass": "sol.body[0].close < sma50.body"
                   },
                   {
                     "type": "order",
@@ -1053,7 +1053,7 @@
                     "title": "bad news",
                     "on": "news",
                     "notify": true,
-                    "pass": "news.latest.body.score < -0.5"
+                    "pass": "news.body[0].score < -0.5"
                   },
                   {
                     "type": "order",

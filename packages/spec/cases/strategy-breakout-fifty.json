@@ -225,7 +225,7 @@
         "sma50": {
           "function": "indicators.sma",
           "when": "majors",
-          "input": "{'values': majors.range.map(b, b.body.close), 'period': 50}"
+          "input": "{'values': majors.body.map(b, b.close), 'period': 50}"
         },
         "size": {
           "value": {
@@ -252,7 +252,7 @@
               {
                 "type": "logic",
                 "title": "breakout",
-                "pass": "majors.latest.body.close > sma50.latest"
+                "pass": "majors.body[0].close > sma50.body"
               },
               {
                 "type": "order",
@@ -270,7 +270,7 @@
                   },
                   "stop_loss": {
                     "trigger_price": {
-                      "cel": "majors.latest.body.low"
+                      "cel": "majors.body[0].low"
                     }
                   }
                 },

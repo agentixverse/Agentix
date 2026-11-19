@@ -18,15 +18,15 @@ fn strategy() -> Value {
         },
         "tree": { "type": "line", "title": "top", "children": [
             { "type": "if", "title": "pick", "children": [
-                { "guard": "bars.latest.body.close > 0.0", "children": [
+                { "guard": "bars.body[0].close > 0.0", "children": [
                     { "type": "order", "title": "buy", "via": "venue", "bound": "once",
                       "fields": { "side": "buy", "type": "market", "qty": { "cel": "1.0" } },
                       "ask": { "deadline": "1h", "catch": "up" } },
-                    { "type": "logic", "title": "hold", "pass": "bars.latest.body.close > 1000.0" }
+                    { "type": "logic", "title": "hold", "pass": "bars.body[0].close > 1000.0" }
                 ] },
                 { "children": [ { "type": "logic", "title": "flat", "pass": "true" } ] }
             ] },
-            { "type": "logic", "title": "gate", "pass": "bars.latest.body.close > 100.0" },
+            { "type": "logic", "title": "gate", "pass": "bars.body[0].close > 100.0" },
             { "type": "order", "title": "sell", "via": "venue", "bound": "once",
               "fields": { "side": "sell", "type": "market", "qty": { "cel": "1.0" } },
               "ask": { "deadline": "1h", "catch": "up" } },
@@ -38,7 +38,7 @@ fn strategy() -> Value {
 }
 
 fn bar(id: &str, time: i64, close: f64) -> Value {
-    json!({ "kind": "data", "id": id, "room": "market.x.bar", "items": [{ "id": id, "time": time, "body": { "close": close } }] })
+    json!({ "kind": "data", "id": id, "room": "market.x.bar", "time": time, "body": [{ "close": close }] })
 }
 
 fn send(event: Value) {

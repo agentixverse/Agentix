@@ -70,7 +70,7 @@
           {
             "type": "logic",
             "title": "a",
-            "pass": "nope.latest.body.close > 0.0"
+            "pass": "nope.body[0].close > 0.0"
           }
         ]
       }

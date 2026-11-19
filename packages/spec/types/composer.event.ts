@@ -19,22 +19,19 @@ export interface Data {
    */
   room: string;
   /**
-   * The room's recent items, oldest first.
+   * The room's newest-first list of items, index 0 the latest.
    */
-  items?: {
-    id: string;
-    /**
-     * Milliseconds since the epoch.
-     */
-    time: number;
-    /**
-     * Milliseconds since the epoch.
-     */
-    visible_at?: number;
-    body: unknown;
-  }[];
+  body?: unknown[];
   /**
-   * The thread's error, in place of items.
+   * Milliseconds since the epoch.
+   */
+  time?: number;
+  /**
+   * Milliseconds since the epoch, when it differs from time.
+   */
+  visible_at?: number;
+  /**
+   * The thread's error, in place of body.
    */
   error?: {
     kind: string;
