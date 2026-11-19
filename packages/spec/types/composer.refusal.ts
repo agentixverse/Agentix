@@ -13,6 +13,10 @@ export interface ComposerRefusal {
    */
   pointer: string;
   /**
+   * A stable code for the cause, listed on /reference/composer/codes.
+   */
+  code: string;
+  /**
    * Why, in plain words.
    */
   reason: string;

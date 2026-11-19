@@ -54,10 +54,11 @@ fn every_refusal_the_check_gives_fits_the_refusal_schema() {
 fn a_refusal_has_its_three_parts_and_no_more() {
     let (schemas, index) = compiled();
     let fits = |value: Value| schemas.validate(&value, index).is_ok();
-    assert!(fits(json!({ "block": "1.3a", "pointer": "/tree/children/0", "reason": "a reason" })));
-    assert!(fits(json!({ "block": null, "pointer": "", "reason": "not JSON" })));
-    assert!(fits(json!({ "block": "1a.1", "pointer": "/tree/children/1/children/0", "reason": "a reason" })));
-    assert!(!fits(json!({ "pointer": "/tree", "reason": "no block" })), "the block is required");
+    assert!(fits(json!({ "block": "1.3a", "pointer": "/tree/children/0", "code": "tree.too_deep", "reason": "a reason" })));
+    assert!(fits(json!({ "block": null, "pointer": "", "code": "file.not_json", "reason": "not JSON" })));
+    assert!(fits(json!({ "block": "1a.1", "pointer": "/tree/children/1/children/0", "code": "tree.too_deep", "reason": "a reason" })));
+    assert!(!fits(json!({ "block": "1.3a", "pointer": "/tree/children/0", "reason": "missing code" })), "the code is required");
+    assert!(!fits(json!({ "pointer": "/tree", "code": "tree.too_deep", "reason": "no block" })), "the block is required");
     assert!(!fits(json!({ "block": "1.1", "reason": "no pointer" })), "the pointer is required");
     assert!(!fits(json!({ "block": "1.1", "pointer": "/tree", "reason": "" })), "the reason says something");
     assert!(!fits(json!({ "block": "1.1", "pointer": "/tree", "reason": "x", "severity": "high" })), "no more fields");

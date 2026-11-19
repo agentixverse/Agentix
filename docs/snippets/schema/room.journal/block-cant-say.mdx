@@ -44,5 +44,8 @@
     <ResponseField name="why" type={"\"missing\" | \"deadline\" | \"gap\" | \"error\""} required>
       Why it gave no answer: a missing connection (`missing`), a deadline (`deadline`), a gap (`gap`), or an error (`error`).
     </ResponseField>
+    <ResponseField name="code" type={"string"}>
+      A stable code for the cause, beside `why`.
+    </ResponseField>
   </Expandable>
 </ResponseField>

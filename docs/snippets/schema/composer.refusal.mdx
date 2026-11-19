@@ -6,6 +6,9 @@
 <ResponseField name="pointer" type={"string"} required>
   A JSON Pointer to the part refused, such as `/tree/children/1/fields/qty`. Empty for a file that isn't JSON.
 </ResponseField>
+<ResponseField name="code" type={"string"} required>
+  A stable code for the cause, listed on /reference/composer/codes.
+</ResponseField>
 <ResponseField name="reason" type={"string"} required>
   Why, in plain words.
 </ResponseField>

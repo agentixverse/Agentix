@@ -595,7 +595,8 @@
   },
   "passed": false,
   "because": "it reads clos",
-  "block": "1.1"
+  "block": "1.1",
+  "code": "cel.type"
  },
  {
   "name": "breakout-fifty, fifty coins under each, on its surface",
@@ -1197,7 +1198,8 @@
    "surface": {}
   },
   "passed": false,
-  "because": ""
+  "because": "",
+  "code": "trade.missing_assets"
  },
  {
   "name": "a spot order under each over a room list of one asset",
@@ -1504,7 +1506,8 @@
    "surface": {}
   },
   "passed": false,
-  "because": ""
+  "because": "",
+  "code": "trade.bad_spot_assets"
  },
  {
   "name": "a spot order under each over a room list of three assets",
@@ -1813,7 +1816,8 @@
    "surface": {}
   },
   "passed": false,
-  "because": ""
+  "because": "",
+  "code": "trade.bad_spot_assets"
  },
  {
   "name": "a trade connection with assets, read inside each",
@@ -2124,7 +2128,8 @@
    "surface": {}
   },
   "passed": false,
-  "because": ""
+  "because": "",
+  "code": "trade.duplicate_assets"
  },
  {
   "name": "a function's output is a list where a number is expected",
@@ -2427,7 +2432,8 @@
   },
   "passed": false,
   "because": "a list where a number is expected",
-  "block": "1.4\u00b71"
+  "block": "1.4\u00b71",
+  "code": "cel.type"
  },
  {
   "name": "a function's input that doesn't fit its tool's input is refused when the connection is added",
@@ -2725,7 +2731,8 @@
    }
   },
   "passed": false,
-  "because": "input doesn't fit"
+  "because": "input doesn't fit",
+  "code": "type.input_mismatch"
  },
  {
   "name": "a room the surface doesn't hold is refused, by name",
@@ -3023,7 +3030,8 @@
    }
   },
   "passed": false,
-  "because": "no installed thread has the room data.cryptonews.news-btc"
+  "because": "no installed thread has the room data.cryptonews.news-btc",
+  "code": "connection.missing_room"
  },
  {
   "name": "a tool the surface doesn't hold is refused, by name",
@@ -3321,7 +3329,8 @@
    }
   },
   "passed": false,
-  "because": "no installed thread has the tool indicators.ema"
+  "because": "no installed thread has the tool indicators.ema",
+  "code": "connection.missing_tool"
  },
  {
   "name": "a formula that reads a number as text is refused",
@@ -3620,7 +3629,8 @@
    }
   },
   "passed": false,
-  "because": "it reads text where a number is expected"
+  "because": "it reads text where a number is expected",
+  "code": "cel.type"
  },
  {
   "name": "a connection with a field its kind doesn't know is refused once, naming its kind",
@@ -3816,7 +3826,8 @@
    "surface": {}
   },
   "passed": false,
-  "because": "a room connection: additionalProperties 'colour' not allowed"
+  "because": "a room connection: additionalProperties 'colour' not allowed",
+  "code": "file.schema"
  },
  {
   "name": "three blocks use the same size: one value connection, read by all three",

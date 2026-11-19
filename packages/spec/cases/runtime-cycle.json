@@ -1323,7 +1323,8 @@
               "content": {
                 "block": "1.1",
                 "formula": "sol.body[0].close > sma.body",
-                "why": "missing"
+                "why": "missing",
+                "code": "cel.unknown_name"
               }
             }
           }
@@ -1359,7 +1360,8 @@
               "content": {
                 "block": "1.1",
                 "formula": "sol.body[0].close > sma.body",
-                "why": "missing"
+                "why": "missing",
+                "code": "cel.unknown_name"
               }
             }
           }

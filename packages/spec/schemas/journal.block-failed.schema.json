@@ -108,6 +108,10 @@
             "kind": {
               "type": "string"
             },
+            "code": {
+              "type": "string",
+              "pattern": "^[a-z]+(\\.[a-z0-9_]+)+$"
+            },
             "message": {
               "type": "string"
             }

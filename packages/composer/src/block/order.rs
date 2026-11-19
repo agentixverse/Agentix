@@ -179,7 +179,7 @@ pub fn check(doc: &Value, tree: &Tree<Node>, surface: &Value) -> Vec<Refusal> {
             continue;
         }
         let block = doc.pointer(&node.pointer).unwrap_or(&Value::Null);
-        let refuse = |field: &str, reason: String| Refusal { block: Some(node.number.clone()), pointer: format!("{}/{field}", node.pointer), reason };
+        let refuse = |field: &str, code: &str, reason: String| Refusal { block: Some(node.number.clone()), pointer: format!("{}/{field}", node.pointer), code: code.into(), reason };
         let via = block.get("via").and_then(Value::as_str).unwrap_or("");
         // A `via` that names no trade connection is refused by connections rule 14 (connection.rs, `named`).
         let Some(Kind::Trade { trade, mode, .. }) = connections.get(via).map(|c| &c.kind) else { continue };
@@ -190,11 +190,11 @@ pub fn check(doc: &Value, tree: &Tree<Node>, surface: &Value) -> Vec<Refusal> {
         let order_type = block.pointer("/fields/type").and_then(Value::as_str).unwrap_or("");
         let types: Vec<&str> = declared.get("order_types").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
         if !types.contains(&order_type) {
-            out.push(refuse("fields/type", format!("{trade} doesn't declare the order type {order_type} for {mode}: it serves {}", types.join(", "))));
+            out.push(refuse("fields/type", "order.unsupported_type", format!("{trade} doesn't declare the order type {order_type} for {mode}: it serves {}", types.join(", "))));
         }
         if declared.get("brackets") != Some(&Value::Bool(true)) {
             for a in ATTACHMENTS.iter().filter(|a| block.pointer(&format!("/fields/{a}")).is_some()) {
-                out.push(refuse(&format!("fields/{a}"), format!("an attached {a} needs a thread that declares brackets, and {trade} doesn't: make it its own order block")));
+                out.push(refuse(&format!("fields/{a}"), "order.no_brackets", format!("an attached {a} needs a thread that declares brackets, and {trade} doesn't: make it its own order block")));
             }
         }
     }

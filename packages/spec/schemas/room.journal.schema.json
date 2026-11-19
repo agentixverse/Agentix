@@ -1094,6 +1094,11 @@
                 "error"
               ],
               "description": "Why it gave no answer: a missing connection (`missing`), a deadline (`deadline`), a gap (`gap`), or an error (`error`)."
+            },
+            "code": {
+              "type": "string",
+              "pattern": "^[a-z]+(\\.[a-z0-9_]+)+$",
+              "description": "A stable code for the cause, beside `why`."
             }
           },
           "required": [
@@ -1227,6 +1232,10 @@
               "properties": {
                 "kind": {
                   "type": "string"
+                },
+                "code": {
+                  "type": "string",
+                  "pattern": "^[a-z]+(\\.[a-z0-9_]+)+$"
                 },
                 "message": {
                   "type": "string"

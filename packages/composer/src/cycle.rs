@@ -808,7 +808,7 @@ impl Program {
                     None => inst.mission.blocks.get(number),
                 };
                 let values = props.map(|p| json!(p.evidence)).unwrap_or_else(|| json!({}));
-                let mut body = json!({ "type": "block.failed", "content": { "block": number, "error": { "kind": "no_stop", "message": message }, "to": to, "values": values } });
+                let mut body = json!({ "type": "block.failed", "content": { "block": number, "error": { "kind": "no_stop", "code": "stop.none", "message": message }, "to": to, "values": values } });
                 if let Some(node) = tree::in_order(&self.tree).find(|n| n.value().number == number) {
                     if let Some(title) = &node.value().title {
                         body["content"]["title"] = json!(title);

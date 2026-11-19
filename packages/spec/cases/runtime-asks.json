@@ -345,6 +345,7 @@
                 "block": "1.1a.1",
                 "error": {
                   "kind": "no_stop",
+                  "code": "stop.none",
                   "message": "mission 1 holds binance:SOL/binance:USDT with no stop resting: stop not reached: its entry filled, and the pass hasn't sent its stop"
                 },
                 "to": "scout",

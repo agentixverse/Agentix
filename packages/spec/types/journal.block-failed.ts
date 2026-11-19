@@ -42,6 +42,7 @@ export interface JournalBlockFailed {
     block: string;
     error: {
       kind: string;
+      code?: string;
       message: string;
     };
     /**

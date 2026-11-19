@@ -1,0 +1,84 @@
+---
+title: "Refusal and error codes"
+description: "Every stable code emitted at save and at run, what it means, and how to fix it."
+---
+
+Every refusal at save (`composer.refusal`) and every composer error at run (`block.cant_say` and `block.failed`) carries a stable `code` beside its plain-word message. Where the same cause can happen at save and at run, both carry the same code.
+
+## File and tree
+
+| Code | When | Fix |
+|---|---|---|
+| `file.not_json` | The strategy file is not valid JSON | Fix the JSON syntax error |
+| `file.schema` | The file fails `strategy.schema.json` | Fix the field or shape named at `pointer` |
+| `tree.duplicate_title` | Two blocks or groups share a normalized title | Give each block and group a unique title |
+| `tree.too_many_nodes` | The tree has more than 500 blocks and groups | Split or simplify the strategy tree |
+| `tree.too_deep` | A block or group sits deeper than 12 levels | Flatten nested groups |
+| `tree.if_no_else` | An `if` group does not end in an unguarded `else` branch | Add a final branch with no `guard` |
+| `tree.if_early_else` | A non-final branch of an `if` group has no `guard` | Add a `guard` to every branch except the last |
+| `expect.normal_over_limit` | `expect.<measure>.normal` exceeds `limit` | Lower `normal` or raise `limit` |
+| `on_pass.unknown_property` | `on_pass` sets a property other than `active` | Set only `active` in `on_pass` |
+| `on_pass.bad_value` | `on_pass` sets `active` to a non-boolean | Set `active` to `true` or `false` |
+| `ask.missing` | An `order` or scout-asking block has no `ask` | Add `ask` with `deadline` and `catch` |
+| `ask.unexpected` | A block carries `ask` without asking the door or scout | Remove `ask` or add `asks_scout` / `asks_user` |
+| `ask.bad_back_catch` | `ask.catch.back` does not name an earlier block in its line | Point `back` to an earlier block in the same line |
+| `ask.timeout` | An ask to the door or scout timed out at run | Increase `ask.deadline` or handle the timeout in `catch` |
+
+## Stops and orders
+
+| Code | When | Fix |
+|---|---|---|
+| `stop.no_trigger_price` | An attached or following stop has no `trigger_price` | Add `trigger_price` to the stop order |
+| `stop.switched_off_by_entry` | An entry's `on_pass` switches off its own stop | Remove the `on_pass` rule that disables the stop |
+| `stop.none` | An entry opens a trade with no stop covering its coin (at save or at run) | Attach `stop_loss` or place a covering `stop_loss` order after the entry |
+| `order.unsupported_type` | Order `type` is not declared by the trade thread for that mode | Use an order type declared by the trade thread |
+| `order.no_brackets` | Attached `stop_loss` or `take_profit` used without `brackets` | Make the stop its own order block |
+| `order.door_refused` | The door refused the order at run | Check the door refusal message and order fields |
+| `order.invalid` | Resolved order fields are invalid at run | Fix the order field formula or values |
+
+## Selectors and CEL
+
+| Code | When | Fix |
+|---|---|---|
+| `selector.parse` | A block selector does not parse | Fix the selector syntax |
+| `selector.unknown_target` | A selector names a type, `#id`, `.tag`, or property not in the tree | Name a block, tag, or property present in the tree |
+| `cel.parse` | A formula fails to parse | Fix the formula syntax |
+| `cel.int_too_large` | A whole-number literal exceeds `2^53` | Keep whole numbers within `2^53` or use decimals |
+| `cel.unknown_name` | A formula reads a name that is not a connection, `self`, or `event` (at save or missing at run) | Declare the connection or fix the identifier |
+| `cel.unknown_function` | A formula calls an unknown function | Use only CEL's functions and rule 1's functions |
+| `cel.cost_over_limit` | A formula's cost exceeds the limit | Reduce the list sizes or nested comprehensions |
+| `cel.type` | CEL type-checking fails or the formula returns the wrong type | Match the expected types (for example `2.0` instead of `2` with decimals) |
+| `cel.eval` | A formula errors during runtime evaluation | Guard missing keys or invalid operations |
+
+## Types
+
+| Code | When | Fix |
+|---|---|---|
+| `type.unguarded` | A formula reads an optional or `null`-allowing field without `has(...)` or a tag check | Guard the read with `has(...)` or its tag in the same formula |
+| `type.untagged` | A formula reads a choice-specific field without checking its tag | Check the tag field before reading branch-specific fields |
+| `type.mixed_list` | A list literal or expression mixes item types | Give every item in the list one type |
+| `type.untyped_schema` | A read source schema has no type, untagged union, open keys, or ambiguous tags | Give the schema a concrete type, closed fields, or a tag |
+| `type.input_mismatch` | A function's `input` formula does not fit its tool's input schema | Match the tool's input fields and types |
+
+## Connections, trades, values, and stores
+
+| Code | When | Fix |
+|---|---|---|
+| `connection.missing_room` | No installed thread has the named room | Connect a thread that provides the room |
+| `connection.bad_room_max` | A room connection has no positive whole `last` | Set `last` to a positive whole number |
+| `connection.missing_tool` | No installed thread has the named tool | Connect a thread that provides the tool |
+| `connection.bad_tool_schema` | A tool's or room's JSON Schema is missing or invalid | Provide a valid JSON Schema on the thread |
+| `connection.missing_trade` | No installed thread trades the named mode | Connect a thread that supports the mode |
+| `connection.bad_when` | A function's `when` does not name a room connection | Point `when` to a room connection |
+| `connection.wrong_kind` | `via`, `on`, `asks_scout`, or `each` names a missing or wrong-kind connection | Name a connection of the required kind |
+| `connection.each_no_assets` | `each` names a room with no asset lists | Give the room `assets` |
+| `connection.scout_readonly` | `asks_scout` names a value not `set_by: scout` | Use a value with `set_by: "scout"` |
+| `trade.missing_assets` | A trade connection has no `assets` and is not under `each` | Set `assets` or place the order under `each` |
+| `trade.duplicate_assets` | A trade connection sets `assets` while under `each` | Remove `assets` when under `each` |
+| `trade.bad_spot_assets` | A spot order under `each` gets an asset list of length other than 2 | Use `[base, quote]` pairs for spot |
+| `value.unsatisfiable` | A value schema's bounds allow no value | Fix contradictory `minimum`/`maximum` or empty `enum` |
+| `value.limits` | A value's `is`, `default`, or runtime value breaks its schema's limits | Supply a value within the schema's bounds and pattern |
+| `store.unholdable` | A store formula evaluates to a type a store cannot hold | Return a number, boolean, string, list, or object |
+| `store.unanchored_cycle` | A store cycle has no external anchor and never holds a value | Anchor the cycle with an external input or guard |
+| `store.untyped_cycle` | A store cycle cannot be settled to one type | Ensure the cycle settles to a single type |
+| `store.no_first_value` | A guarded store cycle cannot initialize when stores are absent | Guard the initial read with `has(...)` |

@@ -1494,6 +1494,40 @@ pub fn in_file(doc: &Json) -> Vec<(String, String, Wants)> {
     out
 }
 
+/// Map a formula refusal's plain-word reason to its stable code.
+pub fn code_of_reason(why: &str) -> &'static str {
+    if why.starts_with("it doesn't parse") || why.starts_with("a selector") {
+        "cel.parse"
+    } else if why.contains("above 2^53") {
+        "cel.int_too_large"
+    } else if why.contains("no connection here") {
+        "cel.unknown_name"
+    } else if why.starts_with("it calls ") {
+        "cel.unknown_function"
+    } else if why.starts_with("its cost is ") {
+        "cel.cost_over_limit"
+    } else if why.starts_with("the selector ") {
+        if why.contains("doesn't parse") { "selector.parse" } else { "selector.unknown_target" }
+    } else if why.starts_with("it reads optional ") {
+        "type.unguarded"
+    } else if why.starts_with("it reads ") && why.contains("without checking its tag") {
+        "type.untagged"
+    } else if why.starts_with("it mixes types") {
+        "type.mixed_list"
+    } else if why.contains("can't be typed")
+        || why.contains("has no type")
+        || why.contains("open keys")
+        || why.contains("different types")
+        || why.contains("ambiguous")
+        || why.contains("which a store can't keep")
+        || why.contains("in a cycle of stores")
+    {
+        "type.untyped_schema"
+    } else {
+        "cel.type"
+    }
+}
+
 /// The checks a file can make by itself: each formula compiles, with its selectors literal and found, and
 /// reads only its connections, `self` and `event`; calls only CEL's functions and rule 1's; and is under
 /// its cost. Its types need each connection's schema, which the surface brings (connection.rs).
@@ -1509,7 +1543,7 @@ pub fn check(doc: &Json, tree: &ego_tree::Tree<crate::tree::Node>) -> Vec<crate:
     let mut out = vec![];
     for (pointer, text, _wants) in in_file(doc) {
         let block = crate::tree::number_at(doc, &pointer);
-        let mut no = |reason: String| out.push(Refusal { block: block.clone(), pointer: pointer.clone(), reason: format!("the formula \"{text}\": {reason}") });
+        let mut no = |reason: String| out.push(Refusal { block: block.clone(), pointer: pointer.clone(), code: code_of_reason(&reason).into(), reason: format!("the formula \"{text}\": {reason}") });
         let f = match compile(&text) {
             Ok(f) => f,
             Err(why) => {
