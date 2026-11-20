@@ -791,6 +791,8 @@ Gone after this step:
 
 **Spikes.** None. The fault tests are the first job, not a spike.
 
+**Carried from 6.8b (the manager, 2026-11-20).** The composer's door bridge sends only market and `stop_loss` sells. It refuses `limit`, `take_profit`, `stop_loss_limit` and `oco` sells as not built, and refuses `quote_qty` until `modes/spot.ts` takes it (decision 55). Both are this step's: each sell type is mapped to its door call, with a test per type.
+
 **Do.**
 - [ ] The ten fault tests, first.
 - [ ] The converter, and every existing deployment moved onto the composer as one `line`.
