@@ -397,6 +397,7 @@
             "body": {
               "close": "1.1a",
               "sell": "everything it holds",
+              "trades": [],
               "coin": [
                 "binance:SOL",
                 "binance:USDT"
@@ -414,6 +415,7 @@
             "body": {
               "close": "1.1a",
               "sell": "everything it holds",
+              "trades": [],
               "coin": [
                 "binance:SOL",
                 "binance:USDT"
@@ -431,6 +433,7 @@
             "body": {
               "close": "1.1a",
               "sell": "everything it holds",
+              "trades": [],
               "coin": [
                 "binance:SOL",
                 "binance:USDT"

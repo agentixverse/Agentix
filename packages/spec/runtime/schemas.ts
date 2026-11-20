@@ -3135,7 +3135,19 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
               "description": "The connection that carries this ask (a trade connection, `scout`, or `journal`)."
             },
             "body": {
-              "description": "The order, the message, or the entry."
+              "description": "The order, the message, or the entry. An `if`'s close (if rule 4) has the shape `close`.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/close"
+                },
+                {
+                  "not": {
+                    "required": [
+                      "close"
+                    ]
+                  }
+                }
+              ]
             },
             "block_id": {
               "type": "string",
@@ -3296,7 +3308,39 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
     ],
     "additionalProperties": false,
     "title": "commit",
-    "description": "Save this, then send that."
+    "description": "Save this, then send that.",
+    "$defs": {
+      "close": {
+        "type": "object",
+        "description": "A close an `if` asks the door for when its branch switches while the old branch holds a trade (if rule 4): one per coin the branch holds.",
+        "properties": {
+          "close": {
+            "type": "string",
+            "description": "The number of the branch whose trades it closes."
+          },
+          "sell": {
+            "const": "everything it holds",
+            "description": "It sells everything those trades hold."
+          },
+          "trades": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The trades it closes: the ids the door gave the branch's order blocks on this coin, still open. Empty when the door gave no id."
+          },
+          "coin": {
+            "description": "The copy's assets, when the branch is inside an `each`."
+          }
+        },
+        "required": [
+          "close",
+          "sell",
+          "trades"
+        ],
+        "additionalProperties": false
+      }
+    }
   },
   "composer.door-answer": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",

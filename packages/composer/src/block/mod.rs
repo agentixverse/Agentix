@@ -169,6 +169,9 @@ pub struct Close {
     /// What its ask ids are hashed from: the group's key, with `#coin` when the branch closes several coins. Empty is the group.
     #[serde(default)]
     pub key: String,
+    /// The trades it closes, by the ids the door gave the branch's entries (if rule 4): each retry carries the same.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trades: Vec<String>,
 }
 
 /// One coin's copy of the blocks and groups under an `each`, by the numbers the tree gives them.
@@ -260,6 +263,16 @@ pub struct VenueGone {
     pub by_us: bool,
 }
 
+/// A trade an entry opened that no sell has closed yet (overview rule 6): the order block that asked, the coin its fill
+/// counts toward, and the trade's id when the door gave one.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+pub struct Opened {
+    pub block_id: String,
+    pub coin: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trade: Option<String>,
+}
+
 /// What one pass is given: the event, its time, the snapshot of every name, and the mission's holdings.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
@@ -300,6 +313,9 @@ pub struct Step {
     /// The same, for each copy's coin, by its word.
     #[serde(default)]
     pub in_flight_by: BTreeMap<String, bool>,
+    /// The trades the mission's entries opened that still hold, by the block that asked (if rule 4).
+    #[serde(default)]
+    pub opened: Vec<Opened>,
     /// The coins, by word, that sat an `all` wake round out (connections rule 9): their copies don't run this cycle.
     #[serde(default)]
     pub sat_out: BTreeSet<String>,

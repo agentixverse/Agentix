@@ -81,6 +81,10 @@ pub struct Fill {
     pub block: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub block_id: Option<String>,
+    /// The trade the door says this fill belongs to (`DoorEvent.trade`): an entry's opens it, and a close or sell that names it
+    /// closes it (overview rule 6; if rule 4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trade: Option<String>,
 }
 
 /// Where one of the mission's asks to the door stands, by its id, from the door's own answers (order rule 10; runtime Fields,
@@ -199,6 +203,18 @@ impl Instance {
             any |= self.holds_of(coin)?;
         }
         Ok(any)
+    }
+
+    /// The trades the mission's entries opened that no sell has closed yet, each with the block that asked and its coin: what
+    /// an `if`'s close names (if rule 4). A sell that names a trade closes it; an entry the door gave no trade id still counts,
+    /// with no id, so its branch is known to hold the coin.
+    pub fn opened(&self) -> Vec<crate::block::Opened> {
+        let closed: std::collections::BTreeSet<&str> = self.fills.values().filter(|f| f.side != "buy").filter_map(|f| f.trade.as_deref()).collect();
+        self.fills
+            .values()
+            .filter(|f| f.side == "buy" && !f.trade.as_deref().is_some_and(|t| closed.contains(t)))
+            .filter_map(|f| f.block_id.clone().map(|block_id| crate::block::Opened { block_id, coin: f.coin.clone(), trade: f.trade.clone() }))
+            .collect()
     }
 
     /// Each copy's coin and whether it holds, for the copies' own readers. An unreadable fill is `holds`' error, for every coin.

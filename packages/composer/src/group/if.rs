@@ -82,21 +82,21 @@ pub fn walk(run: &mut Run, id: NodeId) -> Flow {
             // The old branch's blocks still listening stop: they move to `idle` (the manager's call, 6.4b).
             let from_num = run.node(old_id).number.clone();
             super::stop(run, old_id, &format!("its if {number} took another branch than {from_num}"));
-            if run.holds() && holds_trade(run, old_id) {
+            // One close per coin the branch holds (rule 4): a copy's own coin, or each pair the branch's orders trade that holds.
+            let coins = if run.holds() && holds_trade(run, old_id) { held_coins(run, old_id) } else { vec![] };
+            if !coins.is_empty() {
                 let to_num = run.node(picked_id).number.clone();
                 let bkey = run.block_key(&number);
                 let ask_base = run.block_key(&group_key);
-                // One close per coin the branch holds (rule 4): a copy's own coin, or each pair the branch's orders trade that holds.
-                let coins = held_coins(run, old_id);
                 let several = coins.len() > 1;
-                run.group(&group_key).closing_coins = coins.iter().map(|(c, _)| c.clone()).filter(|c| !c.is_empty()).collect();
-                for (coin, assets) in coins {
+                run.group(&group_key).closing_coins = coins.iter().map(|(c, _, _)| c.clone()).filter(|c| !c.is_empty()).collect();
+                for (coin, assets, trades) in coins {
                     let key = if several { format!("{ask_base}#{coin}") } else { String::new() };
                     let ask_id = if several { run.close_ask_id(&key, 0) } else { run.ask_id(&group_key, 0) };
                     let to = trade_for_assets(run.doc, &assets);
-                    run.outbox.push(Ask { id: ask_id.clone(), mission: run.m.id, block: bkey.clone(), block_id: Some(group_key.clone()), to, body: close_body(&from_num, &assets) });
+                    run.outbox.push(Ask { id: ask_id.clone(), mission: run.m.id, block: bkey.clone(), block_id: Some(group_key.clone()), to, body: close_body(&from_num, &assets, &trades) });
                     let deadline_at = Some(run.step.now + CLOSE_DEADLINE_MS);
-                    run.m.closes.insert(ask_id, Close { group: group_key.clone(), from: old.clone(), assets, tries: 0, failed: false, deadline_at, coin, key });
+                    run.m.closes.insert(ask_id, Close { group: group_key.clone(), from: old.clone(), assets, tries: 0, failed: false, deadline_at, coin, key, trades });
                 }
                 run.group(&group_key).closing = Some(picked);
                 run.trace.push(format!("{number} picks {to_num}: {from_num} holds a trade, so it is sold first and {to_num} stays idle"));
@@ -117,9 +117,10 @@ pub fn walk(run: &mut Run, id: NodeId) -> Flow {
 /// How many tries a close gets before it is reported: the first, and two more (overview rule 19).
 const CLOSE_TRIES: u32 = 3;
 
-/// The door's body for a close: the branch's sell of everything it holds, and the copy's coins when it is in one.
-fn close_body(from: &str, assets: &Value) -> Value {
-    let mut body = json!({ "close": from, "sell": "everything it holds" });
+/// The door's body for a close: the branch's sell of everything it holds, the trades it closes, and the copy's coins when it is
+/// in one.
+fn close_body(from: &str, assets: &Value, trades: &[String]) -> Value {
+    let mut body = json!({ "close": from, "sell": "everything it holds", "trades": trades });
     if !assets.is_null() {
         body["coin"] = assets.clone();
     }
@@ -163,7 +164,7 @@ pub fn settle_closes(run: &mut Run) {
                     let ask_base = run.block_key(&close.group);
                     let id = run.close_ask_id(if close.key.is_empty() { &ask_base } else { &close.key }, tries);
                     let to = trade_for_assets(run.doc, &close.assets);
-                    run.outbox.push(Ask { id: id.clone(), mission: run.m.id, block: group_num.clone(), block_id: Some(close.group.clone()), to, body: close_body(&from_num, &close.assets) });
+                    run.outbox.push(Ask { id: id.clone(), mission: run.m.id, block: group_num.clone(), block_id: Some(close.group.clone()), to, body: close_body(&from_num, &close.assets, &close.trades) });
                     run.trace.push(format!("{group_num} close of {from_num} was {why}: try {} of {CLOSE_TRIES}", tries + 1));
                     run.m.closes.remove(&ask);
                     run.superseded.push(ask);
@@ -181,24 +182,35 @@ pub fn settle_closes(run: &mut Run) {
     }
 }
 
-/// The coins a branch holds, each with the asset list its close carries (rule 4). In a copy, the copy's coin. Outside every copy,
-/// each pair the branch's orders trade that the mission holds, in tree order; when none can be named (a save from before the
-/// coins were recorded), one close with no coin, as before.
-fn held_coins(run: &Run, branch: NodeId) -> Vec<(String, Value)> {
+/// The coins a branch holds, each with the asset list its close carries and the trades it closes (rule 4). A coin counts only
+/// when the branch's own order blocks opened a trade on it that still holds, so another branch's trade on the same coin is
+/// never named. In a copy, the copy's coin. Outside every copy, each pair the branch's orders trade that the mission holds, in
+/// tree order; when none can be named (a save from before the coins were recorded), one close with no coin, as before.
+fn held_coins(run: &Run, branch: NodeId) -> Vec<(String, Value, Vec<String>)> {
+    let orders: Vec<&Node> = run.tree.get(branch).unwrap().descendants().map(|n| n.value()).filter(|n| n.kind.as_deref() == Some("order")).collect();
+    let keys: Vec<&str> = orders.iter().map(|n| crate::tree::key(n)).collect();
+    // The branch's trades on one coin, or `None` when its blocks opened nothing there that still holds.
+    let trades = |word: &str| -> Option<Vec<String>> {
+        let mine: Vec<_> = run.step.opened.iter().filter(|o| o.coin == word && keys.contains(&o.block_id.as_str())).collect();
+        (!mine.is_empty()).then(|| mine.iter().filter_map(|o| o.trade.clone()).collect())
+    };
     if let Some(copy) = &run.coin {
-        return vec![(copy.word.clone(), copy.assets.clone())];
+        return trades(&copy.word).map(|t| vec![(copy.word.clone(), copy.assets.clone(), t)]).unwrap_or_default();
     }
-    let mut out: Vec<(String, Value)> = vec![];
-    for n in run.tree.get(branch).unwrap().descendants().filter(|n| n.value().kind.as_deref() == Some("order")) {
-        let word = crate::check::pair_word(run.doc, n.value());
-        if word.is_empty() || out.iter().any(|(w, _)| *w == word) || !run.step.holds_by.get(&word).copied().unwrap_or(false) {
+    let mut out: Vec<(String, Value, Vec<String>)> = vec![];
+    let mut named = false;
+    for n in orders {
+        let word = crate::check::pair_word(run.doc, n);
+        if word.is_empty() || out.iter().any(|(w, _, _)| *w == word) || !run.step.holds_by.get(&word).copied().unwrap_or(false) {
             continue;
         }
-        let assets = n.value().via.as_ref().and_then(|v| run.doc.pointer(&format!("/connections/{v}/assets"))).cloned().unwrap_or(Value::Null);
-        out.push((word, assets));
+        named = true;
+        let Some(t) = trades(&word) else { continue };
+        let assets = n.via.as_ref().and_then(|v| run.doc.pointer(&format!("/connections/{v}/assets"))).cloned().unwrap_or(Value::Null);
+        out.push((word, assets, t));
     }
-    if out.is_empty() {
-        out.push((String::new(), Value::Null));
+    if out.is_empty() && !named {
+        out.push((String::new(), Value::Null, vec![]));
     }
     out
 }

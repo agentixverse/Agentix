@@ -761,7 +761,7 @@ impl Program {
                     [m_id] => {
                         let inst = self.instances.get_mut(m_id).expect("found above");
                         let fill_id = if d.ask.is_empty() { d.id.clone() } else { d.ask.clone() };
-                        inst.fills.insert(fill_id, Fill { side: side.clone(), filled: filled.clone(), coin: coin.clone(), block: String::new(), block_id: None });
+                        inst.fills.insert(fill_id, Fill { side: side.clone(), filled: filled.clone(), coin: coin.clone(), block: String::new(), block_id: None, trade: d.trade.clone() });
                         let key = if inst.mission.coins.contains_key(coin) { format!("{conn_name}@{coin}") } else { conn_name.to_string() };
                         inst.answered(key, item, self.now);
                         cycle.notes.push(format!("a fill no ask made on {label} ({coin}: {side} {filled}): recorded in mission {m_id}, which holds it"));
@@ -807,7 +807,7 @@ impl Program {
             let open = inst.asks.get(&d.ask);
             let block = open.map(|a| a.block.clone()).unwrap_or_default();
             let block_id = open.and_then(|a| a.block_id.clone());
-            inst.fills.insert(d.ask.clone(), Fill { side, filled: filled.clone(), coin, block, block_id });
+            inst.fills.insert(d.ask.clone(), Fill { side, filled: filled.clone(), coin, block, block_id, trade: d.trade.clone() });
         }
         match d.status {
             // An entry with its stop attached: once it fills, its stop rests with it (decision 50, brackets).
@@ -1001,6 +1001,7 @@ impl Program {
                 holds_by,
                 in_flight: inst.in_flight(),
                 in_flight_by,
+                opened: inst.opened(),
                 sat_out: cycle.sat_out.clone(),
                 unknown_opens: inst.unknown_opens(),
                 // The stops the venue says are gone (6.8a): none until it sends them, so the default holds.

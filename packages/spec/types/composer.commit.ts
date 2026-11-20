@@ -38,7 +38,14 @@ export interface ComposerCommit {
      * The connection that carries this ask (a trade connection, `scout`, or `journal`).
      */
     to: string;
-    body: unknown;
+    /**
+     * The order, the message, or the entry. An `if`'s close (if rule 4) has the shape `close`.
+     */
+    body:
+      | Close
+      | {
+          [k: string]: unknown;
+        };
     /**
      * The block's stable id, when a block made this entry.
      */
@@ -70,6 +77,24 @@ export interface ComposerCommit {
      */
     reason: string;
   }[];
+}
+/**
+ * A close an `if` asks the door for when its branch switches while the old branch holds a trade (if rule 4): one per coin the branch holds.
+ */
+export interface Close {
+  /**
+   * The number of the branch whose trades it closes.
+   */
+  close: string;
+  /**
+   * It sells everything those trades hold.
+   */
+  sell: "everything it holds";
+  /**
+   * The trades it closes: the ids the door gave the branch's order blocks on this coin, still open. Empty when the door gave no id.
+   */
+  trades: string[];
+  coin?: unknown;
 }
 /**
  * The cycle's trace.

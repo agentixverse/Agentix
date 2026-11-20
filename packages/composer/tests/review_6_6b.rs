@@ -406,7 +406,7 @@ fn a_stop_that_rested_and_is_lost_again_is_reported_again() {
     // proves: composer/overview.12
     use agentix_composer::instance::{AskStatus, Fill, Instance, OpenAsk};
     let mut inst = Instance { mission: Default::default(), fills: Default::default(), asks: Default::default(), no_stop: Default::default(), answers: Default::default() };
-    inst.fills.insert("buy".into(), Fill { side: "buy".into(), filled: "1".into(), coin: String::new(), block: String::new(), block_id: None });
+    inst.fills.insert("buy".into(), Fill { side: "buy".into(), filled: "1".into(), coin: String::new(), block: String::new(), block_id: None, trade: None });
     let stop = |status| OpenAsk { side: "sell".into(), coin: String::new(), status, stop: true, bracket: false, block: "1.2".into(), block_id: None };
     inst.no_stop.causes.insert(String::new(), ("1.2".into(), "the door refused its stop".into()));
     assert_eq!(inst.no_stop_reports().len(), 1, "first loss");
@@ -638,7 +638,7 @@ fn a_gone_stop_placed_again_gives_up_its_old_ask() {
     assert_eq!(passed.replaced, vec!["old".to_string()], "{:?}", passed.trace);
     let coin = "binance:SOL-binance:USDT".to_string();
     let mut inst = Instance { mission: m, fills: Default::default(), asks: Default::default(), no_stop: Default::default(), answers: Default::default() };
-    inst.fills.insert("buy".into(), Fill { side: "buy".into(), filled: "1".into(), coin: coin.clone(), block: "1.0".into(), block_id: None });
+    inst.fills.insert("buy".into(), Fill { side: "buy".into(), filled: "1".into(), coin: coin.clone(), block: "1.0".into(), block_id: None, trade: None });
     inst.asks.insert("old".into(), OpenAsk { side: "sell".into(), coin: coin.clone(), status: AskStatus::Resting, stop: true, bracket: false, block: "1.1".into(), block_id: None });
     for id in &passed.replaced { inst.forget(id); }
     // The replacement is refused: its ask is gone, with the refusal as the cause.
