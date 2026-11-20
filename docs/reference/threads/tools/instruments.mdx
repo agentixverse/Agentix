@@ -40,7 +40,7 @@ The input and the answer are made from their schemas, `tool.instruments.input.js
 
 1. `instruments` with `{ assets }` answers one record, or `null` if the thread has no such list.
 2. The door asks for one record before each entry. Agentix never keeps the list.
-3. The door rounds sizes to the lot step and checks them before sending, so a refusal never reaches the venue.
+3. A size or price the asker wrote must already sit on the lot step or the tick: the door refuses it, naming the step, and never rounds it. Only a size the door works out itself (a close of "everything it holds", the lot remainder) is put on the lot step, rounding down. A refusal never reaches the venue.
 4. The door refuses a new entry past its `expiry`.
 5. A contract is its own asset, so the [books](/reference/laws/reconciliation#double-entry) hold it like any coin. What happens at expiry reaches them as statement `lines`.
 
