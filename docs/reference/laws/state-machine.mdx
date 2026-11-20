@@ -66,9 +66,9 @@ flowchart LR
 | [Issue](#issue) | kill standing, or fill to review | stored | `issues` | code, from the kills | stated; built in step 2.5 |
 | [Adjustment](#adjustment) | proposed entry | stored | `adjustments` | code, after the user or their limit | stated; built in step 2.5 |
 | [Block](#block) | block, in one mission | stored | the composer's commit | the runtime | stated by [blocks](/reference/composer/blocks/overview#states), with `failed → idle` filled in here; built in 6.4b |
-| [Threshold](#threshold) | threshold block and scope | derived | latest `policy` entry | the reflex | effects stated; writing on change filled in; built in Flow 05 |
+| [Threshold](#threshold) | threshold block and scope | derived | latest `policy` entry | the door | effects stated; writing on change filled in; built in Flow 05 |
 | [Kill](#kill) | scope | derived | `kill` entries not yet lifted | whoever its reason lists | built in build plan 1.1 |
-| [Reconcile](#reconcile) | orb | derived | balance reports and actions | the reflex | stated; waiting for settled actions filled in; built in Flow 05 |
+| [Reconcile](#reconcile) | orb | derived | balance reports and actions | code, on each statement | stated; waiting for settled actions filled in; built in Flow 05 |
 | [Host](#host) | machine | in memory | the running process | boot and shutdown | stated; `draining` from the review |
 | [Sandbox](#sandbox) | release, scope and config | in memory | workerd | the spawner | `unhealthy` stated; the rest filled in; built in Flow 03 |
 | [Freshness](#freshness) | thread, assets and interval | derived | `as_of` against the clock | the clock | stated; built in Flow 05 |
@@ -267,7 +267,7 @@ stateDiagram-v2
   open --> down: crash
 ```
 
-`draining` reaches every way in, not only the API: from that moment the reflex and the door open nothing new, while closes and asks still go. **Built in Flow 05.**
+`draining` reaches every way in, not only the API: from that moment the composer and the door open nothing new, while closes and asks still go. **Built in Flow 05.**
 
 Recovery runs in this order. Step 7 is filled in and not modelled.
 
