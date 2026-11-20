@@ -556,7 +556,7 @@ describe("the door bridge", () => {
     const [entry] = actionsOf(db, 1);
     expect(amountOf(entry!)).toBe("500000000000000000");
     expect((entry!.trade as { spot: { qty: { decimals: number } } }).spot.qty.decimals).toBe(18);
-    expect(answer).toEqual({ ask: "ask-1", status: "done", filled: "0.5", trade: entry!.id });
+    expect(answer).toEqual({ ask: "ask-1", status: "done", filled: "0.5", price: 100, trade: entry!.id });
   });
 
   test("qty 0.1234567 on a 6-decimal coin is refused, naming the value, and nothing is sent", async () => {
@@ -596,7 +596,7 @@ describe("the door bridge", () => {
     const answer = await bridge(sell("ask-s", { type: "market", qty: 0.7 }));
     const closes = actionsOf(db, 1).slice(2);
     expect(closes.map((c) => [c.trade_id, amountOf(c)])).toEqual([[a!.id, "500000000000000000"], [b!.id, "200000000000000000"]]);
-    expect(answer).toEqual({ ask: "ask-s", status: "done", filled: "0.7" });
+    expect(answer).toEqual({ ask: "ask-s", status: "done", filled: "0.7", price: 100 });
   });
 
   test("a branch close closes only the trades it names", async () => {
@@ -651,7 +651,7 @@ describe("the door bridge", () => {
     expect(made[0]!.target_id).toBe(stop!.id);
     expect(made[1]!.trade_id).toBe(entry!.id);
     expect(amountOf(made[1]!)).toBe("1000000000000000000");
-    expect(answer).toEqual({ ask: "ask-s", status: "done", filled: "1", trade: entry!.id });
+    expect(answer).toEqual({ ask: "ask-s", status: "done", filled: "1", price: 100, trade: entry!.id });
     expect(await bridge(sell("ask-s", { type: "market" }))).toEqual(answer);
     expect(actionsOf(db, 1).length).toBe(4);
   });
@@ -665,7 +665,7 @@ describe("the door bridge", () => {
     const [entry] = actionsOf(db, 1);
     const answer = await bridge({ id: "ask-close", mission: 1, block: "1", to: "venue", body: { close: "1.1", sell: "everything it holds", trades: [entry!.id] } });
     expect(actionsOf(db, 1).slice(2).map((a) => a.kind)).toEqual(["cancel", "trade"]);
-    expect(answer).toEqual({ ask: "ask-close", status: "done", filled: "1", trade: entry!.id });
+    expect(answer).toEqual({ ask: "ask-close", status: "done", filled: "1", price: 100, trade: entry!.id });
   });
 
   test("a sell of everything whose stop settles later: the sell is minted under its ask then, and answered late", async () => {
@@ -925,6 +925,6 @@ describe("the sell owed after a cancel survives a restart", () => {
     expect(made.map((a) => a.kind)).toEqual(["trade", "trade", "cancel", "trade"]);
     expect(made[3]!.trade_id).toBe(entry!.id);
     expect((db.query("SELECT ask_id FROM actions WHERE id = ?").get(made[3]!.id) as { ask_id: string }).ask_id).toBe("ask-s");
-    expect(await createDoorBridge({ db, trading: after, deploymentId: 1 })({ id: "ask-s", mission: 1, block: "3", to: "venue", body: { via: "venue", order: { side: "sell", type: "market" } } })).toEqual({ ask: "ask-s", status: "done", filled: "1", trade: entry!.id });
+    expect(await createDoorBridge({ db, trading: after, deploymentId: 1 })({ id: "ask-s", mission: 1, block: "3", to: "venue", body: { via: "venue", order: { side: "sell", type: "market" } } })).toEqual({ ask: "ask-s", status: "done", filled: "1", price: 100, trade: entry!.id });
   });
 });
