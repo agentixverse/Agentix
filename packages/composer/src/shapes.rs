@@ -200,6 +200,9 @@ pub struct Idle {}
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Gather {
+    /// The id of the event this cycle is taking: the same id its asks hash, so the host journals each answer against the
+    /// event a replay feeds (runtime "Gather"; tools rule 2).
+    pub event: String,
     pub calls: Vec<Call>,
 }
 

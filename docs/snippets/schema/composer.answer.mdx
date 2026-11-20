@@ -10,6 +10,9 @@
   <ResponseField name="answer" type={"\"gather\""} required>
     It needs these tool answers: the host calls the tools, then calls `answer`.
   </ResponseField>
+  <ResponseField name="event" type={"string"} required>
+    The id of the event this cycle is taking, the same id its asks are made from. The host writes each answer it gathered against it, so a replay can find it.
+  </ResponseField>
   <ResponseField name="calls" type={"object[]"} required>
     The calls to make.
   </ResponseField>

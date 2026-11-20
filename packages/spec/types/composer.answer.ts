@@ -25,6 +25,10 @@ export interface Gather {
    */
   answer: "gather";
   /**
+   * The id of the event this cycle is taking, the same id its asks are made from. The host writes each answer it gathered against it, so a replay can find it.
+   */
+  event: string;
+  /**
    * The calls to make.
    *
    * @minItems 1

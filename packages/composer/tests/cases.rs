@@ -156,7 +156,8 @@ fn event_agrees_with_its_schema() {
 fn answer_agrees_with_its_schema() {
     agrees::<shapes::Answer>("composer.answer", &[
         (json!({ "answer": "idle" }), true),
-        (json!({ "answer": "gather", "calls": [{ "connection": "sma50", "tool": "indicators.sma", "input": {}, "deadline_ms": 2000 }] }), true),
+        (json!({ "answer": "gather", "event": "b1", "calls": [{ "connection": "sma50", "tool": "indicators.sma", "input": {}, "deadline_ms": 2000 }] }), true),
+        (json!({ "answer": "gather", "calls": [{ "connection": "sma50", "tool": "indicators.sma", "input": {}, "deadline_ms": 2000 }] }), false),
         (json!({ "answer": "commit", "save": { "any": "thing" }, "outbox": [{ "id": "k", "mission": 1, "block": "1.2", "to": "venue", "body": {} }], "trace": trace() }), true),
         (json!({ "answer": "commit", "save": {}, "outbox": [], "trace": { "event": "e", "lines": [], "notes": [] }, "extra": 1 }), false),
         (json!({ "answer": "commit", "save": {}, "outbox": [] }), false),

@@ -78,7 +78,7 @@ What the composer's other calls give back: `check(file, surface)`, from `compose
 
 <Threshold />
 
-A tool's answer is not an event. It is gathered inside the cycle that asked for it. The host writes each answer it gathered for a tool that isn't `pure` as a `tool.answered` entry in the mission's journal, so a replay can read it.
+A tool's answer is not an event. It is gathered inside the cycle that asked for it. A `gather` names the id of the event that cycle is taking, in `event`: the same id its asks are made from. The host writes each answer it gathered for a tool that isn't `pure` as a `tool.answered` entry in the journal of each open mission of the deployment, under that event's id, so a replay can find it.
 
 ### Asks
 

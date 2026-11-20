@@ -1,5 +1,5 @@
 //! Red-first tests for 6.7f ("the data plane, and connection modifiers").
-use agentix_composer::{check, load, next, take};
+use agentix_composer::{answer, check, load, next, take};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::PathBuf;
@@ -581,4 +581,25 @@ fn an_orders_schema_check_reads_self_and_selected_blocks() {
         let c: Value = serde_json::from_str(&check(&s.to_string(), &surface().to_string())).unwrap();
         assert!(c["refusals"].as_array().is_some_and(|r| r.iter().any(|r| r["code"] == "order.invalid" && r["pointer"] == "/tree/children/1/fields")), "{sl}: {c}");
     }
+}
+
+#[test]
+fn a_gather_names_the_event_it_is_taking() {
+    // The host journals `tool.answered` against the event a gather names, so a replay can find it (runtime, "Asks").
+    let s = with_sma("data");
+    start(&s, &[1]);
+    let bar = |id: &str, time: i64| json!({ "kind": "data", "id": id, "room": "market.x.bar", "time": time, "body": [{ "close": 1.0 }] });
+    assert!(take(&bar("b1", 60_000).to_string()).is_empty());
+    let first: Value = serde_json::from_str(&next()).unwrap();
+    assert_eq!(first["answer"], "gather", "{first}");
+    assert_eq!(first["event"], "b1", "the gather names the event being taken: {first}");
+    // Asked again, the same gather names the same event.
+    let again: Value = serde_json::from_str(&next()).unwrap();
+    assert_eq!(again["event"], "b1", "{again}");
+    let done: Value = serde_json::from_str(&answer(&json!({ "answers": [{ "connection": "sma", "answered_at": 60_001, "output": { "v": 1.0 } }] }).to_string())).unwrap();
+    assert_eq!(done["answer"], "commit", "{done}");
+    assert!(take(&bar("b2", 120_000).to_string()).is_empty());
+    let second: Value = serde_json::from_str(&next()).unwrap();
+    assert_eq!(second["answer"], "gather", "{second}");
+    assert_eq!(second["event"], "b2", "the next event's gather names its own id: {second}");
 }

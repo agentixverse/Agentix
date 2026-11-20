@@ -2628,6 +2628,10 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             "const": "gather",
             "description": "It needs these tool answers: the host calls the tools, then calls `answer`."
           },
+          "event": {
+            "type": "string",
+            "description": "The id of the event this cycle is taking, the same id its asks are made from. The host writes each answer it gathered against it, so a replay can find it."
+          },
           "calls": {
             "minItems": 1,
             "type": "array",
@@ -2667,6 +2671,7 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
         },
         "required": [
           "answer",
+          "event",
           "calls"
         ],
         "additionalProperties": false,

@@ -472,7 +472,7 @@ impl Program {
             return Answer::Refused(refused.clone());
         }
         if let Some(cycle) = &self.gathering {
-            return Answer::Gather(Gather { calls: cycle.calls.clone() });
+            return Answer::Gather(Gather { event: cycle.event.clone(), calls: cycle.calls.clone() });
         }
         if !self.resend.is_empty() {
             return self.resend_outbox();
@@ -946,9 +946,9 @@ impl Program {
         if cycle.calls.is_empty() {
             return self.finish(cycle);
         }
-        let calls = cycle.calls.clone();
+        let (event, calls) = (cycle.event.clone(), cycle.calls.clone());
         self.gathering = Some(cycle);
-        Answer::Gather(Gather { calls })
+        Answer::Gather(Gather { event, calls })
     }
 
     /// The pass and the commit. Every mission runs once, in the order they started, on the one snapshot. Then each
