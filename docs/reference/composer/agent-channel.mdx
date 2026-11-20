@@ -65,7 +65,7 @@ A block with `asks_scout: "go"` is answered with `fill`, on that block, with `go
 3. An ask and an error are never dropped and wake the scout. An ask ends at its own deadline, or at a restart, whichever comes first. Either way the answer is no, with `timeout`, and the mission's journal records it.
 4. Every note is written as a `block.notified` journal entry. Notes are never merged, counted or dropped.
 5. A note does not wake the scout, even when the scout is down; the scout reads notes when it wants.
-6. Every tool call becomes an event in the mailbox. It waits its turn like a bar does.
+6. Every tool call becomes a `connection` event on `scout` in the mailbox. It waits its turn. A bar does not: the room's newest list replaces the last one.
 7. Every call is checked. The answer lists each block it changed and each it refused, with the reason. A call for a mission that does not exist is refused.
 8. No block tool opens, closes or moves a trade. A block tool changes a block. The block's logic decides. The door checks. The scout's only asks of the door are `close` and `arm_stop`, once the mission is live.
 9. The scout reads threads with the same two verbs as everyone ([rooms](/reference/threads/rooms/overview)).

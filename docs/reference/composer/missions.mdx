@@ -35,7 +35,7 @@ stateDiagram-v2
 ## Rules
 
 1. **An exploration has no fill yet. It is still looking for a trade.** It becomes a run the moment its first fill arrives.
-2. **One exploration per strategy at a time.** The host enforces it: "every 2 seconds" means every 2 seconds, if none of this strategy's missions is still exploring, the host starts one and hands the composer a `mission` event.
+2. **One exploration per strategy at a time.** The host enforces it: "every 2 seconds" means every 2 seconds, if none of this strategy's missions is still exploring, the host starts one and hands the composer a `connection` event on `mission`, with the mission's id in the body.
 3. **A run doesn't hold back the next exploration.** Once an exploration has gone live, the schedule may start another. One strategy can have many runs alive at once.
 4. **A second explorer would only repeat the first.** The same strategy on the same data does the same thing. To make explorations differ, set a value to `scout` with a range ([connections](/reference/composer/connections)).
 5. **The policy is what stops it.** The user sets `max_trades_per_run`, `max_trades_per_day` and `max_out_per_day`, in [the policy](/concepts/policy). A day is the UTC calendar day. Past a cap the door refuses the open, and the host starts no new exploration.
@@ -44,7 +44,7 @@ stateDiagram-v2
 8. **Each mission keeps its own block states and stores.** One runtime holds many missions of one strategy, and none reads another's ([the runtime](/reference/composer/runtime)).
 9. **An exploration ends only when it is stopped:** its deployment is paused or undeployed, a [kill](/reference/laws/kill-switch) covers it, or the host restarts. One that never finds a trade keeps looking.
 10. **A mission is `closing` once a sell of everything it holds is sent to fill now,** by a block, the scout, you, or a `flatten` kill. A resting stop or take profit doesn't make it `closing`. When a resting order fills for everything held, the mission goes from `live` to `closed` in the same commit as the fill. If a sell fills only in part, the mission is `live`.
-11. **A mission's id is minted by the host when it sends the `mission` event,** and a replay takes the ids from the journal's `mission.started` entries.
+11. **A mission's id is minted by the host when it sends the `connection` event on `mission`,** and a replay takes the ids from the journal's `mission.started` entries.
 12. **With `explore: "once"`, the schedule starts one exploration in the deployment's life, and no other.** When that mission closes, the deployment moves to `winding_down` and then `stopped`. The host's schedule enforces it.
 13. **A mission's `started_by` is set once, when it starts,** from the deployment it belongs to. The host writes it, and nothing changes it.
 

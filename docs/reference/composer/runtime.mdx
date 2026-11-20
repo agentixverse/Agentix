@@ -13,7 +13,7 @@ import Rooms from "/snippets/schema/composer.rooms.mdx";
 import Threshold from "/snippets/schema/composer.threshold.mdx";
 import Refusal from "/snippets/schema/composer.refusal.mdx";
 
-<Note>**Built in 6.6a: rules 1 to 8, 10, 12 to 14, 16 and 17.** Door, agent, edit and mission events queue and are never merged or dropped. Room data and clock ticks don't queue: each connection holds its newest message, replaced on arrival. A group under `each` runs a copy per coin, and a block outside the copies sees every coin together. Built in 6.6b: rules 9 and 11 (asks wait, and deadlines on `clock.1s`, a close's included), rule 15 for the file's own checks at load, and the `all` wake round (connections rule 9). The composer-side events of overview rules 11, 13, 14 and 18 (a can't say journaled, a stop placed again, a paused deployment, an error to you) are built against synthetic events; the host sends the real ones in 6.7d, 6.8a and 6.8b. The installed surface is checked at deployment (6.8b). A block sees what the blocks before it in its line wrote in the same pass (rule 4). A `set` is a write, applied when its block passes (rule 4; blocks rule 13), and a copy under `each` reaches the blocks after it once it passes (line rule 2). `load` refuses an `each` inside an `each`, built later. [How to read the spec](/reference/conventions).</Note>
+<Note>**Built in 6.6a: rules 1 to 8, 10, 12 to 14, 16 and 17.** `connection` and `edit` events queue and are never merged or dropped. Room data and clock ticks don't queue: each connection holds its newest message, replaced on arrival. A `scout_state` event doesn't queue: the newest replaces the last. A group under `each` runs a copy per coin, and a block outside the copies sees every coin together. Built in 6.6b: rules 9 and 11 (asks wait, and deadlines on `clock.1s`, a close's included), rule 15 for the file's own checks at load, and the `all` wake round (connections rule 9). The composer-side events of overview rules 11, 13, 14 and 18 (a can't say journaled, a stop placed again, a paused deployment, an error to you) are built against synthetic events; the host sends the real ones in 6.7d, 6.8a and 6.8b. The installed surface is checked at deployment (6.8b). A block sees what the blocks before it in its line wrote in the same pass (rule 4). A `set` is a write, applied when its block passes (rule 4; blocks rule 13), and a copy under `each` reaches the blocks after it once it passes (line rule 2). `load` refuses an `each` inside an `each`, built later. [How to read the spec](/reference/conventions).</Note>
 
 The runtime is the loop that runs a strategy. It takes one event at a time, gathers what the blocks read, runs the tree once, saves the result, and only then sends what the blocks asked for.
 
@@ -21,7 +21,7 @@ The runtime is the loop that runs a strategy. It takes one event at a time, gath
 
 | Part | Is | Holds |
 |---|---|---|
-| Mailbox | a `VecDeque` | `door`, `agent`, `edit` and `mission` events, in the order they arrived |
+| Mailbox | a `VecDeque` | `connection` and `edit` events, in the order they arrived |
 | Held messages | a slot per connection | each connection's newest message, its id and its arrival time, replaced when the next arrives. A clock room holds its newest tick the same way |
 | Held answers | a slot per function, per job | each function's newest answer for each coin it was called for, with when it arrived. A late answer doesn't replace it |
 | Cycle | one event, handled start to finish | nothing of its own. It is the seven steps below |
@@ -44,12 +44,11 @@ Everything that can change the strategy arrives as one of these.
 
 | Kind | From | Example |
 |---|---|---|
-| `data` | a room | a list ending in a bar that just closed |
-| `door` | the door | accepted, refused, filled |
-| `clock` | a clock room, such as `clock.5s` | "5 seconds passed" |
-| `agent` | the scout, through a tool | "fill field `qty` on block 3" |
-| `edit` | the user, in the app | the same, by hand |
-| `mission` | the host, on the strategy's `explore` schedule | "start mission 32". The host sends one only when none of the strategy's missions is exploring and the policy's caps allow a trade. The runtime makes the mission's block states from it, with the id it carries |
+| `data` | a room | a list whose newest item is a bar that just closed |
+| `connection` | a trade connection, `scout`, or `mission` | a door answer (`refused`, `sent`, `unknown`, `resting`, `done`, `failed`); a scout tool call; "start mission 32". The host sends a mission start only when none of the strategy's missions is exploring and the policy's caps allow a trade. The runtime makes the mission's block states from the id in the body |
+| `clock` | a clock room, such as `clock.1s` | "1 second passed". `load` always joins `clock.1s` |
+| `scout_state` | the host | `scout_down` true or false. The newest replaces the last, and it does not queue |
+| `edit` | the user, in the app | the same four tools, by hand |
 
 Every event carries `kind` and `id`; an ask's id is made from the event's (rule 8). Made from `composer.event.schema.json`:
 
@@ -87,20 +86,20 @@ A block never acts. It asks, and the runtime sends.
 
 | Ask | Goes to | Answer comes back as |
 |---|---|---|
-| an order | the door | a `door` event |
-| a message | the scout | an `agent` event, if an answer is wanted |
+| an order | the door | a `connection` event on the trade connection |
+| a message | the scout | a `connection` event on `scout`, if an answer is wanted |
 | `set(selector, property, value)` | the blocks the selector finds ([blocks](/reference/composer/blocks/overview)) | none: it is applied in the same cycle |
 
 ### Where it runs
 
-One WebAssembly program runs per deployment, in workerd. Inside it, each mission has its own block states and stores.
+One WebAssembly program runs per deployment, in workerd. Inside it, each mission has its own block states and stores. `next()` and `answer()` give back `idle`, `gather`, `commit`, or `refused`. On `refused` the host stops that deployment and sends nothing (rule 17).
 
 | Binding | For |
 |---|---|
 | `agentix:bus` | `subscribe` and `call` |
 | `agentix:trade` | asking the door |
 | `agentix:storage` | the commit |
-| the agent channel | messages to and from the scout |
+| `agentix:agent` | messages to and from the scout |
 
 ### Crates
 
@@ -136,7 +135,7 @@ One WebAssembly program runs per deployment, in workerd. Inside it, each mission
 10. **The clock is a room.** The composer never reads the wall clock.
 11. **A deadline is checked on each `clock` event.** The runtime always listens to `clock.1s` for this, whatever the strategy reads. Every open ask has a deadline. One still open past its deadline fails with [`timeout`](/reference/threads/errors). It ends on the first `clock.1s` message at or after its deadline, so up to 1 second late, plus that room's own delay. The measured worst case (spike 1, `packages/composer/tests/spike1_clock.rs`) is about 2.5 seconds late: ticks a second apart, and delivery up to 1.5 seconds, so 1 second of tick plus up to 1.5 seconds of delivery. The owner accepted that on 2026-11-14.
 12. **The newest message is the truth.** A connection holds only its newest message. A message replaced before a cycle read it is never seen, and that is not a gap. The composer keeps no last item per connection to compare against. (The rooms page's listener rules 3 and 4 still bind other listeners, such as reconciliation, until 6.8c.)
-13. **Room data and clock ticks don't queue.** Each connection holds its newest message, replaced on arrival, and a cycle copies what every connection holds when it starts (rule 3). A `door`, `agent`, `edit` or `mission` event queues in arrival order and is never merged or dropped.
+13. **Room data and clock ticks don't queue.** Each connection holds its newest message, replaced on arrival, and a cycle copies what every connection holds when it starts (rule 3). A `connection` event (a door answer, a scout tool call, or a mission start) and an `edit` queue in arrival order and are never merged or dropped. A `scout_state` event does not queue: the newest replaces the last.
 14. **Who an event wakes is known at save.** `Program::references()` lists the names each formula reads, and the listeners map is built from that.
 15. **The strategy is checked at every edit,** and refused with the block's number and the reason. At load, the composer runs the file's own checks, which need no installed surface. The host checks the installed surface before deployment and restart, against the exact surface whose hash it keeps (6.8b); `load` alone can't establish installed names or types.
 
@@ -173,7 +172,7 @@ One hourly bar for SOL, in one cycle.
 6 Commit   states, stores, sol's posted message id = bar 14:00, outbox = [the order]
 7 Send     the order goes to the door
 
-1 Take     door  filled, for 1.2's order
+1 Take     connection  venue  done, for 1.2's order
 2 Store    nothing to store
 3 Gather   nothing to gather
 4 Route    block 1.2, waiting

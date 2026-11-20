@@ -240,8 +240,8 @@ One file per block and per group, so a new block is one new file and nothing els
 | `check(file, surface)` | a strategy file, and the surface: each room's `body` schema, each tool's `input`, `output` and `pure`, and each trading thread's modes, order types and `brackets`, as the installed manifests declare them | passed, or each refusal with its block's number and the reason |
 | `load(file, saved)` | a strategy file, and what was last saved | the rooms to join |
 | `take(event)` | one event | nothing when it is taken (a door, agent, edit or mission event joins the queue; room data and a clock tick replace what their connection holds), or why it wasn't |
-| `next()` | nothing | one of the three answers below |
-| `answer(answers)` | the tool answers that were asked for | one of the three answers below |
+| `next()` | nothing | one of the four answers below |
+| `answer(answers)` | the tool answers that were asked for | one of the four answers below |
 | `threshold(formula, facts)` | one policy threshold and the sector's facts, with no strategy (decision 30) | true, false, or can't say |
 
 | Answer | Means | The host then |
@@ -249,6 +249,7 @@ One file per block and per group, so a new block is one new file and nothing els
 | idle | nothing is waiting | waits for the next event |
 | gather | "I need these tool answers" | calls the tools, then calls `answer` |
 | commit | "save this, then send that" | saves, sends, then calls `next` |
+| refused | the commit is over one write's limit (`commit_too_large`) | stops that deployment and sends nothing; a later `load` resumes from the last save (runtime rule 17) |
 
 ## The steps
 
@@ -719,7 +720,7 @@ Gone after this step:
 
 Exists after this step:
 - The composer's event carries the deployment's state (deployed, paused, winding down), so overview rule 14 runs exits only when paused or winding down; 6.6b built the guard on synthetic events.
-- `packages/sandbox/src/bindings/composer.js`: does the composer's talking. It joins the rooms `load` returns and hands each message to `take`; on `gather` it calls the tools and calls `answer`; on `commit` it writes the commit through `agentix:storage`, then sends: orders to the door through `agentix:trade`, messages to the journal as `block.*` entries, `close_failed` to the host (runtime "Where it runs"; composer/overview.2, .4). Every non-`pure` tool answer it gathered is written as `tool.answered` in the mission's journal, so a later replay can read it (journal "The narrative types", `tool.answered`).
+- `packages/sandbox/src/bindings/composer.js`: does the composer's talking. It joins the rooms `load` returns and hands each message to `take`; on `gather` it calls the tools and calls `answer`; on `commit` it writes the commit through `agentix:storage`, then sends: orders to the door through `agentix:trade`, messages to the journal as `block.*` entries, `close_failed` to the host (runtime "Where it runs"; composer/overview.2, .4). On `refused` it stops that deployment and sends nothing (runtime rule 17; `next` and `answer` in "The composer's calls"). Every non-`pure` tool answer it gathered is written as `tool.answered` in the mission's journal, so a later replay can read it (journal "The narrative types", `tool.answered`).
 - The composer packaged like a thread: one release with a manifest granting `agentix:bus`, `agentix:trade`, `agentix:storage` and the agent channel; one program per deployment, in workerd (composer/overview.2, .4).
 - At restart: stores and states from the last commit, the outbox sent, each room joined again, open trades asked from the door, and a mission still exploring closed by the host with the scout's open asks ending in `timeout` (runtime "Cases": "The composer dies between Commit and Send", "It restarts while a mission is still exploring", "It dies before Commit", "It restarts").
 - The schedule: on each tick of the strategy file's `explore`, if none of the deployment's missions is `exploring` and the door's pre-check of the caps passes, the host mints a mission id, writes `mission.started` and hands the composer a `mission` event (missions.2, missions.3, missions.5; runtime "Events", the `mission` row).
