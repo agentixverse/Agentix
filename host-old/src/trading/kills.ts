@@ -49,6 +49,8 @@ export const REASONS = {
   keeps_lying: { raisedBy: ["host"], scopes: ["orb"], levels: ["reduce"], lifter: "condition" },
   /** A fill for an action already final: money may have moved, so you look. */
   fill_for_final: { raisedBy: ["host"], scopes: ["orb"], levels: ["reduce"], lifter: "you" },
+  /** A close failed 3 times: no new risk on the mission until you look. */
+  close_failed: { raisedBy: ["host"], scopes: ["mission"], levels: ["reduce"], lifter: "you" },
   /** You undeployed a strategy, or took your trust from what it reads: no new entries. It lifts when it stops. */
   wound_down: { raisedBy: ["user"], scopes: ["strategy"], levels: ["reduce", "flatten"], lifter: "condition" },
   /** You stopped trusting a release: it stays up only to close. It lifts when nothing is open on any orb that runs it. */

@@ -9,6 +9,7 @@ import { fillLegs, post } from "../src/trading/books";
 import { admitClose, admitStop, checkStart, Refused } from "../src/trading/door";
 import { append, type By } from "../src/trading/journal";
 import { type Act, KillRefused, killsOver, type Level, levelOf, liftKill, missionTarget, orbTarget, raiseKill, refusal, standingKills } from "../src/trading/kills";
+import { openIssues, syncIssues } from "../src/reflex/adjustments";
 import { actionsOf, getMission } from "../src/trading/positions";
 
 const MANIFEST = readFileSync(join(import.meta.dir, "fixtures/fault-threads/fault-dex/agx.json"), "utf8");
@@ -217,6 +218,28 @@ describe("an outside assistant", () => {
     expect(k.by).toBe("compliance");
     expect(() => liftKill(db, 1, k.id, "no", by, "asLifter")).toThrow("never start them again");
     expect(() => raiseKill(db, 1, { reason: "pressed", scope: { kind: "orb", id: 1 }, level: "flatten", why: "x" }, by)).toThrow(KillRefused);
+  });
+});
+
+describe("close_failed", () => {
+  // proves: laws/kill-switch registry close_failed; composer/overview.19; reconciliation.1
+  test("raising close_failed on a mission sets reduce on that mission only, opens an issue, isn't lifted by the host, and is lifted by the user", () => {
+    const { db, over } = world();
+    const k = raiseKill(db, 1, { reason: "close_failed", scope: { kind: "mission", id: 1 }, why: "close failed 3 times" }, HOST);
+    expect(k.level).toBe("reduce");
+    expect([over(1), over(2), over(3)]).toEqual(["reduce", null, null]);
+    syncIssues(db, 1);
+    const issues = openIssues(db, 1);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({ kind: "close_failed", mission_id: 1 });
+    expect(() => liftKill(db, 1, k.id, "clear", HOST, "conditionMet")).toThrow(KillRefused);
+    expect(() => liftKill(db, 1, k.id, "done", HOST, "asLifter")).toThrow(KillRefused);
+    expect(liftKill(db, 1, k.id, "you looked", USER, "asLifter")).toBe(true);
+    expect(standingKills(db, 1)).toEqual([]);
+    // One raise is enough: a second report of the same mission does not raise a second kill.
+    raiseKill(db, 1, { reason: "close_failed", scope: { kind: "mission", id: 1 }, why: "close failed 3 times" }, HOST);
+    raiseKill(db, 1, { reason: "close_failed", scope: { kind: "mission", id: 1 }, why: "close failed 3 times" }, HOST);
+    expect(standingKills(db, 1)).toHaveLength(1);
   });
 });
 
