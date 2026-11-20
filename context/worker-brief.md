@@ -34,7 +34,7 @@ A command that runs longer than about 10 seconds goes to the background and your
 2. Call T3 Code's **`schedule_task`** (`mcp_t3-code_schedule_task`) with `bindToCurrentThread: true` and `schedule: { type: "once", runAt: "<ISO-8601 UTC, about 60 s ahead>" }`, and a prompt that says what to check, for example: "check task-NNN and /tmp/claude-501/w<n>-<name>.log; if done, carry on with <step>; if not, schedule_task once more in 60 s".
 3. End your turn. The woken turn has full approval for shell commands and file reads.
 4. On each wake-up, check the command (`manage_task status`, the log). Done: read it and carry on. Not done: schedule the next check-in and end the turn.
-5. When your work is finished, delete any check-ins still pending.
+5. **Clean up your check-ins.** A one-time check-in stays listed after it fires, so at each wake-up delete the one that woke you (`mcp_t3-code_delete_scheduled_task` with its `scheduledTaskId`; `list_scheduled_tasks` shows yours by `boundThreadId`), and before your final report delete every check-in still listed for your thread.
 
 **Never use Antigravity's own `schedule`.** It wakes you outside a T3 turn, where every permission request fails and is reported as "user denied".
 
