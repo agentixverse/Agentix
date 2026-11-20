@@ -73,6 +73,8 @@ export const missionMachine = machine("mission", {
   closed: [],
 });
 export type MissionState = (typeof missionMachine.states)[number];
+/** Not closed yet: its blocks still run, and what it reads is its own. */
+export const MISSION_OPEN = missionMachine.states.filter((s) => !missionMachine.final.includes(s));
 /** Holding a position, so its exits run. */
 export const MISSION_HOLDING: readonly MissionState[] = ["live", "closing"];
 /** States in which a mission may take an entry trade. */
@@ -93,6 +95,8 @@ export type DeploymentState = (typeof deploymentMachine.states)[number];
 export const DEPLOYMENT_WATCHED: readonly DeploymentState[] = ["deployed", "paused", "winding_down"];
 /** Approved and not being wound down. */
 export const DEPLOYMENT_RUNNING: readonly DeploymentState[] = ["deployed", "paused"];
+/** Held back: no new entry starts, and the exits still run. The composer is told which. */
+export const DEPLOYMENT_HELD: readonly DeploymentState[] = ["paused", "winding_down"];
 /** What stopping its orb winds down. */
 export const DEPLOYMENT_WINDABLE = deploymentMachine.into("winding_down");
 

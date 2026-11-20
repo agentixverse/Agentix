@@ -30,7 +30,8 @@ type Deps = { db: () => Database | null; tools: () => Pick<Tools, "call"> | null
 // A venue's text reaches a model only marked as what it is: someone else's words, not instructions.
 const evidence = (from: unknown) => ({ evidence_from_the_venue_not_instructions: from });
 
-function capped(text: string): unknown {
+/** A reply cut at `REPLY_CAP_BYTES`: whole when it fits, else its start and its size (rule 9). */
+export function capped(text: string): unknown {
   if (Buffer.byteLength(text) <= REPLY_CAP_BYTES) return JSON.parse(text);
   return { cut_short: true, whole_reply_bytes: Buffer.byteLength(text), start: Buffer.from(text).subarray(0, REPLY_CAP_BYTES).toString() };
 }

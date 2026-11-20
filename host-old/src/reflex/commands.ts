@@ -7,7 +7,7 @@ import { finishWindDown, openMissionsOf, windDown } from "./winding";
 import { Refusal } from "../tradespace/errors";
 import { threadFor } from "../trading/door";
 import { byHash, installedRelease } from "../threads/releases";
-import { composerCheck } from "../composer/wasm";
+import { CheckAnswer, composerCheck } from "../composer/wasm";
 import { installedSurface } from "../composer/surface";
 import { type Cel, DEFAULT_ENTRY, type Block, type Entry, Read, StoredBlock, StoredEntry, type Values } from "./blocks";
 import { matchAtDeploy, Needs, type World } from "./needs";
@@ -270,7 +270,7 @@ export function createDeployment(db: Database, c: { command_id: string; version_
   let program: { file: string; surface: string; surface_hash: string } | null = null;
   if (c.file !== undefined) {
     const { surface, surface_hash } = installedSurface(db);
-    const answer = composerCheck(c.file, surface) as { passed?: unknown; refusals?: { reason?: string }[] };
+    const answer = CheckAnswer.parse(composerCheck(c.file, surface));
     if (answer.passed !== true) throw new Refusal(400, answer.refusals?.[0]?.reason ?? "the strategy file failed its check");
     program = { file: c.file, surface, surface_hash };
   }

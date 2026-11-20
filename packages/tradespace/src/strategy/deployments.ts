@@ -6,6 +6,7 @@
  * Asks:    —
  * Today:   host-old/src/reflex/commands.ts
  * Today:   host-old/src/reflex/winding.ts
+ * Today:   host-old/src/composer/store.ts (a composer deployment's save, written at each commit)
  * Was:     services/strategy/compile-service.ts (deploy, undeploy)
  * Was:     services/trading/mission-population.ts
  * Was:     services/strategy/compile-service.ts (fill-ins: what you didn't say, chosen and listed for your approval)

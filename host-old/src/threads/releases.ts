@@ -1,12 +1,13 @@
 import type { Database } from "bun:sqlite";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { canonicalHash, move, sha256, sqlList } from "@agentix/kernel";
+import { canonicalHash, move, rows, sha256, sqlList } from "@agentix/kernel";
 import { Refusal } from "../tradespace/errors";
 import { RELEASE_REVOKED, releaseMachine, type ReleaseState } from "../lifecycle/machines";
 import { Manifest, asksForNothingNew, parseStored, releasedRooms } from "./manifest";
 import { scan, type ScanReport } from "./scan";
-import { composerCheck } from "../composer/wasm";
+import { z } from "zod";
+import { CheckAnswer, composerCheck } from "../composer/wasm";
 import { surfaceWith } from "../composer/surface";
 
 type Log = (event: string, detail?: Record<string, unknown>) => void;
@@ -253,11 +254,11 @@ export function admit(
 
   // A release that would break a stored strategy file waits: the deployment keeps running
   // on the surface it was checked against (build plan 6.8b, Q4).
-  const stored = db.query("SELECT id, file FROM deployments WHERE file IS NOT NULL AND state != 'stopped'").all() as { id: number; file: string }[];
+  const stored = rows(z.object({ id: z.number(), file: z.string() }), db.query("SELECT id, file FROM deployments WHERE file IS NOT NULL AND state != 'stopped'").all());
   if (stored.length) {
     const next = surfaceWith(db, manifest);
     for (const d of stored) {
-      const answer = composerCheck(d.file, next.surface) as { passed?: unknown; refusals?: { reason?: string }[] };
+      const answer = CheckAnswer.parse(composerCheck(d.file, next.surface));
       if (answer.passed !== true) {
         log("thread-waiting", {
           name: manifest.name,

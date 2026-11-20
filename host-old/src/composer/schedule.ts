@@ -31,19 +31,21 @@ export function beginExploration(db: Database, c: { deploymentId: number; comman
   const dep = row(Deployment, db.query("SELECT id, sector_id, orb_id, version_id, state FROM deployments WHERE id = ?").get(c.deploymentId));
   if (!dep) throw new Refusal(404, `no deployment ${c.deploymentId}`);
   if (dep.state !== "deployed") throw new Refusal(409, `deployment ${c.deploymentId} is ${dep.state}, so it starts nothing`);
-  const seen = db.query("SELECT id FROM missions WHERE command_id = ?").get(c.commandId) as { id: number } | null;
-  if (seen) return { mission: getMission(db, seen.id)!, created: false };
+  const seenOf = () => row(z.object({ id: z.number() }), db.query("SELECT id FROM missions WHERE command_id = ?").get(c.commandId));
   const program = deploymentProgram(db, dep.id);
   if (!program) throw new Refusal(409, `deployment ${c.deploymentId} has no strategy file`);
   const thread = threadFor(db, dep.orb_id, "trade");
   const hash = canonicalHash({ deployment: dep.id, command: c.commandId });
-  const mission = db.transaction(() => {
-    const inserted = db
+  // The repeat is read inside the transaction that inserts, so two of the same command at once make one mission.
+  const begun = db.transaction(() => {
+    const seen = seenOf();
+    if (seen) return { mission: getMission(db, seen.id)!, created: false };
+    const inserted = row(z.object({ id: z.number() }), db
       .query(
         `INSERT INTO missions (sector_id, orb_id, thread_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at)
          VALUES (?, ?, ?, ?, ?, 'host', 'exploring', ?, ?, ?) RETURNING id`
       )
-      .get(dep.sector_id, dep.orb_id, thread.id, dep.id, dep.version_id, c.commandId, hash, Date.now()) as { id: number };
+      .get(dep.sector_id, dep.orb_id, thread.id, dep.id, dep.version_id, c.commandId, hash, Date.now()))!;
     append(db, {
       sector_id: dep.sector_id,
       mission_id: inserted.id,
@@ -52,9 +54,9 @@ export function beginExploration(db: Database, c: { deploymentId: number; comman
       cause: c.commandId,
       content: { deployment_id: dep.id, version: String(dep.version_id ?? "0"), lane: {} },
     });
-    return getMission(db, inserted.id)!;
+    return { mission: getMission(db, inserted.id)!, created: true };
   }).immediate();
-  return { mission, created: true };
+  return begun;
 }
 
 /** The `mission` connection event for a mission, for the binding to hand the program. */
@@ -84,7 +86,7 @@ export function tickExplorations(db: Database, now = Date.now()): number[] {
       if (!program) continue;
       let explore: unknown;
       try {
-        explore = (JSON.parse(program.file) as { explore?: unknown }).explore;
+        explore = z.looseObject({ explore: z.unknown() }).parse(JSON.parse(program.file)).explore;
       } catch {
         continue;
       }

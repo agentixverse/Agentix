@@ -9,6 +9,8 @@ import { issuesList } from "../src/reflex/adjustments";
 import { prepareRestartSave, startProgram, type RunningProgram } from "../src/composer/runtime";
 import { answerLater, createDoorBridge } from "../src/composer/door-bridge";
 import { ThreadUnavailable } from "../src/sandbox/sandboxes";
+import { readMissionJournal } from "../src/trading/journal";
+import { CONTENT } from "@agentix/spec";
 import { deploymentProgram } from "../src/composer/store";
 import { parseComposerBindings, spawnComposer, type ComposerHandle } from "../src/sandbox/composer-spawn";
 import { standingKills } from "../src/trading/kills";
@@ -446,8 +448,9 @@ describe("the program", () => {
       tail += new TextDecoder().decode(value);
       port = Number(/"port":(\d+)/.exec(tail)?.[1] ?? 0);
     }
+    // The host's log is kept, so a step that never comes says what the composer did instead.
     void (async () => {
-      while (!(await reader.read()).done);
+      for (let r = await reader.read(); !r.done; r = await reader.read()) tail += new TextDecoder().decode(r.value);
     })();
     const token = readFileSync(join(dir, "api.token"), "utf8");
     const call = async (method: string, path: string, body?: unknown) => {
@@ -458,13 +461,14 @@ describe("the program", () => {
       });
       return { status: res.status, body: (await res.json()) as any };
     };
+    let seen: unknown = null;
     const until = async (check: () => Promise<boolean>, what: string, ms = 15_000) => {
       const end = Date.now() + ms;
       while (Date.now() < end) {
         if (await check()) return;
         await Bun.sleep(50);
       }
-      throw new Error(`never: ${what}`);
+      throw new Error(`never: ${what}; last seen ${JSON.stringify(seen)}\n${tail.split("\n").slice(-40).join("\n")}`);
     };
 
     const sector = (await call("POST", "/sectors", { command_id: `s-${Date.now()}`, name: "Desk", mode: "paper" })).body;
@@ -511,14 +515,18 @@ describe("the program", () => {
       await until(async () => {
         const m = db.query("SELECT id, started_by FROM missions WHERE deployment_id = ? ORDER BY id LIMIT 1").get(depRes.body.id) as { id: number; started_by: string } | null;
         if (!m || m.started_by !== "host") return false;
-        const a = db.query("SELECT id, started_by FROM actions WHERE mission_id = ? AND started_by = 'composer' LIMIT 1").get(m.id);
-        const f = db.query("SELECT 1 FROM journal WHERE mission_id = ? AND type = 'fill' LIMIT 1").get(m.id);
-        return Boolean(a && f && positionOf(db, m.id) > 0n);
-      }, "composer mission, action, fill, and position");
+        // The buy is the composer's first action, and its own fill is the proof. The stop placed after it can fill at
+        // once on fault-dex and close the mission, so a position read at one moment is a race, not a check.
+        const a = db.query("SELECT id, started_by FROM actions WHERE mission_id = ? AND started_by = 'composer' ORDER BY created_at, rowid LIMIT 1").get(m.id) as { id: string } | null;
+        const f = a && db.query("SELECT 1 FROM journal WHERE mission_id = ? AND type = 'fill' AND json_extract(content, '$.action_id') = ? LIMIT 1").get(m.id, a.id);
+        seen = { mission: m.id, action: a, fill: Boolean(f), actions: db.query("SELECT state, reason FROM actions WHERE mission_id = ?").all(m.id), journal: db.query("SELECT type FROM journal WHERE mission_id = ? ORDER BY seq DESC LIMIT 5").all(m.id) };
+        return Boolean(a && f);
+      }, "the composer's buy, filled");
 
       const mission = db.query("SELECT id, started_by FROM missions WHERE deployment_id = ? ORDER BY id LIMIT 1").get(depRes.body.id) as { id: number; started_by: string };
       expect(mission.started_by).toBe("host");
-      expect(positionOf(db, mission.id)).toBeGreaterThan(0n);
+      const buy = db.query("SELECT trade FROM actions WHERE mission_id = ? AND started_by = 'composer' ORDER BY created_at, rowid LIMIT 1").get(mission.id) as { trade: string };
+      expect(JSON.parse(buy.trade).spot).toMatchObject({ side: "buy", qty: { amount: "5000000000000000000", decimals: 18 } });
 
       // Undeploy and verify the program stops (no new mission on the next tick).
       const undep = await call("POST", `/deployments/${depRes.body.id}/undeploy`, { close: false });
@@ -763,5 +771,78 @@ describe("the door bridge", () => {
     programs.push(second);
     expect(actionsOf(db, 1).length).toBe(1);
     expect(actionsOf(db, 1)[0]!.started_by).toBe("composer");
+  }, 30_000);
+});
+
+describe("tool.answered", () => {
+  test("a gathered answer of a tool that isn't pure is journaled on each open mission, with its input and the schema's content", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "agentix-composer-tool-"));
+    dirs.push(dir);
+    const strategy = simpleStrategy() as any;
+    strategy.connections.sma = { function: "paper-dex.sma", when: "bars", deadline: "2s", input: "{'values': bars.body.map(b, b.close)}" };
+    const db = testDb(strategy);
+    // A whole surface, so the check before load passes: the room's bar, the tool that isn't pure, and the trade thread.
+    const surface = {
+      rooms: { "market.x.bar": { body: { type: "object", properties: { close: { type: "number" } }, required: ["close"] } } },
+      tools: { "paper-dex.sma": { input: { type: "object", properties: { values: { type: "array", items: { type: "number" } } }, required: ["values"] }, output: { type: "number" }, pure: false } },
+      trading: { binance: { spot: { order_types: ["market", "stop_loss"] } } },
+    };
+    db.query("UPDATE deployments SET surface = ? WHERE id = 1").run(JSON.stringify(surface));
+    const calls: unknown[] = [];
+    const prog = await startProgram({
+      db,
+      deploymentId: 1,
+      sectorId: 1,
+      orbId: 1,
+      dataDir: dir,
+      sendDoorAsk: createDoorBridge({ db, trading: realTrading(db), deploymentId: 1 }),
+      callTool: async (call) => {
+        calls.push(call);
+        return { output: 42 };
+      },
+    });
+    programs.push(prog);
+    insertMission(db, 1, "exploring");
+    insertMission(db, 2, "exploring");
+    await prog.deliver({ kind: "connection", id: "m-start-1", connection: "mission", body: { mission: 1 } });
+    await prog.deliver({ kind: "connection", id: "m-start-2", connection: "mission", body: { mission: 2 } });
+    await prog.deliver({ kind: "data", id: "bar-1", room: "market.x.bar", body: [{ close: -1 }], time: 60_000 });
+    expect(calls.length).toBeGreaterThan(0);
+    // The content against `journal.tool-answered`'s own branch (CONTENT is read from it); the host's journal reader gives
+    // no `deployment_id` on any entry yet, so the head is checked field by field.
+    for (const mission of [1, 2]) {
+      const answered = readMissionJournal(db, mission).filter((e) => e.type === "tool.answered");
+      expect(answered.length).toBe(calls.length);
+      for (const e of answered) {
+        expect(CONTENT["tool.answered"].safeParse(e.content).success).toBe(true);
+        expect(e).toMatchObject({ mission_id: mission, type: "tool.answered", by: { kind: "composer" } });
+        expect(e.content).toEqual({ connection: "sma", tool: "paper-dex.sma", input: { values: [-1] }, answer: 42 });
+        expect(e.cause).toMatch(/^(.+:)?sma:paper-dex\.sma:[0-9a-f]{64}$/);
+      }
+    }
+  }, 30_000);
+});
+
+describe("the surface check before load", () => {
+  const narrow = JSON.stringify({ trading: { binance: { spot: { order_types: ["market"] } } } });
+  const start = (db: Database, dir: string) => startProgram({ db, deploymentId: 1, sectorId: 1, orbId: 1, dataDir: dir, sendDoorAsk: createDoorBridge({ db, trading: realTrading(db), deploymentId: 1 }) });
+
+  test("a stored surface that no longer fits the file stops the program before load, on start", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "agentix-composer-surface-"));
+    dirs.push(dir);
+    const db = testDb();
+    db.query("UPDATE deployments SET surface = ? WHERE id = 1").run(narrow);
+    await expect(start(db, dir)).rejects.toThrow("binance doesn't declare the order type stop_loss for spot");
+    expect(readProg(db, 1)?.save).toBeNull();
+  });
+
+  test("and on restart, once the surface it was checked against has changed", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "agentix-composer-surface-restart-"));
+    dirs.push(dir);
+    const db = testDb();
+    const first = await start(db, dir);
+    await first.stop();
+    db.query("UPDATE deployments SET surface = ? WHERE id = 1").run(narrow);
+    await expect(start(db, dir)).rejects.toThrow("composer check refused deployment 1");
   }, 30_000);
 });

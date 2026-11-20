@@ -14,7 +14,7 @@ export function surfaceOf(manifests: Manifest[]): { surface: string; surface_has
   for (const m of manifests) {
     for (const [pattern, body] of releasedRooms(m)) rooms[pattern] = { body };
     for (const [tool, t] of Object.entries(m.tools ?? {})) {
-      tools[`${m.name}.${tool}`] = { input: t.input, output: t.output, pure: (t as { pure?: unknown }).pure };
+      tools[`${m.name}.${tool}`] = { input: t.input, output: t.output, pure: "pure" in t ? t.pure : undefined };
     }
     if (m.capabilities.trade) {
       trading[m.name] = Object.fromEntries(

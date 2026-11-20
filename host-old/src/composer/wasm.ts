@@ -1,42 +1,54 @@
 // The deploy-time check (build plan 6.8b, Q1): the composer's `composer_check`, run in
 // Bun. The module imports nothing, so one instance serves every check in this process.
 import { existsSync, readFileSync } from "node:fs";
+import { z } from "zod";
 
-let instance: WebAssembly.Instance | null = null;
+const fn = <F>() => z.custom<F>((f) => typeof f === "function");
+// The module's exports, checked once when it loads: its memory and the three calls the host makes.
+const Exports = z.object({
+  memory: z.instanceof(WebAssembly.Memory),
+  composer_alloc: fn<(len: number) => number>(),
+  composer_free: fn<(ptr: number, len: number) => void>(),
+  composer_check: fn<(filePtr: number, fileLen: number, surfacePtr: number, surfaceLen: number) => bigint>(),
+});
+type Exports = z.infer<typeof Exports>;
 
-function loaded(): WebAssembly.Instance {
+let instance: Exports | null = null;
+
+function loaded(): Exports {
   if (!instance) {
     const path = new URL("../../../packages/composer/dist/composer.wasm", import.meta.url);
     if (!existsSync(path)) throw new Error(`composer.wasm is missing at ${path}: run bun run build:composer`);
-    instance = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(path)), {});
+    instance = Exports.parse(new WebAssembly.Instance(new WebAssembly.Module(readFileSync(path)), {}).exports);
   }
   return instance;
 }
 
-function writeStr(inst: WebAssembly.Instance, s: string): [number, number] {
+function writeStr(inst: Exports, s: string): [number, number] {
   const bytes = new TextEncoder().encode(s);
-  const alloc = inst.exports.composer_alloc as (len: number) => number;
-  const ptr = alloc(bytes.length);
-  new Uint8Array((inst.exports.memory as WebAssembly.Memory).buffer).set(bytes, ptr);
+  const ptr = inst.composer_alloc(bytes.length);
+  new Uint8Array(inst.memory.buffer).set(bytes, ptr);
   return [ptr, bytes.length];
 }
 
-function readAnswer(inst: WebAssembly.Instance, r: bigint): unknown {
+function readAnswer(inst: Exports, r: bigint): unknown {
   const ptr = Number(r >> 32n);
   const len = Number(r & 0xffffffffn);
-  const text = new TextDecoder().decode(new Uint8Array((inst.exports.memory as WebAssembly.Memory).buffer, ptr, len));
-  (inst.exports.composer_free as (ptr: number, len: number) => void)(ptr, len);
+  const text = new TextDecoder().decode(new Uint8Array(inst.memory.buffer, ptr, len));
+  inst.composer_free(ptr, len);
   return JSON.parse(text);
 }
+
+/** What `composer_check` answers: whether the file passed, and why not. */
+export const CheckAnswer = z.looseObject({ passed: z.unknown().optional(), refusals: z.array(z.looseObject({ reason: z.string().optional() })).optional() });
 
 /** Runs `composer_check(file, surface)` and returns its parsed JSON. */
 export function composerCheck(file: string, surface: string): unknown {
   const inst = loaded();
   const [filePtr, fileLen] = writeStr(inst, file);
   const [surfacePtr, surfaceLen] = writeStr(inst, surface);
-  const check = inst.exports.composer_check as (filePtr: number, fileLen: number, surfacePtr: number, surfaceLen: number) => bigint;
-  const out = readAnswer(inst, check(filePtr, fileLen, surfacePtr, surfaceLen));
-  (inst.exports.composer_free as (ptr: number, len: number) => void)(filePtr, fileLen);
-  (inst.exports.composer_free as (ptr: number, len: number) => void)(surfacePtr, surfaceLen);
+  const out = readAnswer(inst, inst.composer_check(filePtr, fileLen, surfacePtr, surfaceLen));
+  inst.composer_free(filePtr, fileLen);
+  inst.composer_free(surfacePtr, surfaceLen);
   return out;
 }

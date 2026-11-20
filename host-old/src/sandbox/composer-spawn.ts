@@ -37,18 +37,24 @@ export function parseComposerBindings(raw: readonly string[]): ComposerBindingNa
 
 export type ComposerHandlers = Record<ComposerBindingName, (payload: unknown) => Promise<unknown> | unknown>;
 
-export type ComposerRooms = { rooms: { room: string; last: number }[] };
-export type ComposerAnswer =
-  | { answer: "idle" }
-  | { answer: "gather"; calls: { connection: string; tool: string; input: unknown; deadline_ms: number }[] }
-  | {
-      answer: "commit";
-      save: unknown;
-      outbox: { id: string; mission: number; block: string; block_id?: string; to: string; body: unknown }[];
-      trace: { event: string; lines: unknown[]; notes: string[] };
-      close_failed?: { mission: number; block: string; ask: string; tries: number; reason: string }[];
-    }
-  | { answer: "refused"; error: string; reason: string; bytes: number; limit: number };
+// What the program answers, read as the composer's shapes (`packages/composer/src/shapes.rs`): `Answer`, and `load`'s rooms.
+export const ComposerRooms = z.object({ rooms: z.array(z.object({ room: z.string(), last: z.number() })), refused: z.array(z.string()).optional() });
+export type ComposerRooms = z.infer<typeof ComposerRooms>;
+const Call = z.object({ connection: z.string(), tool: z.string(), input: z.unknown(), deadline_ms: z.number() });
+const Ask = z.object({ id: z.string(), mission: z.number(), block: z.string(), block_id: z.string().optional(), to: z.string(), body: z.unknown() });
+export const ComposerAnswer = z.discriminatedUnion("answer", [
+  z.object({ answer: z.literal("idle") }),
+  z.object({ answer: z.literal("gather"), event: z.string().optional(), calls: z.array(Call) }),
+  z.object({
+    answer: z.literal("commit"),
+    save: z.unknown(),
+    outbox: z.array(Ask),
+    trace: z.object({ event: z.string(), lines: z.array(z.unknown()), notes: z.array(z.string()) }),
+    close_failed: z.array(z.object({ mission: z.number(), block: z.string(), ask: z.string(), tries: z.number(), reason: z.string() })).optional(),
+  }),
+  z.object({ answer: z.literal("refused"), error: z.string(), reason: z.string(), bytes: z.number(), limit: z.number() }),
+]);
+export type ComposerAnswer = z.infer<typeof ComposerAnswer>;
 
 export type ComposerHandle = {
   deploymentId: number;
@@ -64,11 +70,10 @@ export type ComposerHandle = {
 };
 
 async function unixFetch(socket: string, path: string, body?: unknown): Promise<unknown> {
-  const res = await fetch(`http://composer${path}`, {
-    unix: socket,
-    method: body === undefined ? "GET" : "POST",
-    ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
-  } as RequestInit);
+  const res =
+    body === undefined
+      ? await fetch(`http://composer${path}`, { unix: socket })
+      : await fetch(`http://composer${path}`, { unix: socket, method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const text = await res.text();
   if (!res.ok) throw new Error(`composer ${path} (${res.status}): ${text}`);
   return text ? JSON.parse(text) : null;
@@ -114,8 +119,9 @@ export async function spawnComposer(opts: {
   const hostServer = Bun.serve({
     unix: hostSocket,
     async fetch(req) {
-      const name = new URL(req.url).pathname.slice(1) as ComposerBindingName;
-      if (!bindings.includes(name)) return new Response(`binding ${name} not granted`, { status: 403 });
+      const asked = new URL(req.url).pathname.slice(1);
+      const name = bindings.find((b) => b === asked);
+      if (!name) return new Response(`binding ${asked} not granted`, { status: 403 });
       try {
         const payload = await req.json();
         const result = await opts.handlers[name](payload);
@@ -159,10 +165,10 @@ export async function spawnComposer(opts: {
     dir,
     bindings,
     check: (file, surface) => unixFetch(socket, "/check", { file, surface }),
-    load: async (file, saved, surface = "") => (await unixFetch(socket, "/load", { file, saved, surface })) as ComposerRooms,
+    load: async (file, saved, surface = "") => ComposerRooms.parse(await unixFetch(socket, "/load", { file, saved, surface })),
     take: (event) => unixFetch(socket, "/take", { event }),
-    next: async () => (await unixFetch(socket, "/next")) as ComposerAnswer,
-    answer: async (answers) => (await unixFetch(socket, "/answer", { answers })) as ComposerAnswer,
+    next: async () => ComposerAnswer.parse(await unixFetch(socket, "/next")),
+    answer: async (answers) => ComposerAnswer.parse(await unixFetch(socket, "/answer", { answers })),
     callBinding: (name, payload) => unixFetch(socket, `/binding/${name}`, payload),
     async stop() {
       if (stopped) return;

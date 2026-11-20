@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { row, rows } from "@agentix/kernel";
+import { row, rows, sqlList } from "@agentix/kernel";
+import { DEPLOYMENT_WATCHED } from "../lifecycle/machines";
 import type { BlockToolName } from "../agents/scout";
 import type { Rooms } from "../infrastructure/rooms";
 import { getMission } from "../trading/positions";
@@ -78,7 +79,7 @@ export function createComposerManager(deps: {
     if (!d) return;
     const active = rows(
       ActiveDep,
-      d.query("SELECT id, sector_id, orb_id, state FROM deployments WHERE file IS NOT NULL AND state IN ('deployed', 'paused', 'winding_down')").all()
+      d.query(`SELECT id, sector_id, orb_id, state FROM deployments WHERE file IS NOT NULL AND state IN ${sqlList(DEPLOYMENT_WATCHED)}`).all()
     );
     const activeIds = new Set(active.map((a) => a.id));
     for (const [id, prog] of [...running.entries()]) {

@@ -240,13 +240,13 @@ export function createTrading(deps: {
   const afterCancel = new Map<string, { missionId: number; ask: AskRef; by: By; sell: { qty?: bigint; coin?: AssetList } | { trades: readonly string[] } }>();
 
   function recorded(d: Database, a: Action) {
-    const stamped = d.query("SELECT ask_id, ask_to FROM actions WHERE id = ?").get(a.id) as { ask_id: string | null; ask_to: string | null } | null;
+    const stamped = row(z.object({ ask_id: z.string().nullable(), ask_to: z.string().nullable() }), d.query("SELECT ask_id, ask_to FROM actions WHERE id = ?").get(a.id));
     if (a.mission_id !== null && stamped?.ask_id && stamped.ask_to) {
       for (const listen of askListeners) listen(a.mission_id, { id: stamped.ask_id, to: stamped.ask_to });
     }
     // A stop a sell's cancel was waiting on has settled: the sell goes now, under its ask.
-    const waiting = d.query("SELECT DISTINCT ask_id FROM actions WHERE kind = 'cancel' AND target_id = ? AND ask_id IS NOT NULL").all(a.id) as { ask_id: string }[];
-    for (const w of waiting) if (afterCancel.has(w.ask_id)) void sellAfterCancel(w.ask_id).catch((error) => deps.log("sell-after-cancel-failed", { ask: w.ask_id, reason: (error as Error).message }));
+    const waiting = rows(z.object({ ask_id: z.string() }), d.query("SELECT DISTINCT ask_id FROM actions WHERE kind = 'cancel' AND target_id = ? AND ask_id IS NOT NULL").all(a.id));
+    for (const w of waiting) if (afterCancel.has(w.ask_id)) void sellAfterCancel(w.ask_id).catch((error) => deps.log("sell-after-cancel-failed", { ask: w.ask_id, reason: error instanceof Error ? error.message : String(error) }));
   }
 
   /**
@@ -795,7 +795,7 @@ export function createTrading(deps: {
       const d = db();
       const i = await instrumentOf(orbId, threadFor(d, orbId, "trade").id, assets, mode);
       for (const [asset, decimals] of [[i.qty_asset, i.qty_decimals], [i.quote, i.quote_decimals]] as const) {
-        const held = d.query("SELECT DISTINCT decimals FROM postings WHERE orb_id = ? AND asset = ?").all(orbId, asset) as { decimals: number }[];
+        const held = rows(z.object({ decimals: z.number() }), d.query("SELECT DISTINCT decimals FROM postings WHERE orb_id = ? AND asset = ?").all(orbId, asset));
         const other = held.find((h) => h.decimals !== decimals);
         if (other) throw new Refused("instrument", `${i.display} counts ${asset} in ${decimals} decimals, and the books hold it in ${other.decimals}`);
       }

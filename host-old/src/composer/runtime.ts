@@ -5,9 +5,30 @@ import { append, type By } from "../trading/journal";
 import { raiseKill, standingKills } from "../trading/kills";
 import { actionsOf, closeMission, isInFlight, MissionRow } from "../trading/positions";
 import { spawnComposer, type ComposerAnswer, type ComposerHandle, type ComposerRooms } from "../sandbox/composer-spawn";
-import { rows } from "@agentix/kernel";
+import { canonicalHash, row, rows, sqlList } from "@agentix/kernel";
+import { NARRATIVE } from "@agentix/spec";
+import { capped } from "../agents/reads";
+import { DEPLOYMENT_HELD, MISSION_OPEN } from "../lifecycle/machines";
 import { deploymentProgram, writeSave as persistSave } from "./store";
-import { composerCheck } from "./wasm";
+import { CheckAnswer, composerCheck } from "./wasm";
+
+// What crosses the program's bindings and its `check`, read by shape (shapes.rs), never assumed.
+const SavedMissions = z.looseObject({
+  missions: z.record(z.string(), z.looseObject({ open_asks: z.array(z.union([z.string(), z.looseObject({ id: z.string().optional() })])).optional() })).optional(),
+});
+const ToolCall = z.object({ connection: z.string(), tool: z.string(), input: z.unknown(), deadline_ms: z.number() });
+const DoorAsk = z.object({ id: z.string(), mission: z.number(), block: z.string(), block_id: z.string().optional(), to: z.string(), body: z.unknown() });
+const AgentAsk = z.object({ id: z.string(), mission: z.number(), block: z.string(), to: z.string(), body: z.looseObject({ type: z.custom<keyof typeof NARRATIVE>((t) => typeof t === "string" && Object.hasOwn(NARRATIVE, t)).optional(), content: z.record(z.string(), z.unknown()).optional() }) });
+const ToolAnswer = z.object({ output: z.unknown(), pure: z.boolean().optional() });
+const DoorReport = z.object({
+  status: z.enum(["refused", "sent", "unknown", "resting", "done", "failed"]),
+  filled: z.string().optional(),
+  trade: z.string().optional(),
+  reason: z.string().optional(),
+  coin: z.string().optional(),
+  side: z.string().optional(),
+});
+const Surface = z.object({ tools: z.record(z.string(), z.object({ pure: z.boolean().optional() }).loose()).optional() }).loose();
 
 const HOST: By = { kind: "host" };
 const COMPOSER: By = { kind: "composer" };
@@ -23,7 +44,7 @@ export type ProgramDeps = {
   /** Optional override for persisting the commit save (defaults to `writeSave`). */
   writeSave?: (save: string) => void;
   /** Optional `check(file, surface)` override (defaults to `composerCheck`). */
-  checkFile?: (file: string, surface: string) => Promise<{ ok?: boolean; errors?: unknown[]; refused?: unknown[] }>;
+  checkFile?: (file: string, surface: string) => Promise<unknown>;
   /** Executes a tool call for `gather`. Returns `{ output, pure? }` or throws. */
   callTool?: (call: { connection: string; tool: string; input: unknown; deadline_ms: number }) => Promise<{ output: unknown; pure?: boolean }>;
   /** Executes a door ask (`to` is a trade connection). Must be idempotent by `ask.id`. */
@@ -64,27 +85,23 @@ export function prepareRestartSave(db: Database, deploymentId: number, sectorId:
     db.query("SELECT * FROM missions WHERE deployment_id = ? AND state = 'exploring'").all(deploymentId)
   );
   const closedIds = new Set<number>();
-  let parsed: Record<string, unknown> | null = null;
+  let parsed: z.infer<typeof SavedMissions> | null = null;
   if (rawSave && rawSave !== "null") {
     try {
-      parsed = JSON.parse(rawSave) as Record<string, unknown>;
+      parsed = SavedMissions.parse(JSON.parse(rawSave));
     } catch {
       parsed = null;
     }
   }
-  const missionsMap =
-    parsed && typeof parsed === "object" && parsed.missions && typeof parsed.missions === "object"
-      ? (parsed.missions as Record<string, Record<string, unknown>>)
-      : null;
+  const missionsMap = parsed?.missions ?? null;
 
   for (const m of exploring) {
     if (actionsOf(db, m.id).some(isInFlight)) continue;
     // Journal any open scout asks as `timeout` BEFORE closing the mission (closed missions reject block.failed).
     const entry = missionsMap?.[String(m.id)];
-    if (entry && typeof entry === "object") {
-      const asks = Array.isArray(entry.open_asks) ? entry.open_asks : [];
-      for (const ask of asks) {
-        const askId = typeof ask === "string" ? ask : String((ask as { id?: string })?.id ?? "");
+    if (entry) {
+      for (const ask of entry.open_asks ?? []) {
+        const askId = typeof ask === "string" ? ask : (ask.id ?? "");
         if (!askId) continue;
         append(db, {
           sector_id: sectorId,
@@ -128,12 +145,11 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
   const prog = deps.readProgram ? deps.readProgram() : deploymentProgram(deps.db, deps.deploymentId);
   if (!prog) throw new Error(`deployment ${deps.deploymentId} has no strategy file`);
 
-  // Before load and restart: run check(file, surface) against the stored surface (Q4).
-  const checked = (deps.checkFile
-    ? await deps.checkFile(prog.file, prog.surface)
-    : composerCheck(prog.file, prog.surface)) as { ok?: boolean; errors?: unknown[]; refused?: unknown[] };
-  if (checked.ok === false || (Array.isArray(checked.errors) && checked.errors.length > 0) || (Array.isArray(checked.refused) && checked.refused.length > 0)) {
-    throw new Error(`composer check refused deployment ${deps.deploymentId}: ${JSON.stringify(checked)}`);
+  // Before load and restart: run check(file, surface) against the stored surface (Q4). It answers `composer.check`'s
+  // `{ passed, refusals }`, the same shape the deploy-time check reads.
+  const checked = CheckAnswer.parse(deps.checkFile ? await deps.checkFile(prog.file, prog.surface) : composerCheck(prog.file, prog.surface));
+  if (checked.passed !== true) {
+    throw new Error(`composer check refused deployment ${deps.deploymentId}: ${checked.refusals?.map((r) => r.reason ?? "refused").join("; ") || "it didn't pass"}`);
   }
 
   const sentAskIds = new Set<string>();
@@ -146,9 +162,9 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
     handlers: {
       bus: async (payload) => {
         if (!deps.callTool) throw new Error("no bus tool handler configured");
-        return await deps.callTool(payload as { connection: string; tool: string; input: unknown; deadline_ms: number });
+        return await deps.callTool(ToolCall.parse(payload));
       },
-      trade: async (payload) => deps.sendDoorAsk(payload as Parameters<ProgramDeps["sendDoorAsk"]>[0]),
+      trade: async (payload) => deps.sendDoorAsk(DoorAsk.parse(payload)),
       storage: async (payload) => {
         const { save } = z.object({ save: z.string() }).parse(payload);
         if (deps.writeSave) deps.writeSave(save);
@@ -157,13 +173,10 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
       },
       agent: async (payload) => {
         // Journal `block.*` entries for the mission's scout to hear (agent-channel).
-        const ask = payload as { id: string; mission: number; block: string; to: string; body: Record<string, unknown> };
+        const ask = AgentAsk.parse(payload);
         if (!alreadyJournaled(deps.db, deps.sectorId, ask.id)) {
-          const type = (typeof ask.body?.type === "string" ? ask.body.type : "block.notified") as Parameters<typeof append>[1]["type"];
-          const content =
-            ask.body?.content && typeof ask.body.content === "object"
-              ? (ask.body.content as Record<string, unknown>)
-              : { block: ask.block, ...ask.body };
+          const type = ask.body.type ?? "block.notified";
+          const content = ask.body.content ?? { block: ask.block, ...ask.body };
           append(deps.db, {
             sector_id: deps.sectorId,
             mission_id: ask.mission,
@@ -179,7 +192,7 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
   });
 
   const preparedSave = prepareRestartSave(deps.db, deps.deploymentId, deps.sectorId, prog.save);
-  const loaded = (await handle.load(prog.file, preparedSave, prog.surface)) as ComposerRooms & { refused?: string[] };
+  const loaded = await handle.load(prog.file, preparedSave, prog.surface);
   if (loaded.refused && loaded.refused.length > 0) {
     await handle.stop();
     throw new Error(`composer load refused deployment ${deps.deploymentId}: ${loaded.refused.join("; ")}`);
@@ -187,7 +200,7 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
 
   const parsedSurface = (() => {
     try {
-      return JSON.parse(prog.surface) as { tools?: Record<string, { pure?: boolean }> };
+      return Surface.parse(JSON.parse(prog.surface));
     } catch {
       return {};
     }
@@ -197,10 +210,13 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
   let lastDeploymentState: string | null = null;
   let depEventSeq = 0;
 
+  const openMissions = () =>
+    rows(z.object({ id: z.number() }), deps.db.query(`SELECT id FROM missions WHERE deployment_id = ? AND state IN ${sqlList(MISSION_OPEN)} ORDER BY id`).all(deps.deploymentId));
+
   async function syncDeploymentState(): Promise<void> {
-    const row = deps.db.query("SELECT state FROM deployments WHERE id = ?").get(deps.deploymentId) as { state: string } | null;
-    if (!row) return;
-    const state = row.state === "paused" || row.state === "winding_down" ? row.state : "deployed";
+    const dep = row(z.object({ state: z.string() }), deps.db.query("SELECT state FROM deployments WHERE id = ?").get(deps.deploymentId));
+    if (!dep) return;
+    const state = DEPLOYMENT_HELD.find((s) => s === dep.state) ?? "deployed";
     if (state === lastDeploymentState) return;
     lastDeploymentState = state;
     const err = await handle.take({ kind: "deployment", id: `dep:${deps.deploymentId}:${state}:${++depEventSeq}`, state });
@@ -223,17 +239,16 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
         for (const call of ans.calls) {
           const answered_at = Date.now();
           try {
-            const res = (await handle.callBinding("bus", call)) as { output: unknown; pure?: boolean };
+            const res = ToolAnswer.parse(await handle.callBinding("bus", call));
             const isPure = res.pure ?? parsedSurface.tools?.[call.tool]?.pure ?? false;
+            // An answer for a tool that isn't `pure` goes in the journal of every open mission, since each reads it, so a
+            // replay can read it (runtime "A tool's answer"); its cause names the cycle's event, the call and its input.
             if (!isPure) {
-              append(deps.db, {
-                sector_id: deps.sectorId,
-                mission_id: null,
-                type: "tool.answered",
-                by: COMPOSER,
-                cause: `${call.connection}:${call.tool}:${answered_at}`,
-                content: { connection: call.connection, tool: call.tool, output: res.output, answered_at },
-              });
+              const cause = `${ans.event ? `${ans.event}:` : ""}${call.connection}:${call.tool}:${canonicalHash(call.input)}`;
+              const answer = capped(JSON.stringify(res.output ?? null));
+              for (const m of openMissions()) {
+                append(deps.db, { sector_id: deps.sectorId, mission_id: m.id, type: "tool.answered", by: COMPOSER, cause, content: { connection: call.connection, tool: call.tool, input: call.input, answer } });
+              }
             }
             answers.push({ connection: call.connection, answered_at, output: res.output });
           } catch (err) {
@@ -257,7 +272,7 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
           if (sentAskIds.has(ask.id)) continue;
           sentAskIds.add(ask.id);
           if (isDoorTo(ask.to)) {
-            const report = (await handle.callBinding("trade", ask)) as Awaited<ReturnType<ProgramDeps["sendDoorAsk"]>>;
+            const report = DoorReport.parse(await handle.callBinding("trade", ask));
             const takeErr = await handle.take({
               kind: "connection",
               id: `door:${ask.id}`,

@@ -3,7 +3,8 @@ import { z } from "zod";
 import { Refusal } from "../tradespace/errors";
 import { Refused } from "../trading/door";
 import type { By } from "../trading/journal";
-import { TradeRefused } from "../modes";
+import { readTrade, TradeRefused } from "../modes";
+import { row } from "@agentix/kernel";
 import { AssetList } from "../modes/assets";
 import { filledOf, tradeOf, type Action } from "../trading/positions";
 import type { Trading } from "../trading/trading";
@@ -25,7 +26,7 @@ const Price = z.union([z.number(), z.string()]);
 const Bracket = z.object({ trigger_price: Price, price: Price.optional() });
 // composer.order.schema.json: the resolved order, its sizes and prices numbers in the coin's own units.
 const Order = z.object({
-  side: z.enum(["buy", "sell"]),
+  side: z.string(),
   type: z.string(),
   qty: Price.optional(),
   quote_qty: Price.optional(),
@@ -107,7 +108,7 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
   const prog = deploymentProgram(deps.db, deps.deploymentId);
   const file = z.object({ connections: z.record(z.string(), z.unknown()).optional() }).safeParse(JSON.parse(prog?.file ?? "{}"));
   const connections = file.success ? (file.data.connections ?? {}) : {};
-  const orb = deps.db.query("SELECT orb_id FROM deployments WHERE id = ?").get(deps.deploymentId) as { orb_id: number } | null;
+  const orb = row(z.object({ orb_id: z.number() }), deps.db.query("SELECT orb_id FROM deployments WHERE id = ?").get(deps.deploymentId));
 
   async function call(ask: DoorAsk): Promise<Action[] | DoorReport> {
     const body = Body.safeParse(ask.body ?? {});
@@ -128,22 +129,27 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
     const i = await deps.trading.instrumentFor(orb.orb_id, coin.data, conn.data.mode);
     const amount = order.qty === undefined ? undefined : unitsOf(order.qty, i.qty_decimals, i.qty_asset);
 
-    if (order.side === "buy") {
-      if (amount === undefined) throw new Unsendable("the buy names no qty");
-      const bracket = (b: z.infer<typeof Bracket>) => ({ trigger_price: decimalText(b.trigger_price), ...(b.price !== undefined ? { price: decimalText(b.price) } : {}) });
-      const spot = {
+    // Whether it opens is the mode's to say (`openProblem`), never a side's name: one that can open is an entry, and
+    // anything else gets out of what is held. An order with no size is asked about at none, and can't open.
+    const bracket = (b: z.infer<typeof Bracket>) => ({ trigger_price: decimalText(b.trigger_price), ...(b.price !== undefined ? { price: decimalText(b.price) } : {}) });
+    const asked = {
+      [conn.data.mode ?? "spot"]: {
         assets: coin.data,
-        side: "buy",
+        side: order.side,
         type: order.type,
-        qty: { amount: String(amount), asset: i.qty_asset, decimals: i.qty_decimals },
+        qty: { amount: String(amount ?? 0n), asset: i.qty_asset, decimals: i.qty_decimals },
         ...(order.price !== undefined ? { price: decimalText(order.price) } : {}),
         ...(order.trigger_price !== undefined ? { trigger_price: decimalText(order.trigger_price) } : {}),
         ...(order.time_in_force !== undefined ? { time_in_force: order.time_in_force } : {}),
         ...(order.post_only !== undefined ? { post_only: order.post_only } : {}),
         ...(order.stop_loss ? { stop_loss: bracket(order.stop_loss) } : {}),
         ...(order.take_profit ? { take_profit: bracket(order.take_profit) } : {}),
-      };
-      return deps.trading.enter(ask.mission, { [conn.data.mode ?? "spot"]: spot }, COMPOSER, { id: ask.id, to: ask.to });
+      },
+    };
+    const read = readTrade(asked);
+    if (read.mode.openProblem(read.ticket) === null) {
+      if (amount === undefined) throw new Unsendable("the order names no qty");
+      return deps.trading.enter(ask.mission, asked, COMPOSER, { id: ask.id, to: ask.to });
     }
     if (order.type === "stop_loss") {
       if (order.trigger_price === undefined) throw new Unsendable("the stop names no trigger_price");
@@ -154,7 +160,7 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
       await deps.trading.close(ask.mission, amount === undefined ? undefined : String(amount), COMPOSER, { ask: { id: ask.id, to: ask.to }, coin: coin.data });
       return deps.trading.actionsOfAsk(ask.mission, ask.id);
     }
-    throw new Unsendable(`a ${order.type} sell isn't built at the door yet`);
+    throw new Unsendable(`a ${order.type} exit isn't built at the door yet`);
   }
 
   return async (ask: DoorAsk): Promise<DoorReport> => {
