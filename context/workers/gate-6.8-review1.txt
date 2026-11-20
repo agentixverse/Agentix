@@ -1,0 +1,7 @@
+tests/agents.test.ts:  14 pass  0 fail 
+tests/agx.test.ts:  41 pass  0 fail 
+tests/binance.test.ts:  41 pass  0 fail 
+tests/books.test.ts:  11 pass  0 fail 
+tests/bus.test.ts:  35 pass  0 fail 
+tests/capabilities.test.ts:  36 pass  0 fail 
+tests/capped.test.ts:  8 pass  0 fail 
