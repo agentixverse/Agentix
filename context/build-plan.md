@@ -792,7 +792,7 @@ Gone after this step:
 
 **Spikes.** None. The fault tests are the first job, not a spike.
 
-**Carried from 6.8b (the manager, 2026-11-20).** The composer's door bridge sends only market and `stop_loss` sells. It refuses `limit`, `take_profit`, `stop_loss_limit` and `oco` sells as not built, and refuses `quote_qty` until `modes/spot.ts` takes it (decision 55). Both are this step's: each sell type is mapped to its door call, with a test per type. Also: the sell owed after a cancel is kept in memory per ask (`sellAfterCancel`). A restart before the stop settles leaves the ask `sent` until its deadline, then rule 19 retries it under a new id. Make it durable here, or record why not.
+**Carried from 6.8b (the manager, 2026-11-20).** The composer's door bridge sends only market and `stop_loss` sells. It refuses `limit`, `take_profit`, `stop_loss_limit` and `oco` sells as not built: this step maps each to its door call, with a test per type. `quote_qty` stays refused here: what bounds a spend-sized fill is door law, and it waits on the Master's ruling for its own step (the manager, 2026-11-20). Also: the sell owed after a cancel is kept in memory per ask (`sellAfterCancel`). A restart before the stop settles leaves the ask `sent` until its deadline, then rule 19 retries it under a new id. Make it durable here, or record why not.
 
 **Do.**
 - [ ] The ten fault tests, first.
