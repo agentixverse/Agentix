@@ -748,7 +748,6 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// A block's turn in the walk. `true` when it has passed.
     pub fn turn(&mut self, id: NodeId) -> bool {
         let key = crate::tree::key(self.node(id)).to_string();
         if matches!(self.props(&key).state, State::Idle) && !self.rested.contains(&key) {
@@ -761,30 +760,27 @@ impl<'a> Run<'a> {
         if p.state != State::Listening || self.rested.contains(&key) {
             return false;
         }
-        // Listening since before this cycle, and not routed: none of what it reads changed, so it holds as before.
         let listening_before = self.before.blocks.get(&key).is_some_and(|b| b.state == State::Listening);
-        // A coin's copy always runs: its routing is the same as the main pass's, once per coin, later.
         if self.coin.is_none() && listening_before && self.step.route.as_ref().is_some_and(|route| !route.contains(&key)) {
             return false;
         }
-        // A block switched off doesn't run (rule 6). Its `active` is the pass's view of it (rule 13): a `set` made earlier in
-        // the pass is in it, including one an earlier sibling of an `all` made (`all` rule 5); nothing else crosses.
         if !self.visible_blocks.get(&key).map(|b| b.active).unwrap_or(true) {
             return false;
         }
-        // `cooldown`: no pass again until it has run out since the last.
         if let (Some(cd), Some(last)) = (self.json(id).get("bound").and_then(|b| b.get("cooldown")).and_then(Value::as_str).and_then(crate::connection::ms_of), p.passed_at) {
             if (self.step.now - last) < cd as i64 {
                 return false;
             }
         }
-        let act = match self.node(id).kind.as_deref() {
-            Some("logic") => logic::turn(self, id),
-            Some("listen") => listen::turn(self, id),
-            Some("order") => order::turn(self, id),
-            _ => Act::Hold("not a block".into()),
+        let turned = if let Some(shell) = block_shell(self.doc, self.node(id)) {
+            let connections = BTreeMap::new();
+            let view = crate::shell::ShellView::for_block(self, id, &connections);
+            shell.turn(&view)
+        } else {
+            crate::shell::Turned { act: Act::Hold("not a block".into()), notes: vec![] }
         };
-        self.apply(id, act)
+        self.outbox.extend(turned.notes);
+        self.apply(id, turned.act)
     }
 
     /// What a block's turn gave (blocks "States"): nothing yet, a pass, an ask, a failure, or a formula that can't say. A
@@ -991,6 +987,77 @@ pub fn bound_allows(bound: Option<&Value>, p: &Props, now: i64) -> bool {
     }
 }
 
+/// Construct a `BlockShell` for one tree node, if it is a block (`logic`, `listen`, `order`).
+pub fn block_shell(doc: &Value, node: &Node) -> Option<Box<dyn crate::shell::BlockShell>> {
+    let block = doc.pointer(&node.pointer).unwrap_or(&Value::Null);
+    let keep = block
+        .get("keep")
+        .and_then(Value::as_object)
+        .map(|m| {
+            m.iter()
+                .filter_map(|(k, v)| v.as_str().map(|s| crate::shell::KeepFormula { key: k.clone(), text: s.to_string() }))
+                .collect()
+        })
+        .unwrap_or_default();
+    let header = crate::shell::ShellHeader {
+        id: crate::tree::key(node).to_string(),
+        programs: crate::cycle::formulas(block),
+        reads: crate::cycle::Reads::default(),
+        ports: crate::shell::Ports::default(),
+    };
+    match node.kind.as_deref() {
+        Some("logic") => Some(Box::new(logic::LogicShell { header, keep })),
+        Some("listen") => Some(Box::new(listen::ListenShell { header, keep })),
+        Some("order") => Some(Box::new(order::OrderShell { header, keep })),
+        _ => None,
+    }
+}
+
+/// Build all `BlockShell`s for a strategy file, with their `ports` filled from the solved store types.
+pub fn block_shells(doc: &Value, tree: &Tree<Node>, surface: &Value) -> BTreeMap<String, Box<dyn crate::shell::BlockShell>> {
+    let conns = crate::connection::read(doc);
+    let names = crate::connection::names(&conns, surface);
+    let (stores, _) = crate::connection::stores(doc, tree, &names);
+    let programs = crate::formula::Programs::default();
+    let refs = crate::cycle::references(doc, tree, &programs);
+    let mut out = BTreeMap::new();
+    for n in crate::tree::in_order(tree) {
+        let node = n.value();
+        let key = crate::tree::key(node).to_string();
+        let block = doc.pointer(&node.pointer).unwrap_or(&Value::Null);
+        let keep = block
+            .get("keep")
+            .and_then(Value::as_object)
+            .map(|m| {
+                m.iter()
+                    .filter_map(|(k, v)| v.as_str().map(|s| crate::shell::KeepFormula { key: k.clone(), text: s.to_string() }))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let store_schema = stores.get(&node.number).cloned().unwrap_or(Value::Null);
+        let header = crate::shell::ShellHeader {
+            id: key.clone(),
+            programs: crate::cycle::formulas(block),
+            reads: refs.get(&key).cloned().unwrap_or_default(),
+            ports: crate::shell::Ports {
+                takes: Value::Null,
+                gives_inside: store_schema.clone(),
+                gives_outside: store_schema,
+            },
+        };
+        let shell: Option<Box<dyn crate::shell::BlockShell>> = match node.kind.as_deref() {
+            Some("logic") => Some(Box::new(logic::LogicShell { header, keep })),
+            Some("listen") => Some(Box::new(listen::ListenShell { header, keep })),
+            Some("order") => Some(Box::new(order::OrderShell { header, keep })),
+            _ => None,
+        };
+        if let Some(shell) = shell {
+            out.insert(key, shell);
+        }
+    }
+    out
+}
+
 /// The venue says a resting stop is gone (overview rule 13). One Agentix cancelled itself is expected, and is left alone.
 /// Otherwise, on a trade that still holds, the stop's block listens again and asks the door again, as a new placement.
 fn settle_gone(run: &mut Run, ids: &BTreeMap<String, NodeId>) {
@@ -1000,22 +1067,25 @@ fn settle_gone(run: &mut Run, ids: &BTreeMap<String, NodeId>) {
             continue;
         };
         let id = ids[&number];
-        let label = run.block_key(&run.node(id).number);
-        if run.json(id).pointer("/fields/type") != Some(&json!("stop_loss")) {
-            run.trace.push(format!("{label}: the venue says its order is gone, but it isn't a stop: nothing is placed again"));
-        } else if gone.by_us {
-            run.trace.push(format!("{label}: its stop is gone, and Agentix cancelled it: not placed again"));
-        } else if !run.holds_coin(&match &run.coin { Some(copy) => copy.word.clone(), None => crate::check::pair_word(run.doc, run.node(id)) }) || run.step.holds_error.is_some() {
-            run.trace.push(format!("{label}: its stop is gone, but the trade doesn't hold: not placed again"));
-        } else if !run.m.blocks[&number].active {
-            run.trace.push(format!("{label}: its stop is gone, but it is switched off: not placed again"));
-        } else {
-            run.props(&number).placed = None;
-            // Its old ask no longer stands: it can't keep the coin covered while the new one is out (decision 50).
-            run.replaced.push(gone.ask.clone());
-            run.moved(&number, State::Listening, "the venue says its stop is gone: placing it again");
-            let act = order::turn(run, id);
-            run.apply(id, act);
+        let Some(shell) = block_shell(run.doc, run.node(id)) else { continue };
+        let res = {
+            let connections = BTreeMap::new();
+            let view = crate::shell::ShellView::for_block(run, id, &connections);
+            shell.settle(&view, crate::shell::SettleInput::Gone(gone))
+        };
+        if let crate::shell::Settle::Gone { replaced, turned, note } = res {
+            if let Some(note) = note {
+                run.trace.push(note);
+            }
+            if let Some(ask) = replaced {
+                run.props(&number).placed = None;
+                run.replaced.push(ask);
+                run.moved(&number, State::Listening, "the venue says its stop is gone: placing it again");
+            }
+            if let Some(turned) = turned {
+                run.outbox.extend(turned.notes);
+                run.apply(id, turned.act);
+            }
         }
     }
 }
@@ -1046,21 +1116,25 @@ pub fn settle(run: &mut Run) {
             run.rested.insert(number);
             continue;
         }
-        match reply {
-            // The scout's pick fills its value connection and is journaled by the host (6.7d), never the store:
-            // only a block writes its own store (blocks rule 5).
-            Reply::Scout { yes: true, .. } => run.pass(id),
-            // A no is an answer, not a failure: the catch doesn't run (logic rule 4).
-            Reply::Scout { yes: false, .. } => {
+        let Some(shell) = block_shell(run.doc, run.node(id)) else { continue };
+        let settled = {
+            let connections = BTreeMap::new();
+            let view = crate::shell::ShellView::for_block(run, id, &connections);
+            shell.settle(&view, crate::shell::SettleInput::Reply(reply))
+        };
+        match settled {
+            crate::shell::Settle::Act(act) => {
+                run.apply(id, act);
+            }
+            crate::shell::Settle::StayWaiting { note } => {
+                run.trace.push(note);
+            }
+            crate::shell::Settle::Rest { to, why } => {
                 run.props(&number).out = None;
-                run.moved(&number, State::Listening, "the scout said no");
+                run.moved(&number, to, &why);
                 run.rested.insert(number);
             }
-            Reply::Door { status, filled, reason, .. } => match order::stands(run.json(id), status, filled.as_deref()) {
-                Some(true) => run.pass(id),
-                Some(false) => run.catch(id, &format!("the door: {}", reason.unwrap_or_else(|| format!("{status:?}").to_lowercase()))),
-                None => run.trace.push(format!("{number} waits: the door says {}", format!("{status:?}").to_lowercase())),
-            },
+            crate::shell::Settle::Gone { .. } => {}
         }
     }
     settle_gone(run, &ids);

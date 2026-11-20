@@ -2,38 +2,82 @@
 //! the block where it is (logic rules 1 and 2). With `asks_scout` or `asks_user` it asks, and waits.
 //!
 //! Spec: docs/reference/composer/blocks/logic.mdx, "Fields" and rules 1, 2, 4.
-use super::{Act, Run};
+use super::{Act, Reply, Run, State};
+use crate::file::Refusal;
 use crate::formula::Wants;
 use crate::shapes::To;
+use crate::shell::{BlockShell, CheckCtx, KeepFormula, Settle, SettleInput, ShellHeader, ShellView, Turned};
 use ego_tree::NodeId;
 use serde_json::{json, Value};
 
+pub struct LogicShell {
+    pub header: ShellHeader,
+    pub keep: Vec<KeepFormula>,
+}
+
+impl BlockShell for LogicShell {
+    fn header(&self) -> &ShellHeader {
+        &self.header
+    }
+
+    fn turn(&self, view: &ShellView<'_>) -> Turned {
+        let block = view.block_json();
+        if let Some(pass) = block.get("pass").and_then(Value::as_str) {
+            match view.formula(pass, Wants::Bool) {
+                Ok(Value::Bool(true)) => {}
+                Ok(_) => return Turned { act: Act::Hold(String::new()), notes: vec![] },
+                Err(why) => return Turned { act: Act::CantSay { formula: pass.to_string(), why }, notes: vec![] },
+            }
+        }
+        let directions = block.get("directions").cloned().unwrap_or(Value::Null);
+        if block.get("asks_scout").and_then(Value::as_str).is_some() {
+            let mut content = json!({ "block": view.block_number(), "values": view.evidence(), "to": "scout" });
+            if let Some(title) = view.node_title() {
+                content["title"] = json!(title);
+            }
+            if !directions.is_null() {
+                content["directions"] = directions;
+            }
+            return Turned { act: Act::Ask(To::Scout, json!({ "type": "block.asked", "content": content })), notes: vec![] };
+        }
+        if block.get("asks_user").is_some() {
+            return Turned { act: Act::Ask(To::Scout, json!({ "asks": "go", "of": "user", "directions": directions })), notes: vec![] };
+        }
+        Turned { act: Act::Pass, notes: vec![] }
+    }
+
+    fn settle(&self, view: &ShellView<'_>, input: SettleInput) -> Settle {
+        match input {
+            SettleInput::Reply(Reply::Scout { yes: true, .. }) => Settle::Act(Act::Pass),
+            SettleInput::Reply(Reply::Scout { yes: false, .. }) => {
+                Settle::Rest { to: State::Listening, why: "the scout said no".into() }
+            }
+            SettleInput::Reply(Reply::Door { .. }) => Settle::StayWaiting {
+                note: format!("{} waits: unexpected door reply", view.block_number()),
+            },
+            SettleInput::Gone(gone) => {
+                let label = view.run_block_key(view.block_number());
+                Settle::Gone {
+                    replaced: None,
+                    turned: None,
+                    note: Some(format!("{label}: the venue says its order is gone ({}), but it isn't a stop: nothing is placed again", gone.ask)),
+                }
+            }
+        }
+    }
+
+    fn check(&self, _ctx: &CheckCtx<'_>) -> Vec<Refusal> {
+        vec![]
+    }
+
+    fn keep(&self) -> &[KeepFormula] {
+        &self.keep
+    }
+}
+
 pub fn turn(run: &mut Run, id: NodeId) -> Act {
-    let block = run.json(id);
-    if let Some(pass) = block.get("pass").and_then(Value::as_str) {
-        match run.formula(id, pass, Wants::Bool) {
-            Ok(Value::Bool(true)) => {}
-            Ok(_) => return Act::Hold(String::new()),
-            Err(why) => return Act::CantSay { formula: pass.to_string(), why },
-        }
-    }
-    let directions = block.get("directions").cloned().unwrap_or(Value::Null);
-    if block.get("asks_scout").and_then(Value::as_str).is_some() {
-        // The question the scout reads: the block's number and title, its directions, the values it read, and its deadline
-        // (agent-channel, "What a message carries"; the deadline is set when the ask is made). The scout reads the block's
-        // fields for the name it fills.
-        let node = run.node(id);
-        let mut content = json!({ "block": node.number, "values": run.evidence(id), "to": "scout" });
-        if let Some(title) = &node.title {
-            content["title"] = json!(title);
-        }
-        if !directions.is_null() {
-            content["directions"] = directions;
-        }
-        return Act::Ask(To::Scout, json!({ "type": "block.asked", "content": content }));
-    }
-    if block.get("asks_user").is_some() {
-        return Act::Ask(To::Scout, json!({ "asks": "go", "of": "user", "directions": directions }));
-    }
-    Act::Pass
+    let connections = std::collections::BTreeMap::new();
+    let view = ShellView::for_block(run, id, &connections);
+    let shell = LogicShell { header: ShellHeader::default(), keep: vec![] };
+    shell.turn(&view).act
 }

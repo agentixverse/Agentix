@@ -23,6 +23,7 @@ pub mod mailbox;
 pub mod profile;
 pub mod select;
 pub mod shapes;
+pub mod shell;
 pub mod trace;
 pub mod tree;
 pub mod types;

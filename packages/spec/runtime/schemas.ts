@@ -3291,6 +3291,61 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
     "title": "commit",
     "description": "Save this, then send that."
   },
+  "composer.door-answer": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "composer.door-answer.schema.json",
+    "title": "The composer's door answer",
+    "description": "The envelope a trade connection gives on its answer side, newest item first.",
+    "type": "object",
+    "properties": {
+      "body": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "ask": {
+              "type": "string",
+              "minLength": 1
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "refused",
+                "sent",
+                "unknown",
+                "resting",
+                "done",
+                "failed"
+              ]
+            },
+            "filled": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "ask",
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "as_of": {
+        "type": "number"
+      },
+      "age": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "body",
+      "as_of",
+      "age"
+    ],
+    "additionalProperties": false
+  },
   "composer.event": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "composer.event.schema.json",
@@ -3583,6 +3638,304 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
     ],
     "title": "An event",
     "description": "Everything that can change a strategy, one at a time."
+  },
+  "composer.order": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "composer.order.schema.json",
+    "title": "The composer's resolved spot order",
+    "description": "The shape of a spot order block's fields once its formulas have resolved to values.",
+    "$defs": {
+      "bracket": {
+        "type": "object",
+        "properties": {
+          "trigger_price": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "price": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "trigger_price"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "anyOf": [
+      {
+        "type": "object",
+        "title": "market",
+        "properties": {
+          "side": {
+            "type": "string",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "market"
+          },
+          "qty": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "quote_qty": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "stop_loss": {
+            "$ref": "#/$defs/bracket"
+          },
+          "take_profit": {
+            "$ref": "#/$defs/bracket"
+          }
+        },
+        "required": [
+          "side",
+          "type"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "title": "limit",
+        "properties": {
+          "side": {
+            "type": "string",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "limit"
+          },
+          "qty": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "price": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "time_in_force": {
+            "type": "string",
+            "enum": [
+              "gtc",
+              "ioc",
+              "fok"
+            ]
+          },
+          "post_only": {
+            "type": "boolean"
+          },
+          "stop_loss": {
+            "$ref": "#/$defs/bracket"
+          },
+          "take_profit": {
+            "$ref": "#/$defs/bracket"
+          }
+        },
+        "required": [
+          "side",
+          "type",
+          "qty",
+          "price"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "title": "stop_loss",
+        "properties": {
+          "side": {
+            "type": "string",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "stop_loss"
+          },
+          "qty": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "trigger_price": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "side",
+          "type",
+          "qty",
+          "trigger_price"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "title": "stop_loss_limit",
+        "properties": {
+          "side": {
+            "type": "string",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "stop_loss_limit"
+          },
+          "qty": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "trigger_price": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "price": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "time_in_force": {
+            "type": "string",
+            "enum": [
+              "gtc",
+              "ioc",
+              "fok"
+            ]
+          }
+        },
+        "required": [
+          "side",
+          "type",
+          "qty",
+          "trigger_price",
+          "price"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "title": "take_profit",
+        "properties": {
+          "side": {
+            "type": "string",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "take_profit"
+          },
+          "qty": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "trigger_price": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "side",
+          "type",
+          "qty",
+          "trigger_price"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "title": "take_profit_limit",
+        "properties": {
+          "side": {
+            "type": "string",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "const": "take_profit_limit"
+          },
+          "qty": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "trigger_price": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "price": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "time_in_force": {
+            "type": "string",
+            "enum": [
+              "gtc",
+              "ioc",
+              "fok"
+            ]
+          }
+        },
+        "required": [
+          "side",
+          "type",
+          "qty",
+          "trigger_price",
+          "price"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "title": "oco",
+        "properties": {
+          "side": {
+            "type": "string",
+            "const": "sell"
+          },
+          "type": {
+            "type": "string",
+            "const": "oco"
+          },
+          "qty": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "stop_loss": {
+            "$ref": "#/$defs/bracket"
+          },
+          "take_profit": {
+            "$ref": "#/$defs/bracket"
+          }
+        },
+        "required": [
+          "side",
+          "type",
+          "qty",
+          "stop_loss",
+          "take_profit"
+        ],
+        "additionalProperties": false
+      }
+    ]
   },
   "composer.refusal": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",

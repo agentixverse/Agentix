@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "composer.door-answer.schema.json",
+  "title": "The composer's door answer",
+  "description": "The envelope a trade connection gives on its answer side, newest item first.",
+  "type": "object",
+  "properties": {
+    "body": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "ask": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "refused",
+              "sent",
+              "unknown",
+              "resting",
+              "done",
+              "failed"
+            ]
+          },
+          "filled": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ask",
+          "status"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "as_of": {
+      "type": "number"
+    },
+    "age": {
+      "type": "number"
+    }
+  },
+  "required": [
+    "body",
+    "as_of",
+    "age"
+  ],
+  "additionalProperties": false
+}

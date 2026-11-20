@@ -8,14 +8,18 @@
 //! (order rule 6; spot rule 7). That `via` names a trade connection is connections rule 14's check.
 //!
 //! Spec: docs/reference/composer/blocks/order.mdx; docs/reference/modes/spot/overview.mdx rules 3, 7, 8, 9.
-use super::{Act, Deployment, Run};
+use super::{Act, Deployment, Reply, Run};
 use crate::connection::{self, Kind};
 use crate::file::Refusal;
-use crate::formula::Wants;
+use crate::formula::{self, Wants};
 use crate::shapes::{DoorStatus, To};
+use crate::shell::{BlockShell, CheckCtx, KeepFormula, Settle, SettleInput, ShellHeader, ShellView, StopGap, Turned};
 use crate::tree::Node;
+use crate::types::Types;
 use ego_tree::{NodeId, Tree};
 use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
+use std::sync::{Arc, OnceLock};
 
 /// The fields whose formulas give a number: a quantity or a price.
 const NUMBERS: [&str; 4] = ["qty", "quote_qty", "price", "trigger_price"];
@@ -26,61 +30,132 @@ pub fn rests(order_type: &str) -> bool {
     order_type != "market"
 }
 
-pub fn turn(run: &mut Run, id: NodeId) -> Act {
-    let block = run.json(id);
-    let fields = block.get("fields").cloned().unwrap_or(json!({}));
-    let order = match resolve(run, id, &fields, "") {
-        Ok(v) => v,
-        // A formula that can't say holds the order: no entry goes out (logic rule 1).
-        Err(Problem::CantSay(formula, why)) => return Act::CantSay { formula, why },
-        Err(Problem::Bad(why)) => return Act::Fail(why),
-    };
-    if order.get("side").and_then(Value::as_str) == Some("buy") {
-        // While the deployment is paused or winding down, only exits run (overview rule 14).
-        if run.step.deployment != Deployment::Deployed {
-            return Act::Hold(format!("the deployment is {}: only exits run", run.step.deployment.word()));
-        }
-        if let Some(why) = &run.step.holds_error {
-            return Act::Hold(format!("can't say: {why}"));
-        }
-        // While an open on its coin is unknown, no new entry on that coin goes out, whatever sent the block here (overview rule 9).
-        let coin = match &run.coin {
-            Some(copy) => copy.word.clone(),
-            None => crate::check::pair_word(run.doc, run.node(id)),
+pub struct OrderShell {
+    pub header: ShellHeader,
+    pub keep: Vec<KeepFormula>,
+}
+
+impl BlockShell for OrderShell {
+    fn header(&self) -> &ShellHeader {
+        &self.header
+    }
+
+    fn turn(&self, view: &ShellView<'_>) -> Turned {
+        let block = view.block_json();
+        let fields = block.get("fields").cloned().unwrap_or(json!({}));
+        let order = match resolve_view(view, &fields, "") {
+            Ok(v) => v,
+            Err(Problem::CantSay(formula, why)) => return Turned { act: Act::CantSay { formula, why }, notes: vec![] },
+            Err(Problem::Bad(why)) => return Turned { act: Act::Fail(why), notes: vec![] },
         };
-        if run.step.unknown_opens.contains(&coin) {
-            return Act::Hold(format!("an open on {} is unknown", crate::connection::label_of_word(&coin)));
-        }
-        // An entry needs a stop whose price can be worked out, checked before it is sent (overview rule 12), for the coin it trades:
-        // its copy's coin from the run's coins, or else its own pair. Its stop is its `stop_loss` attachment, already resolved above,
-        // or else the first `stop_loss` order after it that covers that coin (check::find_stop).
-        if fields.get("stop_loss").is_none() {
-            let Some(entry) = run.tree.get(id) else { return Act::Fail("the entry is not in the tree".into()) };
-            let coin = match &run.coin {
-                Some(copy) => Some(copy.assets.clone()),
-                None => crate::check::coins(run.doc, entry).into_iter().next(),
-            };
-            let stop = match crate::check::find_stop(run.doc, run.tree, id, coin.as_ref()) {
-                crate::check::Found::Stop(stop) => stop.id(),
-                found => return Act::Hold(crate::check::gap(&found, coin.as_ref()).unwrap_or_default()),
-            };
-            let price = run.json(stop).get("fields").and_then(|f| f.get("trigger_price")).cloned().unwrap_or(Value::Null);
-            match resolve(run, stop, &price, "trigger_price") {
+        if order.get("side").and_then(Value::as_str) == Some("buy") {
+            if view.deployment() != Deployment::Deployed {
+                return Turned { act: Act::Hold(format!("the deployment is {}: only exits run", view.deployment().word())), notes: vec![] };
+            }
+            if let Some(why) = view.holds_error() {
+                return Turned { act: Act::Hold(format!("can't say: {why}")), notes: vec![] };
+            }
+            let coin = view.coin_word();
+            if view.is_unknown_open(&coin) {
+                return Turned { act: Act::Hold(format!("an open on {} is unknown", crate::connection::label_of_word(&coin))), notes: vec![] };
+            }
+            let entry_id = if self.header.id.is_empty() { view.block_key() } else { self.header.id.as_str() };
+            match view.stop_price(entry_id) {
                 Ok(_) => {}
-                Err(Problem::CantSay(formula, why)) => return Act::CantSay { formula, why: format!("the entry's stop price can't be worked out: {why}") },
-                Err(Problem::Bad(why)) => return Act::Fail(why),
+                Err(StopGap::Hold(why)) => return Turned { act: Act::Hold(why), notes: vec![] },
+                Err(StopGap::CantSay { formula, why }) => return Turned { act: Act::CantSay { formula, why }, notes: vec![] },
+                Err(StopGap::Fail(why)) => return Turned { act: Act::Fail(why), notes: vec![] },
+            }
+        }
+        if let Err(why) = validate_resolved(&order) {
+            return Turned { act: Act::Fail(why), notes: vec![] };
+        }
+        let mut body = json!({ "via": block.get("via").cloned().unwrap_or(Value::Null), "order": order });
+        if let Some(coin) = view.coin_assets() {
+            body["coin"] = coin.clone();
+        }
+        Turned { act: Act::Ask(To::Door, body), notes: vec![] }
+    }
+
+    fn settle(&self, view: &ShellView<'_>, input: SettleInput) -> Settle {
+        match input {
+            SettleInput::Reply(Reply::Door { status, filled, reason, .. }) => {
+                match stands(view.block_json(), status, filled.as_deref()) {
+                    Some(true) => Settle::Act(Act::Pass),
+                    Some(false) => Settle::Act(Act::Fail(format!(
+                        "the door: {}",
+                        reason.unwrap_or_else(|| format!("{status:?}").to_lowercase())
+                    ))),
+                    None => Settle::StayWaiting {
+                        note: format!(
+                            "{} waits: the door says {}",
+                            view.run_block_key(view.block_number()),
+                            format!("{status:?}").to_lowercase()
+                        ),
+                    },
+                }
+            }
+            SettleInput::Reply(Reply::Scout { .. }) => Settle::StayWaiting {
+                note: format!("{} waits: unexpected scout reply", view.run_block_key(view.block_number())),
+            },
+            SettleInput::Gone(gone) => {
+                let label = view.run_block_key(view.block_number());
+                if view.block_json().pointer("/fields/type") != Some(&json!("stop_loss")) {
+                    return Settle::Gone {
+                        replaced: None,
+                        turned: None,
+                        note: Some(format!("{label}: the venue says its order is gone, but it isn't a stop: nothing is placed again")),
+                    };
+                }
+                if gone.by_us {
+                    return Settle::Gone {
+                        replaced: None,
+                        turned: None,
+                        note: Some(format!("{label}: its stop is gone, and Agentix cancelled it: not placed again")),
+                    };
+                }
+                let coin = view.coin_word();
+                if !view.holds_coin(&coin) || view.holds_error().is_some() {
+                    return Settle::Gone {
+                        replaced: None,
+                        turned: None,
+                        note: Some(format!("{label}: its stop is gone, but the trade doesn't hold: not placed again")),
+                    };
+                }
+                if !view.block_active() {
+                    return Settle::Gone {
+                        replaced: None,
+                        turned: None,
+                        note: Some(format!("{label}: its stop is gone, but it is switched off: not placed again")),
+                    };
+                }
+                let turned = self.turn(view);
+                Settle::Gone {
+                    replaced: Some(gone.ask),
+                    turned: Some(turned),
+                    note: None,
+                }
             }
         }
     }
-    if let Err(why) = validate_resolved(&order) {
-        return Act::Fail(why);
+
+    fn check(&self, ctx: &CheckCtx<'_>) -> Vec<Refusal> {
+        let Some(n) = crate::tree::by_key(ctx.tree, &self.header.id) else {
+            return vec![];
+        };
+        check_one(ctx.file, ctx.tree, ctx.surface, n.id())
     }
-    let mut body = json!({ "via": block.get("via").cloned().unwrap_or(Value::Null), "order": order });
-    // Inside a coin's copy, the order trades that coin's assets: its copy's list (connections rule 10).
-    if let Some(coin) = &run.coin {
-        body["coin"] = coin.assets.clone();
+
+    fn keep(&self) -> &[KeepFormula] {
+        &self.keep
     }
-    Act::Ask(To::Door, body)
+}
+
+pub fn turn(run: &mut Run, id: NodeId) -> Act {
+    let connections = BTreeMap::new();
+    let view = ShellView::for_block(run, id, &connections);
+    let shell = OrderShell { header: ShellHeader::default(), keep: vec![] };
+    shell.turn(&view).act
 }
 
 /// Validate a temporary door-shaped copy against the canonical spot order schema. Numeric quantities and
@@ -131,6 +206,38 @@ enum Problem {
     Bad(String),
 }
 
+pub(crate) fn resolve_value(run: &Run, id: NodeId, v: &Value, key: &str) -> Result<Value, (bool, String, String)> {
+    resolve(run, id, v, key).map_err(|e| match e {
+        Problem::CantSay(formula, why) => (true, formula, why),
+        Problem::Bad(why) => (false, String::new(), why),
+    })
+}
+
+fn resolve_view(view: &ShellView<'_>, v: &Value, key: &str) -> Result<Value, Problem> {
+    match v {
+        Value::Object(o) if o.len() == 1 && o.get("cel").is_some_and(Value::is_string) => {
+            let text = o["cel"].as_str().unwrap();
+            let wants = if NUMBERS.contains(&key) { Wants::Number } else { Wants::Any };
+            let got = view.formula(text, wants).map_err(|why| Problem::CantSay(text.to_string(), why))?;
+            if NUMBERS.contains(&key) && !got.as_f64().is_some_and(|n| n.is_finite() && n > 0.0) {
+                return Err(Problem::Bad(format!("{key} is {got}: a quantity or a price must be a number above 0")));
+            }
+            Ok(got)
+        }
+        Value::Object(o) => {
+            let mut out = Map::new();
+            for (k, x) in o {
+                out.insert(k.clone(), resolve_view(view, x, k)?);
+            }
+            Ok(Value::Object(out))
+        }
+        Value::Number(n) if NUMBERS.contains(&key) && n.as_f64().is_none_or(|n| n <= 0.0) => {
+            Err(Problem::Bad(format!("{key} is {n}: a quantity must be above 0")))
+        }
+        other => Ok(other.clone()),
+    }
+}
+
 /// Each field's value: a formula run, a value as written. A quantity or a price must be a number above 0.
 fn resolve(run: &Run, id: NodeId, v: &Value, key: &str) -> Result<Value, Problem> {
     match v {
@@ -169,23 +276,105 @@ pub fn stands(block: &Value, status: DoorStatus, filled: Option<&str>) -> Option
     }
 }
 
-/// The checks at save that need the surface (order "Refused when").
-pub fn check(doc: &Value, tree: &Tree<Node>, surface: &Value) -> Vec<Refusal> {
-    let connections = connection::read(doc);
+/// Validate a resolved order (literals + traced CEL types) against `composer.order.schema.json`.
+pub fn validate_composer_order(v: &Value) -> Result<(), String> {
+    static VALIDATOR: OnceLock<(boon::Schemas, boon::SchemaIndex)> = OnceLock::new();
+    let (schemas, index) = VALIDATOR.get_or_init(|| {
+        let schema: Value = serde_json::from_str(include_str!("../../../spec/schemas/composer.order.schema.json"))
+            .expect("composer order schema is JSON");
+        let (mut schemas, mut compiler) = (boon::Schemas::new(), boon::Compiler::new());
+        let url = "https://agentix.invalid/schemas/composer.order.schema.json";
+        compiler.add_resource(url, schema).expect("one composer order schema");
+        let index = compiler.compile(url, &mut schemas).expect("composer order schema compiles");
+        (schemas, index)
+    });
+    schemas
+        .validate(v, *index)
+        .map_err(|e| format!("order fields do not match the composer order schema: {e}"))
+}
+
+/// Validate a door answer connection value (`{ body, as_of, age }`) against `composer.door-answer.schema.json`.
+pub fn validate_door_answer(v: &Value) -> Result<(), String> {
+    static VALIDATOR: OnceLock<(boon::Schemas, boon::SchemaIndex)> = OnceLock::new();
+    let (schemas, index) = VALIDATOR.get_or_init(|| {
+        let schema: Value = serde_json::from_str(include_str!("../../../spec/schemas/composer.door-answer.schema.json"))
+            .expect("composer door-answer schema is JSON");
+        let (mut schemas, mut compiler) = (boon::Schemas::new(), boon::Compiler::new());
+        let url = "https://agentix.invalid/schemas/composer.door-answer.schema.json";
+        compiler.add_resource(url, schema).expect("one composer door-answer schema");
+        let index = compiler.compile(url, &mut schemas).expect("composer door-answer schema compiles");
+        (schemas, index)
+    });
+    schemas
+        .validate(v, *index)
+        .map_err(|e| format!("door answer does not match the composer door-answer schema: {e}"))
+}
+
+fn sample_for_schema(schema: &Value) -> Value {
+    match schema.get("type").and_then(Value::as_str) {
+        Some("number" | "integer") => json!(1.0),
+        Some("boolean") => json!(true),
+        Some("string") => json!("x"),
+        Some("array") => json!([]),
+        Some("object") => json!({}),
+        Some("null") => Value::Null,
+        _ => json!(1.0),
+    }
+}
+
+fn trace_fields(
+    v: &Value,
+    key: &str,
+    names: &BTreeMap<String, formula::Name>,
+    blocks: &dyn Fn(&str) -> (u64, Value),
+    types: &Arc<Types>,
+) -> Option<Value> {
+    match v {
+        Value::Object(o) if o.len() == 1 && o.get("cel").is_some_and(Value::is_string) => {
+            let text = o["cel"].as_str()?;
+            let wants = if NUMBERS.contains(&key) { Wants::Number } else { Wants::Any };
+            let compiled = formula::compile(text).ok()?;
+            let schema = compiled.output_schema(names, blocks, wants, types).ok()?;
+            Some(sample_for_schema(&schema))
+        }
+        Value::Object(o) => {
+            let mut out = Map::new();
+            for (k, x) in o {
+                out.insert(k.clone(), trace_fields(x, k, names, blocks, types)?);
+            }
+            Some(Value::Object(out))
+        }
+        Value::String(s) if NUMBERS.contains(&key) => {
+            if let Ok(n) = s.parse::<f64>() {
+                if n.is_finite() && n > 0.0 {
+                    return Some(json!(n));
+                }
+            }
+            Some(Value::String(s.clone()))
+        }
+        other => Some(other.clone()),
+    }
+}
+
+fn check_one(doc: &Value, tree: &Tree<Node>, surface: &Value, id: NodeId) -> Vec<Refusal> {
     let mut out = vec![];
-    for n in crate::tree::in_order(tree) {
-        let node = n.value();
-        if node.kind.as_deref() != Some("order") {
-            continue;
-        }
-        let block = doc.pointer(&node.pointer).unwrap_or(&Value::Null);
-        let refuse = |field: &str, reason: String| Refusal { block: Some(node.number.clone()), pointer: format!("{}/{field}", node.pointer), reason };
-        let via = block.get("via").and_then(Value::as_str).unwrap_or("");
-        // A `via` that names no trade connection is refused by connections rule 14 (connection.rs, `named`).
-        let Some(Kind::Trade { trade, mode, .. }) = connections.get(via).map(|c| &c.kind) else { continue };
-        if !connection::has_surface(surface) {
-            continue;
-        }
+    let Some(n) = tree.get(id) else { return out };
+    let node = n.value();
+    if node.kind.as_deref() != Some("order") {
+        return out;
+    }
+    let connections = connection::read(doc);
+    let block = doc.pointer(&node.pointer).unwrap_or(&Value::Null);
+    let refuse = |field: &str, reason: String| Refusal {
+        block: Some(node.number.clone()),
+        pointer: format!("{}/{field}", node.pointer),
+        reason,
+    };
+    let via = block.get("via").and_then(Value::as_str).unwrap_or("");
+    let Some(Kind::Trade { trade, mode, .. }) = connections.get(via).map(|c| &c.kind) else {
+        return out;
+    };
+    if connection::has_surface(surface) {
         let declared = &surface["trading"][trade][mode];
         let order_type = block.pointer("/fields/type").and_then(Value::as_str).unwrap_or("");
         let types: Vec<&str> = declared.get("order_types").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
@@ -197,6 +386,30 @@ pub fn check(doc: &Value, tree: &Tree<Node>, surface: &Value) -> Vec<Refusal> {
                 out.push(refuse(&format!("fields/{a}"), format!("an attached {a} needs a thread that declares brackets, and {trade} doesn't: make it its own order block")));
             }
         }
+    }
+    if let Some(fields) = block.get("fields") {
+        let in_copy = n.ancestors().any(|a| a.value().each.is_some());
+        let names = if in_copy {
+            connection::names(&connections, surface)
+        } else {
+            connection::names_outside(&connections, surface, &connection::coin_sets_run_each(tree))
+        };
+        let types = Arc::new(Types::default());
+        let no_blocks = |_: &str| (0, json!({}));
+        if let Some(traced) = trace_fields(fields, "", &names, &no_blocks, &types) {
+            if let Err(why) = validate_composer_order(&traced) {
+                out.push(refuse("fields", why));
+            }
+        }
+    }
+    out
+}
+
+/// The checks at save that need the surface (order "Refused when").
+pub fn check(doc: &Value, tree: &Tree<Node>, surface: &Value) -> Vec<Refusal> {
+    let mut out = vec![];
+    for n in crate::tree::in_order(tree) {
+        out.extend(check_one(doc, tree, surface, n.id()));
     }
     out
 }

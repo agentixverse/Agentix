@@ -1,0 +1,30 @@
+{/* Made by packages/spec/build.ts from the shape "composer.order", limit. Don't edit: run `bun run build` there. */}
+
+<ResponseField name="side" type={"\"buy\" | \"sell\""} required>
+</ResponseField>
+<ResponseField name="type" type={"\"limit\""} required>
+</ResponseField>
+<ResponseField name="qty" type={"number"} required>
+</ResponseField>
+<ResponseField name="price" type={"number"} required>
+</ResponseField>
+<ResponseField name="time_in_force" type={"\"gtc\" | \"ioc\" | \"fok\""}>
+</ResponseField>
+<ResponseField name="post_only" type={"boolean"}>
+</ResponseField>
+<ResponseField name="stop_loss" type={"bracket"}>
+  <Expandable title="fields">
+    <ResponseField name="trigger_price" type={"number"} required>
+    </ResponseField>
+    <ResponseField name="price" type={"number"}>
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+<ResponseField name="take_profit" type={"bracket"}>
+  <Expandable title="fields">
+    <ResponseField name="trigger_price" type={"number"} required>
+    </ResponseField>
+    <ResponseField name="price" type={"number"}>
+    </ResponseField>
+  </Expandable>
+</ResponseField>

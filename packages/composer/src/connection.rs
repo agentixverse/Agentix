@@ -869,6 +869,328 @@ pub fn typed_names(doc: &Json, tree: &Tree<Node>, surface: &Json) -> BTreeMap<St
     out
 }
 
+pub struct ValueShell {
+    pub header: crate::shell::ShellHeader,
+    pub conn: Connection,
+}
+
+pub struct RoomShell {
+    pub header: crate::shell::ShellHeader,
+    pub conn: Connection,
+}
+
+pub struct FunctionShell {
+    pub header: crate::shell::ShellHeader,
+    pub conn: Connection,
+}
+
+pub struct TradeShell {
+    pub header: crate::shell::ShellHeader,
+    pub conn: Connection,
+}
+
+impl crate::shell::ConnectionShell for ValueShell {
+    fn header(&self) -> &crate::shell::ShellHeader { &self.header }
+    fn subscribe(&self) -> Vec<(String, u64)> { vec![] }
+    fn wake(&self, _view: &crate::shell::ShellView<'_>) -> crate::shell::WakeEffect { Default::default() }
+    fn gather(&self, _view: &crate::shell::ShellView<'_>) -> Vec<crate::shell::Call> { vec![] }
+    fn answer(&self, _view: &crate::shell::ShellView<'_>, _value: Json, _at: i64) -> crate::shell::AnswerEffect { Default::default() }
+    fn send(&self, _view: &crate::shell::ShellView<'_>, _body: Json) -> Option<crate::shapes::Ask> { None }
+    fn receive(&self, _view: &crate::shell::ShellView<'_>, _event: &crate::shapes::DoorEvent) -> crate::shell::Receive { crate::shell::Receive::Unknown }
+    fn value(&self, _view: &crate::shell::ShellView<'_>, _coin: Option<&str>) -> Option<Json> {
+        match &self.conn.kind {
+            Kind::Value { set_by, is: Some(v), .. } if set_by == "written" => Some(v.clone()),
+            _ => None,
+        }
+    }
+    fn check(&self, ctx: &crate::shell::CheckCtx<'_>) -> Vec<Refusal> {
+        check_one(ctx.file, ctx.tree, ctx.surface, &self.conn.name)
+    }
+}
+
+impl crate::shell::ConnectionShell for RoomShell {
+    fn header(&self) -> &crate::shell::ShellHeader { &self.header }
+    fn subscribe(&self) -> Vec<(String, u64)> {
+        let Kind::Room { last, wake, .. } = &self.conn.kind else { return vec![] };
+        let mut out: Vec<(String, u64)> = rooms(&self.conn).into_iter().map(|r| (r, *last)).collect();
+        if let Wake::Every(d) = wake {
+            out.push((format!("clock.{d}"), 1));
+        }
+        out
+    }
+    fn wake(&self, view: &crate::shell::ShellView<'_>) -> crate::shell::WakeEffect {
+        let Kind::Room { wake, .. } = &self.conn.kind else { return Default::default() };
+        let Some(rows) = view.rows else { return Default::default() };
+        let Some(posted) = view.posted else { return Default::default() };
+        let is_new = |room: &str, row: &crate::cycle::Row| {
+            posted.get(room).map(|p| p.id.as_str()) != Some(row.key().as_str())
+        };
+        let mut fresh: Vec<String> = rooms(&self.conn)
+            .into_iter()
+            .filter(|room| rows.get(room).is_some_and(|row| is_new(room, row)))
+            .collect();
+        let mut effect = crate::shell::WakeEffect::default();
+        if let Wake::All(wait) = wake {
+            let mut rounds = view.rounds.cloned().unwrap_or_default();
+            let all_rooms = rooms(&self.conn);
+            let res = crate::cycle::all_round(&mut rounds, rows, view.now, &self.conn.name, (&all_rooms, self.coins()), wait, &fresh);
+            effect.rounds_update = Some(crate::shell::RoundsUpdate {
+                open: rounds.open.remove(&self.conn.name),
+                closed: rounds.closed.remove(&self.conn.name),
+            });
+            let Some((arrived, sat_out)) = res else {
+                return effect;
+            };
+            fresh = arrived;
+            if !sat_out.is_empty() {
+                let lists: Vec<Json> = sat_out.iter().map(|(_, list)| list.clone()).collect();
+                effect.sat_out.extend(sat_out.iter().map(|(word, _)| word.clone()));
+                effect.missed.push(json!({ "type": "connection.missed", "content": { "connection": self.conn.name, "coins": lists } }));
+            }
+            effect.woke = true;
+            effect.event = fresh.first().and_then(|room| rows.get(room)).map(|row| row.event.clone());
+            effect.fresh = fresh;
+            return effect;
+        }
+        let ticks = view.ticks;
+        let (woken, event) = match wake {
+            Wake::Each if !fresh.is_empty() => (true, rows.get(&fresh[0]).map(|row| row.event.clone())),
+            Wake::Every(d) => match ticks.and_then(|t| t.get(&format!("clock.{d}"))) {
+                Some(tick) => (true, Some(tick.clone())),
+                None => (false, None),
+            },
+            Wake::Each | Wake::All(_) => (false, None),
+        };
+        if woken {
+            effect.woke = true;
+            effect.fresh = fresh;
+            effect.event = event;
+        }
+        effect
+    }
+    fn gather(&self, _view: &crate::shell::ShellView<'_>) -> Vec<crate::shell::Call> { vec![] }
+    fn answer(&self, _view: &crate::shell::ShellView<'_>, _value: Json, _at: i64) -> crate::shell::AnswerEffect { Default::default() }
+    fn send(&self, _view: &crate::shell::ShellView<'_>, _body: Json) -> Option<crate::shapes::Ask> { None }
+    fn receive(&self, _view: &crate::shell::ShellView<'_>, _event: &crate::shapes::DoorEvent) -> crate::shell::Receive { crate::shell::Receive::Unknown }
+    fn value(&self, view: &crate::shell::ShellView<'_>, coin: Option<&str>) -> Option<Json> {
+        let snapshot = view.snapshot?;
+        if self.coins().is_some() {
+            let of = view.coins?.get(&self.conn.name).map(Vec::as_slice).unwrap_or_default();
+            if let Some(word) = coin {
+                return of.iter().find(|c| c.word == word).and_then(|c| c.names.as_ref().ok().map(|r| (**r).clone()));
+            }
+            let outside_reads = view.outside_reads?;
+            let each_over = view.each_over?;
+            if !outside_reads.contains(&self.conn.name) {
+                return None;
+            }
+            if each_over.contains(&self.conn.name) {
+                let lists: Vec<Json> = of.iter().filter_map(|c| c.names.as_ref().ok()).map(|r| (**r).clone()).collect();
+                return Some(Json::Array(lists));
+            }
+            if let [only] = of {
+                return only.names.as_ref().ok().map(|r| (**r).clone());
+            }
+            return None;
+        }
+        if coin.is_some() {
+            return None;
+        }
+        let room = rooms(&self.conn).remove(0);
+        crate::cycle::room_names(snapshot, &room, view.now).ok()
+    }
+    fn check(&self, ctx: &crate::shell::CheckCtx<'_>) -> Vec<Refusal> {
+        check_one(ctx.file, ctx.tree, ctx.surface, &self.conn.name)
+    }
+    fn coins(&self) -> Option<&[Json]> {
+        match &self.conn.kind {
+            Kind::Room { room, assets, .. } if room.contains("{assets}") => Some(assets),
+            _ => None,
+        }
+    }
+    fn coin_rooms(&self) -> Vec<(String, Json)> {
+        let Some(assets) = self.coins() else { return vec![] };
+        rooms(&self.conn).into_iter().zip(assets.iter().cloned()).collect()
+    }
+}
+
+impl crate::shell::ConnectionShell for FunctionShell {
+    fn header(&self) -> &crate::shell::ShellHeader { &self.header }
+    fn subscribe(&self) -> Vec<(String, u64)> { vec![] }
+    fn wake(&self, _view: &crate::shell::ShellView<'_>) -> crate::shell::WakeEffect { Default::default() }
+    fn gather(&self, view: &crate::shell::ShellView<'_>) -> Vec<crate::shell::Call> {
+        let Kind::Function { function, when, input, deadline } = &self.conn.kind else { return vec![] };
+        let Some(woke) = view.woke else { return vec![] };
+        if !woke.contains(when) {
+            return vec![];
+        }
+        let Some(names) = view.names else { return vec![] };
+        let deadline_ms = ms_of(deadline).map(|ms| ms as i64).unwrap_or(crate::cycle::DEFAULT_DEADLINE_MS);
+        let coins = view.coins;
+        let fresh = view.fresh;
+        match coins.and_then(|c| c.get(when)) {
+            Some(set) => {
+                let (mut words, mut jobs) = (vec![], vec![]);
+                for coin in set.iter().filter(|coin| fresh.is_some_and(|f| f.contains(&coin.room))) {
+                    let Ok(record) = &coin.names else { continue };
+                    let mut own: BTreeMap<&str, &Json> = names.iter().map(|(n, v)| (n.as_str(), v)).collect();
+                    own.insert(when.as_str(), record);
+                    if let Ok(job) = view.programs.get(input).and_then(|f| f.run_refs(&own, &[], Wants::Any)) {
+                        words.push(coin.word.clone());
+                        crate::profile::count("jobs", 1);
+                        jobs.push(job);
+                    }
+                }
+                if jobs.is_empty() {
+                    return vec![];
+                }
+                vec![crate::shell::Call {
+                    connection: self.conn.name.clone(),
+                    tool: function.clone(),
+                    deadline_ms,
+                    input: json!({ "jobs": jobs }),
+                    job_words: words,
+                }]
+            }
+            None => match view.programs.get(input).and_then(|f| f.run(names, &[], Wants::Any)) {
+                Ok(value) => vec![crate::shell::Call {
+                    connection: self.conn.name.clone(),
+                    tool: function.clone(),
+                    deadline_ms,
+                    input: value,
+                    job_words: vec![],
+                }],
+                Err(_) => vec![],
+            },
+        }
+    }
+    fn answer(&self, _view: &crate::shell::ShellView<'_>, value: Json, at: i64) -> crate::shell::AnswerEffect {
+        crate::shell::AnswerEffect { hold: vec![(self.conn.name.clone(), value, at)] }
+    }
+    fn send(&self, _view: &crate::shell::ShellView<'_>, _body: Json) -> Option<crate::shapes::Ask> { None }
+    fn receive(&self, _view: &crate::shell::ShellView<'_>, _event: &crate::shapes::DoorEvent) -> crate::shell::Receive { crate::shell::Receive::Unknown }
+    fn value(&self, view: &crate::shell::ShellView<'_>, coin: Option<&str>) -> Option<Json> {
+        let Kind::Function { when, .. } = &self.conn.kind else { return None };
+        let answers = view.answers?;
+        let missed = view.missed?;
+        if let Some(word) = coin {
+            let key = format!("{}@{word}", self.conn.name);
+            let held = answers.get(&key).filter(|_| !missed.contains(&key))?;
+            return function_names(Some(&held.value), held.at as f64, view.now as f64).ok();
+        }
+        let is_set = view.connections.get(when).is_some_and(|c| matches!(&c.kind, Kind::Room { room, .. } if room.contains("{assets}")));
+        if is_set {
+            let of = view.coins?.get(when).map(Vec::as_slice).unwrap_or_default();
+            let ans = of.iter().filter_map(|c| {
+                let key = format!("{}@{}", self.conn.name, c.word);
+                let held = answers.get(&key).filter(|_| !missed.contains(&key))?;
+                function_names(Some(&held.value), held.at as f64, view.now as f64).ok()
+            });
+            let each_over = view.each_over?;
+            let outside_reads = view.outside_reads?;
+            if each_over.contains(when) {
+                if outside_reads.contains(&self.conn.name) {
+                    return Some(Json::Array(ans.collect()));
+                }
+                return None;
+            }
+            let collected: Vec<Json> = ans.collect();
+            if let [only] = collected.as_slice() {
+                return Some(only.clone());
+            }
+            return None;
+        }
+        let held = answers.get(&self.conn.name).filter(|_| !missed.contains(&self.conn.name))?;
+        function_names(Some(&held.value), held.at as f64, view.now as f64).ok()
+    }
+    fn check(&self, ctx: &crate::shell::CheckCtx<'_>) -> Vec<Refusal> {
+        check_one(ctx.file, ctx.tree, ctx.surface, &self.conn.name)
+    }
+    fn copy_over(&self) -> Option<&str> {
+        match &self.conn.kind {
+            Kind::Function { when, .. } => Some(when.as_str()),
+            _ => None,
+        }
+    }
+    fn would_gather(&self, woke: &BTreeSet<String>) -> bool {
+        self.copy_over().is_some_and(|w| woke.contains(w))
+    }
+}
+
+impl crate::shell::ConnectionShell for TradeShell {
+    fn header(&self) -> &crate::shell::ShellHeader { &self.header }
+    fn subscribe(&self) -> Vec<(String, u64)> { vec![] }
+    fn wake(&self, _view: &crate::shell::ShellView<'_>) -> crate::shell::WakeEffect { Default::default() }
+    fn gather(&self, _view: &crate::shell::ShellView<'_>) -> Vec<crate::shell::Call> { vec![] }
+    fn answer(&self, _view: &crate::shell::ShellView<'_>, _value: Json, _at: i64) -> crate::shell::AnswerEffect { Default::default() }
+    fn send(&self, _view: &crate::shell::ShellView<'_>, _body: Json) -> Option<crate::shapes::Ask> { None }
+    fn receive(&self, view: &crate::shell::ShellView<'_>, event: &crate::shapes::DoorEvent) -> crate::shell::Receive {
+        let Some(missions) = view.missions else { return crate::shell::Receive::Unknown };
+        for (&id, inst) in missions {
+            if inst.asks.contains_key(&event.ask) {
+                return crate::shell::Receive::Recorded { mission: id, note: None };
+            }
+        }
+        crate::shell::Receive::Unknown
+    }
+    fn value(&self, _view: &crate::shell::ShellView<'_>, _coin: Option<&str>) -> Option<Json> {
+        // Trade connections expose no runtime name until 6.7f.
+        None
+    }
+    fn check(&self, ctx: &crate::shell::CheckCtx<'_>) -> Vec<Refusal> {
+        check_one(ctx.file, ctx.tree, ctx.surface, &self.conn.name)
+    }
+}
+
+fn check_one(doc: &Json, tree: &Tree<Node>, surface: &Json, name: &str) -> Vec<Refusal> {
+    check(doc, tree, surface)
+        .into_iter()
+        .filter(|r| r.pointer.starts_with(&format!("/connections/{name}")))
+        .collect()
+}
+
+/// Build all `ConnectionShell`s for a strategy file, with `ports` filled from `names`/`names_outside` and trade schemas.
+pub fn connection_shells(doc: &Json, tree: &Tree<Node>, surface: &Json) -> BTreeMap<String, Box<dyn crate::shell::ConnectionShell>> {
+    let conns = read(doc);
+    let inside = names(&conns, surface);
+    let outside = names_outside(&conns, surface, &coin_sets_run_each(tree));
+    let order_schema: Json = serde_json::from_str(include_str!("../../spec/schemas/composer.order.schema.json")).unwrap_or(Json::Null);
+    let door_answer_schema: Json = serde_json::from_str(include_str!("../../spec/schemas/composer.door-answer.schema.json")).unwrap_or(Json::Null);
+    let mut out: BTreeMap<String, Box<dyn crate::shell::ConnectionShell>> = BTreeMap::new();
+    for (name, conn) in conns {
+        let (takes, gives_inside, gives_outside) = match &conn.kind {
+            Kind::Trade { .. } => (order_schema.clone(), door_answer_schema.clone(), door_answer_schema.clone()),
+            Kind::Function { function, .. } => (
+                surface.get("tools").and_then(|t| t.get(function)).and_then(|t| t.get("input")).cloned().unwrap_or(Json::Null),
+                inside.get(&name).map(|n| n.schema.clone()).unwrap_or(Json::Null),
+                outside.get(&name).map(|n| n.schema.clone()).unwrap_or(Json::Null),
+            ),
+            _ => (
+                Json::Null,
+                inside.get(&name).map(|n| n.schema.clone()).unwrap_or(Json::Null),
+                outside.get(&name).map(|n| n.schema.clone()).unwrap_or(Json::Null),
+            ),
+        };
+        let header = crate::shell::ShellHeader {
+            id: name.clone(),
+            programs: match &conn.kind {
+                Kind::Function { input, .. } => vec![input.clone()],
+                _ => vec![],
+            },
+            reads: Default::default(),
+            ports: crate::shell::Ports { takes, gives_inside, gives_outside },
+        };
+        let shell: Box<dyn crate::shell::ConnectionShell> = match &conn.kind {
+            Kind::Value { .. } => Box::new(ValueShell { header, conn }),
+            Kind::Room { .. } => Box::new(RoomShell { header, conn }),
+            Kind::Function { .. } => Box::new(FunctionShell { header, conn }),
+            Kind::Trade { .. } => Box::new(TradeShell { header, conn }),
+        };
+        out.insert(name, shell);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

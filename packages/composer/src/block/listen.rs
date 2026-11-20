@@ -2,41 +2,84 @@
 //! note for the scout to the outbox (listen rules 1 and 2; sending it is build plan 6.7d).
 //!
 //! Spec: docs/reference/composer/blocks/listen.mdx.
-use super::{Act, Run};
+use super::{Act, Run, State};
+use crate::file::Refusal;
 use crate::formula::Wants;
 use crate::shapes::{Ask, To};
+use crate::shell::{BlockShell, CheckCtx, KeepFormula, Settle, SettleInput, ShellHeader, ShellView, Turned};
 use ego_tree::NodeId;
 use serde_json::{json, Value};
 
+pub struct ListenShell {
+    pub header: ShellHeader,
+    pub keep: Vec<KeepFormula>,
+}
+
+impl BlockShell for ListenShell {
+    fn header(&self) -> &ShellHeader {
+        &self.header
+    }
+
+    fn turn(&self, view: &ShellView<'_>) -> Turned {
+        let block = view.block_json();
+        let on = block.get("on").and_then(Value::as_str).unwrap_or("");
+        if !view.is_new(on) {
+            return Turned { act: Act::Hold(String::new()), notes: vec![] };
+        }
+        let pass = block.get("pass").and_then(Value::as_str);
+        match pass.map(|p| view.formula(p, Wants::Bool)) {
+            None | Some(Ok(Value::Bool(true))) => {}
+            Some(Ok(_)) => return Turned { act: Act::Hold(String::new()), notes: vec![] },
+            Some(Err(why)) => return Turned { act: Act::CantSay { formula: pass.unwrap_or_default().to_string(), why }, notes: vec![] },
+        }
+        let mut notes = vec![];
+        if block.get("notify") == Some(&Value::Bool(true)) {
+            let bkey = view.block_key().to_string();
+            let number = view.block_number().to_string();
+            let mut content = json!({ "block": number, "id": bkey, "values": view.evidence() });
+            if let Some(title) = view.node_title() {
+                content["title"] = json!(title);
+            }
+            if let Some(directions) = block.get("directions") {
+                content["directions"] = directions.clone();
+            }
+            let key = view.run_block_key(&number);
+            let id_ = format!("journal.{}.block.notified.{}.{}", view.event_name(), view.mission_id(), view.run_block_key(&bkey));
+            notes.push(Ask { id: id_, mission: view.mission_id(), block: key, block_id: Some(bkey), to: To::Journal, body: json!({ "type": "block.notified", "content": content }) });
+        }
+        Turned { act: Act::Pass, notes }
+    }
+
+    fn settle(&self, view: &ShellView<'_>, input: SettleInput) -> Settle {
+        match input {
+            SettleInput::Reply(_) => Settle::Rest { to: State::Listening, why: "unexpected reply".into() },
+            SettleInput::Gone(gone) => {
+                let label = view.run_block_key(view.block_number());
+                Settle::Gone {
+                    replaced: None,
+                    turned: None,
+                    note: Some(format!("{label}: the venue says its order is gone ({}), but it isn't a stop: nothing is placed again", gone.ask)),
+                }
+            }
+        }
+    }
+
+    fn check(&self, _ctx: &CheckCtx<'_>) -> Vec<Refusal> {
+        vec![]
+    }
+
+    fn keep(&self) -> &[KeepFormula] {
+        &self.keep
+    }
+}
+
 pub fn turn(run: &mut Run, id: NodeId) -> Act {
-    let block = run.json(id);
-    let on = block.get("on").and_then(Value::as_str).unwrap_or("");
-    if !run.step.new.contains(on) {
-        return Act::Hold(String::new());
-    }
-    let pass = block.get("pass").and_then(Value::as_str);
-    match pass.map(|p| run.formula(id, p, Wants::Bool)) {
-        None | Some(Ok(Value::Bool(true))) => {}
-        Some(Ok(_)) => return Act::Hold(String::new()),
-        Some(Err(why)) => return Act::CantSay { formula: pass.unwrap_or_default().to_string(), why },
-    }
-    if block.get("notify") == Some(&Value::Bool(true)) {
-        // A note is a `block.notified` entry in the journal. It never wakes the scout, and nothing merges or drops it (agent-channel
-        // rules 3 to 5, decision 27): the scout reads its notes when it wants.
-        let node = run.node(id);
-        let bkey = crate::tree::key(node).to_string();
-        let number = node.number.clone();
-        let mut content = json!({ "block": number, "id": bkey, "values": run.evidence(id) });
-        if let Some(title) = &node.title {
-            content["title"] = json!(title);
-        }
-        if let Some(directions) = block.get("directions") {
-            content["directions"] = directions.clone();
-        }
-        let key = run.block_key(&number);
-        let id_ = format!("journal.{}.block.notified.{}.{}", run.step.event, run.m.id, run.block_key(&bkey));
-        let entry = Ask { id: id_, mission: run.m.id, block: key, block_id: Some(bkey), to: To::Journal, body: json!({ "type": "block.notified", "content": content }) };
-        run.outbox.push(entry);
-    }
-    Act::Pass
+    let connections = std::collections::BTreeMap::new();
+    let turned = {
+        let view = ShellView::for_block(run, id, &connections);
+        let shell = ListenShell { header: ShellHeader::default(), keep: vec![] };
+        shell.turn(&view)
+    };
+    run.outbox.extend(turned.notes);
+    turned.act
 }
