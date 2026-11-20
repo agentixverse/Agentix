@@ -9,9 +9,9 @@
 ## The edits
 
 Each comes from `context/reports/6.9.md` section 6, step 8, or its Q10:
-- [ ] **E1:** `docs/reference/laws/schema.mdx:20-21`. `deployments` holds sector, template version and each lane's values, plus a new row for `deployment_lanes (deployment_id, connection, orb_id, stopped_at)`. `missions` loses "orb, the thread it trades through".
-- [ ] **E2:** `docs/concepts/strategies.mdx`. The "Today a deployment has one lane" line (near `:49`), and the "Built today … for one orb" note (near `:193`). Change them to say what 6.9 builds, marked as built in 6.9.
-- [ ] **E3:** any other place the docs say a deployment or a mission has one orb. Grep `orb_id`, "one orb" and "its orb" in `docs/reference/composer`, `docs/reference/laws` and `docs/concepts`. Change only what 6.9 makes untrue. List each hit and your verdict in your notes.
+- [x] **E1:** `docs/reference/laws/schema.mdx:20-21`. `deployments` holds sector, template version and each lane's values, plus a new row for `deployment_lanes (deployment_id, connection, orb_id, stopped_at)`. `missions` loses "orb, the thread it trades through".
+- [x] **E2:** `docs/concepts/strategies.mdx`. The "Today a deployment has one lane" line (near `:49`), and the "Built today … for one orb" note (near `:193`). Change them to say what 6.9 builds, marked as built in 6.9.
+- [x] **E3:** any other place the docs say a deployment or a mission has one orb. Grep `orb_id`, "one orb" and "its orb" in `docs/reference/composer`, `docs/reference/laws` and `docs/concepts`. Change only what 6.9 makes untrue. List each hit and your verdict in your notes.
 
 ## Rules
 
