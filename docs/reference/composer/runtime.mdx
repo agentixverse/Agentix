@@ -92,7 +92,7 @@ A block never acts. It asks, and the runtime sends.
 
 ### Where it runs
 
-One WebAssembly program runs per deployment, in workerd. Inside it, each mission has its own block states and stores. `next()` and `answer()` give back `idle`, `gather`, `commit`, or `refused`. On `refused` the host stops that deployment and sends nothing (rule 17).
+One WebAssembly program runs per deployment, in workerd. Inside it, each mission has its own block states and stores. `next()` and `answer()` give back `idle`, `gather`, `commit`, or `refused`. On `refused` the host stops that deployment and sends nothing (rule 17). A kill doesn't wait for the program to stop. The door refuses the program's next order at once, and that refusal is what keeps money safe. A program holding its rooms open can take about 2 seconds to stop (6.8b spike 1: under 1 ms from a `flatten` to the door's refusal, about 2 s for the program to stop).
 
 | Binding | For |
 |---|---|
