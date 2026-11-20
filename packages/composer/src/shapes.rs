@@ -95,6 +95,8 @@ pub struct DoorEvent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filled: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trade: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,

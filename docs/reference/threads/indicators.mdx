@@ -1,0 +1,56 @@
+---
+title: "Indicators"
+description: "The indicators data thread: all 237 TA-Lib functions as pure tools, newest first, with warm-up and error rules."
+---
+
+<Note>**Built.** `threads/indicators/` wraps `ta-lib` (`0.8.3`) in WebAssembly with no imports and serves all 237 functions as `pure` tools (build plan 6.9b). [How to read the spec](/reference/conventions).</Note>
+
+`indicators` is a [data thread](/reference/threads/manifest#fields): it makes no orb and moves no money. Every tool is marked `pure: true`, so a replay computes it again from the same bars rather than reading a recorded answer from the journal ([tools](/reference/threads/tools/overview#rules), rule 2).
+
+## Calling from a function connection
+
+A strategy reads an indicator through a [function connection](/reference/composer/connections#the-four-kinds), gathered before the block tree runs:
+
+```json
+{
+  "connections": {
+    "bars": {
+      "room": "market.paper-dex.paper:eth-paper:usdc.bar.1h",
+      "last": 100
+    },
+    "sma20": {
+      "function": "indicators.sma",
+      "when": "bars",
+      "deadline": "2s",
+      "input": "{'real': bars.body.map(b, b.close), 'time_period': 20}"
+    },
+    "macd": {
+      "function": "indicators.macd",
+      "when": "bars",
+      "deadline": "2s",
+      "input": "{'real': bars.body.map(b, b.close), 'fast_period': 12, 'slow_period': 26, 'signal_period': 9}"
+    }
+  }
+}
+```
+
+Single-output tools (such as `indicators.sma`, `indicators.ema`, `indicators.rsi`, `indicators.atr`) return a list of numbers, so `sma20.body[0]` is the newest value. Multi-output tools (such as `indicators.macd` or `indicators.bbands`) return a list of objects, so `macd.body[0].hist` is the newest MACD histogram value and `macd.body[1].hist` is the bar before it.
+
+## Series and options
+
+- **Series:** each tool takes the series TA-Lib reads, named `open`, `high`, `low`, `close`, `volume`, `real` (or `real0`, `real1`, `periods`).
+- **Options:** optional parameters carry TA-Lib's minimum, maximum and default. A moving-average type (`ma_type`) is an `enum` (`"sma"`, `"ema"`, `"wma"`, `"dema"`, `"tema"`, `"trima"`, `"kama"`, `"mama"`, `"t3"`, `"hma"`, `"zlema"`, `"rma"`, `"vidya"`, `"alma"`).
+- **Many jobs:** a call with `{ jobs: [...] }` runs each job in order and returns `{ jobs: [...] }`.
+
+## Rules
+
+1. **Newest first, in and out.** Input series arrive newest first (`body[0]` is the latest bar), and output lists return newest first (`out[0]` is the latest value, `out[1]` the bar before).
+2. **Too few bars is an error.** Every tool states its lookback at default options in its manifest description. When a series has `lookback` or fewer bars (so TA-Lib produces no values), the tool answers with [an error](/reference/threads/errors) (`kind: "refused"`), never `NaN`, `Infinity`, `null` or `0`. The block reading that connection can't say (connections rule 6).
+3. **Warm-up for averages with memory.** Indicators with an unstable period (EMA, RSI, ATR, MACD, ADX, and the rest TA-Lib marks as unstable) depend on how much history they are fed. Feed at least **3 to 5 times the period** of bars (by setting `last` on the room connection) so the warm-up settles. Because `last` is fixed on the room connection, live and replay feed the same length and get the same `pure` answer.
+4. **RSI and ATR are Wilder-smoothed.** Both use Wilder's smoothing (`RMA`), matching TA-Lib and standard charting tools.
+
+## See also
+
+- [Tools](/reference/threads/tools/overview)
+- [Connections](/reference/composer/connections)
+- [CEL](/reference/composer/cel)

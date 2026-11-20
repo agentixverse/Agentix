@@ -116,13 +116,14 @@ const Attached = z.object({ release_hash: z.string(), sector_id: z.number() });
 /** Hands a call to the thread: on an orb, the release attached there; with no orb, the installed release. */
 export async function deliverTool(d: Database | null, sb: Pick<Sandboxes, "tool">, t: ToolSpec, orb: number, input: unknown, deadline: number): Promise<Delivered> {
   if (!d) throw new Error("the database is closed");
-  const at =
+  const attached =
     orb === 0
-      ? (() => {
-          const r = installedThreads(d).find((x) => x.manifest.name === t.thread);
-          return r ? { release_hash: r.hash, sector_id: 0 } : null;
-        })()
+      ? null
       : row(Attached, d.query("SELECT t.release_hash, o.sector_id FROM threads t JOIN orbs o ON o.id = t.orb_id WHERE t.orb_id = ? AND t.name = ? AND t.state = 'attached'").get(orb, t.thread));
-  if (!at) throw new Error(`${t.thread} isn't on orb ${orb}`);
-  return sb.tool({ release_hash: at.release_hash, thread: t.thread, orb_id: orb, sector_id: at.sector_id }, t.name, input, Math.max(1, deadline - Date.now()));
+  if (attached) {
+    return sb.tool({ release_hash: attached.release_hash, thread: t.thread, orb_id: orb, sector_id: attached.sector_id }, t.name, input, Math.max(1, deadline - Date.now()));
+  }
+  const data = installedThreads(d).find((x) => x.manifest.name === t.thread && (orb === 0 || (!x.manifest.network && !x.manifest.requires)));
+  if (!data) throw new Error(`${t.thread} isn't on orb ${orb}`);
+  return sb.tool({ release_hash: data.hash, thread: t.thread, orb_id: 0, sector_id: 0 }, t.name, input, Math.max(1, deadline - Date.now()));
 }

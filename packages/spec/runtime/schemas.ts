@@ -3377,6 +3377,10 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             "filled": {
               "type": "string"
             },
+            "price": {
+              "type": "number",
+              "description": "The fill price, when the action has filled."
+            },
             "reason": {
               "type": "string"
             },
