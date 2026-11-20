@@ -1,7 +1,7 @@
 # Notes: plan-7.2b-7.3   (owner: Worker 5)
 
 ## Now
-Milestone: P1 the plan. Next action: fold the helper's answer on the second composer program, then report STOP. Uncommitted: context/reports/7.2b.md, context/reports/7.3.md, this notes file. Open questions: helper task `676a17b9-cf81-4224-b3d0-f7088a4bddde` not back yet.
+Milestone: P1 STOP reported. Next action: when the helper answers, if it disagrees with Q6 in 7.2b.md, edit that decision and tell the manager. If it agrees, one line to the manager. Uncommitted: context/reports/7.2b.md, context/reports/7.3.md, this notes file. Open questions: helper task `676a17b9-cf81-4224-b3d0-f7088a4bddde`.
 
 ## Facts found
 - HEAD `764a3dd`. No host test run. Read-only except this notes file and the two reports.
