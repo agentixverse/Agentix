@@ -187,7 +187,7 @@ export function createHost(config: Config, deps: Deps = {}) {
     const t = trading;
     const model = toModel(config.model);
     const runner = createRunner({ model, ...(deps.agentBudgetPerHour !== undefined ? { budgetPerHour: deps.agentBudgetPerHour } : {}) });
-    const cm = createComposerManager({ db: () => db, trading: () => trading, rooms: () => rooms, dataDir: config.dataDir, log });
+    const cm = createComposerManager({ db: () => db, trading: () => trading, rooms: () => rooms, tools: () => tools, dataDir: config.dataDir, log });
     composer = cm;
     const mg = createMissionScouts({ db: () => db, runner, tools: () => tools, rooms: () => rooms, blockTool: cm.blockTool, log });
     managers = mg;
@@ -288,12 +288,13 @@ export function createHost(config: Config, deps: Deps = {}) {
     }
     checkStop();
 
+    // Old deployments convert before the door opens: nothing that answers a request or a room has run yet.
+    if (threads !== null) await convertOldDeployments(d, t, log);
     go("open", { opened_at: Date.now() });
     q.start();
     if (threads !== null) {
       t.startSweep();
       subscribeUnits(d, r, sb);
-      await convertOldDeployments(d, t, log);
       r.checkThresholds();
       mg.tick();
       const orbs = rows(Id, d.query("SELECT id FROM orbs WHERE state = 'connected'").all());

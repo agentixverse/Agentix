@@ -936,22 +936,25 @@ export function createTrading(deps: {
     },
 
     /** A stop resting at the venue: `o.qty` of `o.trade`, or as much as the door works out (`admitStop`). */
-    async armStop(missionId: number, triggerPrice: string, by: By = USER, o: { qty?: bigint; trade?: string; ask?: AskRef; price?: string } = {}) {
+    async armStop(missionId: number, triggerPrice: string, by: By = USER, o: { qty?: bigint; trade?: string; ask?: AskRef; price?: string; coin?: AssetList } = {}) {
       const d = db();
       const m = getMission(d, missionId);
       if (!m) throw new Refusal(404, `no mission ${missionId}`);
       if (o.ask !== undefined && actionsOfAsk(d, missionId, o.ask.id).length) return getMission(d, missionId)!;
-      const trades = o.trade !== undefined ? tradesOf(d, m.id).filter((a) => a.id === o.trade) : tradesOf(d, m.id);
+      let trades = o.trade !== undefined ? tradesOf(d, m.id).filter((a) => a.id === o.trade) : tradesOf(d, m.id);
+      if (o.coin !== undefined) trades = trades.filter((a) => sameAssets(tradeOf(a).ticket.assets, o.coin!));
       const coins = new Set(trades.map((a) => coinKey(a)));
       const assets = coins.size === 1 && trades[0] ? tradeOf(trades[0]).ticket.assets : [];
-      const instrument = await instrumentOf(m.orb_id, m.thread_id, assets).catch((error) => {
-        if (error instanceof Refused) return null;
-        throw error;
-      });
+      const instrument = o.coin !== undefined
+        ? await instrumentOf(m.orb_id, m.thread_id, assets)
+        : await instrumentOf(m.orb_id, m.thread_id, assets).catch((error) => {
+            if (error instanceof Refused) return null;
+            throw error;
+          });
       let action: Action | null = null;
       d.transaction(() => {
         if (o.ask !== undefined && actionsOfAsk(d, missionId, o.ask.id).length) return;
-        action = admitStop(d, missionId, triggerPrice, by, instrument, o.qty, o.trade, o.price);
+        action = admitStop(d, missionId, triggerPrice, by, instrument, o.qty, o.trade, o.price, o.coin);
         stamp(d, o.ask, [action]);
       }).immediate();
       if (action) await track(send((action as Action).id));

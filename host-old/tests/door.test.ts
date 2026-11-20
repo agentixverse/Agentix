@@ -999,6 +999,23 @@ describe("6.8a: the door counts trades", () => {
     expect(refusal.message).toContain("names no trade");
   });
 
+  test("a stop naming a trade on another coin than its coin is refused", () => {
+    const db = world();
+    mission(db);
+    entry(db, "t-eth", 1, "10");
+    fill(db, "t-eth", 1, "10");
+    const sol = { amount: "7", asset: "paper:sol", decimals: 0 };
+    const solTrade = { spot: { assets: ["paper:sol", "paper:usdc"], side: "buy", qty: sol, type: "market" } };
+    db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('t-sol', 1, 1, 1, 1, 'trade', ?, 't-sol', 'done', 'user', ?)", [JSON.stringify(solTrade), now]);
+    const seq = append(db, { sector_id: 1, mission_id: 1, type: "fill", by: { kind: "door" }, cause: "t-sol", content: { action_id: "t-sol", mission_id: 1, assets: ["paper:sol", "paper:usdc"], trade: solTrade, qty: sol, price: "100", simulated: true } });
+    post(db, { sectorId: 1, orbId: 1, seq, entry: `fill:t-sol:${seq}`, legs: fillLegs({ missionId: 1, opens: true, qty: sol, moved: [sol] }) });
+    const refusal = refusalOf(() => admitStop(db, 1, "1", USER, null, undefined, "t-sol", undefined, ["paper:eth", "paper:usdc"] as any));
+    expect(refusal.step).toBe("mission");
+    expect(refusal.message).toContain("not a trade of mission");
+    const ok = admitStop(db, 1, "1", USER, null, undefined, "t-sol", undefined, ["paper:sol", "paper:usdc"] as any);
+    expect(ok.trade_id).toBe("t-sol");
+  });
+
   test("a stop larger than any one trade is refused, naming the largest", () => {
     const db = world();
     mission(db);

@@ -4,6 +4,7 @@ import { row, rows, sqlList } from "@agentix/kernel";
 import { DEPLOYMENT_WATCHED } from "../lifecycle/machines";
 import type { BlockToolName } from "../agents/scout";
 import type { Rooms } from "../infrastructure/rooms";
+import type { Tools } from "../infrastructure/tools";
 import { getMission } from "../trading/positions";
 import type { Trading } from "../trading/trading";
 import { answerLater, createDoorBridge } from "./door-bridge";
@@ -20,6 +21,7 @@ export function createComposerManager(deps: {
   db: () => Database | null;
   trading: () => Trading | null;
   rooms: () => Rooms | null;
+  tools: () => Pick<Tools, "call"> | null;
   dataDir: string;
   log: (event: string, detail?: Record<string, unknown>) => void;
 }) {
@@ -57,6 +59,11 @@ export function createComposerManager(deps: {
         orbId: dep.orb_id,
         dataDir: deps.dataDir,
         sendDoorAsk: createDoorBridge({ db: d, trading: tr, deploymentId: dep.id }),
+        callTool: async (call) => {
+          const ro = deps.tools();
+          if (!ro) throw new Error("no bus tool handler configured");
+          return { output: await ro.call(call.tool, call.input, { host: true, orb: dep.orb_id }, { deadlineMs: call.deadline_ms }) };
+        },
         subscribeRoom: rm
           ? (room, last, onMessage) =>
               rm.subscribe(room, { last, who: "host", name: `composer:${dep.id}` }, (m) => {

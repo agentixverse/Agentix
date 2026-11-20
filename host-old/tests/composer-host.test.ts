@@ -5,7 +5,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { migrate } from "../src/infrastructure/database";
-import { issuesList } from "../src/reflex/adjustments";
+import { issuesList, syncIssues } from "../src/reflex/adjustments";
 import { prepareRestartSave, startProgram, type RunningProgram } from "../src/composer/runtime";
 import { answerLater, createDoorBridge } from "../src/composer/door-bridge";
 import { ConversionRefused, convertOldDeployments, convertTemplate } from "../src/composer/convert";
@@ -161,21 +161,24 @@ function realTrading(db: Database, opts: { failSells?: boolean; dataDir?: string
   const cancelled = new Set<string>();
   const sandboxes: any = {
     gateOf: () => null,
-    instrument: async () => ({
-      assets: ["paper:eth", "paper:usdc"],
-      display: "ETH/USDC",
-      kind: "spot",
-      base: "paper:eth",
-      quote: "paper:usdc", quote_decimals: 6,
-      settle: "paper:usdc",
-      price_asset: "paper:usdc",
-      qty_asset: "paper:eth", qty_decimals: opts.qtyDecimals ?? 18,
-      contract_size: "1",
-      contract_asset: "paper:eth",
-      lot_step: "0.0001",
-      min_qty: "0.0001",
-      tick_size: "0.01",
-    }),
+    instrument: async (_scope: unknown, assets?: string[]) => {
+      const sol = assets?.[0] === "paper:sol";
+      return {
+        assets: sol ? ["paper:sol", "paper:usdc"] : ["paper:eth", "paper:usdc"],
+        display: sol ? "SOL/USDC" : "ETH/USDC",
+        kind: "spot",
+        base: sol ? "paper:sol" : "paper:eth",
+        quote: "paper:usdc", quote_decimals: 6,
+        settle: "paper:usdc",
+        price_asset: "paper:usdc",
+        qty_asset: sol ? "paper:sol" : "paper:eth", qty_decimals: opts.qtyDecimals ?? 18,
+        contract_size: "1",
+        contract_asset: sol ? "paper:sol" : "paper:eth",
+        lot_step: "0.0001",
+        min_qty: "0.0001",
+        tick_size: sol ? "0.1" : "0.01",
+      };
+    },
     ask: async (_scope: unknown, kind: string, input: any) => {
       if (kind === "quote") return { bid: "100", ask: "100", as_of: Date.now() };
       if (kind === "status" && opts.stopsGone) return { action_id: input.action_id, state: "cancelled", at: Date.now() };
@@ -629,6 +632,25 @@ describe("the door bridge", () => {
     expect(actionsOf(db, 1).length).toBe(1);
   });
 
+  test("two-coin mission: a stop keeps its coin, guards only that coin's trade, and an off-tick trigger is refused", async () => {
+    const db = testDb();
+    insertMission(db, 1, "exploring");
+    const bridge = door(db);
+    await bridge(buy("ask-eth", 1));
+    const buySol = { id: "ask-sol", mission: 1, block: "1.2", to: "venue", body: { via: "venue", coin: ["paper:sol", "paper:usdc"], order: { side: "buy", type: "market", qty: 1 } } };
+    await bridge(buySol);
+    const [ethEntry, solEntry] = actionsOf(db, 1);
+    expect(solEntry!.trade_id).toBe(solEntry!.id);
+    const answer = await bridge(sell("ask-stop", { type: "stop_loss", qty: 0.4, trigger_price: 90 }));
+    const stop = actionsOf(db, 1)[2]!;
+    expect(answer.status).toBe("done");
+    expect(stop.trade_id).toBe(ethEntry!.id);
+    expect((stop.trade as { spot: { assets: string[] } }).spot.assets).toEqual(["paper:eth", "paper:usdc"]);
+    const offTick = await bridge(sell("ask-stop-2", { type: "stop_loss", qty: 0.4, trigger_price: 90.005 }));
+    expect(offTick.status).toBe("refused");
+    expect(offTick.reason).toContain("tick");
+  });
+
   test("a stop's qty and trade reach admitStop", async () => {
     const db = testDb();
     insertMission(db, 1, "exploring");
@@ -1063,6 +1085,10 @@ describe("the template converter", () => {
     // Idempotent on second boot
     await convertOldDeployments(db, null);
     expect((db.query("SELECT COUNT(*) AS n FROM issues WHERE sector_id = 1").get() as { n: number }).n).toBe(2);
+
+    // A conversion issue is not opened by a kill, so a kill clearing must not resolve it (master 6.8 finding 2).
+    syncIssues(db, 1);
+    expect((db.query("SELECT COUNT(*) AS n FROM issues WHERE sector_id = 1 AND state = 'open'").get() as { n: number }).n).toBe(2);
   });
 
   test("side-by-side proof: reflex and converted composer produce equal door-call sequences on recorded bars", async () => {
