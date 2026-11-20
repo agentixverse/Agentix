@@ -341,13 +341,15 @@ function mintClose(db: Database, m: Mission, tradeId: string, qty: bigint, by: B
 }
 
 /** A stop that rests at the venue, so it holds while Agentix is offline. On the tick when the venue says it. */
-export function admitStop(db: Database, missionId: number, triggerPrice: string, by: By, instrument: Instrument | null = null, requested?: bigint, tradeId?: string, price?: string): Action {
+export function admitStop(db: Database, missionId: number, triggerPrice: string, by: By, instrument: Instrument | null = null, requested?: bigint, tradeId?: string, price?: string, coin?: AssetList): Action {
   const m = requireOpen(db, missionId);
   let trades = tradesOf(db, m.id);
+  if (coin !== undefined) trades = trades.filter((a) => sameAssets(tradeOf(a).ticket.assets, coin));
   if (!trades.length) throw new Refused("mission", `mission ${m.id} has no trade to stop`);
   if (tradeId !== undefined) {
     const target = getAction(db, tradeId);
     if (!target || target.mission_id !== m.id || !isEntry(target) || target.state === "failed") throw new Refused("mission", `trade ${tradeId} is not a trade of mission ${m.id}`);
+    if (coin !== undefined && !sameAssets(tradeOf(target).ticket.assets, coin)) throw new Refused("mission", `trade ${tradeId} is not a trade of mission ${m.id}`);
     trades = [target];
   } else {
     const coins = new Set(trades.map((entry) => { const t = tradeOf(entry); return `${assetsKey(t.ticket.assets)} ${t.mode.heldAs(t.ticket)}`; }));

@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { migrate } from "../src/infrastructure/database";
+import { createHost } from "../src/composition/host";
 import { createBus } from "../src/infrastructure/bus";
 import { createRooms } from "../src/infrastructure/rooms";
 import { createGates } from "../src/infrastructure/gate";
@@ -292,4 +293,76 @@ describe("6.9b: indicators thread and fill price on the door's answer", () => {
       db.close();
     }
   });
+
+  test("a deployment made through the host gathers its sma through the host's tool router", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "agx-host-sma-"));
+    dirs.push(dir);
+    const host = createHost(
+      { dataDir: dir, threadsDir: THREADS_DIR, port: 0, drainMs: 100, model: null, scoutMs: 10_000, devMode: false },
+      { masterKey: async () => Buffer.alloc(32, 1), log: () => {} }
+    );
+    await host.start();
+    try {
+      while (host.status().state !== "open") await Bun.sleep(100);
+      const port = host.status().port!;
+      const token = readFileSync(join(dir, "api.token"), "utf8");
+      const call = async (method: string, path: string, body?: unknown) => {
+        const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+          method,
+          headers: { authorization: `Bearer ${token}` },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        });
+        return { status: res.status, body: (await res.json()) as any };
+      };
+      const sectorAll = await call("POST", "/sectors", { command_id: `s-${Date.now()}`, name: "Desk", mode: "paper" });
+      const sector = sectorAll.body;
+      const orbAll = await call("POST", "/orbs", { command_id: `o-${Date.now()}`, sector_id: sector.id, name: "Paper", network: "paper-net", extensions: ["paper-dex"], starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] });
+      const orb = orbAll.body;
+      const tpl = (await call("POST", "/templates", { command_id: `t-${Date.now()}`, name: "T", blocks: [{ kind: "probe", name: "p", code: "false" }, { kind: "auto_exit", name: "x", code: "false" }] })).body;
+      const strategy = {
+        agentix: 1,
+        name: "host-sma",
+        directions: "Pass when sma is positive.",
+        explore: { every: "1s" },
+        connections: {
+          bars: { room: "market.paper-dex.paper:eth-paper:usdc.bar.1m", last: 100, wake: "each" },
+          sma20: { function: "indicators.sma", when: "bars", deadline: "5s", input: "{'real': bars.body.map(b, b.close), 'time_period': 20}" },
+          venue: { trade: "paper-dex", mode: "spot", assets: ["paper:eth", "paper:usdc"] },
+        },
+        tree: {
+          id: "t_root",
+          type: "line",
+          title: "top",
+          children: [{ id: "t_sma", type: "logic", title: "sma positive", pass: "sma20.body[0] > 0.0" }],
+        },
+      };
+      const dep = await call("POST", "/deployments", {
+        command_id: `d-${Date.now()}`,
+        version_id: tpl.version_id,
+        orb_id: orb.id,
+        trade: { spot: { assets: ["paper:eth", "paper:usdc"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 18 } } },
+        interval: "1s",
+        file: JSON.stringify(strategy),
+      });
+      expect(dep.status).toBe(201);
+      const app = await call("POST", `/deployments/${dep.body.id}/approve`, { values_hash: dep.body.values_hash });
+      expect(app.status).toBe(200);
+      const db = new Database(join(dir, "agentix.db"), { readonly: true });
+      try {
+        const end = Date.now() + 400_000;
+        let passed = false;
+        while (Date.now() < end && !passed) {
+          const row = db.query("SELECT save FROM deployments WHERE id = ?").get(dep.body.id) as { save: string } | null;
+          const save = row?.save ? JSON.parse(row.save) : null;
+          passed = Array.isArray(save?.answers?.sma20?.value) && save.answers.sma20.value.length > 0;
+          if (!passed) await Bun.sleep(500);
+        }
+        expect(passed).toBe(true);
+      } finally {
+        db.close();
+      }
+    } finally {
+      await host.stop("test done").catch(() => {});
+    }
+  }, 480_000);
 });
