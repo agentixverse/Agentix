@@ -1,7 +1,7 @@
 # Notes: plan-10.1a   (owner: Worker 2)
 
 ## Now
-Milestone: P1. Next action: read the card and the step, then list host-old/src with line counts. Uncommitted: none. Open questions: none.
+Milestone: P1 DONE — context/reports/10.1a.md written (STOP). No code, no tests (read-only). Uncommitted: report + notes only. Next: manager review / task cards. Deliverables: full 82-file table (notes, batches 1-3, with line counts + destinations (packages/README.md)); §2 Q1-Q7 (composer adapters → tradespace/strategy/composer, paper kit → sandbox/threads/paper/, modes/ → tradespace/trading/modes/, machines registry → kernel/src/machines, spike tooling jscpd+knip / madge, stale tree lines + bus.ts-dead suspicion, starting numbers); §6 seven audit milestones (no migration/money-path).
 
 ## Facts found
 ### Destination table (10.1a plan) — every file in host-old/src, written in batches
