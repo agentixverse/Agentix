@@ -132,3 +132,46 @@ describe("6.8a: aggregate shortfalls", () => {
     expect(standingKills(db, 1).some((k) => k.id === id)).toBe(true);
   });
 });
+
+describe("an unknown action's coins stay out of the comparison (reconciliation rule 1)", () => {
+  const anon = (db: Database) => ({ statementSaid() {}, instrument: async () => null }) as any;
+  const tradeOf = (side: string, amount: string) =>
+    JSON.stringify({ spot: { assets: ["erc20:eth", "erc20:usdc"], side, qty: { amount, asset: "erc20:eth", decimals: 18 }, type: "market" } });
+  // Mission 1 holds 1 ETH. The second action is `unknown`: its reply was lost, so it says
+  // nothing of its coin until it is answered. A sell models a close that may have filled;
+  // a buy models a fill the venue may already hold.
+  const held = (side: "sell" | "buy") => {
+    const db = new Database(":memory:", { strict: true });
+    migrate(db);
+    const now = Date.now();
+    db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', 'paper', 'active', ?)", [now]);
+    db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
+    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, NULL, 'user', 'live', 'm-1', 'h', 1)");
+    db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-open', 1, 1, 1, 1, 'trade', ?, 'a-open', 'done', 'user', 1)", [tradeOf("buy", "1")]);
+    db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('a-next', 1, 1, 1, 1, 'trade', ?, ?, 'unknown', 'user', 1)", [tradeOf(side, "1"), side === "sell" ? "a-open" : "a-next"]);
+    post(db, { sectorId: 1, orbId: 1, seq: 1, entry: "fill:open:1", legs: fillLegs({ missionId: 1, opens: true, qty: ETH("1"), moved: [ETH("1"), USDC("-100")] }) });
+    return db;
+  };
+
+  test("a close unknown on a coin short by its size raises no dispute, and compares again once answered", async () => {
+    const db = held("sell");
+    const statement = { as_of: 2, next: "3", balances: [ETH("0"), USDC("-100")], lines: [], positions: [{ assets: ["erc20:eth", "erc20:usdc"], side: "long", qty: ETH("0") }], open_orders: [] };
+    await statementHeard(db, anon(db), { id: 1, sector_id: 1 }, statement);
+    expect(standingKills(db, 1).some((k) => k.reason === "position_disputed")).toBe(false);
+    // The reply arrives: the close is done with no fill recorded, so the books still
+    // hold what the venue no longer does. The next statement compares again and disputes it.
+    db.run("UPDATE actions SET state = 'done' WHERE id = 'a-next'");
+    await statementHeard(db, anon(db), { id: 1, sector_id: 1 }, { ...statement, as_of: 3, next: "4" });
+    expect(standingKills(db, 1).some((k) => k.reason === "position_disputed")).toBe(true);
+  });
+
+  test("a fill unknown on a coin the venue holds more of raises no foreign_position, and compares again once answered", async () => {
+    const db = held("buy");
+    const statement = { as_of: 2, next: "3", balances: [ETH("2"), USDC("-100")], lines: [], positions: [{ assets: ["erc20:eth", "erc20:usdc"], side: "long", qty: ETH("2") }], open_orders: [] };
+    await statementHeard(db, anon(db), { id: 1, sector_id: 1 }, statement);
+    expect(standingKills(db, 1).some((k) => k.reason === "foreign_position")).toBe(false);
+    db.run("UPDATE actions SET state = 'done' WHERE id = 'a-next'");
+    await statementHeard(db, anon(db), { id: 1, sector_id: 1 }, { ...statement, as_of: 3, next: "4" });
+    expect(standingKills(db, 1).some((k) => k.reason === "foreign_position")).toBe(true);
+  });
+});

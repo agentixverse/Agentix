@@ -520,7 +520,9 @@ describe("policy and kills", () => {
   }, budget(0));
 
   test("twenty starts on one pair at once: several missions, one coin", async () => {
-    const { dir, h, orb } = await setup();
+    // Twenty trades contend for one thread's storage, so one can take longer than the usual 150 ms to answer.
+    // Past its budget it would be asked about before the venue wrote it, and fail as never arrived.
+    const { dir, h, orb } = await setup({ CALL_MS: "3000" });
     const results = await Promise.all(Array.from({ length: 20 }, () => start(h, orb, ["x:ok-ok", "x:USDC"])));
     expect(results.filter((r) => r.status === 201).map((r) => r.body.id)).toHaveLength(20);
     // All twenty entries may sit in flight at once; the invariant that matters is the coin's total once they fill.
@@ -528,7 +530,7 @@ describe("policy and kills", () => {
     const missions = await Promise.all(results.map((r) => mission(h, r.body.id)));
     expect(missions.map((m) => m.state)).toEqual(expect.arrayContaining(["live"]));
     expect(venue(dir, orb.id).positions[JSON.stringify(["x:ok-ok", "x:USDC"])]).toBe("200");
-  }, budget(1));
+  }, budget(1, { callMs: 3000 }));
 
   test("an orb that isn't connected can't act, and a thread with no trade kind can't", async () => {
     const { h, sector } = await setup();

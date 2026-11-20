@@ -76,14 +76,20 @@ export const stated = (d: Database, s: Statement, m: Mission, asset?: string) =>
   return found ? BigInt(found.qty.amount) : 0n;
 };
 
-function checkPositions(d: Database, orb: { id: number; sector_id: number }, s: Statement, explaining: readonly MoneyWire[]) {
+function checkPositions(d: Database, orb: { id: number; sector_id: number }, s: Statement, explaining: readonly MoneyWire[], untouched: ReadonlySet<string> = new Set()) {
   if (!s.positions) return;
   const holders = holding(d, orb.id);
   type Holding = { mission: Mission; have: bigint };
   const perCoin = new Map<string, { coin: string; total: bigint; venue: bigint; missions: Holding[] }>();
+  // A coin an unknown action touches stays out of the comparison until it is answered.
+  const frozen = new Set<number>();
   for (const m of holders) {
     for (const [coin, have] of positionsOf(d, m.id)) {
       if (have <= 0n) continue;
+      if (untouched.has(coin)) {
+        frozen.add(m.id);
+        continue;
+      }
       const opened = tradeOn(d, m.id, coin);
       if (!opened) continue;
       const key = `${assetsKey(opened.ticket.assets)} ${opened.mode.heldAs(opened.ticket)}`;
@@ -113,6 +119,7 @@ function checkPositions(d: Database, orb: { id: number; sector_id: number }, s: 
     }
   }
   for (const m of holders) {
+    if (frozen.has(m.id)) continue;
     const id = `position_disputed:mission-${m.id}`;
     if (!short.has(m.id)) liftKill(d, orb.sector_id, id, "the venue holds it again", HOST, "conditionMet");
   }
@@ -125,7 +132,7 @@ function checkPositions(d: Database, orb: { id: number; sector_id: number }, s: 
   }
   // A position Agentix never opened is never adopted: no new risk, until you decide.
   const outside: string[] = JSON.parse(orbFacts(d, orb.id).outside_care ?? "[]");
-  const foreign = new Set(s.positions.filter((p) => !outside.includes(assetsKey(p.assets)) && BigInt(p.qty.amount) > (ours.get(`${assetsKey(p.assets)} ${p.side}`) ?? 0n)).map((p) => assetsKey(p.assets)));
+  const foreign = new Set(s.positions.filter((p) => !untouched.has(p.qty.asset) && !outside.includes(assetsKey(p.assets)) && BigInt(p.qty.amount) > (ours.get(`${assetsKey(p.assets)} ${p.side}`) ?? 0n)).map((p) => assetsKey(p.assets)));
   for (const p of s.positions) {
     if (foreign.has(assetsKey(p.assets))) raiseKill(d, orb.sector_id, { reason: "foreign_position", scope: { kind: "orb", id: orb.id }, detail: assetsKey(p.assets), why: `the venue holds ${p.qty.amount} of ${assetsText(p.assets)}, and no trade here opened it` }, HOST);
   }
@@ -187,7 +194,7 @@ function applyStatement(d: Database, orb: { id: number; sector_id: number }, s: 
     }
     liftIfClear(d, orb, HOST);
   }
-  checkPositions(d, orb, s, explaining);
+  checkPositions(d, orb, s, explaining, untouched);
   statementRead(d, orb.id, s.next ?? "");
   return [...new Set(asks)];
 }
