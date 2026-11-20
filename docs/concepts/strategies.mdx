@@ -3,7 +3,7 @@ title: "Strategies"
 description: "A strategy is one file of blocks. It is a client of its threads, so the same file runs against a test's threads and against a real venue."
 ---
 
-<Note>**Settled, partly built.** Built today is a strategy as a tree of blocks, run by [the composer](/concepts/composer); every deployment runs on it as one `line`. A strategy on more than one orb is build plan 6.9. Tests; deploying with approval; pause, resume and undeploy. Each section below says what of it runs. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built today is a strategy as a tree of blocks, run by [the composer](/concepts/composer); every deployment runs on it as one `line`. A strategy on more than one orb is built in build plan 6.9. Tests; deploying with approval; pause, resume and undeploy. Each section below says what of it runs. [How to read the spec](/reference/conventions).</Note>
 
 A strategy is written once, as a **template**: [one JSON file](/reference/composer/strategy-file). It runs as a **deployment** in a sector. The same version runs in a test, in a paper sector and in a live sector, and nothing is rewritten between them.
 
@@ -46,7 +46,7 @@ A strategy is written once, as a **template**: [one JSON file](/reference/compos
 - **A kill covers only its own lane or wider.** A kill on an orb stops the blocks that trade through that lane. A kill on the strategy stops them all. Archiving an orb stops that lane and leaves the rest. A strategy whose last lane goes is `stopped`.
 - **A group that opens and closes together across lanes** is `together`, a group of its own, not built (build plan 12.4a). That plan decides what happens when one side fills and the other doesn't.
 
-Today a deployment has one lane. More than one is build plan 6.9.
+A deployment has a lane for each `trade` connection, built in 6.9.
 
 ## Explorations and runs
 
@@ -190,7 +190,7 @@ Changing values edits the deployment. Changing logic edits the template and make
 
 **A strategy with no block that asks the scout uses no model at all.** A value set `open` is filled by you or the scout before it deploys, and you approve it either way. With no model set, a block that asks the scout gets a no.
 
-Built today are values from you and the template, matching what the connections ask for, the refusal that names what's missing, and approval pinned to what you saw, for one orb. Built in 4.1a: pause, resume and undeploy, below. Not built yet are several lanes (6.9), a one-trade deployment (7.1), the scout filling what's missing (7.2a), the scout writing a change to a template and the upgrade (7.2b), and copying part of a strategy (7.3).
+Built today are values from you and the template, matching what the connections ask for, the refusal that names what's missing, and approval pinned to what you saw. Built in 6.9: several lanes, and one approval over all of them. Built in 4.1a: pause, resume and undeploy, below. Not built yet are a one-trade deployment (7.1), the scout filling what's missing (7.2a), the scout writing a change to a template and the upgrade (7.2b), and copying part of a strategy (7.3).
 
 ### Pausing and stopping
 
