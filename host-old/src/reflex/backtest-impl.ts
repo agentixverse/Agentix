@@ -326,6 +326,8 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
         if (step) refused.push({ at: t, step, reason });
       },
       async ask() {
+        // The studio simulates one mission at a time per strategy (one order/stop/target slot).
+        if (openMission()) return false;
         const view = () => ({ ...orbOf(book), openMissions: openMission() ? 1 : 0 });
         const refuse = (r: ReturnType<typeof decideStart>) => {
           if (r) throw new Refused(r.step, r.reason);

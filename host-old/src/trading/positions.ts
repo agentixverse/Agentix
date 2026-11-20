@@ -7,7 +7,7 @@ import { settle } from "./engine";
 import { BY_KINDS } from "@agentix/spec";
 import { append, fillsOf, type By } from "./journal";
 import { finishWindDown } from "../reflex/winding";
-import { fromKey } from "../modes/assets";
+import { type AssetList, sameAssets } from "../modes/assets";
 import { readTrade, type ReadTrade } from "../modes";
 
 // A row as stored: a column that doesn't fit is an error where it is read, never a cast.
@@ -18,9 +18,7 @@ export const MissionRow = z.object({
   thread_id: z.number(),
   deployment_id: z.number().nullable(),
   version_id: z.number().nullable().optional(),
-  // Stored as one string; read back as the list it is.
-  assets: z.string().transform(fromKey),
-  display: z.string(),
+  // A mission's coins are its trades' coins; no copies here.
   started_by: z.enum(BY_KINDS),
   state: stateSchema(missionMachine),
 });
@@ -32,10 +30,11 @@ export const ActionRow = z.object({
   mission_id: z.number().nullable(),
   thread_id: z.number(),
   kind: z.string(),
-  effect: z.enum(["open", "close", "stop", "cancel"]),
   target_id: z.string().nullable(),
   // The mode's own JSON, as sent. A cancel has none.
   trade: z.string().nullable().transform((t) => (t === null ? null : (JSON.parse(t) as Record<string, unknown>))),
+  usd: z.number().optional(),
+  trade_id: z.string(),
   state: stateSchema(actionMachine),
   started_by: z.enum(BY_KINDS),
   mismatches: z.number(),
@@ -44,20 +43,27 @@ export const ActionRow = z.object({
 });
 export type Action = z.infer<typeof ActionRow>;
 
-/** An action's trade, read through its mode. Only a cancel has none. */
 export function tradeOf(a: Action): ReadTrade {
-  if (a.trade === null) throw new Error(`${a.id} is a ${a.effect}, with no trade`);
+  if (a.trade === null) throw new Error(`${a.id} has no stored trade`);
   return readTrade(a.trade);
 }
-
+export const isEntry = (a: Action): boolean => {
+  if (a.kind !== "trade" || a.trade === null) return false;
+  const t = tradeOf(a);
+  return t.mode.openProblem(t.ticket) === null;
+}
+/** A mission's entry actions, oldest first: the trades it holds. */
+export const tradesOf = (db: Database, missionId: number): Action[] =>
+  actionsOf(db, missionId).filter((a) => isEntry(a) && a.state !== "failed");
 /** How much of the position an action moves, in the units the books keep it in. */
 export const askedOf = (a: Action): bigint => (a.trade === null ? 0n : BigInt(tradeOf(a).mode.moves(tradeOf(a).ticket).amount));
 
-/** The trade a mission opened with: its entry's. Null if it never sent one. */
-export const openingOf = (db: Database, missionId: number): ReadTrade | null => {
-  const entry = actionsOf(db, missionId).find((a) => a.effect === "open");
+/** The trade a mission opened with, or its trade on one coin: its first entry's. Null if it never sent one. */
+export const openingOf = (db: Database, missionId: number, assets?: AssetList): ReadTrade | null => {
+  const entries = tradesOf(db, missionId);
+  const entry = entries.find((a) => assets === undefined || sameAssets(tradeOf(a).ticket.assets, assets)) ?? (assets === undefined ? entries[0] : undefined);
   return entry ? tradeOf(entry) : null;
-};
+}
 
 export const isInFlight = (a: Action) => isOneOf(ACTION_IN_FLIGHT, a.state);
 
@@ -66,7 +72,7 @@ export function getMission(db: Database, id: number): Mission | null {
 }
 
 export const actionsOf = (db: Database, missionId: number): Action[] =>
-  rows(ActionRow, db.query("SELECT * FROM actions WHERE mission_id = ? ORDER BY created_at, id").all(missionId));
+  rows(ActionRow, db.query("SELECT * FROM actions WHERE mission_id = ? ORDER BY created_at, rowid").all(missionId));
 
 export const getAction = (db: Database, id: string): Action | null => row(ActionRow, db.query("SELECT * FROM actions WHERE id = ?").get(id));
 
@@ -74,16 +80,50 @@ export const getAction = (db: Database, id: string): Action | null => row(Action
 export const filledOf = (db: Database, actionId: string): bigint =>
   fillsOf(db, actionId).reduce((n, f) => n + BigInt(f.qty.amount), 0n);
 
-/** A position is its mission's account in the books, never written anywhere else. */
-export const positionOf = (db: Database, missionId: number): bigint => balanceOf(db, accounts.position(missionId));
-
-/** What is left to close: the position minus closes already out. */
-export function closableOf(db: Database, missionId: number): bigint {
-  let n = positionOf(db, missionId);
-  for (const a of actionsOf(db, missionId)) {
-    if (a.effect === "close" && isInFlight(a)) n -= askedOf(a) - filledOf(db, a.id);
+/** A mission's position, coin by coin, from its book account: never written anywhere else. */
+export function positionsOf(db: Database, missionId: number): Map<string, bigint> {
+  const out = new Map<string, bigint>();
+  for (const p of rows(z.object({ asset: z.string(), amount: z.string() }), db.query("SELECT asset, amount FROM postings WHERE account = ?").all(accounts.position(missionId)))) {
+    out.set(p.asset, (out.get(p.asset) ?? 0n) + BigInt(p.amount));
+  }
+  return out;
+}
+export const positionOf = (db: Database, missionId: number, asset?: string): bigint =>
+  asset === undefined ? [...positionsOf(db, missionId).values()].reduce((n, v) => n + v, 0n) : balanceOf(db, accounts.position(missionId), asset);
+/** How much of one trade its fills hold (entry fills minus the sells that name it). */
+export function heldOfTrade(db: Database, tradeId: string): bigint {
+  const entry = getAction(db, tradeId);
+  if (!entry || entry.mission_id === null) return 0n;
+  let n = filledOf(db, tradeId);
+  for (const a of actionsOf(db, entry.mission_id)) {
+    if (a.trade_id === tradeId && !isEntry(a)) n -= filledOf(db, a.id);
   }
   return n;
+}
+/** What one trade can still sell: held, less the sells that name it already in flight. */
+export function closableOfTrade(db: Database, tradeId: string): bigint {
+  const entry = getAction(db, tradeId);
+  if (!entry || entry.mission_id === null) return 0n;
+  let n = heldOfTrade(db, tradeId);
+  for (const a of actionsOf(db, entry.mission_id)) {
+    if (a.trade_id === tradeId && !isEntry(a) && isInFlight(a)) n -= askedOf(a) - filledOf(db, a.id);
+  }
+  return n < 0n ? 0n : n;
+}
+
+/** What is left of one coin to sell: its held amount, less every sell of that coin already in flight. */
+export function closableOf(db: Database, missionId: number, asset?: string): bigint {
+  const coin = (name: string) => {
+    let n = positionOf(db, missionId, name);
+    for (const a of actionsOf(db, missionId)) {
+      if (a.trade === null || isEntry(a) || !isInFlight(a)) continue;
+      if (tradeOf(a).mode.moves(tradeOf(a).ticket).asset !== name) continue;
+      n -= askedOf(a) - filledOf(db, a.id);
+    }
+    return n < 0n ? 0n : n;
+  };
+  if (asset !== undefined) return coin(asset);
+  return [...positionsOf(db, missionId).keys()].reduce((n, name) => n + coin(name), 0n);
 }
 
 function closedBy(by: By): "block" | "scout" | "user" | "kill" | "venue_order" {
@@ -126,8 +166,9 @@ export function settleMission(db: Database, missionId: number, by: By = { kind: 
   const m = getMission(db, missionId);
   if (!m) throw new Error(`no mission ${missionId}`);
   const busy = actionsOf(db, missionId).some(isInFlight);
-  // Where the facts put it, decided by the engine; each step is a move the machine allows.
-  const target = settle({ state: m.state }, positionOf(db, missionId), busy, afterCloseFill);
+  // Where the facts put it, decided by the engine; each step is a move the machine allows. Flat in every coin.
+  const held = [...positionsOf(db, missionId).values()].some((v) => v !== 0n) ? 1n : 0n;
+  const target = settle({ state: m.state }, held, busy, afterCloseFill);
   if (target === "closed" && m.state !== "closed") {
     closeMission(db, missionId, by);
     return "closed";

@@ -474,6 +474,12 @@ export function events(s0, cfg, fx, rules) {
         s.a[ai].pb = 0;
       });
 
+    // A resting order can also be rejected or expire with no fill.
+    if (s0.v[ai].s === "resting")
+      add(`venue_drops_${ai}`, "env", (s) => {
+        s.v[ai] = { s: "final", x: 0 };
+        reply(s, ai, "reject", 0);
+      });
     // A resting order can trigger at the venue at any moment, online or not.
     if (s0.v[ai].s === "resting")
       add(`stop_triggers_${ai}`, "env", (s) => {

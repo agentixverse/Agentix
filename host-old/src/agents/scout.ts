@@ -60,8 +60,11 @@ export function buildBrief(db: Database, s: Signal) {
   };
   const policy = OrbPolicy.parse(JSON.parse(orb.policy));
   const { thresholds, ...sectorPolicy } = SectorPolicy.parse(JSON.parse(orb.sector_policy));
-  const open = (db.query("SELECT id, display, state FROM missions WHERE orb_id = ? AND state != 'closed'").all(s.orb_id) as { id: number; display: string; state: string }[]).map(
-    (m) => ({ ...m, trade: openingOf(db, m.id)?.json ?? null, position: String(positionOf(db, m.id)) })
+  const open = (db.query("SELECT id, state FROM missions WHERE orb_id = ? AND state != 'closed'").all(s.orb_id) as { id: number; state: string }[]).map(
+    (m) => {
+      const opened = openingOf(db, m.id);
+      return { id: m.id, assets: opened?.ticket.assets ?? [], state: m.state, trade: opened?.json ?? null, position: String(positionOf(db, m.id)) };
+    }
   );
   const committed = committedByMission(db, s.orb_id).map((m) => ({ mission_id: m.id, held: m.held }));
   const recent = (db.query("SELECT seq, type, at, content FROM journal WHERE sector_id = ? AND type != 'agent.read' ORDER BY seq DESC LIMIT ?").all(s.sector_id, RECENT) as { seq: number; type: string; at: number; content: string }[])
@@ -160,7 +163,7 @@ function describeEntry(type: string, c: Record<string, unknown>): string {
   if (type === "chat") return `The owner wrote: ${String(c.text ?? "")}`;
   if (type === "fill") return `Fill: ${JSON.stringify(c.qty)} at ${String(c.price ?? "")}.`;
   if (type === "fill.not_applied") return `A report about action ${String(c.action_id ?? "")} wasn't applied: ${String(c.reason ?? "")}.`;
-  if (type === "refused") return `The door refused a ${String(c.effect ?? "")}: ${String(c.reason ?? "")}.`;
+  if (type === "refused") return `The door refused a ${String(c.side ?? c.effect ?? "")}: ${String(c.reason ?? "")}.`;
   if (type === "kill") return `A ${String(c.level ?? "")} kill now covers this mission: ${String(c.why ?? "")}.`;
   if (type === "kill.lifted") return `A kill over this mission was lifted: ${String(c.why ?? "")}.`;
   if (type === "mission.closed") return "The mission is closed: its position is flat and nothing is in flight.";

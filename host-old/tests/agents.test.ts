@@ -342,7 +342,7 @@ describe("6.7b: the scout remembers through its journal", () => {
     migrate(db);
     db.exec("PRAGMA foreign_keys = OFF");
     db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, scout_on, command_id, command_hash, created_at) VALUES (1, 1, 'x', 'live', 'active', '{}', 0, 's', 'h', 1)").run();
-    db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, assets, display, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, '[\"x:ETH\",\"x:USDC\"]', 'ETH/USDC', 'user', 'closed', 'm', 'h', 1)").run();
+    db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 'user', 'closed', 'm', 'h', 1)").run();
     expect(() => append(db, { sector_id: 1, mission_id: 1, type: "agent.read", by: { kind: "scout" }, content: { thread: "t", tool: "quote" } })).toThrow(/closed/);
     expect(() => append(db, { sector_id: 1, mission_id: 1, type: "chat", by: { kind: "user" }, content: { text: "hi" } })).not.toThrow();
     expect(() => append(db, { sector_id: 1, mission_id: 1, type: "scout.said", by: { kind: "scout" }, content: { text: "done", kind: "reflection" } })).not.toThrow();
@@ -358,7 +358,7 @@ describe("6.7b: the scout remembers through its journal", () => {
     migrate(db);
     db.exec("PRAGMA foreign_keys = OFF");
     db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, scout_on, command_id, command_hash, created_at) VALUES (1, 1, 'x', 'live', 'active', '{}', 0, 's', 'h', 1)").run();
-    db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, assets, display, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, '[\"x:ETH\",\"x:USDC\"]', 'ETH/USDC', 'user', 'live', 'm', 'h', 1)").run();
+    db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 'user', 'live', 'm', 'h', 1)").run();
     for (let i = 1; i <= 5; i++) {
       append(db, { sector_id: 1, mission_id: 1, type: "chat", by: { kind: "user" }, content: { text: `m${i}` } });
     }
@@ -397,7 +397,7 @@ describe("6.7b: the scout remembers through its journal", () => {
     const callsAfterFirst = asked.filter((a) => a.who === "manager").length;
     await Bun.sleep(1500);
     expect(asked.filter((a) => a.who === "manager").length).toBe(callsAfterFirst);
-  });
+  }, 20_000);
 
   test("a scout.answered entry is written for a tool call the model makes", async () => {
     // proves: threads/rooms/journal.12

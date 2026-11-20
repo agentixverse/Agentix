@@ -399,8 +399,8 @@ describe("the statement and drills", () => {
     await w.call("POST", `/missions/${m.id}/close`, {});
     await Bun.sleep(300);
     expect((await w.journal()).filter((e) => e.type === "fill").length).toBe(1);
-    const actions = w.db.query("SELECT effect FROM actions WHERE mission_id = ?").all(m.id) as { effect: string }[];
-    expect(actions.map((a) => a.effect)).toEqual(["open"]);
+    const actions = w.db.query("SELECT id, trade_id, kind FROM actions WHERE mission_id = ?").all(m.id) as { id: string; trade_id: string; kind: string }[];
+    expect(actions.map((a) => a.trade_id)).toEqual(actions.map((a) => a.id));
   }, 30_000);
 
   test("a waiting stop no longer blinds the check", async () => {
@@ -417,7 +417,9 @@ describe("the statement and drills", () => {
     await drill(w, { kind: "foreign_position", assets: ["paper:sol", "paper:usdc"], qty: ETH(3) });
     await until(async () => (await kills(w)).includes("foreign_position"), "the kill");
     expect((await w.call("GET", "/sandboxes")).status).toBe(200);
-    expect(w.db.query("SELECT COUNT(*) AS n FROM missions WHERE display = 'SOL/USDC'").get()).toEqual({ n: 0 });
+    // Migration 0029 dropped missions.display (schema.mdx); no mission or action is created for the foreign SOL position.
+    expect(w.db.query("SELECT COUNT(*) AS n FROM missions").get()).toEqual({ n: 1 });
+    expect(w.db.query("SELECT COUNT(*) AS n FROM actions WHERE trade LIKE '%paper:sol%'").get()).toEqual({ n: 0 });
     expect((await w.call("POST", `/orbs/${w.orb.id}/outside_care`, { assets: ["paper:sol", "paper:usdc"] })).status).toBe(200);
     await Bun.sleep(200);
     expect(await kills(w)).not.toContain("foreign_position");

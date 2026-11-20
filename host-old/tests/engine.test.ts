@@ -4,7 +4,7 @@ import { apply, type Book, decideClose, decideEntry, decideStart, decideStop, ty
 
 const SPOT = "spot";
 const orb = (o: Partial<OrbView> = {}): OrbView => ({
-  id: 1, sectorId: 1, state: "connected", sectorActive: true, traders: 1, busy: new Set(), openMissions: 0,
+  id: 1, sectorId: 1, state: "connected", sectorActive: true, traders: 1, openMissions: 0,
   rules: { orb: {}, sector: {} }, kills: NO_KILLS, ...o,
 });
 const mission = (m: Partial<MissionView> = {}): MissionView => ({ id: 9, assets: ["x:a", "x:USDC"], state: "live", position: 10n, closable: 10n, stop: null, kills: NO_KILLS, ...m });
@@ -14,7 +14,8 @@ describe("decide", () => {
     expect(decideStart(orb(), { assets: ["x:a", "x:USDC"], mode: SPOT })).toBeNull();
     expect(decideStart(orb({ state: "archived" }), { assets: ["x:a", "x:USDC"], mode: SPOT })?.step).toBe("scope");
     expect(decideStart(orb({ traders: 2 }), { assets: ["x:a", "x:USDC"], mode: SPOT })?.step).toBe("kind");
-    expect(decideStart(orb({ busy: new Set([JSON.stringify(["x:a", "x:USDC"])]) }), { assets: ["x:a", "x:USDC"], mode: SPOT })).toEqual({ step: "mission", reason: "x:a / x:USDC is busy on orb 1" });
+    // S5 withdrawn (state-machine.mdx:516): a coin may be held by several missions, so a second start isn't busy.
+    expect(decideStart(orb(), { assets: ["x:a", "x:USDC"], mode: SPOT })).toBeNull();
     expect(decideStart(orb({ kills: { level: "reduce", why: ["you pressed it"] } }), { assets: ["x:a", "x:USDC"], mode: SPOT })).toEqual({ step: "kill", reason: "no new risk under reduce: you pressed it" });
     const rules = (orbRules: object, sector: object = {}) => ({ rules: { orb: orbRules, sector } });
     expect(decideStart(orb(rules({ assets: [["x:b", "x:USDC"]] })), { assets: ["x:a", "x:USDC"], mode: SPOT })?.reason).toBe("x:a / x:USDC isn't allowed on this orb");
@@ -31,9 +32,11 @@ describe("decide", () => {
     expect(decideStart(orb({ rules: { unreadable: "bad json" } }), { assets: ["x:a", "x:USDC"], mode: SPOT })?.reason).toBe("the policy can't be read: bad json");
   });
 
-  test("an entry needs an exploring mission; the pair being busy is its own mission", () => {
-    expect(decideEntry(orb({ busy: new Set([JSON.stringify(["x:a", "x:USDC"])]) }), mission({ state: "exploring", position: 0n }), SPOT, "host")).toBeNull();
-    expect(decideEntry(orb(), mission({ state: "live" }), SPOT, "host")?.reason).toBe("mission 9 is live, so it can't enter");
+  test("an entry may enter an exploring or live mission; an unknown open holds new entries on its coin", () => {
+    expect(decideEntry(orb(), mission({ state: "exploring", position: 0n }), SPOT, "host")).toBeNull();
+    expect(decideEntry(orb(), mission({ state: "live" }), SPOT, "host")).toBeNull();
+    expect(decideEntry(orb(), mission({ state: "closing" }), SPOT, "host")?.reason).toBe("mission 9 is closing, so it can't enter");
+    expect(decideEntry(orb(), mission({ state: "live", unknownOpen: true }), SPOT, "host")?.reason).toContain("an open on x:a / x:USDC is unknown");
   });
 
   test("a close goes as far as what is left; a resting stop is cancelled first; flatten closes the whole", () => {
@@ -48,10 +51,11 @@ describe("decide", () => {
     expect("refusal" in decideClose({ id: 1, state: "archived" }, mission(), "user")).toBe(true);
   });
 
-  test("a stop covers the whole position, and never while a close is out", () => {
+  test("several stops may lock one coin, only in what is left to lock", () => {
     expect(decideStop(orb(), mission(), "user")).toEqual({ qty: 10n });
-    expect(decideStop(orb(), mission({ closable: 4n }), "user")).toEqual({ refusal: { step: "mission", reason: "a close is in flight" } });
-    expect(decideStop(orb(), mission({ stop: { id: "s", cancelAsked: false } }), "user")).toEqual({ refusal: { step: "mission", reason: "a stop is already resting" } });
+    expect(decideStop(orb(), mission({ closable: 4n }), "user", 5n)).toEqual({ refusal: { step: "policy", reason: "only 4 is left to lock on this coin" } });
+    expect(decideStop(orb(), mission({ position: 1n, closable: 3n }), "user", 7n)).toEqual({ refusal: { step: "policy", reason: "only 3 is left to lock on this coin" } });
+    expect(decideStop(orb(), mission({ position: 1n, closable: 6n }), "user", 4n)).toEqual({ qty: 4n });
   });
 });
 
@@ -68,7 +72,7 @@ describe("apply", () => {
   test("a book in memory runs a mission to closed, and the door's rules read it", () => {
     const book: Book = { orb: { id: 1, sectorId: 0, state: "connected", sectorActive: true, traders: 1, rules: { orb: {}, sector: {} }, kills: NO_KILLS }, missions: new Map(), next: 0 };
     const m = apply(book, { kind: "started", assets: ["x:a", "x:USDC"] });
-    expect(decideStart(orbOf(book), { assets: ["x:a", "x:USDC"], mode: SPOT })?.reason).toBe("x:a / x:USDC is busy on orb 1");
+    expect(decideStart(orbOf(book), { assets: ["x:a", "x:USDC"], mode: SPOT })).toBeNull();
     apply(book, { kind: "sent", mission: m.id });
     expect(apply(book, { kind: "filled", mission: m.id, opens: true, qty: 5n }).state).toBe("live");
     const close = decideClose({ id: 1, state: "connected" }, missionOf(m), "host");

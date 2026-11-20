@@ -540,7 +540,7 @@ describe("closing the day, and screening fills", () => {
     migrate(db);
     db.exec("PRAGMA foreign_keys = OFF");
     db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, scout_on, command_id, command_hash, created_at) VALUES (1, 1, 'x', 'live', 'active', '{}', 0, 's', 'h', 1)").run();
-    db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, assets, display, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, '[\"x:ETH\",\"x:USDC\"]', 'ETH/USDC', 'user', 'live', 'm', 'h', 1)").run();
+    db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 'user', 'live', 'm', 'h', 1)").run();
     return db;
   };
   test("the day closes once, with what is still open and for how long, and needs no model", () => {

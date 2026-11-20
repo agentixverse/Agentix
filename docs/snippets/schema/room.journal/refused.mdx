@@ -33,11 +33,13 @@
 </ResponseField>
 <ResponseField name="type" type={"\"refused\""} required>
 </ResponseField>
-<ResponseField name="content" type={"object"} required>
+<ResponseField name="content" type={"any"} required>
   <Expandable title="fields">
     <ResponseField name="mission_id" type={"number | null"} required>
     </ResponseField>
-    <ResponseField name="effect" type={"string"} required>
+    <ResponseField name="side" type={"\"buy\" | \"sell\""}>
+    </ResponseField>
+    <ResponseField name="effect" type={"\"open\" | \"close\" | \"stop\" | \"cancel\""}>
     </ResponseField>
     <ResponseField name="step" type={"string"} required>
     </ResponseField>

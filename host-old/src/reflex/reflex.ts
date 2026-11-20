@@ -165,7 +165,7 @@ export function createReflex(deps: {
     const levels = row(z.object({ stop: z.string().nullable() }), d.query("SELECT json_extract(content, '$.stop') AS stop FROM journal WHERE type = 'entry.levels' AND cause = ? ORDER BY seq DESC LIMIT 1").get(String(m.id)));
     if (!levels?.stop) return;
     // One that failed is tried again: a position with no stop is what this is here to prevent.
-    if (actionsOf(d, m.id).some((a) => a.effect === "stop" && a.state !== "failed")) return;
+    if (actionsOf(d, m.id).some((a) => a.kind === "trade" && (a.trade as { spot?: { type?: string } } | null)?.spot?.type === "stop_loss" && a.state !== "failed")) return;
     try {
       await deps.trading.armStop(m.id, levels.stop, HOST);
     } catch (error) {

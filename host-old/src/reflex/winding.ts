@@ -11,7 +11,7 @@ const Row = z.object({ id: z.number(), sector_id: z.number(), state: z.string() 
 const deployment = (db: Database, id: number) => row(Row, db.query("SELECT id, sector_id, state FROM deployments WHERE id = ?").get(id));
 
 export const openMissionsOf = (db: Database, deploymentId: number) =>
-  rows(z.object({ id: z.number(), orb_id: z.number(), display: z.string(), state: z.string() }), db.query("SELECT id, orb_id, display, state FROM missions WHERE deployment_id = ? AND state != 'closed'").all(deploymentId));
+  rows(z.object({ id: z.number(), orb_id: z.number(), state: z.string() }), db.query("SELECT id, orb_id, state FROM missions WHERE deployment_id = ? AND state != 'closed'").all(deploymentId));
 
 /** Stopped is derived: winding down, with nothing left open. Its kill has done its work, so it goes too. */
 export function finishWindDown(db: Database, deploymentId: number) {

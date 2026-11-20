@@ -162,6 +162,7 @@ stateDiagram-v2
   unknown --> failed: asked, it did not, and the id is burned
   unknown --> resting: asked, it is waiting at the venue
   resting --> done: filled or cancelled at the venue
+  resting --> failed: the venue rejects or expires it with no fill
   done --> [*]
   failed --> [*]
 ```

@@ -8,7 +8,7 @@ import { Instrument } from "../threads/market";
 import { accounts, balancesOf, post, type Leg } from "../trading/books";
 import { append, type By } from "../trading/journal";
 import { liftKill, raiseKill, standingKills } from "../trading/kills";
-import { ActionRow, type Mission, MissionRow, openingOf, positionOf, settleMission, tradeOf } from "../trading/positions";
+import { ActionRow, type Mission, MissionRow, openingOf, positionOf, positionsOf, settleMission, tradesOf, tradeOf } from "../trading/positions";
 import { setOutsideCare, statementRead } from "../tradespace/orbs";
 
 // Reconciliation's code half (docs/reference/laws/reconciliation.mdx#the-process): the record against the
@@ -39,57 +39,88 @@ export function liftIfClear(d: Database, orb: { id: number; sector_id: number },
   if (!suspenseOf(d, orb.id).length) liftKill(d, orb.sector_id, `unexplained_money:orb-${orb.id}`, "nothing is left in suspense", by, "conditionMet");
 }
 
-const holding = (d: Database, orbId: number) => rows(MissionRow, d.query("SELECT * FROM missions WHERE orb_id = ? AND state != 'closed'").all(orbId)).filter((m) => positionOf(d, m.id) > 0n);
+const holding = (d: Database, orbId: number) => rows(MissionRow, d.query("SELECT * FROM missions WHERE orb_id = ? AND state != 'closed'").all(orbId)).filter((m) => [...positionsOf(d, m.id).values()].some((v) => v > 0n));
+
+function tradeOn(d: Database, missionId: number, asset: string) {
+  const entry = tradesOf(d, missionId).find((a) => tradeOf(a).mode.moves(tradeOf(a).ticket).asset === asset);
+  return entry ? tradeOf(entry) : null;
+}
 
 /** The asset and places a mission's position is kept in, from the trade it opened with. */
-function heldIn(d: Database, missionId: number) {
-  const opened = openingOf(d, missionId);
+function heldIn(d: Database, missionId: number, asset?: string) {
+  const opened = asset === undefined ? openingOf(d, missionId) : tradeOn(d, missionId, asset);
   return opened ? opened.mode.moves(opened.ticket) : null;
 }
 
-/** Sets a mission's position to what the venue holds, and closes it if that is nothing. */
-export function correctPosition(d: Database, m: z.infer<typeof MissionRow>, by_: bigint, against: string, content: object, by: By) {
-  const money = { ...heldIn(d, m.id)!, amount: String(by_) };
+export function correctPosition(d: Database, m: z.infer<typeof MissionRow>, by_: bigint, against: string, content: object, by: By, asset?: string) {
+  const money = { ...heldIn(d, m.id, asset)!, amount: String(by_) };
   const seq = append(d, { sector_id: m.sector_id, mission_id: m.id, type: "reconcile.position", by, cause: String(m.id), content: { mission_id: m.id, moved: money, ...content } });
   post(d, { sectorId: m.sector_id, orbId: m.orb_id, seq, entry: `position:${m.id}:${seq}`, legs: [{ account: accounts.position(m.id), money }, { account: against, money: negate(money) }] });
   settleMission(d, m.id, by);
 }
 
 /** How a mission's position shows on a statement, in the statement's own words. */
-const heldAs = (d: Database, m: Mission) => {
-  const opened = openingOf(d, m.id)!;
+const heldAs = (d: Database, m: Mission, asset?: string) => {
+  const opened = asset === undefined ? openingOf(d, m.id)! : tradeOn(d, m.id, asset)!;
   return opened.mode.heldAs(opened.ticket);
 };
 
-/** What the venue's statement says it holds of a mission's position. */
-export const stated = (d: Database, s: Statement, m: Mission) => {
-  const found = s.positions?.find((p) => sameAssets(p.assets, m.assets) && p.side === heldAs(d, m));
+/** What the venue's statement says it holds of a mission's position on one coin. */
+export const stated = (d: Database, s: Statement, m: Mission, asset?: string) => {
+  const coin = asset ?? heldIn(d, m.id)?.asset;
+  if (!coin) return 0n;
+  const opened = tradeOn(d, m.id, coin);
+  if (!opened) return 0n;
+  const o = opened;
+  const found = s.positions?.find((p) => sameAssets(p.assets, o.ticket.assets) && p.side === o.mode.heldAs(o.ticket));
   return found ? BigInt(found.qty.amount) : 0n;
 };
 
 function checkPositions(d: Database, orb: { id: number; sector_id: number }, s: Statement, explaining: readonly MoneyWire[]) {
   if (!s.positions) return;
+  const holders = holding(d, orb.id);
+  type Holding = { mission: Mission; have: bigint };
+  const perCoin = new Map<string, { coin: string; total: bigint; venue: bigint; missions: Holding[] }>();
+  for (const m of holders) {
+    for (const [coin, have] of positionsOf(d, m.id)) {
+      if (have <= 0n) continue;
+      const opened = tradeOn(d, m.id, coin);
+      if (!opened) continue;
+      const key = `${assetsKey(opened.ticket.assets)} ${opened.mode.heldAs(opened.ticket)}`;
+      const group = perCoin.get(key);
+      if (group) { group.total += have; group.missions.push({ mission: m, have }); }
+      else perCoin.set(key, { coin, total: have, venue: 0n, missions: [{ mission: m, have }] });
+    }
+  }
   const ours = new Map<string, bigint>();
-  for (const m of holding(d, orb.id)) {
-    const have = positionOf(d, m.id);
-    ours.set(`${assetsKey(m.assets)} ${heldAs(d, m)}`, have);
-    const venue = stated(d, s, m);
-    const id = `position_disputed:mission-${m.id}`;
-    if (venue >= have) {
-      liftKill(d, orb.sector_id, id, "the venue holds it again", HOST, "conditionMet");
-      continue;
-    }
-    const gone = have - venue;
-    const asset = heldIn(d, m.id);
+  const short = new Set<number>();
+  const disputed = new Map<number, { have: bigint; venue: bigint; coin: string }>();
+  for (const [key, group] of perCoin) {
+    ours.set(key, group.total);
+    group.venue = stated(d, s, group.missions[0]!.mission, group.coin);
+    if (group.venue >= group.total) continue;
+    const gone = group.total - group.venue;
+    const asset = heldIn(d, group.missions[0]!.mission.id, group.coin);
     const line = asset && explaining.find((x) => x.asset === asset.asset && x.amount === String(-gone));
-    if (line) {
-      // The venue said why: a liquidation, or a close on its website. The trade ends there.
-      correctPosition(d, m, -gone, accounts.platform, { why: "a line on the venue's statement explains it" }, HOST);
+    if (group.missions.length === 1 && line && asset) {
+      // One holder, and the venue said why: a liquidation, or a close on its website. The trade ends there.
+      correctPosition(d, group.missions[0]!.mission, -gone, accounts.platform, { why: "a line on the venue's statement explains it" }, HOST, group.coin);
       continue;
     }
+    for (const holder of group.missions) {
+      short.add(holder.mission.id);
+      disputed.set(holder.mission.id, { have: group.total, venue: group.venue, coin: group.coin });
+    }
+  }
+  for (const m of holders) {
+    const id = `position_disputed:mission-${m.id}`;
+    if (!short.has(m.id)) liftKill(d, orb.sector_id, id, "the venue holds it again", HOST, "conditionMet");
+  }
+  for (const [missionId, dispute] of disputed) {
+    const id = `position_disputed:mission-${missionId}`;
     if (!standingKills(d, orb.sector_id).some((k) => k.id === id)) {
-      append(d, { sector_id: orb.sector_id, mission_id: m.id, type: "reconcile.disputed", by: HOST, cause: String(m.id), content: { mission_id: m.id, ours: String(have), venue: String(venue), as_of: s.as_of } });
-      raiseKill(d, orb.sector_id, { reason: "position_disputed", scope: { kind: "mission", id: m.id }, why: `we hold ${have} of ${m.display}, and the venue says ${venue}` }, HOST);
+      append(d, { sector_id: orb.sector_id, mission_id: missionId, type: "reconcile.disputed", by: HOST, cause: String(missionId), content: { mission_id: missionId, ours: String(dispute.have), venue: String(dispute.venue), as_of: s.as_of } });
+      raiseKill(d, orb.sector_id, { reason: "position_disputed", scope: { kind: "mission", id: missionId }, why: `we hold ${dispute.have} of ${dispute.coin}, and the venue says ${dispute.venue}` }, HOST);
     }
   }
   // A position Agentix never opened is never adopted: no new risk, until you decide.
@@ -258,9 +289,13 @@ export async function acceptPosition(d: Database, sandboxes: Pick<Sandboxes, "st
   const s = await sandboxes.statementOf(m.orb_id, orbFacts(d, m.orb_id).statement_next);
   if (!s.positions) throw new ThreadUnavailable("this venue's statement says nothing about positions");
   d.transaction(() => {
-    const gap = stated(d, s, m) - positionOf(d, m.id);
     liftKill(d, m.sector_id, `position_disputed:mission-${m.id}`, "you accepted the venue's size", USER, "conditionMet");
-    if (gap !== 0n) correctPosition(d, m, gap, accounts.platform, { why: "you accepted the venue's size" }, USER);
+    const coins = [...positionsOf(d, m.id).keys()];
+    const opened = openingOf(d, m.id);
+    for (const coin of coins.length ? coins : opened ? [opened.mode.moves(opened.ticket).asset] : []) {
+      const gap = stated(d, s, m, coin) - positionOf(d, m.id, coin);
+      if (gap !== 0n) correctPosition(d, m, gap, accounts.platform, { why: "you accepted the venue's size" }, USER, coin);
+    }
   }).immediate();
 }
 

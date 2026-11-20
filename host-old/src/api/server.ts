@@ -18,7 +18,7 @@ import { approveDeployment, createDeployment, createTemplate, declineDeployment,
 import { COSTS, createTest, type CostSettings, moveTest, sweepCombinations } from "../reflex/studio";
 import { kindOf } from "../threads/manifest";
 import { onPaper } from "../threads/paper";
-import { append, joinJournal, rateEntry, readMissionJournal } from "../trading/journal";
+import { append, joinJournal, journalWatcher, rateEntry, readMissionJournal } from "../trading/journal";
 import { getMission } from "../trading/positions";
 import { declineRelease, listReleases, trustRelease, type Release } from "../threads/releases";
 import { OrbPolicy, Refused, SectorPolicy } from "../trading/door";
@@ -176,25 +176,22 @@ function authorized(req: Request, token: string): boolean {
 function stream(api: Api, sectorId: number) {
   const rooms = api.rooms?.();
   if (!rooms) throw new Refusal(503, "the host isn't running its rooms");
+  const db = api.db();
+  if (!db) throw new Refusal(503, "the database isn't open");
   const offs: (() => void)[] = [];
   const body = new ReadableStream<Uint8Array>({
     start(c) {
       const encoder = new TextEncoder();
       c.enqueue(encoder.encode(": connected\n\n"));
-      const sent = new Map<string, number>();
-      const send = (m: { room: string; body?: unknown[] }) => {
-        if (!m.body) return;
-        for (const raw of [...m.body].reverse()) {
-          const e = z.object({ seq: z.number(), type: z.string() }).parse(raw);
-          if (e.seq <= (sent.get(m.room) ?? 0)) continue;
-          sent.set(m.room, e.seq);
-          c.enqueue(encoder.encode(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`));
-        }
-      };
+      // Journal rule 10: a room delivers only its newest entry, so read missed entries by seq on each wake.
+      const wake = journalWatcher(db, null, (e) => {
+        c.enqueue(encoder.encode(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`));
+      });
+      const send = () => wake(sectorId);
       offs.push(joinJournal(rooms, { sector: sectorId }, `journal.${sectorId}`, { name: `stream:${sectorId}` }, send));
       offs.push(
         rooms.watch("journal.{sector}.{mission}", { name: `stream:${sectorId}` }, (m) => {
-          if (m.room.startsWith(`journal.${sectorId}.`)) send(m);
+          if (m.room.startsWith(`journal.${sectorId}.`)) send();
         })
       );
     },

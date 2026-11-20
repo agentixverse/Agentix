@@ -1,6 +1,6 @@
 import { type AssetList, assetsKey, assetsText, sameAssets } from "../modes/assets";
 import { isOneOf } from "@agentix/kernel";
-import { MISSION_CLOSABLE, MISSION_HOLDING, type MissionState } from "../lifecycle/machines";
+import { MISSION_CLOSABLE, MISSION_ENTERABLE, MISSION_HOLDING, type MissionState } from "../lifecycle/machines";
 import type { By, KILL_LEVELS } from "./journal";
 
 type Who = By["kind"];
@@ -62,8 +62,6 @@ export type OrbView = {
   sectorActive: boolean;
   /** How many attached threads declare `trade`: exactly one may. */
   traders: number;
-  /** Pairs with a mission still open. */
-  busy: ReadonlySet<string>;
   /** Missions still open in its sector. */
   openMissions: number;
   rules: Rules | { unreadable: string };
@@ -88,8 +86,9 @@ export type MissionView = {
   stop: { id: string; cancelAsked: boolean } | null;
   kills: Kills;
   tradesInMission?: number;
+  /** An open on this coin is still unknown: no new entry on that coin goes (composer rule 9, copied to the door). */
+  unknownOpen?: boolean;
 };
-
 const refused = (step: Step, reason: string): Refusal => ({ step, reason });
 
 function scope(o: OrbView): Refusal | null {
@@ -160,14 +159,13 @@ function policy(o: OrbView, assets: AssetList, mode: string, newMission: boolean
   return null;
 }
 
-/** Starting a mission: the pre-check and start_mission's guard, the same question. */
 export const decideStart = (o: OrbView, c: { assets: AssetList; mode: string }): Refusal | null =>
-  scope(o) ?? kind(o) ?? (o.busy.has(assetsKey(c.assets)) ? refused("mission", `${assetsText(c.assets)} is busy on orb ${o.id}`) : null) ?? killed(o.kills, "start", "user") ?? policy(o, c.assets, c.mode, true);
+  scope(o) ?? kind(o) ?? killed(o.kills, "start", "user") ?? policy(o, c.assets, c.mode, true);
 
-/** The entry. Checks everything again: the answer the pre-check gave may be stale. */
 export function decideEntry(o: OrbView, m: MissionView, mode: string, by: Who): Refusal | null {
   if (m.state === "closed") return refused("mission", `mission ${m.id} is closed`);
-  if (m.state !== "exploring") return refused("mission", `mission ${m.id} is ${m.state}, so it can't enter`);
+  if (!isOneOf(MISSION_ENTERABLE, m.state)) return refused("mission", `mission ${m.id} is ${m.state}, so it can't enter`);
+  if (m.unknownOpen) return refused("mission", `an open on ${assetsText(m.assets)} is unknown, so no new entry on that coin goes`);
   return scope(o) ?? killed(m.kills, "start", by) ?? policy(o, m.assets, mode, false, m.tradesInMission ?? 0);
 }
 
@@ -199,17 +197,18 @@ export function decideClose(orb: { id: number; state: string }, m: MissionView, 
   return { closing, send: m.closable > 0n ? { close: m.closable } : null };
 }
 
-/** A stop that rests at the venue, sized to the whole position. */
-export function decideStop(o: OrbView, m: MissionView, by: Who): { refusal: Refusal } | { qty: bigint } {
+/** A stop that rests at the venue, so it holds while Agentix is offline. Several may rest on one coin together. */
+export function decideStop(o: OrbView, m: MissionView, by: Who, requested?: bigint): { refusal: Refusal } | { qty: bigint } {
   const no = (r: Refusal) => ({ refusal: r });
   if (m.state === "closed") return no(refused("mission", `mission ${m.id} is closed`));
   if (!isOneOf(MISSION_HOLDING, m.state)) return no(refused("mission", `mission ${m.id} is ${m.state}, so it can't close`));
   if (m.state !== "live") return no(refused("mission", `mission ${m.id} is ${m.state}, so it can't arm a stop`));
   const r = scope(o) ?? killed(m.kills, "arm_stop", by);
   if (r) return no(r);
-  if (m.stop) return no(refused("mission", "a stop is already resting"));
-  if (m.closable !== m.position || m.position <= 0n) return no(refused("mission", "a close is in flight"));
-  return { qty: m.position };
+  const qty = requested ?? m.closable;
+  if (qty <= 0n) return no(refused("policy", "nothing is left to lock on this coin"));
+  if (qty > m.closable) return no(refused("policy", `only ${m.closable} is left to lock on this coin`));
+  return { qty };
 }
 
 /**
@@ -227,7 +226,7 @@ export function settle(m: { state: MissionState }, position: bigint, busy: boole
 // ── a book in memory, for a run with no database ─────────────────────────────
 
 export type BookMission = { id: number; assets: AssetList; state: MissionState; position: bigint; inFlight: number };
-export type Book = { orb: Omit<OrbView, "busy" | "committed" | "openMissions">; missions: Map<number, BookMission>; next: number };
+export type Book = { orb: Omit<OrbView, "committed" | "openMissions">; missions: Map<number, BookMission>; next: number };
 
 export type Event =
   | { kind: "started"; assets: AssetList }
@@ -240,7 +239,6 @@ export function orbOf(book: Book): OrbView {
   const open = [...book.missions.values()].filter((m) => m.state !== "closed");
   return {
     ...book.orb,
-    busy: new Set(open.map((m) => assetsKey(m.assets))),
     openMissions: open.filter((m) => isOneOf(MISSION_HOLDING, m.state)).length,
   };
 }

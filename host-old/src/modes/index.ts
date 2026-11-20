@@ -10,11 +10,11 @@ import type { Instrument, Quote } from "../threads/market";
 import { type AssetList, AssetsRefused, readAssets, type Shape } from "./assets";
 import { spot } from "./spot";
 
-export const OrderType = z.enum(["market", "limit", "stop_loss"]);
+export const OrderType = z.enum(["market", "limit", "stop_loss", "stop_loss_limit", "take_profit", "take_profit_limit", "oco"]);
 export type OrderType = z.infer<typeof OrderType>;
 
 /** What every mode's trade shares: the list it trades, and how its order is placed. The rest is the mode's. */
-export type Ticket = { assets: AssetList; type: OrderType };
+export type Ticket = { assets: AssetList; type: OrderType; side?: string; stop_loss?: { trigger_price: string; price?: string }; take_profit?: { trigger_price: string; price?: string } };
 
 export type Mode<T extends Ticket = Ticket> = {
   name: string;
@@ -33,7 +33,7 @@ export type Mode<T extends Ticket = Ticket> = {
   /** How much this trade adds to or takes from the position, in the units the books keep it in. */
   moves(t: T): MoneyWire;
   /** The trade on the venue's rules: lots, ticks, minimums. Throws Refused. */
-  fit(t: T, i: Instrument, venue: Quote | null, as: "open" | "close" | "stop"): T;
+  fit(t: T, i: Instrument, venue: Quote | null, as: "open" | "close" | "stop", asked?: boolean): T;
   /** The most a position this size can lose, in the asset to value it in. */
   atRisk(i: Instrument, held: MoneyWire, venue: Quote | null): Money;
   /** The trade that closes what this opened, for what is held: at market, or resting at a trigger. */

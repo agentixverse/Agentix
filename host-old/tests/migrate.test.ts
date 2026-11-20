@@ -18,7 +18,7 @@ describe("migrate", () => {
       "0019-secrets",
       "0020-revoking",
       "0021-assets",
-      "0022-trade", "0023-no-bus-log", "0024-thread-store", "0025-spot-order-words", "0026-journal-mission", "0027-mission-exploring", "0028-drop-managers"]);
+      "0022-trade", "0023-no-bus-log", "0024-thread-store", "0025-spot-order-words", "0026-journal-mission", "0027-mission-exploring", "0028-drop-managers", "0029-door-counts-trades"]);
     expect(tables(db)).toContain("boots");
     expect(() => assertChecksMatch(db)).not.toThrow();
   });
@@ -99,7 +99,7 @@ describe("code and database agree on states", () => {
     db.run("INSERT INTO missions (sector_id, orb_id, thread_id, pair, side, started_by, state, entry_tried, command_id, command_hash, created_at) VALUES (1, 1, 1, 'ETH/USDC', 'buy', 'user', 'live', 1, 'c1', 'h', 1)");
     expect(() => migrate(db)).toThrow("close every open mission and stop every deployment before upgrading: 1 still open");
     db.run("UPDATE missions SET state = 'closed'");
-    migrate(db);
+    migrate(db, MIGRATIONS.slice(0, MIGRATIONS.findIndex((m) => m.id === "0022-trade")));
     expect(db.query("SELECT assets, display FROM missions").get()).toEqual({ assets: '["ETH/USDC"]', display: "ETH/USDC" });
   });
 
@@ -233,7 +233,7 @@ describe("0027 mission exploring", () => {
       "INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, effect, kind, trade, state, started_by, created_at) VALUES ('a1', 1, 1, 1, 1, 'open', 'limit', '{}', 'done', 'scout', 1)",
     );
 
-    migrate(db);
+    migrate(db, MIGRATIONS.slice(0, MIGRATIONS.findIndex((m) => m.id === "0027-mission-exploring") + 1));
 
     const states = db.query("SELECT id, state FROM missions ORDER BY id").all() as { id: number; state: string }[];
     expect(states).toEqual([
@@ -256,5 +256,34 @@ describe("0028 drop managers", () => {
     expect(db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'managers'").get()).not.toBeNull();
     migrate(db);
     expect(db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'managers'").get()).toBeNull();
+  });
+});
+
+describe("0029 door counts trades", () => {
+  test("backfills trade_id, drops effect, assets, display and the one-per-coin index, and keeps children", () => {
+    const db = new Database(":memory:", { strict: true });
+    db.run("PRAGMA foreign_keys = ON");
+    migrate(db, MIGRATIONS.slice(0, MIGRATIONS.findIndex((m) => m.id === "0028-drop-managers") + 1));
+    db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s1', 's', 'paper', 'active', 1)");
+    db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o1', 'n', 'o', 'connected', 1)");
+    db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h', 'n', '1', '{}', 'installed', 1)");
+    db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'h', 'n', 'network', 'attached', 1)");
+    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, display, assets, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 'ETH-USD', '[\"ETH-USD\"]', 'user', 'live', 'c-m1', 'h1', 1)");
+    db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, trade, state, started_by, created_at) VALUES ('act-open', 1, 1, 1, 1, 'trade', 'open', '{}', 'done', 'user', 1)");
+    db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, trade, state, started_by, created_at) VALUES ('act-close', 1, 1, 1, 1, 'trade', 'close', '{}', 'done', 'user', 2)");
+    db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, trade, state, started_by, created_at) VALUES ('act-stop', 1, 1, 1, 1, 'trade', 'stop', '{}', 'done', 'user', 3)");
+    db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, target_id, trade, state, started_by, created_at) VALUES ('act-cancel', 1, 1, 1, 1, 'cancel', 'cancel', 'act-stop', NULL, 'done', 'user', 4)");
+    db.run("INSERT INTO journal (sector_id, seq, type, at, visible_at, by_kind, cause, content, mission_id) VALUES (1, 1, 'fill', 1, 1, 'door', 'act-open', '{\"mission_id\":1}', 1), (1, 2, 'fill', 2, 2, 'door', 'act-close', '{\"mission_id\":1}', 1)");
+    migrate(db);
+    expect(db.query("SELECT id, trade_id FROM actions ORDER BY created_at").all()).toEqual([
+      { id: "act-open", trade_id: "act-open" },
+      { id: "act-close", trade_id: "act-open" },
+      { id: "act-stop", trade_id: "act-open" },
+      { id: "act-cancel", trade_id: "act-open" },
+    ]);
+    expect(db.query("SELECT name FROM pragma_table_info('missions') WHERE name IN ('assets', 'display')").get()).toBeNull();
+    expect(db.query("SELECT name FROM pragma_table_info('actions') WHERE name = 'effect'").get()).toBeNull();
+    expect(db.query("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'one_open_mission_per_position'").get()).toBeNull();
+    expect(db.query("SELECT mission_id FROM journal ORDER BY seq").all()).toEqual([{ mission_id: 1 }, { mission_id: 1 }]);
   });
 });

@@ -14429,8 +14429,21 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
               "null"
             ]
           },
+          "side": {
+            "type": "string",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          },
           "effect": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "open",
+              "close",
+              "stop",
+              "cancel"
+            ]
           },
           "step": {
             "type": "string"
@@ -14439,9 +14452,20 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             "type": "string"
           }
         },
+        "anyOf": [
+          {
+            "required": [
+              "side"
+            ]
+          },
+          {
+            "required": [
+              "effect"
+            ]
+          }
+        ],
         "required": [
           "mission_id",
-          "effect",
           "step",
           "reason"
         ],
@@ -23983,8 +24007,21 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                   "null"
                 ]
               },
+              "side": {
+                "type": "string",
+                "enum": [
+                  "buy",
+                  "sell"
+                ]
+              },
               "effect": {
-                "type": "string"
+                "type": "string",
+                "enum": [
+                  "open",
+                  "close",
+                  "stop",
+                  "cancel"
+                ]
               },
               "step": {
                 "type": "string"
@@ -23993,9 +24030,20 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                 "type": "string"
               }
             },
+            "anyOf": [
+              {
+                "required": [
+                  "side"
+                ]
+              },
+              {
+                "required": [
+                  "effect"
+                ]
+              }
+            ],
             "required": [
               "mission_id",
-              "effect",
               "step",
               "reason"
             ],

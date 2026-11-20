@@ -9,7 +9,7 @@ import { accounts, post } from "../trading/books";
 import { SectorPolicy } from "../trading/door";
 import { append, type By } from "../trading/journal";
 import { liftKill, raiseKill, standingKills, type Kill } from "../trading/kills";
-import { getMission, positionOf } from "../trading/positions";
+import { getMission, positionOf, positionsOf } from "../trading/positions";
 import { NoValue, type Valuation } from "../trading/valuation";
 import { correctPosition, liftIfClear, negate, stated, suspenseOf } from "./reconcile";
 
@@ -202,14 +202,15 @@ export async function approveAdjustment(d: Database, sandboxes: Pick<Sandboxes, 
     const i = issueOf(d, fresh.issue_id)!;
     const m = getMission(d, i.mission_id!)!;
     if (!s!.positions) throw new Refusal(409, "the venue's statement says nothing about positions");
-    const gap = stated(d, s!, m) - positionOf(d, m.id);
+    const coin = fresh.asset ?? [...positionsOf(d, m.id).keys()][0];
+    const gap = stated(d, s!, m, coin) - positionOf(d, m.id, coin);
     // It only ever moves down to what the venue holds: it adds no risk.
     if (gap > 0n) {
       move(d, adjustmentMachine, "adjustments", id, "proposed", "stale", { decided_at: String(Date.now()) });
       return false;
     }
     append(d, { sector_id: a.sector_id, mission_id: null, type: "adjustment.posted", by: USER, cause: causeOf(i.id), content: { adjustment_id: id, issue_id: i.id, approved_by: "you" } });
-    if (gap !== 0n) correctPosition(d, m, gap, accounts.platform, { why: fresh.explanation.slice(0, 200) }, USER);
+    if (gap !== 0n) correctPosition(d, m, gap, accounts.platform, { why: fresh.explanation.slice(0, 200) }, USER, coin);
     move(d, adjustmentMachine, "adjustments", id, "proposed", "posted", { approved_by: "you", decided_at: String(Date.now()) });
     liftKill(d, a.sector_id, i.key, "you approved the correction", USER, "conditionMet");
     return true;

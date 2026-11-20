@@ -10,7 +10,10 @@ import { ACTION_IN_FLIGHT } from "../src/lifecycle/machines";
 import { socketFolderPath } from "../src/sandbox/sandboxes";
 import { sandboxPids, stopHost } from "./fixtures/stop";
 import { migrate } from "../src/infrastructure/database";
-import { committedByMission } from "../src/trading/door";
+import { admitBranchClose, admitClose, admitEntry, admitStop, checkStart, committedByMission, journalRefusal, requireDeclared, Refused } from "../src/trading/door";
+import { readTrade } from "../src/modes";
+import { Instrument } from "../src/threads/market";
+import { createTrading } from "../src/trading/trading";
 
 /** What the orb's open missions hold and could still add, in one asset. */
 const committedOn = (db: Database, orbId: number, asset: string) => committedByMission(db, orbId).filter((m) => m.held.asset === asset).reduce((n, m) => n + BigInt(m.held.amount), 0n);
@@ -177,13 +180,13 @@ function checkInvariants(dir: string, orbId: number) {
   }
   const missions = db.query("SELECT * FROM missions WHERE orb_id = ?").all(orbId) as any[];
   const perPair = new Map<string, bigint>();
-  const open = new Map<string, number>();
   for (const m of missions) {
     const own = actions.filter((a) => a.mission_id === m.id);
     let pos = 0n;
     for (const a of own) {
-      if (a.effect === "open") pos += fills(a.id);
-      if (a.effect === "close" || a.effect === "stop") pos -= fills(a.id);
+      const spot = JSON.parse(a.trade ?? "{}").spot;
+      if (spot?.side === "buy") pos += fills(a.id);
+      else if (spot?.side === "sell") pos -= fills(a.id);
     }
     if (pos < 0n) throw new Error(`S1: mission ${m.id} went negative: ${pos}`);
     // Build plan 1.2: the books hold the same position the fills add up to.
@@ -191,9 +194,10 @@ function checkInvariants(dir: string, orbId: number) {
     if (booked !== pos) throw new Error(`Books: mission ${m.id}: the books hold ${booked}, its fills add up to ${pos}`);
     if (m.state === "closed" && pos !== 0n) throw new Error(`S4: mission ${m.id} closed holding ${pos}`);
     if (m.state === "closed" && own.some((a) => IN_FLIGHT.includes(a.state))) throw new Error(`S4: mission ${m.id} closed with an action in flight`);
-    if (m.state !== "closed") open.set(m.assets, (open.get(m.assets) ?? 0) + 1);
-    if ((open.get(m.assets) ?? 0) > 1) throw new Error(`S5: two open missions on ${m.assets}`);
-    perPair.set(m.assets, (perPair.get(m.assets) ?? 0n) + pos);
+    // S5 is withdrawn (state-machine.mdx:516): several open missions may hold one coin.
+    const entry = own.find((a) => JSON.parse(a.trade ?? "{}").spot?.side === "buy");
+    const pair = entry ? JSON.stringify(JSON.parse(entry.trade).spot.assets) : `mission-${m.id}`;
+    perPair.set(pair, (perPair.get(pair) ?? 0n) + pos);
   }
   const quiet = !actions.some((a) => IN_FLIGHT.includes(a.state));
   for (const [assets, raw] of Object.entries(book.positions ?? {})) {
@@ -278,7 +282,7 @@ describe("what can go wrong at the venue", () => {
     await until(async () => (await mission(h, m.id)).actions[0].state === "failed", 8000, "action failed");
     expect((await mission(h, m.id)).state).toBe("exploring");
     expect(venue(dir, orb.id).positions[JSON.stringify(["x:lost_request-ok", "x:USDC"])]).toBeUndefined();
-    expect((await start(h, orb, ["x:lost_request-ok", "x:USDC"])).status).toBe(409);
+    expect((await start(h, orb, ["x:lost_request-ok", "x:USDC"])).status).toBe(201); // S5 is withdrawn: one coin may be held by several missions.
     checkInvariants(dir, orb.id);
   }, budget(1));
 
@@ -308,7 +312,7 @@ describe("what can go wrong at the venue", () => {
     await h.call("POST", `/missions/${m.id}/close`, {});
     await settled(h, m.id, "closed");
     const end = await mission(h, m.id);
-    expect(end.actions.filter((a: any) => a.effect === "close").map((a: any) => a.filled)).toEqual(["5", "5"]);
+    expect(end.actions.filter((a: any) => a.kind === "trade" && a.trade?.spot?.side === "sell").map((a: any) => a.filled)).toEqual(["5", "5"]);
     expect(venue(dir, orb.id).positions[JSON.stringify(["x:ok-partial", "x:USDC"])]).toBe("0");
     checkInvariants(dir, orb.id);
   }, budget(1));
@@ -377,7 +381,7 @@ describe("closing safely", () => {
     await h.call("POST", `/missions/${m.id}/close`, {});
     const again = (await h.call("POST", `/missions/${m.id}/close`, {})).body;
     expect(again.closable).toBe("0");
-    expect(again.actions.filter((a: any) => a.effect === "close").length).toBe(1);
+    expect(again.actions.filter((a: any) => a.kind === "trade" && a.trade?.spot?.side === "sell").length).toBe(1);
     expect(venue(dir, orb.id).positions[JSON.stringify(["x:ok-lost_reply", "x:USDC"])]).toBe("0");
   }, budget(0));
 
@@ -394,12 +398,12 @@ describe("closing safely", () => {
     const { h, orb, dir } = await setup();
     const m = await started(h, orb, ["x:ok-ok", "x:USDC"]);
     const armed = (await h.call("POST", `/missions/${m.id}/stop`, { trigger_price: "0" })).body;
-    expect(armed.actions.find((a: any) => a.effect === "stop").state).toBe("resting");
+    expect(armed.actions.find((a: any) => a.kind === "trade" && a.trade?.spot?.type === "stop_loss").state).toBe("resting");
     await h.call("POST", `/missions/${m.id}/close`, {});
     await settled(h, m.id, "closed");
     const end = await mission(h, m.id);
-    expect(end.actions.map((a: any) => a.effect)).toEqual(["open", "stop", "cancel", "close"]);
-    expect(end.actions.find((a: any) => a.effect === "stop").state).toBe("done");
+    expect(end.actions.map((a: any) => a.kind === "cancel" ? "cancel" : a.trade?.spot?.side === "buy" ? "open" : a.trade?.spot?.type === "stop_loss" ? "stop" : "close")).toEqual(["open", "stop", "cancel", "close"]);
+    expect(end.actions.find((a: any) => a.kind === "trade" && a.trade?.spot?.type === "stop_loss").state).toBe("done");
     expect(venue(dir, orb.id).positions[JSON.stringify(["x:ok-ok", "x:USDC"])]).toBe("0");
     checkInvariants(dir, orb.id);
   }, budget(2));
@@ -504,21 +508,26 @@ describe("policy and kills", () => {
     checkInvariants(dir, orb.id);
   }, budget(2));
 
-  test("one mission per pair; the second is blocked, on the record", async () => {
+  test("two missions on one coin both start, and neither is blocked", async () => {
     const { h, orb, sector } = await setup();
-    await start(h, orb, ["x:ok-ok", "x:USDC"]);
-    expect((await start(h, orb, ["x:ok-ok", "x:USDC"])).status).toBe(409);
+    const first = await start(h, orb, ["x:ok-ok", "x:USDC"]);
+    const second = await start(h, orb, ["x:ok-ok", "x:USDC"]);
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(201);
+    expect(second.body.id).not.toBe(first.body.id);
     const types = (await h.call("GET", `/sectors/${sector.id}/journal`)).body.map((e: any) => e.type);
-    expect(types).toContain("blocked");
+    expect(types).not.toContain("blocked");
   }, budget(0));
 
-  test("twenty starts on one pair at once: one mission", async () => {
+  test("twenty starts on one pair at once: several missions, one coin", async () => {
     const { dir, h, orb } = await setup();
     const results = await Promise.all(Array.from({ length: 20 }, () => start(h, orb, ["x:ok-ok", "x:USDC"])));
-    expect(results.filter((r) => r.status === 201).length).toBe(1);
-    // The one mission's entry is still on its way to the venue: the book shows it once it has filled.
-    await settled(h, results.find((r) => r.status === 201)!.body.id, "live");
-    expect(venue(dir, orb.id).positions[JSON.stringify(["x:ok-ok", "x:USDC"])]).toBe("10");
+    expect(results.filter((r) => r.status === 201).map((r) => r.body.id)).toHaveLength(20);
+    // All twenty entries may sit in flight at once; the invariant that matters is the coin's total once they fill.
+    await Promise.all(results.map((r) => settled(h, r.body.id, "live")));
+    const missions = await Promise.all(results.map((r) => mission(h, r.body.id)));
+    expect(missions.map((m) => m.state)).toEqual(expect.arrayContaining(["live"]));
+    expect(venue(dir, orb.id).positions[JSON.stringify(["x:ok-ok", "x:USDC"])]).toBe("200");
   }, budget(1));
 
   test("an orb that isn't connected can't act, and a thread with no trade kind can't", async () => {
@@ -601,10 +610,10 @@ describe("crashes", () => {
     const { dir, threads, h, orb } = await setup({ SWEEP_MS: "100000" });
     await h.kill();
     const db = new Database(join(dir, "agentix.db"));
-    db.run(`INSERT INTO missions (sector_id, orb_id, thread_id, assets, display, started_by, state, command_id, command_hash, created_at)
-            VALUES (1, ${orb.id}, ${orb.threads.find((t: any) => t.name === "fault-dex").id}, '["x:ok-ok","x:USDC"]', 'ok-ok/USDC', 'user', 'exploring', 'x', 'x', 1)`);
-    db.run(`INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, trade, state, started_by, created_at)
-            VALUES ('act_never', 1, ${orb.id}, 1, ${orb.threads.find((t: any) => t.name === "fault-dex").id}, 'trade', 'open', '{"spot":{"assets":["x:ok-ok","x:USDC"],"side":"buy","qty":{"amount":"10","asset":"paper:eth","decimals":0},"type":"market"}}', 'requested', 'user', 1)`);
+    db.run(`INSERT INTO missions (sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at)
+            VALUES (1, ${orb.id}, ${orb.threads.find((t: any) => t.name === "fault-dex").id}, 'user', 'exploring', 'x', 'x', 1)`);
+    db.run(`INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at)
+            VALUES ('act_never', 1, ${orb.id}, 1, ${orb.threads.find((t: any) => t.name === "fault-dex").id}, 'trade', '{"spot":{"assets":["x:ok-ok","x:USDC"],"side":"buy","qty":{"amount":"10","asset":"paper:eth","decimals":0},"type":"market"}}', 'act_never', 'requested', 'user', 1)`);
     db.close();
     const b = await host(dir, threads);
     const m = (await b.call("GET", "/missions/1")).body;
@@ -617,8 +626,8 @@ describe("crashes", () => {
     const { dir, threads, h, orb } = await setup({ SWEEP_MS: "100000" });
     await h.kill();
     const db = new Database(join(dir, "agentix.db"));
-    db.run(`INSERT INTO missions (sector_id, orb_id, thread_id, assets, display, started_by, state, command_id, command_hash, created_at)
-            VALUES (1, ${orb.id}, ${orb.threads.find((t: any) => t.name === "fault-dex").id}, '["x:ok-ok","x:USDC"]', 'ok-ok/USDC', 'user', 'exploring', 'y', 'y', 1)`);
+    db.run(`INSERT INTO missions (sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at)
+            VALUES (1, ${orb.id}, ${orb.threads.find((t: any) => t.name === "fault-dex").id}, 'user', 'exploring', 'y', 'y', 1)`);
     db.close();
     const b = await host(dir, threads);
     expect((await b.call("GET", "/missions/1")).body.state).toBe("closed");
@@ -751,11 +760,11 @@ describe("what's committed on an orb", () => {
   db.run("INSERT INTO thread_registry (id, hash, name, version, manifest, state, found_at) VALUES (1, 'h', 'fault-dex', '1.0.0', '{}', 'installed', ?)", [now]);
   db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'h', 'fault-dex', 'extension', 'attached', ?)", [now]);
   const mission = (id: number, assets: readonly string[]) =>
-    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, assets, display, started_by, state, command_id, command_hash, created_at) VALUES (?, 1, 1, 1, ?, ?, 'user', 'live', ?, 'x', ?)", [id, JSON.stringify(assets), assets.join("/"), `c-m${id}`, now]);
+    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (?, 1, 1, 1, 'user', 'live', ?, 'x', ?)", [id, `c-m${id}`, now]);
   const entry = (id: string, missionId: number, amount: string, state: string, asset = "paper:eth") =>
     db.run(
-      "INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, trade, state, started_by, created_at) VALUES (?, 1, 1, ?, 1, 'trade', 'open', ?, ?, 'user', ?)",
-      [id, missionId, JSON.stringify({ spot: { assets: ["x:A", "x:B"], side: "buy", qty: { amount, asset, decimals: 0 }, type: "market" } }), state, now]
+      "INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES (?, 1, 1, ?, 1, 'trade', ?, ?, ?, 'user', ?)",
+      [id, missionId, JSON.stringify({ spot: { assets: ["x:A", "x:B"], side: "buy", qty: { amount, asset, decimals: 0 }, type: "market" } }), id, state, now]
     );
   // A fill goes into the journal and the books together, as the door's record of it does.
   const fill = (actionId: string, missionId: number, amount: string, asset = "paper:eth") => {
@@ -781,6 +790,243 @@ describe("what's committed on an orb", () => {
     // 10 from the resting entry above, 3 held here; the btc entry is in another asset.
     expect(committedOn(db, 1, "paper:eth")).toBe(13n);
     expect(committedOn(db, 1, "paper:btc")).toBe(50n);
+  });
+});
+
+describe("6.8a: the door counts trades", () => {
+  const USER = { kind: "user" } as const;
+  const FAULT_DEX = JSON.parse(readFileSync(join(import.meta.dir, "fixtures/fault-threads/fault-dex/agx.json"), "utf8")) as any;
+  function world(manifest = FAULT_DEX, sectorMode = "paper") {
+    const db = new Database(":memory:", { strict: true });
+    migrate(db);
+    const now = Date.now();
+    db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 'Desk', ?, 'active', ?)", [sectorMode, now]);
+    db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'paper-net', 'Main', 'connected', ?)", [now]);
+    db.run("INSERT INTO thread_registry (id, hash, name, version, manifest, state, found_at) VALUES (1, 'h', 'fault-dex', '1.0.0', ?, 'installed', ?)", [JSON.stringify(manifest), now]);
+    db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'h', 'fault-dex', 'extension', 'attached', ?)", [now]);
+    const net = { ...FAULT_DEX, name: "paper-net", capabilities: {} };
+    db.run("INSERT INTO thread_registry (id, hash, name, version, manifest, state, found_at) VALUES (2, 'h-net', 'paper-net', '1.0.0', ?, 'installed', ?)", [JSON.stringify(net), now]);
+    db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (2, 1, 'h-net', 'paper-net', 'network', 'attached', ?)", [now]);
+    return db;
+  }
+  const now = Date.now();
+  const ASSETS = ["paper:eth", "paper:usdc"] as const;
+  const tradeJson = (side: "buy" | "sell", amount: string, type = "market") => JSON.stringify({ spot: { assets: [...ASSETS], side, qty: { amount, asset: "paper:eth", decimals: 0 }, type } });
+  function mission(db: Database, id = 1, state = "live") {
+    db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (?, 1, 1, 1, 'user', ?, ?, 'x', ?)", [id, state, `c-68a-${id}`, now]);
+  }
+  function entry(db: Database, id: string, missionId: number, amount: string, state = "done", side: "buy" | "sell" = "buy", tradeId?: string) {
+    db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES (?, 1, 1, ?, 1, 'trade', ?, ?, ?, 'user', ?)", [id, missionId, tradeJson(side, amount), tradeId ?? id, state, now]);
+  }
+  function fill(db: Database, actionId: string, missionId: number, amount: string, side: "buy" | "sell" = "buy") {
+    const qty = { amount, asset: "paper:eth", decimals: 0 };
+    const seq = append(db, { sector_id: 1, mission_id: missionId, type: "fill", by: { kind: "door" }, cause: actionId, content: { action_id: actionId, mission_id: missionId, assets: [...ASSETS], trade: JSON.parse(tradeJson(side, amount)), qty, price: "100", simulated: true } });
+    post(db, { sectorId: 1, orbId: 1, seq, entry: `fill:${actionId}:${seq}`, legs: fillLegs({ missionId, opens: side === "buy", qty }) });
+  }
+  function refusalOf(fn: () => unknown): Refused {
+    try { fn(); } catch (error) { if (error instanceof Refused) return error; throw error; }
+    throw new Error("expected a Refused, got none");
+  }
+
+  test("1 held and 0.6 in flight, a close of the whole coin sends 0.4", () => {
+    const db = world();
+    mission(db);
+    entry(db, "t-entry", 1, "10");
+    fill(db, "t-entry", 1, "10");
+    entry(db, "t-close", 1, "6", "sent", "sell", "t-entry");
+    const sent = admitClose(db, 1, USER);
+    expect(sent).toHaveLength(1);
+    expect((sent![0]!.trade as any).spot.qty.amount).toBe("4");
+    expect(sent![0]!.trade_id).toBe("t-entry");
+  });
+
+  test("FIFO: 0.4 then 0.6, a sell of 0.5 sends 0.4 and 0.1 against the older and newer trades", () => {
+    const db = world();
+    mission(db);
+    entry(db, "t-old", 1, "4");
+    fill(db, "t-old", 1, "4");
+    entry(db, "t-new", 1, "6");
+    fill(db, "t-new", 1, "6");
+    const sent = admitClose(db, 1, USER, 5n);
+    expect(sent!.map((a) => [a.trade_id, (a.trade as any).spot.qty.amount])).toEqual([["t-old", "4"], ["t-new", "1"]]);
+  });
+
+  test("the pair hold refuses the next buy on the coin while a buy is unknown, and still sells", () => {
+    const db = world();
+    mission(db);
+    entry(db, "t-live", 1, "1");
+    fill(db, "t-live", 1, "1");
+    entry(db, "t-unknown", 1, "1", "unknown");
+    const buy = readTrade({ spot: { assets: [...ASSETS], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 0 }, type: "market" } });
+    const refusal = refusalOf(() => admitEntry(db, 1, buy, USER));
+    expect(refusal.step).toBe("mission");
+    expect(refusal.message).toContain("an open on");
+    db.run("UPDATE actions SET state = 'failed' WHERE id = 't-unknown'");
+    const second = admitEntry(db, 1, buy, USER);
+    expect(second.trade_id).toBe(second.id);
+    const sold = admitClose(db, 1, USER, undefined, undefined, "t-live");
+    expect(sold).toHaveLength(1);
+  });
+
+  test("a second buy in a live mission is a second trade", () => {
+    const db = world();
+    mission(db);
+    const first = admitEntry(db, 1, readTrade({ spot: { assets: [...ASSETS], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 0 }, type: "market" } }), USER);
+    expect(first.trade_id).toBe(first.id);
+    fill(db, first.id, 1, "1");
+    const second = admitEntry(db, 1, readTrade({ spot: { assets: [...ASSETS], side: "buy", qty: { amount: "2", asset: "paper:eth", decimals: 0 }, type: "market" } }), USER);
+    expect(second.trade_id).toBe(second.id);
+    expect(second.trade_id).not.toBe(first.trade_id);
+  });
+
+  test("two missions on one coin both start", () => {
+    const db = world();
+    mission(db, 1);
+    mission(db, 2);
+    expect(() => checkStart(db, { orb_id: 1, assets: [...ASSETS], mode: "spot" })).not.toThrow();
+  });
+
+  test("two stops of 0.7 on 1 held refuse the second; the remaining 0.3 is admitted", () => {
+    const db = world();
+    mission(db);
+    entry(db, "t-entry", 1, "10");
+    fill(db, "t-entry", 1, "10");
+    const instrument = Instrument.parse({ assets: [...ASSETS], display: "ETH/USDC", kind: "spot", base: "paper:eth", quote: "paper:usdc", settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:eth", contract_size: "1", contract_asset: "paper:eth", lot_step: "0.1", min_qty: "0.1", tick_size: "0.01" });
+    const first = admitStop(db, 1, "1", USER, instrument, 7n);
+    expect((first.trade as any).spot.qty.amount).toBe("7");
+    expect(refusalOf(() => admitStop(db, 1, "1", USER, instrument, 7n)).step).toBe("policy");
+    const rest = admitStop(db, 1, "1", USER, instrument, 3n);
+    expect((rest.trade as any).spot.qty.amount).toBe("3");
+  });
+
+  test("a limit passes a thread that declares it; paper still refuses it; an attachment needs brackets", () => {
+    const listed = JSON.parse(JSON.stringify(FAULT_DEX));
+    listed.capabilities.trade.spot.order_types = ["market", "limit", "stop_loss", "stop_loss_limit", "take_profit", "take_profit_limit", "oco"];
+    listed.capabilities.trade.spot.brackets = true;
+    const live = world(listed, "live");
+    const threadId = (live.query("SELECT id FROM threads").get() as { id: number }).id;
+    expect(() => requireDeclared(live, threadId, { mode: "spot", type: "limit" })).not.toThrow();
+    const paper = world(listed, "paper");
+    expect(refusalOf(() => requireDeclared(paper, threadId, { mode: "spot", type: "limit" })).step).toBe("kind");
+    listed.capabilities.trade.spot.brackets = false;
+    const noBrackets = world(listed, "live");
+    expect(refusalOf(() => requireDeclared(noBrackets, threadId, { mode: "spot", type: "market", brackets: true })).step).toBe("kind");
+  });
+
+  test("a trigger off the tick is refused naming the tick, and 2400.01 goes through unchanged", () => {
+    const db = world();
+    mission(db);
+    entry(db, "t-entry", 1, "10");
+    fill(db, "t-entry", 1, "10");
+    const instrument = Instrument.parse({ assets: [...ASSETS], display: "ETH/USDC", kind: "spot", base: "paper:eth", quote: "paper:usdc", settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:eth", contract_size: "1", contract_asset: "paper:eth", lot_step: "0.01", min_qty: "0.01", tick_size: "0.01" });
+    const refusal = refusalOf(() => admitStop(db, 1, "2400.004", USER, instrument));
+    expect(refusal.step).toBe("instrument");
+    expect(refusal.message).toContain("0.01");
+    const ok = admitStop(db, 1, "2400.01", USER, instrument);
+    expect((ok.trade as any).spot.trigger_price).toBe("2400.01");
+  });
+
+  test("a resting stop the venue rejects ends failed; a cancel ends done", () => {
+    const db = world();
+    mission(db);
+    entry(db, "t-entry", 1, "10");
+    fill(db, "t-entry", 1, "10");
+    const stop = admitStop(db, 1, "1", USER);
+    db.run("UPDATE actions SET state = 'resting' WHERE id = ?", [stop.id]);
+    const trading = createTrading({ db: () => db, sandboxes: {} as any, log: () => {}, drainMs: 0, valuation: {} as any, evaluate: (async () => ({ outcome: "quiet" })) as any, dataDir: "/tmp" });
+    trading.reported(1, { action_id: stop.id, state: "rejected", reason: "the venue says no" });
+    const stop2 = admitStop(db, 1, "1", USER);
+    db.run("UPDATE actions SET state = 'resting' WHERE id = ?", [stop2.id]);
+    const cancels = admitClose(db, 1, USER);
+    db.run("UPDATE actions SET state = 'sent' WHERE id = ?", [cancels![0]!.id]);
+    trading.reported(1, { action_id: cancels![0]!.id, state: "cancelled" });
+    expect((db.query("SELECT state FROM actions WHERE id = ?").get(stop.id) as { state: string }).state).toBe("failed");
+    expect((db.query("SELECT state FROM actions WHERE id = ?").get(cancels![0]!.id) as { state: string }).state).toBe("done");
+  });
+
+  test("an unsolicited fill for a coin two missions hold is journaled at orb scope, naming both", () => {
+    const db = world();
+    mission(db, 1);
+    mission(db, 2);
+    entry(db, "m1-entry", 1, "1");
+    fill(db, "m1-entry", 1, "1");
+    entry(db, "m2-entry", 2, "1");
+    fill(db, "m2-entry", 2, "1");
+    const trading = createTrading({ db: () => db, sandboxes: {} as any, log: () => {}, drainMs: 0, valuation: {} as any, evaluate: (async () => ({ outcome: "quiet" })) as any, dataDir: "/tmp" });
+    trading.reported(1, { action_id: "no-such-action", state: "filled", side: "sell", filled: { amount: "1", asset: "paper:eth", decimals: 0 }, price: "100", at: now });
+    const row = db.query("SELECT mission_id, content FROM journal WHERE type = 'fill.not_applied'").get() as { mission_id: number | null; content: string };
+    expect(row.mission_id).toBeNull();
+    expect(JSON.parse(row.content).reason).toContain("missions 1, 2");
+    expect(JSON.parse(row.content).reason).toContain("not assigned");
+  });
+  test("a stop names its trade, so a stop on SOL is sized against SOL", () => {
+    const db = world();
+    mission(db);
+    entry(db, "t-eth", 1, "10");
+    fill(db, "t-eth", 1, "10");
+    const sol = { amount: "7", asset: "paper:sol", decimals: 0 };
+    const solTrade = { spot: { assets: ["paper:sol", "paper:usdc"], side: "buy", qty: sol, type: "market" } };
+    db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('t-sol', 1, 1, 1, 1, 'trade', ?, 't-sol', 'done', 'user', ?)", [JSON.stringify(solTrade), now]);
+    const seq = append(db, { sector_id: 1, mission_id: 1, type: "fill", by: { kind: "door" }, cause: "t-sol", content: { action_id: "t-sol", mission_id: 1, assets: ["paper:sol", "paper:usdc"], trade: solTrade, qty: sol, price: "100", simulated: true } });
+    post(db, { sectorId: 1, orbId: 1, seq, entry: `fill:t-sol:${seq}`, legs: fillLegs({ missionId: 1, opens: true, qty: sol, moved: [sol] }) });
+    const stop = admitStop(db, 1, "1", USER, null, undefined, "t-sol");
+    expect(stop.trade_id).toBe("t-sol");
+    expect((stop.trade as any).spot.qty.amount).toBe("7");
+    const refusal = refusalOf(() => admitStop(db, 1, "1", USER));
+    expect(refusal.step).toBe("mission");
+    expect(refusal.message).toContain("names no trade");
+  });
+
+  test("a stop larger than any one trade is refused, naming the largest", () => {
+    const db = world();
+    mission(db);
+    entry(db, "t-a", 1, "6");
+    fill(db, "t-a", 1, "6");
+    entry(db, "t-b", 1, "6");
+    fill(db, "t-b", 1, "6");
+    const refusal = refusalOf(() => admitStop(db, 1, "1", USER, null, 7n));
+    expect(refusal.step).toBe("policy");
+    expect(refusal.message).toContain("no single trade holds 7; the largest holds 6");
+  });
+
+  test("closing walks every coin in the mission", () => {
+    const db = world();
+    mission(db);
+    entry(db, "t-eth", 1, "10");
+    fill(db, "t-eth", 1, "10");
+    const sol = { amount: "7", asset: "paper:sol", decimals: 0 };
+    const solTrade = { spot: { assets: ["paper:sol", "paper:usdc"], side: "buy", qty: sol, type: "market" } };
+    db.run("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES ('t-sol', 1, 1, 1, 1, 'trade', ?, 't-sol', 'done', 'user', ?)", [JSON.stringify(solTrade), now]);
+    const seq = append(db, { sector_id: 1, mission_id: 1, type: "fill", by: { kind: "door" }, cause: "t-sol", content: { action_id: "t-sol", mission_id: 1, assets: ["paper:sol", "paper:usdc"], trade: solTrade, qty: sol, price: "100", simulated: true } });
+    post(db, { sectorId: 1, orbId: 1, seq, entry: `fill:t-sol:${seq}`, legs: fillLegs({ missionId: 1, opens: true, qty: sol, moved: [sol] }) });
+    const closes = admitClose(db, 1, USER);
+    expect(closes!.map((a) => [a.trade_id, (a.trade as any).spot.qty.amount])).toEqual([["t-eth", "10"], ["t-sol", "7"]]);
+    const trading = createTrading({ db: () => db, sandboxes: {} as any, log: () => {}, drainMs: 0, valuation: {} as any, evaluate: (async () => ({ outcome: "quiet" })) as any, dataDir: "/tmp" });
+    for (const close of closes!) { db.run("UPDATE actions SET state = 'sent' WHERE id = ?", [close.id]); trading.reported(1, { action_id: close.id, state: "filled", side: "sell", filled: (close.trade as any).spot.qty, price: "100" }); }
+    expect((db.query("SELECT state FROM missions WHERE id = 1").get() as { state: string }).state).toBe("closed");
+  });
+
+  test("a branch close sells everything each of its trades holds", () => {
+    const db = world();
+    mission(db);
+    entry(db, "t-old", 1, "4");
+    fill(db, "t-old", 1, "4");
+    entry(db, "t-new", 1, "6");
+    fill(db, "t-new", 1, "6");
+    const closes = admitBranchClose(db, 1, USER, ["t-old", "t-new"]);
+    expect(closes.map((a) => [a.trade_id, (a.trade as any).spot.qty.amount])).toEqual([["t-old", "4"], ["t-new", "6"]]);
+  });
+
+  test("an unsolicited 0.4 sell takes a close of 1 to 0.6", () => {
+    const db = world();
+    mission(db);
+    entry(db, "t-entry", 1, "10");
+    fill(db, "t-entry", 1, "10");
+    const trading = createTrading({ db: () => db, sandboxes: {} as any, log: () => {}, drainMs: 0, valuation: {} as any, evaluate: (async () => ({ outcome: "quiet" })) as any, dataDir: "/tmp" });
+    trading.reported(1, { action_id: "no-such-action", state: "filled", side: "sell", filled: { amount: "4", asset: "paper:eth", decimals: 0 }, price: "100", at: now });
+    const closes = admitClose(db, 1, USER);
+    expect(closes).toHaveLength(1);
+    expect((closes![0]!.trade as any).spot.qty.amount).toBe("6");
   });
 });
 

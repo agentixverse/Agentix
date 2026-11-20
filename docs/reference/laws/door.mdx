@@ -3,7 +3,7 @@ title: "The door"
 description: "The checks every action passes, in order, and the states an action moves through."
 ---
 
-<Note>**Settled, partly built.** Built today are the checks and the action states, for trades, on one orb per deployment. Not built yet are more than one trade per list of assets, every type of the spot order, and telling an entry from a close by the fills, all build plan 6.8a; transfers and signatures, 12.3a. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built today are the checks and the action states, for trades, on one orb per deployment. Built in build plan 6.8a are several trades in one mission, every spot order type, and telling an entry from a close by the fills. Not built yet are transfers and signatures, 12.3a. [How to read the spec](/reference/conventions).</Note>
 
 An action is anything done to the outside world: a trade, a transfer or a signature. Only the door creates one.
 
@@ -39,7 +39,7 @@ stateDiagram-v2
 | `requested` | the action is written, and nothing has left the box | `sent`, or `failed` |
 | `sent` | the door wrote `sent`, and the action went to the thread | `done`, `failed`, `unknown` or `resting` |
 | `unknown` | the reply was lost | `done`, `failed` or `resting` |
-| `resting` | the venue holds the order, such as a stop | `done`, or `failed` when the venue rejects or expires it with no fill. This is build plan 6.8a, not built yet |
+| `resting` | the venue holds the order, such as a stop | `done`, or `failed` when the venue rejects or expires it with no fill. |
 | `done` | the outcome is recorded | none |
 | `failed` | the action did not execute | none |
 
@@ -54,7 +54,7 @@ Each action carries `trade_id`: an entry's own action id, or the trade a sell cl
 1. Only the door creates an action, whoever asks: the composer, the scout, the user or policy.
 2. **Scope.** The asker may act for this sector, this orb belongs to this sector, and this thread is on this orb. It is rebuilt from the database and never taken from the caller.
 3. **Mission.** The mission is open and the action belongs to it. This applies to trades. A transfer or a signature has no mission.
-4. **Kind.** The thread declared this action kind, [mode](/modes/overview) and order type. Anything the thread didn't declare is refused. For an entry, the [list of assets](/modes/assets) fits its mode, is one the thread lists, of a kind it declared, and the size is a whole number of lot steps, the smallest amount the venue trades in, and at least the minimum. A close isn't checked for kind: it must always be able to go.
+4. **Kind.** The thread declared this action kind, [mode](/modes/overview) and order type. Anything the thread didn't declare is refused. For an entry, the [list of assets](/modes/assets) fits its mode, is one the thread lists, of a kind it declared, and the size is a whole number of lot steps, the smallest amount the venue trades in, and at least the minimum. A price off the tick or a size off a lot step is refused, never rounded. An attachment needs `brackets`. A close isn't checked for kind: it must always be able to go.
 5. **Kills.** No [kill](/reference/laws/kill-switch) over this orb, mission, strategy or sector stops new risk.
 6. **Policy.** Every layer passes: limits in USD, the modes the policy allows, the caps on trades per run and per day, thresholds. A crash or a timeout counts as a refusal. So does a market that is closed, something past its expiry, or a price that can't be read.
 7. Prices are read just before the database transaction. The quantities they are multiplied by are read inside it.

@@ -3,7 +3,7 @@ title: "The composer's rules"
 description: "The rules that hold across every part of the composer."
 ---
 
-<Note>**Settled, partly built.** Build plan 6.3 to 6.10b: rules 1 to 6 and 10 to 19 are 6.3 to 6.7d, rule 7 is built in 6.4c, with the checks of rules 16 and 17 at save, rules 8 and 9 are 6.8a, and rules 20 and 21 are 6.10a and 6.10b. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Build plan 6.3 to 6.10b: rules 1 to 6 and 10 to 19 are 6.3 to 6.7d, rule 7 is built in 6.4c, with the checks of rules 16 and 17 at save, rule 8 and the door's half of rule 9 are built in 6.8a, and rules 20 and 21 are 6.10a and 6.10b. [How to read the spec](/reference/conventions).</Note>
 
 The composer runs strategies. A strategy is a tree of blocks of three kinds, in groups of three kinds, held in one JSON file. These rules hold across every part. Each part's own rules are on its page.
 
@@ -22,7 +22,7 @@ The composer runs strategies. A strategy is a tree of blocks of three kinds, in 
 6. **Many trades in one run.** The composer holds nothing back and records each trade with its own id. [The policy](/concepts/policy) caps how many may open, and the door enforces it.
 7. **A strategy whose orders can't all get out is refused.** An entry gets out only by its stop (rule 12), so a sell after it isn't enough for an entry. [The runtime](/reference/composer/runtime#rules) states the check.
 8. **A close never sells more than its own trade holds,** and several stops on one coin together never lock more than is held.
-9. **An order whose reply never arrived is `unknown`.** The host asks the venue by id, and no second open is sent. Its block fails with `timeout`, and its catch runs without its `retry`: a retry is for an order the door refused or that failed. The ask stays open, so its late answer still counts toward the holding. While an open on a coin is unknown, no new entry on that coin is sent, whatever sent the block there (`back`, `end_group`, `up`, a new pass, another block): the entry holds, with "an open on its coin is unknown" in the trace, until the door answers it (a fill, refused, failed, or done with nothing filled). Exits are never held by it. Once the door answers, the hold lifts, and whether the block buys again is its own `bound`'s to say.
+9. **An order whose reply never arrived is `unknown`.** The host asks the venue by id, and no second open is sent. Its block fails with `timeout`, and its catch runs without its `retry`: a retry is for an order the door refused or that failed. The ask stays open, so its late answer still counts toward the holding. While an open on a coin is unknown, no new entry on that coin is sent, whatever sent the block there (`back`, `end_group`, `up`, a new pass, another block): the entry holds, with "an open on its coin is unknown" in the trace, until the door answers it (a fill, refused, failed, or done with nothing filled). Exits are never held by it. Once the door answers, the hold lifts, and whether the block buys again is its own `bound`'s to say. The door asks the same question in 6.8a, for a mission's own open: it refuses a new entry on that coin, and never a sell.
 
 ### Guards
 

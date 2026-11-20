@@ -153,8 +153,8 @@ describe("a close during a wait", () => {
     await Bun.sleep(1300); // the next statement, on clock.1s (clock rule 7), shuts the gate, so reconciliation can't see this:
     await w.call("POST", `/orbs/${w.orb.id}/drills`, { kind: "close_position", assets: ["x:ETH", "x:USDC"], explained: true });
     await w.call("POST", `/missions/${m.id}/close`, {});
-    const actions = w.db.query("SELECT effect FROM actions WHERE mission_id = ?").all(m.id) as { effect: string }[];
-    expect(actions.map((a) => a.effect)).toEqual(["open"]);
+    const actions = w.db.query("SELECT id, trade_id, kind FROM actions WHERE mission_id = ?").all(m.id) as { id: string; trade_id: string; kind: string }[];
+    expect(actions.map((a) => a.trade_id)).toEqual(actions.map((a) => a.id));
   }, 30_000);
 });
 

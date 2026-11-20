@@ -8,40 +8,64 @@ import { DECIMAL, places, scaled, times, type Instrument } from "../threads/mark
 import { Refused } from "../trading/engine";
 import type { Mode } from "./index";
 
+const DecimalString = z.string().regex(/^\d+(\.\d+)?$/);
+const Attachment = z.strictObject({ trigger_price: DecimalString, price: DecimalString.optional() });
 const Trade = z
   .strictObject({
     assets: AssetList,
     side: z.enum(["buy", "sell"]),
     qty: MoneyWire,
     // The spot order's own words (docs/reference/modes/spot/overview.mdx; tools/trade): what the door sends.
-    type: z.enum(["market", "limit", "stop_loss"]).default("market"),
-    trigger_price: z.string().regex(/^\d+(\.\d+)?$/).optional(),
+    type: z.enum(["market", "limit", "stop_loss", "stop_loss_limit", "take_profit", "take_profit_limit", "oco"]).default("market"),
+    price: DecimalString.optional(),
+    trigger_price: DecimalString.optional(),
+    time_in_force: z.string().optional(),
+    post_only: z.boolean().optional(),
+    stop_loss: Attachment.optional(),
+    take_profit: Attachment.optional(),
   })
-  .refine((t) => (t.type === "stop_loss") === (t.trigger_price !== undefined), "a stop_loss needs its trigger_price, and only a stop_loss has one");
+  .superRefine((t, ctx) => {
+    const triggerTypes = new Set(["stop_loss", "stop_loss_limit", "take_profit", "take_profit_limit"]);
+    if (triggerTypes.has(t.type) && t.trigger_price === undefined) ctx.addIssue({ code: "custom", message: `${t.type} needs its trigger_price` });
+    if (!triggerTypes.has(t.type) && t.trigger_price !== undefined && t.type !== "oco") ctx.addIssue({ code: "custom", message: `only a stop or take-profit order has a trigger_price` });
+    const priceTypes = new Set(["limit", "stop_loss_limit", "take_profit_limit"]);
+    if (priceTypes.has(t.type) && t.price === undefined) ctx.addIssue({ code: "custom", message: `${t.type} needs its price` });
+    if (!priceTypes.has(t.type) && t.price !== undefined) ctx.addIssue({ code: "custom", message: `only a limit order has a price` });
+    if (t.type === "oco" && !(t.stop_loss && t.take_profit)) ctx.addIssue({ code: "custom", message: "an oco needs a stop_loss and a take_profit" });
+    if (t.type !== "market" && t.type !== "limit" && t.type !== "oco" && (t.stop_loss || t.take_profit)) ctx.addIssue({ code: "custom", message: "an attachment is only on a market or limit order" });
+  });
 export type SpotTrade = z.infer<typeof Trade>;
 
-/** A size on the lot step, rounded down because a venue must never get more than was asked. */
-function onLot(i: Instrument, qty: MoneyWire, minimum: boolean): MoneyWire {
+/** A size on the lot step. A size the asker wrote is refused off the lot; a size the door worked out floors. */
+function onLot(i: Instrument, qty: MoneyWire, minimum: boolean, strict = false): MoneyWire {
   if (qty.asset !== i.qty_asset) throw new Refused("instrument", `${i.display} counts in ${i.qty_asset}, not ${qty.asset}`);
   const at = Math.max(18, qty.decimals, places(i.lot_step), places(i.min_qty));
   const unit = 10n ** BigInt(at - qty.decimals);
   const amount = BigInt(qty.amount) * unit;
   const step = scaled(i.lot_step, at);
-  if (step === 0n) throw new Refused("instrument", `${i.display} has a lot step of zero`);
-  // A step finer than the smallest unit has nothing to round.
+  if (step === 0n) return qty;
   const fitted = amount - (amount % step);
-  // A close has no minimum: what can be sold, goes.
   if (minimum && fitted < scaled(i.min_qty, at)) throw new Refused("instrument", `${qty.amount} is below the minimum of ${i.min_qty} on ${i.display}, once on its lot step of ${i.lot_step}`);
+  if (strict && amount % step !== 0n) throw new Refused("instrument", `${qty.amount} isn't a whole number of lot steps of ${i.lot_step} on ${i.display}`);
   return { ...qty, amount: String(fitted / unit) };
 }
 
-/** A stop's trigger on the tick, on the side that triggers sooner, since it is there to protect. */
-function onTick(i: Instrument, trigger: string, side: "buy" | "sell"): string {
+/** A price the asker wrote must already sit on the tick: it is refused, never moved. */
+function requireTick(i: Instrument, price: string): string {
+  if (!DECIMAL.test(price)) throw new Refused("instrument", `${price} isn't a price`);
+  const at = Math.max(places(price), places(i.tick_size));
+  const value = scaled(price, at);
+  const tick = scaled(i.tick_size, at);
+  if (tick === 0n) return price;
+  if (value % tick !== 0n) throw new Refused("instrument", `${price} isn't on the tick of ${i.tick_size} on ${i.display}`);
+  return price;
+}
+function floorTick(i: Instrument, trigger: string, side: "buy" | "sell"): string {
   if (!DECIMAL.test(trigger)) throw new Refused("instrument", `${trigger} isn't a price`);
   const at = Math.max(places(trigger), places(i.tick_size));
   const price = scaled(trigger, at);
   const tick = scaled(i.tick_size, at);
-  if (tick === 0n) throw new Refused("instrument", `${i.display} has a tick of zero`);
+  if (tick === 0n) return trigger;
   const below = price - (price % tick);
   const fitted = side === "buy" || below === price ? below : below + tick;
   const text = String(fitted).padStart(at + 1, "0");
@@ -49,22 +73,38 @@ function onTick(i: Instrument, trigger: string, side: "buy" | "sell"): string {
   const fraction = text.slice(text.length - at).replace(/0+$/, "");
   return fraction ? `${whole}.${fraction}` : whole;
 }
+function onTick(i: Instrument, trigger: string, side: "buy" | "sell"): string {
+  return floorTick(i, trigger, side);
+}
 
 export const spot: Mode<SpotTrade> = {
   name: "spot",
   kind: "spot",
   assets: ["base", "quote"],
-  settings: z.strictObject({ order_types: z.array(z.enum(["market", "limit", "stop_loss"])).min(1), brackets: z.boolean().optional() }),
+  settings: z.strictObject({ order_types: z.array(z.enum(["market", "limit", "stop_loss", "stop_loss_limit", "take_profit", "take_profit_limit", "oco"])).min(1), brackets: z.boolean().optional() }),
   simulates: ["market", "stop_loss"],
   trade: Trade,
   openProblem: (t) =>
     t.side !== "buy" ? "spot can't open with a sell: shorting is a mode of its own, and it isn't built"
-    : t.type !== "market" ? `spot opens with a market order, not ${t.type}`
+    : t.type === "oco" ? "an oco that buys can't open: it is an exit"
     : null,
   moves: (t) => t.qty,
-  fit(t, i, venue, as) {
-    if (as === "stop") return { ...t, trigger_price: onTick(i, t.trigger_price!, t.side) };
-    const qty = onLot(i, t.qty, as === "open");
+  fit(t, i, venue, as, asked = false) {
+    const strict = as === "open" || asked;
+    if (as === "stop") return { ...t, qty: onLot(i, t.qty, false, strict), trigger_price: strict ? requireTick(i, t.trigger_price!) : onTick(i, t.trigger_price!, t.side) };
+    const qty = onLot(i, t.qty, as === "open", strict);
+    t = { ...t, qty };
+    if (as === "open") {
+      const fitted = { ...t };
+      if (fitted.price !== undefined) fitted.price = requireTick(i, fitted.price);
+      if (fitted.trigger_price !== undefined) fitted.trigger_price = requireTick(i, fitted.trigger_price);
+      for (const attachment of [fitted.stop_loss, fitted.take_profit] as const) {
+        if (!attachment) continue;
+        attachment.trigger_price = requireTick(i, attachment.trigger_price);
+        if (attachment.price !== undefined) attachment.price = requireTick(i, attachment.price);
+      }
+      t = fitted as SpotTrade;
+    }
     if (as === "open" && i.min_notional) {
       const price = t.side === "buy" ? venue?.ask : venue?.bid;
       if (price) {
@@ -73,7 +113,7 @@ export const spot: Mode<SpotTrade> = {
         if (worth.amount * 10n ** BigInt(at - worth.decimals) < scaled(i.min_notional, at)) throw new Refused("instrument", `${i.display} has a minimum value of ${i.min_notional}`);
       }
     }
-    return { ...t, qty };
+    return t;
   },
   atRisk(i, held) {
     const size = times(BigInt(held.amount), held.decimals, i.contract_size);

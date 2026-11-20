@@ -174,9 +174,10 @@ describe("sizes and prices", () => {
   // Fitting a trade to lots and ticks is its mode's, here spot's.
   const fitQty = (i: Instrument, qty: { amount: string; asset: string; decimals: number }) => spot.fit({ assets: ["x:ETH", "x:USDC"], side: "buy", qty, type: "market" }, i, null, "open").qty;
   const fitTrigger = (i: Instrument, trigger: string, side: "buy" | "sell") => spot.fit({ assets: ["x:ETH", "x:USDC"], side, qty: of("1"), type: "stop_loss", trigger_price: trigger }, i, null, "stop").trigger_price;
-  test("a size off the lot step rounds down, and never up", () => {
-    expect(fitQty(lot, of("123456789000000000"))).toEqual(of("123400000000000000"));
+  test("a size the asker wrote off the lot step is refused, naming the lot step; a size the door worked out still floors", () => {
+    expect(() => fitQty(lot, of("123456789000000000"))).toThrow("isn't a whole number of lot steps of 0.0001");
     expect(fitQty(lot, of("1000000000000000"))).toEqual(of("1000000000000000"));
+    expect(spot.fit({ assets: ["x:ETH", "x:USDC"], side: "buy", qty: of("123456789000000000"), type: "market" }, lot, null, "close").qty).toEqual(of("123400000000000000"));
   });
   test("below the minimum is refused, even if rounding is what took it there", () => {
     expect(() => fitQty(lot, of("999999999999999"))).toThrow("below the minimum");
@@ -252,15 +253,14 @@ describe("through the door, with real workerd", () => {
     expect(Object.keys(dex.capabilities.trade)).toEqual(["spot"]);
   }, 30_000);
 
-  test("a size off the lot step reaches the venue rounded down, and below the minimum it never reaches it", async () => {
-    const { start, call } = await world();
+  test("a size the asker wrote off the lot step is refused before it reaches the venue; below the minimum it never reaches it", async () => {
+    const { start } = await world();
     const below = await start({ qty: QTY("99") });
     expect(below.status).toBe(409);
     expect(below.body.error).toContain("below the minimum");
-    const ok = await start({ qty: QTY("125") });
-    expect(ok.status).toBe(201);
-    const actions = (await call("GET", `/missions/${ok.body.id}`)).body.actions;
-    expect(actions[0].trade.spot.qty.amount).toBe("100");
+    const offLot = await start({ qty: QTY("125") });
+    expect(offLot.status).toBe(409);
+    expect(offLot.body.error).toContain("isn't a whole number of lot steps of 0.5");
   }, 30_000);
 
   test("what the thread didn't declare is refused: a short, a stop, a kind, a pair it doesn't list", async () => {

@@ -772,4 +772,82 @@ export const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    // Build plan 6.8a. The door counts trades, not missions: add `trade_id`, drop `effect` and the one-per-coin index,
+    // drop `missions.assets`/`display`, and carry a mission's coins in its trades' JSON.
+    id: "0029-door-counts-trades",
+    sql: `
+      PRAGMA defer_foreign_keys = ON;
+      CREATE TEMP TABLE missions_was AS SELECT * FROM missions;
+      DROP TABLE missions;
+      CREATE TABLE missions (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        sector_id     INTEGER NOT NULL REFERENCES sectors (id),
+        orb_id        INTEGER NOT NULL REFERENCES orbs (id),
+        thread_id     INTEGER NOT NULL REFERENCES threads (id),
+        deployment_id INTEGER,
+        version_id    INTEGER,
+        started_by    TEXT NOT NULL,
+        state         TEXT NOT NULL CHECK (state IN ('exploring', 'live', 'closing', 'closed')),
+        command_id    TEXT NOT NULL UNIQUE,
+        command_hash  TEXT NOT NULL,
+        created_at    INTEGER NOT NULL
+      ) STRICT;
+      INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at)
+      SELECT id, sector_id, orb_id, thread_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at
+      FROM missions_was;
+      DROP TABLE missions_was;
+      CREATE TRIGGER mission_closed_stays BEFORE UPDATE OF state ON missions
+      WHEN OLD.state = 'closed' BEGIN SELECT RAISE(ABORT, 'a closed mission stays closed'); END;
+      CREATE TEMP TABLE actions_was AS SELECT * FROM actions;
+      DROP TABLE actions;
+      CREATE TABLE actions (
+        id            TEXT PRIMARY KEY,
+        sector_id     INTEGER NOT NULL REFERENCES sectors (id),
+        orb_id        INTEGER NOT NULL REFERENCES orbs (id),
+        mission_id    INTEGER REFERENCES missions (id),
+        thread_id     INTEGER NOT NULL REFERENCES threads (id),
+        kind          TEXT NOT NULL,
+        target_id     TEXT REFERENCES actions (id),
+        trade         TEXT,
+        usd           REAL NOT NULL DEFAULT 0,
+        trade_id      TEXT NOT NULL,
+        state         TEXT NOT NULL CHECK (state IN ('requested', 'sent', 'unknown', 'resting', 'done', 'failed')),
+        started_by    TEXT NOT NULL,
+        mismatches    INTEGER NOT NULL DEFAULT 0,
+        reason        TEXT,
+        created_at    INTEGER NOT NULL
+      ) STRICT;
+      INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, target_id, trade, usd, trade_id, state, started_by, mismatches, reason, created_at)
+      SELECT id, sector_id, orb_id, mission_id, thread_id, kind, target_id, trade, usd,
+        CASE
+          WHEN effect = 'open' THEN id
+          WHEN kind = 'cancel' THEN COALESCE(
+            (SELECT o.id FROM actions_was t JOIN actions_was o ON o.mission_id = t.mission_id AND o.effect = 'open' WHERE t.id = a.target_id ORDER BY o.created_at, o.id LIMIT 1),
+            target_id,
+            id)
+          ELSE COALESCE(
+            (SELECT o.id FROM actions_was o WHERE o.mission_id = a.mission_id AND o.effect = 'open' ORDER BY o.created_at, o.id LIMIT 1),
+            id)
+        END,
+        state, started_by, mismatches, reason, created_at
+      FROM actions_was a;
+      DROP TABLE actions_was;
+      CREATE INDEX actions_by_mission ON actions (mission_id);
+      CREATE INDEX actions_by_state ON actions (state);
+      CREATE TRIGGER action_final_stays BEFORE UPDATE OF state ON actions
+      WHEN OLD.state IN ('done', 'failed') BEGIN SELECT RAISE(ABORT, 'done and failed are final'); END;
+    `,
+    verify(db) {
+      const fk = db.query("PRAGMA foreign_key_check").all();
+      if (fk.length) throw new Error(`foreign key check failed after 0029: ${JSON.stringify(fk)}`);
+      hasColumns(db, "missions", ["id", "sector_id", "orb_id", "thread_id", "deployment_id", "version_id", "started_by", "state", "command_id", "command_hash", "created_at"]);
+      hasColumns(db, "actions", ["id", "sector_id", "orb_id", "mission_id", "thread_id", "kind", "target_id", "trade", "usd", "trade_id", "state", "started_by", "mismatches", "reason", "created_at"]);
+      if (db.query("SELECT name FROM pragma_table_info('missions') WHERE name IN ('assets', 'display')").get()) throw new Error("assets or display is still on missions");
+      if (db.query("SELECT name FROM pragma_table_info('actions') WHERE name = 'effect'").get()) throw new Error("effect is still on actions");
+      if (db.query("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'one_open_mission_per_position'").get()) throw new Error("one_open_mission_per_position is still here");
+      if (!db.query("SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'mission_closed_stays'").get()) throw new Error("mission_closed_stays is missing");
+      if (!db.query("SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'action_final_stays'").get()) throw new Error("action_final_stays is missing");
+    },
+  },
 ];

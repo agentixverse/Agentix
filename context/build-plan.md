@@ -698,12 +698,12 @@ Gone after this step:
 - [ ] Sells sized to held less in flight; stops never locking more than held.
 - [ ] Reconciliation summing every trade on a coin.
 - [ ] Every spot order type and attachment at the door, and `resting → failed`.
-- [ ] The door's tick and lot-step refusal, and the modifiers on calls outside the composer.
+- [ ] The door's tick and lot-step refusal. The door runs no modifiers (6.7f; the manager, 2026-11-20).
 - [ ] The one-per-coin index and check removed.
 
 **Waits on you.** Decisions 2, 28 and 42.
 
-**Done when.** `bun test host-old/tests/door.test.ts host-old/tests/books.test.ts` proves: three entries on one coin in one mission are three trades and reconciliation raises no kill (this step's spike, kept as a test); with 1 ETH held and a 0.6 ETH sell in flight, a close asking for 1 ETH sends 0.4 (door.13); two stops of 0.7 ETH each on 1 ETH held, the second is refused (composer/overview.8); a `limit` order passes the door's kind check on a thread that declares it, and an attached stop is refused on one without `brackets` (order.6); a stop's trigger of 2400.004 on a 0.01 tick is refused, naming the tick, and with the author's snap modifier it is sent at 2400.01 (order.11).
+**Done when.** `bun test host-old/tests/door.test.ts host-old/tests/books.test.ts` proves: three entries on one coin in one mission are three trades and reconciliation raises no kill (this step's spike, kept as a test); with 1 ETH held and a 0.6 ETH sell in flight, a close asking for 1 ETH sends 0.4 (door.13); two stops of 0.7 ETH each on 1 ETH held, the second is refused (composer/overview.8); a `limit` order passes the door's kind check on a thread that declares it, and an attached stop is refused on one without `brackets` (order.6); a stop's trigger of 2400.004 on a 0.01 tick is refused, naming the tick, and 2400.01 is sent unchanged (order.11). The snap modifier's half, sent at 2400.01, is 6.8b's (the manager, 2026-11-20).
 
 ---
 
@@ -746,6 +746,7 @@ Gone after this step: nothing yet. Today's deployments still run on the old engi
 
 **Done when.**
 - `bun test host-old/tests/composer-host.test.ts` (new) proves: a strategy file deployed now runs on the composer and opens a trade on a paper orb; the schedule starts nothing while a mission is still exploring (missions.2); a program restarted between Commit and Send sends its outbox once; a close that fails three times raises `close_failed` and opens an issue; a thread update that changes a room's body leaves the deployment on the old shape and waiting for you; a file with an invalid installed room or tool is refused before load, including on restart.
+- Moved here from 6.8a (the manager, 2026-11-20): a stop's trigger of 2400.004 on a 0.01 tick, with the author's snap modifier, is sent at 2400.01 through the binding (order.11).
 - Moved here from 6.7b (the owner, 2026-11-20): `bun test host-old/tests/agents.test.ts` proves a strategy's close block asked by the scout closes half, with the action's `started_by` the composer and the scout's ask journaled.
 
 ---

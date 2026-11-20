@@ -23,7 +23,7 @@ import { finishRevoking } from "./revoking";
 import { covers, type KillScope, killsOver, type Level, levelOf, liftKill, missionTarget, raiseKill, standingKills } from "./kills";
 import { fillLegs, post } from "./books";
 import { MoneyWire, append, type By } from "./journal";
-import { ActionRow, actionsOf, askedOf, closableOf, closeMission, filledOf, getAction, getMission, isInFlight, MissionRow, openingOf, positionOf, settleMission, tradeOf, type Action, type Mission } from "./positions";
+import { ActionRow, actionsOf, askedOf, closableOf, closeMission, filledOf, getAction, getMission, isEntry, isInFlight, MissionRow, openingOf, positionOf, positionsOf, settleMission, tradesOf, tradeOf, type Action, type Mission } from "./positions";
 
 /** The door's answer before an entry: the trade fitted to the venue's rules, and what it measured. */
 type Prepared = { trade: ReadTrade; usd: UsdMeasure | undefined; facts: string; instrument: Instrument };
@@ -104,6 +104,37 @@ export function createTrading(deps: {
   // ── what a thread said ─────────────────────────────────────────────────────
   function notApplied(d: Database, a: Action, reason: string, said: unknown) {
     append(d, { sector_id: a.sector_id, mission_id: a.mission_id, type: "fill.not_applied", by: DOOR, cause: a.id, content: { action_id: a.id, reason, said } });
+  }
+
+  /** A fill no ask made. One mission on the coin takes it and settles; several are named, never guessed. */
+  function unsolicited(d: Database, orbId: number, raw: unknown): boolean {
+    const parsed = Report.safeParse(raw);
+    if (!parsed.success) return false;
+    const r = parsed.data;
+    if (!r.filled || BigInt(r.filled.amount) <= 0n || !r.price) return false;
+    const orb = row(z.object({ sector_id: z.number() }), d.query("SELECT sector_id FROM orbs WHERE id = ?").get(orbId));
+    if (!orb) return false;
+    const asset = r.filled.asset;
+    const missions = rows(MissionRow, d.query("SELECT * FROM missions WHERE orb_id = ? AND state != 'closed'").all(orbId));
+    const candidates = missions.filter((m) => positionOf(d, m.id, asset) > 0n || tradesOf(d, m.id).some((entry) => tradeOf(entry).mode.moves(tradeOf(entry).ticket).asset === asset));
+    if (candidates.length === 1) {
+      const m = candidates[0]!;
+      const trade = tradesOf(d, m.id).find((entry) => tradeOf(entry).mode.moves(tradeOf(entry).ticket).asset === asset) ?? tradesOf(d, m.id)[0];
+      if (!trade) return false;
+      const t = tradeOf(trade);
+      d.transaction(() => {
+        const seq = append(d, { sector_id: orb.sector_id, mission_id: m.id, type: "fill", by: DOOR, cause: r.action_id, at: r.at, content: { action_id: r.action_id, mission_id: m.id, assets: t.ticket.assets, trade: trade.trade!, qty: r.filled!, price: r.price!, ...(r.fee ? { fee: r.fee } : {}), ...(r.pnl ? { pnl: r.pnl } : {}), ...(r.moved ? { moved: r.moved } : {}), simulated: r.simulated === true, ...(r.basis ? { basis: r.basis } : {}), ...(r.gap ? { gap: true } : {}) } });
+        post(d, { sectorId: orb.sector_id, orbId, seq, entry: `unsolicited:${r.action_id}:${seq}`, legs: fillLegs({ missionId: m.id, opens: t.mode.matches(t.ticket, { side: r.side }) === null, qty: r.filled!, fee: r.fee, moved: r.moved }) });
+        settleMission(d, m.id, HOST);
+      }).immediate();
+      return true;
+    }
+    if (candidates.length > 1) {
+      const names = candidates.map((m) => String(m.id)).join(", ");
+      d.transaction(() => append(d, { sector_id: orb.sector_id, mission_id: null, type: "fill.not_applied", by: DOOR, cause: r.action_id, content: { action_id: r.action_id, reason: `no ask for this fill; missions ${names} hold ${asset}; not assigned to any of them`, said: raw } })).immediate();
+      return true;
+    }
+    return false;
   }
 
   function mismatch(a: Action, reason: string, said: unknown) {
@@ -189,12 +220,12 @@ export function createTrading(deps: {
           },
         });
         // The same fill in the books, in the same transaction: the position and the orb's coins.
-        post(d, { sectorId: a.sector_id, orbId: a.orb_id, seq, entry: `fill:${a.id}:${seq}`, legs: fillLegs({ missionId: a.mission_id, opens: a.effect === "open", qty, fee: r.fee, moved: r.moved }) });
+        post(d, { sectorId: a.sector_id, orbId: a.orb_id, seq, entry: `fill:${a.id}:${seq}`, legs: fillLegs({ missionId: a.mission_id, opens: isEntry(a), qty, fee: r.fee, moved: r.moved }) });
       }
       const to =
         r.state === "filled" || r.state === "cancelled" ? "done" : r.state === "resting" ? "resting" : "failed";
       if (fresh.state !== to) move(d, actionMachine, "actions", a.id, fresh.state, to, { reason: r.reason ?? (r.state === "not_found" ? "the thread says it never arrived" : null) });
-      if (a.mission_id !== null) settleMission(d, a.mission_id, { kind: "thread", id: String(a.thread_id) }, a.effect === "close" || a.effect === "stop" || a.effect === "cancel");
+      if (a.mission_id !== null) settleMission(d, a.mission_id, { kind: "thread", id: String(a.thread_id) }, !isEntry(a));
       liftResolved(d, a.sector_id, a.orb_id, a.id);
     }).immediate();
   }
@@ -218,7 +249,7 @@ export function createTrading(deps: {
       apply(a.id, result);
       // A cancel only says the venue was told. Ask about the stop itself now, so a close waiting
       // on it can go, instead of waiting for the next sweep.
-      if (a.effect === "cancel" && a.target_id) {
+      if (a.kind === "cancel" && a.target_id) {
         const target = getAction(d, a.target_id);
         if (target && isInFlight(target) && target.state !== "requested") await ask(target);
         if (a.mission_id !== null) await driveClosing(a.mission_id, { kind: a.started_by });
@@ -355,8 +386,8 @@ export function createTrading(deps: {
   }
 
   // The trade goes as its mode's JSON, keyed by the mode, the way the thread declared it.
-  // What the thread is sent is the tool's input (tools/trade, tools/cancel): the door's own `effect` stays in its record.
-  const toThread = (a: Action) => (a.effect === "cancel" ? { action_id: a.id, target: a.target_id } : { action_id: a.id, ...a.trade });
+  // What the thread is sent is the tool's input (tools/trade, tools/cancel): the door's own `trade_id` stays in its record.
+  const toThread = (a: Action) => (a.kind === "cancel" ? { action_id: a.id, target: a.target_id } : { action_id: a.id, ...a.trade });
 
   /** Asks about the same id. This is the only way out of `unknown`. */
   async function ask(a: Action, timeoutMs = callTimeout) {
@@ -367,7 +398,7 @@ export function createTrading(deps: {
   // ── closing ────────────────────────────────────────────────────────────────
   // A mission that is closing keeps trying, with growing gaps, until its fills are flat.
   function shouldRetryClose(d: Database, m: Mission): boolean {
-    const closes = actionsOf(d, m.id).filter((a) => a.effect === "close" || a.effect === "cancel");
+    const closes = actionsOf(d, m.id).filter((a) => a.kind === "cancel" || (a.kind === "trade" && !isEntry(a)));
     const failures = closes.filter((a) => a.state === "failed").length;
     if (!failures) return true;
     const last = Math.max(...closes.map((a) => a.created_at));
@@ -376,52 +407,73 @@ export function createTrading(deps: {
   }
 
   /**
-   * The most a close may sell: what the venue holds of it, on its lot step, when it says. What is
-   * smaller than a lot can't be sold, so it is left in the account, and the trade ends without it.
+   * The most a close may sell on one coin: what the venue holds of it, on its lot step, when it says.
+   * What is smaller than a lot can't be sold, so it is left in the account, and the trade ends without it.
    */
-  async function closeFit(m: Mission): Promise<{ cap?: bigint; dust?: bigint }> {
+  type CoinFit = { cap?: bigint; dust?: bigint; asset: string; decimals: number; assets: AssetList };
+  async function closeFit(m: Mission, tradeId?: string): Promise<Partial<CoinFit>> {
     const d = db();
-    const left = closableOf(d, m.id);
-    if (left <= 0n) return {};
+    const selected = tradeId !== undefined ? getAction(d, tradeId) : tradesOf(d, m.id)[0];
+    if (!selected || selected.mission_id !== m.id || !isEntry(selected)) return {};
+    const opened = tradeOf(selected);
+    const assets = opened.ticket.assets;
+    const coin = opened.mode.moves(opened.ticket);
+    const left = closableOf(d, m.id, coin.asset);
+    if (left <= 0n) return { cap: 0n, asset: coin.asset, decimals: coin.decimals, assets };
     const statementSays = async () => {
       const network = row(z.object({ release_hash: z.string() }), d.query("SELECT release_hash FROM threads WHERE orb_id = ? AND role = 'network'").get(m.orb_id));
       const declared = onPaper(d, m.orb_id) ? true : !!(network && byHash(d, network.release_hash)?.manifest.capabilities.statement?.positions);
       if (!declared) return null;
       try {
         const s = await deps.sandboxes.statementOf(m.orb_id, null, { urgent: true });
-        const { mode, ticket } = openingOf(d, m.id)!;
-        const held = s.positions?.find((p) => sameAssets(p.assets, m.assets) && p.side === mode.heldAs(ticket));
+        const held = s.positions?.find((p) => sameAssets(p.assets, assets) && p.side === opened.mode.heldAs(opened.ticket));
         return held ? BigInt(held.qty.amount) : 0n;
       } catch (error) {
-        if (error instanceof ThreadUnavailable) return null; // an orb nobody can check has its own kill
+        if (error instanceof ThreadUnavailable) return null;
         throw error;
       }
     };
     const stated = await statementSays();
     const most = stated !== null && stated < left ? stated : left;
     try {
-      const i = await instrumentOf(m.orb_id, m.thread_id, m.assets, undefined, { urgent: true });
-      const { mode, ticket } = openingOf(d, m.id)!;
-      const fit = BigInt(mode.moves(mode.fit(mode.close(ticket, { ...mode.moves(ticket), amount: String(most) }), i, null, "close")).amount);
-      return { cap: fit, ...(fit === 0n && most > 0n && most === left ? { dust: most } : {}) };
+      const i = await instrumentOf(m.orb_id, m.thread_id, assets, undefined, { urgent: true });
+      const fit = BigInt(opened.mode.moves(opened.mode.fit(opened.mode.close(opened.ticket, { ...coin, amount: String(most) }), i, null, "close")).amount);
+      return { cap: fit, ...(fit === 0n && most > 0n && most === left ? { dust: most } : {}), asset: coin.asset, decimals: coin.decimals, assets };
     } catch (error) {
-      if (error instanceof Refused) return stated !== null ? { cap: most } : {};
+      if (error instanceof Refused) return stated !== null ? { cap: most, asset: coin.asset, decimals: coin.decimals, assets } : {};
       throw error;
     }
   }
-
-  /** The asset and places a mission's position is kept in, from the trade it opened with. */
-  const heldUnits = (d: Database, m: Mission) => {
-    const { mode, ticket } = openingOf(d, m.id)!;
-    return mode.moves(ticket);
-  };
+  const coinKey = (entry: Action) => { const t = tradeOf(entry); return `${assetsKey(t.ticket.assets)} ${t.mode.heldAs(t.ticket)}`; };
+  async function closeFits(m: Mission): Promise<Map<string, CoinFit>> {
+    const d = db();
+    const first = new Map<string, Action>();
+    for (const entry of tradesOf(d, m.id)) { const key = coinKey(entry); if (!first.has(key)) first.set(key, entry); }
+    const out = new Map<string, CoinFit>();
+    for (const [key, entry] of first) { const fit = await closeFit(m, entry.id); if (fit.asset !== undefined) out.set(key, fit as CoinFit); }
+    return out;
+  }
+  function sendCloses(missionId: number, by: By, fits: Map<string, CoinFit>, partial?: bigint): Action[] {
+    const d = db();
+    const out: Action[] = [];
+    const caps = new Map([...fits].map(([key, fit]) => [key, fit.cap]));
+    for (const entry of tradesOf(d, missionId)) {
+      const key = coinKey(entry);
+      if (!fits.has(key)) continue;
+      const made = admitClose(d, missionId, by, partial, caps.get(key), entry.id) ?? [];
+      out.push(...made);
+      if (made.some((a) => a.kind === "cancel")) return out;
+      const cap = caps.get(key);
+      if (cap !== undefined) caps.set(key, cap - made.reduce((n, a) => n + askedOf(a), 0n));
+    }
+    return out;
+  }
 
   /** A remainder too small to sell stays in the account. The trade doesn't wait for it, and the record says so. */
-  function leaveDust(d: Database, m: Mission, amount: bigint) {
-    const q = heldUnits(d, m);
-    const moved = { amount: String(-amount), asset: q.asset, decimals: q.decimals };
+  function leaveDust(d: Database, m: Mission, fit: CoinFit) {
+    const moved = { amount: String(-fit.dust!), asset: fit.asset, decimals: fit.decimals };
     const seq = append(d, { sector_id: m.sector_id, mission_id: m.id, type: "position.dust", by: DOOR, cause: String(m.id), content: { mission_id: m.id, moved, why: "smaller than the venue's lot step, so it can't be sold" } });
-    post(d, { sectorId: m.sector_id, orbId: m.orb_id, seq, entry: `dust:${m.id}:${seq}`, legs: [{ account: accounts.position(m.id), money: moved }, { account: accounts.trading(q.asset), money: { ...moved, amount: String(amount) } }] });
+    post(d, { sectorId: m.sector_id, orbId: m.orb_id, seq, entry: `dust:${m.id}:${seq}`, legs: [{ account: accounts.position(m.id), money: moved }, { account: accounts.trading(fit.asset), money: { ...moved, amount: String(fit.dust!) } }] });
     settleMission(d, m.id, HOST);
   }
 
@@ -429,18 +481,22 @@ export function createTrading(deps: {
     const d = db();
     const m = getMission(d, missionId);
     if (!m || m.state !== "closing" || !shouldRetryClose(d, m)) return;
-    const fit = await closeFit(m);
-    let action: Action | null = null;
+    const fits = await closeFits(m);
+    let actions: Action[] = [];
     d.transaction(() => {
       try {
-        if (fit.dust && !actionsOf(d, missionId).some(isInFlight)) return leaveDust(d, getMission(d, missionId)!, fit.dust);
-        action = admitClose(d, missionId, by, undefined, fit.cap);
+        const dust = [...fits.values()].filter((fit) => fit.dust);
+        if (dust.length && !actionsOf(d, missionId).some(isInFlight)) {
+          for (const fit of dust) leaveDust(d, getMission(d, missionId)!, fit);
+          return;
+        }
+        actions = sendCloses(missionId, by, fits);
       } catch (error) {
         if (!(error instanceof Refused)) throw error;
         settleMission(d, missionId, by);
       }
     }).immediate();
-    if (action) await track(send((action as Action).id));
+    for (const action of actions) await track(send(action.id));
   }
 
   /**
@@ -453,20 +509,22 @@ export function createTrading(deps: {
     const open = rows(MissionRow, d.query("SELECT * FROM missions WHERE sector_id = ? AND state != 'closed'").all(sectorId)).filter((m) => covers(scope, missionTarget(d, m)));
     await Promise.all(
       open.map(async ({ id }) => {
-        let action: Action | null = null;
-        const fit = await closeFit(getMission(d, id)!);
+        let actions: Action[] = [];
+        const fits = await closeFits(getMission(d, id)!);
         d.transaction(() => {
           const m = getMission(d, id)!;
           if (!isOneOf(MISSION_CLOSABLE, m.state)) return;
           if (standing && levelOf(killsOver(d, missionTarget(d, m))) === "freeze") return;
           try {
-            action = admitClose(d, id, by, undefined, fit.cap);
+            actions = sendCloses(id, by, fits);
           } catch (error) {
             if (!(error instanceof Refused)) throw error;
-            journalRefusal(d, sectorId, id, "close", error);
+            const o = openingOf(d, id);
+            const closeSide = o ? (o.mode.close(o.ticket, o.mode.moves(o.ticket)) as { side?: string }).side ?? "" : "";
+            journalRefusal(d, sectorId, id, closeSide, error);
           }
         }).immediate();
-        if (action) await track(send((action as Action).id));
+        for (const action of actions) await track(send(action.id));
         await driveClosing(id, by);
       })
     );
@@ -630,10 +688,10 @@ export function createTrading(deps: {
           const thread = threadFor(d, c.orb_id, "trade");
           const row = d
             .query(
-              `INSERT INTO missions (sector_id, orb_id, thread_id, deployment_id, version_id, assets, display, started_by, state, command_id, command_hash, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'exploring', ?, ?, ?) RETURNING id`
+              `INSERT INTO missions (sector_id, orb_id, thread_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, 'exploring', ?, ?, ?) RETURNING id`
             )
-            .get(orb.sector_id, c.orb_id, thread.id, c.deployment_id ?? null, c.version_id ?? null, assetsKey(assets), ready.instrument.display, by.kind, c.command_id, hash, Date.now()) as { id: number };
+            .get(orb.sector_id, c.orb_id, thread.id, c.deployment_id ?? null, c.version_id ?? null, by.kind, c.command_id, hash, Date.now()) as { id: number };
           missionId = row.id;
           append(d, { sector_id: orb.sector_id, mission_id: row.id, type: "mission.started", by, cause: c.command_id, content: { deployment_id: c.deployment_id ?? 0, version: String(c.version_id ?? "0"), lane: { [assetsKey(assets)]: c.orb_id } } });
         }).immediate();
@@ -650,7 +708,7 @@ export function createTrading(deps: {
           entry = admitEntry(d, missionId, ready.trade, by, ready.usd);
         } catch (error) {
           if (!(error instanceof Refused)) throw error;
-          journalRefusal(d, sectorRow.sector_id, missionId, "open", error);
+          journalRefusal(d, sectorRow.sector_id, missionId, ready.trade.ticket.side ?? "", error);
           settleMission(d, missionId, by);
         }
       }).immediate();
@@ -662,13 +720,13 @@ export function createTrading(deps: {
       const d = db();
       const m = getMission(d, missionId);
       if (!m) throw new Refusal(404, `no mission ${missionId}`);
-      let action: Action | null = null;
-      const fit = await closeFit(m);
+      let actions: Action[] = [];
+      const fits = await closeFits(m);
       d.transaction(() => {
-        action = admitClose(d, missionId, by, qty === undefined ? undefined : BigInt(qty), fit.cap);
+        actions = sendCloses(missionId, by, fits, qty === undefined ? undefined : BigInt(qty));
       }).immediate();
-      if (action) await track(send((action as Action).id));
-      else await driveClosing(missionId, by);
+      for (const action of actions) await track(send(action.id));
+      if (!actions.length) await driveClosing(missionId, by);
       await driveClosing(missionId, by);
       return getMission(d, missionId)!;
     },
@@ -677,8 +735,10 @@ export function createTrading(deps: {
       const d = db();
       const m = getMission(d, missionId);
       if (!m) throw new Refusal(404, `no mission ${missionId}`);
-      // A stop protects a position, so a venue that can't say its tick doesn't keep it from going.
-      const instrument = await instrumentOf(m.orb_id, m.thread_id, m.assets).catch((error) => {
+      const trades = tradesOf(d, m.id);
+      const coins = new Set(trades.map((a) => coinKey(a)));
+      const assets = coins.size === 1 && trades[0] ? tradeOf(trades[0]).ticket.assets : [];
+      const instrument = await instrumentOf(m.orb_id, m.thread_id, assets).catch((error) => {
         if (error instanceof Refused) return null;
         throw error;
       });
@@ -732,14 +792,17 @@ export function createTrading(deps: {
       }).immediate();
     },
 
-    /** A thread published a report. It is the same fact a status ask would bring, checked the same way. */
     reported(orbId: number, raw: unknown) {
       const d = deps.db();
       if (!d) return;
       const id = z.object({ action_id: z.string() }).safeParse(raw);
       const a = id.success ? getAction(d, id.data.action_id) : null;
-      if (!a || a.orb_id !== orbId) return deps.log("report-ignored", { orb: orbId, reason: "it names no action on this orb" });
-      apply(a.id, raw);
+      if (a) {
+        if (a.orb_id !== orbId) return deps.log("report-ignored", { orb: orbId, reason: "it names an action on another orb" });
+        apply(a.id, raw);
+        return;
+      }
+      if (!unsolicited(d, orbId, raw)) deps.log("report-ignored", { orb: orbId, reason: "it names no action on this orb" });
     },
 
     healthChanged(s: Scope, unhealthy: boolean) {
@@ -764,12 +827,15 @@ export function createTrading(deps: {
 
     view(m: Mission) {
       const d = db();
+      const opened = openingOf(d, m.id);
+      const assets = opened?.ticket.assets ?? [];
       return {
-        id: m.id, sector_id: m.sector_id, orb_id: m.orb_id, assets: m.assets, display: m.display, trade: openingOf(d, m.id)?.json ?? null, state: m.state, started_by: m.started_by,
+        id: m.id, sector_id: m.sector_id, orb_id: m.orb_id, assets, trade: opened?.json ?? null, state: m.state, started_by: m.started_by,
+        positions: [...positionsOf(d, m.id)].map(([asset, amount]) => ({ asset, position: String(amount), closable: String(closableOf(d, m.id, asset)) })),
         position: String(positionOf(d, m.id)),
         closable: String(closableOf(d, m.id)),
         pending: actionsOf(d, m.id).some(isInFlight),
-        actions: actionsOf(d, m.id).map((a) => ({ id: a.id, effect: a.effect, state: a.state, trade: a.trade, started_by: a.started_by, reason: a.reason, filled: String(filledOf(d, a.id)) })),
+        actions: actionsOf(d, m.id).map((a) => ({ id: a.id, kind: a.kind, trade_id: a.trade_id, state: a.state, trade: a.trade, started_by: a.started_by, reason: a.reason, filled: String(filledOf(d, a.id)) })),
       };
     },
   };

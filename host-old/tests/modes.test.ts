@@ -186,7 +186,7 @@ describe("a trade is its mode's own JSON", () => {
       expect(asked.mode.name).toBe("deposit");
       expect(() => readTrade({ deposit: { assets: ["x:USDC"], amount: USDC, type: "market", side: "buy" } })).toThrow("deposit");
       checkStart(db, { orb_id: 1, assets: ["x:USDC"], mode: "deposit" });
-      db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, assets, display, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, '[\"x:USDC\"]', 'USDC', 'user', 'exploring', 'c-m', 'h', ?)", [now]);
+      db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 'user', 'exploring', 'c-m', 'h', ?)", [now]);
       const entry = admitEntry(db, 1, asked, USER);
       expect(entry.trade).toEqual({ deposit: { assets: ["x:USDC"], amount: USDC, type: "market" } });
       // It fills, in the books and the journal, as the door records a report.
@@ -194,7 +194,7 @@ describe("a trade is its mode's own JSON", () => {
       post(db, { sectorId: 1, orbId: 1, seq, entry: `fill:${entry.id}:${seq}`, legs: fillLegs({ missionId: 1, opens: true, qty: USDC }) });
       db.run("UPDATE actions SET state = 'done' WHERE id = ?", [entry.id]);
       settleMission(db, 1);
-      const close = admitClose(db, 1, USER)!;
+      const close = admitClose(db, 1, USER)![0]!;
       expect(close.trade).toEqual({ deposit: { assets: ["x:USDC"], amount: USDC, type: "market", withdraw: true } });
     } finally {
       delete (MODES as Record<string, Mode>)[deposit.name];

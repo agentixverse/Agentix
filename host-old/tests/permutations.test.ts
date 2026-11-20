@@ -4,6 +4,9 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Database } from "bun:sqlite";
+import { readTrade } from "../src/modes";
+import { admitEntry, journalRefusal, Refused as DoorRefused } from "../src/trading/door";
 
 const FIXTURE = join(import.meta.dir, "fixtures/host.ts");
 const THREADS = join(import.meta.dir, "../../threads");
@@ -415,6 +418,22 @@ describe("mission", () => {
     "arm a stop": async (s) => (await h.call("POST", `/missions/${(await missionIn(s)).id}/stop`, { trigger_price: "0" })).status,
     "a trade past max_trades_per_run": async (s) => {
       const m = await missionIn(s);
+      if (s === "live" && m.id) {
+        await h.call("PUT", `/sectors/${sector.id}/policy`, { max_trades_per_run: 1 });
+        const db = new Database(join(h.dir, "agentix.db"));
+        db.exec("PRAGMA busy_timeout = 5000");
+        let trade: ReturnType<typeof readTrade> | null = null;
+        try {
+          trade = readTrade(m.body.trade);
+          admitEntry(db, m.id, trade, { kind: "user" });
+          throw new Error("expected a policy refusal");
+        } catch (error) {
+          if (!(error instanceof DoorRefused)) throw error;
+          expect(error.step).toBe("policy");
+          journalRefusal(db, sector.id, m.id, trade!.ticket.side ?? "buy", error);
+        } finally { db.close(); await h.call("PUT", `/sectors/${sector.id}/policy`, {}); }
+        return 409;
+      }
       await h.call("PUT", `/sectors/${sector.id}/policy`, { max_trades_per_run: 0 });
       try {
         return (await h.call("POST", "/missions", { ...m.body, command_id: fresh() })).status;

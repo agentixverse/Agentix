@@ -50,7 +50,7 @@ export const actionMachine = machine("action", {
   requested: ["sent", "failed"],
   sent: ["done", "failed", "unknown", "resting"],
   unknown: ["done", "failed", "resting"],
-  resting: ["done"],
+  resting: ["done", "failed"],
   done: [],
   failed: [],
 });
@@ -75,6 +75,8 @@ export const missionMachine = machine("mission", {
 export type MissionState = (typeof missionMachine.states)[number];
 /** Holding a position, so its exits run. */
 export const MISSION_HOLDING: readonly MissionState[] = ["live", "closing"];
+/** States in which a mission may take an entry trade. */
+export const MISSION_ENTERABLE: readonly MissionState[] = ["exploring", "live"];
 /** Not closing or closed yet, and holding a position. */
 export const MISSION_CLOSABLE: readonly MissionState[] = ["live"];
 

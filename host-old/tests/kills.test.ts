@@ -34,12 +34,12 @@ function world() {
   }
   const mission = (id: number, orb: number, assets: readonly string[], held: string, deployment: number | null) => {
     db.run(
-      "INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, assets, display, started_by, state, command_id, command_hash, created_at) VALUES (?, 1, ?, ?, ?, ?, ?, 'user', 'live', ?, 'x', ?)",
-      [id, orb, orb, deployment, JSON.stringify(assets), assets.join("/"), `c-m${id}`, now]
+      "INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (?, 1, ?, ?, ?, 'user', 'live', ?, 'x', ?)",
+      [id, orb, orb, deployment, `c-m${id}`, now]
     );
     db.run(
-      "INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, effect, trade, state, started_by, created_at) VALUES (?, 1, ?, ?, ?, 'trade', 'open', ?, 'done', 'user', ?)",
-      [`act_e${id}`, orb, id, orb, JSON.stringify({ spot: { assets, side: "buy", qty: { ...QTY, amount: held }, type: "market" } }), now]
+      "INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, trade, trade_id, state, started_by, created_at) VALUES (?, 1, ?, ?, ?, 'trade', ?, ?, 'done', 'user', ?)",
+      [`act_e${id}`, orb, id, orb, JSON.stringify({ spot: { assets, side: "buy", qty: { ...QTY, amount: held }, type: "market" } }), `act_e${id}`, now]
     );
     // A fill goes into the journal and the books together, as the door's record of it does.
     const qty = { ...QTY, amount: held };
@@ -193,7 +193,7 @@ describe("every level against every action", () => {
   test("under flatten a part close closes the whole", () => {
     const { db, press } = world();
     press({ kind: "orb", id: 1 }, "flatten");
-    const close = admitClose(db, 1, USER, 3n)!;
+    const close = admitClose(db, 1, USER, 3n)![0]!;
     expect((close.trade as any).spot.qty.amount).toBe("10");
   });
 

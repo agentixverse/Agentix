@@ -63,7 +63,6 @@ describe("engine caps (pure)", () => {
     state: "connected",
     sectorActive: true,
     traders: 1,
-    busy: new Set(),
     openMissions: 0,
     rules: { orb: {}, sector: {} },
     kills: NO_KILLS,
@@ -83,7 +82,7 @@ describe("engine caps (pure)", () => {
 
   test("max_trades_per_run refuses at step policy", () => {
     const o = orb({ rules: { orb: {}, sector: { max_trades_per_run: 1 } } });
-    expect(decideEntry(o, mission({ tradesInMission: 1 }), SPOT, "user")?.step).toBe("policy");
+    expect(decideEntry(o, mission({ state: "live", tradesInMission: 1 }), SPOT, "user")?.step).toBe("policy");
     expect(decideStart(orb({ rules: { orb: {}, sector: { max_trades_per_run: 0 } } }), { assets: ["x:ok-ok", "x:USDC"], mode: SPOT })?.step).toBe("policy");
   });
 
@@ -144,7 +143,7 @@ describe("host caps and state moves", () => {
     migrate(db);
     db.exec("PRAGMA foreign_keys = OFF");
     db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, scout_on, command_id, command_hash, created_at) VALUES (1, 1, 'S', 'paper', 'active', '{}', 0, 's', 'h', 1)").run();
-    db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, assets, display, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, '[\"x:ETH\",\"x:USDC\"]', 'ETH/USDC', 'user', 'closing', 'm1', 'h', 1)").run();
+    db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 'user', 'closing', 'm1', 'h', 1)").run();
     const seq1 = append(db, { sector_id: 1, mission_id: 1, type: "fill", by: { kind: "door" }, cause: "a1", content: { action_id: "a1", mission_id: 1, assets: ["x:ETH", "x:USDC"], trade: { spot: { assets: ["x:ETH", "x:USDC"], side: "buy", qty: { amount: "10", asset: "paper:eth", decimals: 0 }, type: "market" } }, qty: { amount: "10", asset: "paper:eth", decimals: 0 }, price: "100", simulated: true, moved: [{ amount: "10", asset: "paper:eth", decimals: 0 }] } });
     post(db, { sectorId: 1, orbId: 1, seq: seq1, entry: "fill:1", legs: [{ account: accounts.position(1), money: { amount: "10", asset: "paper:eth", decimals: 0 } }, { account: accounts.platform, money: { amount: "-10", asset: "paper:eth", decimals: 0 } }] });
     // Partial sell: 4 sold, 6 remain, nothing in flight -> closing moves back to live
@@ -158,4 +157,28 @@ describe("host caps and state moves", () => {
     const closed = readMissionJournal(db, 1).find((e) => e.type === "mission.closed")!;
     expect((closed.content as any).by).toBe("venue_order");
   });
+
+  test("a second entry into a live mission past max_trades_per_run is journaled refused, and the mission stays live; a start is still blocked", async () => {
+    const h = await boot();
+    const s = (await h.call("POST", "/sectors", { command_id: cmd(), name: "S", mode: "paper" })).body;
+    const o = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: s.id, name: "O", network: "fault-net", extensions: ["fault-dex"] })).body;
+    for (let i = 0; i < 200 && (await h.call("GET", `/orbs/${o.id}`)).body.state !== "connected"; i++) await Bun.sleep(25);
+    const m = await h.call("POST", "/missions", { command_id: cmd(), orb_id: o.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amount: "10", asset: "paper:eth", decimals: 0 } } } });
+    expect(m.status).toBe(201);
+    expect(m.body.state).toBe("live");
+    await h.call("PUT", `/sectors/${s.id}/policy`, { max_trades_per_run: 1 });
+    const tradeJson = { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 0 }, type: "market" } };
+    h.db.exec("PRAGMA busy_timeout = 5000");
+    const { admitEntry, journalRefusal, Refused: DoorRefused } = await import("../src/trading/door");
+    const { readTrade } = await import("../src/modes");
+    let refused: InstanceType<typeof DoorRefused> | null = null;
+    try { admitEntry(h.db, m.body.id, readTrade(tradeJson), { kind: "user" }); } catch (error) { if (!(error instanceof DoorRefused)) throw error; refused = error; journalRefusal(h.db, s.id, m.body.id, "buy", error); }
+    expect(refused?.step).toBe("policy");
+    expect((await h.call("GET", `/missions/${m.body.id}`)).body.state).toBe("live");
+    const j = (await h.call("GET", `/sectors/${s.id}/journal`)).body as any[];
+    const entry = j.find((e) => e.type === "refused");
+    expect(entry.content.side).toBe("buy");
+    expect(entry.content.effect).toBeUndefined();
+    expect(entry.content.step).toBe("policy");
+  }, 30_000);
 });

@@ -71,9 +71,9 @@ export function fillLegs(f: { missionId: number; opens: boolean; qty: MoneyWire;
 
 const Posting = z.object({ asset: z.string(), decimals: z.number(), amount: z.string() });
 
-/** One account's balance in whole units. A position's account holds one coin. */
-export function balanceOf(db: Database, account: string): bigint {
-  return rows(Posting, db.query("SELECT asset, decimals, amount FROM postings WHERE account = ?").all(account)).reduce((n, p) => n + BigInt(p.amount), 0n);
+/** One account's balance in whole units, for one coin only. A position's account can hold several coins. */
+export function balanceOf(db: Database, account: string, asset: string): bigint {
+  return rows(Posting, db.query("SELECT asset, decimals, amount FROM postings WHERE account = ? AND asset = ?").all(account, asset)).reduce((n, p) => n + BigInt(p.amount), 0n);
 }
 
 /** What the orb's coins moved by, by coin: since the journal entry `afterSeq`, or in all. */

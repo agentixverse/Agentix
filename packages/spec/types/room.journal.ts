@@ -2360,8 +2360,11 @@ export interface Refused {
   cause: string | null;
   type: "refused";
   content: {
+    [k: string]: unknown;
+  } & {
     mission_id: number | null;
-    effect: string;
+    side?: "buy" | "sell";
+    effect?: "open" | "close" | "stop" | "cancel";
     step: string;
     reason: string;
   };

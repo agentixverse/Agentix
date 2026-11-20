@@ -121,28 +121,31 @@ const median = (xs: number[]) => {
  * (docs/reference/threads/paper-venue.mdx#what-it-cant-show). Null until there are enough to mean something.
  */
 export function measuredCosts(db: Database, thread: string, assets: AssetList): { slippage_bps: number; delay_ms: number; fills: number } | null {
+  const want = assetsKey(assets);
   const found = rows(
-    z.object({ price: z.string(), fill: z.string(), at: z.number(), signal: z.string(), interval: z.string() }),
+    z.object({ price: z.string(), fill: z.string(), trade: z.string().nullable(), at: z.number(), signal: z.string(), interval: z.string() }),
     db
       .query(
-        `SELECT json_extract(f.content, '$.price') AS price, f.content AS fill, f.at, s.content AS signal, d.interval
+        `SELECT json_extract(f.content, '$.price') AS price, f.content AS fill, a.trade AS trade, f.at, s.content AS signal, d.interval
          FROM journal f
-         JOIN actions a ON a.id = f.cause AND a.effect = 'open'
+         JOIN actions a ON a.id = f.cause AND a.trade_id = a.id
          JOIN missions m ON m.id = a.mission_id
          JOIN threads t ON t.id = m.thread_id AND t.name = ?
          JOIN sectors x ON x.id = m.sector_id AND x.mode = 'live'
          JOIN deployments d ON d.id = m.deployment_id
          JOIN journal s ON s.type = 'signal' AND s.cause = m.command_id
-         WHERE f.type = 'fill' AND m.assets = ? AND json_extract(f.content, '$.simulated') = 0`
+         WHERE f.type = 'fill' AND json_extract(f.content, '$.simulated') = 0`
       )
-      .all(thread, assetsKey(assets))
+      .all(thread)
   );
   const measured = found.flatMap((f) => {
+    const fill = JSON.parse(f.fill) as { assets?: AssetList; trade?: unknown; side?: string };
+    const fillAssets = fill.assets ?? (f.trade ? Object.values(JSON.parse(f.trade) as Record<string, { assets?: AssetList }>)[0]?.assets ?? null : null);
+    if (!fillAssets || assetsKey(fillAssets) !== want) return [];
     const signal = z.object({ bar_t: z.number(), close: z.number().optional() }).parse(JSON.parse(f.signal));
     if (!signal.close) return [];
     const moved = ((Number(f.price) - signal.close) / signal.close) * 10_000;
     // A worse price is a higher one for a trade that meets the ask. Fills before M2b say `side`.
-    const fill = JSON.parse(f.fill) as { trade?: unknown; side?: string };
     const paysUp = fill.trade ? readTrade(fill.trade).mode.meets(readTrade(fill.trade).ticket) === "ask" : fill.side === "buy";
     return [{ slippage: paysUp ? moved : -moved, delay: f.at - (signal.bar_t + intervalMs(f.interval)) }];
   });

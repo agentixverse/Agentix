@@ -211,6 +211,8 @@ describe("the order bars run in", () => {
 
   test("two strategies on one bar: the earlier deployment's signal wins, and the other is refused", async () => {
     const { h, orb, sector } = await setup();
+    // S5 (one mission per coin) is withdrawn (state-machine.mdx:516), so cap open missions at 1 to keep the race for one slot.
+    await h.call("PUT", `/sectors/${sector.id}/policy`, { max_open_missions: 1 });
     // The earlier one has far more to check, so with no order between them the later would overtake it.
     const checks = Array.from({ length: 40 }, (_, i) => ({ kind: "condition", name: `c${i}`, code: `close(0) > ${i}.0 - 1000.0` }));
     const a = (await template(h, ALWAYS, NEVER, checks)).body;
@@ -243,9 +245,9 @@ describe("the order bars run in", () => {
     const levels = (await journal(h, sector)).find((e) => e.type === "entry.levels");
     expect(Number(levels.content.target)).toBeGreaterThan(0);
     const db = new Database(join(dir, "agentix.db"), { readonly: true });
-    const effects = db.query("SELECT effect FROM actions ORDER BY created_at").all() as { effect: string }[];
+    const stops = db.query("SELECT trade FROM actions ORDER BY created_at").all() as { trade: string | null }[];
     db.close();
-    expect(effects.map((e) => e.effect)).toContain("stop");
+    expect(stops.some((e) => { try { return JSON.parse(e.trade ?? "{}").spot?.type === "stop_loss"; } catch { return false; } })).toBe(true);
   }, 30_000);
 
   test("a mission keeps the rules it started under, whatever its deployment moves to", async () => {
@@ -270,7 +272,8 @@ describe("the order bars run in", () => {
     await until(async () => (await journal(h, sector)).some((e) => e.type === "mission.closed"), 15_000, "held, then closed");
     const entries = await journal(h, sector);
     const opened = entries.find((e) => e.type === "fill")!;
-    const closed = entries.filter((e) => e.type === "fill")[1]!;
+    // S5 is withdrawn (state-machine.mdx:516), so later bars may open other missions; pair fills from the same mission.
+    const closed = entries.filter((e) => e.type === "fill" && e.mission_id === opened.mission_id)[1]!;
     expect(closed.at - opened.at).toBeGreaterThanOrEqual(1000);
   }, 30_000);
 });
@@ -308,17 +311,17 @@ describe("live", () => {
     // docs/reference/threads/rooms/journal.mdx:205: "reflex" was retired in 6.7a; mission.started is written by "host".
     expect(started.every((e) => e.by.kind === "host")).toBe(true);
     const db = new Database(join(dir, "agentix.db"), { readonly: true });
-    const closes = db.query("SELECT started_by FROM actions WHERE effect = 'close'").all() as { started_by: string }[];
+    const closes = db.query("SELECT started_by FROM actions WHERE kind = 'trade' AND json_extract(trade, '$.spot.side') = 'sell'").all() as { started_by: string }[];
     db.close();
     expect(closes.every((c) => c.started_by === "host")).toBe(true);
   }, 30_000);
 
-  test("while its pair is busy, a firing is blocked and on the record", async () => {
+  test("a coin held by one mission does not block another on the same orb (S5 withdrawn; state-machine.mdx:516)", async () => {
     const { h, orb, sector } = await setup();
     const t = (await template(h, ALWAYS, NEVER)).body;
     await deploy(h, t.version_id, orb);
-    await until(async () => (await journal(h, sector)).some((e) => e.type === "blocked"), 10_000, "a blocked signal");
-    expect((await journal(h, sector)).filter((e) => e.type === "mission.started").length).toBe(1);
+    await until(async () => (await journal(h, sector)).filter((e) => e.type === "mission.started").length >= 2, 10_000, "a second mission");
+    expect((await journal(h, sector)).filter((e) => e.type === "mission.started").length).toBeGreaterThanOrEqual(2);
   });
 
   test("a venue that sends bars from the future can't make a block see them", async () => {
@@ -403,7 +406,7 @@ describe("a stop after a late fill", () => {
     // A minute's bars, so the next bar is too far off to be what armed it.
     await deploy(h, t.version_id, orb, ["x:lost_reply-ok", "x:USDC"], "1m");
     const db = new Database(join(dir, "agentix.db"), { readonly: true });
-    const stopAt = () => (db.query("SELECT MIN(created_at) AS at FROM actions WHERE effect = 'stop'").get() as { at: number | null }).at;
+    const stopAt = () => (db.query("SELECT MIN(created_at) AS at FROM actions WHERE kind = 'trade' AND json_extract(trade, '$.spot.type') = 'stop_loss'").get() as { at: number | null }).at;
     await until(async () => stopAt() !== null, 80_000, "the stop");
     const armed = stopAt()!;
     const filled = (db.query("SELECT MIN(visible_at) AS at FROM journal WHERE type = 'fill'").get() as { at: number }).at;
@@ -421,7 +424,7 @@ describe("a stop after a late fill", () => {
     const m = db.query("SELECT id FROM missions WHERE state = 'live' LIMIT 1").get() as { id: number };
     const { append } = await import("../src/trading/journal");
     db.transaction(() => append(db, { sector_id: sector.id, mission_id: m.id, type: "entry.levels", by: { kind: "door" }, cause: String(m.id), content: { mission_id: m.id, stop: "1.00000000" } })).immediate();
-    const stops = () => (db.query("SELECT COUNT(*) AS n FROM actions WHERE effect = 'stop'").get() as { n: number }).n;
+    const stops = () => (db.query("SELECT COUNT(*) AS n FROM actions WHERE kind = 'trade' AND json_extract(trade, '$.spot.type') = 'stop_loss'").get() as { n: number }).n;
     await until(async () => stops() > 0, 10_000, "the stop");
     db.close();
   }, 40_000);
@@ -543,7 +546,7 @@ describe("thresholds", () => {
     expect(h.proc.signalCode).toBe("SIGKILL");
     const db = new Database(join(dir, "agentix.db"), { readonly: true });
     const kills = db.query("SELECT content FROM journal WHERE sector_id = ? AND type = 'kill'").all(sector.id) as { content: string }[];
-    const closes = db.query("SELECT COUNT(*) AS n FROM actions WHERE effect = 'close'").get() as { n: number };
+    const closes = db.query("SELECT COUNT(*) AS n FROM actions WHERE kind = 'trade' AND json_extract(trade, '$.spot.side') = 'sell'").get() as { n: number };
     db.close();
     expect(kills.map((r) => JSON.parse(r.content).reason)).toEqual(["threshold_flatten"]);
     expect(closes.n).toBe(0);
@@ -821,17 +824,14 @@ describe("the studio", () => {
     expect(Date.now() - started).toBeLessThan(100_000);
   }, 120_000);
 
-  test("a test refuses what the door refuses, with the door's own reason (build plan 1.2)", async () => {
+  test("a coin held by one mission does not block another on the same orb (S5 withdrawn; state-machine.mdx:516)", async () => {
     const { h, orb } = await setup();
-    // Entering on every bar and never exiting: every signal after the first finds the pair busy.
-    const t = (await template(h, ALWAYS, NEVER)).body;
-    const r = (await runStudio(h, t.version_id, T0, T0 + 10_000)).report;
-    expect(r.signals.length).toBeGreaterThan(2);
-    expect(r.refused).toEqual(r.signals.slice(1).map((at: number) => ({ at, step: "mission", reason: "x:ok-ok / x:USDC is busy on orb 0" })));
-    // Live, the door says the same words, naming its real orb.
-    await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } } });
+    const first = await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } } });
+    expect(first.status).toBe(201);
+    await until(async () => (await h.call("GET", `/missions/${first.body.id}`)).body.state === "live", 10_000, "first mission live");
     const again = await h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } } });
-    expect([again.status, again.body.error]).toEqual([409, `x:ok-ok / x:USDC is busy on orb ${orb.id}`]);
+    expect(again.status).toBe(201);
+    expect(again.body.id).not.toBe(first.body.id);
   }, 30_000);
 
   test("a test leaves no row but its own, and opens no second database (build plan 0.3)", async () => {
