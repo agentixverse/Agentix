@@ -37,11 +37,11 @@ The sizes are guesses, measured against what already happened: the old host, eve
 
 | Size | Steps in phases 6 to 11 | Each | All of them |
 |---|---|---|---|
-| Small | 3 | up to an hour | about 3 hours |
+| Small | 4 | up to an hour | about 4 hours |
 | Medium | 18 | one to two hours | about 26.5 hours |
 | Large | 26 | two to four hours | about 78 hours |
 
-**Phases 6 to 11, 47 steps, about 107.5 hours, come to about five and a half days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
+**Phases 6 to 11, 48 steps, about 108.5 hours, come to about five and a half days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
 
 When a step finishes, the history records how long it really took, and the guesses for the steps after it are corrected from that.
 
@@ -848,6 +848,31 @@ Gone after this step:
 **Waits on you.** Nothing.
 
 **Done when.** `bun test host-old/tests/deployments.test.ts host-old/tests/kills.test.ts` proves: a strategy runs on two paper orbs; a kill on one leaves the other trading; a kill on the strategy stops both; archiving one orb with nothing open leaves the strategy running on the other; changing one lane's orb changes `values_hash`, so the deployment needs approving again; a lane whose orb lacks an order type the strategy uses is refused at deploy, by name; reconciliation on each orb sees only that orb's part of a mission.
+
+---
+
+#### 6.9b An indicators data thread, and the fill price on the door's answer
+
+**What it is.** A data thread serves `sma`, `ema`, `rsi`, `atr`, `highest` and `lowest` as `pure` tools, so a strategy computes an indicator the composer's way (cel rule 4: CEL computes no indicators; a data thread's tool does). The door's answer carries the fill's `price`, so a strategy knows what it paid without a magic variable.
+
+**Size.** small
+
+**Read first.** [cel](../docs/reference/composer/cel.mdx), rule 4 · [connections](../docs/reference/composer/connections.mdx) · decisions 51 to 53 · `packages/tradespace/src/strategy/reflex/cel_wasm/indicators.go` (the formulas to carry over)
+
+**Finished shape.** The Master's ruling (2026-11-20):
+- A data thread with the six indicators as `pure` tools, computed exactly as the Go CEL does today, so a test of each gives the same values on the same bars.
+- `composer.door-answer` gains optional numeric `price` (and a numeric fill quantity if arithmetic needs one), filled from the report's `price` (`trading.ts`). No trade variables in the composer: `bars_held` is a `keep` counter, `position` comes from fills, `entry_price` comes from this `price`.
+- Comes before 6.10a, so 6.10a has a real `pure` tool to prove a replay recomputes it before the Go CEL goes, and before 7.3's `sma50`/`atr14` test and 11.3's breakout tutorial.
+
+**Spikes.** None.
+
+**Do.**
+- [ ] The indicators thread and its six tools, with a test per tool against the Go CEL's values.
+- [ ] `price` on the door's answer.
+
+**Waits on you.** Nothing.
+
+**Done when.** A strategy that reads `sma(20)` from the indicators thread and its entry's fill `price` from the door's answer passes `check` and runs on a paper orb. Each tool gives the Go CEL's value on the same bars.
 
 ---
 
