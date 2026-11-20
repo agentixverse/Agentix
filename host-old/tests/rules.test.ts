@@ -170,4 +170,19 @@ describe("the ten faults of 2026-11-07 (build plan 6.8c)", () => {
 
   // Ends in 6.10a, with the Go CEL (packages/tradespace/src/strategy/reflex/cel_wasm/).
   test.todo("fault 9: the CEL loader and its notes match the Go source (build plan 6.10a)");
+
+  test("nothing on the live path evaluates CEL (composer/overview.3, build plan 6.8c)", () => {
+    const allowed = new Set([
+      "host-old/src/reflex/step.ts",
+      "host-old/src/reflex/blocks.ts",
+      "host-old/src/reflex/reflex.ts",
+      "host-old/src/reflex/backtest-impl.ts",
+      "host-old/src/reflex/studio.ts",
+      "host-old/src/composition/host.ts",
+    ]);
+    const liveCel = scan("host-old/src/**/*.ts").filter(
+      (f) => !f.startsWith("host-old/src/trading/") && !allowed.has(f) && /\bcelEvaluate\b|\bcreateCel\b|\bevaluate\s*\(/.test(read(f))
+    );
+    expect(liveCel).toEqual([]);
+  });
 });

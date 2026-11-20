@@ -755,8 +755,9 @@ export function createSandboxes(deps: {
     async reapOrphans() {
       const listed = spawnSync("ps", ["-axo", "pid=,command="], { encoding: "utf8" }).stdout;
       const marker = `workerd serve ${root}/`;
+      const composerMarker = `workerd serve ${dataDir}/`;
       for (const line of listed.split("\n")) {
-        if (!line.includes(marker)) continue;
+        if (!line.includes(marker) && !line.includes(composerMarker)) continue;
         const pid = Number(line.trim().split(/\s+/)[0]);
         if (pid === process.pid) continue;
         process.kill(pid, "SIGKILL");

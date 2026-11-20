@@ -102,23 +102,58 @@ async function world(more: (threads: string) => void = () => {}, extra: Record<s
   more(threads);
   const h = await boot(dir, threads, extra);
   const sector = (await h.call("POST", "/sectors", { command_id: cmd(), name: "Desk", mode: "paper" })).body;
-  await h.call("PATCH", `/sectors/${sector.id}`, { scout_on: false });
   const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network: "fault-net", extensions: ["fault-dex"] })).body;
   await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", "connected");
-  const template = async (exit = "false", extra: object = {}, probe = "true") => (await h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "p", code: probe }, { kind: "auto_exit", name: "x", code: exit }], ...extra })).body;
+  const template = async (exit = "false", extra: object = {}, probe = "true") => {
+    const t = (await h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "p", code: probe }, { kind: "auto_exit", name: "x", code: exit }], ...extra })).body;
+    return { ...t, exit };
+  };
+  const strategyFor = (assets: string[], exit: string) => ({
+    agentix: 1,
+    name: "dep-test",
+    directions: "Test deployment.",
+    explore: { every: "1s" },
+    connections: {
+      venue: { trade: "fault-dex", mode: "spot", assets },
+      ...(exit === "false" ? {} : { bars: { room: "market.fault-dex.{assets}.bar.1h", assets: [assets], last: 1, wake: "each" } }),
+    },
+    tree: {
+      id: "t_root",
+      type: "line",
+      title: "top",
+      children:
+        exit === "false"
+          ? [
+              { id: "t_buy", type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "5" } }, ask: { deadline: "1h", catch: "up" } },
+              { id: "t_stop", type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "5" }, trigger_price: { cel: "0.01" } }, ask: { deadline: "1h", catch: "up" } },
+            ]
+          : [
+              { id: "t_buy", type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "5" } }, ask: { deadline: "1h", catch: "up" } },
+              { id: "t_wait", type: "logic", title: "wait", pass: "bars.body.size() >= 1" },
+              { id: "t_sell", type: "order", title: "sell", via: "venue", bound: "once", fields: { side: "sell", type: "market", qty: { cel: "5" } }, ask: { deadline: "1h", catch: "up" } },
+              { id: "t_gate", type: "logic", title: "gate", pass: "false" },
+              { id: "t_stop", type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "5" }, trigger_price: { cel: "0.01" } }, ask: { deadline: "1h", catch: "up" } },
+            ],
+    },
+  });
   const deploy = async (t: any, assets = ["x:ok-ok", "x:USDC"]) => {
-    const d = await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, trade: { spot: { assets: assets, side: "buy", qty: QTY } }, interval: "1s" });
+    const d = await h.call("POST", "/deployments", {
+      command_id: cmd(),
+      version_id: t.version_id,
+      orb_id: orb.id,
+      trade: { spot: { assets: assets, side: "buy", qty: QTY } },
+      interval: "1s",
+      file: JSON.stringify(strategyFor(assets, t.exit ?? "false")),
+    });
     expect(d.status).toBeLessThan(300);
     return (await h.call("POST", `/deployments/${d.body.id}/approve`, { values_hash: d.body.values_hash })).body;
   };
   const state = async (id: number) => (await h.call("GET", `/deployments/${id}`)).body.state as string;
   const journal = async () => (await h.call("GET", `/sectors/${sector.id}/journal`)).body as any[];
   const kills = async () => (await h.call("GET", `/sectors/${sector.id}/kills`)).body as any[];
-  // A mission's entry cites the signal that started it, and the signal names its deployment.
   const started = async (id: number) => {
     const entries = await journal();
-    const keys = new Set(entries.filter((e) => e.type === "signal" && e.content.deployment_id === id).map((e) => e.cause));
-    return entries.filter((e) => e.type === "mission.started" && keys.has(e.cause));
+    return entries.filter((e) => e.type === "mission.started" && e.content.deployment_id === id);
   };
   const firstLive = async (id: number) => {
     await until(async () => (await started(id)).length > 0, "a mission");
@@ -161,20 +196,21 @@ test("a drain step that throws still stops every sandbox, records the stop as fa
 describe("pause and resume", () => {
   test("paused, nothing new opens and exits keep running; resuming opens again, and doesn't replay what it missed", async () => {
     const w = await world();
-    const d = await w.deploy(await w.template("bars_held >= 2"));
+    const d = await w.deploy(await w.template("bars_held >= 2"), ["x:pushed-ok", "x:USDC"]);
     const m = await w.firstLive(d.id);
     expect((await post(w, d.id, "pause")).body.state).toBe("paused");
+    const beforePause = (await w.started(d.id)).length;
     // Its exit still fires while paused.
     await until(async () => (await w.mission(m)) === "closed", "the exit to run");
     await Bun.sleep(2500);
-    expect(await w.started(d.id)).toHaveLength(1);
-    // Paused, the reflex asks for nothing: no entry is even tried, so nothing is refused either.
+    expect(await w.started(d.id)).toHaveLength(beforePause);
+    // Paused, the composer asks for nothing: no entry is even tried, so nothing is refused either.
     expect((await w.journal()).filter((e) => e.type === "blocked")).toEqual([]);
     const resumedAt = Date.now();
     expect((await post(w, d.id, "resume")).body.state).toBe("deployed");
-    await until(async () => (await w.started(d.id)).length === 2, "an entry after resuming");
-    const signals = (await w.journal()).filter((e) => e.type === "signal" && e.content.deployment_id === d.id);
-    expect(signals.at(-1).content.bar_t).toBeGreaterThan(resumedAt - 3000);
+    await until(async () => (await w.started(d.id)).length > beforePause, "an entry after resuming");
+    const missions = await w.started(d.id);
+    expect(missions.at(-1).at).toBeGreaterThan(resumedAt - 3000);
   }, 40_000);
 
   test("twice is the same answer, and only what can move does", async () => {

@@ -853,7 +853,7 @@ export const MIGRATIONS: Migration[] = [
   {
     // Build plan 6.8b (Q3). A new deployment is a strategy file: the file it was checked as,
     // the surface it was checked against and that surface's hash, and its last commit.
-    // Null on old rows, which stay on the reflex; a non-null file never reaches createReflex.
+    // Null on old rows, before 6.8c conversion.
     id: "0030-deployment-file",
     sql: `
       ALTER TABLE deployments ADD COLUMN file TEXT;
@@ -889,6 +889,17 @@ export const MIGRATIONS: Migration[] = [
     `,
     verify(db) {
       hasColumns(db, "actions", ["ask_sell"]);
+    },
+  },
+  {
+    // Build plan 6.8c: the live reflex engine, judge() and scout_on are gone.
+    id: "0033-drop-briefs-and-scout-on",
+    sql: `
+      DROP TABLE IF EXISTS briefs;
+      ALTER TABLE sectors DROP COLUMN scout_on;
+    `,
+    verify(db) {
+      if (db.query("SELECT 1 FROM sqlite_master WHERE name = 'briefs'").get()) throw new Error("the briefs table is still here");
     },
   },
 ];

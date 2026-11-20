@@ -1,0 +1,21 @@
+[
+  {
+    "side": "buy",
+    "qty": "1",
+    "type": "market",
+    "bar": 120000
+  },
+  {
+    "side": "sell",
+    "qty": "1",
+    "type": "stop_loss",
+    "trigger": "94.5",
+    "bar": 120000
+  },
+  {
+    "side": "sell",
+    "qty": "1",
+    "type": "market",
+    "bar": 240000
+  }
+]

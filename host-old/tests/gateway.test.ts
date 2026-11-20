@@ -7,7 +7,6 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readTools, REPLY_CAP_BYTES, type ReadDone } from "../src/agents/reads";
-import { buildBrief } from "../src/agents/scout";
 import { append } from "../src/trading/journal";
 import { migrate, openDatabase } from "../src/infrastructure/database";
 import type { Sandboxes } from "../src/sandbox/sandboxes";
@@ -148,13 +147,6 @@ describe("an agent's tools", () => {
     const said: any = await t.agentix_journal.execute({}, {});
     expect(said.entries.every((e: any) => e.type !== "agent.read")).toBe(true);
     expect(w.done.at(-1)).toMatchObject({ thread: "agentix", tool: "journal" });
-  });
-
-  test("a brief's recent record leaves out what agents read", () => {
-    const w = world();
-    append(w.db, { sector_id: w.sector.id, mission_id: null, type: "agent.read", by: { kind: "scout" }, content: { thread: "t", tool: "x" } });
-    const brief = buildBrief(w.db, { deployment_id: 1, orb_id: w.orb.id, sector_id: w.sector.id, assets: ["paper:eth", "paper:usdc"], interval: "1m", bar_t: 1, qty: { amount: "1", asset: "paper:eth", decimals: 18 }, fingerprint: "f", bars: [] } as unknown as Parameters<typeof buildBrief>[1]);
-    expect(brief.recent.some((e: { type: string }) => e.type === "agent.read")).toBe(false);
   });
 
   test("on a paper orb the network answers for the account, and nothing else has an account tool", () => {

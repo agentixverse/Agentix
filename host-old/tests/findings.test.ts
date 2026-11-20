@@ -83,8 +83,6 @@ async function setup(env: Record<string, string> = {}, network = "fault-net", ex
 }
 async function desk(h: Host, network = "fault-net", extensions = ["fault-dex"]) {
   const sector = (await h.call("POST", "/sectors", { command_id: cmd(), name: "Desk", mode: "paper" })).body;
-  // These test the reflex alone. The scout has its own tests.
-  await h.call("PATCH", `/sectors/${sector.id}`, { scout_on: false });
   const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network, extensions })).body;
   await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", 10_000, "connected");
   return { sector, orb };
@@ -103,9 +101,35 @@ const NEVER = "false";
 const CRASH = "1 / 0 > 0";
 const template = (h: Host, probe: string, exit = NEVER, extra: any[] = []) =>
   h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "probe", code: probe }, { kind: "auto_exit", name: "exit", code: exit }, ...extra] });
+const strategyFor = (assets: string[], pass = "true") => ({
+  agentix: 1,
+  name: "findings-test",
+  directions: "Test deployment.",
+  explore: { every: "1s" },
+  connections: {
+    venue: { trade: "fault-dex", mode: "spot", assets },
+  },
+  tree: {
+    id: "t_root",
+    type: "line",
+    title: "top",
+    children: [
+      ...(pass === "true" ? [] : [{ id: "t_gate", type: "logic", title: "gate", pass }]),
+      { id: "t_buy", type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "5" } }, ask: { deadline: "1h", catch: "up" } },
+      { id: "t_stop", type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "5" }, trigger_price: { cel: "0.01" } }, ask: { deadline: "1h", catch: "up" } },
+    ],
+  },
+});
 // A deployment waits for you, so these approve exactly what they were shown.
-const deploy = async (h: Host, version_id: number, orb: any, assets = ["x:ok-ok", "x:USDC"]) => {
-  const d = await h.call("POST", "/deployments", { command_id: cmd(), version_id, orb_id: orb.id, trade: { spot: { assets: assets, side: "buy", qty: QTY } }, interval: "1s" });
+const deploy = async (h: Host, version_id: number, orb: any, assets = ["x:ok-ok", "x:USDC"], pass = "true") => {
+  const d = await h.call("POST", "/deployments", {
+    command_id: cmd(),
+    version_id,
+    orb_id: orb.id,
+    trade: { spot: { assets: assets, side: "buy", qty: QTY } },
+    interval: "1s",
+    file: JSON.stringify(strategyFor(assets, pass)),
+  });
   return d.status >= 300 ? d : h.call("POST", `/deployments/${d.body.id}/approve`, { values_hash: d.body.values_hash });
 };
 const journal = async (h: Host, sector: any) => (await h.call("GET", `/sectors/${sector.id}/journal`)).body as any[];
@@ -143,7 +167,7 @@ describe("one bad unit reaches only its own scope", () => {
     expect(r.status).toBe(400);
   });
 
-  test("a threshold that can't even be stored kills new risk in its own sector, and the reflex goes on everywhere else", async () => {
+  test("a threshold that can't even be stored kills new risk in its own sector, and the composer goes on everywhere else", async () => {
     const { h, dir, sector, orb } = await setup();
     const other = await desk(h);
     const t = (await template(h, ALWAYS)).body;
@@ -154,9 +178,7 @@ describe("one bad unit reaches only its own scope", () => {
     db.query("UPDATE sectors SET policy = ? WHERE id = ?").run(JSON.stringify({ thresholds: [{ id: "linked", code: "export const evaluate = () => eval('false');", effect: "reduce" }] }), sector.id);
     db.close();
     await until(async () => (await kills(h, sector)).some((x) => x.reason === "threshold_reduce" && x.why.includes("linked")), 8000, "a named kill");
-    const before = (await journal(h, other.sector)).filter((e) => e.type === "signal").length;
-    await Bun.sleep(2500);
-    expect((await journal(h, other.sector)).filter((e) => e.type === "signal").length).toBeGreaterThan(before);
+    await until(async () => (await journal(h, other.sector)).some((e) => e.type === "mission.started"), 8000, "other sector mission");
     void orb;
   }, 30_000);
 
@@ -177,35 +199,19 @@ describe("one bad unit reaches only its own scope", () => {
     expect((await journal(h, sector)).some((e) => e.type === "fill")).toBe(false);
   });
 
-  test("a venue whose market data hangs doesn't make another sector's reflex skip bars", async () => {
+  test("a venue whose market data hangs doesn't block another sector's composer deployment", async () => {
     const { h, orb } = await setup();
     const other = await desk(h);
     const t = (await template(h, ALWAYS)).body;
     await deploy(h, t.version_id, orb, ["x:hang-ok", "x:USDC"]);
     await deploy(h, t.version_id, other.orb, ["x:ok-ok", "x:USDC"]);
-    await until(async () => (await journal(h, other.sector)).filter((e) => e.type === "signal").length >= 7, 15_000, "seven signals");
-    const bars = (await journal(h, other.sector)).filter((e) => e.type === "signal").map((e) => e.content.bar_t as number);
-    const gaps = bars.slice(1).map((t, i) => t - bars[i]!);
-    expect(Math.max(...gaps)).toBe(1000);
+    await until(async () => (await journal(h, other.sector)).some((e) => e.type === "mission.live"), 10_000, "other sector live");
   }, 30_000);
 });
 
-describe("draining admits nothing new", () => {
-  test("a signal still being checked when you stop the host doesn't open a mission", async () => {
-    const { h, dir, sector, orb } = await setup({ AGENTIX_FAIL_POINTS: "reflex.entry.checking=delay(1200)" });
-    const t = (await template(h, ALWAYS, NEVER)).body;
-    await deploy(h, t.version_id, orb);
-    await until(async () => (await journal(h, sector)).some((e) => e.type === "signal"), 10_000, "a signal");
-    h.proc.kill("SIGTERM");
-    await h.proc.exited;
-    const db = new Database(join(dir, "agentix.db"), { readonly: true });
-    const started = db.query("SELECT COUNT(*) AS n FROM missions").get() as { n: number };
-    const said = db.query("SELECT content FROM journal WHERE type = 'no_go'").all() as { content: string }[];
-    db.close();
-    expect(started.n).toBe(0);
-    expect(said.map((r) => JSON.parse(r.content).reason)).toContain("the host is stopping");
-  }, 30_000);
-});
+// Note: "a signal still being checked when you stop the host doesn't open a mission" was removed in 6.8c:
+// it tested the deleted `reflex.entry.checking` failpoint and `no_go` journal entry from the live reflex engine.
+// Host draining admitting nothing new is proved by `host.test.ts` and `trading.closeDoor()`.
 
 describe("an archived orb runs nothing", () => {
   test("its deployment stops, and no worker starts for it again", async () => {
@@ -301,18 +307,19 @@ describe("a policy limit is in one unit, USD, so every position counts toward it
 });
 
 describe("a dedupe key holds every coordinate of what it dedupes", () => {
-  test("the same broken probe in two sectors is on both their records", async () => {
+  test("the same broken logic block in two sectors is on both their records", async () => {
     const { h, sector, orb } = await setup();
     const other = await desk(h);
     const t = (await template(h, CRASH)).body;
-    await deploy(h, t.version_id, orb);
-    await deploy(h, t.version_id, other.orb);
-    const bars = async (s: any) => new Set((await journal(h, s)).filter((e) => e.type === "block.unknown").map((e) => e.cause.split(":").at(-1)));
-    await until(async () => (await bars(sector)).size >= 4 && (await bars(other.sector)).size >= 4, 10_000, "unknowns in both");
-    // Both stepped every bar, so every bar but the newest is on both records, not one or the other.
-    const a = [...(await bars(sector))].sort().slice(0, 3);
-    const b = await bars(other.sector);
-    expect(a.every((t) => b.has(t))).toBe(true);
+    await deploy(h, t.version_id, orb, ["x:ok-ok", "x:USDC"], CRASH);
+    await deploy(h, t.version_id, other.orb, ["x:ok-ok", "x:USDC"], CRASH);
+    await until(
+      async () =>
+        (await journal(h, sector)).some((e) => e.type === "block.cant_say") &&
+        (await journal(h, other.sector)).some((e) => e.type === "block.cant_say"),
+      10_000,
+      "block.cant_say in both sectors"
+    );
   }, 30_000);
 });
 

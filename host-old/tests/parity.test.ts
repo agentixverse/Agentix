@@ -52,7 +52,6 @@ async function world(network = "parity-net", env: Record<string, string> = {}, e
     return { status: res.status, body: (await res.json()) as any };
   };
   const sector = (await call("POST", "/sectors", { command_id: cmd(), name: "S", mode: "paper" })).body;
-  await call("PATCH", `/sectors/${sector.id}`, { scout_on: false });
   const orb = (await call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network, extensions, ...(network === "fault-net" ? {} : { starting: [USDC] }) })).body;
   for (let i = 0; i < 400 && (await call("GET", `/orbs/${orb.id}`)).body.state !== "connected"; i++) await Bun.sleep(25);
   // What a test opens is spot's JSON: the list, a side and a size a row names, over a buy of QTY.
@@ -211,7 +210,7 @@ describe("costs", () => {
     const db = new Database(":memory:");
     migrate(db);
     db.exec("PRAGMA foreign_keys = OFF");
-    const sector = (mode: string, id: number) => db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, scout_on, command_id, command_hash, created_at) VALUES (?, 1, 'x', ?, 'active', '{}', 0, ?, 'h', 1)").run(id, mode, `s${id}`);
+    const sector = (mode: string, id: number) => db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (?, 1, 'x', ?, 'active', '{}', ?, 'h', 1)").run(id, mode, `s${id}`);
     sector("live", 1);
     sector("paper", 2);
     db.query("INSERT INTO threads (id, orb_id, name, release_hash, role, state, created_at) VALUES (1, 1, 'real', 'h', 'network', 'attached', 1)").run();
@@ -297,92 +296,6 @@ describe("a test in its own sandbox", () => {
   }, 110_000);
 });
 
-describe("blocks reading what threads broadcast, live", () => {
-  const QUOTE_PAIR = ["x:QUOTE", "x:USDC"];
-  const ONE = { amount: "1", asset: "paper:eth", decimals: 0 };
-  const listening = () => world("fault-net", {}, ["quote-dex"]);
-  const deploy = async (w: Awaited<ReturnType<typeof world>>, needs: object, code: string, assets = QUOTE_PAIR) => {
-    const t = (await w.call("POST", "/templates", { command_id: cmd(), name: "L", needs, blocks: [{ kind: "probe", name: "p", code }, { kind: "auto_exit", name: "x", code: "false" }] })).body;
-    const d = (await w.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: w.orb.id, trade: { spot: { assets: assets, side: "buy", qty: ONE } }, interval: "1s" })).body;
-    await w.call("POST", `/deployments/${d.id}/approve`, { values_hash: d.values_hash });
-    return d;
-  };
-  const entries = async (w: Awaited<ReturnType<typeof world>>, type: string) => ((await w.call("GET", `/sectors/${w.sector.id}/journal`)).body as any[]).filter((e) => e.type === type);
-  const until = async (check: () => Promise<boolean>, what: string, ms = 20_000) => {
-    const end = Date.now() + ms;
-    while (Date.now() < end) {
-      if (await check()) return;
-      await Bun.sleep(50);
-    }
-    throw new Error(`never: ${what}`);
-  };
-
-  test("a block fires on a quote the thread broadcast, and the deployment asked for it", async () => {
-    const w = await listening();
-    await deploy(w, { book: { quotes: true, in_test: "pass" } }, 'quote("bid") > 1.0');
-    await until(async () => (await entries(w, "signal")).length > 0, "a signal from the quote");
-    expect((await w.call("GET", "/bus")).body.room_counts["market.quote-dex.x:QUOTE-x:USDC.quote"]).toBeGreaterThan(0);
-  }, 40_000);
-
-  test("with no quote heard the block can't say, on the record, and fires nothing", async () => {
-    const w = await listening();
-    await deploy(w, { book: { quotes: true, in_test: "pass" } }, 'quote("bid") > 1.0', ["x:SILENT", "x:USDC"]);
-    await until(async () => (await entries(w, "block.unknown")).length > 0, "it saying it can't answer");
-    expect(await entries(w, "signal")).toEqual([]);
-  }, 40_000);
-
-  test("two strategies on one quote: it is broadcast once per recheck, not once per strategy", async () => {
-    const w = await listening();
-    await deploy(w, { book: { quotes: true, in_test: "pass" } }, 'quote("bid") > 1000000.0');
-    await deploy(w, { book: { quotes: true, in_test: "pass" } }, 'quote("ask") > 1000000.0');
-    const count = async () => (await w.call("GET", "/bus")).body.room_counts["market.quote-dex.x:QUOTE-x:USDC.quote"] ?? 0;
-    await until(async () => (await count()) > 0, "a quote");
-    const before = await count();
-    await Bun.sleep(2000);
-    // Rechecks come every 500 ms, so 2 s is about 4, and each is one read of the venue.
-    expect((await count()) - before).toBeLessThanOrEqual(6);
-  }, 40_000);
-
-  test("a block fires on a data item the thread broadcast, which history didn't have", async () => {
-    const w = await listening();
-    // Only a broadcast item carries `heard_live`, so firing proves it was consumed and not read.
-    await deploy(w, { news: { data: "news-eth", in_test: "pass" } }, 'data("news", "heard_live") > 0.0');
-    await until(async () => (await entries(w, "signal")).length > 0, "a signal from the item", 25_000);
-    expect((await w.call("GET", "/bus")).body.room_counts["data.news-feed.news-eth"]).toBeGreaterThan(0);
-  }, 45_000);
-
-  test("every subject on the bus page has someone speaking and someone listening, in a real run", async () => {
-    const w = await listening();
-    await deploy(w, { book: { quotes: true, in_test: "pass" }, news: { data: "news-eth", in_test: "pass" } }, 'quote("bid") > 1000000.0 && data("news", "score") >= 0.0');
-    // Each is a room since build plan 6.2e. The journal's entries are rooms since build plan 6.7a, so none is on the bus.
-    const subject = (name: RegExp) => async () => {
-      const seen = (await w.call("GET", "/bus")).body;
-      return [...Object.keys(seen.room_counts), ...Object.keys(seen.subjects)].some((s) => name.test(s));
-    };
-    const orb = String(w.orb.id);
-    // Each row of the page's table, as the subject it names.
-    const SPOKEN: Record<string, RegExp> = {
-      "`market.<venue>.<assets>.bar.<interval>`": /^market\.quote-dex\..*\.bar\.1s$/,
-      "`market.<venue>.<assets>.quote`": /^market\.quote-dex\..*\.quote$/,
-      "`statement.<orb>`": new RegExp(`^statement\\.${orb}$`),
-      "`data.<thread>.<topic>`": /^data\.news-feed\.news-eth$/,
-    };
-    const page = readFileSync(join(import.meta.dir, "spec-as-built/bus.mdx"), "utf8");
-    const lines = page.slice(page.indexOf("| Subject | Published by |")).split("\n").slice(2);
-    const rows = lines.slice(0, lines.findIndex((l) => !l.startsWith("|"))).map((l) => l.split("|")[1]!.trim());
-    expect(rows.length).toBeGreaterThan(4);
-    for (const row of rows) {
-      if (row.includes("depth") || row.includes("orders.")) continue; // depth: no listener yet, as the page says; orders: `a fired stop is broadcast`, on paper
-      expect([row, SPOKEN[row] !== undefined]).toEqual([row, true]);
-      await until(subject(SPOKEN[row]!), `someone speaking on ${row}`);
-    }
-    // Reconciliation listens to the statement room since build plan 6.2a, so the rooms' listeners count too.
-    const seen = (await w.call("GET", "/bus")).body;
-    const listeners = [...seen.subscribers, ...seen.rooms].map((s: any) => s.name);
-    for (const name of ["reflex", "reconciliation", "the door", "the compliance officer"]) expect(listeners).toContain(name);
-  }, 60_000);
-});
-
 describe("a stop in a test", () => {
   test("rests on the tick, on the side that triggers sooner, as the door sets it", async () => {
     const w = await world("agree-net");
@@ -392,37 +305,4 @@ describe("a stop in a test", () => {
     expect(stop).toBeDefined();
     expect(Number(stop.price) * 100).toBeCloseTo(Math.round(Number(stop.price) * 100), 6);
   }, 40_000);
-});
-
-describe("a test and a paper orb", () => {
-  test("on the same bars, the same strategy opens at the same price", async () => {
-    const w = await world("agree-net", {});
-    const t = (await w.call("POST", "/templates", { command_id: cmd(), name: "A", blocks: [{ kind: "probe", name: "p", code: "true" }, { kind: "auto_exit", name: "x", code: "bars_held > 0" }] })).body;
-    const qty = { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 };
-    const d = (await w.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: w.orb.id, trade: { spot: { assets: ["x:ETH", "x:USDC"], side: "buy", qty: qty } }, interval: "1s" })).body;
-    await w.call("POST", `/deployments/${d.id}/approve`, { values_hash: d.values_hash });
-    const fillsOnPaper = async () => ((await w.call("GET", `/sectors/${w.sector.id}/journal`)).body as any[]).filter((e) => e.type === "fill");
-    for (let i = 0; i < 800 && (await fillsOnPaper()).length < 2; i++) await Bun.sleep(25);
-    const paper = await fillsOnPaper();
-    expect(paper.length).toBeGreaterThanOrEqual(2);
-    const signal = ((await w.call("GET", `/sectors/${w.sector.id}/journal`)).body as any[]).find((e) => e.type === "signal").content.bar_t as number;
-    await w.call("POST", `/deployments/${d.id}/undeploy`, {});
-    const asked = (await w.call("POST", "/tests", { command_id: cmd(), version_id: t.version_id, thread: "agree-net", trade: { spot: { assets: ["x:ETH", "x:USDC"], side: "buy", qty: qty } }, interval: "1s", from: signal, to: Date.now() - 1, orb_id: w.orb.id, starting: [USDC], costs: { fee_bps: 10, slippage_bps: 5, delay_ms: 1, volume_share_bps: 10_000 } })).body;
-    let test_: any;
-    for (let i = 0; i < 400; i++) {
-      test_ = (await w.call("GET", `/tests/${asked.id}`)).body;
-      if (["done", "failed"].includes(test_.state)) break;
-      await Bun.sleep(25);
-    }
-    expect(test_.state).toBe("done");
-    const first = test_.report.fills[0];
-    expect(first.side).toBe(paper[0].content.trade.spot.side);
-    expect(first.qty.amount).toBe(paper[0].content.qty.amount);
-    // An order placed a moment after the close can't fill at an open that has passed. That moment is
-    // a real delay, so with it stated the two land on the same bar: at the same price, for the same fee.
-    expect(first.at).toBe(signal + 2000);
-    expect(Number(first.price)).toBeCloseTo(Number(paper[0].content.price), 6);
-    expect(first.fee.amount).toBe(paper[0].content.fee.amount);
-    // The close that follows is the same sum, so the two agree on what the trade made too.
-  }, 60_000);
 });

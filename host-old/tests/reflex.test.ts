@@ -79,8 +79,6 @@ async function setup(env: Record<string, string> = {}, network = "fault-net", ex
   cpSync(FAULT, threads, { recursive: true });
   const h = await host(dir, threads, env);
   const sector = (await h.call("POST", "/sectors", { command_id: cmd(), name: "Desk", mode: "paper" })).body;
-  // These test the reflex alone. The scout has its own tests.
-  await h.call("PATCH", `/sectors/${sector.id}`, { scout_on: false });
   const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network, ...(network === "paper-net" ? { starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] } : {}), extensions })).body;
   await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", 10_000, "connected");
   return { dir, threads, h, sector, orb };
@@ -131,6 +129,25 @@ describe("templates", () => {
   });
 });
 
+const strategyFor = (assets = ["x:ok-ok", "x:USDC"]) => ({
+  agentix: 1,
+  name: "reflex-dep",
+  directions: "Test deployment.",
+  explore: { every: "1s" },
+  connections: {
+    venue: { trade: "fault-dex", mode: "spot", assets },
+  },
+  tree: {
+    id: "t_root",
+    type: "line",
+    title: "top",
+    children: [
+      { id: "t_buy", type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "5" } }, ask: { deadline: "1h", catch: "up" } },
+      { id: "t_stop", type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "5" }, trigger_price: { cel: "0.01" } }, ask: { deadline: "1h", catch: "up" } },
+    ],
+  },
+});
+
 describe("deploying", () => {
   const TRADE = { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } };
   const values = { assets: [["x:ok-ok", "x:USDC"]], interval: "1s", trade: TRADE };
@@ -140,7 +157,7 @@ describe("deploying", () => {
   test("a template states its values; a deployment takes them, says where each came from, and waits for you", async () => {
     const { h, orb, sector } = await setup();
     const t = (await recipe(h)).body;
-    const d = await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id });
+    const d = await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, file: JSON.stringify(strategyFor()) });
     expect(d.status).toBe(201);
     expect(d.body.state).toBe("awaiting_approval");
     expect(d.body.from).toEqual({ trade: "template", interval: "template" });
@@ -148,12 +165,12 @@ describe("deploying", () => {
     expect(d.body.trade.spot.qty).toEqual(QTY);
     // Nothing runs before you approve.
     await Bun.sleep(1500);
-    expect((await journal(h, sector)).some((e) => e.type === "signal")).toBe(false);
+    expect((await journal(h, sector)).some((e) => e.type === "mission.started")).toBe(false);
     // Approving is pinned to exactly what you saw.
     expect((await h.call("POST", `/deployments/${d.body.id}/approve`, { values_hash: "not-what-you-saw" })).status).toBe(409);
     const ok = await h.call("POST", `/deployments/${d.body.id}/approve`, { values_hash: d.body.values_hash });
     expect(ok.body.state).toBe("deployed");
-    await until(async () => (await journal(h, sector)).some((e) => e.type === "signal"), 10_000, "a signal");
+    await until(async () => (await journal(h, sector)).some((e) => e.type === "mission.started"), 10_000, "a mission");
   }, 30_000);
 
   test("your value wins over the template's; a value nobody gave is refused, by name", async () => {
@@ -177,56 +194,6 @@ describe("deploying", () => {
     expect((await h.call("POST", `/deployments/${d.id}/decline`)).body.state).toBe("stopped");
     expect((await h.call("POST", `/deployments/${d.id}/approve`, { values_hash: d.values_hash })).status).toBe(409);
   }, 30_000);
-});
-
-describe("the order bars run in", () => {
-  const signalled = async (h: Host, sector: any) => (await journal(h, sector)).filter((e) => e.type === "signal").map((e) => e.content.bar_t as number);
-  const noGaps = (bars: number[]) => {
-    const sorted = [...bars].sort((a, b) => a - b);
-    expect(new Set(sorted).size).toBe(sorted.length);
-    for (let i = 1; i < sorted.length; i++) expect(sorted[i]! - sorted[i - 1]!).toBe(1000);
-  };
-
-  test("a late timer skips no bar: every closed bar runs, in order", async () => {
-    const { h, orb, sector } = await setup({ REFLEX_MS: "3000" }); // far slower than 1s bars
-    const t = (await template(h, ALWAYS, NEVER)).body;
-    await deploy(h, t.version_id, orb);
-    await until(async () => (await signalled(h, sector)).length >= 6, 25_000, "six signals");
-    noGaps(await signalled(h, sector));
-    const order = await signalled(h, sector);
-    expect(order).toEqual([...order].sort((a, b) => a - b));
-  }, 40_000);
-
-  test("across a restart too: the marker is stored", async () => {
-    const { h, orb, sector, dir, threads } = await setup();
-    const t = (await template(h, ALWAYS, NEVER)).body;
-    await deploy(h, t.version_id, orb);
-    await until(async () => (await signalled(h, sector)).length >= 2, 10_000, "signals");
-    await h.kill();
-    await Bun.sleep(2500);
-    const back = await host(dir, threads);
-    await until(async () => (await signalled(back, sector)).length >= 6, 15_000, "more signals");
-    noGaps(await signalled(back, sector));
-  }, 40_000);
-
-  test("two strategies on one bar: the earlier deployment's signal wins, and the other is refused", async () => {
-    const { h, orb, sector } = await setup();
-    // S5 (one mission per coin) is withdrawn (state-machine.mdx:516), so cap open missions at 1 to keep the race for one slot.
-    await h.call("PUT", `/sectors/${sector.id}/policy`, { max_open_missions: 1 });
-    // The earlier one has far more to check, so with no order between them the later would overtake it.
-    const checks = Array.from({ length: 40 }, (_, i) => ({ kind: "condition", name: `c${i}`, code: `close(0) > ${i}.0 - 1000.0` }));
-    const a = (await template(h, ALWAYS, NEVER, checks)).body;
-    const b = (await template(h, ALWAYS, NEVER)).body;
-    const first = await deploy(h, a.version_id, orb);
-    const second = await deploy(h, b.version_id, orb);
-    await until(async () => (await journal(h, sector)).some((e) => e.type === "blocked"), 10_000, "a refusal");
-    const entries = await journal(h, sector);
-    const started = entries.filter((e) => e.type === "mission.started");
-    expect(started.length).toBe(1);
-    expect(started[0].cause).toContain(`signal:${first.body.id}:`);
-    const refused = entries.find((e) => e.type === "blocked");
-    expect(refused.cause).toContain(`signal:${second.body.id}:`);
-  }, 30_000);
 
   test("a deployment that would open with a sell is refused before you approve: spot can't short", async () => {
     const { h, orb } = await setup();
@@ -235,155 +202,9 @@ describe("the order bars run in", () => {
     expect(r.status).toBe(400);
     expect(r.body.error).toContain("spot can't open with a sell");
   }, 30_000);
-
-  test("an entry's stop and target are read from the bars: the stop rests, and a close past the target ends the trade", async () => {
-    const { h, orb, sector, dir } = await setup();
-    const body = { command_id: cmd(), name: "L", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: NEVER }], entry: { stop: "close(0) - 2 * (high(0) - low(0)) - 1", target: "close(0) * 0.5" } };
-    const t = (await h.call("POST", "/templates", body)).body;
-    await deploy(h, t.version_id, orb);
-    await until(async () => (await journal(h, sector)).some((e) => e.type === "mission.closed"), 15_000, "the target closing it");
-    const levels = (await journal(h, sector)).find((e) => e.type === "entry.levels");
-    expect(Number(levels.content.target)).toBeGreaterThan(0);
-    const db = new Database(join(dir, "agentix.db"), { readonly: true });
-    const stops = db.query("SELECT trade FROM actions ORDER BY created_at").all() as { trade: string | null }[];
-    db.close();
-    expect(stops.some((e) => { try { return JSON.parse(e.trade ?? "{}").spot?.type === "stop_loss"; } catch { return false; } })).toBe(true);
-  }, 30_000);
-
-  test("a mission keeps the rules it started under, whatever its deployment moves to", async () => {
-    const { h, orb, sector, dir } = await setup();
-    const holds = (await template(h, ALWAYS, NEVER)).body;
-    const closes = (await template(h, NEVER, ALWAYS)).body;
-    const d = await deploy(h, holds.version_id, orb);
-    await until(async () => (await journal(h, sector)).some((e) => e.type === "mission.started"), 10_000, "a mission");
-    const db = new Database(join(dir, "agentix.db"));
-    db.run("PRAGMA busy_timeout = 5000");
-    db.query("UPDATE deployments SET version_id = ? WHERE id = ?").run(closes.version_id, d.body.id);
-    await Bun.sleep(1500);
-    expect((await journal(h, sector)).some((e) => e.type === "mission.closed")).toBe(false);
-    expect((db.query("SELECT version_id FROM missions").get() as { version_id: number }).version_id).toBe(holds.version_id);
-    db.close();
-  }, 30_000);
-
-  test("an exit sees its trade: position, entry price and bars held", async () => {
-    const { h, orb, sector } = await setup();
-    const t = (await template(h, ALWAYS, "position > 0 && entry_price > 0 && bars_held >= 2")).body;
-    await deploy(h, t.version_id, orb);
-    await until(async () => (await journal(h, sector)).some((e) => e.type === "mission.closed"), 15_000, "held, then closed");
-    const entries = await journal(h, sector);
-    const opened = entries.find((e) => e.type === "fill")!;
-    // S5 is withdrawn (state-machine.mdx:516), so later bars may open other missions; pair fills from the same mission.
-    const closed = entries.filter((e) => e.type === "fill" && e.mission_id === opened.mission_id)[1]!;
-    expect(closed.at - opened.at).toBeGreaterThanOrEqual(1000);
-  }, 30_000);
-});
-
-describe("a block that can't answer", () => {
-  test("one failing at run time is unknown, never quiet", async () => {
-    const { h, orb, sector } = await setup();
-    for (const [name, code] of [["crash", "1 / 0 > 0"]] as const) {
-      const t = (await h.call("POST", "/templates", { command_id: cmd(), name, blocks: [{ kind: "probe", name, code }, { kind: "auto_exit", name: "x", code: NEVER }] })).body;
-      await deploy(h, t.version_id, orb, [`x:ok-${name}`, "x:USDC"]);
-    }
-    await until(async () => (await journal(h, sector)).filter((e) => e.type === "block.unknown").length >= 1, 10_000, "an unknown");
-    const entries = await journal(h, sector);
-    expect(entries.filter((e) => e.type === "signal").length).toBe(0);
-    const reasons = entries.filter((e) => e.type === "block.unknown").map((e) => e.content.reason).join(" | ");
-    expect(reasons).toContain("division by zero");
-  });
-});
-
-describe("live", () => {
-  test("a probe fires, the reflex starts a mission; its exit closes it; one signal per bar", async () => {
-    const { h, orb, sector, dir } = await setup();
-    const t = (await template(h, ALWAYS, ALWAYS)).body;
-    await deploy(h, t.version_id, orb);
-    await until(async () => (await journal(h, sector)).filter((e) => e.type === "mission.closed").length >= 2, 15_000, "two round trips");
-    const entries = await journal(h, sector);
-    const signals = entries.filter((e) => e.type === "signal");
-    expect(new Set(signals.map((e) => e.content.bar_t)).size).toBe(signals.length);
-    expect(signals[0].content.input.fingerprint).toMatch(/^[0-9a-f]{64}$/);
-    // A decision cites what it read, and no bars are stored (build plan 1.3).
-    const stored = new Database(join(dir, "agentix.db"), { readonly: true });
-    expect(stored.query("SELECT 1 FROM sqlite_master WHERE name = 'tape'").get()).toBeNull();
-    stored.close();
-    const started = entries.filter((e) => e.type === "mission.started");
-    // docs/reference/threads/rooms/journal.mdx:205: "reflex" was retired in 6.7a; mission.started is written by "host".
-    expect(started.every((e) => e.by.kind === "host")).toBe(true);
-    const db = new Database(join(dir, "agentix.db"), { readonly: true });
-    const closes = db.query("SELECT started_by FROM actions WHERE kind = 'trade' AND json_extract(trade, '$.spot.side') = 'sell'").all() as { started_by: string }[];
-    db.close();
-    expect(closes.every((c) => c.started_by === "host")).toBe(true);
-  }, 30_000);
-
-  test("a coin held by one mission does not block another on the same orb (S5 withdrawn; state-machine.mdx:516)", async () => {
-    const { h, orb, sector } = await setup();
-    const t = (await template(h, ALWAYS, NEVER)).body;
-    await deploy(h, t.version_id, orb);
-    await until(async () => (await journal(h, sector)).filter((e) => e.type === "mission.started").length >= 2, 10_000, "a second mission");
-    expect((await journal(h, sector)).filter((e) => e.type === "mission.started").length).toBeGreaterThanOrEqual(2);
-  });
-
-  test("a venue that sends bars from the future can't make a block see them", async () => {
-    const { h, orb, sector } = await setup();
-    const t = (await template(h, ALWAYS, NEVER)).body;
-    await deploy(h, t.version_id, orb, ["x:future-ok", "x:USDC"]);
-    await Bun.sleep(3000);
-    const entries = await journal(h, sector);
-    for (const e of entries.filter((x) => x.type === "signal")) expect(e.content.bar_t + 1000).toBeLessThanOrEqual(e.at);
-    expect(entries.filter((e) => e.type === "block.unknown")).toEqual([]);
-  });
-
-  test("stale market data is refused in the pre-check, with no scout to ask (rule 12)", async () => {
-    const { h, orb, sector } = await setup();
-    const t = (await template(h, ALWAYS, NEVER)).body;
-    await deploy(h, t.version_id, orb, ["x:stale-ok", "x:USDC"]);
-    await until(async () => (await journal(h, sector)).some((e) => e.type === "blocked"), 10_000, "a stale block");
-    const entries = await journal(h, sector);
-    expect(entries.find((e) => e.type === "blocked").content.reason).toContain("stale");
-    expect(entries.some((e) => e.type === "mission.started")).toBe(false);
-  }, 20_000);
-
-  test("a condition that can't say yes blocks the firing", async () => {
-    const { h, orb, sector } = await setup();
-    const t = (await template(h, ALWAYS, NEVER, [{ kind: "condition", name: "gate", code: "1 / 0 > 0" }])).body;
-    await deploy(h, t.version_id, orb);
-    await until(async () => (await journal(h, sector)).some((e) => e.type === "blocked"), 10_000, "a blocked condition");
-    expect((await journal(h, sector)).some((e) => e.type === "mission.started")).toBe(false);
-  });
 });
 
 describe("the bus moves it", () => {
-  test("no timer re-reads bars: history once to start, then it only listens (build plan 1.3)", async () => {
-    const { h, orb } = await setup();
-    const t = (await template(h, NEVER, NEVER)).body;
-    const reads = () => h.events.filter((e) => e.event === "bars-read").length;
-    // The 1.2 s sleep below must not cross an hour: a closed 1h bar reads history for
-    // the new bar. Step just past the boundary first when one is near (build plan 1.3).
-    for (;;) {
-      const left = 3600_000 - (Date.now() % 3600_000);
-      if (left > 5000) break;
-      await Bun.sleep(left + 50);
-    }
-    await deploy(h, t.version_id, orb, ["x:ok-ok", "x:USDC"], "1h");
-    await Bun.sleep(1200);
-    expect(reads()).toBe(0); // ticks every 100 ms, and an hour hasn't closed
-    await deploy(h, t.version_id, orb, ["x:ok-b", "x:USDC"], "1s");
-    await Bun.sleep(3200);
-    expect(reads()).toBe(1); // its first bar needed history, and the rest were broadcast
-    expect((await h.call("GET", "/bus")).body.room_counts["market.fault-dex.x:ok%2Db-x:USDC.bar.1s"]).toBeGreaterThanOrEqual(2);
-  }, 20_000);
-
-  test("a venue that pushes moves the reflex before the clock would (push first)", async () => {
-    const { h, orb, sector } = await setup();
-    const t = (await template(h, ALWAYS, NEVER)).body;
-    // An hourly deployment on the pair the venue pushes; the 1s one keeps its worker hearing the clock.
-    const hourly = (await deploy(h, t.version_id, orb, ["x:pushed-ok", "x:USDC"], "1h")).body;
-    await deploy(h, t.version_id, orb, ["x:ok-ok", "x:USDC"], "1s");
-    await until(async () => (await journal(h, sector)).some((e) => e.type === "signal" && e.content.deployment_id === hourly.id), 8000, "a signal from the pushed bar");
-    expect((await h.call("GET", "/bus")).body.room_counts["market.fault-dex.x:pushed%2Dok-x:USDC.bar.1h"]).toBeGreaterThan(0);
-  }, 20_000);
-
   test("the app hears the journal as it happens, and the bus shows what moves", async () => {
     const { h, orb, sector, dir } = await setup();
     const token = readFileSync(join(dir, "api.token"), "utf8");
@@ -400,82 +221,11 @@ describe("the bus moves it", () => {
     // The journal is on rooms since build plan 6.7a: the fill's mission room has carried a message.
     expect(Object.entries(stats.room_counts as Record<string, number>).some(([room, n]) => room.startsWith(`journal.${sector.id}.`) && n > 0)).toBe(true);
     // Reconciliation and the rechecks listen to rooms since build plan 6.2a.
-    expect([...stats.subscribers, ...stats.rooms].map((s: any) => s.name)).toEqual(expect.arrayContaining(["reflex", "managers", "reconciliation", "thresholds", "recheck"]));
+    expect([...stats.subscribers, ...stats.rooms].map((s: any) => s.name)).toEqual(expect.arrayContaining(["managers", "reconciliation", "thresholds", "recheck"]));
   }, 20_000);
-});
-
-describe("a stop after a late fill", () => {
-  test("an entry whose fill is reported after the door's call returned gets its stop on that fill, not at the next bar", async () => {
-    const { h, orb, dir } = await setup();
-    // The venue does it and the answer never comes, so the mission isn't live when the call returns.
-    const body = { command_id: cmd(), name: "L", blocks: [{ kind: "probe", name: "p", code: ALWAYS }, { kind: "auto_exit", name: "x", code: NEVER }], entry: { stop: "close(0) * 0.5" } };
-    const t = (await h.call("POST", "/templates", body)).body;
-    // A minute's bars, so the next bar is too far off to be what armed it.
-    await deploy(h, t.version_id, orb, ["x:lost_reply-ok", "x:USDC"], "1m");
-    const db = new Database(join(dir, "agentix.db"), { readonly: true });
-    const stopAt = () => (db.query("SELECT MIN(created_at) AS at FROM actions WHERE kind = 'trade' AND json_extract(trade, '$.spot.type') = 'stop_loss'").get() as { at: number | null }).at;
-    await until(async () => stopAt() !== null, 80_000, "the stop");
-    const armed = stopAt()!;
-    const filled = (db.query("SELECT MIN(visible_at) AS at FROM journal WHERE type = 'fill'").get() as { at: number }).at;
-    db.close();
-    expect(Math.abs(armed - filled)).toBeLessThan(10_000);
-  }, 100_000);
-
-  test("a live trade missing its stop gets it at the next bar, whatever kept it from going on", async () => {
-    const { h, orb, dir, sector } = await setup();
-    const t = (await template(h, ALWAYS, NEVER)).body;
-    await deploy(h, t.version_id, orb);
-    await until(async () => (await journal(h, sector)).some((e) => e.type === "fill"), 10_000, "a fill");
-    // As if the host died after the fill and before the stop: the record asks for a stop that isn't there.
-    const db = new Database(join(dir, "agentix.db"));
-    const m = db.query("SELECT id FROM missions WHERE state = 'live' LIMIT 1").get() as { id: number };
-    const { append } = await import("../src/trading/journal");
-    db.transaction(() => append(db, { sector_id: sector.id, mission_id: m.id, type: "entry.levels", by: { kind: "door" }, cause: String(m.id), content: { mission_id: m.id, stop: "1.00000000" } })).immediate();
-    const stops = () => (db.query("SELECT COUNT(*) AS n FROM actions WHERE kind = 'trade' AND json_extract(trade, '$.spot.type') = 'stop_loss'").get() as { n: number }).n;
-    await until(async () => stops() > 0, 10_000, "the stop");
-    db.close();
-  }, 40_000);
-});
-
-describe("the order inside one bar", () => {
-  test("what is open closes first, so what fires on that bar can open", async () => {
-    const { h, orb, sector } = await setup();
-    const t = (await template(h, ALWAYS, ALWAYS)).body;
-    await deploy(h, t.version_id, orb);
-    await until(async () => (await journal(h, sector)).filter((e) => e.type === "mission.started").length >= 3, 15_000, "three trades");
-    // Exits come first, so a trade opened on one bar's close is first asked to close on the next bar's.
-    // Entries first would close it on the bar it opened.
-    const fills = (await journal(h, sector)).filter((e) => e.type === "fill");
-    const opens = fills.findIndex((f) => f.content.trade.spot.side === "buy");
-    expect(fills[opens + 1].content.trade.spot.side).toBe("sell");
-    expect(fills[opens + 1].at - fills[opens].at).toBeGreaterThan(500);
-  }, 40_000);
 });
 
 describe("listeners consume what threads broadcast", () => {
-  test("two strategies on one pair: one broadcast per close, and history read once", async () => {
-    const { h, orb } = await setup();
-    const t = (await template(h, NEVER, NEVER)).body;
-    await deploy(h, t.version_id, orb, ["x:ok-b", "x:USDC"], "1s");
-    await deploy(h, t.version_id, orb, ["x:ok-b", "x:USDC"], "1s");
-    await Bun.sleep(3000);
-    expect(h.events.filter((e) => e.event === "bars-read").length).toBe(1);
-    const count = (await h.call("GET", "/bus")).body.room_counts["market.fault-dex.x:ok%2Db-x:USDC.bar.1s"];
-    expect(count).toBeGreaterThanOrEqual(2);
-    expect(count).toBeLessThanOrEqual(5);
-  }, 20_000);
-
-  test("a thread only broadcasts what someone wants", async () => {
-    const { h, orb } = await setup();
-    const t = (await template(h, NEVER, NEVER)).body;
-    await deploy(h, t.version_id, orb, ["x:ok-b", "x:USDC"], "1s");
-    // What is wanted is said at each recheck, which hears clock.1s at the fastest since build plan 6.2a (clock rule 7).
-    const bars = async () => Object.keys((await h.call("GET", "/bus")).body.room_counts).some((s) => s.endsWith(".bar.1s"));
-    await until(bars, 6000, "a bar broadcast");
-    const subjects = Object.keys((await h.call("GET", "/bus")).body.room_counts);
-    expect(subjects.filter((s) => s.endsWith(".bar.1s"))).toEqual(["market.fault-dex.x:ok%2Db-x:USDC.bar.1s"]);
-  }, 20_000);
-
   test("after a restart, threads speak without anyone asking first", async () => {
     const { h, orb, sector, dir, threads } = await setup();
     await until(async () => (await journal(h, sector)).some((e) => e.type === "reconcile.baseline"), 8000, "a baseline");
@@ -492,29 +242,6 @@ describe("listeners consume what threads broadcast", () => {
     // Reconciliation hears the statement room since build plan 6.2a.
     expect(stats.rooms.map((s: any) => s.name)).toContain("reconciliation");
   }, 20_000);
-});
-
-describe("restarts", () => {
-  test("kill -9 while live: no bar fires twice, signals in flight end no_go, and the exit still closes it", async () => {
-    const { h, orb, sector, dir, threads } = await setup();
-    const t = (await template(h, ALWAYS, NEVER)).body;
-    const dep = (await deploy(h, t.version_id, orb)).body;
-    await until(async () => (await journal(h, sector)).some((e) => e.type === "mission.started"), 10_000, "a mission");
-    await h.kill();
-    // As if the host died after writing a signal and before anything else.
-    const db = new Database(join(dir, "agentix.db"));
-    const seq = (db.query("SELECT MAX(seq) AS s FROM journal WHERE sector_id = ?").get(sector.id) as { s: number }).s + 1;
-    db.query(`INSERT INTO journal (sector_id, seq, type, at, visible_at, by_kind, cause, content) VALUES (?, ?, 'signal', 1, 1, 'reflex', 'signal:pending', ?)`).run(
-      sector.id, seq, JSON.stringify({ key: "signal:pending", deployment_id: dep.id, orb_id: orb.id, assets: ["x:x"], bar_t: 1, input: { thread: "x", uri: "x", from: 0, to: 1, fingerprint: "x" } })
-    );
-    db.close();
-    const b = await host(dir, threads);
-    const entries = await journal(b, sector);
-    expect(entries.find((e) => e.type === "no_go")?.cause).toBe("signal:pending");
-    await Bun.sleep(1500);
-    const signals = (await journal(b, sector)).filter((e) => e.type === "signal" && e.cause !== "signal:pending");
-    expect(new Set(signals.map((e) => e.content.bar_t)).size).toBe(signals.length);
-  }, 30_000);
 });
 
 describe("thresholds", () => {
@@ -751,22 +478,6 @@ describe("the studio", () => {
     expect((await h.call("POST", "/templates", { command_id: cmd(), name: "Q", blocks: [{ kind: "probe", name: "p", code: ALWAYS, live_only: true }, { kind: "auto_exit", name: "x", code: NEVER }] })).status).toBe(400);
   }, 30_000);
 
-  test("the scout's recorded no replays over the bar it ran on", async () => {
-    const { h, dir, sector, orb } = await setup();
-    const t = (await template(h, ALWAYS, NEVER)).body;
-    const d = (await deploy(h, t.version_id, orb)).body;
-    await h.call("PATCH", `/deployments/${d.id}`, {}).catch(() => {});
-    const db = new Database(join(dir, "agentix.db"));
-    db.query("UPDATE deployments SET state = 'stopped' WHERE id = ?").run(d.id);
-    const { append } = await import("../src/trading/journal");
-    db.transaction(() => append(db, { sector_id: sector.id, mission_id: null, type: "scout.decided", by: { kind: "scout" }, cause: `signal:${d.id}:x:ok%2Dok-x:USDC:${T0}`, content: { key: `signal:${d.id}:x:ok%2Dok-x:USDC:${T0}`, go: false, reason: "no", brief_hash: "x", ms: 1 } })).immediate();
-    db.close();
-    const r = (await runStudio(h, t.version_id, T0, T0 + 5000, ["x:ok-ok", "x:USDC"], { deployment_id: d.id })).report;
-    expect(r.signals[0]).toBe(T0);
-    expect(r.fills[0].at).toBe(T0 + 2000); // the first signal said no, so the second filled
-    expect(r.fidelity_gaps.join(" ")).toContain("recorded");
-  }, 30_000);
-
   test("a sweep runs one strategy over a range of a named value, ranked, with its warm-up right for each", async () => {
     const { h } = await setup();
     const body = { command_id: cmd(), name: "W", values: { n: 2, far: 0.5 }, blocks: [{ kind: "probe", name: "p", code: "close(0) > sma(close, n, 0)" }, { kind: "auto_exit", name: "x", code: "bars_held > n" }], entry: { stop: "close(0) * far" } };
@@ -791,8 +502,8 @@ describe("the studio", () => {
     expect(r.sweep[0].realized).not.toBe(r.sweep[1].realized);
   }, 40_000);
 
-  test("a deployment fills a named value, approves it, and the live blocks run under it", async () => {
-    const { h, orb, sector } = await setup();
+  test("a deployment fills a named value and pins approval to its values_hash", async () => {
+    const { h, orb } = await setup();
     const t = (await h.call("POST", "/templates", { command_id: cmd(), name: "V", values: { level: 1000000 }, blocks: [{ kind: "probe", name: "p", code: "close(0) > level" }, { kind: "auto_exit", name: "x", code: NEVER }] })).body;
     expect((await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", values: { nobody: 1 } })).status).toBe(400);
     const d = (await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", values: { level: 1 } })).body;
@@ -801,8 +512,8 @@ describe("the studio", () => {
     const other = (await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } }, interval: "1s", values: { level: 2 } })).body;
     expect(other.values_hash).not.toBe(d.values_hash);
     await h.call("POST", `/deployments/${other.id}/decline`, {});
-    await h.call("POST", `/deployments/${d.id}/approve`, { values_hash: d.values_hash });
-    await until(async () => (await journal(h, sector)).some((e) => e.type === "signal"), 10_000, "a signal at the level you gave");
+    const approved = await h.call("POST", `/deployments/${d.id}/approve`, { values_hash: d.values_hash });
+    expect(approved.body.state).toBe("deployed");
   }, 30_000);
 
   test("every need is met at deploy, or refused by name", async () => {
@@ -863,23 +574,6 @@ describe("the studio", () => {
     expect(after).toEqual(before);
     expect(await traces()).toBe(tracesBefore);
     expect(existsSync(join(dir, "tests"))).toBe(false);
-  }, 60_000);
-
-  test("history and live give the same signals, with the block unchanged (RC3)", async () => {
-    const { h, orb, sector } = await setup();
-    const t = (await template(h, RISING, ALWAYS)).body;
-    const start = Date.now();
-    await deploy(h, t.version_id, orb);
-    await Bun.sleep(9000);
-    const live = (await journal(h, sector)).filter((e) => e.type === "signal").map((e) => e.content.bar_t as number);
-    expect(live.length).toBeGreaterThan(0);
-    // Over the same bars, the studio must fire on exactly the same ones.
-    const from = start - 400_000;
-    const to = Math.max(...live) + 1000;
-    const report = (await runStudio(h, t.version_id, from, to)).report;
-    const firstLive = Math.min(...live);
-    const studio = report.signals.filter((t: number) => t >= firstLive && t <= Math.max(...live));
-    expect(studio).toEqual([...live].sort((a, b) => a - b));
   }, 60_000);
 
   test("a test cut off by a crash is failed at the next boot; cancelling works", async () => {

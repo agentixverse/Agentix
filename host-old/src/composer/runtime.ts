@@ -191,10 +191,10 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
     },
   });
 
+  try {
   const preparedSave = prepareRestartSave(deps.db, deps.deploymentId, deps.sectorId, prog.save);
   const loaded = await handle.load(prog.file, preparedSave, prog.surface);
   if (loaded.refused && loaded.refused.length > 0) {
-    await handle.stop();
     throw new Error(`composer load refused deployment ${deps.deploymentId}: ${loaded.refused.join("; ")}`);
   }
 
@@ -350,4 +350,10 @@ export async function startProgram(deps: ProgramDeps): Promise<RunningProgram> {
       await handle.stop();
     },
   };
+  } catch (err) {
+    stopped = true;
+    for (const off of offs.splice(0)) off();
+    await handle.stop().catch(() => {});
+    throw err;
+  }
 }

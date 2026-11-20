@@ -142,7 +142,7 @@ describe("host caps and state moves", () => {
     const db = new Database(":memory:");
     migrate(db);
     db.exec("PRAGMA foreign_keys = OFF");
-    db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, scout_on, command_id, command_hash, created_at) VALUES (1, 1, 'S', 'paper', 'active', '{}', 0, 's', 'h', 1)").run();
+    db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'S', 'paper', 'active', '{}', 's', 'h', 1)").run();
     db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 'user', 'closing', 'm1', 'h', 1)").run();
     const seq1 = append(db, { sector_id: 1, mission_id: 1, type: "fill", by: { kind: "door" }, cause: "a1", content: { action_id: "a1", mission_id: 1, assets: ["x:ETH", "x:USDC"], trade: { spot: { assets: ["x:ETH", "x:USDC"], side: "buy", qty: { amount: "10", asset: "paper:eth", decimals: 0 }, type: "market" } }, qty: { amount: "10", asset: "paper:eth", decimals: 0 }, price: "100", simulated: true, moved: [{ amount: "10", asset: "paper:eth", decimals: 0 }] } });
     post(db, { sectorId: 1, orbId: 1, seq: seq1, entry: "fill:1", legs: [{ account: accounts.position(1), money: { amount: "10", asset: "paper:eth", decimals: 0 } }, { account: accounts.platform, money: { amount: "-10", asset: "paper:eth", decimals: 0 } }] });

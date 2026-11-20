@@ -35,8 +35,6 @@ export interface TradeImpl {
   blocked(reason: string, step?: "policy"): void;
   /** The door's whole question, creating nothing. A no is recorded by whoever answers. */
   ask(): Promise<boolean>;
-  /** The scout: live it judges, and in a test its recorded answer stands. */
-  judge(): Promise<boolean>;
   start(levels: Levels): void | Promise<void>;
 }
 
@@ -98,7 +96,6 @@ async function entries(says: Says, blocks: readonly Block[], entry: Entry, impl:
     levels[k] = r.value.toFixed(8);
   }
   if (!(await impl.ask())) return;
-  if (!(await impl.judge())) return;
   await impl.start(levels);
 }
 

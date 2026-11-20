@@ -16,11 +16,11 @@ import { realThreads } from "../sandbox/caller";
 import { discoverReleases } from "../threads/releases";
 import { createCel, DEFAULT_ENTRY, type Block, type Cel, type Entry } from "../reflex/blocks";
 import { acceptBalances, acceptPosition, markOutsideCare, noticeSilence, statementHeard } from "../reflex/reconcile";
-import { createReflex, type Reflex } from "../reflex/reflex";
+import { createThresholds, type ThresholdRunner } from "../reflex/reflex";
 import { createComposerManager, type ComposerManager } from "../composer/manager";
-import { createMissionScouts, createScout, noModel, type MissionScouts } from "../agents/scout";
+import { convertOldDeployments } from "../composer/convert";
+import { createMissionScouts, type MissionScouts } from "../agents/scout";
 import { toModel } from "../agents/model";
-import { readTools } from "../agents/reads";
 import { intervalMs } from "../reflex/bars";
 import { moveTest, prepareBatch, readSetup, runInSandbox } from "../reflex/studio";
 import { createOfficer, type Officer } from "../agents/compliance";
@@ -28,8 +28,6 @@ import { createRunner } from "../agents/runner";
 import { clearDust, closeDay, syncIssues } from "../reflex/adjustments";
 import type { Valuation } from "../trading/valuation";
 import { installedThreads, readVersion } from "../reflex/commands";
-import { itemOf, readData } from "../reflex/needs";
-import { Quote } from "../threads/market";
 import { z } from "zod";
 import { createValuation } from "../trading/valuation";
 import { createBus, type Bus } from "../infrastructure/bus";
@@ -100,7 +98,7 @@ export function createHost(config: Config, deps: Deps = {}) {
   let server: ReturnType<typeof serve> | null = null;
   let sandboxes: Sandboxes | null = null;
   let trading: Trading | null = null;
-  let reflex: Reflex | null = null;
+  let thresholdRunner: ThresholdRunner | null = null;
   let officer: Officer | null = null;
   let valuation_: Valuation | null = null;
   let managers: MissionScouts | null = null;
@@ -195,36 +193,8 @@ export function createHost(config: Config, deps: Deps = {}) {
     managers = mg;
     const off = createOfficer({ db: () => db, runner, sandboxes: sb, tools: () => tools, valuation, log, ...(deps.reviewEveryMs !== undefined ? { reviewEveryMs: deps.reviewEveryMs } : {}) });
     officer = off;
-    // Live bars come from the thread that trades the pair, the same as any other read.
-    const r = createReflex({
-      db: () => db,
-      trading: t,
-      evaluate,
-      dataDir: config.dataDir,
-      log,
-      judge: model ? createScout(model, config.scoutMs, (s, onRead, deadlineAt) => readTools({ db: () => db, tools: () => tools, rooms: () => rooms }, { by: { kind: "scout" }, sectorId: s.sector_id, orbId: s.orb_id, deadlineAt, onRead })) : noModel,
-      venueOf: (dep) => threadForOrb(db!, dep.orb_id).name,
-      readBars: async (dep, from, to) => {
-        const d = db!;
-        const thread = threadForOrb(d, dep.orb_id);
-        const scope = { release_hash: thread.release_hash, thread: thread.name, orb_id: dep.orb_id, sector_id: dep.sector_id };
-        log("bars-read", { deployment: dep.id });
-        const seg = await readBars((tool, input) => sb.ask(scope, tool, input, reading), thread.name, dep.assets, dep.interval, from, to);
-        return { ...seg, thread: thread.name };
-      },
-      history: {
-        bars: async (dep, interval, from, to) => {
-          const thread = threadForOrb(db!, dep.orb_id);
-          return (await readBars((tool, input) => sb.ask({ release_hash: thread.release_hash, thread: thread.name, orb_id: dep.orb_id, sector_id: dep.sector_id }, tool, input, reading), thread.name, dep.assets, interval, from, to)).bars;
-        },
-        topic: (topic, from, to) => {
-          const source = installedThreads(db!).find((x) => x.manifest.capabilities.data?.topics.some((t) => t.name === topic));
-          if (!source) throw new Error(`nothing publishes ${topic}`);
-          return readData((tool, input) => sb.ask({ release_hash: source.hash, thread: source.manifest.name, orb_id: 0, sector_id: 0 }, tool, input, reading), topic, from, to);
-        },
-      },
-    });
-    reflex = r;
+    const r = createThresholds({ db: () => db, trading: t, evaluate, log });
+    thresholdRunner = r;
     await sb.reapOrphans(); // workers left by a host that died
 
     const row = d
@@ -292,7 +262,6 @@ export function createHost(config: Config, deps: Deps = {}) {
 
     const recoverers: Recoverer[] = [
       { name: "actions", run: () => t.recover() },
-      { name: "signals", run: () => r.recover() },
       {
         name: "issues",
         // What stood when the host went down still needs you.
@@ -324,11 +293,9 @@ export function createHost(config: Config, deps: Deps = {}) {
     if (threads !== null) {
       t.startSweep();
       subscribeUnits(d, r, sb);
-      // The journal's tail, then the clock, then everything once: what happened while it was down.
-      r.catchUp();
+      await convertOldDeployments(d, t, log);
       r.checkThresholds();
       mg.tick();
-      roomsChanged();
       const orbs = rows(Id, d.query("SELECT id FROM orbs WHERE state = 'connected'").all());
       // Not awaited: a thread that won't start says so later, and doesn't keep the host from opening.
       for (const o of orbs) void sb.listening(o.id);
@@ -340,8 +307,7 @@ export function createHost(config: Config, deps: Deps = {}) {
 
   // Each unit runs on its own, so one slow thread delays only what depends on it. They hear what
   // happened on the bus; nothing re-reads on a timer.
-  function subscribeUnits(d: Database, r: Reflex, sb: Sandboxes) {
-    const b = bus!;
+  function subscribeUnits(d: Database, r: ThresholdRunner, sb: Sandboxes) {
     const recheckMs = (deps.reflexMs ?? 1000) * 5;
     // Rooms wake each independent watcher; its own cursor reads every entry by sector and seq (journal rule 10).
     relayJournal(d, rooms!);
@@ -352,70 +318,11 @@ export function createHost(config: Config, deps: Deps = {}) {
       }
     };
     heardJournal("thresholds", (t) => t === "fill" || t.startsWith("mission.") || t === "policy.changed", (s) => r.checkThresholds(s));
-    heardJournal("reflex", (t) => t === "fill", (s) => r.keepStops(s));
     heardJournal("managers", null, () => managers?.tick());
     heardJournal("issues", (t) => t === "kill" || t === "kill.lifted", (s) => syncIssues(d, s));
     heardJournal("the compliance officer", (t) => t === "issue.opened" || t === "issue.chat" || t === "adjustment.rejected", (s) => officer?.tick(s));
-    // The host hears rooms (build plan 6.2c): reconciliation the statement rooms, the door the orders rooms,
-    // the reflex the bar, quote and data rooms its deployments read. Each message is the room's list, newest
-    // first, and the newest is the whole truth (rooms rules 1 and 4); the router hands each message once.
     const rm = rooms!;
-    const joined = new Map<string, () => void>();
-    const barsSeen = new Map<string, number>();
-    const join = (room: string, name: string, handle: (msg: Extract<RoomMessage, { body: unknown[] }> | null, error: RoomError | null) => Promise<void> | void) => {
-      if (joined.has(room)) return;
-      try {
-        joined.set(room, rm.subscribe(room, { last: 1, who: "host", name }, async (msg) => {
-          if ("body" in msg) await handle(msg, null);
-          else await handle(null, msg);
-        }));
-      } catch (error) {
-        if (!(error instanceof RoomRefused)) throw error;
-      }
-    };
     const orbOf = (room: string) => row(OrbIds, d.query("SELECT id, sector_id FROM orbs WHERE id = ? AND state = 'connected'").get(Number(room.split(".")[1])));
-    /** Joins the rooms the host reads now, and leaves the market rooms nobody reads any more. */
-    const joinRooms = () => {
-      if (!db) return;
-      const want = new Set<string>();
-      for (const [venue, list] of r.wanted()) {
-        for (const w of list) {
-          const word = assetsSubject(w.assets);
-          const bar = `market.${venue}.${word}.bar.${w.interval}`;
-          want.add(bar);
-          // Process all unseen bars in order, including those in a merged message.
-          join(bar, "reflex", (msg) => {
-            for (const b of unseenRoomBars(msg?.body ?? [], barsSeen.get(bar) ?? -Infinity)) {
-              barsSeen.set(bar, b.time);
-              r.barHeard(venue, word, w.interval, [b.time, b.open, b.high, b.low, b.close, b.volume]);
-            }
-          });
-          if (!w.quotes) continue;
-          const quote = `market.${venue}.${word}.quote`;
-          want.add(quote);
-          join(quote, "reflex", (msg) => {
-            const q = Quote.safeParse(msg?.body[0]);
-            if (q.success) r.quoteHeard(venue, word, { ...(q.data.bid ? { bid: Number(q.data.bid) } : {}), ...(q.data.ask ? { ask: Number(q.data.ask) } : {}) });
-          });
-        }
-      }
-      for (const t of installedThreads(d)) {
-        for (const topic of t.manifest.capabilities.data?.topics ?? []) {
-          const room = `data.${t.manifest.name}.${topic.name}`;
-          want.add(room);
-          join(room, "reflex", (msg) => {
-            // The newest item, index 0, at the envelope's times, read as the `items` tool's items are.
-            const item = msg && msg.body.length ? itemOf({ time: msg.time, ...(msg.visible_at !== undefined ? { visible_at: msg.visible_at } : {}), body: msg.body[0] }) : null;
-            if (item) r.itemHeard(topic.name, item);
-          });
-        }
-      }
-      for (const [room, off] of joined) {
-        if (want.has(room)) continue;
-        off();
-        joined.delete(room);
-      }
-    };
     // An orb's statement and its order reports are said whether or not anyone joined: the host watches
     // every one, from the moment it is said.
     rm.watch("statement.{orb}", { name: "reconciliation" }, async (msg) => {
@@ -432,13 +339,10 @@ export function createHost(config: Config, deps: Deps = {}) {
       // since a fill is a running total and a final action stays final (trading's `apply`).
       if ("body" in msg) for (const report of [...msg.body].reverse()) trading?.reported(orbId, report);
     });
-    joinRooms();
     void composer?.tick();
-    roomsChanged = joinRooms;
     // The host's own rechecks hear a clock room (clock rule 4).
     rm.subscribe(clockFor(recheckMs), { last: 1, who: "host", name: "recheck" }, () => {
       if (!db) return;
-      joinRooms();
       r.checkThresholds();
       void composer?.tick();
       managers?.tick();
@@ -446,7 +350,6 @@ export function createHost(config: Config, deps: Deps = {}) {
         noticeSilence(d, sb, orb, Math.max(recheckMs, STATEMENT_EVERY_MS) * SILENT_RECHECKS);
         void sb.listening(orb.id);
       }
-      roomsChanged();
       officer?.tick();
       for (const { id } of rows(Id, d.query("SELECT id FROM sectors WHERE state = 'active'").all())) closeDay(d, id);
     });
@@ -523,12 +426,10 @@ export function createHost(config: Config, deps: Deps = {}) {
         if (starting) await starting.catch(() => {});
         if (state !== "open") return; // boot unwound itself
         go("draining"); // from here /ready is false and nothing new is admitted
-        // The API isn't the only way in: the reflex and the door hear it too.
         trading?.closeDoor();
-        reflex?.close();
         log("stopping", { reason });
         stopClock?.();
-        const units = Promise.allSettled([bus?.drain(), reflex?.drain(), managers?.drain(), officer?.drain(), composer?.stopAll()]);
+        const units = Promise.allSettled([bus?.drain(), thresholdRunner?.drain(), managers?.drain(), officer?.drain()]);
         await Promise.race([units, Bun.sleep(config.drainMs)]);
         // A drain step that throws doesn't skip the rest: the workers stop and the stop is recorded either way,
         // as `failed`, and the error goes up to whoever asked for the stop.
@@ -540,6 +441,11 @@ export function createHost(config: Config, deps: Deps = {}) {
           queue = null;
         } catch (error) {
           failure = { error };
+        }
+        try {
+          await composer?.stopAll();
+        } catch (error) {
+          failure ??= { error };
         }
         try {
           await sandboxes?.stopAll();
