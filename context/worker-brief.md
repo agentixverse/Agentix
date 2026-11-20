@@ -1,6 +1,6 @@
 # The worker brief
 
-The manager sends this to every worker before its first task, and again whenever a worker's context is cleared or its model changes. Fill in the three parts in angle brackets; send the rest as written. Last revised 2026-11-20, after the harness test of T3 scheduled wake-ups.
+The manager sends this to every worker before its first task, and again whenever a worker's context is cleared or its model changes. Fill in the three parts in angle brackets; send the rest as written. Last revised 2026-11-20: check-ins are a 10-minute interval.
 
 ---
 
@@ -31,10 +31,10 @@ From the manager. You are **Worker <n>** on Agentix, in `/Users/kelvx/Dev/projec
 A command that runs longer than about 10 seconds goes to the background and your turn would end with nothing watching it. So:
 
 1. Start the command (output to a log file, rule 6).
-2. Call T3 Code's **`schedule_task`** (`mcp_t3-code_schedule_task`) with `bindToCurrentThread: true` and `schedule: { type: "once", runAt: "<ISO-8601 UTC, about 60 s ahead>" }`, and a prompt that says what to check, for example: "check task-NNN and /tmp/claude-501/w<n>-<name>.log; if done, carry on with <step>; if not, schedule_task once more in 60 s".
+2. Call T3 Code's **`schedule_task`** (`mcp_t3-code_schedule_task`) with `bindToCurrentThread: true`, `schedule: { type: "interval", everyMs: 600000 }` (every 10 minutes, the owner's rule, 2026-11-20), and a prompt that says what to check, for example: "check task-NNN and /tmp/claude-501/w<n>-<name>.log; if done, carry on with <step>; if not, end the turn and wait for the next check-in". Keep its `scheduledTaskId`.
 3. End your turn. The woken turn has full approval for shell commands and file reads.
-4. On each wake-up, check the command (`manage_task status`, the log). Done: read it and carry on. Not done: schedule the next check-in and end the turn.
-5. **Clean up your check-ins.** A one-time check-in stays listed after it fires, so at each wake-up delete the one that woke you (`mcp_t3-code_delete_scheduled_task` with its `scheduledTaskId`; `list_scheduled_tasks` shows yours by `boundThreadId`), and before your final report delete every check-in still listed for your thread.
+4. On each wake-up, check the command (`manage_task status`, the log). Done: read it and carry on. Not done: end the turn; the interval wakes you again.
+5. **Clean up your check-in.** An interval runs until it is deleted, so once nothing of yours is still running, and always before your final report, delete it (`mcp_t3-code_delete_scheduled_task` with its `scheduledTaskId`; `list_scheduled_tasks` shows yours by `boundThreadId`). Keep one interval per thread: reuse it for the next long command instead of making another.
 
 **Never use Antigravity's own `schedule`.** It wakes you outside a T3 turn, where every permission request fails and is reported as "user denied".
 
