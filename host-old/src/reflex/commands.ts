@@ -7,6 +7,8 @@ import { finishWindDown, openMissionsOf, windDown } from "./winding";
 import { Refusal } from "../tradespace/errors";
 import { threadFor } from "../trading/door";
 import { byHash, installedRelease } from "../threads/releases";
+import { composerCheck } from "../composer/wasm";
+import { installedSurface } from "../composer/surface";
 import { type Cel, DEFAULT_ENTRY, type Block, type Entry, Read, StoredBlock, StoredEntry, type Values } from "./blocks";
 import { matchAtDeploy, Needs, type World } from "./needs";
 import { DeploymentRow, versionHash, warmUpOf, type Defaults, type Deployment } from "./reflex";
@@ -224,7 +226,7 @@ function openable(raw: unknown): ReadTrade {
  * Each value comes from the first place that has it: what you said, then what the template
  * states. One nobody gave is refused, by name. The deployment then waits for you to approve it.
  */
-export function createDeployment(db: Database, c: { command_id: string; version_id: number; orb_id: number; trade?: unknown; interval?: string; values?: Values }, fitted: Fitted | null = null) {
+export function createDeployment(db: Database, c: { command_id: string; version_id: number; orb_id: number; trade?: unknown; interval?: string; values?: Values; file?: string }, fitted: Fitted | null = null) {
   const hash = canonicalHash(c);
   const seenRow = db.query("SELECT * FROM deployments WHERE command_id = ?").get(c.command_id);
   if (seenRow) {
@@ -256,11 +258,20 @@ export function createDeployment(db: Database, c: { command_id: string; version_
   if (!orb) throw new Refusal(404, `no orb ${c.orb_id}`);
   if (orb.state !== "connected") throw new Refusal(409, `orb ${c.orb_id} is ${orb.state}`);
   checkInterval(interval);
+  // A strategy file is checked against the exact installed surface before it is stored. A file
+  // the surface refuses is refused with the check's error, and nothing is stored (build plan 6.8b, Q3).
+  let program: { file: string; surface: string; surface_hash: string } | null = null;
+  if (c.file !== undefined) {
+    const { surface, surface_hash } = installedSurface(db);
+    const answer = composerCheck(c.file, surface) as { passed?: unknown; refusals?: { reason?: string }[] };
+    if (answer.passed !== true) throw new Refusal(400, answer.refusals?.[0]?.reason ?? "the strategy file failed its check");
+    program = { file: c.file, surface, surface_hash };
+  }
   const deployment = db
     .query(
-      `INSERT INTO deployments (sector_id, orb_id, version_id, trade, interval, state, sources, fitted, command_id, command_hash, created_at)
-       VALUES (?, ?, ?, ?, ?, 'awaiting_approval', ?, ?, ?, ?, ?) RETURNING *`
+      `INSERT INTO deployments (sector_id, orb_id, version_id, trade, interval, state, sources, fitted, file, surface, surface_hash, command_id, command_hash, created_at)
+       VALUES (?, ?, ?, ?, ?, 'awaiting_approval', ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`
     )
-    .get(orb.sector_id, c.orb_id, c.version_id, JSON.stringify(trade.json), interval, JSON.stringify(sources), fitted ? JSON.stringify(fitted) : null, c.command_id, hash, Date.now());
+    .get(orb.sector_id, c.orb_id, c.version_id, JSON.stringify(trade.json), interval, JSON.stringify(sources), fitted ? JSON.stringify(fitted) : null, program?.file ?? null, program?.surface ?? null, program?.surface_hash ?? null, c.command_id, hash, Date.now());
   return { created: true, deployment: deploymentView(DeploymentRow.parse(deployment)) };
 }

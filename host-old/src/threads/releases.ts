@@ -6,6 +6,8 @@ import { Refusal } from "../tradespace/errors";
 import { RELEASE_REVOKED, releaseMachine, type ReleaseState } from "../lifecycle/machines";
 import { Manifest, asksForNothingNew, parseStored, releasedRooms } from "./manifest";
 import { scan, type ScanReport } from "./scan";
+import { composerCheck } from "../composer/wasm";
+import { surfaceWith } from "../composer/surface";
 
 type Log = (event: string, detail?: Record<string, unknown>) => void;
 
@@ -221,7 +223,8 @@ export function changedRooms(db: Database, manifest: Manifest): string[] {
   return [...changed].sort();
 }
 
-function admit(
+/** Installs one release: holds it when it waits, installs it when it passes. */
+export function admit(
   db: Database,
   manifest: Manifest,
   files: Files,
@@ -246,6 +249,24 @@ function admit(
   if (report.flags.length || older || everRevoked(db, manifest.name) || (current && !asksForNothingNew(manifest, current.manifest))) {
     log("thread-waiting", { name: manifest.name, version: manifest.version, flags: report.flags });
     return;
+  }
+
+  // A release that would break a stored strategy file waits: the deployment keeps running
+  // on the surface it was checked against (build plan 6.8b, Q4).
+  const stored = db.query("SELECT id, file FROM deployments WHERE file IS NOT NULL AND state != 'stopped'").all() as { id: number; file: string }[];
+  if (stored.length) {
+    const next = surfaceWith(db, manifest);
+    for (const d of stored) {
+      const answer = composerCheck(d.file, next.surface) as { passed?: unknown; refusals?: { reason?: string }[] };
+      if (answer.passed !== true) {
+        log("thread-waiting", {
+          name: manifest.name,
+          version: manifest.version,
+          reason: `deployment ${d.id}'s strategy file no longer checks: ${answer.refusals?.[0]?.reason ?? "refused"}`,
+        });
+        return;
+      }
+    }
   }
   move(db, releaseMachine, "thread_registry", id, "scanned", "trusted", { trusted_by: "bundled" });
   if (current) move(db, releaseMachine, "thread_registry", current.id, "installed", "superseded");

@@ -6,6 +6,13 @@ import { readFileSync } from "node:fs";
 import { migrate } from "../src/infrastructure/database";
 import { deploymentProgram, writeSave } from "../src/composer/store";
 import { composerCheck } from "../src/composer/wasm";
+import { installedSurface } from "../src/composer/surface";
+import { beginExploration, missionEvent, tickExplorations } from "../src/composer/schedule";
+import { approveDeployment, createDeployment } from "../src/reflex/commands";
+import { admit, installedRelease } from "../src/threads/releases";
+import { Manifest } from "../src/threads/manifest";
+import { sha256 } from "@agentix/kernel";
+import { Refusal } from "../src/tradespace/errors";
 
 const trendTrade = (): string => {
   const cases: { refused_by?: string; step?: string; strategy: unknown; name: string }[] = JSON.parse(
@@ -50,5 +57,147 @@ describe("composer_check in Bun", () => {
   test("a passing strategy passes, and what is not JSON does not", () => {
     expect((composerCheck(trendTrade(), "{}") as { passed: unknown }).passed).toBe(true);
     expect((composerCheck("not json", "{}") as { passed: unknown }).passed).toBe(false);
+  });
+});
+
+const ROOM = "market.test.prices";
+
+const strategyFile = (explore: unknown, room: string): string =>
+  JSON.stringify({
+    agentix: 1,
+    name: "t",
+    explore,
+    directions: "test",
+    connections: { prices: { room, last: 1, wake: "each" } },
+    tree: { type: "line", children: [{ type: "logic", title: "t", directions: "d", id: "t_1" }], id: "t_0" },
+  });
+
+const releaseManifest = (version: string, rooms: boolean) =>
+  Manifest.parse({
+    name: "test",
+    version,
+    author: "test",
+    hosts: [],
+    permissions: [],
+    account: "Test.",
+    requires: { network: "paper@^1" },
+    ...(rooms ? { rooms: { [ROOM]: { body: { type: "object", properties: { x: { type: "number" } } } } } } : {}),
+    capabilities: { trade: { spot: { order_types: ["market"] } }, instruments: { kinds: ["spot"] } },
+  });
+
+const install = (db: Database, version: string, rooms: boolean) => {
+  admit(db, releaseManifest(version, rooms), {}, sha256(`test-${version}`), () => {});
+  return installedRelease(db, "test")!;
+};
+
+// A deployment that can run a file: the test thread is installed and attached for trade.
+function fileWorld(): Database {
+  const db = world();
+  install(db, "1.0.0", true);
+  db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, ?, 'test', 'extension', 'attached', ?)", [
+    sha256("test-1.0.0"),
+    Date.now(),
+  ]);
+  return db;
+}
+
+const TRADE = { spot: { assets: ["x:a", "x:USDC"], side: "buy", qty: { amount: "1", asset: "paper:eth", decimals: 0 }, type: "market" } };
+
+function deployFile(db: Database, file: string, commandId = "c-d1") {
+  const r = createDeployment(db, { command_id: commandId, version_id: 1, orb_id: 1, trade: TRADE, interval: "1m", file }, null);
+  if (r.created) approveDeployment(db, r.deployment.id, r.deployment.values_hash);
+  return r;
+}
+
+describe("deploying a strategy file", () => {
+  test("a valid file is stored with its surface hash", () => {
+    const db = fileWorld();
+    const file = strategyFile({ every: "1m" }, ROOM);
+    const { created, deployment } = deployFile(db, file);
+    expect(created).toBe(true);
+    const program = deploymentProgram(db, deployment.id)!;
+    expect(program.file).toBe(file);
+    expect(program.save).toBeNull();
+    expect(JSON.parse(program.surface).rooms[ROOM]).toBeDefined();
+    expect(program.surface_hash).toBe(installedSurface(db).surface_hash);
+  });
+
+  test("a file with an invalid installed room is refused before storing", () => {
+    const db = fileWorld();
+    expect(() => deployFile(db, strategyFile({ every: "1m" }, "data.test.missing"))).toThrow(/data\.test\.missing/);
+    expect(db.query("SELECT COUNT(*) AS n FROM deployments").get() as { n: number }).toEqual({ n: 1 });
+  });
+
+  test("a file with an invalid installed tool is refused before storing", () => {
+    const db = fileWorld();
+    const file = JSON.stringify({
+      ...JSON.parse(strategyFile({ every: "1m" }, ROOM)),
+      connections: { calc: { function: "test.nope", when: "prices", deadline: "2s", input: "{}" } },
+    });
+    expect(() => deployFile(db, file)).toThrow(/test\.nope/);
+    expect(db.query("SELECT COUNT(*) AS n FROM deployments").get() as { n: number }).toEqual({ n: 1 });
+  });
+});
+
+describe("a release that would break a stored file waits (Q4)", () => {
+  test("the breaking release is held, and a passing one installs without touching the stored surface", () => {
+    const db = fileWorld();
+    const file = strategyFile({ every: "1m" }, ROOM);
+    const { deployment } = deployFile(db, file);
+    const stored = (deploymentProgram(db, deployment.id) as { surface: string }).surface;
+    install(db, "2.0.0", false);
+    expect(installedRelease(db, "test")!.version).toBe("1.0.0");
+    expect(db.query("SELECT state FROM thread_registry WHERE hash = ?").get(sha256("test-2.0.0")) as { state: string }).toEqual({
+      state: "scanned",
+    });
+    install(db, "1.0.1", true);
+    expect(installedRelease(db, "test")!.version).toBe("1.0.1");
+    expect((deploymentProgram(db, deployment.id) as { surface: string }).surface).toBe(stored);
+  });
+});
+
+describe("the explore schedule (Q5)", () => {
+  test("one mission when clear, with mission.started journaled", () => {
+    const db = fileWorld();
+    const { deployment } = deployFile(db, strategyFile({ every: "1m" }, ROOM));
+    expect(tickExplorations(db, 1000)).toEqual([deployment.id]);
+    const mission = db.query("SELECT * FROM missions WHERE deployment_id = ?").get(deployment.id) as { id: number; state: string; started_by: string };
+    expect(mission.state).toBe("exploring");
+    expect(mission.started_by).toBe("host");
+    const started = db.query("SELECT content FROM journal WHERE type = 'mission.started'").get() as { content: string };
+    expect(JSON.parse(started.content)).toMatchObject({ deployment_id: deployment.id });
+    expect(missionEvent(db, mission.id)).toEqual({ kind: "connection", connection: "mission", body: { mission_id: mission.id } });
+    expect(missionEvent(db, 999)).toBeNull();
+  });
+
+  test("nothing starts while a mission is exploring", () => {
+    const db = fileWorld();
+    deployFile(db, strategyFile({ every: "1m" }, ROOM));
+    expect(tickExplorations(db, 1000)).toHaveLength(1);
+    expect(tickExplorations(db, 2000)).toEqual([]);
+  });
+
+  test("nothing starts past a cap", () => {
+    const db = fileWorld();
+    deployFile(db, strategyFile({ every: "1m" }, ROOM));
+    db.run(`UPDATE sectors SET policy = '{"max_open_missions": 0}' WHERE id = 1`);
+    expect(tickExplorations(db, 1000)).toEqual([]);
+  });
+
+  test("explore once means one exploration in its life", () => {
+    const db = fileWorld();
+    deployFile(db, strategyFile("once", ROOM));
+    expect(tickExplorations(db, 1000)).toHaveLength(1);
+    db.run("UPDATE missions SET state = 'live' WHERE deployment_id = (SELECT id FROM deployments WHERE command_id = 'c-d1')");
+    expect(tickExplorations(db, 2000)).toEqual([]);
+  });
+
+  test("beginExploration admits no entry", () => {
+    const db = fileWorld();
+    const { deployment } = deployFile(db, strategyFile({ every: "1m" }, ROOM));
+    const { mission, created } = beginExploration(db, { deploymentId: deployment.id, commandId: "c-e1" });
+    expect(created).toBe(true);
+    expect(beginExploration(db, { deploymentId: deployment.id, commandId: "c-e1" }).created).toBe(false);
+    expect(db.query("SELECT COUNT(*) AS n FROM actions WHERE mission_id = ?").get(mission.id) as { n: number }).toEqual({ n: 0 });
   });
 });

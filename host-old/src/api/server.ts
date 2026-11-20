@@ -85,7 +85,7 @@ const ValueName = z.string().regex(/^[a-z_][a-z0-9_]*$/).refine((n) => !RESERVED
 const NamedValues = z.record(ValueName, z.number().finite());
 const Defaults = z.object({ assets: z.array(AssetList).min(1).optional(), interval: text.optional(), trade: TradeJson.optional() }).catchall(z.number().finite());
 const CreateTemplate = z.strictObject({ command_id: commandId, name: text, blocks: Blocks, entry: EntryInput.optional(), values: Defaults.optional(), needs: Needs.optional() });
-const CreateDeployment = z.strictObject({ command_id: commandId, version_id: z.number().int().positive(), orb_id: z.number().int().positive(), trade: TradeJson.optional(), interval: text.optional(), values: NamedValues.optional() });
+const CreateDeployment = z.strictObject({ command_id: commandId, version_id: z.number().int().positive(), orb_id: z.number().int().positive(), trade: TradeJson.optional(), interval: text.optional(), values: NamedValues.optional(), file: z.string().min(1).max(200_000).optional() });
 const Approve = z.strictObject({ values_hash: z.string().min(1) });
 const Undeploy = z.strictObject({ close: z.boolean().optional() }).default({});
 const CostValue = z.number().int().min(0).max(100_000);

@@ -38,7 +38,7 @@ stateDiagram-v2
 2. **One exploration per strategy at a time.** The host enforces it: "every 2 seconds" means every 2 seconds, if none of this strategy's missions is still exploring, the host starts one and hands the composer a `connection` event on `mission`, with the mission's id in the body.
 3. **A run doesn't hold back the next exploration.** Once an exploration has gone live, the schedule may start another. One strategy can have many runs alive at once.
 4. **A second explorer would only repeat the first.** The same strategy on the same data does the same thing. To make explorations differ, set a value to `scout` with a range ([connections](/reference/composer/connections)).
-5. **The policy is what stops it.** The user sets `max_trades_per_run`, `max_trades_per_day` and `max_out_per_day`, in [the policy](/concepts/policy). A day is the UTC calendar day. Past a cap the door refuses the open, and the host starts no new exploration.
+5. **The policy is what stops it.** The user sets `max_open_missions`, `max_trades_per_day` and `max_out_per_day`, in [the policy](/concepts/policy). A day is the UTC calendar day. Past a cap the door refuses, and the host starts no new exploration. `max_trades_per_run` stays inside a mission: the door refuses an order past it.
 6. **An exploration and the run it becomes are one mission,** with one id and one journal.
 7. **A mission closes only when its fills show it holds nothing and nothing is in flight,** never on an agent's word.
 8. **Each mission keeps its own block states and stores.** One runtime holds many missions of one strategy, and none reads another's ([the runtime](/reference/composer/runtime)).

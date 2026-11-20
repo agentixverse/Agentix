@@ -287,3 +287,23 @@ describe("0029 door counts trades", () => {
     expect(db.query("SELECT mission_id FROM journal ORDER BY seq").all()).toEqual([{ mission_id: 1 }, { mission_id: 1 }]);
   });
 });
+
+describe("0030 deployment file", () => {
+  test("adds file, save, surface and surface_hash, null on old rows", () => {
+    const db = fresh();
+    migrate(db);
+    const cols = (db.query("SELECT name FROM pragma_table_info('deployments')").all() as { name: string }[]).map((c) => c.name);
+    for (const c of ["file", "save", "surface", "surface_hash"]) expect(cols).toContain(c);
+    db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c-s', 's', 'paper', 'active', 1)");
+    db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'c-o', 'n', 'o', 'connected', 1)");
+    db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 'c-t', 'h', 't', 1)");
+    db.run("INSERT INTO template_versions (id, template_id, hash, blocks, created_at) VALUES (1, 1, 'v', '[]', 1)");
+    db.run("INSERT INTO deployments (sector_id, orb_id, version_id, trade, interval, state, command_id, command_hash, created_at) VALUES (1, 1, 1, '{}', '1m', 'deployed', 'c-d', 'h', 1)");
+    expect(db.query("SELECT file, save, surface, surface_hash FROM deployments").get()).toEqual({
+      file: null,
+      save: null,
+      surface: null,
+      surface_hash: null,
+    });
+  });
+});

@@ -162,6 +162,29 @@ function policy(o: OrbView, assets: AssetList, mode: string, newMission: boolean
 export const decideStart = (o: OrbView, c: { assets: AssetList; mode: string }): Refusal | null =>
   scope(o) ?? kind(o) ?? killed(o.kills, "start", "user") ?? policy(o, c.assets, c.mode, true);
 
+/** A new exploration's pre-check: the caps only, no pair. `max_trades_per_run` stays with the
+ * door: a new exploration has no trades yet (missions rule 5). */
+export function decideExploration(o: OrbView): Refusal | null {
+  if ("unreadable" in o.rules) return refused("policy", `the policy can't be read: ${o.rules.unreadable}`);
+  const { orb, sector } = o.rules;
+  if (sector.max_open_missions !== undefined && o.openMissions >= sector.max_open_missions) {
+    return refused("policy", `the sector is at its limit of ${sector.max_open_missions} open missions`);
+  }
+  if (orb.max_trades_per_day !== undefined && (o.orbTradesToday ?? 0) >= orb.max_trades_per_day) {
+    return refused("policy", `the orb is at its limit of ${orb.max_trades_per_day} trades per day`);
+  }
+  if (sector.max_trades_per_day !== undefined && (o.sectorTradesToday ?? 0) >= sector.max_trades_per_day) {
+    return refused("policy", `the sector is at its limit of ${sector.max_trades_per_day} trades per day`);
+  }
+  if (orb.max_out_per_day && (o.orbOutTodayUsd ?? 0n) >= BigInt(orb.max_out_per_day.amount)) {
+    return refused("policy", `the orb is at its limit of ${orb.max_out_per_day.amount} out per day`);
+  }
+  if (sector.max_out_per_day && (o.sectorOutTodayUsd ?? 0n) >= BigInt(sector.max_out_per_day.amount)) {
+    return refused("policy", `the sector is at its limit of ${sector.max_out_per_day.amount} out per day`);
+  }
+  return null;
+}
+
 export function decideEntry(o: OrbView, m: MissionView, mode: string, by: Who): Refusal | null {
   if (m.state === "closed") return refused("mission", `mission ${m.id} is closed`);
   if (!isOneOf(MISSION_ENTERABLE, m.state)) return refused("mission", `mission ${m.id} is ${m.state}, so it can't enter`);

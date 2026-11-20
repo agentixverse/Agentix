@@ -349,7 +349,7 @@ export function createReflex(deps: {
       db()
         .query(
           `SELECT d.* FROM deployments d JOIN orbs o ON o.id = d.orb_id
-           WHERE d.state IN ${sqlList(DEPLOYMENT_WATCHED)} AND o.state = 'connected' ORDER BY d.id`
+           WHERE d.state IN ${sqlList(DEPLOYMENT_WATCHED)} AND o.state = 'connected' AND d.file IS NULL ORDER BY d.id`
         )
         .all()
     );
