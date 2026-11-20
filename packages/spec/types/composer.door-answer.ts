@@ -9,6 +9,10 @@ export interface ComposerDoorAnswer {
     status: "refused" | "sent" | "unknown" | "resting" | "done" | "failed";
     filled?: string;
     reason?: string;
+    /**
+     * The trade the action belongs to: an entry's own id, or the trade a sell closed. The composer records it (overview rule 6).
+     */
+    trade?: string;
   }[];
   as_of: number;
   age: number;

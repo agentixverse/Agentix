@@ -3374,6 +3374,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             },
             "reason": {
               "type": "string"
+            },
+            "trade": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The trade the action belongs to: an entry's own id, or the trade a sell closed. The composer records it (overview rule 6)."
             }
           },
           "required": [
