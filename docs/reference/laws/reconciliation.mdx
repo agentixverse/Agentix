@@ -79,7 +79,7 @@ A thread provides its statement, which is what the platform says the account hol
 
 | The platform shows | Agentix does |
 |---|---|
-| A mission's position smaller, or gone | Its automatic actions freeze. If the platform explains it, such as a liquidation or a close made on the website, it is posted to `platform` and the mission closes. If not, the mission is **disputed** until the user decides, with `POST /missions/:id/accept_position` |
+| A mission's position smaller, or gone | Its automatic actions freeze. If the platform explains it and one mission holds the coin, such as a liquidation or a close made on the website, it is posted to `platform` and the mission closes. If not, or several missions hold the coin, each holding mission is **disputed** until the user decides, with `POST /missions/:id/accept_position` |
 | A position Agentix never opened | Never adopted on its own. The orb takes no new risk. The user marks it as outside Agentix's care, with `POST /orbs/:id/outside_care`. Taking it into a mission, with your approval, is build plan 9.4a: `POST /orbs/:id/adopt` with its assets and size starts a mission whose first fill is the venue's statement, and lifts the kill |
 | A balance off, positions agreeing | If it is explained, such as by fees, funding, interest or a deposit, it is posted. If not, it waits in suspense until the user accepts the balances with `POST /orbs/:id/accept_balances`. Money that comes back clears it by itself |
 | A stop still waiting at the platform | Read from `open_orders`, so the orb is never skipped while a stop waits. A stop missing from that list has fired or been cancelled, so the thread is asked about it |

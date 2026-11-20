@@ -3,7 +3,7 @@ title: "The door"
 description: "The checks every action passes, in order, and the states an action moves through."
 ---
 
-<Note>**Settled, partly built.** Built today are the checks and the action states, for trades, on one orb per deployment. Built in build plan 6.8a are several trades in one mission, every spot order type, and telling an entry from a close by the fills. Not built yet are transfers and signatures, 12.3a. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built today are the checks and the action states, for trades, on one orb per deployment. Built in build plan 6.8a are several trades in one mission, every spot order type, and telling an entry from a close by the order's side. Not built yet are transfers and signatures, 12.3a. [How to read the spec](/reference/conventions).</Note>
 
 An action is anything done to the outside world: a trade, a transfer or a signature. Only the door creates one.
 
@@ -86,7 +86,7 @@ Each action carries `trade_id`: an entry's own action id, or the trade a sell cl
 
 ### Moving a stop
 
-27. A resting stop is moved by cancelling it and then placing the new one, as two actions of the same mission. The new stop is sent only once the cancel is `done`, so two stops never rest on the same coins.
+27. A resting stop is moved by cancelling it and then placing the new one, as two actions of the same mission. The new stop is sent only once the cancel is `done`. Several stops may rest on one coin, but together they never lock more than is held.
 28. A move is refused when the new trigger is further from the current price than the resting one: lower for a sell stop under a long, higher for a buy stop under a short. The refusal names both prices. Build plan 9.4a.
 
 ## See also
