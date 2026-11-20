@@ -169,7 +169,7 @@ describe("releases stored before this step", () => {
 });
 
 describe("sizes and prices", () => {
-  const lot = Instrument.parse({ assets: ["x:ETH", "x:USDC"], display: "ETH/USDC", kind: "spot", base: "a", quote: "b", settle: "b", price_asset: "b", qty_asset: "a", contract_size: "1", contract_asset: "a", lot_step: "0.0001", min_qty: "0.001", tick_size: "0.5"});
+  const lot = Instrument.parse({ assets: ["x:ETH", "x:USDC"], display: "ETH/USDC", kind: "spot", base: "a", quote: "b", quote_decimals: 6, settle: "b", price_asset: "b", qty_asset: "a", qty_decimals: 18, contract_size: "1", contract_asset: "a", lot_step: "0.0001", min_qty: "0.001", tick_size: "0.5"});
   const of = (amount: string, decimals = 18) => ({ amount, asset: "a", decimals });
   // Fitting a trade to lots and ticks is its mode's, here spot's.
   const fitQty = (i: Instrument, qty: { amount: string; asset: string; decimals: number }) => spot.fit({ assets: ["x:ETH", "x:USDC"], side: "buy", qty, type: "market" }, i, null, "open").qty;

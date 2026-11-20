@@ -140,7 +140,18 @@ export const noModel: Judge = async (db, s) => {
 // ── Per-mission scout (6.7b): one scout per mission, whose only memory is its mission's journal ──
 
 const SCOUT_BY: By = { kind: "scout" };
-const SCOUT_LISTENS = ["fill", "fill.not_applied", "refused", "kill", "kill.lifted", "chat", "mission.closed"] as const;
+const SCOUT_LISTENS = [
+  "fill",
+  "fill.not_applied",
+  "refused",
+  "kill",
+  "kill.lifted",
+  "chat",
+  "mission.closed",
+  "block.notified",
+  "block.asked",
+  "block.failed",
+] as const;
 
 const MISSION_SCOUT_INSTRUCTIONS = `You are the scout for one trading mission: one position on one orb. You wake when
 something happens to it, or when its owner writes to you.
@@ -167,6 +178,9 @@ function describeEntry(type: string, c: Record<string, unknown>): string {
   if (type === "kill") return `A ${String(c.level ?? "")} kill now covers this mission: ${String(c.why ?? "")}.`;
   if (type === "kill.lifted") return `A kill over this mission was lifted: ${String(c.why ?? "")}.`;
   if (type === "mission.closed") return "The mission is closed: its position is flat and nothing is in flight.";
+  if (type === "block.notified") return `Block ${String(c.block ?? "")} notified: ${JSON.stringify(c.values ?? {})}.`;
+  if (type === "block.asked") return `Block ${String(c.block ?? "")} asked: ${String(c.question ?? JSON.stringify(c.values ?? {}))}.`;
+  if (type === "block.failed") return `Block ${String(c.block ?? "")} failed: ${JSON.stringify(c.error ?? {})}.`;
   return type;
 }
 
@@ -186,11 +200,14 @@ function toMessages(entries: Entry[]): ModelMessage[] {
   return out;
 }
 
+export type BlockToolName = "select" | "read" | "fill" | "set";
+
 export function createMissionScouts(deps: {
   db: () => Database | null;
   runner: Runner;
   tools: () => Pick<Tools, "call"> | null;
   rooms?: () => Pick<Rooms, "newest"> | null;
+  blockTool?: (missionId: number, name: BlockToolName, input: Record<string, unknown>) => Promise<unknown>;
   log: (event: string, detail?: Record<string, unknown>) => void;
 }) {
   const flights = singleFlight(deps.log);
@@ -261,7 +278,23 @@ export function createMissionScouts(deps: {
     }
     const history = toMessages(journalWindow(d, { sector_id: m.sector_id, mission_id: m.id }).filter((e) => e.seq < events[0]!.seq));
     const prompt = [`Mission ${m.id} (${m.state}):`, "Since you last looked:", ...events.map((e) => describeEntry(e.type, e.content))].join("\n");
-    const tools = m.state === "closed" ? undefined : readTools(deps, { by: SCOUT_BY, missionId: m.id, sectorId: m.sector_id, orbId: m.orb_id });
+    const blockTools =
+      m.state === "closed" || !deps.blockTool
+        ? {}
+        : Object.fromEntries(
+            (["select", "read", "fill", "set"] as const).map((name) => [
+              name,
+              {
+                description: `Composer block tool: ${name}`,
+                inputSchema: z.record(z.string(), z.unknown()),
+                execute: async (input: Record<string, unknown>) => await deps.blockTool!(m.id, name, input),
+              },
+            ])
+          );
+    const tools =
+      m.state === "closed"
+        ? undefined
+        : { ...readTools(deps, { by: SCOUT_BY, missionId: m.id, sectorId: m.sector_id, orbId: m.orb_id }), ...blockTools };
     const answer = await deps.runner.run({
       role: "scout",
       sectorId: m.sector_id,

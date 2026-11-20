@@ -1,0 +1,767 @@
+// Step 6.8b: the composer running in workerd, one program per deployment.
+import { Database } from "bun:sqlite";
+import { afterEach, describe, expect, test } from "bun:test";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { migrate } from "../src/infrastructure/database";
+import { issuesList } from "../src/reflex/adjustments";
+import { prepareRestartSave, startProgram, type RunningProgram } from "../src/composer/runtime";
+import { answerLater, createDoorBridge } from "../src/composer/door-bridge";
+import { ThreadUnavailable } from "../src/sandbox/sandboxes";
+import { deploymentProgram } from "../src/composer/store";
+import { parseComposerBindings, spawnComposer, type ComposerHandle } from "../src/sandbox/composer-spawn";
+import { standingKills } from "../src/trading/kills";
+import { actionsOf, getMission, positionOf } from "../src/trading/positions";
+import { createTrading } from "../src/trading/trading";
+import { stopHost } from "./fixtures/stop";
+
+const REPO_ROOT = join(import.meta.dir, "../..");
+const TREND_CASE = join(REPO_ROOT, "packages/spec/cases/strategy-trend-trade.json");
+const MANIFEST = readFileSync(join(import.meta.dir, "fixtures/fault-threads/fault-dex/agx.json"), "utf8");
+
+const dirs: string[] = [];
+const handles: ComposerHandle[] = [];
+const programs: RunningProgram[] = [];
+const procs: ReturnType<typeof Bun.spawn>[] = [];
+
+afterEach(async () => {
+  for (const p of procs.splice(0)) await stopHost(p);
+  for (const p of programs.splice(0)) await p.stop();
+  for (const h of handles.splice(0)) await h.stop();
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+function trendStrategy(): unknown {
+  const cases = JSON.parse(readFileSync(TREND_CASE, "utf8")) as { name: string; strategy: unknown }[];
+  return cases[0]!.strategy;
+}
+
+/** Minimal valid strategy (from packages/composer/tests/close.rs) that buys on close > 0 and closes on close <= 0. */
+function simpleStrategy() {
+  return {
+    agentix: 1,
+    name: "close",
+    directions: "Buy while the bar closes up; close the trade when it closes down.",
+    explore: { every: "1h" },
+    connections: {
+      bars: { room: "market.x.bar", last: 1, wake: "each" },
+      venue: { trade: "binance", mode: "spot", assets: ["paper:eth", "paper:usdc"] },
+    },
+    tree: {
+      id: "t_54",
+      type: "line",
+      title: "top",
+      children: [
+        {
+          id: "t_55",
+          type: "if",
+          title: "pick",
+          children: [
+            {
+              id: "t_62",
+              guard: "bars.body[0].close > 0.0",
+              children: [
+                {
+                  id: "t_56",
+                  type: "order",
+                  title: "buy",
+                  via: "venue",
+                  bound: "once",
+                  fields: { side: "buy", type: "market", qty: { cel: "1.0" } },
+                  ask: { deadline: "1h", catch: "up" },
+                },
+                { id: "t_57", type: "logic", title: "hold", pass: "bars.body[0].close > 1000.0" },
+              ],
+            },
+            { id: "t_63", children: [{ id: "t_58", type: "logic", title: "flat", pass: "true" }] },
+          ],
+        },
+        { id: "t_59", type: "logic", title: "gate", pass: "bars.body[0].close > 100.0" },
+        {
+          id: "t_60",
+          type: "order",
+          title: "sell",
+          via: "venue",
+          bound: "once",
+          fields: { side: "sell", type: "market", qty: { cel: "1.0" } },
+          ask: { deadline: "1h", catch: "up" },
+        },
+        {
+          id: "t_61",
+          type: "order",
+          title: "stop",
+          via: "venue",
+          bound: "once",
+          fields: { side: "sell", type: "stop_loss", qty: { cel: "1.0" }, trigger_price: { cel: "1.0" } },
+          ask: { deadline: "1h", catch: "up" },
+        },
+      ],
+    },
+  };
+}
+
+/** A buy, then its stop: each order block asks once the one before it passed. */
+function lineStrategy() {
+  const s = simpleStrategy() as any;
+  s.tree = {
+    id: "t_54",
+    type: "line",
+    title: "top",
+    children: [
+      { id: "t_56", type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" } },
+      { id: "t_61", type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "1.0" }, trigger_price: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" } },
+    ],
+  };
+  return s;
+}
+
+const askOf = (db: Database, actionId: string) => (db.query("SELECT ask_id FROM actions WHERE id = ?").get(actionId) as { ask_id: string }).ask_id;
+
+async function until(ok: () => boolean, ms = 5_000) {
+  const end = Date.now() + ms;
+  while (!ok()) {
+    if (Date.now() > end) throw new Error("never");
+    await Bun.sleep(10);
+  }
+}
+
+/** Test DB with migration 0030 (`deployments.{file,save,surface,surface_hash}`). */
+function testDb(strategy: unknown = simpleStrategy()) {
+  const db = new Database(":memory:");
+  migrate(db);
+  db.exec("PRAGMA foreign_keys = OFF");
+  db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, scout_on, command_id, command_hash, created_at) VALUES (1, 1, 'Desk', 'paper', 'active', '{}', 0, 's1', 'h', 1)").run();
+  db.query("INSERT INTO orbs (id, sector_id, name, network, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Main', 'paper-net', 'connected', '{}', 'o1', 'h', 1)").run();
+  db.query("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h', 'paper-dex', '1.0.0', ?, 'installed', 1)").run(MANIFEST);
+  db.query("INSERT INTO threads (id, orb_id, name, release_hash, role, state, created_at) VALUES (1, 1, 'paper-dex', 'h', 'network', 'attached', 1)").run();
+  db.query("INSERT INTO deployments (id, sector_id, orb_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at, file, save, surface, surface_hash) VALUES (1, 1, 1, 1, '{}', '1m', 'deployed', '{}', 'd1', 'h', 1, ?, NULL, '{}', 'sh1')").run(
+    JSON.stringify(strategy)
+  );
+  return db;
+}
+
+const insertMission = (db: Database, id = 1, state = "exploring") =>
+  db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (?, 1, 1, 1, 1, 'composer', ?, ?, 'h', 1)").run(id, state, `m${id}`);
+
+const readProg = (db: Database, id = 1) => deploymentProgram(db, id);
+
+/** Real `createTrading` backed by a paper venue responder (fills buys, optional failure on sells). */
+function realTrading(db: Database, opts: { failSells?: boolean; dataDir?: string; qtyDecimals?: number; restStops?: boolean; lateCancel?: boolean; loseBuys?: boolean } = {}) {
+  const cancelled = new Set<string>();
+  const sandboxes: any = {
+    gateOf: () => null,
+    instrument: async () => ({
+      assets: ["paper:eth", "paper:usdc"],
+      display: "ETH/USDC",
+      kind: "spot",
+      base: "paper:eth",
+      quote: "paper:usdc", quote_decimals: 6,
+      settle: "paper:usdc",
+      price_asset: "paper:usdc",
+      qty_asset: "paper:eth", qty_decimals: opts.qtyDecimals ?? 18,
+      contract_size: "1",
+      contract_asset: "paper:eth",
+      lot_step: "0.0001",
+      min_qty: "0.0001",
+      tick_size: "0.01",
+    }),
+    ask: async (_scope: unknown, kind: string, input: any) => {
+      if (kind === "quote") return { bid: "100", ask: "100", as_of: Date.now() };
+      if (kind === "status" && cancelled.has(input.action_id) && !opts.lateCancel) return { action_id: input.action_id, state: "cancelled", at: Date.now() };
+      if (kind === "status") return { action_id: input.action_id, state: "resting", at: Date.now() };
+      return {};
+    },
+    statementOf: async () => ({
+      as_of: Date.now(),
+      balances: [],
+      positions: [{ assets: ["paper:eth", "paper:usdc"], side: "long", qty: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 } }],
+    }),
+    call: async (_scope: unknown, kind: string, input: any) => {
+      if (kind === "cancel") {
+        cancelled.add(input.target);
+        return { action_id: input.action_id, state: "cancelled", at: Date.now() };
+      }
+      if (kind === "trade") {
+        const spot = input?.spot;
+        if (opts.loseBuys && spot?.side === "buy") throw new ThreadUnavailable("the reply was lost");
+        if (opts.restStops && spot?.type === "stop_loss") return { action_id: input.action_id, state: "resting", at: Date.now() };
+        if (opts.failSells && spot?.side === "sell") {
+          return { action_id: input.action_id, state: "rejected", reason: "venue rejected close", at: Date.now() };
+        }
+        return {
+          action_id: input.action_id,
+          state: "filled",
+          filled: spot.qty,
+          price: "100",
+          side: spot.side,
+          simulated: true,
+          at: Date.now(),
+        };
+      }
+      return {};
+    },
+  };
+  return createTrading({
+    db: () => db,
+    sandboxes,
+    log: () => {},
+    drainMs: 100,
+    valuation: {} as any,
+    evaluate: (async () => ({ outcome: "fired" })) as any,
+    dataDir: opts.dataDir ?? tmpdir(),
+  });
+}
+
+describe("the program", () => {
+  test("a binding name outside the four in agx.json refuses to start", () => {
+    expect(parseComposerBindings(["agentix:bus", "agentix:trade", "agentix:storage", "agentix:agent"])).toEqual([
+      "bus",
+      "trade",
+      "storage",
+      "agent",
+    ]);
+    expect(() => parseComposerBindings(["agentix:bus", "agentix:secrets"])).toThrow("agentix:secrets");
+  });
+
+  test("spawns logic/composer.js and composer.wasm in workerd, loads a strategy, and round-trips take and next", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "agentix-composer-"));
+    dirs.push(dir);
+    const seen: string[] = [];
+    const handle = await spawnComposer({
+      deploymentId: 1,
+      dataDir: dir,
+      handlers: {
+        bus: async (p) => { seen.push("bus"); return { got: p }; },
+        trade: async (p) => { seen.push("trade"); return { got: p }; },
+        storage: async (p) => { seen.push("storage"); return { got: p }; },
+        agent: async (p) => { seen.push("agent"); return { got: p }; },
+      },
+    });
+    handles.push(handle);
+
+    expect(existsSync(join(handle.dir, "logic", "composer.js"))).toBe(true);
+    expect(existsSync(join(handle.dir, "logic", "composer.wasm"))).toBe(true);
+
+    for (const b of ["bus", "trade", "storage", "agent"] as const) {
+      expect(await handle.callBinding(b, { ping: b })).toEqual({ got: { ping: b } });
+    }
+    expect(seen).toEqual(["bus", "trade", "storage", "agent"]);
+
+    const loaded = await handle.load(JSON.stringify(trendStrategy()), "null");
+    expect(loaded.rooms).toBeArray();
+    expect(loaded.rooms.some((r) => r.room === "clock.1s")).toBe(true);
+
+    const idle = await handle.next();
+    expect(idle.answer).toBe("idle");
+
+    await handle.take({ kind: "clock", id: "clk-1", room: "clock.1s", time: 1_700_000_000_000 });
+    const after = await handle.next();
+    expect(["idle", "gather", "commit", "refused"]).toContain(after.answer);
+  }, 30_000);
+
+  test("a deployed strategy file runs on the composer and opens a trade on a paper orb", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "agentix-composer-open-"));
+    dirs.push(dir);
+    const db = testDb();
+    const trading = realTrading(db);
+
+    const prog = await startProgram({
+      db,
+      deploymentId: 1,
+      sectorId: 1,
+      orbId: 1,
+      dataDir: dir,
+      sendDoorAsk: createDoorBridge({ db, trading, deploymentId: 1 }),
+    });
+    programs.push(prog);
+
+    // Start mission 1 and feed a bar above 0 so the entry order fires through the real door.
+    insertMission(db, 1, "exploring");
+    await prog.deliver({ kind: "connection", id: "m-start-1", connection: "mission", body: { mission: 1 } });
+    await prog.deliver({
+      kind: "data",
+      id: "bar-1",
+      room: "market.x.bar",
+      body: [{ close: 110 }],
+      time: 60_000,
+    });
+
+    const actions = actionsOf(db, 1);
+    expect(actions.length).toBeGreaterThanOrEqual(1);
+    expect(actions[0]!.started_by).toBe("composer");
+    expect(positionOf(db, 1, "paper:eth")).toBe(1_000_000_000_000_000_000n);
+    expect(readProg(db, 1)?.save).toBeTruthy();
+  }, 30_000);
+
+  test("a program restarted between Commit and Send sends its outbox once", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "agentix-composer-restart-"));
+    dirs.push(dir);
+    const db = testDb();
+    const trading = realTrading(db);
+    let crashed = false;
+
+    const first = await startProgram({
+      db,
+      deploymentId: 1,
+      sectorId: 1,
+      orbId: 1,
+      dataDir: dir,
+      beforeSend: (commit) => {
+        if (!crashed && commit.outbox.some((a) => a.to !== "journal" && a.to !== "scout")) {
+          crashed = true;
+          throw new Error("simulated crash between Commit and Send");
+        }
+      },
+      sendDoorAsk: createDoorBridge({ db, trading, deploymentId: 1 }),
+    });
+    programs.push(first);
+
+    insertMission(db, 1, "live");
+    await first.deliver({ kind: "connection", id: "m-start-1", connection: "mission", body: { mission: 1 } });
+
+    await expect(
+      first.deliver({
+        kind: "data",
+        id: "bar-1",
+        room: "market.x.bar",
+        body: [{ close: 110 }],
+        time: 60_000,
+      })
+    ).rejects.toThrow("simulated crash between Commit and Send");
+    await first.stop();
+
+    // Commit was saved, nothing was sent to the door yet.
+    expect(actionsOf(db, 1).length).toBe(0);
+    expect(readProg(db, 1)?.save).toBeTruthy();
+
+    // Restart from the saved commit: outbox is resent once through the real door.
+    const second = await startProgram({
+      db,
+      deploymentId: 1,
+      sectorId: 1,
+      orbId: 1,
+      dataDir: dir,
+      sendDoorAsk: createDoorBridge({ db, trading, deploymentId: 1 }),
+    });
+    programs.push(second);
+
+    expect(actionsOf(db, 1).length).toBe(1);
+    expect(actionsOf(db, 1)[0]!.started_by).toBe("composer");
+  }, 30_000);
+
+  test("a close that fails 3 times raises close_failed and opens an issue", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "agentix-composer-cf-"));
+    dirs.push(dir);
+    const db = testDb();
+    insertMission(db, 1, "live");
+    const trading = realTrading(db, { failSells: true });
+
+    const prog = await startProgram({
+      db,
+      deploymentId: 1,
+      sectorId: 1,
+      orbId: 1,
+      dataDir: dir,
+      sendDoorAsk: createDoorBridge({ db, trading, deploymentId: 1 }),
+    });
+    programs.push(prog);
+
+    await prog.deliver({ kind: "connection", id: "m-1", connection: "mission", body: { mission: 1 } });
+    // Bar 1: close > 0 -> enters branch 1 and opens the buy through the real door.
+    await prog.deliver({ kind: "data", id: "b1", room: "market.x.bar", time: 60_000, body: [{ close: 1.0 }] });
+    // Bar 2: close < 0 -> switches branch and triggers the close, which fails 3 times at the venue.
+    await prog.deliver({ kind: "data", id: "b2", room: "market.x.bar", time: 120_000, body: [{ close: -1.0 }] });
+
+    const kills = standingKills(db, 1);
+    expect(kills.some((k) => k.reason === "close_failed")).toBe(true);
+    const issues = issuesList(db, { sectorId: 1 });
+    expect(issues.some((i) => i.kind === "close_failed" && i.state === "open")).toBe(true);
+  }, 30_000);
+
+  test("restart while a mission is still exploring closes it and strips it from save.missions (Q6)", () => {
+    const db = testDb();
+    insertMission(db, 1, "exploring");
+    const save = JSON.stringify({ version: 2, missions: { "1": { state: "exploring", open_asks: ["ask-scout-1"] } }, outbox: [] });
+    const prepared = prepareRestartSave(db, 1, 1, save);
+    expect(getMission(db, 1)!.state).toBe("closed");
+    const parsed = JSON.parse(prepared) as { missions: Record<string, unknown> };
+    expect(parsed.missions["1"]).toBeUndefined();
+    const failed = db.query("SELECT type, cause FROM journal WHERE mission_id = 1 AND type = 'block.failed'").get() as { type: string; cause: string } | null;
+    expect(failed).toEqual({ type: "block.failed", cause: "ask-scout-1" });
+  });
+
+  test("a paused deployment sends no new entry, and its exits still run (Q7)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "agentix-composer-paused-"));
+    dirs.push(dir);
+    const db = testDb();
+    const trading = realTrading(db, { dataDir: dir });
+
+    const prog = await startProgram({
+      db,
+      deploymentId: 1,
+      sectorId: 1,
+      orbId: 1,
+      dataDir: dir,
+      sendDoorAsk: createDoorBridge({ db, trading, deploymentId: 1 }),
+    });
+    programs.push(prog);
+
+    // Mission 1 opens while deployed.
+    insertMission(db, 1, "exploring");
+    await prog.deliver({ kind: "connection", id: "m-1", connection: "mission", body: { mission: 1 } });
+    await prog.deliver({ kind: "data", id: "b-1", room: "market.x.bar", time: 60_000, body: [{ close: 1.0 }] });
+    expect(positionOf(db, 1, "paper:eth")).toBe(1_000_000_000_000_000_000n);
+
+    // Pause the deployment: a new mission (mission 2) sends no entry, while mission 1's exit still runs.
+    db.query("UPDATE deployments SET state = 'paused' WHERE id = 1").run();
+    insertMission(db, 2, "exploring");
+    await prog.deliver({ kind: "connection", id: "m-2", connection: "mission", body: { mission: 2 } });
+    await prog.deliver({ kind: "data", id: "b-2", room: "market.x.bar", time: 120_000, body: [{ close: 2.0 }] });
+    expect(actionsOf(db, 2).length).toBe(0);
+
+    // Bar 3 switches branch on mission 1 -> its exit still runs while paused!
+    await prog.deliver({ kind: "data", id: "b-3", room: "market.x.bar", time: 180_000, body: [{ close: -1.0 }] });
+    expect(positionOf(db, 1, "paper:eth")).toBe(0n);
+  }, 30_000);
+
+  test("end-to-end on a real host: deploy strategy file, approve, schedule starts mission, composer opens trade, undeploy stops it", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "agentix-composer-e2e-"));
+    const threads = mkdtempSync(join(tmpdir(), "agentix-composer-e2e-t-"));
+    dirs.push(dir, threads);
+    cpSync(join(import.meta.dir, "fixtures/fault-threads"), threads, { recursive: true });
+
+    const proc = Bun.spawn(["bun", "run", join(import.meta.dir, "fixtures/host.ts")], {
+      env: { ...process.env, AGENTIX_DATA_DIR: dir, AGENTIX_PORT: "0", AGENTIX_THREADS_DIR: threads, CONNECT: "real", CALL_MS: "2000", SWEEP_MS: "50", REFLEX_MS: "100" },
+      stdout: "pipe",
+      stderr: "ignore",
+    });
+    procs.push(proc);
+    let port = 0;
+    const reader = proc.stdout.getReader();
+    let tail = "";
+    while (!(port && tail.includes('"state":"open"'))) {
+      const { value, done } = await reader.read();
+      if (done) throw new Error("the host died");
+      tail += new TextDecoder().decode(value);
+      port = Number(/"port":(\d+)/.exec(tail)?.[1] ?? 0);
+    }
+    void (async () => {
+      while (!(await reader.read()).done);
+    })();
+    const token = readFileSync(join(dir, "api.token"), "utf8");
+    const call = async (method: string, path: string, body?: unknown) => {
+      const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+        method,
+        headers: { authorization: `Bearer ${token}` },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      return { status: res.status, body: (await res.json()) as any };
+    };
+    const until = async (check: () => Promise<boolean>, what: string, ms = 15_000) => {
+      const end = Date.now() + ms;
+      while (Date.now() < end) {
+        if (await check()) return;
+        await Bun.sleep(50);
+      }
+      throw new Error(`never: ${what}`);
+    };
+
+    const sector = (await call("POST", "/sectors", { command_id: `s-${Date.now()}`, name: "Desk", mode: "paper" })).body;
+    await call("PATCH", `/sectors/${sector.id}`, { scout_on: false });
+    const orb = (await call("POST", "/orbs", { command_id: `o-${Date.now()}`, sector_id: sector.id, name: "Main", network: "fault-net", extensions: ["fault-dex"] })).body;
+    await until(async () => (await call("GET", `/orbs/${orb.id}`)).body.state === "connected", "orb connected");
+
+    const tpl = (await call("POST", "/templates", { command_id: `t-${Date.now()}`, name: "T", blocks: [{ kind: "probe", name: "p", code: "false" }, { kind: "auto_exit", name: "x", code: "false" }] })).body;
+
+    // Strategy file whose order block buys on its first pass, with explore every 1s.
+    const strategy = {
+      agentix: 1,
+      name: "e2e-buy",
+      directions: "Buy immediately on first pass.",
+      explore: { every: "1s" },
+      connections: {
+        venue: { trade: "fault-dex", mode: "spot", assets: ["x:ok-ok", "x:USDC"] },
+      },
+      tree: {
+        id: "t_root",
+        type: "line",
+        title: "top",
+        children: [
+          { id: "t_buy", type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "5" } }, ask: { deadline: "1h", catch: "up" } },
+          { id: "t_stop", type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "5" }, trigger_price: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" } },
+        ],
+      },
+    };
+
+    const depRes = await call("POST", "/deployments", {
+      command_id: `d-${Date.now()}`,
+      version_id: tpl.version_id,
+      orb_id: orb.id,
+      trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: { amount: "5", asset: "paper:eth", decimals: 0 } } },
+      interval: "1s",
+      file: JSON.stringify(strategy),
+    });
+    expect(depRes.status).toBe(201);
+    const appRes = await call("POST", `/deployments/${depRes.body.id}/approve`, { values_hash: depRes.body.values_hash });
+    expect(appRes.status).toBe(200);
+
+    const db = new Database(join(dir, "agentix.db"), { readonly: true });
+    try {
+      await until(async () => {
+        const m = db.query("SELECT id, started_by FROM missions WHERE deployment_id = ? ORDER BY id LIMIT 1").get(depRes.body.id) as { id: number; started_by: string } | null;
+        if (!m || m.started_by !== "host") return false;
+        const a = db.query("SELECT id, started_by FROM actions WHERE mission_id = ? AND started_by = 'composer' LIMIT 1").get(m.id);
+        const f = db.query("SELECT 1 FROM journal WHERE mission_id = ? AND type = 'fill' LIMIT 1").get(m.id);
+        return Boolean(a && f && positionOf(db, m.id) > 0n);
+      }, "composer mission, action, fill, and position");
+
+      const mission = db.query("SELECT id, started_by FROM missions WHERE deployment_id = ? ORDER BY id LIMIT 1").get(depRes.body.id) as { id: number; started_by: string };
+      expect(mission.started_by).toBe("host");
+      expect(positionOf(db, mission.id)).toBeGreaterThan(0n);
+
+      // Undeploy and verify the program stops (no new mission on the next tick).
+      const undep = await call("POST", `/deployments/${depRes.body.id}/undeploy`, { close: false });
+      expect(undep.status).toBe(200);
+      const countBefore = (db.query("SELECT COUNT(*) AS n FROM missions WHERE deployment_id = ?").get(depRes.body.id) as { n: number }).n;
+      await Bun.sleep(600);
+      const countAfter = (db.query("SELECT COUNT(*) AS n FROM missions WHERE deployment_id = ?").get(depRes.body.id) as { n: number }).n;
+      expect(countAfter).toBe(countBefore);
+    } finally {
+      db.close();
+    }
+  }, 45_000);
+});
+
+describe("the door bridge", () => {
+  const door = (db: Database, trading = realTrading(db)) => createDoorBridge({ db, trading, deploymentId: 1 });
+  const buy = (id: string, qty: number) => ({ id, mission: 1, block: "1.1", to: "venue", body: { via: "venue", order: { side: "buy", type: "market", qty } } });
+  const sell = (id: string, order: Record<string, unknown>) => ({ id, mission: 1, block: "3", to: "venue", body: { via: "venue", order: { side: "sell", ...order } } });
+  const amountOf = (a: { trade: Record<string, unknown> | null }) => (a.trade as { spot: { qty: { amount: string } } }).spot.qty.amount;
+
+  test("the first buy on a fresh paper orb, qty 0.5 on an 18-decimal coin, admits exactly 500000000000000000", async () => {
+    const db = testDb();
+    insertMission(db, 1, "exploring");
+    expect(db.query("SELECT COUNT(*) AS n FROM postings").get()).toEqual({ n: 0 });
+    const answer = await door(db)(buy("ask-1", 0.5));
+    const [entry] = actionsOf(db, 1);
+    expect(amountOf(entry!)).toBe("500000000000000000");
+    expect((entry!.trade as { spot: { qty: { decimals: number } } }).spot.qty.decimals).toBe(18);
+    expect(answer).toEqual({ ask: "ask-1", status: "done", filled: "0.5", trade: entry!.id });
+  });
+
+  test("qty 0.1234567 on a 6-decimal coin is refused, naming the value, and nothing is sent", async () => {
+    const db = testDb();
+    insertMission(db, 1, "exploring");
+    const answer = await door(db, realTrading(db, { qtyDecimals: 6 }))(buy("ask-1", 0.1234567));
+    expect(answer.status).toBe("refused");
+    expect(answer.reason).toContain("0.1234567");
+    expect(actionsOf(db, 1).length).toBe(0);
+  });
+
+  test("a coin the books hold at other decimals is refused before the door, naming both", async () => {
+    const db = testDb();
+    insertMission(db, 1, "exploring");
+    db.query("INSERT INTO postings (sector_id, orb_id, seq, entry, account, asset, decimals, amount) VALUES (1, 1, 1, 'e', 'asset:paper:eth', 'paper:eth', 8, '1')").run();
+    const answer = await door(db)(buy("ask-1", 0.5));
+    expect(answer.status).toBe("refused");
+    expect(answer.reason).toContain("18");
+    expect(answer.reason).toContain("8");
+    expect(actionsOf(db, 1).length).toBe(0);
+  });
+
+  test("quote_qty is refused: it isn't built at the door yet", async () => {
+    const db = testDb();
+    insertMission(db, 1, "exploring");
+    const answer = await door(db)({ ...buy("ask-1", 1), body: { via: "venue", order: { side: "buy", type: "market", quote_qty: 100 } } });
+    expect(answer).toEqual({ ask: "ask-1", status: "refused", reason: "quote_qty isn't built at the door yet" });
+  });
+
+  test("a sell that names no trade closes first-in, first-out over the mission's trades on that coin", async () => {
+    const db = testDb();
+    insertMission(db, 1, "exploring");
+    const bridge = door(db);
+    await bridge(buy("ask-a", 0.5));
+    await bridge(buy("ask-b", 0.5));
+    const [a, b] = actionsOf(db, 1);
+    const answer = await bridge(sell("ask-s", { type: "market", qty: 0.7 }));
+    const closes = actionsOf(db, 1).slice(2);
+    expect(closes.map((c) => [c.trade_id, amountOf(c)])).toEqual([[a!.id, "500000000000000000"], [b!.id, "200000000000000000"]]);
+    expect(answer).toEqual({ ask: "ask-s", status: "done", filled: "0.7" });
+  });
+
+  test("a branch close closes only the trades it names", async () => {
+    const db = testDb();
+    insertMission(db, 1, "exploring");
+    const bridge = door(db);
+    for (const id of ["ask-a", "ask-b", "ask-c"]) await bridge(buy(id, 0.5));
+    const [a, b, c] = actionsOf(db, 1);
+    const answer = await bridge({ id: "ask-close", mission: 1, block: "1", to: "venue", body: { close: "1.1", sell: "everything it holds", trades: [a!.id, c!.id] } });
+    expect(actionsOf(db, 1).slice(3).map((x) => x.trade_id)).toEqual([a!.id, c!.id]);
+    expect(actionsOf(db, 1).some((x) => x.trade_id === b!.id && x.id !== b!.id)).toBe(false);
+    expect(answer.ask).toBe("ask-close");
+    expect(answer.status).toBe("done");
+  });
+
+  test("a branch close that names no trades is failed, not refused and not guessed", async () => {
+    const db = testDb();
+    insertMission(db, 1, "exploring");
+    const bridge = door(db);
+    await bridge(buy("ask-a", 0.5));
+    const answer = await bridge({ id: "ask-close", mission: 1, block: "1", to: "venue", body: { close: "1.1", sell: "everything it holds", trades: [] } });
+    expect(answer).toEqual({ ask: "ask-close", status: "failed", reason: "the branch close names no trades" });
+    expect(actionsOf(db, 1).length).toBe(1);
+  });
+
+  test("a stop's qty and trade reach admitStop", async () => {
+    const db = testDb();
+    insertMission(db, 1, "exploring");
+    const bridge = door(db);
+    await bridge(buy("ask-a", 1));
+    const [a] = actionsOf(db, 1);
+    const answer = await bridge(sell("ask-stop", { type: "stop_loss", qty: 0.4, trigger_price: 90 }));
+    const stop = actionsOf(db, 1)[1]!;
+    expect(stop.trade_id).toBe(a!.id);
+    expect(amountOf(stop)).toBe("400000000000000000");
+    expect((stop.trade as { spot: { type: string; trigger_price: string } }).spot).toMatchObject({ type: "stop_loss", trigger_price: "90" });
+    expect(answer.ask).toBe("ask-stop");
+    expect(answer.trade).toBe(a!.id);
+  });
+
+  test("a sell of everything meeting a resting stop: the cancel goes first, then the sell, and the ask is answered by the sell", async () => {
+    const db = testDb();
+    insertMission(db, 1, "exploring");
+    const bridge = door(db, realTrading(db, { restStops: true }));
+    await bridge(buy("ask-a", 1));
+    await bridge(sell("ask-stop", { type: "stop_loss", qty: 1, trigger_price: 90 }));
+    const [entry, stop] = actionsOf(db, 1);
+    expect(stop!.state).toBe("resting");
+    const answer = await bridge(sell("ask-s", { type: "market" }));
+    const made = actionsOf(db, 1).slice(2);
+    expect(made.map((a) => a.kind)).toEqual(["cancel", "trade"]);
+    expect(made[0]!.target_id).toBe(stop!.id);
+    expect(made[1]!.trade_id).toBe(entry!.id);
+    expect(amountOf(made[1]!)).toBe("1000000000000000000");
+    expect(answer).toEqual({ ask: "ask-s", status: "done", filled: "1", trade: entry!.id });
+    expect(await bridge(sell("ask-s", { type: "market" }))).toEqual(answer);
+    expect(actionsOf(db, 1).length).toBe(4);
+  });
+
+  test("a branch close meeting a resting stop is answered by its sell, not the cancel", async () => {
+    const db = testDb();
+    insertMission(db, 1, "exploring");
+    const bridge = door(db, realTrading(db, { restStops: true }));
+    await bridge(buy("ask-a", 1));
+    await bridge(sell("ask-stop", { type: "stop_loss", qty: 1, trigger_price: 90 }));
+    const [entry] = actionsOf(db, 1);
+    const answer = await bridge({ id: "ask-close", mission: 1, block: "1", to: "venue", body: { close: "1.1", sell: "everything it holds", trades: [entry!.id] } });
+    expect(actionsOf(db, 1).slice(2).map((a) => a.kind)).toEqual(["cancel", "trade"]);
+    expect(answer).toEqual({ ask: "ask-close", status: "done", filled: "1", trade: entry!.id });
+  });
+
+  test("a sell of everything whose stop settles later: the sell is minted under its ask then, and answered late", async () => {
+    const db = testDb();
+    insertMission(db, 1, "exploring");
+    const trading = realTrading(db, { restStops: true, lateCancel: true });
+    const bridge = door(db, trading);
+    const later: unknown[] = [];
+    const off = answerLater({ db, trading, program: () => ({ deliver: async (e) => void later.push(e) }) });
+    await bridge(buy("ask-a", 1));
+    await bridge(sell("ask-stop", { type: "stop_loss", qty: 1, trigger_price: 90 }));
+    const [entry, stop] = actionsOf(db, 1);
+    expect(await bridge(sell("ask-s", { type: "market" }))).toEqual({ ask: "ask-s", status: "sent", filled: "0" });
+    expect(actionsOf(db, 1).slice(2).map((a) => a.kind)).toEqual(["cancel"]);
+    later.length = 0;
+    trading.reported(1, { action_id: stop!.id, state: "cancelled", at: Date.now() });
+    await until(() => actionsOf(db, 1).length === 4 && actionsOf(db, 1)[3]!.state === "done");
+    expect(actionsOf(db, 1)[3]!.trade_id).toBe(entry!.id);
+    await until(() => later.some((e: any) => e.body.ask === "ask-s" && e.body.status === "done"));
+    const last = later.filter((e: any) => e.body.ask === "ask-s").at(-1) as any;
+    expect(last).toMatchObject({ kind: "connection", connection: "venue", body: { ask: "ask-s", status: "done", filled: "1", trade: entry!.id } });
+    off();
+  });
+
+  test("a buy whose reply was lost, filled later, reaches the program as a door event", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "agentix-composer-late-buy-"));
+    dirs.push(dir);
+    const db = testDb(lineStrategy());
+    const trading = realTrading(db, { loseBuys: true, restStops: true });
+    const prog = await startProgram({ db, deploymentId: 1, sectorId: 1, orbId: 1, dataDir: dir, sendDoorAsk: door(db, trading) });
+    programs.push(prog);
+    const off = answerLater({ db, trading, program: () => prog });
+    insertMission(db, 1, "exploring");
+    await prog.deliver({ kind: "connection", id: "m-start-1", connection: "mission", body: { mission: 1 } });
+    await prog.deliver({ kind: "data", id: "bar-1", room: "market.x.bar", body: [{ close: 110 }], time: 60_000 });
+    const [entry] = actionsOf(db, 1);
+    expect(entry!.state).toBe("unknown");
+    expect(actionsOf(db, 1).length).toBe(1);
+    trading.reported(1, { action_id: entry!.id, state: "filled", filled: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 }, price: "100", side: "buy", at: Date.now() });
+    // The late answer reaches the program: its fill is the mission's. A first answer of `unknown` already ended the block
+    // (composer law, decision 50), so the program reports the entry as filled with no stop, and asks nothing new.
+    const save = () => JSON.parse(readProg(db, 1)!.save!) as any;
+    await until(() => save().missions?.["1"]?.fills?.[askOf(db, entry!.id)]?.filled === "1");
+    expect(save().missions["1"].no_stop.reported).toEqual(["paper:eth-paper:usdc"]);
+    expect(actionsOf(db, 1).length).toBe(1);
+    off();
+  }, 30_000);
+
+  test("a resting stop the composer placed, filled later at the venue, reaches the program as a door event", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "agentix-composer-late-stop-"));
+    dirs.push(dir);
+    const db = testDb(lineStrategy());
+    const trading = realTrading(db, { restStops: true });
+    const prog = await startProgram({ db, deploymentId: 1, sectorId: 1, orbId: 1, dataDir: dir, sendDoorAsk: door(db, trading) });
+    programs.push(prog);
+    const off = answerLater({ db, trading, program: () => prog });
+    insertMission(db, 1, "exploring");
+    await prog.deliver({ kind: "connection", id: "m-start-1", connection: "mission", body: { mission: 1 } });
+    await prog.deliver({ kind: "data", id: "bar-1", room: "market.x.bar", body: [{ close: 110 }], time: 60_000 });
+    const [, stop] = actionsOf(db, 1);
+    expect(stop!.state).toBe("resting");
+    const stopAsk = askOf(db, stop!.id);
+    const fillsOf = () => JSON.stringify((JSON.parse(readProg(db, 1)!.save!) as any).missions?.["1"]?.fills?.[stopAsk] ?? null);
+    expect(JSON.parse(fillsOf())).toMatchObject({ side: "sell", filled: "0" });
+    trading.reported(1, { action_id: stop!.id, state: "filled", filled: { amount: "1000000000000000000", asset: "paper:eth", decimals: 18 }, price: "1", side: "sell", at: Date.now() });
+    await until(() => JSON.parse(fillsOf()).filled === "1");
+    expect(JSON.parse(fillsOf())).toMatchObject({ side: "sell", filled: "1" });
+    off();
+  }, 30_000);
+
+  test("a resent ask makes no second action, even through a new door on the same database", async () => {
+    const db = testDb();
+    insertMission(db, 1, "exploring");
+    const first = await door(db)(buy("ask-1", 0.5));
+    const again = await door(db, realTrading(db))(buy("ask-1", 0.5));
+    expect(actionsOf(db, 1).length).toBe(1);
+    expect(again).toEqual(first);
+  });
+
+  test("a program that dies after the door made the action, restarted with a new trading, sends nothing twice", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "agentix-composer-resend-"));
+    dirs.push(dir);
+    const db = testDb();
+    const bridge = door(db);
+    const first = await startProgram({
+      db,
+      deploymentId: 1,
+      sectorId: 1,
+      orbId: 1,
+      dataDir: dir,
+      sendDoorAsk: async (ask) => {
+        await bridge(ask);
+        throw new Error("simulated crash after the door, before the answer");
+      },
+    });
+    programs.push(first);
+    insertMission(db, 1, "live");
+    await first.deliver({ kind: "connection", id: "m-start-1", connection: "mission", body: { mission: 1 } });
+    await first.deliver({ kind: "data", id: "bar-1", room: "market.x.bar", body: [{ close: 110 }], time: 60_000 }).catch(() => {});
+    await first.stop();
+    expect(actionsOf(db, 1).length).toBe(1);
+
+    const second = await startProgram({ db, deploymentId: 1, sectorId: 1, orbId: 1, dataDir: dir, sendDoorAsk: door(db, realTrading(db)) });
+    programs.push(second);
+    expect(actionsOf(db, 1).length).toBe(1);
+    expect(actionsOf(db, 1)[0]!.started_by).toBe("composer");
+  }, 30_000);
+});

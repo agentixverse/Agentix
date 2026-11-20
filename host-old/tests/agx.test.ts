@@ -10,13 +10,13 @@ const SHIPPED = join(import.meta.dir, "../../threads");
 const FAULT = join(import.meta.dir, "fixtures/fault-threads");
 const FAST = { checkMs: 3000, hearMs: 3000 };
 
-const INSTRUMENT = `{ assets: ["agx:eth", "agx:usdc"], display: "ETH/USDC", kind: "spot", base: "agx:eth", quote: "agx:usdc", settle: "agx:usdc", price_asset: "agx:usdc", qty_asset: "agx:eth", contract_size: "1", contract_asset: "agx:eth", lot_step: "0.001", min_qty: "0.001", tick_size: "0.01" }`;
+const INSTRUMENT = `{ assets: ["agx:eth", "agx:usdc"], display: "ETH/USDC", kind: "spot", base: "agx:eth", quote: "agx:usdc", quote_decimals: 6, settle: "agx:usdc", price_asset: "agx:usdc", qty_asset: "agx:eth", qty_decimals: 18, contract_size: "1", contract_asset: "agx:eth", lot_step: "0.001", min_qty: "0.001", tick_size: "0.01" }`;
 // A closed one-minute bar, as an item of its room and of `bars`.
 const BAR = `const B = (t, open = 100) => ({ time: t, visible_at: t + 60000, body: { open, high: 101, low: 99, close: 100, volume: 5 } });`;
 const GOOD = {
   instrument: INSTRUMENT,
   instruments: `() => [I]`,
-  quote: `() => ({ bid: "100", ask: "101", as_of: Date.now(), simulated: true })`,
+  quote: `() => ({ bid: "100", ask: "101", as_of: Date.now(), simulated: true })`, quote_decimals: 6,
   bars: `(i) => { const out = []; const to = Math.min(i.to, Date.now()); for (let t = Math.ceil(i.from / 60000) * 60000; t + 60000 <= to && t < i.to; t += 60000) out.push(B(t)); return { items: out.reverse(), simulated: true }; }`,
   statement: `(i) => ({ as_of: Date.now(), next: "1", balances: [{ amount: "1000", asset: "agx:usdc", decimals: 6 }], lines: i.after ? [] : [{ id: "l1", kind: "deposit", moved: [] }], simulated: true })`,
   trade: `async (a, env) => { const { data, version } = await env.storage.read(); if (data.burned?.[a.action_id]) return { action_id: a.action_id, state: "rejected" }; if (data.done?.[a.action_id]) return data.done[a.action_id]; const report = a.spot.type === "stop_loss" ? { action_id: a.action_id, state: "resting", simulated: true } : { action_id: a.action_id, state: "filled", filled: a.spot.qty, price: "100", simulated: true }; await env.storage.write({ ...data, done: { ...data.done, [a.action_id]: report } }, version); return report; }`,

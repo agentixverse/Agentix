@@ -18,7 +18,7 @@ describe("migrate", () => {
       "0019-secrets",
       "0020-revoking",
       "0021-assets",
-      "0022-trade", "0023-no-bus-log", "0024-thread-store", "0025-spot-order-words", "0026-journal-mission", "0027-mission-exploring", "0028-drop-managers", "0029-door-counts-trades", "0030-deployment-file"]);
+      "0022-trade", "0023-no-bus-log", "0024-thread-store", "0025-spot-order-words", "0026-journal-mission", "0027-mission-exploring", "0028-drop-managers", "0029-door-counts-trades", "0030-deployment-file", "0031-action-ask"]);
     expect(tables(db)).toContain("boots");
     expect(() => assertChecksMatch(db)).not.toThrow();
   });
@@ -305,5 +305,22 @@ describe("0030 deployment file", () => {
       surface: null,
       surface_hash: null,
     });
+  });
+});
+
+describe("0031 action ask", () => {
+  test("adds ask_id, null on old rows, and refuses a second action of one ask on the same trade", () => {
+    const db = fresh();
+    migrate(db);
+    const cols = (db.query("SELECT name FROM pragma_table_info('actions')").all() as { name: string }[]).map((c) => c.name);
+    expect(cols).toContain("ask_id");
+    db.exec("PRAGMA foreign_keys = OFF");
+    const insert = (id: string, ask: string | null, trade: string) =>
+      db.query("INSERT INTO actions (id, sector_id, orb_id, mission_id, thread_id, kind, target_id, trade, trade_id, state, started_by, created_at, ask_id) VALUES (?, 1, 1, 1, 1, 'trade', NULL, NULL, ?, 'requested', 'composer', 1, ?)").run(id, trade, ask);
+    insert("a", "ask-1", "t1");
+    insert("b", "ask-1", "t2");
+    insert("c", null, "t1");
+    insert("d", null, "t1");
+    expect(() => insert("e", "ask-1", "t1")).toThrow();
   });
 });

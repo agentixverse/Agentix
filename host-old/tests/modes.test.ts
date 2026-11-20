@@ -118,19 +118,19 @@ describe("a list, read only through its spec", () => {
     expect(assetsPath(["x:a/b", "x:c"]).split("/").map(decodeURIComponent)).toEqual(["x:a/b", "x:c"]);
   });
   test("a thread answering about other assets is refused, and bars are read by the list itself", () => {
-    const other = Instrument.parse({ assets: ["x:SOL", "x:USDC"], display: "SOL/USDC", kind: "spot", base: "eth", quote: "usdc", settle: "usdc", price_asset: "usdc", qty_asset: "eth", contract_size: "1", contract_asset: "eth", lot_step: "1", min_qty: "1", tick_size: "0.01" });
+    const other = Instrument.parse({ assets: ["x:SOL", "x:USDC"], display: "SOL/USDC", kind: "spot", base: "eth", quote: "usdc", quote_decimals: 6, settle: "usdc", price_asset: "usdc", qty_asset: "eth", qty_decimals: 18, contract_size: "1", contract_asset: "eth", lot_step: "1", min_qty: "1", tick_size: "0.01" });
     expect(() => assetRules(other, { thread: "t", assets: ["x:ETH", "x:USDC"], kinds: ["spot"], modes: ["spot"], simulating: false })).toThrow("answered about SOL/USDC when asked about x:ETH / x:USDC");
     expect(barsAsked("binance", ["binance:ETH", "binance:USDT"], "1m", 1, 2)).toBe('binance.bars {"assets":["binance:ETH","binance:USDT"],"interval":"1m","from":1,"to":2}');
   });
 
   test("the door refuses a list that doesn't fit, before asking the thread anything else", () => {
-    const three = Instrument.parse({ assets: ["x:ETH", "x:USDC", "x:SOL"], display: "odd", kind: "spot", base: "eth", quote: "usdc", settle: "usdc", price_asset: "usdc", qty_asset: "eth", contract_size: "1", contract_asset: "eth", lot_step: "1", min_qty: "1", tick_size: "0.01" });
+    const three = Instrument.parse({ assets: ["x:ETH", "x:USDC", "x:SOL"], display: "odd", kind: "spot", base: "eth", quote: "usdc", quote_decimals: 6, settle: "usdc", price_asset: "usdc", qty_asset: "eth", qty_decimals: 18, contract_size: "1", contract_asset: "eth", lot_step: "1", min_qty: "1", tick_size: "0.01" });
     expect(() => assetRules(three, { thread: "t", assets: ["x:ETH", "x:USDC", "x:SOL"], kinds: ["spot"], modes: ["spot"], simulating: false })).toThrow("spot takes 2 assets");
   });
 });
 
 describe("a pair at the door", () => {
-  const pair = Instrument.parse({ assets: ["x:ETH", "x:USDC"], display: "ETH/USDC", kind: "spot", base: "eth", quote: "usdc", settle: "usdc", price_asset: "usdc", qty_asset: "eth", contract_size: "1", contract_asset: "eth", lot_step: "1", min_qty: "1", tick_size: "0.01" });
+  const pair = Instrument.parse({ assets: ["x:ETH", "x:USDC"], display: "ETH/USDC", kind: "spot", base: "eth", quote: "usdc", quote_decimals: 6, settle: "usdc", price_asset: "usdc", qty_asset: "eth", qty_decimals: 18, contract_size: "1", contract_asset: "eth", lot_step: "1", min_qty: "1", tick_size: "0.01" });
   const rules = (modes: string[]) => () => assetRules(pair, { thread: "t", assets: ["x:ETH", "x:USDC"], kinds: ["spot"], modes, simulating: false });
   test("a thread must declare the mode its pair needs", () => {
     expect(rules(["spot"])()).toBeDefined();

@@ -2,7 +2,7 @@ import { thread, Says } from "agentix:thread";
 import { venue, sameAssets } from "./venue.js";
 // One pair for each thing the door can say about a pair, at one flat price, so the door and a test
 // are asked about exactly the same world. It only ever reads: a paper orb's trades don't reach it.
-const pair = (name, more = {}) => ({ assets: [`x:${name}`, "x:USDC"], display: `${name}/USDC`, kind: "spot", base: "paper:eth", quote: "paper:usdc", settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:eth", contract_size: "1", contract_asset: "paper:eth", min_qty: "0.001", lot_step: "0.001", tick_size: "0.01", ...more });
+const pair = (name, more = {}) => ({ assets: [`x:${name}`, "x:USDC"], display: `${name}/USDC`, kind: "spot", base: "paper:eth", quote: "paper:usdc", quote_decimals: 6, settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:eth", qty_decimals: 18, contract_size: "1", contract_asset: "paper:eth", min_qty: "0.001", lot_step: "0.001", tick_size: "0.01", ...more });
 const PAIRS = [pair("OPEN"), pair("GONE", { expiry: 1000 }), pair("DEAR", { min_notional: "1000000" }), pair("HUGE", { min_qty: "1000" }), pair("PERP", { kind: "perp" }), pair("OPTN", { kind: "option", expiry: 4102444800000, strike: "100", right: "call" }), pair("COIN", { qty_asset: "paper:other" })];
 const PRICE = 100;
 const USD = 250; // What a coin is worth against the dollar, apart from what it trades at in USDC.

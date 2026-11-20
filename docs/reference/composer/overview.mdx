@@ -12,7 +12,7 @@ The composer runs strategies. A strategy is a tree of blocks of three kinds, in 
 ### The composer and the host
 
 1. **A strategy is data, and one program runs it.** No strategy is ever compiled or turned into code.
-2. **The composer is packaged like a thread:** one release with a manifest. One WebAssembly program runs per deployment, as a thread gets one sandbox per orb. Inside it, each mission has its own block states and stores.
+2. **The composer ships with the host:** one WebAssembly program runs per deployment, in workerd, with `logic/composer.js` and `logic/composer.wasm`. Its four bindings (`agentix:bus`, `agentix:trade`, `agentix:storage`, `agentix:agent`) are granted from `packages/composer/agx.json` alone, with no `thread_registry` row; any other binding name refuses to start. Inside it, each mission has its own block states and stores.
 3. **The host does two jobs: the door and the record.** It runs no strategy logic.
 4. **Reaching the door is a permission,** a binding the composer's manifest grants. Without it the ask can't be made, and the door still checks every trade.
 5. **The user approves exactly what runs.** What is approved is the strategy file's hash, a fingerprint of its exact contents, and a mission keeps the version it started under.

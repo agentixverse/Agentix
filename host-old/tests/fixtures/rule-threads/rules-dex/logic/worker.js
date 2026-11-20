@@ -2,7 +2,7 @@ import { thread, Says } from "agentix:thread";
 import { venue, sameAssets } from "./venue.js";
 // A venue with one pair for each rule the door checks before an entry. It answers quotes for its
 // own pairs, and USD prices for paper assets, so it is also a paper sector's price source.
-const pair = (name, more = {}) => ({ assets: [`x:${name}`, "x:USDC"], display: `${name}/USDC`, kind: "spot", base: "paper:eth", quote: "paper:usdc", settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:eth", contract_size: "1", contract_asset: "paper:eth", lot_step: "1", min_qty: "1", tick_size: "1", ...more });
+const pair = (name, more = {}) => ({ assets: [`x:${name}`, "x:USDC"], display: `${name}/USDC`, kind: "spot", base: "paper:eth", quote: "paper:usdc", quote_decimals: 6, settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:eth", qty_decimals: 18, contract_size: "1", contract_asset: "paper:eth", lot_step: "1", min_qty: "1", tick_size: "1", ...more });
 const PAIRS = [pair("OPEN"), pair("SHUT"), pair("GONE", { expiry: 1000 }), pair("SOON", { expiry: 4102444800000 }), pair("BIG", { min_notional: "1000" }), pair("LOST")];
 export default thread(venue({
   serves: {

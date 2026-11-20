@@ -412,4 +412,147 @@ describe("6.7b: the scout remembers through its journal", () => {
     expect(typeof answered.content.tool).toBe("string");
     expect(answered.content.tool.length).toBeGreaterThan(0);
   });
+
+  test("6.8b: a strategy's close block, asked by the scout, closes half, with started_by composer and the scout's ask journaled", async () => {
+    const { mkdtempSync, readFileSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { migrate } = await import("../src/infrastructure/database");
+    const { append } = await import("../src/trading/journal");
+    const { actionsOf, positionOf } = await import("../src/trading/positions");
+    const { createTrading } = await import("../src/trading/trading");
+    const { createDoorBridge } = await import("../src/composer/door-bridge");
+    const { startProgram } = await import("../src/composer/runtime");
+    const { createMissionScouts } = await import("../src/agents/scout");
+
+    const MANIFEST = readFileSync(join(import.meta.dir, "fixtures/fault-threads/fault-dex/agx.json"), "utf8");
+    const dir = mkdtempSync(join(tmpdir(), "agentix-scout-68b-"));
+    const db = new Database(":memory:");
+    migrate(db);
+    db.exec("PRAGMA foreign_keys = OFF;");
+    db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, scout_on, command_id, command_hash, created_at) VALUES (1, 1, 'Desk', 'paper', 'active', '{}', 1, 's1', 'h', 1)").run();
+    db.query("INSERT INTO orbs (id, sector_id, name, network, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Main', 'paper-net', 'connected', '{}', 'o1', 'h', 1)").run();
+    db.query("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h', 'paper-dex', '1.0.0', ?, 'installed', 1)").run(MANIFEST);
+    db.query("INSERT INTO threads (id, orb_id, name, release_hash, role, state, created_at) VALUES (1, 1, 'paper-dex', 'h', 'network', 'attached', 1)").run();
+
+    // Strategy: buys 2 ETH, then a close block whose qty is filled by the scout (`fill` tool) to close half (1 ETH).
+    const strat = {
+      agentix: 1,
+      name: "scout-close-half",
+      directions: "Buy 2 ETH, then close half when the scout fills the close block.",
+      explore: { every: "1h" },
+      connections: {
+        bars: { room: "market.x.bar", last: 1, wake: "each" },
+        venue: { trade: "binance", mode: "spot", assets: ["paper:eth", "paper:usdc"] },
+      },
+      tree: {
+        id: "t_root",
+        type: "line",
+        title: "top",
+        children: [
+          { id: "t_buy", type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "2.0" } }, ask: { deadline: "1h", catch: "up" } },
+          { id: "t_ask", type: "logic", title: "pick size", asks_scout: "go", directions: "Close half (1.0 ETH)?", ask: { deadline: "1h", catch: "end_group" } },
+          { id: "t_sell", type: "order", title: "close half", via: "venue", bound: "once", fields: { side: "sell", type: "market", qty: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" } },
+          { id: "t_stop", type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "2.0" }, trigger_price: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" } },
+        ],
+      },
+    };
+    db.query("INSERT INTO deployments (id, sector_id, orb_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at, file, save, surface, surface_hash) VALUES (1, 1, 1, 1, '{}', '1m', 'deployed', '{}', 'd1', 'h', 1, ?, NULL, '{}', 'sh1')").run(JSON.stringify(strat));
+
+    const sandboxes: any = {
+      gateOf: () => null,
+      instrument: async () => ({
+        assets: ["paper:eth", "paper:usdc"],
+        display: "ETH/USDC",
+        kind: "spot",
+        base: "paper:eth",
+        quote: "paper:usdc", quote_decimals: 6,
+        settle: "paper:usdc",
+        price_asset: "paper:usdc",
+        qty_asset: "paper:eth", qty_decimals: 18,
+        contract_size: "1",
+        contract_asset: "paper:eth",
+        lot_step: "0.0001",
+        min_qty: "0.0001",
+        tick_size: "0.01",
+      }),
+      ask: async (_scope: unknown, kind: string) => (kind === "quote" ? { bid: "100", ask: "100", as_of: Date.now() } : {}),
+      statementOf: async () => ({
+        as_of: Date.now(),
+        balances: [],
+        positions: [{ assets: ["paper:eth", "paper:usdc"], side: "long", qty: { amount: "2000000000000000000", asset: "paper:eth", decimals: 18 } }],
+      }),
+      call: async (_scope: unknown, kind: string, input: any) => {
+        if (kind === "trade") {
+          if (input.spot.type === "stop_loss") {
+            return { action_id: input.action_id, state: "resting", side: input.spot.side, simulated: true, at: Date.now() };
+          }
+          return { action_id: input.action_id, state: "filled", filled: input.spot.qty, price: "100", side: input.spot.side, simulated: true, at: Date.now() };
+        }
+        return {};
+      },
+    };
+    const trading = createTrading({
+      db: () => db,
+      sandboxes,
+      log: () => {},
+      drainMs: 100,
+      valuation: {} as any,
+      evaluate: (async () => ({ outcome: "fired" })) as any,
+      dataDir: dir,
+    });
+
+    const prog = await startProgram({
+      db,
+      deploymentId: 1,
+      sectorId: 1,
+      orbId: 1,
+      dataDir: dir,
+      sendDoorAsk: createDoorBridge({ db, trading, deploymentId: 1 }),
+    });
+
+    // Mission 1 starts and opens 2 ETH through the composer + real door.
+    db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 1, 'composer', 'exploring', 'm1', 'h', 1)").run();
+    await prog.deliver({ kind: "connection", id: "m-1", connection: "mission", body: { mission: 1 } });
+    await prog.deliver({ kind: "data", id: "b-1", room: "market.x.bar", time: 60_000, body: [{ close: 100.0 }] });
+    expect(positionOf(db, 1, "paper:eth")).toBe(2_000_000_000_000_000_000n);
+
+    // Wire the scout's `blockTool` directly to the composer program (no `admitClose` in the test).
+    const scouts = createMissionScouts({
+      db: () => db,
+      tools: () => null,
+      log: () => {},
+      blockTool: async (missionId, toolName, input) => {
+        await prog.deliver({ kind: "connection", id: `scout-${Date.now()}`, connection: "scout", body: { mission: missionId, tool: toolName, input } });
+        return { ok: true };
+      },
+      runner: {
+        available: () => true,
+        judge: async () => null,
+        async run(req) {
+          const fillTool = (req.tools as any)?.fill;
+          expect(fillTool).toBeDefined();
+          await fillTool.execute({ selector: "#pick-size", name: "go", value: true });
+          return { text: "Approved close half.", toolCalls: [{ toolName: "fill", input: { selector: "#pick-size", name: "go", value: true } }] };
+        },
+      },
+    });
+
+    scouts.tick();
+    await scouts.drain();
+
+    const actions = actionsOf(db, 1);
+    expect(actions.length).toBeGreaterThanOrEqual(2);
+    const closeAction = actions.find((a) => (a.trade as any)?.spot?.side === "sell")!;
+    expect(closeAction).toBeTruthy();
+    expect(closeAction.started_by).toBe("composer");
+    expect((closeAction.trade as any).spot.qty.amount).toBe("1000000000000000000");
+    expect(positionOf(db, 1, "paper:eth")).toBe(1_000_000_000_000_000_000n);
+    const scoutAnswered = db.query("SELECT content FROM journal WHERE mission_id = 1 AND type = 'scout.answered'").get() as { content: string } | null;
+    expect(scoutAnswered).toBeTruthy();
+    expect(JSON.parse(scoutAnswered!.content).tool).toBe("fill");
+
+    await prog.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }, 30_000);
 });

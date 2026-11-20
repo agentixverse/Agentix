@@ -50,3 +50,40 @@ const thread :Workerd.Worker = (
 );
 `;
 }
+
+export type ComposerBindingName = "bus" | "trade" | "storage" | "agent";
+
+/**
+ * The workerd config for one composer deployment (Q1, Q2): `logic/composer.js` + `logic/composer.wasm`,
+ * no Durable Object, `globalOutbound` blocked, and only the bindings granted from `packages/composer/agx.json`.
+ */
+export function composerConfig(c: { socket: string; hostSocket: string; bindings: readonly ComposerBindingName[] }): string {
+  const extension = c.bindings.map((b) => `(name = "agentix:${b}", esModule = embed "ext/${b}.js", internal = true)`);
+  const wrapped = c.bindings.map(
+    (b) => `(name = "${b}", wrapped = (moduleName = "agentix:${b}", innerBindings = [(name = "host", service = "host")])),`
+  );
+  return `using Workerd = import "/workerd/workerd.capnp";
+
+const config :Workerd.Config = (
+  services = [
+    (name = "main", worker = .composer),
+    (name = "host", external = (address = ${JSON.stringify(`unix:${c.hostSocket}`)}, http = ())),
+    (name = "blocked", network = (allow = [])),
+  ],
+  sockets = [(name = "http", address = ${JSON.stringify(`unix:${c.socket}`)}, http = (), service = "main")],
+  extensions = [(modules = [${extension.join(", ")}])],
+);
+
+const composer :Workerd.Worker = (
+  modules = [
+    (name = "composer.js", esModule = embed "logic/composer.js"),
+    (name = "composer.wasm", wasm = embed "logic/composer.wasm"),
+  ],
+  compatibilityDate = "2026-08-01",
+  globalOutbound = "blocked",
+  bindings = [
+    ${wrapped.join("\n    ")}
+  ],
+);
+`;
+}

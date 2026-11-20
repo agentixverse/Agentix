@@ -17,6 +17,9 @@ A list, each item:
 <ResponseField name="quote" type={"string"} required>
   The list's second part.
 </ResponseField>
+<ResponseField name="quote_decimals" type={"integer"} required>
+  The decimals the venue writes `quote` in: what it is paid and charged in, and a `quote_qty`.
+</ResponseField>
 <ResponseField name="settle" type={"string"} required>
   What profit and loss are paid in. For spot and a pool, the quote.
 </ResponseField>
@@ -25,6 +28,9 @@ A list, each item:
 </ResponseField>
 <ResponseField name="qty_asset" type={"string"} required>
   The asset `qty` counts. For spot and a pool, the base. For a contract, `contract:&#60;assets&#62;`.
+</ResponseField>
+<ResponseField name="qty_decimals" type={"integer"} required>
+  The decimals the venue writes `qty_asset` in: its fills, its balances, and the amount the door sends.
 </ResponseField>
 <ResponseField name="contract_size" type={"string"} required>
   What one unit of `qty` is. On Binance's ETH perpetual, one contract is `"1"` ETH; on Deribit's, settled in the coin, `"1"` US dollar. For spot, `"1"` of the base.

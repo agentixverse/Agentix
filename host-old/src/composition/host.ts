@@ -17,6 +17,7 @@ import { discoverReleases } from "../threads/releases";
 import { createCel, DEFAULT_ENTRY, type Block, type Cel, type Entry } from "../reflex/blocks";
 import { acceptBalances, acceptPosition, markOutsideCare, noticeSilence, statementHeard } from "../reflex/reconcile";
 import { createReflex, type Reflex } from "../reflex/reflex";
+import { createComposerManager, type ComposerManager } from "../composer/manager";
 import { createMissionScouts, createScout, noModel, type MissionScouts } from "../agents/scout";
 import { toModel } from "../agents/model";
 import { readTools } from "../agents/reads";
@@ -103,6 +104,7 @@ export function createHost(config: Config, deps: Deps = {}) {
   let officer: Officer | null = null;
   let valuation_: Valuation | null = null;
   let managers: MissionScouts | null = null;
+  let composer: ComposerManager | null = null;
   let bus: Bus | null = null;
   let stopClock: (() => void) | null = null;
   let rooms: Rooms | null = null;
@@ -187,7 +189,9 @@ export function createHost(config: Config, deps: Deps = {}) {
     const t = trading;
     const model = toModel(config.model);
     const runner = createRunner({ model, ...(deps.agentBudgetPerHour !== undefined ? { budgetPerHour: deps.agentBudgetPerHour } : {}) });
-    const mg = createMissionScouts({ db: () => db, runner, tools: () => tools, rooms: () => rooms, log });
+    const cm = createComposerManager({ db: () => db, trading: () => trading, rooms: () => rooms, dataDir: config.dataDir, log });
+    composer = cm;
+    const mg = createMissionScouts({ db: () => db, runner, tools: () => tools, rooms: () => rooms, blockTool: cm.blockTool, log });
     managers = mg;
     const off = createOfficer({ db: () => db, runner, sandboxes: sb, tools: () => tools, valuation, log, ...(deps.reviewEveryMs !== undefined ? { reviewEveryMs: deps.reviewEveryMs } : {}) });
     officer = off;
@@ -429,12 +433,14 @@ export function createHost(config: Config, deps: Deps = {}) {
       if ("body" in msg) for (const report of [...msg.body].reverse()) trading?.reported(orbId, report);
     });
     joinRooms();
+    void composer?.tick();
     roomsChanged = joinRooms;
     // The host's own rechecks hear a clock room (clock rule 4).
     rm.subscribe(clockFor(recheckMs), { last: 1, who: "host", name: "recheck" }, () => {
       if (!db) return;
       joinRooms();
       r.checkThresholds();
+      void composer?.tick();
       managers?.tick();
       for (const orb of rows(OrbIds, d.query("SELECT id, sector_id FROM orbs WHERE state = 'connected'").all())) {
         noticeSilence(d, sb, orb, Math.max(recheckMs, STATEMENT_EVERY_MS) * SILENT_RECHECKS);
@@ -522,7 +528,7 @@ export function createHost(config: Config, deps: Deps = {}) {
         reflex?.close();
         log("stopping", { reason });
         stopClock?.();
-        const units = Promise.allSettled([bus?.drain(), reflex?.drain(), managers?.drain(), officer?.drain()]);
+        const units = Promise.allSettled([bus?.drain(), reflex?.drain(), managers?.drain(), officer?.drain(), composer?.stopAll()]);
         await Promise.race([units, Bun.sleep(config.drainMs)]);
         // A drain step that throws doesn't skip the rest: the workers stop and the stop is recorded either way,
         // as `failed`, and the error goes up to whoever asked for the stop.

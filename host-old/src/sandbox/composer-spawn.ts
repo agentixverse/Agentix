@@ -1,0 +1,182 @@
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { z } from "zod";
+import { COMPOSER_BINDINGS, COMPOSER_JS } from "./composer-worker";
+import { composerConfig, type ComposerBindingName } from "./config";
+
+const REPO_ROOT = join(import.meta.dir, "../../..");
+const DEFAULT_AGX_JSON = join(REPO_ROOT, "packages/composer/agx.json");
+const DEFAULT_WASM = join(REPO_ROOT, "packages/composer/dist/composer.wasm");
+const DEFAULT_WORKERD = join(REPO_ROOT, "host-old/node_modules/workerd/bin/workerd");
+const STOP_WAIT_MS = 2000;
+
+const ALLOWED_BINDINGS: Record<string, ComposerBindingName> = {
+  "agentix:bus": "bus",
+  "agentix:trade": "trade",
+  "agentix:storage": "storage",
+  "agentix:agent": "agent",
+};
+
+const AgxManifest = z.object({
+  name: z.string(),
+  bindings: z.array(z.string()),
+});
+
+/** Validates `packages/composer/agx.json`'s binding list. Any name outside the four refuses to start (Q2). */
+export function parseComposerBindings(raw: readonly string[]): ComposerBindingName[] {
+  const out: ComposerBindingName[] = [];
+  for (const name of raw) {
+    const mapped = ALLOWED_BINDINGS[name];
+    if (!mapped) throw new Error(`composer manifest asks for unknown binding: ${name}`);
+    if (!out.includes(mapped)) out.push(mapped);
+  }
+  return out;
+}
+
+export type ComposerHandlers = Record<ComposerBindingName, (payload: unknown) => Promise<unknown> | unknown>;
+
+export type ComposerRooms = { rooms: { room: string; last: number }[] };
+export type ComposerAnswer =
+  | { answer: "idle" }
+  | { answer: "gather"; calls: { connection: string; tool: string; input: unknown; deadline_ms: number }[] }
+  | {
+      answer: "commit";
+      save: unknown;
+      outbox: { id: string; mission: number; block: string; block_id?: string; to: string; body: unknown }[];
+      trace: { event: string; lines: unknown[]; notes: string[] };
+      close_failed?: { mission: number; block: string; ask: string; tries: number; reason: string }[];
+    }
+  | { answer: "refused"; error: string; reason: string; bytes: number; limit: number };
+
+export type ComposerHandle = {
+  deploymentId: number;
+  dir: string;
+  bindings: readonly ComposerBindingName[];
+  check: (file: string, surface: string) => Promise<unknown>;
+  load: (file: string, saved: string, surface?: string) => Promise<ComposerRooms>;
+  take: (event: unknown) => Promise<unknown>;
+  next: () => Promise<ComposerAnswer>;
+  answer: (answers: unknown) => Promise<ComposerAnswer>;
+  callBinding: (name: ComposerBindingName, payload: unknown) => Promise<unknown>;
+  stop: () => Promise<void>;
+};
+
+async function unixFetch(socket: string, path: string, body?: unknown): Promise<unknown> {
+  const res = await fetch(`http://composer${path}`, {
+    unix: socket,
+    method: body === undefined ? "GET" : "POST",
+    ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+  } as RequestInit);
+  const text = await res.text();
+  if (!res.ok) throw new Error(`composer ${path} (${res.status}): ${text}`);
+  return text ? JSON.parse(text) : null;
+}
+
+/**
+ * Spawns one workerd worker for a deployment with a strategy file (Q1, Q2):
+ * `logic/composer.js` + `logic/composer.wasm`, bindings granted from `agx.json` alone, no `thread_registry` row.
+ */
+export async function spawnComposer(opts: {
+  deploymentId: number;
+  dataDir: string;
+  handlers: ComposerHandlers;
+  agxJsonPath?: string;
+  wasmPath?: string;
+  workerdBin?: string;
+}): Promise<ComposerHandle> {
+  const agxPath = opts.agxJsonPath ?? DEFAULT_AGX_JSON;
+  const wasmPath = opts.wasmPath ?? DEFAULT_WASM;
+  const binary = opts.workerdBin ?? DEFAULT_WORKERD;
+
+  if (!existsSync(wasmPath)) throw new Error(`composer.wasm not found at ${wasmPath}; run bun run build:composer`);
+  const manifest = AgxManifest.parse(JSON.parse(readFileSync(agxPath, "utf8")));
+  const bindings = parseComposerBindings(manifest.bindings);
+
+  const id = createHash("sha256").update(`composer:${opts.deploymentId}:${Date.now()}:${Math.random()}`).digest("hex");
+  const dir = join(opts.dataDir, "sandboxes", `composer-${opts.deploymentId}-${id.slice(0, 8)}`);
+  const sockets = join(tmpdir(), `agx-c-${id.slice(0, 10)}`);
+  mkdirSync(join(dir, "logic"), { recursive: true });
+  mkdirSync(join(dir, "ext"), { recursive: true });
+  mkdirSync(sockets, { recursive: true });
+
+  const socket = join(sockets, "c.w");
+  const hostSocket = join(sockets, "c.h");
+  rmSync(socket, { force: true });
+  rmSync(hostSocket, { force: true });
+
+  writeFileSync(join(dir, "logic", "composer.js"), COMPOSER_JS);
+  writeFileSync(join(dir, "logic", "composer.wasm"), readFileSync(wasmPath));
+  for (const b of bindings) writeFileSync(join(dir, "ext", `${b}.js`), COMPOSER_BINDINGS[b]);
+  writeFileSync(join(dir, "config.capnp"), composerConfig({ socket, hostSocket, bindings }));
+
+  const hostServer = Bun.serve({
+    unix: hostSocket,
+    async fetch(req) {
+      const name = new URL(req.url).pathname.slice(1) as ComposerBindingName;
+      if (!bindings.includes(name)) return new Response(`binding ${name} not granted`, { status: 403 });
+      try {
+        const payload = await req.json();
+        const result = await opts.handlers[name](payload);
+        return Response.json(result ?? null);
+      } catch (err) {
+        return new Response(err instanceof Error ? err.message : String(err), { status: 500 });
+      }
+    },
+  });
+
+  const proc = Bun.spawn([binary, "serve", join(dir, "config.capnp")], {
+    stdout: "ignore",
+    stderr: "pipe",
+    env: {}, // RC10: nothing of the host's environment goes in
+    cwd: dir,
+  });
+
+  const deadline = Date.now() + 10_000;
+  let ready = false;
+  while (Date.now() < deadline) {
+    if (proc.exitCode !== null) break;
+    try {
+      await unixFetch(socket, "/health");
+      ready = true;
+      break;
+    } catch {
+      await Bun.sleep(25);
+    }
+  }
+  if (!ready) {
+    proc.kill("SIGKILL");
+    await proc.exited;
+    hostServer.stop(true);
+    rmSync(sockets, { recursive: true, force: true });
+    throw new Error(`composer worker for deployment ${opts.deploymentId} failed to become ready`);
+  }
+
+  let stopped = false;
+  return {
+    deploymentId: opts.deploymentId,
+    dir,
+    bindings,
+    check: (file, surface) => unixFetch(socket, "/check", { file, surface }),
+    load: async (file, saved, surface = "") => (await unixFetch(socket, "/load", { file, saved, surface })) as ComposerRooms,
+    take: (event) => unixFetch(socket, "/take", { event }),
+    next: async () => (await unixFetch(socket, "/next")) as ComposerAnswer,
+    answer: async (answers) => (await unixFetch(socket, "/answer", { answers })) as ComposerAnswer,
+    callBinding: (name, payload) => unixFetch(socket, `/binding/${name}`, payload),
+    async stop() {
+      if (stopped) return;
+      stopped = true;
+      if (proc.exitCode === null) {
+        proc.kill("SIGTERM");
+        const exited = await Promise.race([proc.exited.then(() => true), Bun.sleep(STOP_WAIT_MS).then(() => false)]);
+        if (!exited) {
+          proc.kill("SIGKILL");
+          await proc.exited;
+        }
+      }
+      hostServer.stop(true);
+      rmSync(sockets, { recursive: true, force: true });
+    },
+  };
+}

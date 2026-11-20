@@ -31389,6 +31389,12 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             "type": "string",
             "description": "The list's second part."
           },
+          "quote_decimals": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 36,
+            "description": "The decimals the venue writes `quote` in: what it is paid and charged in, and a `quote_qty`."
+          },
           "settle": {
             "type": "string",
             "description": "What profit and loss are paid in. For spot and a pool, the quote."
@@ -31400,6 +31406,12 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "qty_asset": {
             "type": "string",
             "description": "The asset `qty` counts. For spot and a pool, the base. For a contract, `contract:<assets>`."
+          },
+          "qty_decimals": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 36,
+            "description": "The decimals the venue writes `qty_asset` in: its fills, its balances, and the amount the door sends."
           },
           "contract_size": {
             "type": "string",
@@ -31460,9 +31472,11 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           "kind",
           "base",
           "quote",
+          "quote_decimals",
           "settle",
           "price_asset",
           "qty_asset",
+          "qty_decimals",
           "contract_size",
           "contract_asset",
           "lot_step",

@@ -28,6 +28,7 @@ A permission is written `journal:fills` in the manifest, and its module is `agen
 | `agentix:bus` | the two verbs, `subscribe` and `call` | the host's router | the test's own router, with the threads the test names |
 | `agentix:thread` | a thread's side of the two verbs | [the kit](/reference/threads/kit/overview), over the bus | the same |
 | `agentix:trade` | [the composer](/concepts/composer) asking the door to place an order | each ask goes to [the door](/concepts/door), and the door calls the thread's `trade` tool | [the engine](/concepts/strategies#one-engine) fills it |
+| `agentix:agent` | [the composer](/concepts/composer) talking to the mission's scout | journal `block.*` entries and scout block-tool events | the test's scout channel |
 | `agentix:storage` | private state: a thread's, or the composer's commit | the host's database | memory |
 | `agentix:store` | a thread's durable files | the host's files, with a quota | read-only |
 | `agentix:fills` | what this orb's fills moved, read only | the journal | the test's own fills |

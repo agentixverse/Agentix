@@ -1,0 +1,194 @@
+import type { Database } from "bun:sqlite";
+import { z } from "zod";
+import { Refusal } from "../tradespace/errors";
+import { Refused } from "../trading/door";
+import type { By } from "../trading/journal";
+import { TradeRefused } from "../modes";
+import { AssetList } from "../modes/assets";
+import { filledOf, tradeOf, type Action } from "../trading/positions";
+import type { Trading } from "../trading/trading";
+import { deploymentProgram } from "./store";
+
+// The composer's ask to a trade connection, turned into exactly one call on the door (order rules 7, 9 and 11; door,
+// Fields). The ask's fields choose the call: a buy is an entry; a sell names no trade, so it is split first-in,
+// first-out over the trades on its coin; a sell `stop_loss` rests at the venue; a branch close sells the trades it names.
+// The answer is what that call made, found by the ask's id (runtime rule 8), so a resent ask makes nothing new. Each
+// later state or fill of what it made is answered again on the same connection (`answerLater`; order rule 10).
+
+const COMPOSER: By = { kind: "composer" };
+
+type Status = "refused" | "sent" | "unknown" | "resting" | "done" | "failed";
+export type DoorReport = { ask: string; status: Status; filled?: string; trade?: string; reason?: string };
+export type DoorAsk = { id: string; mission: number; block: string; block_id?: string; to: string; body: unknown };
+
+const Price = z.union([z.number(), z.string()]);
+const Bracket = z.object({ trigger_price: Price, price: Price.optional() });
+// composer.order.schema.json: the resolved order, its sizes and prices numbers in the coin's own units.
+const Order = z.object({
+  side: z.enum(["buy", "sell"]),
+  type: z.string(),
+  qty: Price.optional(),
+  quote_qty: Price.optional(),
+  price: Price.optional(),
+  trigger_price: Price.optional(),
+  time_in_force: z.string().optional(),
+  post_only: z.boolean().optional(),
+  stop_loss: Bracket.optional(),
+  take_profit: Bracket.optional(),
+});
+const Body = z.object({
+  order: Order.optional(),
+  close: z.string().optional(),
+  trades: z.array(z.string()).optional(),
+  coin: z.unknown().optional(),
+});
+const Connection = z.object({ mode: z.string().optional(), assets: z.unknown().optional() });
+
+class Unsendable extends Error {}
+
+/**
+ * A number exactly as the composer wrote it. JSON gives it as a double, whose shortest text is the composer's own
+ * (both print the shortest round trip); only an exponent is spelled out, by moving the point in the text.
+ */
+export function decimalText(value: number | string): string {
+  const text = typeof value === "number" ? String(value) : value.trim();
+  const m = /^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(text);
+  if (!m || (typeof value === "number" && !Number.isFinite(value))) throw new Unsendable(`${text} isn't a number the door can send`);
+  const digits = `${m[1]}${m[2] ?? ""}`;
+  const point = m[1]!.length + Number(m[3] ?? 0);
+  const whole = point <= 0 ? "0" : digits.slice(0, point).padEnd(point, "0");
+  const frac = point <= 0 ? "0".repeat(-point) + digits : digits.slice(point);
+  const w = whole.replace(/^0+(?=\d)/, "");
+  const f = frac.replace(/0+$/, "");
+  return f ? `${w}.${f}` : w;
+}
+
+/** A plain number in whole units of `decimals`, exactly. One with more places than that is refused, never rounded. */
+export function unitsOf(value: number | string, decimals: number, asset: string): bigint {
+  const text = decimalText(value);
+  const [whole, frac = ""] = text.split(".");
+  if (frac.length > decimals) throw new Unsendable(`${text} has more places than the ${decimals} decimals of ${asset}`);
+  return BigInt(`${whole}${frac.padEnd(decimals, "0")}`);
+}
+
+/** Whole units back as the plain number the composer reads (shapes `DoorEvent.filled`). */
+export function decimalOf(units: bigint, decimals: number): string {
+  const text = units.toString().padStart(decimals + 1, "0");
+  const whole = text.slice(0, text.length - decimals);
+  const frac = text.slice(text.length - decimals).replace(/0+$/, "");
+  return frac ? `${whole}.${frac}` : whole;
+}
+
+/**
+ * What the ask's call made, as one answer. Several actions (a sell split over trades) answer as one: still in flight
+ * while any is, done once any filled, failed only when all failed.
+ */
+function reportOf(db: Database, ask: string, made: readonly Action[]): DoorReport {
+  // A resting stop's cancel goes first under a sell's ask; the ask is answered by the sell, never by the cancel.
+  const actions = made.filter((a) => a.kind !== "cancel");
+  if (!actions.length) return { ask, status: "sent", filled: "0" };
+  const trades = new Set(actions.map((a) => a.trade_id));
+  const trade = trades.size === 1 ? { trade: [...trades][0]! } : {};
+  const states = new Set(actions.map((a) => a.state));
+  const sold = actions.filter((a) => a.kind === "trade" && a.trade !== null);
+  const filled = sold.reduce((n, a) => n + filledOf(db, a.id), 0n);
+  const decimals = sold[0] ? tradeOf(sold[0]).mode.moves(tradeOf(sold[0]).ticket).decimals : 0;
+  const fill = sold.length ? { filled: decimalOf(filled, decimals) } : {};
+  if (states.has("unknown")) return { ask, status: "unknown", ...fill, ...trade };
+  if (states.has("requested") || states.has("sent")) return { ask, status: "sent", ...fill, ...trade };
+  if (states.has("resting")) return { ask, status: "resting", ...fill, ...trade };
+  if (states.has("done")) return { ask, status: "done", ...fill, ...trade };
+  const reason = actions.map((a) => a.reason).filter(Boolean).join("; ") || "the venue failed it";
+  return { ask, status: "failed", reason, ...fill, ...trade };
+}
+
+/** The door bridge for one composer deployment: each door ask in its outbox becomes one call on `trading`. */
+export function createDoorBridge(deps: { db: Database; trading: Trading; deploymentId: number }) {
+  const prog = deploymentProgram(deps.db, deps.deploymentId);
+  const file = z.object({ connections: z.record(z.string(), z.unknown()).optional() }).safeParse(JSON.parse(prog?.file ?? "{}"));
+  const connections = file.success ? (file.data.connections ?? {}) : {};
+  const orb = deps.db.query("SELECT orb_id FROM deployments WHERE id = ?").get(deps.deploymentId) as { orb_id: number } | null;
+
+  async function call(ask: DoorAsk): Promise<Action[] | DoorReport> {
+    const body = Body.safeParse(ask.body ?? {});
+    if (!body.success) throw new Unsendable(`the ask's body isn't an order or a close: ${body.error.issues[0]?.message ?? "wrong shape"}`);
+    const { order, close, trades } = body.data;
+    // A branch close sells the trades the branch opened (if rule 4). It is never refused, and never guessed.
+    if (close !== undefined) {
+      if (!trades?.length) return { ask: ask.id, status: "failed", reason: "the branch close names no trades" };
+      return deps.trading.closeBranch(ask.mission, trades, COMPOSER, { id: ask.id, to: ask.to });
+    }
+    if (!order) throw new Unsendable("the ask has no order and no close");
+    if (order.quote_qty !== undefined) throw new Unsendable("quote_qty isn't built at the door yet");
+
+    const conn = Connection.safeParse(connections[ask.to]);
+    if (!conn.success || !orb) throw new Unsendable(`${ask.to} isn't a trade connection of this strategy`);
+    const coin = AssetList.safeParse(body.data.coin ?? conn.data.assets);
+    if (!coin.success) throw new Unsendable(`${ask.to} names no single coin for this order`);
+    const i = await deps.trading.instrumentFor(orb.orb_id, coin.data, conn.data.mode);
+    const amount = order.qty === undefined ? undefined : unitsOf(order.qty, i.qty_decimals, i.qty_asset);
+
+    if (order.side === "buy") {
+      if (amount === undefined) throw new Unsendable("the buy names no qty");
+      const bracket = (b: z.infer<typeof Bracket>) => ({ trigger_price: decimalText(b.trigger_price), ...(b.price !== undefined ? { price: decimalText(b.price) } : {}) });
+      const spot = {
+        assets: coin.data,
+        side: "buy",
+        type: order.type,
+        qty: { amount: String(amount), asset: i.qty_asset, decimals: i.qty_decimals },
+        ...(order.price !== undefined ? { price: decimalText(order.price) } : {}),
+        ...(order.trigger_price !== undefined ? { trigger_price: decimalText(order.trigger_price) } : {}),
+        ...(order.time_in_force !== undefined ? { time_in_force: order.time_in_force } : {}),
+        ...(order.post_only !== undefined ? { post_only: order.post_only } : {}),
+        ...(order.stop_loss ? { stop_loss: bracket(order.stop_loss) } : {}),
+        ...(order.take_profit ? { take_profit: bracket(order.take_profit) } : {}),
+      };
+      return deps.trading.enter(ask.mission, { [conn.data.mode ?? "spot"]: spot }, COMPOSER, { id: ask.id, to: ask.to });
+    }
+    if (order.type === "stop_loss") {
+      if (order.trigger_price === undefined) throw new Unsendable("the stop names no trigger_price");
+      await deps.trading.armStop(ask.mission, decimalText(order.trigger_price), COMPOSER, { qty: amount, ask: { id: ask.id, to: ask.to } });
+      return deps.trading.actionsOfAsk(ask.mission, ask.id);
+    }
+    if (order.type === "market") {
+      await deps.trading.close(ask.mission, amount === undefined ? undefined : String(amount), COMPOSER, { ask: { id: ask.id, to: ask.to }, coin: coin.data });
+      return deps.trading.actionsOfAsk(ask.mission, ask.id);
+    }
+    throw new Unsendable(`a ${order.type} sell isn't built at the door yet`);
+  }
+
+  return async (ask: DoorAsk): Promise<DoorReport> => {
+    // A resent ask finds what it made the first time (runtime rule 8).
+    const made = deps.trading.actionsOfAsk(ask.mission, ask.id);
+    if (made.some((a) => a.kind !== "cancel")) return reportOf(deps.db, ask.id, made);
+    try {
+      const out = await call(ask);
+      if (!Array.isArray(out)) return out;
+      if (!out.length) return { ask: ask.id, status: "failed", reason: "nothing to sell until what is in flight settles" };
+      // While only a stop's cancel exists (it didn't settle in time), the answer is `sent`, filled 0 (`reportOf`).
+      return reportOf(deps.db, ask.id, out);
+    } catch (err) {
+      if (err instanceof Unsendable || err instanceof Refused || err instanceof Refusal || err instanceof TradeRefused) {
+        return { ask: ask.id, status: "refused", reason: err.message };
+      }
+      return { ask: ask.id, status: "failed", reason: err instanceof Error ? err.message : String(err) };
+    }
+  };
+}
+
+/**
+ * Later door answers (order rule 10): each time an action a composer ask made is recorded, a new state or a fill, the
+ * mission's program takes the ask's answer again on the connection the ask went to, built by the same `reportOf` as the
+ * first answer, so the two can't disagree. An ask the program no longer waits on is dropped by the composer itself.
+ * It never waits on the program: the record that tells it may be inside that program's own door call.
+ */
+export function answerLater(deps: { db: Database; trading: Trading; program: (missionId: number) => { deliver: (event: unknown) => Promise<void> } | undefined; log?: (event: string, detail?: Record<string, unknown>) => void }) {
+  let seq = 0;
+  return deps.trading.onAsk((missionId, ask) => {
+    const program = deps.program(missionId);
+    if (!program) return;
+    const report = reportOf(deps.db, ask.id, deps.trading.actionsOfAsk(missionId, ask.id));
+    const event = { kind: "connection", id: `door:${ask.id}:later:${++seq}`, connection: ask.to, time: Date.now(), body: report };
+    void program.deliver(event).catch((error) => deps.log?.("composer.later-answer-failed", { ask: ask.id, reason: error instanceof Error ? error.message : String(error) }));
+  });
+}

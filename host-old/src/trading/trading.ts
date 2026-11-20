@@ -16,7 +16,7 @@ import type { UsdMeasure } from "./engine";
 import { byHash } from "../threads/releases";
 import { onPaper } from "../threads/paper";
 import { isSimulated } from "../threads/manifest";
-import { OrbPolicy, Refused, SectorPolicy, admitClose, admitEntry, admitStop, checkStart, committedByMission, journalRefusal, sectorFacts, threadFor } from "./door";
+import { OrbPolicy, Refused, SectorPolicy, admitBranchClose, admitClose, admitEntry, admitStop, checkStart, committedByMission, journalRefusal, sectorFacts, threadFor } from "./door";
 import { accounts } from "./books";
 import { requireEntriesOpen } from "../reflex/winding";
 import { finishRevoking } from "./revoking";
@@ -228,6 +228,57 @@ export function createTrading(deps: {
       if (a.mission_id !== null) settleMission(d, a.mission_id, { kind: "thread", id: String(a.thread_id) }, !isEntry(a));
       liftResolved(d, a.sector_id, a.orb_id, a.id);
     }).immediate();
+    recorded(d, a);
+  }
+
+  // ── composer asks ──────────────────────────────────────────────────────────
+  // An action a composer ask made is answered again each time its state or fill is recorded (order rule 10: fills
+  // that come later are door events). `record` is the one place that happens, so it is the one place that tells.
+  type AskRef = { id: string; to: string };
+  const askListeners = new Set<(missionId: number, ask: AskRef) => void>();
+  /** A sell of everything, or a branch close, that met a resting stop: what to sell once the stop is gone. */
+  const afterCancel = new Map<string, { missionId: number; ask: AskRef; by: By; sell: { qty?: bigint; coin?: AssetList } | { trades: readonly string[] } }>();
+
+  function recorded(d: Database, a: Action) {
+    const stamped = d.query("SELECT ask_id, ask_to FROM actions WHERE id = ?").get(a.id) as { ask_id: string | null; ask_to: string | null } | null;
+    if (a.mission_id !== null && stamped?.ask_id && stamped.ask_to) {
+      for (const listen of askListeners) listen(a.mission_id, { id: stamped.ask_id, to: stamped.ask_to });
+    }
+    // A stop a sell's cancel was waiting on has settled: the sell goes now, under its ask.
+    const waiting = d.query("SELECT DISTINCT ask_id FROM actions WHERE kind = 'cancel' AND target_id = ? AND ask_id IS NOT NULL").all(a.id) as { ask_id: string }[];
+    for (const w of waiting) if (afterCancel.has(w.ask_id)) void sellAfterCancel(w.ask_id).catch((error) => deps.log("sell-after-cancel-failed", { ask: w.ask_id, reason: (error as Error).message }));
+  }
+
+  /**
+   * The sell an ask asked for, once the stops its cancels target are gone: asked about first, through the status path
+   * (the only way to learn a resting order is gone), then minted under the same ask. One function for the first call
+   * and for a stop that settles later.
+   */
+  async function sellAfterCancel(askId: string): Promise<void> {
+    const want = afterCancel.get(askId);
+    if (!want) return;
+    const d = db();
+    const sold = () => actionsOfAsk(d, want.missionId, askId).some((a) => a.kind !== "cancel");
+    const cancels = actionsOfAsk(d, want.missionId, askId).filter((a) => a.kind === "cancel");
+    if (cancels.some((c) => c.state !== "done")) return;
+    for (const c of cancels) {
+      const stop = c.target_id === null ? null : getAction(d, c.target_id);
+      if (stop && isInFlight(stop)) await ask(stop).catch(() => {});
+    }
+    if (cancels.some((c) => { const stop = c.target_id === null ? null : getAction(d, c.target_id); return !!stop && isInFlight(stop); })) return;
+    if (sold()) return void afterCancel.delete(askId);
+    const fits = "trades" in want.sell ? null : await closeFits(getMission(d, want.missionId)!);
+    let made: Action[] = [];
+    d.transaction(() => {
+      if (sold()) return;
+      made = "trades" in want.sell
+        ? admitBranchClose(d, want.missionId, want.by, [...want.sell.trades])
+        : sendCloses(want.missionId, want.by, fits!, want.sell.qty, want.sell.coin);
+      stamp(d, want.ask, made);
+    }).immediate();
+    if (made.some((a) => a.kind !== "cancel")) afterCancel.delete(askId);
+    for (const action of made) await track(send(action.id));
+    if (made.length && made.every((a) => a.kind === "cancel")) await sellAfterCancel(askId);
   }
 
   function liftResolved(d: Database, sectorId: number, orbId: number, actionId: string) {
@@ -453,20 +504,39 @@ export function createTrading(deps: {
     for (const [key, entry] of first) { const fit = await closeFit(m, entry.id); if (fit.asset !== undefined) out.set(key, fit as CoinFit); }
     return out;
   }
-  function sendCloses(missionId: number, by: By, fits: Map<string, CoinFit>, partial?: bigint): Action[] {
+  /**
+   * A sell of `partial` names no trade, so it is split first-in, first-out over the trades on its coin, the oldest
+   * first (door, Fields): each trade gives what it holds until the sell is used up. `coin` keeps it to one coin.
+   */
+  function sendCloses(missionId: number, by: By, fits: Map<string, CoinFit>, partial?: bigint, coin?: AssetList): Action[] {
     const d = db();
     const out: Action[] = [];
     const caps = new Map([...fits].map(([key, fit]) => [key, fit.cap]));
+    const left = new Map<string, bigint>();
     for (const entry of tradesOf(d, missionId)) {
       const key = coinKey(entry);
       if (!fits.has(key)) continue;
-      const made = admitClose(d, missionId, by, partial, caps.get(key), entry.id) ?? [];
+      if (coin && !sameAssets(tradeOf(entry).ticket.assets, coin)) continue;
+      const wanted = partial === undefined ? undefined : (left.get(key) ?? partial);
+      if (wanted !== undefined && wanted <= 0n) continue;
+      const made = admitClose(d, missionId, by, wanted, caps.get(key), entry.id) ?? [];
       out.push(...made);
       if (made.some((a) => a.kind === "cancel")) return out;
+      const sold = made.reduce((n, a) => n + askedOf(a), 0n);
       const cap = caps.get(key);
-      if (cap !== undefined) caps.set(key, cap - made.reduce((n, a) => n + askedOf(a), 0n));
+      if (cap !== undefined) caps.set(key, cap - sold);
+      if (wanted !== undefined) left.set(key, wanted - sold);
     }
     return out;
+  }
+
+  /** The actions a composer ask made (runtime rule 8). One ask can make several: a sell split over trades. */
+  const actionsOfAsk = (d: Database, missionId: number, ask: string) =>
+    rows(ActionRow, d.query("SELECT * FROM actions WHERE mission_id = ? AND ask_id = ? ORDER BY created_at, rowid").all(missionId, ask));
+  /** Marks what an ask made, in the transaction that made it, so a resent ask finds them and makes none. */
+  function stamp(d: Database, ask: { id: string; to: string } | undefined, actions: readonly Action[]) {
+    if (ask === undefined) return;
+    for (const a of actions) d.query("UPDATE actions SET ask_id = ?, ask_to = ? WHERE id = ?").run(ask.id, ask.to, a.id);
   }
 
   /** A remainder too small to sell stays in the account. The trade doesn't wait for it, and the record says so. */
@@ -716,26 +786,118 @@ export function createTrading(deps: {
       return { mission: getMission(d, missionId)!, created: true };
     },
 
-    async close(missionId: number, qty?: string, by: By = USER) {
+    /**
+     * The rules of a list on the orb's trade thread, with the decimals it counts in (instruments rule 6). Where the
+     * orb's books already hold its coin or its quote at other decimals, the order is refused here, naming both, so
+     * no fill is ever posted in two scales.
+     */
+    async instrumentFor(orbId: number, assets: AssetList, mode?: string): Promise<Instrument> {
+      const d = db();
+      const i = await instrumentOf(orbId, threadFor(d, orbId, "trade").id, assets, mode);
+      for (const [asset, decimals] of [[i.qty_asset, i.qty_decimals], [i.quote, i.quote_decimals]] as const) {
+        const held = d.query("SELECT DISTINCT decimals FROM postings WHERE orb_id = ? AND asset = ?").all(orbId, asset) as { decimals: number }[];
+        const other = held.find((h) => h.decimals !== decimals);
+        if (other) throw new Refused("instrument", `${i.display} counts ${asset} in ${decimals} decimals, and the books hold it in ${other.decimals}`);
+      }
+      return i;
+    },
+
+    /** The actions a composer ask made, in the order made: empty until it is sent (runtime rule 8). */
+    actionsOfAsk: (missionId: number, ask: string) => actionsOfAsk(db(), missionId, ask),
+
+    /** Told each time an action a composer ask made is recorded: a new state or a fill (order rule 10). */
+    onAsk(listen: (missionId: number, ask: AskRef) => void) {
+      askListeners.add(listen);
+      return () => void askListeners.delete(listen);
+    },
+
+    /**
+     * Admits and sends a new entry trade into an existing `exploring` or `live` mission (6.8a Q1 / 6.8b). With `ask`,
+     * an ask already sent makes nothing new: its actions are returned.
+     */
+    async enter(missionId: number, rawTrade: unknown, by: By = USER, ask?: AskRef) {
       const d = db();
       const m = getMission(d, missionId);
       if (!m) throw new Refusal(404, `no mission ${missionId}`);
-      let actions: Action[] = [];
-      const fits = await closeFits(m);
+      if (ask !== undefined && actionsOfAsk(d, missionId, ask.id).length) return actionsOfAsk(d, missionId, ask.id);
+      const ready = await prepare({ orb_id: m.orb_id, trade: rawTrade });
+      let made: Action[] = [];
       d.transaction(() => {
-        actions = sendCloses(missionId, by, fits, qty === undefined ? undefined : BigInt(qty));
+        if (ask !== undefined && actionsOfAsk(d, missionId, ask.id).length) return;
+        try {
+          made = [admitEntry(d, missionId, ready.trade, by, ready.usd)];
+          stamp(d, ask, made);
+        } catch (error) {
+          if (!(error instanceof Refused)) throw error;
+          journalRefusal(d, m.sector_id, missionId, ready.trade.ticket.side ?? "", error);
+          throw error;
+        }
+      }).immediate();
+      for (const action of made) await track(send(action.id));
+      return ask !== undefined ? actionsOfAsk(d, missionId, ask.id) : made.map((a) => getAction(d, a.id)!);
+    },
+
+    /**
+     * Admits and sends one close per trade id for a branch close (`admitBranchClose`, 6.8a/6.8b). A resting stop in the
+     * way is cancelled first, and the sells follow under the same ask once it is gone (`sellAfterCancel`).
+     */
+    async closeBranch(missionId: number, tradeIds: readonly string[], by: By = USER, ask?: AskRef) {
+      const d = db();
+      const m = getMission(d, missionId);
+      if (!m) throw new Refusal(404, `no mission ${missionId}`);
+      if (ask !== undefined && actionsOfAsk(d, missionId, ask.id).length) {
+        await sellAfterCancel(ask.id);
+        return actionsOfAsk(d, missionId, ask.id);
+      }
+      let actions: Action[] = [];
+      d.transaction(() => {
+        if (ask !== undefined && actionsOfAsk(d, missionId, ask.id).length) return;
+        actions = admitBranchClose(d, missionId, by, [...tradeIds]);
+        stamp(d, ask, actions);
+        if (ask !== undefined && actions.length && actions.every((a) => a.kind === "cancel")) afterCancel.set(ask.id, { missionId, ask, by, sell: { trades: [...tradeIds] } });
       }).immediate();
       for (const action of actions) await track(send(action.id));
+      if (ask !== undefined) await sellAfterCancel(ask.id);
+      return ask !== undefined ? actionsOfAsk(d, missionId, ask.id) : actions.map((a) => getAction(d, a.id)!);
+    },
+
+    /**
+     * A sell that names no trade: first-in, first-out over the mission's trades, on `o.coin` when given. A resting
+     * stop in the way is cancelled first; the sell follows under the same ask once it is gone (`sellAfterCancel`), so
+     * the ask is answered by the sell and never by the cancel.
+     */
+    async close(missionId: number, qty?: string, by: By = USER, o: { ask?: AskRef; coin?: AssetList } = {}) {
+      const d = db();
+      const m = getMission(d, missionId);
+      if (!m) throw new Refusal(404, `no mission ${missionId}`);
+      const ask = o.ask;
+      if (ask !== undefined && actionsOfAsk(d, missionId, ask.id).length) {
+        await sellAfterCancel(ask.id);
+        return getMission(d, missionId)!;
+      }
+      let actions: Action[] = [];
+      const fits = await closeFits(m);
+      const partial = qty === undefined ? undefined : BigInt(qty);
+      d.transaction(() => {
+        if (ask !== undefined && actionsOfAsk(d, missionId, ask.id).length) return;
+        actions = sendCloses(missionId, by, fits, partial, o.coin);
+        stamp(d, ask, actions);
+        if (ask !== undefined && actions.length && actions.every((a) => a.kind === "cancel")) afterCancel.set(ask.id, { missionId, ask, by, sell: { qty: partial, coin: o.coin } });
+      }).immediate();
+      for (const action of actions) await track(send(action.id));
+      if (ask !== undefined) await sellAfterCancel(ask.id);
       if (!actions.length) await driveClosing(missionId, by);
       await driveClosing(missionId, by);
       return getMission(d, missionId)!;
     },
 
-    async armStop(missionId: number, triggerPrice: string, by: By = USER) {
+    /** A stop resting at the venue: `o.qty` of `o.trade`, or as much as the door works out (`admitStop`). */
+    async armStop(missionId: number, triggerPrice: string, by: By = USER, o: { qty?: bigint; trade?: string; ask?: AskRef } = {}) {
       const d = db();
       const m = getMission(d, missionId);
       if (!m) throw new Refusal(404, `no mission ${missionId}`);
-      const trades = tradesOf(d, m.id);
+      if (o.ask !== undefined && actionsOfAsk(d, missionId, o.ask.id).length) return getMission(d, missionId)!;
+      const trades = o.trade !== undefined ? tradesOf(d, m.id).filter((a) => a.id === o.trade) : tradesOf(d, m.id);
       const coins = new Set(trades.map((a) => coinKey(a)));
       const assets = coins.size === 1 && trades[0] ? tradeOf(trades[0]).ticket.assets : [];
       const instrument = await instrumentOf(m.orb_id, m.thread_id, assets).catch((error) => {
@@ -744,7 +906,9 @@ export function createTrading(deps: {
       });
       let action: Action | null = null;
       d.transaction(() => {
-        action = admitStop(d, missionId, triggerPrice, by, instrument);
+        if (o.ask !== undefined && actionsOfAsk(d, missionId, o.ask.id).length) return;
+        action = admitStop(d, missionId, triggerPrice, by, instrument, o.qty, o.trade);
+        stamp(d, o.ask, [action]);
       }).immediate();
       if (action) await track(send((action as Action).id));
       return getMission(d, missionId)!;

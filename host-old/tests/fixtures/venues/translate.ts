@@ -33,8 +33,8 @@ export const binancePerpInstrument = () => {
   const i = captured.binance_perp_info;
   const filter = (type: string) => i.filters.find((f) => f.filterType === type)!;
   return {
-    assets: [ETH, USDC], display: "ETH/USDC:USDC", kind: "perp", base: ETH, quote: USDC, settle: USDC, price_asset: USDC,
-    qty_asset: "contract:ETH/USDC:USDC", contract_size: "1", contract_asset: ETH,
+    assets: [ETH, USDC], display: "ETH/USDC:USDC", kind: "perp", base: ETH, quote: USDC, quote_decimals: 6, settle: USDC, price_asset: USDC,
+    qty_asset: "contract:ETH/USDC:USDC", qty_decimals: 18, contract_size: "1", contract_asset: ETH,
     lot_step: filter("LOT_SIZE").stepSize, min_qty: filter("LOT_SIZE").minQty, min_notional: filter("MIN_NOTIONAL").notional,
     tick_size: filter("PRICE_FILTER").tickSize,  };
 };
@@ -43,8 +43,8 @@ export const binancePerpInstrument = () => {
 export const deribitPerpInstrument = () => {
   const i = captured.deribit_perp_instrument;
   return {
-    assets: [ETH, USD], display: "ETH/USD:ETH", kind: "perp", base: ETH, quote: USD, settle: ETH, price_asset: USD,
-    qty_asset: "contract:ETH/USD:ETH", contract_size: str(i.contract_size), contract_asset: USD,
+    assets: [ETH, USD], display: "ETH/USD:ETH", kind: "perp", base: ETH, quote: USD, quote_decimals: 6, settle: ETH, price_asset: USD,
+    qty_asset: "contract:ETH/USD:ETH", qty_decimals: 18, contract_size: str(i.contract_size), contract_asset: USD,
     lot_step: str(i.min_trade_amount), min_qty: str(i.min_trade_amount), tick_size: str(i.tick_size),  };
 };
 // It accrues all the time, so there is no next moment, only a rate over eight hours.
@@ -56,8 +56,8 @@ export const deribitOptionInstrument = () => {
   const day = new Date(i.expiration_timestamp).toISOString().slice(2, 10).replaceAll("-", "");
   const display = `ETH/USD:ETH-${day}-${str(i.strike)}-${i.option_type === "call" ? "C" : "P"}`;
   return {
-    assets: [`contract:${display}`], display, kind: "option", base: ETH, quote: USD, settle: ETH, price_asset: ETH,
-    qty_asset: `contract:${display}`, contract_size: str(i.contract_size), contract_asset: ETH,
+    assets: [`contract:${display}`], display, kind: "option", base: ETH, quote: USD, quote_decimals: 6, settle: ETH, price_asset: ETH,
+    qty_asset: `contract:${display}`, qty_decimals: 18, contract_size: str(i.contract_size), contract_asset: ETH,
     expiry: i.expiration_timestamp, strike: str(i.strike), right: i.option_type,
     lot_step: str(i.min_trade_amount), min_qty: str(i.min_trade_amount), tick_size: str(i.tick_size),  };
 };
@@ -83,8 +83,8 @@ export const polymarketYes = (at: number) => {
   return {
     quote: { bid: str(m.bestBid), bid_size: null, ask: str(m.bestAsk), ask_size: null, as_of: at },
     instrument: {
-      assets: [`outcome:${m.id}:yes`, USDC], display: `MARKET-${m.id}-YES/USDC`, kind: "outcome", base: `outcome:${m.id}:yes`, quote: USDC, settle: USDC, price_asset: USDC,
-      qty_asset: `outcome:${m.id}:yes`, contract_size: "1", contract_asset: `outcome:${m.id}:yes`, expiry: ms(m.endDate),
+      assets: [`outcome:${m.id}:yes`, USDC], display: `MARKET-${m.id}-YES/USDC`, kind: "outcome", base: `outcome:${m.id}:yes`, quote: USDC, quote_decimals: 6, settle: USDC, price_asset: USDC,
+      qty_asset: `outcome:${m.id}:yes`, qty_decimals: 18, contract_size: "1", contract_asset: `outcome:${m.id}:yes`, expiry: ms(m.endDate),
       lot_step: "0.01", min_qty: str(m.orderMinSize), tick_size: str(m.orderPriceMinTickSize),    },
   };
 };

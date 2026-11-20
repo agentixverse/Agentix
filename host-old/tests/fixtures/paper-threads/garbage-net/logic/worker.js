@@ -25,7 +25,7 @@ const GARBAGE = [
   },
 ];
 let n = 0;
-const spot = { assets: ["x:ETH", "x:USDC"], display: "ETH/USDC", kind: "spot", base: "erc20:eth", quote: "erc20:usdc", settle: "erc20:usdc", price_asset: "erc20:usdc", qty_asset: "erc20:eth", contract_size: "1", contract_asset: "erc20:eth", lot_step: "0.000001", min_qty: "0.000001", tick_size: "0.01"};
+const spot = { assets: ["x:ETH", "x:USDC"], display: "ETH/USDC", kind: "spot", base: "erc20:eth", quote: "erc20:usdc", quote_decimals: 6, settle: "erc20:usdc", price_asset: "erc20:usdc", qty_asset: "erc20:eth", qty_decimals: 18, contract_size: "1", contract_asset: "erc20:eth", lot_step: "0.000001", min_qty: "0.000001", tick_size: "0.01"};
 const HONEST = {
   statement: () => ({ address: null, as_of: Date.now(), next: "", balances: [] }),
   instruments: () => [spot],

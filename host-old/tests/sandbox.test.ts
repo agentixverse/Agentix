@@ -637,7 +637,7 @@ const ETH = ["paper:eth", "paper:usdc"];
 export default thread({
   tools: { double: ({ n }) => ({ n: n * 2 }) },
   serves: {
-    instruments: () => [{ assets: ETH, display: "ETH/USDC", kind: "spot", base: "paper:eth", quote: "paper:usdc", settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:eth", contract_size: "1", contract_asset: "paper:eth", lot_step: "0.0001", min_qty: "0.0001", tick_size: "0.01" }],
+    instruments: () => [{ assets: ETH, display: "ETH/USDC", kind: "spot", base: "paper:eth", quote: "paper:usdc", quote_decimals: 6, settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:eth", qty_decimals: 18, contract_size: "1", contract_asset: "paper:eth", lot_step: "0.0001", min_qty: "0.0001", tick_size: "0.01" }],
     quote: ({ assets }) => ({ bid: "1999.00", ask: "2001.00", as_of: Date.now() }),
     trade: () => { throw new Error("the thread's own trade must never be reached on paper"); },
   },

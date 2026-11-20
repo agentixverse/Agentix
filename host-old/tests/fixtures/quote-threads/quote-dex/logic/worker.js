@@ -3,7 +3,7 @@ import { venue, sameAssets } from "./venue.js";
 // A test names its own assets `x:<name>`, and shows them without it.
 const shown = (assets) => assets.map((a) => a.replace(/^x:/, "")).join("/");
 // One-second bars and a quote, at one flat price, so a block that reads a quote can only have heard it.
-const one = (assets) => ({ assets, display: shown(assets), kind: "spot", base: "paper:eth", quote: "paper:usdc", settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:eth", contract_size: "1", contract_asset: "paper:eth", min_qty: "1", lot_step: "1", tick_size: "0.01"});
+const one = (assets) => ({ assets, display: shown(assets), kind: "spot", base: "paper:eth", quote: "paper:usdc", quote_decimals: 6, settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:eth", qty_decimals: 18, contract_size: "1", contract_asset: "paper:eth", min_qty: "1", lot_step: "1", tick_size: "0.01"});
 export default thread(venue({
   serves: {
     instruments: () => [one(["x:QUOTE", "x:USDC"]), one(["x:SILENT", "x:USDC"])],

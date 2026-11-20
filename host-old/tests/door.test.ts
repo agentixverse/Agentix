@@ -893,7 +893,7 @@ describe("6.8a: the door counts trades", () => {
     mission(db);
     entry(db, "t-entry", 1, "10");
     fill(db, "t-entry", 1, "10");
-    const instrument = Instrument.parse({ assets: [...ASSETS], display: "ETH/USDC", kind: "spot", base: "paper:eth", quote: "paper:usdc", settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:eth", contract_size: "1", contract_asset: "paper:eth", lot_step: "0.1", min_qty: "0.1", tick_size: "0.01" });
+    const instrument = Instrument.parse({ assets: [...ASSETS], display: "ETH/USDC", kind: "spot", base: "paper:eth", quote: "paper:usdc", quote_decimals: 6, settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:eth", qty_decimals: 18, contract_size: "1", contract_asset: "paper:eth", lot_step: "0.1", min_qty: "0.1", tick_size: "0.01" });
     const first = admitStop(db, 1, "1", USER, instrument, 7n);
     expect((first.trade as any).spot.qty.amount).toBe("7");
     expect(refusalOf(() => admitStop(db, 1, "1", USER, instrument, 7n)).step).toBe("policy");
@@ -920,7 +920,7 @@ describe("6.8a: the door counts trades", () => {
     mission(db);
     entry(db, "t-entry", 1, "10");
     fill(db, "t-entry", 1, "10");
-    const instrument = Instrument.parse({ assets: [...ASSETS], display: "ETH/USDC", kind: "spot", base: "paper:eth", quote: "paper:usdc", settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:eth", contract_size: "1", contract_asset: "paper:eth", lot_step: "0.01", min_qty: "0.01", tick_size: "0.01" });
+    const instrument = Instrument.parse({ assets: [...ASSETS], display: "ETH/USDC", kind: "spot", base: "paper:eth", quote: "paper:usdc", quote_decimals: 6, settle: "paper:usdc", price_asset: "paper:usdc", qty_asset: "paper:eth", qty_decimals: 18, contract_size: "1", contract_asset: "paper:eth", lot_step: "0.01", min_qty: "0.01", tick_size: "0.01" });
     const refusal = refusalOf(() => admitStop(db, 1, "2400.004", USER, instrument));
     expect(refusal.step).toBe("instrument");
     expect(refusal.message).toContain("0.01");

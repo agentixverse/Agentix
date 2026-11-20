@@ -19,8 +19,8 @@ call("binance.instruments", {})
 {/* schema: tool.instruments.output.json */}
 ```json One perpetual
 [{ "assets": ["ETH", "USDC"], "display": "ETH/USDC:USDC", "kind": "perp",
-   "base": "native:eth", "quote": "erc20:0xa0b8", "settle": "erc20:0xa0b8", "price_asset": "erc20:0xa0b8",
-   "qty_asset": "contract:ETH/USDC:USDC", "contract_size": "1", "contract_asset": "native:eth",
+   "base": "native:eth", "quote": "erc20:0xa0b8", "quote_decimals": 6, "settle": "erc20:0xa0b8", "price_asset": "erc20:0xa0b8",
+   "qty_asset": "contract:ETH/USDC:USDC", "qty_decimals": 3, "contract_size": "1", "contract_asset": "native:eth",
    "lot_step": "0.001", "min_qty": "0.001", "min_notional": "5", "tick_size": "0.01", "max_leverage": 50 }]
 ```
 
@@ -43,6 +43,7 @@ The input and the answer are made from their schemas, `tool.instruments.input.js
 3. A size or price the asker wrote must already sit on the lot step or the tick: the door refuses it, naming the step, and never rounds it. Only a size the door works out itself (a close of "everything it holds", the lot remainder) is put on the lot step, rounding down. A refusal never reaches the venue.
 4. The door refuses a new entry past its `expiry`.
 5. A contract is its own asset, so the [books](/reference/laws/reconciliation#double-entry) hold it like any coin. What happens at expiry reaches them as statement `lines`.
+6. **`qty_decimals` and `quote_decimals` are the decimals the venue writes `qty_asset` and `quote` in:** its fills, its balances, and the amounts the door sends. A strategy's plain number, such as a `qty` of `0.5`, becomes the door's whole-number amount at these decimals, exactly; a number with more places is refused, naming it, and never rounded ([order](/reference/composer/blocks/order), rules 9 and 11). Where the orb's books or its statement already hold the asset at other decimals, the door refuses the order, naming both (decided 2026-11-20, built in 6.8b). They are not the lot step: Binance's ETH has a `lot_step` of `0.0001`, and its fills are in 8 decimals.
 
 ### What a USD limit measures
 

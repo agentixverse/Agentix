@@ -865,4 +865,19 @@ export const MIGRATIONS: Migration[] = [
       hasColumns(db, "deployments", ["file", "save", "surface", "surface_hash"]);
     },
   },
+  {
+    // The composer's ask that made an action, and the trade connection it went to (runtime rule 8): a resent ask
+    // finds its actions and makes none, and a later state of one is answered on that connection (order rule 10).
+    // One ask can make several actions, a sell split first-in, first-out, but never two sells of the same trade. A
+    // resting stop's cancel goes first under the sell's ask, on that trade too, so the index leaves cancels out.
+    id: "0031-action-ask",
+    sql: `
+      ALTER TABLE actions ADD COLUMN ask_id TEXT;
+      ALTER TABLE actions ADD COLUMN ask_to TEXT;
+      CREATE UNIQUE INDEX actions_by_ask ON actions (mission_id, ask_id, trade_id) WHERE ask_id IS NOT NULL AND kind != 'cancel';
+    `,
+    verify(db) {
+      hasColumns(db, "actions", ["ask_id", "ask_to"]);
+    },
+  },
 ];

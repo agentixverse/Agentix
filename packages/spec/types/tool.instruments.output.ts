@@ -29,6 +29,10 @@ export interface AnInstrument {
    */
   quote: string;
   /**
+   * The decimals the venue writes `quote` in: what it is paid and charged in, and a `quote_qty`.
+   */
+  quote_decimals: number;
+  /**
    * What profit and loss are paid in. For spot and a pool, the quote.
    */
   settle: string;
@@ -40,6 +44,10 @@ export interface AnInstrument {
    * The asset `qty` counts. For spot and a pool, the base. For a contract, `contract:<assets>`.
    */
   qty_asset: string;
+  /**
+   * The decimals the venue writes `qty_asset` in: its fills, its balances, and the amount the door sends.
+   */
+  qty_decimals: number;
   /**
    * What one unit of `qty` is. On Binance's ETH perpetual, one contract is `"1"` ETH; on Deribit's, settled in the coin, `"1"` US dollar. For spot, `"1"` of the base.
    */

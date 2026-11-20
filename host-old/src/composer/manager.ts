@@ -1,0 +1,137 @@
+import type { Database } from "bun:sqlite";
+import { z } from "zod";
+import { row, rows } from "@agentix/kernel";
+import type { BlockToolName } from "../agents/scout";
+import type { Rooms } from "../infrastructure/rooms";
+import { getMission } from "../trading/positions";
+import type { Trading } from "../trading/trading";
+import { answerLater, createDoorBridge } from "./door-bridge";
+import { startProgram, type RunningProgram } from "./runtime";
+import { tickExplorations } from "./schedule";
+
+const ActiveDep = z.object({ id: z.number(), sector_id: z.number(), orb_id: z.number(), state: z.string() });
+
+/**
+ * Manages one workerd composer program per live deployment with a strategy file (`deployments.file IS NOT NULL`),
+ * ticks the explore schedule (`tickExplorations`), and delivers scout block tools as `connection` events on `scout`.
+ */
+export function createComposerManager(deps: {
+  db: () => Database | null;
+  trading: () => Trading | null;
+  rooms: () => Rooms | null;
+  dataDir: string;
+  log: (event: string, detail?: Record<string, unknown>) => void;
+}) {
+  const running = new Map<number, RunningProgram>();
+  const starting = new Set<number>();
+  const deliveredMissions = new Set<number>();
+  // One listener per trading: later door answers reach the program of the mission's deployment (order rule 10).
+  let listening: { trading: Trading; off: () => void } | null = null;
+  function listen(d: Database, tr: Trading) {
+    if (listening?.trading === tr) return;
+    listening?.off();
+    const program = (missionId: number) => {
+      const depId = getMission(d, missionId)?.deployment_id;
+      return depId == null ? undefined : running.get(depId);
+    };
+    listening = { trading: tr, off: answerLater({ db: d, trading: tr, program, log: deps.log }) };
+  }
+
+  async function ensureStarted(dep: z.infer<typeof ActiveDep>) {
+    if (running.has(dep.id) || starting.has(dep.id)) return;
+    const d = deps.db();
+    const tr = deps.trading();
+    const rm = deps.rooms();
+    if (!d || !tr) return;
+    listen(d, tr);
+    starting.add(dep.id);
+    try {
+      const prog = await startProgram({
+        db: d,
+        deploymentId: dep.id,
+        sectorId: dep.sector_id,
+        orbId: dep.orb_id,
+        dataDir: deps.dataDir,
+        sendDoorAsk: createDoorBridge({ db: d, trading: tr, deploymentId: dep.id }),
+        subscribeRoom: rm
+          ? (room, last, onMessage) =>
+              rm.subscribe(room, { last, who: "host", name: `composer:${dep.id}` }, (m) => {
+                if ("body" in m) onMessage({ room: m.room, body: m.body, time: m.time, visible_at: m.visible_at });
+              })
+          : undefined,
+        onRefused: (r) => {
+          deps.log("composer.refused", { deployment: dep.id, error: r.error, reason: r.reason });
+          running.delete(dep.id);
+        },
+      });
+      running.set(dep.id, prog);
+      deps.log("composer.started", { deployment: dep.id, rooms: prog.rooms.length });
+    } catch (err) {
+      deps.log("composer.start_failed", { deployment: dep.id, error: err instanceof Error ? err.message : String(err) });
+    } finally {
+      starting.delete(dep.id);
+    }
+  }
+
+  async function sync() {
+    const d = deps.db();
+    if (!d) return;
+    const active = rows(
+      ActiveDep,
+      d.query("SELECT id, sector_id, orb_id, state FROM deployments WHERE file IS NOT NULL AND state IN ('deployed', 'paused', 'winding_down')").all()
+    );
+    const activeIds = new Set(active.map((a) => a.id));
+    for (const [id, prog] of [...running.entries()]) {
+      if (!activeIds.has(id)) {
+        running.delete(id);
+        await prog.stop();
+        deps.log("composer.stopped", { deployment: id });
+      }
+    }
+    for (const dep of active) await ensureStarted(dep);
+  }
+
+  async function tick() {
+    const d = deps.db();
+    if (!d) return;
+    await sync();
+    const begun = tickExplorations(d);
+    for (const depId of begun) {
+      const prog = running.get(depId);
+      if (!prog) continue;
+      const m = row(z.object({ id: z.number() }), d.query("SELECT id FROM missions WHERE deployment_id = ? AND state = 'exploring' ORDER BY id DESC LIMIT 1").get(depId));
+      if (!m || deliveredMissions.has(m.id)) continue;
+      deliveredMissions.add(m.id);
+      await prog.deliver({ kind: "connection", id: `mission:${m.id}`, connection: "mission", body: { mission: m.id } });
+    }
+  }
+
+  async function blockTool(missionId: number, toolName: BlockToolName, input: Record<string, unknown>) {
+    const d = deps.db();
+    if (!d) throw new Error("the database is closed");
+    const m = getMission(d, missionId);
+    if (!m || m.deployment_id === null) throw new Error(`mission ${missionId} has no composer deployment`);
+    const prog = running.get(m.deployment_id);
+    if (!prog) throw new Error(`composer program for deployment ${m.deployment_id} is not running`);
+    await prog.deliver({
+      kind: "connection",
+      id: `scout:${missionId}:${Date.now()}`,
+      connection: "scout",
+      body: { mission: missionId, tool: toolName, input },
+    });
+    return { ok: true };
+  }
+
+  async function stopAll() {
+    listening?.off();
+    listening = null;
+    for (const [id, prog] of [...running.entries()]) {
+      running.delete(id);
+      await prog.stop();
+    }
+  }
+
+  return { sync, tick, blockTool, stopAll, get: (depId: number) => running.get(depId) };
+}
+
+export type ComposerManager = ReturnType<typeof createComposerManager>;

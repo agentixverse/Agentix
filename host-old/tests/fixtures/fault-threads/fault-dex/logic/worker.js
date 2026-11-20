@@ -79,8 +79,8 @@ function act(blob, args, amount) {
 const instrument = (assets) => {
   const asset = assets.join("").includes("btc") ? "paper:btc" : "paper:eth";
   return {
-    assets, display: shown(assets), kind: "spot", base: asset, quote: "paper:usdc", settle: "paper:usdc", price_asset: "paper:usdc",
-    qty_asset: asset, contract_size: "1", contract_asset: asset,
+    assets, display: shown(assets), kind: "spot", base: asset, quote: "paper:usdc", quote_decimals: 6, settle: "paper:usdc", price_asset: "paper:usdc",
+    qty_asset: asset, qty_decimals: 18, contract_size: "1", contract_asset: asset,
     lot_step: "0.000000000000000001", min_qty: "0.000000000000000001", tick_size: "0.000001",  };
 };
 
