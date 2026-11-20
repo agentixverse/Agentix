@@ -13,7 +13,7 @@ A `logic` block runs a CEL formula. `true` passes. It can keep values in its sto
 
 {/* schema: block.json */}
 ```json A breakout
-{ "id": "ex_14", "type": "logic", "title": "breakout", "pass": "sol.body.bars[0].close > sma50.body" }
+{ "id": "ex_14", "type": "logic", "title": "breakout", "pass": "sol.body[0].close > sma50.body" }
 ```
 
 ## Fields

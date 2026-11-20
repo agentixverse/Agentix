@@ -48,7 +48,7 @@ A field of a block is a value or a formula. A value connection can feed it, and 
 
 | Name | Is |
 |---|---|
-| `body` | the newest message's body. On a function connection, the tool's newest answer. A room whose body holds a list gives the list in its shape's field |
+| `body` | on a room connection, the room's list, newest first, so `body[0]` is the latest item. On a function connection, the tool's newest answer |
 | `as_of` | the envelope's `time` of that message |
 | `age` | how long ago that was, in milliseconds: the time of the newest `clock.1s` message the runtime has taken, less `as_of` |
 
@@ -56,7 +56,7 @@ A field of a block is a value or a formula. A value connection can feed it, and 
 
 See [the composer’s types](/reference/composer/types) for records, optional fields, and tagged choices.
 
-Every room, topic and tool has a JSON Schema ([rooms](/reference/threads/rooms/overview#rules), rule 13), so every name a formula can read has a type known at save. When `check` passes, its answer carries `names`: each name by its path, such as `sol.body.bars[0].close`, with its JSON Schema from the surface. That is each connection's three names, `self`, `event`, what each `$()` reads, and each block's store. A store's type is its formula's, worked out after every store that formula reads; stores that read each other in a cycle take the one type that settles them all, a number, true or false, or text. A cycle needs an anchor: something outside its stores that gives it a value, such as a connection, `event`, another block, a property of `self` other than its store, or a `has()` test. A cycle with none never holds a value, whatever its type, and is refused: "1.1 a reads only itself, so it never holds a value". So `self.store.a == self.store.a` is refused, and `has(self.store.n) ? self.store.n + 1.0 : 0.0` passes. An anchored cycle that no one type settles, or that more than one settles, is refused, named. An anchored cycle also needs a way to start: a formula that answers while the stores it reads in the cycle are still absent, such as a `has()` or `!has()` test whose absent branch reads none of them. Once one store holds a value, the others are checked again with it, until every store in the cycle can start; across blocks too. So `has(self.store.n) ? self.store.n + 1.0 : self.store.n + 2.0` is refused, and `!has(self.store.n) ? 0.0 : self.store.n + 1.0` passes. `{ "a": "self.store.b + 1.0", "b": "self.store.a + sol.body.bars[0].close" }` is refused, since neither store ever gets a first value (build plan 6.4c). A store of a type no store can hold, such as a timestamp, is refused, naming its block and store. A selector's blocks are typed across every block it can find: a store field every one keeps with one type is typed, and any other is refused when read. A schema is typed as it is read: a local `$ref` that recurses, `allOf`, a union whose branches are one type (with or without `null`), and keys left open whose `additionalProperties` gives their schema. A union of several types, or an object whose keys are left open with no schema, is refused when a formula reads it, by its path. Nothing is left untyped. An editor and the scout complete and type-check from it, with no second source. A formula that reads a name not among them is refused at save, naming it.
+Every room, topic and tool has a JSON Schema ([rooms](/reference/threads/rooms/overview#rules), rule 13), so every name a formula can read has a type known at save. When `check` passes, its answer carries `names`: each name by its path, such as `sol.body[0].close`, with its JSON Schema from the surface. That is each connection's three names, `self`, `event`, what each `$()` reads, and each block's store. A store's type is its formula's, worked out after every store that formula reads; stores that read each other in a cycle take the one type that settles them all, a number, true or false, or text. A cycle needs an anchor: something outside its stores that gives it a value, such as a connection, `event`, another block, a property of `self` other than its store, or a `has()` test. A cycle with none never holds a value, whatever its type, and is refused: "1.1 a reads only itself, so it never holds a value". So `self.store.a == self.store.a` is refused, and `has(self.store.n) ? self.store.n + 1.0 : 0.0` passes. An anchored cycle that no one type settles, or that more than one settles, is refused, named. An anchored cycle also needs a way to start: a formula that answers while the stores it reads in the cycle are still absent, such as a `has()` or `!has()` test whose absent branch reads none of them. Once one store holds a value, the others are checked again with it, until every store in the cycle can start; across blocks too. So `has(self.store.n) ? self.store.n + 1.0 : self.store.n + 2.0` is refused, and `!has(self.store.n) ? 0.0 : self.store.n + 1.0` passes. `{ "a": "self.store.b + 1.0", "b": "self.store.a + sol.body[0].close" }` is refused, since neither store ever gets a first value (build plan 6.4c). A store of a type no store can hold, such as a timestamp, is refused, naming its block and store. A selector's blocks are typed across every block it can find: a store field every one keeps with one type is typed, and any other is refused when read. A schema is typed as it is read: a local `$ref` that recurses, `allOf`, a union whose branches are one type (with or without `null`), and keys left open whose `additionalProperties` gives their schema. A union of several types, or an object whose keys are left open with no schema, is refused when a formula reads it, by its path. Nothing is left untyped. An editor and the scout complete and type-check from it, with no second source. A formula that reads a name not among them is refused at save, naming it.
 
 A caller may pass `{}` to check a file without installed manifests. This file-only check does not check installed names or type formulas against room and tool schemas; its `names` cannot establish the full types of those connections. It is not a deployment check. Malformed surfaces and nonempty surfaces missing a named schema are refused.
 
@@ -82,8 +82,8 @@ An open `all` round isn't saved across a restart: after a reload, a new round op
 4. **CEL shapes a function's input.** The call is declared on the connection and never made from a block's formula. The runtime gathers it before the tree runs ([the runtime](/reference/composer/runtime), rule 1).
 5. **Shapes are checked when the connection is added.** A room's `body` and a tool's `input` and `output` are JSON Schema, and an input that doesn't fit is refused. It is checked by its full type, whatever it is written as, against the tool's `input` read the same way as every name a formula reads: a list's items against `items`, an object's fields against `properties` and `required`, all the way down, on every branch it can take. A `type` list, `anyOf` and `oneOf`, `enum`, `const`, `allOf` and a local `$ref` are read. A union of different types, such as a number or text, fits an input whose type fits any one branch; a formula that reads such a mixed value is still refused, since CEL can't type it; a literal must be one of an `enum`'s values. A field counts as given only if its own schema requires it. An extra key fits unless the schema says `additionalProperties: false`, and an empty list fits any `items`.
 6. **A function is gathered before the tree runs.** So a block that reads a room and a function sees an answer computed from that same item. If the answer misses its deadline, or is [an error](/reference/threads/errors), the block can't say.
-7. **A formula never assumes how long a list is.** A list in a room's body states its longest length in the room's schema, and a formula takes what it needs from that list. A list is newest first, so `bars[0]` is the latest and `bars[1]` the one before, like Pine's `close[1]`. With too few items, or none, the block can't say.
-8. **The coins are written on the connection.** A group with `each: <connection>` runs one copy per coin, each with its own state. Outside a copy, that connection gives a list in asset order, one item per coin holding that coin's names (`body`, `as_of`, `age`), so `majors.map(c, c.body.bars[0].close)` reads every coin's newest close. Inside a copy, it gives that coin's names alone.
+7. **A formula never assumes how long a list is.** A list in a room's body states its longest length in the room's schema, and a formula takes what it needs from that list. A list is newest first, so `body[0]` is the latest and `body[1]` the one before, like Pine's `close[1]`. With too few items, or none, the block can't say.
+8. **The coins are written on the connection.** A group with `each: <connection>` runs one copy per coin, each with its own state. Outside a copy, that connection gives a list in asset order, one item per coin holding that coin's names (`body`, `as_of`, `age`), so `majors.map(c, c.body[0].close)` reads every coin's newest close. Inside a copy, it gives that coin's names alone.
 9. **A coin that misses an `all` deadline sits the round out,** and that is journaled: one `connection.missed` entry per mission, with the connection and the coins' lists. Its copy doesn't run that cycle, and its item, if a later `time`, waits for the next round.
 10. **An `order` block connects to a trading thread through the door, with `via`.** Its mode and coins come from that connection. Inside a group with `each`, its coins are that copy's list.
 11. **The host hands the composer the surface at every save:** the schemas of every room and tool the file names, and every trading thread's order types, read from the installed manifests. A name the surface doesn't hold is refused at save, by name.
@@ -98,15 +98,15 @@ connection "size"     value: number, 25..75, set_by: scout
 connection "majors"   room: market.binance.{assets}.bar.1h   assets: [[binance:SOL, binance:USDT], [binance:ETH, binance:USDT], … 50]   wake: each
 connection "sma50"    function: indicators.sma   deadline: 2s
                       when:  majors
-                      input: { values: majors.body.bars.map(b, b.close), period: 50 }
+                      input: { values: majors.body.map(b, b.close), period: 50 }
 
 1   line   each: majors          ← 50 copies; SOL and ETH each at their own step
-1.1   logic "breakout"           majors.body.bars[0].close > sma50.body
+1.1   logic "breakout"           majors.body[0].close > sma50.body
 1.2   order "buy"               type: market, qty: size
 2   logic "best two"             ← no `each`: sees all 50 at once, ranks them
 ```
 
-The bar room's body waits for build plan 6.7e's spike table, which names its exact fields. This example assumes `bars` is its one list, newest first.
+A bar's fields are on the bar room's page. The newest bar is `body[0]`.
 
 ### Cases
 
@@ -115,18 +115,18 @@ These cases are `packages/spec/cases/connections.json`, written and run by build
 | Case | What happens |
 |---|---|
 | A formula needs 50 bars and the body's list has 3 | the block can't say: an entry is blocked, an exit is held |
-| The body's list is empty, so `bars[0]` has nothing to read | the block can't say: an entry is blocked, an exit is held |
+| The body's list is empty, so `body[0]` has nothing to read | the block can't say: an entry is blocked, an exit is held |
 | The next bar arrives before `sma50` answers | it waits in the mailbox, the runtime's queue of events, until this cycle ends |
 | `sma50` doesn't answer within its deadline | rule 6: the block can't say for this bar |
 | A room's thread publishes an error in place of a list | blocks reading that connection can't say until a list arrives |
 | A news item arrives with `score < -0.5` | a `listen` block on the `news` connection, with that guard, reacts to it |
 | 47 of 50 coins have this hour's bar at the deadline | the block ranks 47; the other 3 sit out, journaled |
-| A block outside a group that runs `each` over a connection reads it | it gets a list in asset order, one item per coin holding that coin's names, so `majors.map(c, c.body.bars[0].close)` reads every coin's newest close; a copy of the group gets only its own coin's names: rule 8 |
+| A block outside a group that runs `each` over a connection reads it | it gets a list in asset order, one item per coin holding that coin's names, so `majors.map(c, c.body[0].close)` reads every coin's newest close; a copy of the group gets only its own coin's names: rule 8 |
 | A function's output is a list where a number is expected | refused when the connection is added: rules 3 and 5 |
 | Three blocks should use the same size | one value connection, read by all three |
 | A backtest | a mock trading thread that follows the spec answers, and the strategy can't tell |
-| `check` passes trend-trade | its `names` lists `sol.body.bars[0].close` as a number |
-| A formula reads `sol.body.bars[0].clos` | refused at save, naming `clos` |
+| `check` passes trend-trade | its `names` lists `sol.body[0].close` as a number |
+| A formula reads `sol.body[0].clos` | refused at save, naming `clos` |
 | An update removes a room a running strategy reads | it waits for the user: rule 13 (6.8b) |
 
 ## Door answer shape

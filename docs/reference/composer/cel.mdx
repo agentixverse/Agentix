@@ -52,7 +52,7 @@ Not built: build plan 12.3b. A formula can't yet hold an amount in the smallest 
 ## Example
 
 ```
-$("#breakout").exists(b, b.runs > 0) && sol.body.bars[0].close > sma50.body && !$("order").exists(e, e.state == "waiting")
+$("#breakout").exists(b, b.runs > 0) && sol.body[0].close > sma50.body && !$("order").exists(e, e.state == "waiting")
 ```
 
 ### Cases
@@ -61,15 +61,15 @@ These cases are `packages/spec/cases/cel.json`, written and run by build plan 6.
 
 | Case | What happens |
 |---|---|
-| A guard is written as `sol.body.bars[0].close`, with no comparison | the checker refuses it at save: a guard must be true or false |
+| A guard is written as `sol.body[0].close`, with no comparison | the checker refuses it at save: a guard must be true or false |
 | A formula names a connection that isn't plugged in | refused at save |
-| `sol.body.bars[0].close > 1.0 \|\| sol.body.bars[0].close`, whose other side is a number | refused at save: `\|\|` takes true or false, on both sides, taken or not |
-| `sol.body.bars.map(a, sol.body.bars.filter(b, b.close > a.close).size())` on a list of 1,000 | a million steps; refused at save if over the limit |
+| `sol.body[0].close > 1.0 \|\| sol.body[0].close`, whose other side is a number | refused at save: `\|\|` takes true or false, on both sides, taken or not |
+| `sol.body.map(a, sol.body.filter(b, b.close > a.close).size())` on a list of 1,000 | a million steps; refused at save if over the limit |
 | A formula needs "the best 2 of 50" | `sort` ranks the coins' numbers, and the formula takes the first two |
-| `sol.body.bars[0].close - 2 * atr14.body` | refused at save: write `2.0`. Rule 9 |
-| `sol.body.bars[0].close - 2.0 * atr14.body` | accepted |
+| `sol.body[0].close - 2 * atr14.body` | refused at save: write `2.0`. Rule 9 |
+| `sol.body[0].close - 2.0 * atr14.body` | accepted |
 | A bar's close written `3598` in the JSON | read as `3598.0`: rule 9 |
 | `3 > 2.5`, `2 == 2.0` | true: a comparison mixes them |
-| `sol.body.bars[0].close > 9007199254740993` | refused at save: too large to compare exactly. Rule 9 |
+| `sol.body[0].close > 9007199254740993` | refused at save: too large to compare exactly. Rule 9 |
 | `"$("` inside a string | left alone: only `$("…")` outside a string is a selector |
 

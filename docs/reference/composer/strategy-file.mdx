@@ -72,9 +72,9 @@ A branch of an `if` is `{ "id": "ex_13", "guard": "<CEL>", "children": [...] }`,
   "connections": {
     "sol":   { "room": "market.binance.{assets}.bar.1h", "assets": [["binance:SOL", "binance:USDT"]], "wake": "each" },
     "sma50": { "function": "indicators.sma", "when": "sol", "deadline": "2s",
-               "input": "{'values': sol.body.bars.map(b, b.close), 'period': 50}" },
+               "input": "{'values': sol.body.map(b, b.close), 'period': 50}" },
     "atr14": { "function": "indicators.atr", "when": "sol", "deadline": "2s",
-               "input": "{'bars': sol.body.bars, 'period': 14}" },
+               "input": "{'bars': sol.body.map(b, b), 'period': 14}" },
     "news":  { "room": "data.cryptonews.news-sol", "wake": "each" },
     "size":  { "value": { "type": "number", "minimum": 50, "maximum": 150 }, "set_by": "scout" },
     "venue": { "trade": "binance", "mode": "spot", "assets": ["binance:SOL", "binance:USDT"] }
@@ -83,7 +83,7 @@ A branch of an `if` is `{ "id": "ex_13", "guard": "<CEL>", "children": [...] }`,
   "tree": { "id": "ex_1", "type": "line", "title": "trend trade",
     "children": [
       { "id": "ex_2", "type": "logic", "title": "breakout",
-        "pass": "sol.body.bars[0].close > sma50.body" },
+        "pass": "sol.body[0].close > sma50.body" },
 
       { "id": "ex_3", "type": "logic", "title": "pick size", "asks_scout": "size",
         "directions": "Pick a size between 50 and 150. Smaller if the news is mixed.",
@@ -98,19 +98,19 @@ A branch of an `if` is `{ "id": "ex_13", "guard": "<CEL>", "children": [...] }`,
         "children": [
           { "id": "ex_6", "type": "order", "title": "stop 2 atr", "via": "venue",
             "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "size" },
-                        "trigger_price": { "cel": "sol.body.bars[0].close - 2.0 * atr14.body" } },
+                        "trigger_price": { "cel": "sol.body[0].close - 2.0 * atr14.body" } },
             "ask": { "deadline": "30s", "catch": { "retry": 3 } } },
 
           { "id": "ex_7", "type": "line", "children": [
             { "id": "ex_8", "type": "logic", "title": "lost trend",
-              "pass": "sol.body.bars[0].close < sma50.body" },
+              "pass": "sol.body[0].close < sma50.body" },
             { "id": "ex_9", "type": "order", "title": "sell", "via": "venue",
               "fields": { "side": "sell", "type": "market", "qty": { "cel": "size" } },
               "ask": { "deadline": "30s", "catch": { "retry": 3 } } } ] },
 
           { "id": "ex_10", "type": "line", "children": [
             { "id": "ex_11", "type": "listen", "title": "bad news", "on": "news", "notify": true,
-              "pass": "news.body.score < -0.5",
+              "pass": "news.body[0].score < -0.5",
               "directions": "Tell me what the news was." },
             { "id": "ex_12", "type": "order", "title": "sell on news", "via": "venue",
               "fields": { "side": "sell", "type": "market", "qty": { "cel": "size" } },
