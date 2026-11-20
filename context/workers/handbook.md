@@ -36,7 +36,7 @@ These three live in the **main checkout**, even though your code lives in your w
 4. **Change the code** until it passes. Fix things where the decision is made; never reorder calls to dodge a bug.
 5. **Prove yourself wrong.** List three concrete ways the change could be wrong: a caller, a state you didn't test, a rule read narrowly. Check each one with a test or a grep, and write the three and what you found in your notes.
 6. **Run your files.** Run the test files you added or touched, **one at a time**, each logged.
-7. **Notes, tick, report.** Update your notes, tick the box, and report the milestone to the manager (Reporting, below). A milestone marked **STOP** waits for the manager's OK before the next one. Any other milestone you report and carry on.
+7. **Notes, tick, report.** Update your notes, tick the box, and report the milestone to the manager (Reporting, below). A milestone marked **STOP** waits for the manager's OK before the next one. Any other milestone you report and carry on. **"Carry on" means in the same turn:** send the report, then start the next milestone without ending your turn. A turn ends only at a STOP, when you are blocked, or while a check-in watches a long run.
 
 ## When to stop: the ladder
 
