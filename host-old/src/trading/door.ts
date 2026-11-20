@@ -240,7 +240,11 @@ export function admitClose(db: Database, missionId: number, by: By, partial?: bi
   const view = missionView(db, m);
   const d = decideClose(orb, cap !== undefined && cap < view.closable ? { ...view, closable: cap } : view, by.kind, partial);
   if ("refusal" in d) throw new Refused(d.refusal.step, d.refusal.reason);
-  if (d.closing && isOneOf(MISSION_CLOSABLE, m.state)) move(db, missionMachine, "missions", m.id, m.state, "closing");
+  if (d.closing && isOneOf(MISSION_CLOSABLE, m.state)) {
+    move(db, missionMachine, "missions", m.id, m.state, "closing");
+    const closingBy = by.kind === "composer" ? "block" : by.kind === "scout" ? "scout" : by.kind === "policy" ? "kill" : "user";
+    append(db, { sector_id: m.sector_id, mission_id: m.id, type: "mission.closing", by, cause: String(m.id), content: { by: closingBy } });
+  }
   if (!d.send) return null;
   if ("cancel" in d.send) {
     return mint(db, {

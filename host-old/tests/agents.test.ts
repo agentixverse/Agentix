@@ -12,7 +12,7 @@ const FAULT = join(import.meta.dir, "fixtures/fault-threads");
 
 // ── the model ────────────────────────────────────────────────────────────────
 type ScoutMode = "go" | "no" | "slow" | "junk" | "error" | "reads" | "reads-bad";
-type ManagerMode = "talk" | "error" | "hang";
+type ManagerMode = "talk" | "error" | "hang" | "tool";
 const script: { scout: ScoutMode; manager: ManagerMode } = { scout: "go", manager: "talk" };
 const asked: { who: "scout" | "manager"; body: any }[] = [];
 const completion = (message: object, finish = "stop") =>
@@ -39,6 +39,12 @@ const model = Bun.serve({
     if (script.manager === "hang") await Bun.sleep(60_000);
     const last = body.messages.at(-1);
     if (last.role === "tool") return completion({ content: `done: ${text(last).slice(0, 80)}` });
+    if (script.manager === "tool") {
+      const readTool = (body.tools ?? []).map((t: any) => t.function.name).find((n: string) => n === "journal" || n === "positions" || n === "subscribe") ?? body.tools?.[0]?.function?.name;
+      if (readTool) {
+        return completion({ content: null, tool_calls: [{ id: "call_t", type: "function", function: { name: readTool, arguments: "{}" } }] }, "tool_calls");
+      }
+    }
     const close = (body.tools ?? []).map((t: any) => t.function.name).find((n: string) => n.includes("close"));
     if (text(last).includes("close it") && close) {
       return completion({ content: null, tool_calls: [{ id: "call_1", type: "function", function: { name: close, arguments: "{}" } }] }, "tool_calls");
@@ -365,5 +371,45 @@ describe("6.7b: the scout remembers through its journal", () => {
     expect(page2.entries.map((e: any) => e.content.text)).toEqual(["m3", "m2"]);
     const sectorOnly = queryJournal(db, { sector_id: 1 });
     expect(sectorOnly.entries.map((e: any) => e.content.text)).toEqual(["sector-only"]);
+  });
+
+  test("subscribe refuses another sector's journal room, naming the room", async () => {
+    // proves: threads/rooms/journal.8
+    const { readTools } = await import("../src/agents/reads");
+    const tools = readTools(
+      {
+        db: () => ({ query: () => ({ all: () => [], get: () => null }) }) as any,
+        tools: () => null,
+        rooms: () => ({ newest: () => ({ time: 1, body: [{ secret: true }] }) as any }),
+      },
+      { by: { kind: "scout" }, sectorId: 1, orbId: 1, missionId: 1 }
+    );
+    const out = await (tools.subscribe as any).execute({ room: "journal.2.99", last: 1 });
+    expect(out.refused).toContain("journal.2.99");
+  });
+
+  test("a model that always fails is called once per new event, not once per tick", async () => {
+    script.manager = "error";
+    const { h, orb } = await setup();
+    const start = (o: any) => h.call("POST", "/missions", { command_id: cmd(), orb_id: o.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } } });
+    const m = (await start(orb)).body;
+    await until(async () => ((await h.call("GET", `/missions/${m.id}/journal`)).body as any[]).some((e) => e.type === "scout.failed"), 8000, "scout.failed");
+    const callsAfterFirst = asked.filter((a) => a.who === "manager").length;
+    await Bun.sleep(1500);
+    expect(asked.filter((a) => a.who === "manager").length).toBe(callsAfterFirst);
+  });
+
+  test("a scout.answered entry is written for a tool call the model makes", async () => {
+    // proves: threads/rooms/journal.12
+    script.manager = "tool";
+    const { h, orb } = await setup();
+    const start = (o: any) => h.call("POST", "/missions", { command_id: cmd(), orb_id: o.id, trade: { spot: { assets: ["x:ok-ok", "x:USDC"], side: "buy", qty: QTY } } });
+    const m = (await start(orb)).body;
+    await until(async () => ((await h.call("GET", `/missions/${m.id}/journal`)).body as any[]).some((e) => e.type === "scout.answered"), 8000, "scout.answered");
+    const entries = (await h.call("GET", `/missions/${m.id}/journal`)).body as any[];
+    const answered = entries.find((e) => e.type === "scout.answered");
+    expect(answered).toBeTruthy();
+    expect(typeof answered.content.tool).toBe("string");
+    expect(answered.content.tool.length).toBeGreaterThan(0);
   });
 });

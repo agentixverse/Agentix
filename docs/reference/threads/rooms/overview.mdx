@@ -5,7 +5,7 @@ description: "A room is a named place a thread publishes its newest message in. 
 
 import Message from "/snippets/schema/message.mdx";
 
-<Note>**Settled, partly built.** Built (build plan 6.2a and 6.2b): rooms in the router, which keeps the newest message of each room and no history, checks every publish, and tells a thread which of its rooms have listeners; `subscribe` and `call`; the kit; the clock rooms; the shipped threads publishing their rooms, which the host hears (6.2c); and every room and topic typed, at install (6.3b). Decided 2026-11-14, corrected 2026-11-15, and being built in 6.7e: a message's body is a list, newest first, and each new message replaces the last whole, with no item ids and no gaps. The schemas are written; the router, the kit and the threads are not yet. [How to read the spec](/reference/conventions).</Note>
+<Note>**Settled, partly built.** Built (build plan 6.2a and 6.2b): rooms in the router, which keeps the newest message of each room and no history, checks every publish, and tells a thread which of its rooms have listeners; `subscribe` and `call`; the kit; the clock rooms; the shipped threads publishing their rooms, which the host hears (6.2c); and every room and topic typed, at install (6.3b). Built in 6.7e: a message's body is a list, newest first, and each new message replaces the last whole, with no item ids and no gaps, in the schemas, the router, the kit and the threads. [How to read the spec](/reference/conventions).</Note>
 
 A room is a named place a thread publishes its newest message in. The host routes; it doesn't make data or trade.
 

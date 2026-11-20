@@ -86,12 +86,37 @@ export function closableOf(db: Database, missionId: number): bigint {
   return n;
 }
 
+function closedBy(by: By): "block" | "scout" | "user" | "kill" | "venue_order" {
+  if (by.kind === "composer") return "block";
+  if (by.kind === "scout") return "scout";
+  if (by.kind === "user") return "user";
+  if (by.kind === "policy") return "kill";
+  return "venue_order";
+}
+
+function realizedOf(db: Database, sectorId: number, missionId: number): { amount: string; asset: string; decimals: number }[] | null {
+  const fills = db.query("SELECT content FROM journal WHERE sector_id = ? AND mission_id = ? AND type = 'fill'").all(sectorId, missionId) as { content: string }[];
+  if (!fills.length) return [];
+  const totals = new Map<string, { amount: bigint; asset: string; decimals: number }>();
+  for (const f of fills) {
+    const c = JSON.parse(f.content) as { pnl?: { amount: string; asset: string; decimals: number } };
+    if (!c.pnl) return null;
+    const prev = totals.get(c.pnl.asset);
+    totals.set(c.pnl.asset, {
+      asset: c.pnl.asset,
+      decimals: c.pnl.decimals,
+      amount: (prev?.amount ?? 0n) + BigInt(c.pnl.amount),
+    });
+  }
+  return [...totals.values()].map((t) => ({ amount: String(t.amount), asset: t.asset, decimals: t.decimals }));
+}
+
 /** Closes one mission and journals `mission.closed` in the same transaction. */
 export function closeMission(db: Database, missionId: number, by: By = { kind: "host" }): void {
   const m = getMission(db, missionId);
   if (!m || m.state === "closed") return;
   move(db, missionMachine, "missions", missionId, m.state, "closed");
-  append(db, { sector_id: m.sector_id, mission_id: missionId, type: "mission.closed", by, cause: String(missionId), content: { mission_id: missionId } });
+  append(db, { sector_id: m.sector_id, mission_id: missionId, type: "mission.closed", by, cause: String(missionId), content: { realized: realizedOf(db, m.sector_id, missionId), by: closedBy(by) } });
   if (m.deployment_id !== null) finishWindDown(db, m.deployment_id);
 }
 
@@ -109,6 +134,10 @@ export function settleMission(db: Database, missionId: number, by: By = { kind: 
   }
   if (m.state !== target) {
     move(db, missionMachine, "missions", missionId, m.state, target);
+    if (m.state === "exploring" && target === "live") {
+      const first = db.query("SELECT seq FROM journal WHERE sector_id = ? AND mission_id = ? AND type = 'fill' ORDER BY seq ASC LIMIT 1").get(m.sector_id, missionId) as { seq: number } | null;
+      if (first) append(db, { sector_id: m.sector_id, mission_id: missionId, type: "mission.live", by, cause: String(missionId), content: { fill: first.seq } });
+    }
   }
   return target;
 }

@@ -121,7 +121,7 @@ async function world(more: (threads: string) => void = () => {}, extra: Record<s
   };
   const firstLive = async (id: number) => {
     await until(async () => (await started(id)).length > 0, "a mission");
-    const m = (await started(id))[0].content.mission_id as number;
+    const m = (await started(id))[0].mission_id as number;
     await until(async () => (await h.call("GET", `/missions/${m}`)).body.state === "live", "live");
     return m;
   };

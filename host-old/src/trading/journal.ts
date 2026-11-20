@@ -26,8 +26,6 @@ const SCHEMAS = {
   ...UNWRITTEN,
   // Written here in their old shape until the step named, where the page's shape replaces them
   // (context/reports/6.1b.md lists each difference).
-  "mission.started": z.strictObject({ mission_id: z.number(), orb_id: z.number(), assets: AssetList, trade: Trade }), // 6.7c
-  "mission.closed": z.strictObject({ mission_id: z.number() }), // 6.7c
   "block.unknown": z.strictObject({ block: z.string(), reason: z.string() }), // 6.8b
   "agent.read": z.strictObject({ thread: z.string(), tool: z.string(), input: z.unknown().optional(), hash: z.string().optional(), bytes: z.number().int().optional(), failed: z.string().optional() }), // 6.7b
   // Retired: no new entry of these is written after the step named, and old ones stay readable.

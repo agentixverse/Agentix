@@ -351,7 +351,7 @@ Gone after this step:
 **Waits on you.** Decisions 15, 16, 26 and 29.
 
 **Done when.**
-- `bun test host-old/tests/agents.test.ts` proves, with a scripted model: a restart loses nothing the scout said, and its next turn's conversation is the journal's last entries (journal.11, journal.13); a `scout.answered` entry exists for every tool call the model made (journal.12); the scout has no door call, and a strategy's close block asked by the scout closes half, with the action's `started_by` the composer and the scout's ask journaled.
+- `bun test host-old/tests/agents.test.ts` proves, with a scripted model: a restart loses nothing the scout said, and its next turn's conversation is the journal's last entries (journal.11, journal.13); a `scout.answered` entry exists for every tool call the model made (journal.12); the scout has no door call. A strategy's close block asked by the scout, closing half, needs the composer on the host, so it is 6.8b's (moved there, the owner, 2026-11-20).
 - `ls ~/.agentix/memory.db` finds nothing after a run, and `grep -r "@mastra" host-old/package.json packages/*/package.json` prints nothing.
 
 ---
@@ -746,6 +746,7 @@ Gone after this step: nothing yet. Today's deployments still run on the old engi
 
 **Done when.**
 - `bun test host-old/tests/composer-host.test.ts` (new) proves: a strategy file deployed now runs on the composer and opens a trade on a paper orb; the schedule starts nothing while a mission is still exploring (missions.2); a program restarted between Commit and Send sends its outbox once; a close that fails three times raises `close_failed` and opens an issue; a thread update that changes a room's body leaves the deployment on the old shape and waiting for you; a file with an invalid installed room or tool is refused before load, including on restart.
+- Moved here from 6.7b (the owner, 2026-11-20): `bun test host-old/tests/agents.test.ts` proves a strategy's close block asked by the scout closes half, with the action's `started_by` the composer and the scout's ask journaled.
 
 ---
 

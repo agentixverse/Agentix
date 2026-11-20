@@ -277,6 +277,7 @@ export function createMissionScouts(deps: {
         if (answer && last?.type !== "scout.failed") {
           append(d, { sector_id: m.sector_id, mission_id: m.id, type: "scout.failed", by: SCOUT_BY, cause: String(m.id), content: { reason: answer.reason, through_seq: through } });
         }
+        if (answer) seenSeq.set(m.id, through);
         return;
       }
       if (answer.toolCalls?.length && getMission(d, m.id)?.state !== "closed") {

@@ -635,7 +635,7 @@ export function createTrading(deps: {
             )
             .get(orb.sector_id, c.orb_id, thread.id, c.deployment_id ?? null, c.version_id ?? null, assetsKey(assets), ready.instrument.display, by.kind, c.command_id, hash, Date.now()) as { id: number };
           missionId = row.id;
-          append(d, { sector_id: orb.sector_id, mission_id: row.id, type: "mission.started", by, cause: c.command_id, content: { mission_id: row.id, orb_id: c.orb_id, assets, trade: ready.trade.json } });
+          append(d, { sector_id: orb.sector_id, mission_id: row.id, type: "mission.started", by, cause: c.command_id, content: { deployment_id: c.deployment_id ?? 0, version: String(c.version_id ?? "0"), lane: { [assetsKey(assets)]: c.orb_id } } });
         }).immediate();
       } catch (error) {
         if (!(error instanceof Refused)) throw error;

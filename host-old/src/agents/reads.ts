@@ -98,6 +98,16 @@ export function sources(d: Database, who: Reader): Source[] {
   return out;
 }
 
+function canReadRoom(who: Reader, room: string): boolean {
+  if (room.startsWith("journal.")) {
+    if (room === `journal.${who.sectorId}`) return true;
+    return who.missionId !== undefined && room === `journal.${who.sectorId}.${who.missionId}`;
+  }
+  if (room.startsWith("statement.")) return who.orbId !== null && room === `statement.${who.orbId}`;
+  if (room.startsWith("orders.")) return who.orbId !== null && room === `orders.${who.orbId}.report`;
+  return true;
+}
+
 export function readTools(deps: Deps, who: Reader): ToolSet {
   const note = (done: ReadDone) => {
     who.onRead?.(done);
@@ -138,6 +148,7 @@ export function readTools(deps: Deps, who: Reader): ToolSet {
       description: "Reads the newest items from a room on the bus, newest first.",
       inputSchema: z.strictObject({ room: z.string().min(1), last: z.number().int().min(1).max(200) }),
       execute: async ({ room, last }) => {
+        if (!canReadRoom(who, room)) return { refused: `room ${room} is outside this agent's scope` };
         const rm = deps.rooms?.();
         if (!rm) return { failed: "the bus isn't ready" };
         const msg = rm.newest(room);

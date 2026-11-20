@@ -218,7 +218,7 @@ describe("a round trip", () => {
     expect(venue(dir, orb.id).positions[JSON.stringify(["x:ok-ok", "x:USDC"])]).toBe("0");
     // Reconciliation hears each fill and writes on its own account, so it isn't counted.
     const types = (await h.call("GET", `/sectors/${sector.id}/journal`)).body.map((e: any) => e.type).filter((t: string) => !t.startsWith("reconcile"));
-    expect(types).toEqual(["mission.started", "fill", "fill", "mission.closed"]);
+    expect(types).toEqual(["mission.started", "fill", "mission.live", "mission.closing", "fill", "mission.closed"]);
     checkInvariants(dir, orb.id);
   }, budget(0));
 
