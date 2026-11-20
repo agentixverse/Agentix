@@ -277,31 +277,6 @@ pub fn stands(block: &Value, status: DoorStatus, filled: Option<&str>) -> Option
     }
 }
 
-/// Enforce deliberation §3.1: a modifier on an order may change numbers only (`qty`, `quote_qty`, `price`, `trigger_price`).
-pub fn numbers_only_changed(asked: &Value, sent: &Value) -> Result<(), String> {
-    let (Some(a), Some(s)) = (asked.as_object(), sent.as_object()) else {
-        return Err("order modifier must return an object".into());
-    };
-    if a.len() != s.len() {
-        return Err("order modifier may change numbers only, not add or remove fields".into());
-    }
-    for (k, av) in a {
-        let Some(sv) = s.get(k) else {
-            return Err(format!("order modifier removed field {k}"));
-        };
-        if NUMBERS.contains(&k.as_str()) {
-            if !sv.as_f64().is_some_and(|n| n.is_finite() && n > 0.0) {
-                return Err(format!("order modifier set {k} to {sv}, expected a positive number"));
-            }
-        } else if ATTACHMENTS.contains(&k.as_str()) {
-            numbers_only_changed(av, sv)?;
-        } else if av != sv {
-            return Err(format!("order modifier changed {k} from {av} to {sv}: only numbers may change"));
-        }
-    }
-    Ok(())
-}
-
 /// Validate a resolved order (literals + traced CEL types) against `composer.order.schema.json`.
 pub fn validate_composer_order(v: &Value) -> Result<(), String> {
     static VALIDATOR: OnceLock<(boon::Schemas, boon::SchemaIndex)> = OnceLock::new();
@@ -336,49 +311,76 @@ pub fn validate_door_answer(v: &Value) -> Result<(), String> {
         .map_err(|e| format!("door answer does not match the composer door-answer schema: {e}"))
 }
 
-fn sample_for_schema(schema: &Value) -> Value {
-    match schema.get("type").and_then(Value::as_str) {
+/// A value of a formula's traced type, for the order's schema check at save: each type its own sample, a record with its
+/// required fields, a choice its first branch. A type it can't sample is said, never guessed as a number.
+fn sample_for_schema(schema: &Value) -> Result<Value, String> {
+    if let Some(first) = schema.get("anyOf").or_else(|| schema.get("oneOf")).and_then(Value::as_array).and_then(|b| b.first()) {
+        return sample_for_schema(first);
+    }
+    if let Some(v) = schema.get("const").or_else(|| schema.get("enum").and_then(Value::as_array).and_then(|e| e.first())) {
+        return Ok(v.clone());
+    }
+    let kind = match schema.get("type") {
+        Some(Value::Array(kinds)) => kinds.iter().filter_map(Value::as_str).find(|k| *k != "null"),
+        Some(Value::String(kind)) => Some(kind.as_str()),
+        _ => None,
+    };
+    Ok(match kind {
         Some("number" | "integer") => json!(1.0),
         Some("boolean") => json!(true),
         Some("string") => json!("x"),
         Some("array") => json!([]),
-        Some("object") => json!({}),
+        Some("object") => {
+            let required: Vec<&str> = schema.get("required").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+            let mut out = Map::new();
+            for (k, field) in schema.get("properties").and_then(Value::as_object).into_iter().flatten() {
+                if required.contains(&k.as_str()) {
+                    out.insert(k.clone(), sample_for_schema(field)?);
+                }
+            }
+            Value::Object(out)
+        }
         Some("null") => Value::Null,
-        _ => json!(1.0),
-    }
+        _ => return Err(format!("its type {schema} gives no value to check")),
+    })
 }
 
+/// The order's fields with each formula replaced by a value of its traced type. `Ok(None)` for a formula refused by the
+/// formula checks, which refuse it once; `Err` for a type no value can be made of.
 fn trace_fields(
     v: &Value,
     key: &str,
     names: &BTreeMap<String, formula::Name>,
     blocks: &dyn Fn(&str) -> (u64, Value),
     types: &Arc<Types>,
-) -> Option<Value> {
+) -> Result<Option<Value>, String> {
     match v {
         Value::Object(o) if o.len() == 1 && o.get("cel").is_some_and(Value::is_string) => {
-            let text = o["cel"].as_str()?;
+            let text = o["cel"].as_str().unwrap_or_default();
             let wants = if NUMBERS.contains(&key) { Wants::Number } else { Wants::Any };
-            let compiled = formula::compile(text).ok()?;
-            let schema = compiled.output_schema(names, blocks, wants, types).ok()?;
-            Some(sample_for_schema(&schema))
+            let Ok(compiled) = formula::compile(text) else { return Ok(None) };
+            let Ok(schema) = compiled.output_schema(names, blocks, wants, types) else { return Ok(None) };
+            sample_for_schema(&schema).map(Some).map_err(|why| format!("{key}'s formula \"{text}\": {why}"))
         }
         Value::Object(o) => {
             let mut out = Map::new();
             for (k, x) in o {
-                out.insert(k.clone(), trace_fields(x, k, names, blocks, types)?);
+                match trace_fields(x, k, names, blocks, types)? {
+                    Some(v) => out.insert(k.clone(), v),
+                    None => return Ok(None),
+                };
             }
-            Some(Value::Object(out))
+            Ok(Some(Value::Object(out)))
         }
         Value::String(s) if NUMBERS.contains(&key) => {
             if let Ok(n) = s.parse::<f64>() {
                 if n.is_finite() && n > 0.0 {
-                    return Some(json!(n));
+                    return Ok(Some(json!(n)));
                 }
             }
-            Some(Value::String(s.clone()))
+            Ok(Some(Value::String(s.clone())))
         }
-        other => Some(other.clone()),
+        other => Ok(Some(other.clone())),
     }
 }
 
@@ -416,17 +418,30 @@ fn check_one(doc: &Value, tree: &Tree<Node>, surface: &Value, id: NodeId) -> Vec
     }
     if let Some(fields) = block.get("fields") {
         let in_copy = n.ancestors().any(|a| a.value().each.is_some());
-        let names = if in_copy {
+        let mut names = if in_copy {
             connection::names(&connections, surface)
         } else {
             connection::names_outside(&connections, surface, &connection::coin_sets_run_each(tree))
         };
+        // What its formulas read of the blocks: `self`, with what it keeps, and each `$()`'s blocks with theirs (6.3c).
+        let (kept, _) = connection::stores(doc, tree, &connection::names(&connections, surface));
+        if let Some(store) = kept.get(&node.number) {
+            names.insert("self".into(), formula::Name { schema: formula::block_schema(store), last: None });
+        }
+        let blocks = |s: &str| {
+            let at = connection::found(tree, s);
+            let each: Vec<Value> = at.iter().map(|b| kept.get(b).cloned().unwrap_or(json!({}))).collect();
+            (at.len().max(1) as u64, formula::found_schema(s, &each))
+        };
         let types = Arc::new(Types::default());
-        let no_blocks = |_: &str| (0, json!({}));
-        if let Some(traced) = trace_fields(fields, "", &names, &no_blocks, &types) {
-            if let Err(why) = validate_composer_order(&traced) {
-                out.push(refuse("fields", "order.invalid", why));
+        match trace_fields(fields, "", &names, &blocks, &types) {
+            Ok(Some(traced)) => {
+                if let Err(why) = validate_composer_order(&traced) {
+                    out.push(refuse("fields", "order.invalid", why));
+                }
             }
+            Ok(None) => {}
+            Err(why) => out.push(refuse("fields", "order.invalid", format!("the order can't be checked against its schema: {why}"))),
         }
     }
     out

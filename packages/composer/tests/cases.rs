@@ -1023,21 +1023,23 @@ fn what_a_copy_cannot_run_yet_is_refused_at_load() {
     use agentix_composer::cycle::Program;
     let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/runtime-cycle.json")).unwrap()).unwrap();
     let coin = cases.iter().find(|c| c["name"].as_str().is_some_and(|n| n.contains("one copy per coin"))).unwrap();
-    let refused = |file: &Value| Program::load(file, &Value::Null).err().unwrap_or_default().join("\n");
+    let codes = |file: &Value| -> Vec<String> {
+        Program::load(file, &Value::Null).err().unwrap_or_default().into_iter().map(|r| r.code).collect()
+    };
     assert!(Program::load(&coin["strategy"], &Value::Null).is_ok(), "the copies load");
     let mut outside = coin["strategy"].clone();
     let per_coin = outside["tree"].clone();
     outside["tree"] = json!({ "id": "t_14", "type": "line", "title": "top", "children": [per_coin, { "id": "t_15", "type": "logic", "title": "all at once", "pass": "coins.body[0].close > 1.0" }] });
-    assert!(Program::load(&outside, &Value::Null).is_ok(), "a block outside a copy sees every coin together (connections rule 8): {}", refused(&outside));
+    assert!(Program::load(&outside, &Value::Null).is_ok(), "a block outside a copy sees every coin together (connections rule 8): {:?}", codes(&outside));
     let mut no_each = coin["strategy"].clone();
     no_each["tree"].as_object_mut().unwrap().remove("each");
-    assert!(refused(&no_each).contains("covers 2 coins, which needs a group that runs each over it"), "{}", refused(&no_each));
+    assert!(codes(&no_each).iter().any(|c| c == "connection.needs_each"), "{:?}", codes(&no_each));
     let mut over_one = coin["strategy"].clone();
     over_one["tree"]["each"] = json!("venue");
-    assert!(refused(&over_one).contains("runs each over venue, which isn't a connection over several coins"), "{}", refused(&over_one));
+    assert!(codes(&over_one).iter().any(|c| c == "connection.each_no_coins"), "{:?}", codes(&over_one));
     let mut nested = coin["strategy"].clone();
     nested["tree"] = json!({ "id": "t_16", "type": "line", "title": "top", "children": [{ "id": "t_17", "type": "line", "title": "outer", "each": "coins", "children": [{ "id": "t_18", "type": "line", "title": "inner", "each": "coins", "children": [{ "id": "t_19", "type": "logic", "title": "b", "pass": "true" }] }] }] });
-    assert!(refused(&nested).contains("runs each inside another each"), "{}", refused(&nested));
+    assert!(codes(&nested).iter().any(|c| c == "tree.nested_each"), "{:?}", codes(&nested));
 }
 
 /// An order inside a coin's copy trades that coin: its body carries the copy's list, and its ask is the copy's own
@@ -1153,7 +1155,7 @@ fn a_function_error_keeps_the_last_good_answer_for_later_cycles() {
 #[test]
 fn unreadable_fill_does_not_look_flat() {
     use agentix_composer::instance::{Fill, Instance};
-    let mut inst = Instance { mission: Default::default(), fills: Default::default(), asks: Default::default(), no_stop: Default::default() };
+    let mut inst = Instance { mission: Default::default(), fills: Default::default(), asks: Default::default(), no_stop: Default::default(), answers: Default::default() };
     inst.fills.insert("ask-1".into(), Fill { side: "buy".into(), filled: "not-an-amount".into(), coin: String::new(), block: String::new(), block_id: None });
     assert!(inst.holds().unwrap_err().contains("ask-1"));
 }

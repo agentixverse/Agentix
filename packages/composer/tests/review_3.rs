@@ -15,8 +15,8 @@ fn answer(doc: &Value, surface: &Value) -> Value {
     serde_json::from_str(&check(&doc.to_string(), &surface.to_string())).unwrap()
 }
 
-fn refused(a: &Value, because: &str) -> bool {
-    a["passed"] == false && a["refusals"].as_array().unwrap().iter().any(|r| r["reason"].as_str().unwrap().contains(because))
+fn refused(a: &Value, code: &str) -> bool {
+    a["passed"] == false && a["refusals"].as_array().unwrap().iter().any(|r| r["code"].as_str() == Some(code))
 }
 
 /// The example with sma50's tool input schema changed, and sma50's input written.
@@ -39,13 +39,13 @@ fn the_tools_schema_is_read_through_types_rs() {
     let text = "{'values': sol.body.map(b, b.close), 'period': 'x'}";
     for period in [json!({ "type": ["integer", "null"] }), json!({ "anyOf": [{ "type": "integer" }, { "type": "null" }] }), json!({ "enum": [14, 50] })] {
         let a = with_input(sma(period.clone()), text);
-        assert!(refused(&a, "sma50's input"), "period {period}: {a}");
+        assert!(refused(&a, "type.input_mismatch"), "period {period}: {a}");
         assert_eq!(with_input(sma(period.clone()), GOOD)["passed"], true, "period {period} with 50");
     }
     let a = with_input(sma(json!({ "enum": [14, 50] })), "{'values': sol.body.map(b, b.close), 'period': 20}");
-    assert!(refused(&a, "sma50's input"), "20 isn't one of 14, 50: {a}");
+    assert!(refused(&a, "type.input_mismatch"), "20 isn't one of 14, 50: {a}");
     let all = json!({ "allOf": [sma(json!({ "type": "integer" }))] });
-    assert!(refused(&with_input(all.clone(), "{'nope': true}"), "sma50's input"));
+    assert!(refused(&with_input(all.clone(), "{'nope': true}"), "type.input_mismatch"));
     assert_eq!(with_input(all, GOOD)["passed"], true);
 }
 
@@ -62,7 +62,7 @@ fn a_field_counts_as_given_only_if_its_schema_requires_it() {
     let mut d = doc;
     d["connections"]["sma50"]["input"] = json!("news.body[0]");
     let a = answer(&d, &s);
-    assert!(refused(&a, "sma50's input"), "news's score isn't required: {a}");
+    assert!(refused(&a, "type.input_mismatch"), "news's score isn't required: {a}");
 }
 
 #[test]
@@ -74,7 +74,7 @@ fn no_wrong_refusals_an_extra_key_and_an_empty_list() {
     assert_eq!(a["passed"], true, "{a}");
     let mut closed = sma(json!({ "type": "integer" }));
     closed["additionalProperties"] = json!(false);
-    assert!(refused(&with_input(closed, "{'values': sol.body.map(b, b.close), 'period': 50, 'extra': 1.0}"), "extra"));
+    assert!(refused(&with_input(closed, "{'values': sol.body.map(b, b.close), 'period': 50, 'extra': 1.0}"), "type.input_mismatch"));
 }
 
 #[test]
@@ -86,7 +86,7 @@ fn a_buy_needs_its_own_stop_not_a_sell_on_any_connection() {
     let stop = doc["tree"]["children"][3]["children"][0].clone();
     doc["tree"]["children"][3]["children"][0] = json!({ "id": "t_64", "type":"logic", "title":"no stop", "pass":"true"});
     let a = answer(&doc, &surface);
-    assert!(refused(&a, "no stop"), "without its stop the buy has no way out: {}", a["refusals"]);
+    assert!(refused(&a, "stop.none"), "without its stop the buy has no way out: {}", a["refusals"]);
     doc["tree"]["children"][3]["children"][0] = stop;
     let a = answer(&doc, &surface);
     assert_eq!(a["passed"], true, "the buy's stop is its way out: {}", a["refusals"]);
@@ -103,7 +103,7 @@ fn a_sell_in_the_other_branch_is_no_way_out_for_a_buy() {
         {"title":"sell branch", "children":[sell]}
     ]});
     let a = answer(&doc, &surface);
-    assert!(refused(&a, "no stop"), "a sell in the other branch is no way out for the buy: {}", a["refusals"]);
+    assert!(refused(&a, "stop.none"), "a sell in the other branch is no way out for the buy: {}", a["refusals"]);
 }
 
 #[test]
@@ -119,15 +119,15 @@ fn a_sell_is_no_way_out_for_a_buy_in_an_all_or_a_line() {
 
     doc["tree"] = all(vec![buy.clone(), sell.clone()]);
     let a = answer(&doc, &surface);
-    assert!(refused(&a, "no stop"), "a sell beside the buy is no way out: {}", a["refusals"]);
+    assert!(refused(&a, "stop.none"), "a sell beside the buy is no way out: {}", a["refusals"]);
 
     doc["tree"] = all(vec![line(vec![buy.clone(), sell.clone()]), wait.clone()]);
     let a = answer(&doc, &surface);
-    assert!(refused(&a, "no stop"), "a sell later in the same line is no way out: {}", a["refusals"]);
+    assert!(refused(&a, "stop.none"), "a sell later in the same line is no way out: {}", a["refusals"]);
 
     doc["tree"] = line(vec![all(vec![buy.clone(), wait.clone()]), sell.clone()]);
     let a = answer(&doc, &surface);
-    assert!(refused(&a, "no stop"), "a sell after the all is no way out: {}", a["refusals"]);
+    assert!(refused(&a, "stop.none"), "a sell after the all is no way out: {}", a["refusals"]);
 
     doc["tree"] = line(vec![all(vec![buy, wait]), stop, sell]);
     let a = answer(&doc, &surface);
@@ -144,7 +144,7 @@ fn every_store_in_a_cycle_needs_a_path_to_its_first_value() {
         "c": "self.store.b + 1.0"
     });
     let a = answer(&doc, &surface);
-    assert!(refused(&a, "first value"), "initializing a alone leaves b and c stuck: {}", a["refusals"]);
+    assert!(refused(&a, "store.no_first_value"), "initializing a alone leaves b and c stuck: {}", a["refusals"]);
 }
 
 #[test]
@@ -165,7 +165,7 @@ fn a_sell_of_another_group_is_no_way_out_for_a_buy() {
         { "id": "t_71", "type":"line", "title":"sell eth", "each":"eth", "children":[sell.clone()]}
     ]});
     let a = answer(&doc, &surface);
-    assert!(refused(&a, "no stop"), "an ETH sell is no way out for a SOL buy: {}", a["refusals"]);
+    assert!(refused(&a, "stop.none"), "an ETH sell is no way out for a SOL buy: {}", a["refusals"]);
     doc["tree"] = json!({ "id": "t_72", "type":"line", "title":"same copy", "each":"sol", "children":[buy, stop]});
     let a = answer(&doc, &surface);
     assert_eq!(a["passed"], true, "a buy and its stop in one copy trade the same list: {}", a["refusals"]);
@@ -185,7 +185,7 @@ fn a_selector_index_reads_only_its_chosen_block() {
     assert_eq!(a["passed"], true, "index 1 reads the independently initialized second block: {}", a["refusals"]);
     doc["tree"]["children"][0]["keep"]["a"] = json!("$(\"logic\")[0].store.a + sol.body[0].close");
     let a = answer(&doc, &surface);
-    assert!(refused(&a, "first value"), "index 0 reads itself: {}", a["refusals"]);
+    assert!(refused(&a, "store.no_first_value"), "index 0 reads itself: {}", a["refusals"]);
 }
 
 #[test]
@@ -203,7 +203,7 @@ fn a_presence_test_must_produce_a_first_value() {
     let (mut doc, surface) = example();
     doc["tree"]["children"][0]["keep"] = json!({ "n": "has(self.store.n) ? self.store.n + 1.0 : self.store.n + 2.0" });
     let a = answer(&doc, &surface);
-    assert!(refused(&a, "first value"), "an absent n is read in both branches: {a}");
+    assert!(refused(&a, "store.no_first_value"), "an absent n is read in both branches: {a}");
 }
 
 #[test]
@@ -213,7 +213,7 @@ fn a_cross_block_cycle_needs_a_first_value() {
     doc["tree"]["children"][0]["keep"] = json!({ "a": "$(\"#pick-size\")[0].store.b + 1.0" });
     doc["tree"]["children"][1]["keep"] = json!({ "b": "$(\"#breakout\")[0].store.a + sol.body[0].close" });
     let a = answer(&doc, &surface);
-    assert!(refused(&a, "first value"), "neither block has the other's initial store: {}", a["refusals"]);
+    assert!(refused(&a, "store.no_first_value"), "neither block has the other's initial store: {}", a["refusals"]);
     doc["tree"]["children"][0]["keep"] = json!({ "a": "has($(\"#pick-size\")[0].store.b) ? $(\"#pick-size\")[0].store.b + 1.0 : 0.0" });
     doc["tree"]["children"][1]["keep"] = json!({ "b": "has($(\"#breakout\")[0].store.a) ? $(\"#breakout\")[0].store.a + sol.body[0].close : sol.body[0].close" });
     let a = answer(&doc, &surface);
@@ -227,7 +227,7 @@ fn a_back_catch_cannot_target_a_group() {
     doc["tree"]["children"][0] = json!({ "id": "t_76", "type":"line", "title":"earlier group", "children":[{ "id": "t_77", "type":"logic", "title":"inside", "pass":"true"}]});
     doc["tree"]["children"][1]["ask"]["catch"] = json!({"back":"earlier group"});
     let a = answer(&doc, &surface);
-    assert!(refused(&a, "isn't a block earlier"), "groups cannot be back targets: {a}");
+    assert!(refused(&a, "ask.bad_back_catch"), "groups cannot be back targets: {a}");
 }
 
 #[test]
@@ -239,5 +239,5 @@ fn a_mixed_union_in_an_input_fits_any_branch() {
         assert_eq!(a["passed"], true, "period {period}: {a}");
     }
     let a = with_input(sma(mixed), "{'values': sol.body.map(b, b.close), 'period': true}");
-    assert!(refused(&a, "sma50's input"), "a bool fits neither: {a}");
+    assert!(refused(&a, "type.input_mismatch"), "a bool fits neither: {a}");
 }

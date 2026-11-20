@@ -3014,11 +3014,20 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
               "additionalProperties": {}
             },
             "description": "Every name a formula in this file can read, by its path, such as `sol.latest.body.close`, each with its JSON Schema from the surface: each connection's `latest`, `range`, `as_of` and `age`, `self`, `event`, what each `$()` reads, and each block's store. What an editor and the scout complete and type-check from ([connections](/reference/composer/connections#the-type-of-every-name))."
+          },
+          "file": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {},
+            "description": "The file as it is saved: as given, with the scout, the journal and the mission written into `connections` under their fixed names where it didn't have them ([the data plane](/reference/composer/data-plane#rules), rule 1)."
           }
         },
         "required": [
           "passed",
-          "names"
+          "names",
+          "file"
         ],
         "additionalProperties": false,
         "title": "passed"
@@ -4479,10 +4488,104 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
         ],
         "additionalProperties": false,
         "title": "trade, spot"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string",
+            "const": "scout",
+            "description": "The scout's connection, under its fixed name: a block's question leaves by it, and the scout's tool calls arrive by it."
+          },
+          "modifiers": {
+            "type": "object",
+            "properties": {
+              "in": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "out": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "additionalProperties": false,
+            "description": "CEL formulas run in order on data crossing this connection (`data` is the crossing value)."
+          }
+        },
+        "required": [
+          "channel"
+        ],
+        "additionalProperties": false,
+        "title": "scout"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string",
+            "const": "journal",
+            "description": "The journal's connection, under its fixed name: a block's note leaves by it."
+          },
+          "modifiers": {
+            "type": "object",
+            "properties": {
+              "out": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "additionalProperties": false,
+            "description": "CEL formulas run in order on data crossing this connection (`data` is the crossing value)."
+          }
+        },
+        "required": [
+          "channel"
+        ],
+        "additionalProperties": false,
+        "title": "journal"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string",
+            "const": "mission",
+            "description": "The mission's connection, under its fixed name: a mission's start arrives by it."
+          },
+          "modifiers": {
+            "type": "object",
+            "properties": {
+              "in": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "additionalProperties": false,
+            "description": "CEL formulas run in order on data crossing this connection (`data` is the crossing value)."
+          }
+        },
+        "required": [
+          "channel"
+        ],
+        "additionalProperties": false,
+        "title": "mission"
       }
     ],
     "title": "A connection",
-    "description": "A named source the blocks read: a value, a room, a tool's answer, or the thread its orders go to."
+    "description": "A named source the blocks read: a value, a room, a tool's answer, or the thread its orders go to; or the scout, the journal or the mission, under their fixed names."
   },
   "error": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -27822,10 +27925,104 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
               ],
               "additionalProperties": false,
               "title": "trade, spot"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "channel": {
+                  "type": "string",
+                  "const": "scout",
+                  "description": "The scout's connection, under its fixed name: a block's question leaves by it, and the scout's tool calls arrive by it."
+                },
+                "modifiers": {
+                  "type": "object",
+                  "properties": {
+                    "in": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "out": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "CEL formulas run in order on data crossing this connection (`data` is the crossing value)."
+                }
+              },
+              "required": [
+                "channel"
+              ],
+              "additionalProperties": false,
+              "title": "scout"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "channel": {
+                  "type": "string",
+                  "const": "journal",
+                  "description": "The journal's connection, under its fixed name: a block's note leaves by it."
+                },
+                "modifiers": {
+                  "type": "object",
+                  "properties": {
+                    "out": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "CEL formulas run in order on data crossing this connection (`data` is the crossing value)."
+                }
+              },
+              "required": [
+                "channel"
+              ],
+              "additionalProperties": false,
+              "title": "journal"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "channel": {
+                  "type": "string",
+                  "const": "mission",
+                  "description": "The mission's connection, under its fixed name: a mission's start arrives by it."
+                },
+                "modifiers": {
+                  "type": "object",
+                  "properties": {
+                    "in": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "CEL formulas run in order on data crossing this connection (`data` is the crossing value)."
+                }
+              },
+              "required": [
+                "channel"
+              ],
+              "additionalProperties": false,
+              "title": "mission"
             }
           ],
           "title": "A connection",
-          "description": "A named source the blocks read: a value, a room, a tool's answer, or the thread its orders go to."
+          "description": "A named source the blocks read: a value, a room, a tool's answer, or the thread its orders go to; or the scout, the journal or the mission, under their fixed names."
         },
         "description": "Name → connection."
       },

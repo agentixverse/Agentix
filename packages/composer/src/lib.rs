@@ -30,14 +30,15 @@ pub mod types;
 
 use serde_json::{json, Value};
 
-/// `check(file, surface)`: passed, or each refusal with its block's number and the reason. The surface is each
+/// `check(file, surface)`: passed, with the names and the file as it is saved, or each refusal with its block's number and
+/// the reason. The surface is each
 /// room's and tool's schemas and each trading thread's order types, from the installed manifests (connection.rs).
 pub fn check(file: &str, surface: &str) -> String {
     let mut refusals = file::check(file);
     let surface: Value = match serde_json::from_str(surface) {
         Ok(Value::Object(object)) => Value::Object(object),
         _ => {
-            return json!({ "passed": false, "refusals": [{ "block": null, "pointer": "/surface", "reason": "the surface must be a JSON object" }] }).to_string();
+            return json!({ "passed": false, "refusals": [{ "block": null, "pointer": "/surface", "code": "surface.not_object", "reason": "the surface must be a JSON object" }] }).to_string();
         }
     };
     // The tree's own checks run on a file its schema passed: a title alike, a selector that names nothing.
@@ -67,7 +68,8 @@ pub fn check(file: &str, surface: &str) -> String {
         // The type of every name a formula can read, for an editor and the scout (6.3).
         let doc: Value = serde_json::from_str(file).unwrap_or_default();
         let names = tree::read(&doc).map(|t| connection::typed_names(&doc, &t, &surface)).unwrap_or_default();
-        json!({ "passed": true, "names": names }).to_string()
+        // The file as it is saved, with the scout, the journal and the mission written in (build plan 6.7f).
+        json!({ "passed": true, "names": names, "file": connection::with_channels(&doc) }).to_string()
     } else {
         json!({ "passed": false, "refusals": refusals }).to_string()
     }
@@ -104,6 +106,12 @@ pub fn load(file: &str, saved: &str) -> String {
         }
         Err(refused) => {
             PROGRAM.with(|p| *p.borrow_mut() = None);
+            // Each as the host reads it: the block's number and the pointer where it has them, and why.
+            let refused: Vec<String> = refused.into_iter().map(|r| {
+                let block = r.block.map(|b| format!("{b}: ")).unwrap_or_default();
+                let at = if r.pointer.is_empty() { String::new() } else { format!("{}: ", r.pointer) };
+                format!("{block}{at}{}", r.reason)
+            }).collect();
             json!({ "rooms": [], "refused": refused }).to_string()
         }
     }

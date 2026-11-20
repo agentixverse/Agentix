@@ -1,0 +1,14 @@
+{/* Made by packages/spec/build.ts from the shape "connection", scout. Don't edit: run `bun run build` there. */}
+
+<ResponseField name="channel" type={"\"scout\""} required>
+  The scout's connection, under its fixed name: a block's question leaves by it, and the scout's tool calls arrive by it.
+</ResponseField>
+<ResponseField name="modifiers" type={"object"}>
+  CEL formulas run in order on data crossing this connection (`data` is the crossing value).
+  <Expandable title="fields">
+    <ResponseField name="in" type={"string[]"}>
+    </ResponseField>
+    <ResponseField name="out" type={"string[]"}>
+    </ResponseField>
+  </Expandable>
+</ResponseField>

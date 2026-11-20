@@ -80,6 +80,5 @@ pub fn turn(run: &mut Run, id: NodeId) -> Act {
         let shell = ListenShell { header: ShellHeader::default(), keep: vec![] };
         shell.turn(&view)
     };
-    run.outbox.extend(turned.notes);
-    turned.act
+    run.noted(id, turned)
 }

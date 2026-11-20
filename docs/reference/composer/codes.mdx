@@ -11,11 +11,16 @@ Every refusal at save (`composer.refusal`) and every composer error at run (`blo
 |---|---|---|
 | `file.not_json` | The strategy file is not valid JSON | Fix the JSON syntax error |
 | `file.schema` | The file fails `strategy.schema.json` | Fix the field or shape named at `pointer` |
+| `surface.not_object` | The surface handed to `check` is not a JSON object | Hand `check` the installed threads' surface as an object, or `{}` to check the file alone |
+| `save.unreadable` | The saved state handed to `load` is not valid save JSON | Pass the `save` object from the last commit, or empty for a fresh start |
+| `save.unknown_part` | The saved state names a block, mission, or coin that is not in the strategy file | Load the save with the strategy file that produced it |
+| `save.version` | The saved state carries an unsupported save version | Use a save produced by a compatible version of the composer |
 | `tree.duplicate_title` | Two blocks or groups share a normalized title | Give each block and group a unique title |
 | `tree.missing_id` | A block, group or branch has no `id` | Give it a stable id, set once when it is added and kept in the file |
 | `tree.duplicate_id` | Two nodes share an `id` | Give each node its own id |
 | `tree.too_many_nodes` | The tree has more than 500 blocks and groups | Split or simplify the strategy tree |
 | `tree.too_deep` | A block or group sits deeper than 12 levels | Flatten nested groups |
+| `tree.nested_each` | A group runs `each` inside another group that already runs `each` | Remove the inner `each` |
 | `tree.if_no_else` | An `if` group does not end in an unguarded `else` branch | Add a final branch with no `guard` |
 | `tree.if_early_else` | A non-final branch of an `if` group has no `guard` | Add a `guard` to every branch except the last |
 | `expect.normal_over_limit` | `expect.<measure>.normal` exceeds `limit` | Lower `normal` or raise `limit` |
@@ -74,9 +79,14 @@ Every refusal at save (`composer.refusal`) and every composer error at run (`blo
 | `connection.bad_when` | A function's `when` does not name a room connection | Point `when` to a room connection |
 | `connection.wrong_kind` | `via`, `on`, `asks_scout`, or `each` names a missing or wrong-kind connection | Name a connection of the required kind |
 | `connection.each_no_assets` | `each` names a room with no asset lists | Give the room `assets` |
+| `connection.no_coins` | A connection over coins has an empty `assets` list at load | Give the connection at least one asset list |
+| `connection.each_no_coins` | A group runs `each` over a connection that does not cover coins | Point `each` at a room connection with `assets` |
+| `connection.needs_each` | A connection covers several coins, or a function runs over one, with no group running `each` over it | Add a group with `each` naming that connection |
 | `connection.scout_readonly` | `asks_scout` names a value not `set_by: scout` | Use a value with `set_by: "scout"` |
 | `connection.modifier_loop` | A connection's modifiers form a dependency cycle | Remove the cycle between connection modifiers |
-| `connection.modifier_mismatch` | An `out` modifier's output type does not fit its connection's schema | Return a value matching the connection's `out` schema |
+| `connection.modifier_mismatch` | What a connection's last `out` modifier gives doesn't fit what its receiver takes: by type at save, by value at run, where it is the block's error and nothing is sent; or what the scout's or the mission's `in` modifiers give doesn't read as that connection's event | Return a value that fits the receiver's schema: the venue's order, the tool's input, or the scout's or the journal's entry |
+| `connection.modifier_failed` | A modifier fails at run (it can't give a value): on the way out the block fails and nothing is sent, and a function's call isn't made; on the way in the connection can't say this cycle | Guard what the modifier reads, as in any formula |
+| `connection.fixed_name` | `scout`, `journal` or `mission` names a connection of another kind, or a `channel` connection sits under another name | Write the scout, the journal and the mission as `{ "channel": "<name>" }` under their own names, and give other connections other names |
 | `trade.missing_assets` | A trade connection has no `assets` and is not under `each` | Set `assets` or place the order under `each` |
 | `trade.duplicate_assets` | A trade connection sets `assets` while under `each` | Remove `assets` when under `each` |
 | `trade.bad_spot_assets` | A spot order under `each` gets an asset list of length other than 2 | Use `[base, quote]` pairs for spot |

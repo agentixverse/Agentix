@@ -19,6 +19,7 @@
 //! connections.mdx rules 8, 10 and 12; context/build-plan.md, 6.6a "Finished shape".
 use crate::block::{self, CoinCopy, Mission, Reply, Step};
 use crate::connection::{self, Connection};
+use crate::file::Refusal;
 use crate::formula::{self};
 use crate::group;
 use crate::instance::{AskStatus, Fill, Instance, Instances, OpenAsk};
@@ -166,9 +167,6 @@ struct Save {
     outbox: Vec<Ask>,
     #[serde(default)]
     answers: BTreeMap<String, Held>,
-    /// Each trade connection's door answers (newest first, with arrival time), keyed by `conn` or `conn@coin`.
-    #[serde(default)]
-    trade_answers: BTreeMap<String, (Vec<Json>, i64)>,
     /// Each `wake: all` connection's last closed round's `time` (connections rule 9), so a reload doesn't open it again.
     #[serde(default)]
     closed: BTreeMap<String, f64>,
@@ -183,7 +181,6 @@ struct SaveRef<'a> {
     now: i64,
     outbox: &'a [Ask],
     answers: &'a BTreeMap<String, Held>,
-    trade_answers: &'a BTreeMap<String, (Vec<Json>, i64)>,
     closed: &'a BTreeMap<String, f64>,
 }
 
@@ -192,11 +189,14 @@ struct SaveRef<'a> {
 pub type Snapshot = Rc<BTreeMap<String, Rc<Row>>>;
 
 /// One coin of a connection over several coins: its word, its room, its list, and its four names as the snapshot
-/// gives them (or why it can't say). Shared: a cycle makes each coin's names once, for its gather and its copies.
+/// gives them (`raw`) and as its `in` modifiers give them (`names`), or why it can't say. Shared: a cycle makes each
+/// coin's names once, for its gather and its copies.
+#[derive(Clone)]
 pub struct CoinOf {
     pub(crate) word: String,
     pub(crate) room: String,
     assets: Json,
+    raw: Result<Rc<Json>, String>,
     pub(crate) names: Result<Rc<Json>, String>,
 }
 
@@ -213,8 +213,9 @@ struct Cycle {
     woke: BTreeSet<String>,
     /// Each connection over several coins, coin by coin: made by the gather, which every cycle runs.
     coins: Rc<BTreeMap<String, Vec<CoinOf>>>,
-    /// The door's answers, for the blocks that wait on them.
+    /// The door's answers, for the blocks that wait on them, and the trade connections they came on: their readers run.
     replies: Vec<Reply>,
+    answered: BTreeSet<String>,
     /// The tool calls out, each with its deadline in milliseconds. A function over a set of coins is called once with
     /// `{ jobs }`; its answers are keyed `function@word`, one for each coin.
     calls: Vec<Call>,
@@ -248,6 +249,7 @@ impl Cycle {
             woke: BTreeSet::new(),
             coins: Rc::default(),
             replies: vec![],
+            answered: BTreeSet::new(),
             calls: vec![],
             due: BTreeMap::new(),
             job_words: BTreeMap::new(),
@@ -284,8 +286,8 @@ pub struct Program {
     programs: formula::Programs,
     /// The functions' answers, held per job (rule 5): replaced when a new answer arrives, kept while nothing new comes.
     answers: BTreeMap<String, Held>,
-    /// Each trade connection's door answers (newest first, with arrival time), keyed by `conn` or `conn@coin`.
-    trade_answers: BTreeMap<String, (Vec<Json>, i64)>,
+    /// The connections in the order their `in` modifiers read each other (connections::reading_order).
+    order: Vec<String>,
     /// The connections a group runs `each` over: a formula outside a copy reads each of them as every coin together.
     each_over: BTreeSet<String>,
     /// The names a block outside every copy reads: only these are built as every coin together, so a strategy with no
@@ -312,27 +314,27 @@ pub struct Rounds {
 impl Program {
     /// Reads the file, and the save of the last commit (`Json::Null` for a program that starts now). Each refusal
     /// names its part; the file runs nowhere it is refused. `all` is built later (6.6b).
-    pub fn load(file: &Json, saved: &Json) -> Result<Program, Vec<String>> {
+    pub fn load(file: &Json, saved: &Json) -> Result<Program, Vec<Refusal>> {
         // Repeat check's file-only validation. The host must still check the installed surface at deployment (6.8b).
         let checked: Json = serde_json::from_str(&crate::check(&file.to_string(), "{}"))
             .expect("check returns JSON");
         if checked["passed"] != true {
-            let mut errors: Vec<String> = checked["refusals"].as_array().into_iter().flatten().map(|r| {
-                let block = r["block"].as_str().map(|b| format!("{b}: ")).unwrap_or_default();
-                format!("{block}{}: {}", r["pointer"].as_str().unwrap_or(""), r["reason"].as_str().unwrap_or("refused"))
+            let text = |r: &Json, k: &str| r[k].as_str().unwrap_or_default().to_string();
+            let mut errors: Vec<Refusal> = checked["refusals"].as_array().into_iter().flatten().map(|r| {
+                Refusal { block: r["block"].as_str().map(str::to_string), pointer: text(r, "pointer"), code: text(r, "code"), reason: text(r, "reason") }
             }).collect();
             if let Some(tree) = tree::read(file) {
                 errors.extend(refusals(&tree, &connection::connection_shells(file, &tree, &Json::Null)));
             }
             return Err(errors);
         }
-        let tree = tree::read(file).ok_or_else(|| vec!["the file has no tree".to_string()])?;
+        let tree = tree::read(file).ok_or_else(|| vec![refused("file.schema", "/tree", "the file has no tree".into())])?;
         let connections = connection::read(file);
         let conn_shells = connection::connection_shells(file, &tree, &Json::Null);
         let programs = formula::Programs::default();
-        let refused = refusals(&tree, &conn_shells);
-        if !refused.is_empty() {
-            return Err(refused);
+        let cant_run = refusals(&tree, &conn_shells);
+        if !cant_run.is_empty() {
+            return Err(cant_run);
         }
         for shell in conn_shells.values() {
             for text in &shell.header().programs {
@@ -347,12 +349,13 @@ impl Program {
         let mut save: Save = if saved.is_null() {
             Save { version: 2, ..Default::default() }
         } else {
-            serde_json::from_value(saved.clone()).map_err(|e| vec![format!("the saved state isn't readable: {e}")])?
+            serde_json::from_value(saved.clone()).map_err(|e| vec![refused("save.unreadable", "", format!("the saved state isn't readable: {e}"))])?
         };
+        let unknown = |errors: Vec<String>| errors.into_iter().map(|why| refused("save.unknown_part", "", why)).collect::<Vec<_>>();
         match save.version {
-            1 => migrate_v1(&tree, &mut save)?,
-            2 => validate_groups(&tree, &save)?,
-            v => return Err(vec![format!("unsupported save version {v}")]),
+            1 => migrate_v1(&tree, &mut save).map_err(unknown)?,
+            2 => validate_groups(&tree, &save).map_err(unknown)?,
+            v => return Err(vec![refused("save.version", "", format!("unsupported save version {v}"))]),
         }
         let reads = references(file, &tree, &programs);
         let mut outside_reads = BTreeSet::new();
@@ -379,6 +382,7 @@ impl Program {
             }
         }
         let each_over = crate::connection::coin_sets_run_each(&tree);
+        let order = connection::reading_order(&connections);
         Ok(Program {
             file: file.clone(),
             tree,
@@ -397,7 +401,7 @@ impl Program {
             last_names: BTreeMap::new(),
             programs,
             answers: save.answers,
-            trade_answers: save.trade_answers,
+            order,
             each_over,
             outside_reads,
             refused: None,
@@ -627,20 +631,54 @@ impl Program {
             cycle.notes.push(format!("{} error ({}): {}", c.connection, err.kind, err.message));
             return;
         }
+        // What arrives on the scout's or the mission's connection passes its `in` modifiers first (modifiers rule 1), reading
+        // the names as the last pass saw them. What they give is read as that connection's event; one they can't give, or that
+        // doesn't read as one, is an error on the connection, and the event isn't run (modifiers rule 3).
+        let mut c = c;
+        if let Some(conn) = self.connections.get(&c.connection).filter(|k| matches!(k.kind, connection::Kind::Channel { .. }) && !k.modifiers.in_mods.is_empty()) {
+            let mut scope = self.last_names.clone();
+            for (k, v) in &self.connections {
+                if let connection::Kind::Value { is: Some(val), .. } = &v.kind {
+                    scope.entry(k.clone()).or_insert_with(|| val.clone());
+                }
+            }
+            let mut view = crate::shell::ShellView::for_connection(&self.file, &self.tree, &self.programs, &self.connections, self.now);
+            view.names = Some(&scope);
+            let arrived = c.body.take().unwrap_or(Json::Null);
+            let given = connection::apply_modifiers(&conn.modifiers.in_mods, &view, arrived, &mut cycle.notes, &c.connection, "in")
+                .map_err(|why| ("connection.modifier_failed", why))
+                .and_then(|body| match connection::channel_in(&c.connection).and_then(|schema| connection::fits(&schema, &body)) {
+                    Some(why) => Err(("connection.modifier_mismatch", why)),
+                    None => Ok(body),
+                });
+            match given {
+                Ok(body) => c.body = Some(body),
+                Err((code, why)) => {
+                    cycle.notes.push(format!("{}: {code}: what its in modifiers give can't be run, so the event {} isn't: {why}", c.connection, c.id));
+                    return;
+                }
+            }
+        }
         match c.connection.as_str() {
             "mission" => {
-                let mission = c.body.as_ref().and_then(|b| b.get("mission")).and_then(Json::as_i64).unwrap_or(0);
+                let mission = c.body.as_ref().and_then(|b| b.get("mission")).and_then(whole).unwrap_or(0);
+                let notes = std::mem::take(&mut cycle.notes);
                 *cycle = self.mission(MissionEvent { id: c.id, mission });
+                cycle.notes = notes;
             }
             "scout" => {
                 let body = c.body.unwrap_or(Json::Null);
                 match serde_json::from_value::<ToolEvent>(json!({
                     "id": c.id,
-                    "mission": body.get("mission").cloned().unwrap_or(json!(0)),
+                    "mission": body.get("mission").and_then(whole).unwrap_or(0),
                     "tool": body.get("tool").cloned().unwrap_or(json!("read")),
                     "input": body.get("input").cloned().unwrap_or(json!({})),
                 })) {
-                    Ok(e) => *cycle = self.agent(e),
+                    Ok(e) => {
+                        let notes = std::mem::take(&mut cycle.notes);
+                        *cycle = self.agent(e);
+                        cycle.notes = notes;
+                    }
                     Err(e) => cycle.notes.push(format!("scout event unreadable: {e}")),
                 }
             }
@@ -666,7 +704,7 @@ impl Program {
     /// waits on it, so every fill counts toward the holding of the coin it trades (order rule 10; 6.6a "holdings worked out from
     /// its own door events"). It also goes to the block, or the `if`'s close, that waits on it (overview rule 19).
     fn door_into(&mut self, cycle: &mut Cycle, conn_name: &str, d: DoorEvent) {
-        // Record the door answer on the trade connection (newest first, up to 64 items) for `TradeShell::value`.
+        // The answer as its mission's blocks read it on the trade connection (data-plane rule 3): only that mission's.
         let mut item = json!({ "ask": d.ask, "status": d.status });
         if let Some(f) = &d.filled {
             item["filled"] = json!(f);
@@ -674,10 +712,7 @@ impl Program {
         if let Some(r) = &d.reason {
             item["reason"] = json!(r);
         }
-        let entry = self.trade_answers.entry(conn_name.to_string()).or_insert_with(|| (vec![], self.now));
-        entry.0.insert(0, item);
-        entry.0.truncate(64);
-        entry.1 = self.now;
+        cycle.answered.insert(conn_name.to_string());
 
         let recorded = (!d.ask.is_empty())
             .then(|| self.instances.iter().find(|(_, inst)| inst.asks.contains_key(&d.ask)).map(|(id, _)| *id))
@@ -691,14 +726,25 @@ impl Program {
             }).flatten()
         });
         let Some(mission) = owner else {
-            // Unsolicited fill (no ask made, carrying coin + side + filled): still changes the holding.
+            // A fill no ask made (a kill's close, a sale on the venue's own site, a reconciliation): it arrives on the trade
+            // connection by coin, and changes the holding of the mission that holds that coin (data-plane rule 4). With no
+            // such mission, or more than one, it can't say whose it is, and it is refused by name rather than guessed.
             if let (Some(filled), Some(coin), Some(side)) = (&d.filled, &d.coin, &d.side) {
-                if let Some((&m_id, inst)) = self.instances.iter_mut().next() {
-                    let fill_id = if d.ask.is_empty() { d.id.clone() } else { d.ask.clone() };
-                    inst.fills.insert(fill_id, Fill { side: side.clone(), filled: filled.clone(), coin: coin.clone(), block: String::new(), block_id: None });
-                    cycle.notes.push(format!("unsolicited fill on {coin} ({side} {filled}) recorded in mission {m_id}"));
-                    return;
+                let holders: Vec<i64> = self.instances.iter().filter(|(_, inst)| inst.holds_of(coin) == Ok(true)).map(|(id, _)| *id).collect();
+                let label = connection::label_of_word(coin);
+                match holders.as_slice() {
+                    [m_id] => {
+                        let inst = self.instances.get_mut(m_id).expect("found above");
+                        let fill_id = if d.ask.is_empty() { d.id.clone() } else { d.ask.clone() };
+                        inst.fills.insert(fill_id, Fill { side: side.clone(), filled: filled.clone(), coin: coin.clone(), block: String::new(), block_id: None });
+                        let key = if inst.mission.coins.contains_key(coin) { format!("{conn_name}@{coin}") } else { conn_name.to_string() };
+                        inst.answered(key, item, self.now);
+                        cycle.notes.push(format!("a fill no ask made on {label} ({coin}: {side} {filled}): recorded in mission {m_id}, which holds it"));
+                    }
+                    [] => cycle.notes.push(format!("a fill no ask made on {label} ({coin}: {side} {filled}): no mission holds {coin}, so it isn't recorded")),
+                    many => cycle.notes.push(format!("a fill no ask made on {label} ({coin}: {side} {filled}): missions {many:?} all hold {coin}, so it can't say whose it is, and it isn't recorded")),
                 }
+                return;
             }
             cycle.notes.push(format!("{} answered {:?}, and no block waits on that answer: no ask of a mission has that id", d.ask, d.status));
             return;
@@ -710,6 +756,17 @@ impl Program {
         };
         let inst = self.instances.get_mut(&mission).expect("found above");
         let coin = inst.asks.get(&d.ask).map(|a| a.coin.clone()).unwrap_or_default();
+        // A copy's blocks read their own coin's answers; outside every copy, the connection's (connections rule 10).
+        let copy_coin = match (inst.asks.get(&d.ask), inst.mission.closes.get(&d.ask)) {
+            (Some(open), _) => open.block.split_once('@').map(|(_, word)| word.to_string()),
+            (None, Some(close)) => (!close.assets.is_null()).then(|| close.coin.clone()),
+            (None, None) => inst.mission.coins.iter().find(|(_, c)| c.blocks.values().any(|p| p.out.as_ref().is_some_and(|o| o.id == d.ask))).map(|(word, _)| word.clone()),
+        };
+        let key = match copy_coin {
+            Some(word) => format!("{conn_name}@{word}"),
+            None => conn_name.to_string(),
+        };
+        inst.answered(key, item, self.now);
         // What leaves a holding without its stop, for the report (decision 50): a stop the door refused or failed, whatever its
         // catch, and a late fill on an entry whose deadline had passed, so its stop never ran.
         if let Some(open) = inst.asks.get(&d.ask) {
@@ -779,20 +836,75 @@ impl Program {
     /// function over a set of coins is called once, with one job per coin that has a new message (rule 12). A
     /// function whose input can't say makes no call, and its readers can't say. No calls: straight to the pass.
     fn gather(&mut self, mut cycle: Cycle) -> Answer {
-        cycle.coins = Rc::new(crate::profile::span("coins", || self.coins_of(&cycle.snapshot, cycle.now)));
-        let coins = Rc::clone(&cycle.coins);
+        let mut coins = crate::profile::span("coins", || self.coins_of(&cycle.snapshot, cycle.now));
         // With no woken function there is nothing to gather; build names once in finish instead.
         if !self.conn_shells.values().any(|s| s.would_gather(&cycle.woke)) {
+            cycle.coins = Rc::new(coins);
             return self.finish(cycle);
         }
-        let names = crate::profile::span("names", || self.names(&cycle.snapshot, &coins, cycle.now, &cycle.event, &cycle.missed, &mut Vec::new()));
+        // The trace keeps the modifiers' lines of the names the pass reads, made in `finish`.
+        let names = crate::profile::span("names", || self.names(&cycle.snapshot, &mut coins, cycle.now, &cycle.event, &cycle.missed, &mut Vec::new()));
+        cycle.coins = Rc::new(coins);
+        let coins = Rc::clone(&cycle.coins);
         for (name, shell) in &self.conn_shells {
             let mut view = crate::shell::ShellView::for_connection(&self.file, &self.tree, &self.programs, &self.connections, cycle.now);
             view.woke = Some(&cycle.woke);
             view.fresh = Some(&cycle.fresh);
             view.coins = Some(&coins);
             view.names = Some(&names);
-            for call in shell.gather(&view) {
+            for mut call in shell.gather(&view) {
+                // What leaves for the tool passes the connection's `out` modifiers, job by job (modifiers rule 1). A job they
+                // can't give isn't sent, and its readers can't say this cycle.
+                if let Some(conn) = self.connections.get(name).filter(|c| !c.modifiers.out_mods.is_empty()) {
+                    let out = |input: Json, notes: &mut Vec<String>| connection::apply_modifiers(&conn.modifiers.out_mods, &view, input, notes, name, "out");
+                    if call.job_words.is_empty() {
+                        match out(call.input.clone(), &mut cycle.notes) {
+                            Ok(input) => call.input = input,
+                            Err(why) => {
+                                cycle.notes.push(format!("{name}: connection.modifier_failed: its out modifiers failed, so the call isn't made: {why}"));
+                                cycle.missed.insert(name.clone());
+                                continue;
+                            }
+                        }
+                    } else {
+                        let (mut words, mut jobs) = (vec![], vec![]);
+                        let given = call.input["jobs"].as_array().cloned().unwrap_or_default();
+                        let when = match &conn.kind {
+                            connection::Kind::Function { when, .. } => Some(when.as_str()),
+                            _ => None,
+                        };
+                        for (word, job) in call.job_words.iter().zip(given) {
+                            let mut coin_names = names.clone();
+                            if let Some(w) = when {
+                                if let Some(coin) = coins.get(w).and_then(|set| set.iter().find(|c| c.word == *word)) {
+                                    if let Ok(record) = &coin.names {
+                                        coin_names.insert(w.to_string(), record.as_ref().clone());
+                                    }
+                                }
+                            }
+                            let mut coin_view = crate::shell::ShellView::for_connection(&self.file, &self.tree, &self.programs, &self.connections, cycle.now);
+                            coin_view.woke = Some(&cycle.woke);
+                            coin_view.fresh = Some(&cycle.fresh);
+                            coin_view.coins = Some(&coins);
+                            coin_view.names = Some(&coin_names);
+                            match connection::apply_modifiers(&conn.modifiers.out_mods, &coin_view, job, &mut cycle.notes, name, "out") {
+                                Ok(job) => {
+                                    words.push(word.clone());
+                                    jobs.push(job);
+                                }
+                                Err(why) => {
+                                    cycle.notes.push(format!("{name}@{word}: connection.modifier_failed: its out modifiers failed, so its job isn't sent: {why}"));
+                                    cycle.missed.insert(format!("{name}@{word}"));
+                                }
+                            }
+                        }
+                        if jobs.is_empty() {
+                            continue;
+                        }
+                        call.job_words = words;
+                        call.input = json!({ "jobs": jobs });
+                    }
+                }
                 if !call.job_words.is_empty() {
                     cycle.job_words.insert(name.clone(), call.job_words);
                 }
@@ -817,10 +929,21 @@ impl Program {
     /// The pass and the commit. Every mission runs once, in the order they started, on the one snapshot. Then each
     /// room that had a new message posts it, the outbox is taken, and the save and the trace are made.
     fn finish(&mut self, mut cycle: Cycle) -> Answer {
-        let coins = Rc::clone(&cycle.coins);
-        let names = Rc::new(crate::profile::span("names", || self.names(&cycle.snapshot, &coins, cycle.now, &cycle.event, &cycle.missed, &mut cycle.notes)));
-        let route = crate::profile::span("route", || self.route(&names));
-        let copies = Rc::new(crate::profile::span("copies", || self.copies(&coins, &cycle)));
+        let mut coins = Rc::try_unwrap(std::mem::take(&mut cycle.coins)).unwrap_or_else(|shared| (*shared).clone());
+        let names = Rc::new(crate::profile::span("names", || self.names(&cycle.snapshot, &mut coins, cycle.now, &cycle.event, &cycle.missed, &mut cycle.notes)));
+        let coins = Rc::new(coins);
+        cycle.coins = Rc::clone(&coins);
+        let mut route = crate::profile::span("route", || self.route(&names));
+        // A trade connection's answers are each mission's own, so they aren't among the names the route compares: every block
+        // that reads a connection the door answered on runs.
+        for name in &cycle.answered {
+            if let Some(blocks) = self.listeners.get(name) {
+                route.extend(blocks.iter().cloned());
+            }
+        }
+        let mut copy_notes = vec![];
+        let copies = Rc::new(crate::profile::span("copies", || self.copies(&coins, &cycle, &names, &mut copy_notes)));
+        cycle.notes.extend(copy_notes);
         let mut lines = vec![];
         let mut outbox = vec![];
         let mut close_failed = vec![];
@@ -829,14 +952,21 @@ impl Program {
             let tool = crate::channel::name_of(call.tool);
             outbox.push(Ask { id: format!("scout.{}.{tool}.{}", cycle.event, call.mission), mission: call.mission, block: "-".into(), block_id: None, to: TO_SCOUT.into(), body: crate::channel::missing_mission(call) });
         }
+        let (instances, mut notes) = (std::mem::take(&mut self.instances), vec![]);
+        let owns: BTreeMap<_, _> = instances.iter().map(|(id, inst)| (*id, self.own_names(inst, &names, cycle.now, &mut notes))).collect();
+        self.instances = instances;
+        cycle.notes.extend(notes);
         for inst in self.instances.values_mut() {
             let before = crate::profile::span("clone", || inst.mission.clone());
+            let (own, own_by) = owns.get(&inst.mission.id).cloned().unwrap_or_default();
             let holds = inst.holds();
             let (holds_by, in_flight_by) = (inst.holds_by(), inst.in_flight_by());
             let mut step = Step {
                 event: cycle.event.clone(),
                 now: cycle.now,
                 names: Rc::clone(&names),
+                own,
+                own_by,
                 new: cycle.new.clone(),
                 replies: replies_of(&inst.mission, &cycle.replies),
                 coins: Rc::clone(&copies),
@@ -924,58 +1054,7 @@ impl Program {
                 let connection = body["content"]["connection"].as_str().unwrap_or_default().to_string();
                 outbox.push(Ask { id: format!("journal.{}.connection.missed.{}.{connection}.{i}", cycle.event, inst.mission.id), mission: inst.mission.id, block: connection, block_id: None, to: TO_JOURNAL.into(), body: body.clone() });
             }
-            let mut modified_notes = vec![];
-            let mut kept_asks = vec![];
-            for mut ask in passed.outbox {
-                if is_door_to(&ask.to) {
-                    if let Some(conn) = self.connections.get(&ask.to) {
-                        if !conn.modifiers.out_mods.is_empty() {
-                            if let Some(asked) = ask.body.get("order").cloned() {
-                                let mut view = crate::shell::ShellView::for_connection(&self.file, &self.tree, &self.programs, &self.connections, cycle.now);
-                                view.names = Some(&names);
-                                match connection::apply_modifiers(&conn.modifiers.out_mods, &view, asked.clone(), &mut cycle.notes, &ask.to, "out")
-                                    .and_then(|sent| {
-                                        block::order::numbers_only_changed(&asked, &sent)?;
-                                        block::order::validate_composer_order(&sent)?;
-                                        block::order::validate_resolved(&sent)?;
-                                        Ok(sent)
-                                    }) {
-                                    Ok(sent) => {
-                                        if sent != asked {
-                                            ask.body["order"] = sent.clone();
-                                            modified_notes.push(Ask {
-                                                id: format!("journal.{}.order.modified.{}", cycle.event, ask.id),
-                                                mission: ask.mission,
-                                                block: ask.block.clone(),
-                                                block_id: ask.block_id.clone(),
-                                                to: TO_JOURNAL.into(),
-                                                body: json!({
-                                                    "type": "order.modified",
-                                                    "content": {
-                                                        "block": ask.block,
-                                                        "id": ask.block_id,
-                                                        "connection": ask.to,
-                                                        "ask": ask.id,
-                                                        "asked": asked,
-                                                        "sent": sent,
-                                                    }
-                                                }),
-                                            });
-                                        }
-                                    }
-                                    Err(why) => {
-                                        cycle.notes.push(format!("{} out modifier error: {why}", ask.to));
-                                        continue;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                kept_asks.push(ask);
-            }
-            outbox.extend(kept_asks);
-            outbox.extend(modified_notes);
+            outbox.extend(passed.outbox);
             close_failed.extend(passed.close_failed);
             cycle.notes.extend(passed.trace);
         }
@@ -1020,33 +1099,87 @@ impl Program {
     /// answer, each written value, and the `event` being run. A connection that can't say has no name, so a formula
     /// reading it can't say either. A connection over several coins has no name of its own: a group under `each` gives
     /// each of its copies the coin's names (`copies`).
-    fn names(&self, snapshot: &Snapshot, coins: &BTreeMap<String, Vec<CoinOf>>, now: i64, event: &str, missed: &BTreeSet<String>, _notes: &mut Vec<String>) -> BTreeMap<String, Json> {
+    ///
+    /// Each connection's `in` modifiers run here, in the order they read each other, so a modifier reads the names before
+    /// it as their own modifiers gave them (modifiers rules 1, 2 and 4). A coin's record is modified coin by coin, so a
+    /// copy reads its coin's modified record, and a block outside every copy the list of them. The trace shows each
+    /// modifier's input and output (modifiers rule 6). The trade connections' answers are each mission's (`own_names`).
+    fn names(&self, snapshot: &Snapshot, coins: &mut BTreeMap<String, Vec<CoinOf>>, now: i64, event: &str, missed: &BTreeSet<String>, notes: &mut Vec<String>) -> BTreeMap<String, Json> {
         let mut out = BTreeMap::from([("event".to_string(), json!({ "id": event, "time": now }))]);
-        let mut view = crate::shell::ShellView::for_connection(&self.file, &self.tree, &self.programs, &self.connections, now);
-        view.snapshot = Some(snapshot);
-        view.coins = Some(coins);
-        view.answers = Some(&self.answers);
-        view.trade_answers = Some(&self.trade_answers);
-        view.missed = Some(missed);
-        view.each_over = Some(&self.each_over);
-        view.outside_reads = Some(&self.outside_reads);
-        for (name, shell) in &self.conn_shells {
-            if let Some(mut v) = shell.value(&view, None) {
-                if let Some(conn) = self.connections.get(name) {
-                    if !conn.modifiers.in_mods.is_empty() {
-                        let mut mview = crate::shell::ShellView::for_connection(&self.file, &self.tree, &self.programs, &self.connections, now);
-                        mview.names = Some(&out);
-                        if let Ok(modified) = connection::apply_modifiers(&conn.modifiers.in_mods, &mview, v, &mut Vec::new(), name, "in") {
-                            v = modified;
-                        } else {
-                            continue;
-                        }
-                    }
+        for name in &self.order {
+            let Some(shell) = self.conn_shells.get(name) else { continue };
+            let mods = self.connections.get(name).map(|c| c.modifiers.in_mods.as_slice()).unwrap_or_default();
+            // A room over several coins: each coin's record, through the modifiers, from what the snapshot gives.
+            if let Some(of) = coins.get_mut(name) {
+                for coin in of.iter_mut() {
+                    coin.names = match &coin.raw {
+                        Ok(raw) if !mods.is_empty() => self.modify_in(name, mods, &out, (**raw).clone(), now, notes).map(Rc::new),
+                        other => other.clone(),
+                    };
                 }
+            }
+            let mut view = crate::shell::ShellView::for_connection(&self.file, &self.tree, &self.programs, &self.connections, now);
+            view.snapshot = Some(snapshot);
+            view.coins = Some(coins);
+            view.answers = Some(&self.answers);
+            view.missed = Some(missed);
+            view.each_over = Some(&self.each_over);
+            view.outside_reads = Some(&self.outside_reads);
+            let Some(v) = shell.value(&view, None) else { continue };
+            let v = if mods.is_empty() || shell.coins().is_some() {
+                // A coin set's records were modified coin by coin, above.
+                Ok(v)
+            } else if shell.copy_over().is_some_and(|w| self.each_over.contains(w)) {
+                // A function over a set a group runs `each` over: one answer per coin, each through the modifiers.
+                v.as_array().cloned().unwrap_or_default().into_iter().map(|one| self.modify_in(name, mods, &out, one, now, notes)).collect::<Result<Vec<_>, _>>().map(Json::Array)
+            } else {
+                self.modify_in(name, mods, &out, v, now, notes)
+            };
+            if let Ok(v) = v {
                 out.insert(name.clone(), v);
             }
         }
         out
+    }
+
+    /// A value arriving on a connection, through its `in` modifiers in order, each line in the trace. `Err` is why it can't
+    /// say: arriving data has no block to fail (modifiers rule 3).
+    fn modify_in(&self, name: &str, mods: &[String], names: &BTreeMap<String, Json>, value: Json, now: i64, notes: &mut Vec<String>) -> Result<Json, String> {
+        let mut view = crate::shell::ShellView::for_connection(&self.file, &self.tree, &self.programs, &self.connections, now);
+        view.names = Some(names);
+        connection::apply_modifiers(mods, &view, value, notes, name, "in").map_err(|why| {
+            notes.push(format!("{name}: connection.modifier_failed: its in modifiers failed, so it can't say: {why}"));
+            why
+        })
+    }
+
+    /// A mission's own names (missions rule 8): each trade connection's door answers to it, through the connection's `in`
+    /// modifiers, outside every copy and for each copy's coin.
+    fn own_names(&self, inst: &Instance, names: &BTreeMap<String, Json>, now: i64, notes: &mut Vec<String>) -> (BTreeMap<String, Json>, BTreeMap<String, BTreeMap<String, Json>>) {
+        let (mut own, mut own_by) = (BTreeMap::new(), BTreeMap::<String, BTreeMap<String, Json>>::new());
+        if inst.answers.is_empty() {
+            return (own, own_by);
+        }
+        let mut view = crate::shell::ShellView::for_connection(&self.file, &self.tree, &self.programs, &self.connections, now);
+        view.trade_answers = Some(&inst.answers);
+        for name in &self.order {
+            let Some(conn) = self.connections.get(name).filter(|c| matches!(c.kind, connection::Kind::Trade { .. })) else { continue };
+            let Some(shell) = self.conn_shells.get(name) else { continue };
+            let mods = conn.modifiers.in_mods.as_slice();
+            let mut seen = names.clone();
+            seen.extend(own.clone());
+            let modified = |v: Json, notes: &mut Vec<String>| if mods.is_empty() { Ok(v) } else { self.modify_in(name, mods, &seen, v, now, notes) };
+            let words: Vec<String> = inst.answers.keys().filter_map(|k| k.strip_prefix(&format!("{name}@")).map(str::to_string)).collect();
+            for word in words {
+                if let Some(Ok(v)) = shell.value(&view, Some(&word)).map(|v| modified(v, notes)) {
+                    own_by.entry(word).or_default().insert(name.clone(), v);
+                }
+            }
+            if let Some(Ok(v)) = shell.value(&view, None).map(|v| modified(v, notes)) {
+                own.insert(name.clone(), v);
+            }
+        }
+        (own, own_by)
     }
 
     /// Each coin of each connection over several coins: its word, room and list, and its four names.
@@ -1059,7 +1192,10 @@ impl Program {
             }
             let coins = pairs
                 .into_iter()
-                .map(|(room, list)| CoinOf { word: connection::word_of(&list), names: room_names(snapshot, &room, now).map(Rc::new), room, assets: list })
+                .map(|(room, list)| {
+                    let raw = room_names(snapshot, &room, now).map(Rc::new);
+                    CoinOf { word: connection::word_of(&list), names: raw.clone(), raw, room, assets: list }
+                })
                 .collect();
             out.insert(name.clone(), coins);
         }
@@ -1068,7 +1204,8 @@ impl Program {
 
     /// The copies a pass gives: for each connection over several coins, each coin's own names, which are its four
     /// names as the snapshot gives them and the answer of each function over the connection (for that coin).
-    fn copies(&self, coins: &BTreeMap<String, Vec<CoinOf>>, cycle: &Cycle) -> BTreeMap<String, Vec<Rc<CoinCopy>>> {
+    fn copies(&self, coins: &BTreeMap<String, Vec<CoinOf>>, cycle: &Cycle, shared: &BTreeMap<String, Json>, notes: &mut Vec<String>) -> BTreeMap<String, Vec<Rc<CoinCopy>>> {
+        let notes = std::cell::RefCell::new(notes);
         let mut view = crate::shell::ShellView::for_connection(&self.file, &self.tree, &self.programs, &self.connections, cycle.now);
         view.answers = Some(&self.answers);
         view.missed = Some(&cycle.missed);
@@ -1082,11 +1219,19 @@ impl Program {
                         if let Ok(record) = &coin.names {
                             names.insert(set.clone(), Rc::clone(record));
                         }
-                        for (name, shell) in &self.conn_shells {
-                            if shell.copy_over() != Some(set.as_str()) {
-                                continue;
-                            }
-                            if let Some(v) = shell.value(&view, Some(&coin.word)) {
+                        for name in &self.order {
+                            let Some(shell) = self.conn_shells.get(name).filter(|s| s.copy_over() == Some(set.as_str())) else { continue };
+                            let Some(v) = shell.value(&view, Some(&coin.word)) else { continue };
+                            // The function's `in` modifiers, on this coin's answer, reading the copy's names before it.
+                            let mods = self.connections.get(name).map(|c| c.modifiers.in_mods.as_slice()).unwrap_or_default();
+                            let v = if mods.is_empty() {
+                                Ok(v)
+                            } else {
+                                let mut seen: BTreeMap<String, Json> = shared.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+                                seen.extend(names.iter().map(|(k, v): (&String, &Rc<Json>)| (k.clone(), (**v).clone())));
+                                self.modify_in(name, mods, &seen, v, cycle.now, &mut notes.borrow_mut())
+                            };
+                            if let Ok(v) = v {
                                 names.insert(name.clone(), Rc::new(v));
                             }
                         }
@@ -1126,7 +1271,7 @@ impl Program {
     }
 
     fn save(&self, outbox: &[Ask]) -> Json {
-        serde_json::to_value(SaveRef { version: 2, missions: &self.instances, posted: &self.posted, now: self.now, outbox, answers: &self.answers, trade_answers: &self.trade_answers, closed: &self.rounds.closed }).expect("serializing the save must succeed; trap rather than overwrite the last good save")
+        serde_json::to_value(SaveRef { version: 2, missions: &self.instances, posted: &self.posted, now: self.now, outbox, answers: &self.answers, closed: &self.rounds.closed }).expect("serializing the save must succeed; trap rather than overwrite the last good save")
     }
 }
 
@@ -1145,6 +1290,11 @@ pub(crate) fn room_names(snapshot: &Snapshot, room: &str, now: i64) -> Result<Js
         names["age"] = Json::from((now - t) as f64);
     }
     Ok(names)
+}
+
+/// A mission's id as a number arrives: a number CEL gives is a decimal, and a whole one reads as the id (modifiers rule 1).
+fn whole(v: &Json) -> Option<i64> {
+    v.as_i64().or_else(|| v.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64))
 }
 
 /// The keys a call's answers are held under: `function` for one answer, `function@word` for each coin's job.
@@ -1199,44 +1349,50 @@ fn owning_block(mission: &Mission, ask: &str) -> Option<String> {
     waits(&mission.blocks).or_else(|| mission.coins.values().find_map(|coin| waits(&coin.blocks)))
 }
 
-/// Why a file can't run here, by its part. `all` is built in 6.6b. A group runs `each` only over a connection over
-/// several coins; a function over one is called once, as `{ jobs }`, so a group must run `each` over it (connections
-/// rule 12). A block outside a copy sees every coin together (connections rule 8).
-fn refusals(tree: &Tree<Node>, conn_shells: &BTreeMap<String, Box<dyn crate::shell::ConnectionShell>>) -> Vec<String> {
-    let mut refused = vec![];
+/// Why a file can't run here, by its part. A group runs `each` only over a connection over several coins; a function
+/// over one is called once, as `{ jobs }`, so a group must run `each` over it (connections rule 12). A block outside a copy
+/// sees every coin together (connections rule 8).
+fn refusals(tree: &Tree<Node>, conn_shells: &BTreeMap<String, Box<dyn crate::shell::ConnectionShell>>) -> Vec<Refusal> {
+    let mut out = vec![];
     for (name, shell) in conn_shells {
         if let Some(assets) = shell.coins() {
             if assets.is_empty() {
-                refused.push(format!("{name} has no coins to run a copy over"));
+                out.push(refused("connection.no_coins", &format!("/connections/{name}"), format!("{name} has no coins to run a copy over")));
             }
         }
     }
     let mut each_over = BTreeSet::new();
     for n in tree::in_order(tree) {
         let Some(over) = &n.value().each else { continue };
+        let at = format!("{}/each", n.value().pointer);
         if n.ancestors().any(|a| a.value().each.is_some()) {
-            refused.push(format!("{} runs each inside another each: nested copies are built later", n.value().number));
+            out.push(Refusal { block: Some(n.value().number.clone()), ..refused("tree.nested_each", &at, format!("{} runs each inside another each: nested copies are built later", n.value().number)) });
         }
         match conn_shells.get(over) {
             Some(shell) if shell.coins().is_some() => {
                 each_over.insert(over.clone());
             }
-            _ => refused.push(format!("{} runs each over {over}, which isn't a connection over several coins", n.value().number)),
+            _ => out.push(Refusal { block: Some(n.value().number.clone()), ..refused("connection.each_no_coins", &at, format!("{} runs each over {over}, which isn't a connection over several coins", n.value().number)) }),
         }
     }
     for (name, shell) in conn_shells {
         if let Some(assets) = shell.coins() {
             if assets.len() > 1 && !each_over.contains(name) {
-                refused.push(format!("{name} covers {} coins, which needs a group that runs each over it", assets.len()));
+                out.push(refused("connection.needs_each", &format!("/connections/{name}"), format!("{name} covers {} coins, which needs a group that runs each over it", assets.len())));
             }
         }
         if let Some(when) = shell.copy_over() {
             if conn_shells.get(when).and_then(|w| w.coins()).is_some_and(|a| a.len() > 1) && !each_over.contains(when) {
-                refused.push(format!("{name} is called over {when}, which covers several coins and no group runs each over"));
+                out.push(refused("connection.needs_each", &format!("/connections/{name}"), format!("{name} is called over {when}, which covers several coins and no group runs each over")));
             }
         }
     }
-    refused
+    out
+}
+
+/// A refusal at load, outside the tree: its code, where, and why.
+fn refused(code: &str, pointer: &str, reason: String) -> Refusal {
+    Refusal { block: None, pointer: pointer.to_string(), code: code.to_string(), reason }
 }
 
 /// The mission's record of its asks to the door, from one pass: each order or close it asked for, by its id, with the side and

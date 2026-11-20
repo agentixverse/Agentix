@@ -8,6 +8,9 @@
   <ResponseField name="names" type={"object"} required>
     Every name a formula in this file can read, by its path, such as `sol.latest.body.close`, each with its JSON Schema from the surface: each connection's `latest`, `range`, `as_of` and `age`, `self`, `event`, what each `$()` reads, and each block's store. What an editor and the scout complete and type-check from ([connections](/reference/composer/connections#the-type-of-every-name)).
   </ResponseField>
+  <ResponseField name="file" type={"object"} required>
+    The file as it is saved: as given, with the scout, the journal and the mission written into `connections` under their fixed names where it didn't have them ([the data plane](/reference/composer/data-plane#rules), rule 1).
+  </ResponseField>
 </Accordion>
 <Accordion title="refused">
   <ResponseField name="passed" type={"false"} required>

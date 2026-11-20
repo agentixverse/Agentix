@@ -269,6 +269,12 @@ pub struct Step {
     pub now: i64,
     /// Each connection's names (connections "The four names"). One that can't say is left out.
     pub names: Rc<BTreeMap<String, Value>>,
+    /// This mission's own names: each trade connection's door answers to it (missions rule 8), which no other mission reads.
+    #[serde(default)]
+    pub own: BTreeMap<String, Value>,
+    /// The same, for each copy's coin, by its word: a copy reads only its coin's answers.
+    #[serde(default)]
+    pub own_by: BTreeMap<String, BTreeMap<String, Value>>,
     /// The connections with new items this cycle, for `listen`'s `on`.
     pub new: BTreeSet<String>,
     pub replies: Vec<Reply>,
@@ -553,10 +559,9 @@ impl<'a> Run<'a> {
         let f = self.programs.get(text)?;
         // The names it reads, by reference: `self`, then a copy's own names (its room, its function's answer), then the pass's.
         let own = f.reads.contains("self").then(|| self.value_of(id));
-        let coin = self.coin.as_ref().map(|coin| &coin.names);
         let mut names: BTreeMap<&str, &Value> = BTreeMap::new();
         for name in &f.reads {
-            let found = if name == "self" { own.as_ref() } else { coin.and_then(|own| own.get(name).map(|v| &**v)).or_else(|| self.step.names.get(name)).or_else(|| self.m.picks.get(name)) };
+            let found = if name == "self" { own.as_ref() } else { self.name(name) };
             if let Some(value) = found {
                 names.insert(name.as_str(), value);
             }
@@ -567,6 +572,15 @@ impl<'a> Run<'a> {
             items.push(Value::Array(found.iter().map(|f| self.value_for(f.id, f.coin.as_deref())).collect()));
         }
         f.run_refs(&names, &items, wants)
+    }
+
+    /// A name as this pass reads it: inside a copy its coin's own (this mission's answers on the coin, then the coin's
+    /// names), then this mission's own answers, then every mission's names, then the scout's picks.
+    pub fn name(&self, name: &str) -> Option<&Value> {
+        let coin = self.coin.as_ref().and_then(|coin| {
+            self.step.own_by.get(&coin.word).and_then(|own| own.get(name)).or_else(|| coin.names.get(name).map(|v| &**v))
+        });
+        coin.or_else(|| self.step.own.get(name)).or_else(|| self.step.names.get(name)).or_else(|| self.m.picks.get(name))
     }
 
     /// A block as a formula reads it (formula::block_schema), as the pass's view has it.
@@ -654,9 +668,8 @@ impl<'a> Run<'a> {
                 if name == "self" || out.contains_key(name) {
                     continue;
                 }
-                let coin = self.coin.as_ref().and_then(|c| c.names.get(name)).map(|v| (**v).clone());
-                if let Some(v) = coin.or_else(|| self.step.names.get(name).cloned()).or_else(|| self.m.picks.get(name).cloned()) {
-                    out.insert(name.clone(), v);
+                if let Some(v) = self.name(name) {
+                    out.insert(name.clone(), v.clone());
                 }
             }
         }
@@ -779,8 +792,23 @@ impl<'a> Run<'a> {
         } else {
             crate::shell::Turned { act: Act::Hold("not a block".into()), notes: vec![] }
         };
-        self.outbox.extend(turned.notes);
-        self.apply(id, turned.act)
+        let act = self.noted(id, turned);
+        self.apply(id, act)
+    }
+
+    /// A turn's notes to the journal, each after the journal's `out` modifiers; a note they can't send is the block's error,
+    /// in place of what the turn gave (modifiers rule 3).
+    pub fn noted(&mut self, id: NodeId, turned: crate::shell::Turned) -> Act {
+        for mut note in turned.notes {
+            match self.modified(id, &note.to.clone(), note.body.clone()) {
+                Ok(body) => {
+                    note.body = body;
+                    self.outbox.push(note);
+                }
+                Err(why) => return Act::Fail(why),
+            }
+        }
+        turned.act
     }
 
     /// What a block's turn gave (blocks "States"): nothing yet, a pass, an ask, a failure, or a formula that can't say. A
@@ -836,12 +864,84 @@ impl<'a> Run<'a> {
             body["content"]["deadline"] = json!(at);
             body["content"]["id"] = json!(key);
         }
+        // What leaves passes its connection's `out` modifiers first, inside the cycle, so what is saved is what is sent. One
+        // that fails, or gives what doesn't fit the receiver, is the block's error: nothing is sent, and it fails by its catch
+        // (modifiers rule 3; overview rule 18).
+        let asked = body.clone();
+        let body = match self.modified(id, &to, body) {
+            Ok(body) => body,
+            Err(why) => {
+                self.catch(id, &why);
+                return;
+            }
+        };
         let evidence = self.evidence(id).as_object().cloned().unwrap_or_default().into_iter().collect();
         self.props(&key).evidence = evidence;
-        self.outbox.push(Ask { id: id_.clone(), mission: self.m.id, block: self.block_key(&number), block_id: Some(key.clone()), to: to.clone(), body });
+        self.outbox.push(Ask { id: id_.clone(), mission: self.m.id, block: self.block_key(&number), block_id: Some(key.clone()), to: to.clone(), body: body.clone() });
+        // An order a modifier changed is journaled as asked → sent (modifiers rule 6).
+        if crate::shapes::is_door_to(&to) && body.get("order") != asked.get("order") {
+            let entry = json!({ "type": "order.modified", "content": { "block": number, "id": key, "connection": to, "ask": id_, "asked": asked["order"], "sent": body["order"] } });
+            self.outbox.push(Ask { id: format!("journal.{}.order.modified.{id_}", self.step.event), mission: self.m.id, block: self.block_key(&number), block_id: Some(key.clone()), to: crate::shapes::TO_JOURNAL.into(), body: entry });
+        }
         let is_door = crate::shapes::is_door_to(&to);
         self.props(&key).out = Some(Out { id: id_, to, deadline_at });
         self.moved(&key, State::Waiting, if is_door { "asked the door" } else { "asked the scout" });
+    }
+
+    /// What a block sends to a connection, after the connection's `out` modifiers (modifiers rules 1 and 3): to a trade
+    /// connection, its order; to the scout, its question; to the journal, its note. The last modifier's output must fit what
+    /// the receiver reads, checked here on the value. `Err` is the block's error, coded `connection.modifier_mismatch`.
+    pub fn modified(&mut self, id: NodeId, to: &str, mut body: Value) -> Result<Value, String> {
+        let Some(mods) = crate::connection::read(self.doc).remove(to).map(|c| c.modifiers.out_mods).filter(|m| !m.is_empty()) else {
+            return Ok(body);
+        };
+        let door = crate::shapes::is_door_to(to);
+        let data = if door { body.get("order").cloned() } else { Some(body.clone()) };
+        // Only a block's order, question or note passes: a close the runtime asks for isn't one of the author's orders.
+        let Some(data) = data.filter(|_| !door || body.get("close").is_none()) else { return Ok(body) };
+        let mut current = data;
+        for (i, text) in mods.iter().enumerate() {
+            let next = self.modifier(id, text, current.clone()).map_err(|why| format!("modifier: {to} out[{i}] failed: {why}"))?;
+            self.trace.push(format!("{to} out[{i}]: {current} → {next}"));
+            current = next;
+        }
+        let misfit = if door {
+            crate::block::order::validate_composer_order(&current).and_then(|_| crate::block::order::validate_resolved(&current)).err()
+        } else {
+            crate::connection::channel_out(to).and_then(|schema| crate::connection::fits(&schema, &current))
+        };
+        if let Some(why) = misfit {
+            return Err(format!("modifier: what {to}'s out modifiers give doesn't fit what it takes: {why}"));
+        }
+        if door {
+            body["order"] = current;
+        } else {
+            body = current;
+        }
+        Ok(body)
+    }
+
+    /// One modifier run on the pass's view, with `data` the value crossing (modifiers rule 2).
+    fn modifier(&self, id: NodeId, text: &str, data: Value) -> Result<Value, String> {
+        let f = self.programs.get(text)?;
+        let own = f.reads.contains("self").then(|| self.value_of(id));
+        let mut names: BTreeMap<&str, &Value> = BTreeMap::new();
+        for name in &f.reads {
+            let found = match name.as_str() {
+                "data" => Some(&data),
+                "self" => own.as_ref(),
+                other => self.name(other),
+            };
+            if let Some(value) = found {
+                names.insert(name.as_str(), value);
+            }
+        }
+        let mut items = vec![];
+        for s in &f.selectors {
+            let found = self.find(s)?;
+            items.push(Value::Array(found.iter().map(|f| self.value_for(f.id, f.coin.as_deref())).collect()));
+        }
+        f.run_refs(&names, &items, Wants::Any)
     }
 
     /// It passes: its runs, the event, its store, its sets (writes, applied now: rule 13) and `no_return`.
@@ -971,6 +1071,8 @@ pub fn cant_say_code(why: &str) -> &'static str {
 fn error_of(why: &str) -> Value {
     let (kind, code) = if why.starts_with("timeout") {
         ("timeout", "ask.timeout")
+    } else if why.starts_with("modifier") {
+        ("modifier", if why.contains("doesn't fit") { "connection.modifier_mismatch" } else { "connection.modifier_failed" })
     } else if why.starts_with("the door") {
         ("door", "order.door_refused")
     } else {
@@ -1093,8 +1195,8 @@ fn settle_gone(run: &mut Run, ids: &BTreeMap<String, NodeId>) {
                 run.moved(&number, State::Listening, "the venue says its stop is gone: placing it again");
             }
             if let Some(turned) = turned {
-                run.outbox.extend(turned.notes);
-                run.apply(id, turned.act);
+                let act = run.noted(id, turned);
+                run.apply(id, act);
             }
         }
     }

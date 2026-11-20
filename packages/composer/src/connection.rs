@@ -40,7 +40,13 @@ pub enum Kind {
     Room { room: String, assets: Vec<Json>, last: u64, wake: Wake },
     Function { function: String, when: String, input: String, deadline: String },
     Trade { trade: String, mode: String, assets: Option<Json> },
+    /// The scout, the journal or the mission, under its fixed name (data-plane rule 1): nothing a block reads by name, but
+    /// what crosses it still passes its modifiers.
+    Channel { channel: String },
 }
+
+/// The connections every strategy has, under fixed names (build plan 6.7f; data-plane rule 1).
+pub const CHANNELS: [&str; 3] = ["scout", "journal", "mission"];
 
 #[derive(Clone, Debug, Default)]
 pub struct Modifiers {
@@ -75,6 +81,8 @@ pub fn read(doc: &Json) -> BTreeMap<String, Connection> {
             Kind::Function { function, when: text("when").unwrap_or_default(), input: text("input").unwrap_or_default(), deadline: text("deadline").unwrap_or_else(|| "2s".into()) }
         } else if let Some(trade) = text("trade") {
             Kind::Trade { trade, mode: text("mode").unwrap_or_default(), assets: c.get("assets").cloned() }
+        } else if let Some(channel) = text("channel") {
+            Kind::Channel { channel }
         } else {
             continue;
         };
@@ -220,8 +228,10 @@ pub fn answers(words: &[String], output: &Json) -> BTreeMap<String, Json> {
 /// checks"; rules 3 and 5). A trade connection is read by `via`, not by a formula.
 pub fn names(connections: &BTreeMap<String, Connection>, surface: &Json) -> BTreeMap<String, Name> {
     let mut out = BTreeMap::new();
-    for (name, c) in connections {
+    for name in reading_order(connections) {
+        let c = &connections[&name];
         let n = match &c.kind {
+            Kind::Channel { .. } => continue,
             Kind::Value { schema, .. } => Name { schema: schema.clone(), last: None },
             Kind::Room { room, last, .. } => {
                 let item = room_entry(surface, room).and_then(|r| r.get("body")).map(inline_local_refs).unwrap_or(json!({}));
@@ -259,7 +269,7 @@ pub fn names_outside(connections: &BTreeMap<String, Connection>, surface: &Json,
         let listed = match &c.kind {
             Kind::Room { .. } => each_over.contains(name),
             Kind::Function { when, .. } => each_over.contains(when),
-            Kind::Value { .. } | Kind::Trade { .. } => false,
+            Kind::Value { .. } | Kind::Trade { .. } | Kind::Channel { .. } => false,
         };
         if let (true, Some(n)) = (listed, out.get_mut(name)) {
             n.schema = json!({ "type": "array", "items": n.schema.clone() });
@@ -303,7 +313,7 @@ fn kept(doc: &Json, tree: &Tree<Node>) -> Vec<Kept> {
 }
 
 /// The blocks a selector finds, by number.
-fn found(tree: &Tree<Node>, selector: &str) -> Vec<String> {
+pub(crate) fn found(tree: &Tree<Node>, selector: &str) -> Vec<String> {
     crate::select::parse(selector).map(|p| crate::select::find(tree, &p, &Default::default())).unwrap_or_default()
 }
 
@@ -507,6 +517,16 @@ pub fn check(doc: &Json, tree: &Tree<Node>, surface: &Json) -> Vec<Refusal> {
     let (refused_values, untyped) = values(&connections);
     out.extend(refused_values);
     out.extend(named(doc, tree, &connections));
+
+    // The scout, the journal and the mission are their own kinds, each under its own fixed name (data-plane rule 1).
+    for (name, c) in &connections {
+        let channel = match &c.kind { Kind::Channel { channel } => Some(channel.as_str()), _ => None };
+        if CHANNELS.contains(&name.as_str()) && channel != Some(name.as_str()) {
+            out.push(refuse(None, format!("/connections/{name}"), "connection.fixed_name", format!("{name} is the {name}'s own connection: write it as {{ \"channel\": \"{name}\" }}, and give the other connection another name")));
+        } else if let Some(channel) = channel.filter(|ch| *ch != name) {
+            out.push(refuse(None, format!("/connections/{name}"), "connection.fixed_name", format!("{name} is the {channel}'s connection, which is named {channel}")));
+        }
+    }
 
     // Every room connection names a positive whole `last`, with no default (decision of 2026-11-19).
     for (name, c) in &connections {
@@ -740,7 +760,7 @@ fn schema_problem(schema: Option<&Json>, read: bool) -> Option<String> {
 }
 
 /// Why a value doesn't fit a JSON Schema, or nothing.
-fn fits(schema: &Json, value: &Json) -> Option<String> {
+pub(crate) fn fits(schema: &Json, value: &Json) -> Option<String> {
     let (mut schemas, mut compiler) = (boon::Schemas::new(), boon::Compiler::new());
     if let Err(e) = compiler.add_resource("https://agentix.invalid/tool-input.json", schema.clone()) { return Some(format!("invalid schema: {e}")); }
     let index = match compiler.compile("https://agentix.invalid/tool-input.json", &mut schemas) {
@@ -913,7 +933,90 @@ fn raw_in_name(c: &Connection, surface: &Json) -> Name {
             let door_answer: Json = serde_json::from_str(include_str!("../../spec/schemas/composer.door-answer.schema.json")).unwrap_or(json!({}));
             Name { schema: door_answer, last: None }
         }
+        Kind::Channel { channel } => Name { schema: channel_in(channel).unwrap_or(json!({})), last: None },
     }
+}
+
+/// What arrives on the scout's or the mission's connection, before its `in` modifiers: the scout's tool call, or the
+/// mission's start (data-plane rule 4). The journal sends nothing back.
+pub fn channel_in(channel: &str) -> Option<Json> {
+    match channel {
+        // A tagged choice by `tool`: each call with its own tool's input (scout tools).
+        "scout" => {
+            let inputs = [
+                ("select", include_str!("../../spec/schemas/scout.select.input.schema.json")),
+                ("read", include_str!("../../spec/schemas/scout.read.input.schema.json")),
+                ("fill", include_str!("../../spec/schemas/scout.fill.input.schema.json")),
+                ("set", include_str!("../../spec/schemas/scout.set.input.schema.json")),
+            ];
+            let calls: Vec<Json> = inputs.iter().map(|(tool, text)| {
+                let mut input: Json = serde_json::from_str(text).unwrap_or(json!({}));
+                if let Some(o) = input.as_object_mut() {
+                    for k in ["$schema", "$id", "title"] {
+                        o.remove(k);
+                    }
+                }
+                json!({ "type": "object", "properties": { "mission": { "type": "integer" }, "tool": { "type": "string", "const": tool }, "input": input }, "required": ["mission", "tool", "input"], "additionalProperties": false })
+            }).collect();
+            Some(json!({ "anyOf": calls }))
+        }
+        "mission" => Some(json!({ "type": "object", "properties": { "mission": { "type": "integer" } }, "required": ["mission"], "additionalProperties": false })),
+        _ => None,
+    }
+}
+
+/// What leaves a block on the scout's or the journal's connection, which its `out` modifiers must still fit: a block's
+/// question (`block.asked`) or a block's note (`block.notified`), as the journal room's entry has them. The runtime's own
+/// record, such as `block.failed` or the no-stop report, isn't a block's, and passes no modifier (decision 50).
+pub fn channel_out(channel: &str) -> Option<Json> {
+    let (kind, entry) = match channel {
+        "scout" => ("block.asked", include_str!("../../spec/schemas/journal.block-asked.schema.json")),
+        "journal" => ("block.notified", include_str!("../../spec/schemas/journal.block-notified.schema.json")),
+        _ => return None,
+    };
+    let entry: Json = serde_json::from_str(entry).ok()?;
+    Some(json!({ "type": "object", "properties": { "type": { "type": "string", "const": kind }, "content": entry["properties"]["content"].clone() }, "required": ["type", "content"], "additionalProperties": false }))
+}
+
+/// The schema what a connection's last `out` modifier gives must fit: the venue's order, the tool's input, or the scout's or
+/// the journal's entry. `None` for a connection nothing leaves by.
+pub fn out_schema(c: &Connection, surface: &Json) -> Option<Json> {
+    match &c.kind {
+        Kind::Trade { .. } => serde_json::from_str(include_str!("../../spec/schemas/composer.order.schema.json")).ok(),
+        Kind::Function { function, .. } => Some(inline_local_refs(&surface["tools"][function]["input"])),
+        Kind::Channel { channel } => channel_out(channel),
+        Kind::Value { .. } | Kind::Room { .. } => None,
+    }
+}
+
+/// The connections in the order their `in` modifiers read each other: each after every connection it reads, else by name.
+/// A loop keeps its members in name order; it is refused at save (`connection.modifier_loop`).
+pub fn reading_order(connections: &BTreeMap<String, Connection>) -> Vec<String> {
+    let names: Vec<&String> = connections.keys().collect();
+    let edges: Vec<Vec<usize>> = names.iter().map(|n| {
+        let mut on: Vec<usize> = in_reads(&connections[*n]).iter().filter_map(|r| names.iter().position(|m| *m == r)).collect();
+        on.sort();
+        on.dedup();
+        on
+    }).collect();
+    strongly_connected(&edges).into_iter().flatten().map(|i| names[i].clone()).collect()
+}
+
+/// The connections a connection's `in` modifiers read by name.
+fn in_reads(c: &Connection) -> BTreeSet<String> {
+    c.modifiers.in_mods.iter().filter_map(|t| formula::compile(t).ok()).flat_map(|f| f.reads.into_iter()).filter(|r| r != "data").collect()
+}
+
+/// The file as it is saved: the scout, the journal and the mission written in under their fixed names, where it doesn't
+/// have them (build plan 6.7f, "written into every saved file").
+pub fn with_channels(doc: &Json) -> Json {
+    let mut out = doc.clone();
+    if let Some(connections) = out.get_mut("connections").and_then(Json::as_object_mut) {
+        for channel in CHANNELS {
+            connections.entry(channel).or_insert_with(|| json!({ "channel": channel }));
+        }
+    }
+    out
 }
 
 fn trace_in_modifiers(mods: &[String], initial: Name, other_names: &BTreeMap<String, Name>, _surface: &Json) -> Name {
@@ -936,13 +1039,10 @@ fn check_modifier_loops(connections: &BTreeMap<String, Connection>, out: &mut Ve
     let mut edges: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
     for (name, c) in connections {
         let mut reads = BTreeSet::new();
-        for text in c.modifiers.in_mods.iter().chain(&c.modifiers.out_mods) {
-            if let Ok(f) = formula::compile(text) {
-                for r in &f.reads {
-                    if r != "data" && connections.contains_key(r) {
-                        reads.insert(r.clone());
-                    }
-                }
+        // Only `in` modifiers make names others read: an `out` modifier reads the names as they stand, so it waits on none.
+        for r in in_reads(c) {
+            if connections.contains_key(&r) {
+                reads.insert(r);
             }
         }
         edges.insert(name.as_str(), reads);
@@ -989,10 +1089,14 @@ fn check_modifiers(
     out: &mut Vec<Refusal>,
 ) {
     let types = std::sync::Arc::new(crate::types::Types::new());
-    let order_schema: Json = serde_json::from_str(include_str!("../../spec/schemas/composer.order.schema.json")).unwrap_or(json!({}));
     for (name, c) in connections {
         if !c.modifiers.in_mods.is_empty() {
             let mut data = raw_in_name(c, surface);
+            let last_idx = c.modifiers.in_mods.len() - 1;
+            let channel_target = match &c.kind {
+                Kind::Channel { channel } => channel_in(channel),
+                _ => None,
+            };
             for (idx, text) in c.modifiers.in_mods.iter().enumerate() {
                 let mut scope = seen.clone();
                 scope.insert("data".into(), data.clone());
@@ -1002,6 +1106,13 @@ fn check_modifiers(
                     break;
                 }
                 if let Ok(f) = formula::compile(text) {
+                    if idx == last_idx {
+                        if let Some(ref target) = channel_target {
+                            if let Some(why) = f.input_refused_at(&scope, blocks, target) {
+                                out.push(Refusal { block: None, pointer, code: "connection.modifier_mismatch".into(), reason: format!("{name}'s in modifier doesn't fit its schema: {why}") });
+                            }
+                        }
+                    }
                     if let Ok(schema) = f.output_schema(&scope, &|s| blocks(s, None), Wants::Any, &types) {
                         data = Name { schema, last: data.last };
                     }
@@ -1009,11 +1120,7 @@ fn check_modifiers(
             }
         }
         if !c.modifiers.out_mods.is_empty() {
-            let target_schema: Option<Json> = match &c.kind {
-                Kind::Trade { .. } => Some(order_schema.clone()),
-                Kind::Function { function, .. } => Some(inline_local_refs(&surface["tools"][function]["input"])),
-                _ => None,
-            };
+            let target_schema = out_schema(c, surface);
             let mut data = Name { schema: target_schema.clone().unwrap_or(json!({})), last: None };
             let last_idx = c.modifiers.out_mods.len() - 1;
             for (idx, text) in c.modifiers.out_mods.iter().enumerate() {
@@ -1104,6 +1211,26 @@ pub struct FunctionShell {
 pub struct TradeShell {
     pub header: crate::shell::ShellHeader,
     pub conn: Connection,
+}
+
+/// The scout's, the journal's or the mission's connection: no name a block reads, no room, no call.
+pub struct ChannelShell {
+    pub header: crate::shell::ShellHeader,
+    pub conn: Connection,
+}
+
+impl crate::shell::ConnectionShell for ChannelShell {
+    fn header(&self) -> &crate::shell::ShellHeader { &self.header }
+    fn subscribe(&self) -> Vec<(String, u64)> { vec![] }
+    fn wake(&self, _view: &crate::shell::ShellView<'_>) -> crate::shell::WakeEffect { Default::default() }
+    fn gather(&self, _view: &crate::shell::ShellView<'_>) -> Vec<crate::shell::Call> { vec![] }
+    fn answer(&self, _view: &crate::shell::ShellView<'_>, _value: Json, _at: i64) -> crate::shell::AnswerEffect { Default::default() }
+    fn send(&self, _view: &crate::shell::ShellView<'_>, _body: Json) -> Option<crate::shapes::Ask> { None }
+    fn receive(&self, _view: &crate::shell::ShellView<'_>, _event: &crate::shapes::DoorEvent) -> crate::shell::Receive { crate::shell::Receive::Unknown }
+    fn value(&self, _view: &crate::shell::ShellView<'_>, _coin: Option<&str>) -> Option<Json> { None }
+    fn check(&self, ctx: &crate::shell::CheckCtx<'_>) -> Vec<Refusal> {
+        check_one(ctx.file, ctx.tree, ctx.surface, &self.conn.name)
+    }
 }
 
 impl crate::shell::ConnectionShell for ValueShell {
@@ -1356,7 +1483,8 @@ impl crate::shell::ConnectionShell for TradeShell {
             Some(word) => format!("{}@{word}", self.conn.name),
             None => self.conn.name.clone(),
         };
-        let (body, as_of) = map.get(&key).or_else(|| map.get(&self.conn.name))?;
+        // A copy reads only its coin's answers; outside every copy, only the connection's own (connections rule 10).
+        let (body, as_of) = map.get(&key)?;
         Some(json!({
             "body": body,
             "as_of": *as_of as f64,
@@ -1411,6 +1539,7 @@ pub fn connection_shells(doc: &Json, tree: &Tree<Node>, surface: &Json) -> BTree
             Kind::Room { .. } => Box::new(RoomShell { header, conn }),
             Kind::Function { .. } => Box::new(FunctionShell { header, conn }),
             Kind::Trade { .. } => Box::new(TradeShell { header, conn }),
+            Kind::Channel { .. } => Box::new(ChannelShell { header, conn }),
         };
         out.insert(name, shell);
     }
