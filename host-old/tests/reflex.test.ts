@@ -358,6 +358,13 @@ describe("the bus moves it", () => {
     const { h, orb } = await setup();
     const t = (await template(h, NEVER, NEVER)).body;
     const reads = () => h.events.filter((e) => e.event === "bars-read").length;
+    // The 1.2 s sleep below must not cross an hour: a closed 1h bar reads history for
+    // the new bar. Step just past the boundary first when one is near (build plan 1.3).
+    for (;;) {
+      const left = 3600_000 - (Date.now() % 3600_000);
+      if (left > 5000) break;
+      await Bun.sleep(left + 50);
+    }
     await deploy(h, t.version_id, orb, ["x:ok-ok", "x:USDC"], "1h");
     await Bun.sleep(1200);
     expect(reads()).toBe(0); // ticks every 100 ms, and an hour hasn't closed
