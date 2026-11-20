@@ -817,7 +817,8 @@ describe("tool.answered", () => {
         expect(CONTENT["tool.answered"].safeParse(e.content).success).toBe(true);
         expect(e).toMatchObject({ mission_id: mission, type: "tool.answered", by: { kind: "composer" } });
         expect(e.content).toEqual({ connection: "sma", tool: "paper-dex.sma", input: { values: [-1] }, answer: 42 });
-        expect(e.cause).toMatch(/^(.+:)?sma:paper-dex\.sma:[0-9a-f]{64}$/);
+        // The cycle's event (Gather.event), then the call and a hash of its input.
+        expect(e.cause).toMatch(/^bar-1:sma:paper-dex\.sma:[0-9a-f]{64}$/);
       }
     }
   }, 30_000);
