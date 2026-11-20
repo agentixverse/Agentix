@@ -850,4 +850,19 @@ export const MIGRATIONS: Migration[] = [
       if (!db.query("SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'action_final_stays'").get()) throw new Error("action_final_stays is missing");
     },
   },
+  {
+    // Build plan 6.8b (Q3). A new deployment is a strategy file: the file it was checked as,
+    // the surface it was checked against and that surface's hash, and its last commit.
+    // Null on old rows, which stay on the reflex; a non-null file never reaches createReflex.
+    id: "0030-deployment-file",
+    sql: `
+      ALTER TABLE deployments ADD COLUMN file TEXT;
+      ALTER TABLE deployments ADD COLUMN save TEXT;
+      ALTER TABLE deployments ADD COLUMN surface TEXT;
+      ALTER TABLE deployments ADD COLUMN surface_hash TEXT;
+    `,
+    verify(db) {
+      hasColumns(db, "deployments", ["file", "save", "surface", "surface_hash"]);
+    },
+  },
 ];
