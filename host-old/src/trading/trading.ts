@@ -23,7 +23,7 @@ import { finishRevoking } from "./revoking";
 import { covers, type KillScope, killsOver, type Level, levelOf, liftKill, missionTarget, raiseKill, standingKills } from "./kills";
 import { fillLegs, post } from "./books";
 import { MoneyWire, append, type By } from "./journal";
-import { ActionRow, actionsOf, askedOf, closableOf, closeMission, filledOf, getAction, getMission, isEntry, isInFlight, MissionRow, openingOf, positionOf, positionsOf, settleMission, tradesOf, tradeOf, type Action, type Mission } from "./positions";
+import { ActionRow, actionsOf, askedOf, closableOf, closeMission, filledOf, getAction, getMission, isEntry, isInFlight, MissionRow, openingOf, orbsOf, positionOf, positionsOf, settleMission, tradesOf, tradeOf, type Action, type Mission } from "./positions";
 
 /** The door's answer before an entry: the trade fitted to the venue's rules, and what it measured. */
 type Prepared = { trade: ReadTrade; usd: UsdMeasure | undefined; facts: string; instrument: Instrument };
@@ -115,11 +115,12 @@ export function createTrading(deps: {
     const orb = row(z.object({ sector_id: z.number() }), d.query("SELECT sector_id FROM orbs WHERE id = ?").get(orbId));
     if (!orb) return false;
     const asset = r.filled.asset;
-    const missions = rows(MissionRow, d.query("SELECT * FROM missions WHERE orb_id = ? AND state != 'closed'").all(orbId));
-    const candidates = missions.filter((m) => positionOf(d, m.id, asset) > 0n || tradesOf(d, m.id).some((entry) => tradeOf(entry).mode.moves(tradeOf(entry).ticket).asset === asset));
+    const missions = rows(MissionRow, d.query("SELECT DISTINCT m.* FROM missions m JOIN actions a ON a.mission_id = m.id WHERE a.orb_id = ? AND m.state != 'closed'").all(orbId));
+    const candidates = missions.filter((m) => positionOf(d, m.id, asset, orbId) > 0n || tradesOf(d, m.id).some((entry) => entry.orb_id === orbId && tradeOf(entry).mode.moves(tradeOf(entry).ticket).asset === asset));
     if (candidates.length === 1) {
       const m = candidates[0]!;
-      const trade = tradesOf(d, m.id).find((entry) => tradeOf(entry).mode.moves(tradeOf(entry).ticket).asset === asset) ?? tradesOf(d, m.id)[0];
+      const orbTrades = tradesOf(d, m.id).filter((entry) => entry.orb_id === orbId);
+      const trade = orbTrades.find((entry) => tradeOf(entry).mode.moves(tradeOf(entry).ticket).asset === asset) ?? orbTrades[0];
       if (!trade) return false;
       const t = tradeOf(trade);
       d.transaction(() => {
@@ -242,7 +243,7 @@ export function createTrading(deps: {
    */
   const SellOwed = z.union([
     z.object({ trades: z.array(z.string()) }),
-    z.object({ qty: z.string().optional(), coin: AssetList.optional(), exit: Exit.optional() }),
+    z.object({ qty: z.string().optional(), coin: AssetList.optional(), exit: Exit.optional(), orbId: z.number().optional() }),
   ]);
   type SellOwed = z.infer<typeof SellOwed>;
   function owe(d: Database, ask: AskRef | undefined, made: readonly Action[], sell: SellOwed) {
@@ -287,13 +288,13 @@ export function createTrading(deps: {
     if (sold()) return;
     const sell = want.sell;
     const fits = "trades" in sell ? null : await closeFits(getMission(d, want.missionId)!);
-    const placed = "trades" in sell ? undefined : await placedOf(getMission(d, want.missionId)!, sell.exit, sell.coin);
+    const placed = "trades" in sell ? undefined : await placedOf(getMission(d, want.missionId)!, sell.exit, sell.coin, sell.orbId);
     let made: Action[] = [];
     d.transaction(() => {
       if (sold()) return;
       made = "trades" in sell
         ? admitBranchClose(d, want.missionId, want.by, [...sell.trades])
-        : sendCloses(want.missionId, want.by, fits!, sell.qty === undefined ? undefined : BigInt(sell.qty), sell.coin, placed);
+        : sendCloses(want.missionId, want.by, fits!, sell.qty === undefined ? undefined : BigInt(sell.qty), sell.coin, placed, sell.orbId);
       stamp(d, want.ask, made);
       owe(d, want.ask, made, sell);
     }).immediate();
@@ -481,7 +482,7 @@ export function createTrading(deps: {
    * The most a close may sell on one coin: what the venue holds of it, on its lot step, when it says.
    * What is smaller than a lot can't be sold, so it is left in the account, and the trade ends without it.
    */
-  type CoinFit = { cap?: bigint; dust?: bigint; asset: string; decimals: number; assets: AssetList };
+  type CoinFit = { orbId: number; cap?: bigint; dust?: bigint; asset: string; decimals: number; assets: AssetList };
   async function closeFit(m: Mission, tradeId?: string): Promise<Partial<CoinFit>> {
     const d = db();
     const selected = tradeId !== undefined ? getAction(d, tradeId) : tradesOf(d, m.id)[0];
@@ -489,14 +490,14 @@ export function createTrading(deps: {
     const opened = tradeOf(selected);
     const assets = opened.ticket.assets;
     const coin = opened.mode.moves(opened.ticket);
-    const left = closableOf(d, m.id, coin.asset);
-    if (left <= 0n) return { cap: 0n, asset: coin.asset, decimals: coin.decimals, assets };
+    const left = closableOf(d, m.id, coin.asset, selected.orb_id);
+    if (left <= 0n) return { orbId: selected.orb_id, cap: 0n, asset: coin.asset, decimals: coin.decimals, assets };
     const statementSays = async () => {
-      const network = row(z.object({ release_hash: z.string() }), d.query("SELECT release_hash FROM threads WHERE orb_id = ? AND role = 'network'").get(m.orb_id));
-      const declared = onPaper(d, m.orb_id) ? true : !!(network && byHash(d, network.release_hash)?.manifest.capabilities.statement?.positions);
+      const network = row(z.object({ release_hash: z.string() }), d.query("SELECT release_hash FROM threads WHERE orb_id = ? AND role = 'network'").get(selected.orb_id));
+      const declared = onPaper(d, selected.orb_id) ? true : !!(network && byHash(d, network.release_hash)?.manifest.capabilities.statement?.positions);
       if (!declared) return null;
       try {
-        const s = await deps.sandboxes.statementOf(m.orb_id, null, { urgent: true });
+        const s = await deps.sandboxes.statementOf(selected.orb_id, null, { urgent: true });
         const held = s.positions?.find((p) => sameAssets(p.assets, assets) && p.side === opened.mode.heldAs(opened.ticket));
         return held ? BigInt(held.qty.amount) : 0n;
       } catch (error) {
@@ -507,15 +508,15 @@ export function createTrading(deps: {
     const stated = await statementSays();
     const most = stated !== null && stated < left ? stated : left;
     try {
-      const i = await instrumentOf(m.orb_id, m.thread_id, assets, undefined, { urgent: true });
+      const i = await instrumentOf(selected.orb_id, selected.thread_id, assets, undefined, { urgent: true });
       const fit = BigInt(opened.mode.moves(opened.mode.fit(opened.mode.close(opened.ticket, { ...coin, amount: String(most) }), i, null, "close")).amount);
-      return { cap: fit, ...(fit === 0n && most > 0n && most === left ? { dust: most } : {}), asset: coin.asset, decimals: coin.decimals, assets };
+      return { orbId: selected.orb_id, cap: fit, ...(fit === 0n && most > 0n && most === left ? { dust: most } : {}), asset: coin.asset, decimals: coin.decimals, assets };
     } catch (error) {
-      if (error instanceof Refused) return stated !== null ? { cap: most, asset: coin.asset, decimals: coin.decimals, assets } : {};
+      if (error instanceof Refused) return stated !== null ? { orbId: selected.orb_id, cap: most, asset: coin.asset, decimals: coin.decimals, assets } : {};
       throw error;
     }
   }
-  const coinKey = (entry: Action) => { const t = tradeOf(entry); return `${assetsKey(t.ticket.assets)} ${t.mode.heldAs(t.ticket)}`; };
+  const coinKey = (entry: Action) => { const t = tradeOf(entry); return `${entry.orb_id}:${assetsKey(t.ticket.assets)} ${t.mode.heldAs(t.ticket)}`; };
   async function closeFits(m: Mission): Promise<Map<string, CoinFit>> {
     const d = db();
     const first = new Map<string, Action>();
@@ -528,12 +529,13 @@ export function createTrading(deps: {
    * A sell of `partial` names no trade, so it is split first-in, first-out over the trades on its coin, the oldest
    * first (door, Fields): each trade gives what it holds until the sell is used up. `coin` keeps it to one coin.
    */
-  function sendCloses(missionId: number, by: By, fits: Map<string, CoinFit>, partial?: bigint, coin?: AssetList, placed?: Placed): Action[] {
+  function sendCloses(missionId: number, by: By, fits: Map<string, CoinFit>, partial?: bigint, coin?: AssetList, placed?: Placed, orbId?: number): Action[] {
     const d = db();
     const out: Action[] = [];
     const caps = new Map([...fits].map(([key, fit]) => [key, fit.cap]));
     const left = new Map<string, bigint>();
     for (const entry of tradesOf(d, missionId)) {
+      if (orbId !== undefined && entry.orb_id !== orbId) continue;
       const key = coinKey(entry);
       if (!fits.has(key)) continue;
       if (coin && !sameAssets(tradeOf(entry).ticket.assets, coin)) continue;
@@ -551,12 +553,12 @@ export function createTrading(deps: {
   }
 
   /** An exit placed as asked, with the rules of the coin it sells; a sell at market needs neither. */
-  async function placedOf(m: Mission, exit: Exit | undefined, coin: AssetList | undefined): Promise<Placed | undefined> {
+  async function placedOf(m: Mission, exit: Exit | undefined, coin: AssetList | undefined, orbId?: number): Promise<Placed | undefined> {
     if (!exit || exit.type === "market") return undefined;
-    const first = tradesOf(db(), m.id).find((a) => !coin || sameAssets(tradeOf(a).ticket.assets, coin));
+    const first = tradesOf(db(), m.id).find((a) => (orbId === undefined || a.orb_id === orbId) && (!coin || sameAssets(tradeOf(a).ticket.assets, coin)));
     const assets = coin ?? (first ? tradeOf(first).ticket.assets : undefined);
-    if (!assets) throw new Refused("mission", `mission ${m.id} has no trade to close`);
-    return { exit, instrument: await instrumentOf(m.orb_id, m.thread_id, assets), asked: true };
+    if (!assets || !first) throw new Refused("mission", `mission ${m.id} has no trade to close`);
+    return { exit, instrument: await instrumentOf(first.orb_id, first.thread_id, assets), asked: true };
   }
 
   /** The actions a composer ask made (runtime rule 8). One ask can make several: a sell split over trades. */
@@ -572,7 +574,7 @@ export function createTrading(deps: {
   function leaveDust(d: Database, m: Mission, fit: CoinFit) {
     const moved = { amount: String(-fit.dust!), asset: fit.asset, decimals: fit.decimals };
     const seq = append(d, { sector_id: m.sector_id, mission_id: m.id, type: "position.dust", by: DOOR, cause: String(m.id), content: { mission_id: m.id, moved, why: "smaller than the venue's lot step, so it can't be sold" } });
-    post(d, { sectorId: m.sector_id, orbId: m.orb_id, seq, entry: `dust:${m.id}:${seq}`, legs: [{ account: accounts.position(m.id), money: moved }, { account: accounts.trading(fit.asset), money: { ...moved, amount: String(fit.dust!) } }] });
+    post(d, { sectorId: m.sector_id, orbId: fit.orbId, seq, entry: `dust:${m.id}:${seq}`, legs: [{ account: accounts.position(m.id), money: moved }, { account: accounts.trading(fit.asset), money: { ...moved, amount: String(fit.dust!) } }] });
     settleMission(d, m.id, HOST);
   }
 
@@ -605,22 +607,27 @@ export function createTrading(deps: {
   /** Closes every open mission a kill's scope covers. A standing order skips what is frozen: it waits. */
   async function exitScope(sectorId: number, scope: KillScope, by: By, standing = false) {
     const d = db();
-    const open = rows(MissionRow, d.query("SELECT * FROM missions WHERE sector_id = ? AND state != 'closed'").all(sectorId)).filter((m) => covers(scope, missionTarget(d, m)));
+    const open = rows(MissionRow, d.query("SELECT * FROM missions WHERE sector_id = ? AND state != 'closed'").all(sectorId));
     await Promise.all(
-      open.map(async ({ id }) => {
+      open.map(async (mission) => {
+        const orbs = orbsOf(d, mission.id);
+        const coveredOrbs = orbs.filter((orbId) => covers(scope, missionTarget(d, mission, orbId)));
+        if (!coveredOrbs.length) return;
         let actions: Action[] = [];
-        const fits = await closeFits(getMission(d, id)!);
+        const fits = await closeFits(getMission(d, mission.id)!);
         d.transaction(() => {
-          const m = getMission(d, id)!;
+          const m = getMission(d, mission.id)!;
           if (!isOneOf(MISSION_CLOSABLE, m.state)) return;
-          if (standing && levelOf(killsOver(d, missionTarget(d, m))) === "freeze") return;
-          try {
-            actions = sendCloses(id, by, fits);
-          } catch (error) {
-            if (!(error instanceof Refused)) throw error;
-            const o = openingOf(d, id);
-            const closeSide = o ? (o.mode.close(o.ticket, o.mode.moves(o.ticket)) as { side?: string }).side ?? "" : "";
-            journalRefusal(d, sectorId, id, closeSide, error);
+          for (const orbId of coveredOrbs) {
+            if (standing && levelOf(killsOver(d, missionTarget(d, m, orbId))) === "freeze") continue;
+            try {
+              actions.push(...sendCloses(mission.id, by, fits, undefined, undefined, undefined, orbId));
+            } catch (error) {
+              if (!(error instanceof Refused)) throw error;
+              const o = openingOf(d, mission.id);
+              const closeSide = o ? (o.mode.close(o.ticket, o.mode.moves(o.ticket)) as { side?: string }).side ?? "" : "";
+              journalRefusal(d, sectorId, mission.id, closeSide, error);
+            }
           }
         }).immediate();
         for (const action of actions) await track(send(action.id));
@@ -797,15 +804,14 @@ export function createTrading(deps: {
           const orb = checkStart(d, { orb_id: c.orb_id, assets, mode: asked.mode.name }, ready.usd);
           const closedTo = c.deployment_id === undefined ? null : requireEntriesOpen(d, c.deployment_id);
           if (closedTo) throw new Refused("scope", closedTo);
-          const thread = threadFor(d, c.orb_id, "trade");
           const row = d
             .query(
-              `INSERT INTO missions (sector_id, orb_id, thread_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, 'exploring', ?, ?, ?) RETURNING id`
+              `INSERT INTO missions (sector_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at)
+               VALUES (?, ?, ?, ?, 'exploring', ?, ?, ?) RETURNING id`
             )
-            .get(orb.sector_id, c.orb_id, thread.id, c.deployment_id ?? null, c.version_id ?? null, by.kind, c.command_id, hash, Date.now()) as { id: number };
+            .get(orb.sector_id, c.deployment_id ?? null, c.version_id ?? null, by.kind, c.command_id, hash, Date.now()) as { id: number };
           missionId = row.id;
-          append(d, { sector_id: orb.sector_id, mission_id: row.id, type: "mission.started", by, cause: c.command_id, content: { deployment_id: c.deployment_id ?? 0, version: String(c.version_id ?? "0"), lane: { [assetsKey(assets)]: c.orb_id } } });
+          append(d, { sector_id: orb.sector_id, mission_id: row.id, type: "mission.started", by, cause: c.command_id, content: { deployment_id: c.deployment_id ?? 0, version: String(c.version_id ?? "0"), lane: {} } });
         }).immediate();
       } catch (error) {
         if (!(error instanceof Refused)) throw error;
@@ -818,7 +824,7 @@ export function createTrading(deps: {
       let entry: Action | null = null;
       d.transaction(() => {
         try {
-          entry = admitEntry(d, missionId, ready.trade, by, ready.usd);
+          entry = admitEntry(d, missionId, c.orb_id, ready.trade, by, ready.usd);
         } catch (error) {
           if (!(error instanceof Refused)) throw error;
           journalRefusal(d, sectorRow.sector_id, missionId, ready.trade.ticket.side ?? "", error);
@@ -858,17 +864,17 @@ export function createTrading(deps: {
      * Admits and sends a new entry trade into an existing `exploring` or `live` mission (6.8a Q1 / 6.8b). With `ask`,
      * an ask already sent makes nothing new: its actions are returned.
      */
-    async enter(missionId: number, rawTrade: unknown, by: By = USER, ask?: AskRef) {
+    async enter(missionId: number, orbId: number, rawTrade: unknown, by: By = USER, ask?: AskRef) {
       const d = db();
       const m = getMission(d, missionId);
       if (!m) throw new Refusal(404, `no mission ${missionId}`);
       if (ask !== undefined && actionsOfAsk(d, missionId, ask.id).length) return actionsOfAsk(d, missionId, ask.id);
-      const ready = await prepare({ orb_id: m.orb_id, trade: rawTrade });
+      const ready = await prepare({ orb_id: orbId, trade: rawTrade });
       let made: Action[] = [];
       d.transaction(() => {
         if (ask !== undefined && actionsOfAsk(d, missionId, ask.id).length) return;
         try {
-          made = [admitEntry(d, missionId, ready.trade, by, ready.usd)];
+          made = [admitEntry(d, missionId, orbId, ready.trade, by, ready.usd)];
           stamp(d, ask, made);
         } catch (error) {
           if (!(error instanceof Refused)) throw error;
@@ -909,7 +915,7 @@ export function createTrading(deps: {
      * stop in the way is cancelled first; the sell follows under the same ask once it is gone (`sellAfterCancel`), so
      * the ask is answered by the sell and never by the cancel.
      */
-    async close(missionId: number, qty?: string, by: By = USER, o: { ask?: AskRef; coin?: AssetList; exit?: Exit } = {}) {
+    async close(missionId: number, qty?: string, by: By = USER, o: { ask?: AskRef; coin?: AssetList; exit?: Exit; orbId?: number } = {}) {
       const d = db();
       const m = getMission(d, missionId);
       if (!m) throw new Refusal(404, `no mission ${missionId}`);
@@ -920,13 +926,13 @@ export function createTrading(deps: {
       }
       let actions: Action[] = [];
       const fits = await closeFits(m);
-      const placed = await placedOf(m, o.exit, o.coin);
+      const placed = await placedOf(m, o.exit, o.coin, o.orbId);
       const partial = qty === undefined ? undefined : BigInt(qty);
       d.transaction(() => {
         if (ask !== undefined && actionsOfAsk(d, missionId, ask.id).length) return;
-        actions = sendCloses(missionId, by, fits, partial, o.coin, placed);
+        actions = sendCloses(missionId, by, fits, partial, o.coin, placed, o.orbId);
         stamp(d, ask, actions);
-        owe(d, ask, actions, { ...(qty !== undefined ? { qty } : {}), ...(o.coin ? { coin: o.coin } : {}), ...(o.exit ? { exit: o.exit } : {}) });
+        owe(d, ask, actions, { ...(qty !== undefined ? { qty } : {}), ...(o.coin ? { coin: o.coin } : {}), ...(o.exit ? { exit: o.exit } : {}), ...(o.orbId !== undefined ? { orbId: o.orbId } : {}) });
       }).immediate();
       for (const action of actions) await track(send(action.id));
       if (ask !== undefined) await sellAfterCancel(missionId, ask.id);
@@ -936,22 +942,29 @@ export function createTrading(deps: {
     },
 
     /** A stop resting at the venue: `o.qty` of `o.trade`, or as much as the door works out (`admitStop`). */
-    async armStop(missionId: number, triggerPrice: string, by: By = USER, o: { qty?: bigint; trade?: string; ask?: AskRef; price?: string } = {}) {
+    async armStop(missionId: number, triggerPrice: string, by: By = USER, o: { qty?: bigint; trade?: string; ask?: AskRef; price?: string; orbId?: number } = {}) {
       const d = db();
       const m = getMission(d, missionId);
       if (!m) throw new Refusal(404, `no mission ${missionId}`);
       if (o.ask !== undefined && actionsOfAsk(d, missionId, o.ask.id).length) return getMission(d, missionId)!;
-      const trades = o.trade !== undefined ? tradesOf(d, m.id).filter((a) => a.id === o.trade) : tradesOf(d, m.id);
+      const trades = o.trade !== undefined
+        ? tradesOf(d, m.id).filter((a) => a.id === o.trade)
+        : o.orbId !== undefined
+          ? tradesOf(d, m.id).filter((a) => a.orb_id === o.orbId)
+          : tradesOf(d, m.id);
       const coins = new Set(trades.map((a) => coinKey(a)));
-      const assets = coins.size === 1 && trades[0] ? tradeOf(trades[0]).ticket.assets : [];
-      const instrument = await instrumentOf(m.orb_id, m.thread_id, assets).catch((error) => {
-        if (error instanceof Refused) return null;
-        throw error;
-      });
+      const first = coins.size === 1 ? trades[0] : undefined;
+      const assets = first ? tradeOf(first).ticket.assets : [];
+      const instrument = first
+        ? await instrumentOf(first.orb_id, first.thread_id, assets).catch((error) => {
+            if (error instanceof Refused) return null;
+            throw error;
+          })
+        : null;
       let action: Action | null = null;
       d.transaction(() => {
         if (o.ask !== undefined && actionsOfAsk(d, missionId, o.ask.id).length) return;
-        action = admitStop(d, missionId, triggerPrice, by, instrument, o.qty, o.trade, o.price);
+        action = admitStop(d, missionId, triggerPrice, by, instrument, o.qty, o.trade, o.price, o.orbId);
         stamp(d, o.ask, [action]);
       }).immediate();
       if (action) await track(send((action as Action).id));
@@ -1037,13 +1050,14 @@ export function createTrading(deps: {
       const d = db();
       const opened = openingOf(d, m.id);
       const assets = opened?.ticket.assets ?? [];
+      const orbs = orbsOf(d, m.id);
       return {
-        id: m.id, sector_id: m.sector_id, orb_id: m.orb_id, assets, trade: opened?.json ?? null, state: m.state, started_by: m.started_by,
+        id: m.id, sector_id: m.sector_id, orbs, assets, trade: opened?.json ?? null, state: m.state, started_by: m.started_by,
         positions: [...positionsOf(d, m.id)].map(([asset, amount]) => ({ asset, position: String(amount), closable: String(closableOf(d, m.id, asset)) })),
         position: String(positionOf(d, m.id)),
         closable: String(closableOf(d, m.id)),
         pending: actionsOf(d, m.id).some(isInFlight),
-        actions: actionsOf(d, m.id).map((a) => ({ id: a.id, kind: a.kind, trade_id: a.trade_id, state: a.state, trade: a.trade, started_by: a.started_by, reason: a.reason, filled: String(filledOf(d, a.id)) })),
+        actions: actionsOf(d, m.id).map((a) => ({ id: a.id, orb_id: a.orb_id, kind: a.kind, trade_id: a.trade_id, state: a.state, trade: a.trade, started_by: a.started_by, reason: a.reason, filled: String(filledOf(d, a.id)) })),
       };
     },
   };

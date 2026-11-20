@@ -1,0 +1,160 @@
+import type { Database } from "bun:sqlite";
+import { z } from "zod";
+import { row, rows } from "@agentix/kernel";
+import type { OrderType } from "../modes";
+import { Refused, requireDeclared } from "../trading/door";
+import { Refusal } from "../tradespace/errors";
+
+export const LaneRow = z.object({
+  deployment_id: z.number(),
+  connection: z.string(),
+  orb_id: z.number(),
+  stopped_at: z.number().nullable(),
+});
+export type Lane = z.infer<typeof LaneRow>;
+
+export const lanesOf = (db: Database, deploymentId: number): Lane[] =>
+  rows(LaneRow, db.query("SELECT deployment_id, connection, orb_id, stopped_at FROM deployment_lanes WHERE deployment_id = ? ORDER BY connection").all(deploymentId));
+
+export const activeLanesOf = (db: Database, deploymentId: number): Lane[] =>
+  rows(LaneRow, db.query("SELECT deployment_id, connection, orb_id, stopped_at FROM deployment_lanes WHERE deployment_id = ? AND stopped_at IS NULL ORDER BY connection").all(deploymentId));
+
+export const laneMap = (db: Database, deploymentId: number): Record<string, number> =>
+  Object.fromEntries(lanesOf(db, deploymentId).map((l) => [l.connection, l.orb_id]));
+
+export const activeLaneMap = (db: Database, deploymentId: number): Record<string, number> =>
+  Object.fromEntries(activeLanesOf(db, deploymentId).map((l) => [l.connection, l.orb_id]));
+
+export type TradeConn = { trade: string; mode: string; assets?: unknown };
+const TradeConnShape = z.looseObject({ trade: z.string(), mode: z.string().default("spot"), assets: z.unknown().optional() });
+
+/** Every `trade` connection declared in a strategy file. */
+export function tradeConnectionsOf(file: string): Record<string, TradeConn> {
+  const parsed = z.looseObject({ connections: z.record(z.string(), z.unknown()).optional() }).safeParse(JSON.parse(file));
+  if (!parsed.success || !parsed.data.connections) return {};
+  const out: Record<string, TradeConn> = {};
+  for (const [name, raw] of Object.entries(parsed.data.connections)) {
+    const conn = TradeConnShape.safeParse(raw);
+    if (conn.success) out[name] = conn.data;
+  }
+  return out;
+}
+
+export type OrderReq = { types: Set<OrderType>; brackets: boolean };
+
+/** Every order `type` (and whether brackets are attached) used by `order` blocks per `via` connection. */
+export function orderRequirementsOf(file: string): Map<string, OrderReq> {
+  const out = new Map<string, OrderReq>();
+  const doc = JSON.parse(file) as { tree?: unknown };
+  const walk = (node: unknown) => {
+    if (!node || typeof node !== "object") return;
+    const n = node as { type?: unknown; via?: unknown; fields?: Record<string, unknown>; children?: unknown[] };
+    if (n.type === "order" && typeof n.via === "string") {
+      let req = out.get(n.via);
+      if (!req) {
+        req = { types: new Set(), brackets: false };
+        out.set(n.via, req);
+      }
+      const f = n.fields;
+      if (f && typeof f === "object") {
+        if (typeof f.type === "string") req.types.add(f.type as OrderType);
+        if (f.stop_loss !== undefined || f.take_profit !== undefined) req.brackets = true;
+      }
+    }
+    if (Array.isArray(n.children)) {
+      for (const child of n.children) walk(child);
+    }
+  };
+  walk(doc.tree);
+  return out;
+}
+
+/** Whether `orbId` in `sectorId` meets `connName` and its order requirements. Null means it fits; a string says why not. */
+export function meetsLane(
+  db: Database,
+  sectorId: number,
+  connName: string,
+  conn: TradeConn,
+  req: OrderReq,
+  orbId: number
+): string | null {
+  const orb = row(
+    z.object({ id: z.number(), sector_id: z.number(), state: z.string() }),
+    db.query("SELECT id, sector_id, state FROM orbs WHERE id = ?").get(orbId)
+  );
+  if (!orb) return `lane ${connName}: no orb ${orbId}`;
+  if (orb.sector_id !== sectorId) return `lane ${connName}: orb ${orbId} is not in sector ${sectorId}`;
+  if (orb.state !== "connected") return `lane ${connName}: orb ${orbId} is ${orb.state}`;
+  const thread = row(
+    z.object({ id: z.number() }),
+    db.query("SELECT id FROM threads WHERE orb_id = ? AND name = ? AND state = 'attached'").get(orbId, conn.trade)
+  );
+  if (!thread) return `lane ${connName}: orb ${orbId} has no attached thread ${conn.trade}`;
+  try {
+    requireDeclared(db, thread.id, { mode: conn.mode, brackets: req.brackets });
+    for (const type of req.types) {
+      requireDeclared(db, thread.id, { mode: conn.mode, type });
+    }
+  } catch (error) {
+    if (error instanceof Refused) return `lane ${connName} on orb ${orbId}: ${error.message}`;
+    throw error;
+  }
+  return null;
+}
+
+/**
+ * Matches every `trade` connection in `file` to a connected orb in `sectorId` (Q2, Q3).
+ * A connection omitted from `requested` is filled when exactly one connected orb meets it,
+ * and labelled `chosen`; zero or multiple candidates are refused by name.
+ */
+export function resolveLanes(
+  db: Database,
+  sectorId: number,
+  file: string,
+  requested: Record<string, number> = {}
+): { lanes: Record<string, number>; sources: Record<string, "you" | "chosen"> } {
+  const conns = tradeConnectionsOf(file);
+  for (const name of Object.keys(requested)) {
+    if (!(name in conns)) throw new Refusal(400, `lane ${name} is not a trade connection of this strategy`);
+  }
+  const reqs = orderRequirementsOf(file);
+  const connected = rows(
+    z.object({ id: z.number(), name: z.string() }),
+    db.query("SELECT id, name FROM orbs WHERE sector_id = ? AND state = 'connected' ORDER BY id").all(sectorId)
+  );
+  const lanes: Record<string, number> = {};
+  const sources: Record<string, "you" | "chosen"> = {};
+  for (const [connName, conn] of Object.entries(conns)) {
+    const req = reqs.get(connName) ?? { types: new Set<OrderType>(), brackets: false };
+    const given = requested[connName];
+    if (given !== undefined) {
+      const why = meetsLane(db, sectorId, connName, conn, req, given);
+      if (why) throw new Refusal(400, why);
+      lanes[connName] = given;
+      sources[connName] = "you";
+      continue;
+    }
+    const candidates: { id: number; name: string }[] = [];
+    const reasons: string[] = [];
+    for (const orb of connected) {
+      const why = meetsLane(db, sectorId, connName, conn, req, orb.id);
+      if (why === null) candidates.push(orb);
+      else reasons.push(why);
+    }
+    if (candidates.length === 1) {
+      lanes[connName] = candidates[0]!.id;
+      sources[connName] = "chosen";
+    } else if (candidates.length === 0) {
+      throw new Refusal(
+        400,
+        reasons.length ? `no orb meets lane ${connName}: ${reasons.join("; ")}` : `no connected orb in sector ${sectorId} meets lane ${connName}`
+      );
+    } else {
+      throw new Refusal(
+        400,
+        `lane ${connName} matches multiple orbs (${candidates.map((o) => `${o.id} (${o.name})`).join(", ")}); pick one in lanes`
+      );
+    }
+  }
+  return { lanes, sources };
+}

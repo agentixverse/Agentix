@@ -14,8 +14,6 @@ import { readTrade, type ReadTrade } from "../modes";
 export const MissionRow = z.object({
   id: z.number(),
   sector_id: z.number(),
-  orb_id: z.number(),
-  thread_id: z.number(),
   deployment_id: z.number().nullable(),
   version_id: z.number().nullable().optional(),
   // A mission's coins are its trades' coins; no copies here.
@@ -80,16 +78,23 @@ export const getAction = (db: Database, id: string): Action | null => row(Action
 export const filledOf = (db: Database, actionId: string): bigint =>
   fillsOf(db, actionId).reduce((n, f) => n + BigInt(f.qty.amount), 0n);
 
-/** A mission's position, coin by coin, from its book account: never written anywhere else. */
-export function positionsOf(db: Database, missionId: number): Map<string, bigint> {
+/** The orbs a mission has acted on, in order. */
+export const orbsOf = (db: Database, missionId: number): number[] =>
+  rows(z.object({ orb_id: z.number() }), db.query("SELECT DISTINCT orb_id FROM actions WHERE mission_id = ? ORDER BY orb_id").all(missionId)).map((r) => r.orb_id);
+
+/** A mission's position, coin by coin, from its book account (on one orb when named): never written anywhere else. */
+export function positionsOf(db: Database, missionId: number, orbId?: number): Map<string, bigint> {
   const out = new Map<string, bigint>();
-  for (const p of rows(z.object({ asset: z.string(), amount: z.string() }), db.query("SELECT asset, amount FROM postings WHERE account = ?").all(accounts.position(missionId)))) {
+  const q = orbId === undefined
+    ? db.query("SELECT asset, amount FROM postings WHERE account = ?").all(accounts.position(missionId))
+    : db.query("SELECT asset, amount FROM postings WHERE account = ? AND orb_id = ?").all(accounts.position(missionId), orbId);
+  for (const p of rows(z.object({ asset: z.string(), amount: z.string() }), q)) {
     out.set(p.asset, (out.get(p.asset) ?? 0n) + BigInt(p.amount));
   }
   return out;
 }
-export const positionOf = (db: Database, missionId: number, asset?: string): bigint =>
-  asset === undefined ? [...positionsOf(db, missionId).values()].reduce((n, v) => n + v, 0n) : balanceOf(db, accounts.position(missionId), asset);
+export const positionOf = (db: Database, missionId: number, asset?: string, orbId?: number): bigint =>
+  asset === undefined ? [...positionsOf(db, missionId, orbId).values()].reduce((n, v) => n + v, 0n) : balanceOf(db, accounts.position(missionId), asset, orbId);
 /** How much of one trade its fills hold (entry fills minus the sells that name it). */
 export function heldOfTrade(db: Database, tradeId: string): bigint {
   const entry = getAction(db, tradeId);
@@ -111,19 +116,20 @@ export function closableOfTrade(db: Database, tradeId: string): bigint {
   return n < 0n ? 0n : n;
 }
 
-/** What is left of one coin to sell: its held amount, less every sell of that coin already in flight. */
-export function closableOf(db: Database, missionId: number, asset?: string): bigint {
+/** What is left of one coin to sell: its held amount, less every sell of that coin already in flight (on one orb when named). */
+export function closableOf(db: Database, missionId: number, asset?: string, orbId?: number): bigint {
   const coin = (name: string) => {
-    let n = positionOf(db, missionId, name);
+    let n = positionOf(db, missionId, name, orbId);
     for (const a of actionsOf(db, missionId)) {
       if (a.trade === null || isEntry(a) || !isInFlight(a)) continue;
+      if (orbId !== undefined && a.orb_id !== orbId) continue;
       if (tradeOf(a).mode.moves(tradeOf(a).ticket).asset !== name) continue;
       n -= askedOf(a) - filledOf(db, a.id);
     }
     return n < 0n ? 0n : n;
   };
   if (asset !== undefined) return coin(asset);
-  return [...positionsOf(db, missionId).keys()].reduce((n, name) => n + coin(name), 0n);
+  return [...positionsOf(db, missionId, orbId).keys()].reduce((n, name) => n + coin(name), 0n);
 }
 
 function closedBy(by: By): "block" | "scout" | "user" | "kill" | "venue_order" {

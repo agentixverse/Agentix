@@ -149,9 +149,14 @@ export const killsOver = (db: Database, t: Target) => standingKills(db, t.sector
 export const levelOf = (kills: readonly Kill[]): Level | null =>
   kills.reduce<Level | null>((top, k) => (top === null || STRENGTH[k.level] > STRENGTH[top] ? k.level : top), null);
 
-/** The target a mission is: itself, its strategy, its orb, the releases on its orb, its sector. */
-export function missionTarget(db: Database, m: { id: number; sector_id: number; orb_id: number; deployment_id: number | null }): Target {
-  return { sectorId: m.sector_id, orbId: m.orb_id, missionId: m.id, strategyId: m.deployment_id, releases: releasesOn(db, m.orb_id) };
+/** The target a mission is on one orb: itself, its strategy, that orb, the releases on it, its sector. */
+export function missionTarget(db: Database, m: { id: number; sector_id: number; deployment_id: number | null }, orbId?: number): Target {
+  return {
+    sectorId: m.sector_id,
+    ...(orbId !== undefined ? { orbId, releases: releasesOn(db, orbId) } : {}),
+    missionId: m.id,
+    strategyId: m.deployment_id,
+  };
 }
 export const orbTarget = (db: Database, sectorId: number, orbId: number): Target => ({ sectorId, orbId, releases: releasesOn(db, orbId) });
 const releasesOn = (db: Database, orbId: number) =>

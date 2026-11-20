@@ -241,5 +241,15 @@ describe("close_failed", () => {
     raiseKill(db, 1, { reason: "close_failed", scope: { kind: "mission", id: 1 }, why: "close failed 3 times" }, HOST);
     expect(standingKills(db, 1)).toHaveLength(1);
   });
+
+  test("6.9 spike 1: an orb kill covers only its orb; a strategy kill covers every orb", () => {
+    const { db } = world();
+    raiseKill(db, 1, { reason: "pressed", scope: { kind: "orb", id: 1 }, level: "reduce", why: "pause orb 1" }, USER);
+    expect(levelOf(killsOver(db, { sectorId: 1, orbId: 1, missionId: 1, strategyId: 10 }))).toBe("reduce");
+    expect(levelOf(killsOver(db, { sectorId: 1, orbId: 2, missionId: 1, strategyId: 10 }))).toBeNull();
+    raiseKill(db, 1, { reason: "pressed", scope: { kind: "strategy", id: 10 }, level: "flatten", why: "stop strategy" }, USER);
+    expect(levelOf(killsOver(db, { sectorId: 1, orbId: 1, missionId: 1, strategyId: 10 }))).toBe("flatten");
+    expect(levelOf(killsOver(db, { sectorId: 1, orbId: 2, missionId: 1, strategyId: 10 }))).toBe("flatten");
+  });
 });
 

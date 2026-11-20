@@ -902,4 +902,85 @@ export const MIGRATIONS: Migration[] = [
       if (db.query("SELECT 1 FROM sqlite_master WHERE name = 'briefs'").get()) throw new Error("the briefs table is still here");
     },
   },
+  {
+    // Build plan 6.9: a deployment belongs to its sector, each trade connection has a lane naming an orb,
+    // and a mission's trades carry their own orb_id and thread_id on actions.
+    id: "0034-deployment-lanes",
+    sql: `
+      PRAGMA defer_foreign_keys = ON;
+      CREATE TEMP TABLE deployments_was AS SELECT * FROM deployments;
+      DROP TABLE deployments;
+      CREATE TABLE deployments (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        sector_id    INTEGER NOT NULL REFERENCES sectors (id),
+        version_id   INTEGER REFERENCES template_versions (id),
+        interval     TEXT NOT NULL DEFAULT '',
+        state        TEXT NOT NULL CHECK (state IN ('fitting', 'awaiting_approval', 'deployed', 'paused', 'winding_down', 'stopped')),
+        command_id   TEXT NOT NULL UNIQUE,
+        command_hash TEXT NOT NULL,
+        created_at   INTEGER NOT NULL,
+        sources      TEXT NOT NULL DEFAULT '{}',
+        last_bar     INTEGER,
+        fitted       TEXT,
+        trade        TEXT NOT NULL DEFAULT '{}',
+        file         TEXT,
+        save         TEXT,
+        surface      TEXT,
+        surface_hash TEXT
+      ) STRICT;
+      INSERT INTO deployments (id, sector_id, version_id, interval, state, command_id, command_hash, created_at, sources, last_bar, fitted, trade, file, save, surface, surface_hash)
+      SELECT id, sector_id, version_id, interval, state, command_id, command_hash, created_at, sources, last_bar, fitted, trade, file, save, surface, surface_hash
+      FROM deployments_was;
+
+      CREATE TABLE deployment_lanes (
+        deployment_id INTEGER NOT NULL REFERENCES deployments (id),
+        connection    TEXT NOT NULL,
+        orb_id        INTEGER NOT NULL REFERENCES orbs (id),
+        stopped_at    INTEGER,
+        PRIMARY KEY (deployment_id, connection)
+      ) STRICT;
+      CREATE INDEX deployment_lanes_by_orb ON deployment_lanes (orb_id);
+
+      INSERT OR IGNORE INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at)
+      SELECT d.id, c.key, d.orb_id, CASE WHEN d.state = 'stopped' THEN d.created_at ELSE NULL END
+      FROM deployments_was d, json_each(d.file, '$.connections') c
+      WHERE d.file IS NOT NULL AND json_valid(d.file) AND json_type(d.file, '$.connections') = 'object'
+        AND json_extract(c.value, '$.trade') IS NOT NULL;
+
+      INSERT OR IGNORE INTO deployment_lanes (deployment_id, connection, orb_id, stopped_at)
+      SELECT d.id, 'trade', d.orb_id, CASE WHEN d.state = 'stopped' THEN d.created_at ELSE NULL END
+      FROM deployments_was d
+      WHERE NOT EXISTS (SELECT 1 FROM deployment_lanes l WHERE l.deployment_id = d.id);
+
+      DROP TABLE deployments_was;
+
+      CREATE TEMP TABLE missions_was AS SELECT * FROM missions;
+      DROP TABLE missions;
+      CREATE TABLE missions (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        sector_id     INTEGER NOT NULL REFERENCES sectors (id),
+        deployment_id INTEGER,
+        version_id    INTEGER,
+        started_by    TEXT NOT NULL,
+        state         TEXT NOT NULL CHECK (state IN ('exploring', 'live', 'closing', 'closed')),
+        command_id    TEXT NOT NULL UNIQUE,
+        command_hash  TEXT NOT NULL,
+        created_at    INTEGER NOT NULL
+      ) STRICT;
+      INSERT INTO missions (id, sector_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at)
+      SELECT id, sector_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at
+      FROM missions_was;
+      DROP TABLE missions_was;
+      CREATE TRIGGER mission_closed_stays BEFORE UPDATE OF state ON missions
+      WHEN OLD.state = 'closed' BEGIN SELECT RAISE(ABORT, 'a closed mission stays closed'); END;
+    `,
+    verify(db) {
+      const fk = db.query("PRAGMA foreign_key_check").all();
+      if (fk.length) throw new Error(`foreign key check failed after 0034: ${JSON.stringify(fk)}`);
+      if (db.query("SELECT name FROM pragma_table_info('deployments') WHERE name = 'orb_id'").get()) throw new Error("orb_id is still on deployments");
+      if (db.query("SELECT name FROM pragma_table_info('missions') WHERE name IN ('orb_id', 'thread_id')").get()) throw new Error("orb_id or thread_id is still on missions");
+      hasColumns(db, "deployment_lanes", ["deployment_id", "connection", "orb_id", "stopped_at"]);
+      if (!db.query("SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'mission_closed_stays'").get()) throw new Error("mission_closed_stays is missing");
+    },
+  },
 ];
