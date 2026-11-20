@@ -881,6 +881,8 @@ Gone after this step:
 1. *Where does a long replay run?* Run a year of one-minute bars through the composer program three ways, inside the studio's workerd sandbox, in a Bun worker, and in a child process, and measure the time and whether a kill raised meanwhile on the same host is applied within 1 second. Decides: the fastest that keeps the kill under 1 second; the step's plan is written from it before any other job.
 2. *Does the replay match today's reports?* Run the five report fixtures in `host-old/tests/fixtures` through both engines and diff. Decides: identical, go on; a difference, each one is either a fault of the old engine (written down) or a fault of the replay (fixed) before the old engine goes.
 
+**Carried from 6.8b (the manager, 2026-11-20).** The journal reader gives no `deployment_id` on any entry, though `journal.head` requires it, so a row read back doesn't validate against its own schema (Worker 1's find). A replay reads the journal, so this step makes it whole.
+
 **Do.**
 - [ ] The two spikes, and this step's plan written from spike 1.
 - [ ] Rooms replayed from `history`, in `visible_at` order.
