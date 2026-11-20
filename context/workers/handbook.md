@@ -56,6 +56,7 @@ The helper is a stronger model you call yourself, **only when you are stuck or n
 
 - **How:** call `orchestrator_capabilities` once, then `delegate_task`. Use target `{ providerInstanceId: "codex", model: "gpt-6.2-sol", options: [{ id: "reasoningEffort", value: "medium" }] }`, set `cwd` to your worktree, and send the prompt below. Follow the `next` it returns until the answer arrives.
 - **It advises; you are the only author.** It never edits a file.
+- **Send it only the prompt below, filled in.** Never paste this handbook or any part of it, above all not the Reporting section: a helper that reads it reports to the wrong place.
 - **Limits:** up to 3 calls per milestone and 6 per task. Past that, ask the manager.
 - **Log it:** one line for the question and one for the answer, in your notes' Helper section and in your report.
 
