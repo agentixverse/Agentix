@@ -7,7 +7,7 @@
 //!
 //! Spec: docs/reference/composer/agent-channel.mdx; docs/reference/composer/scout-tools/select.mdx, read.mdx, fill.mdx, set.mdx.
 use crate::block::{Found, Props, Reply, Run, State};
-use crate::shapes::{To, Tool, ToolEvent};
+use crate::shapes::{Tool, ToolEvent};
 use serde_json::{json, Value};
 use std::rc::Rc;
 
@@ -129,7 +129,7 @@ fn waiting_ask(props: Option<&Rc<Props>>) -> Option<String> {
     if p.state != State::Waiting {
         return None;
     }
-    p.out.as_ref().filter(|o| o.to == To::Scout).map(|o| o.id.clone())
+    p.out.as_ref().filter(|o| o.to == crate::shapes::TO_SCOUT).map(|o| o.id.clone())
 }
 
 /// Whether a block's formulas read a name.

@@ -81,6 +81,27 @@
                   "pass",
                   "block"
                 ]
+              },
+              "modifiers": {
+                "type": "object",
+                "properties": {
+                  "in": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "out": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                },
+                "additionalProperties": false,
+                "description": "CEL formulas run in order on data crossing this connection (`data` is the crossing value)."
               }
             },
             "required": [
@@ -114,6 +135,27 @@
                   "pass",
                   "block"
                 ]
+              },
+              "modifiers": {
+                "type": "object",
+                "properties": {
+                  "in": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "out": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                },
+                "additionalProperties": false,
+                "description": "CEL formulas run in order on data crossing this connection (`data` is the crossing value)."
               }
             },
             "required": [
@@ -146,6 +188,27 @@
                   "pass",
                   "block"
                 ]
+              },
+              "modifiers": {
+                "type": "object",
+                "properties": {
+                  "in": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "out": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                },
+                "additionalProperties": false,
+                "description": "CEL formulas run in order on data crossing this connection (`data` is the crossing value)."
               }
             },
             "required": [
@@ -228,6 +291,27 @@
                   "pass",
                   "block"
                 ]
+              },
+              "modifiers": {
+                "type": "object",
+                "properties": {
+                  "in": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "out": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                },
+                "additionalProperties": false,
+                "description": "CEL formulas run in order on data crossing this connection (`data` is the crossing value)."
               }
             },
             "required": [
@@ -273,6 +357,27 @@
                   "pass",
                   "block"
                 ]
+              },
+              "modifiers": {
+                "type": "object",
+                "properties": {
+                  "in": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "out": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                },
+                "additionalProperties": false,
+                "description": "CEL formulas run in order on data crossing this connection (`data` is the crossing value)."
               }
             },
             "required": [
@@ -313,6 +418,27 @@
                   "pass",
                   "block"
                 ]
+              },
+              "modifiers": {
+                "type": "object",
+                "properties": {
+                  "in": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "out": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                },
+                "additionalProperties": false,
+                "description": "CEL formulas run in order on data crossing this connection (`data` is the crossing value)."
               }
             },
             "required": [
@@ -326,7 +452,7 @@
         "title": "A connection",
         "description": "A named source the blocks read: a value, a room, a tool's answer, or the thread its orders go to."
       },
-      "description": "Name \u2192 connection."
+      "description": "Name → connection."
     },
     "tree": {
       "description": "One group, holding blocks and groups.",
@@ -574,7 +700,7 @@
               }
             },
             "keep": {
-              "description": "What to keep in its store when it passes: name \u2192 CEL. At most 64 values, each at most 1 MiB of JSON.",
+              "description": "What to keep in its store when it passes: name → CEL. At most 64 values, each at most 1 MiB of JSON.",
               "type": "object",
               "propertyNames": {
                 "type": "string",
@@ -796,7 +922,7 @@
               }
             },
             "keep": {
-              "description": "What to keep in its store when it passes: name \u2192 CEL. At most 64 values, each at most 1 MiB of JSON.",
+              "description": "What to keep in its store when it passes: name → CEL. At most 64 values, each at most 1 MiB of JSON.",
               "type": "object",
               "propertyNames": {
                 "type": "string",
@@ -1005,7 +1131,7 @@
               }
             },
             "keep": {
-              "description": "What to keep in its store when it passes: name \u2192 CEL. At most 64 values, each at most 1 MiB of JSON.",
+              "description": "What to keep in its store when it passes: name → CEL. At most 64 values, each at most 1 MiB of JSON.",
               "type": "object",
               "propertyNames": {
                 "type": "string",
@@ -1061,7 +1187,7 @@
                   "limit": {
                     "type": "number",
                     "minimum": 0,
-                    "description": "The most it may be at all. Past it, the expectation is missed. `normal` \u2264 `limit`."
+                    "description": "The most it may be at all. Past it, the expectation is missed. `normal` ≤ `limit`."
                   },
                   "on_miss": {
                     "description": "What a miss does: `note`, the default, writes it in the journal only; `issue` also opens an issue for you; `wake` also wakes the mission's scout.",

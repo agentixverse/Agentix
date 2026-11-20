@@ -14,6 +14,15 @@
   <ResponseField name="in_test" type={"\"pass\" | \"block\""}>
     How a block that reads this behaves in a test that can't supply it. Left out, such a test is refused.
   </ResponseField>
+  <ResponseField name="modifiers" type={"object"}>
+    CEL formulas run in order on data crossing this connection (`data` is the crossing value).
+    <Expandable title="fields">
+      <ResponseField name="in" type={"string[]"}>
+      </ResponseField>
+      <ResponseField name="out" type={"string[]"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
 </Accordion>
 <Accordion title="value, open">
   <ResponseField name="value" type={"object"} required>
@@ -25,6 +34,15 @@
   <ResponseField name="in_test" type={"\"pass\" | \"block\""}>
     How a block that reads this behaves in a test that can't supply it. Left out, such a test is refused.
   </ResponseField>
+  <ResponseField name="modifiers" type={"object"}>
+    CEL formulas run in order on data crossing this connection (`data` is the crossing value).
+    <Expandable title="fields">
+      <ResponseField name="in" type={"string[]"}>
+      </ResponseField>
+      <ResponseField name="out" type={"string[]"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
 </Accordion>
 <Accordion title="value, scout">
   <ResponseField name="value" type={"object"} required>
@@ -35,6 +53,15 @@
   </ResponseField>
   <ResponseField name="in_test" type={"\"pass\" | \"block\""}>
     How a block that reads this behaves in a test that can't supply it. Left out, such a test is refused.
+  </ResponseField>
+  <ResponseField name="modifiers" type={"object"}>
+    CEL formulas run in order on data crossing this connection (`data` is the crossing value).
+    <Expandable title="fields">
+      <ResponseField name="in" type={"string[]"}>
+      </ResponseField>
+      <ResponseField name="out" type={"string[]"}>
+      </ResponseField>
+    </Expandable>
   </ResponseField>
 </Accordion>
 <Accordion title="room">
@@ -53,6 +80,15 @@
   <ResponseField name="in_test" type={"\"pass\" | \"block\""}>
     How a block that reads this behaves in a test that can't supply it. Left out, such a test is refused.
   </ResponseField>
+  <ResponseField name="modifiers" type={"object"}>
+    CEL formulas run in order on data crossing this connection (`data` is the crossing value).
+    <Expandable title="fields">
+      <ResponseField name="in" type={"string[]"}>
+      </ResponseField>
+      <ResponseField name="out" type={"string[]"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
 </Accordion>
 <Accordion title="function">
   <ResponseField name="function" type={"string"} required>
@@ -70,6 +106,15 @@
   <ResponseField name="in_test" type={"\"pass\" | \"block\""}>
     How a block that reads this behaves in a test that can't supply it. Left out, such a test is refused.
   </ResponseField>
+  <ResponseField name="modifiers" type={"object"}>
+    CEL formulas run in order on data crossing this connection (`data` is the crossing value).
+    <Expandable title="fields">
+      <ResponseField name="in" type={"string[]"}>
+      </ResponseField>
+      <ResponseField name="out" type={"string[]"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
 </Accordion>
 <Accordion title="trade, spot">
   <ResponseField name="trade" type={"string"} required>
@@ -83,6 +128,15 @@
   </ResponseField>
   <ResponseField name="in_test" type={"\"pass\" | \"block\""}>
     How a block that reads this behaves in a test that can't supply it. Left out, such a test is refused.
+  </ResponseField>
+  <ResponseField name="modifiers" type={"object"}>
+    CEL formulas run in order on data crossing this connection (`data` is the crossing value).
+    <Expandable title="fields">
+      <ResponseField name="in" type={"string[]"}>
+      </ResponseField>
+      <ResponseField name="out" type={"string[]"}>
+      </ResponseField>
+    </Expandable>
   </ResponseField>
 </Accordion>
 </AccordionGroup>

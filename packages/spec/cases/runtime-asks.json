@@ -73,9 +73,12 @@
     "script": [
       {
         "take": {
-          "kind": "mission",
+          "kind": "connection",
           "id": "m1",
-          "mission": 1
+          "connection": "mission",
+          "body": {
+            "mission": 1
+          }
         }
       },
       "next",
@@ -103,7 +106,7 @@
         "answer": "commit",
         "outbox": [
           {
-            "to": "door",
+            "to": "venue",
             "block": "1.1"
           }
         ]
@@ -258,9 +261,12 @@
     "script": [
       {
         "take": {
-          "kind": "mission",
+          "kind": "connection",
           "id": "m1",
-          "mission": 1
+          "connection": "mission",
+          "body": {
+            "mission": 1
+          }
         }
       },
       "next",
@@ -272,7 +278,7 @@
           "time": 60000,
           "body": [
             {
-              "close": 1.0
+              "close": 1
             }
           ]
         }
@@ -280,11 +286,14 @@
       "next",
       {
         "take": {
-          "kind": "door",
+          "kind": "connection",
           "id": "d-buy",
-          "ask": "$last_ask",
-          "status": "done",
-          "filled": "1"
+          "connection": "venue",
+          "body": {
+            "ask": "$last_ask",
+            "status": "done",
+            "filled": "1"
+          }
         }
       },
       "next",
@@ -296,7 +305,7 @@
           "time": 120000,
           "body": [
             {
-              "close": -1.0
+              "close": -1
             }
           ]
         }
@@ -304,31 +313,40 @@
       "next",
       {
         "take": {
-          "kind": "door",
+          "kind": "connection",
           "id": "d-c0",
-          "ask": "$last_ask",
-          "status": "refused",
-          "reason": "venue down"
+          "connection": "venue",
+          "body": {
+            "ask": "$last_ask",
+            "status": "refused",
+            "reason": "venue down"
+          }
         }
       },
       "next",
       {
         "take": {
-          "kind": "door",
+          "kind": "connection",
           "id": "d-c1",
-          "ask": "$last_ask",
-          "status": "refused",
-          "reason": "venue down"
+          "connection": "venue",
+          "body": {
+            "ask": "$last_ask",
+            "status": "refused",
+            "reason": "venue down"
+          }
         }
       },
       "next",
       {
         "take": {
-          "kind": "door",
+          "kind": "connection",
           "id": "d-c2",
-          "ask": "$last_ask",
-          "status": "refused",
-          "reason": "venue down"
+          "connection": "venue",
+          "body": {
+            "ask": "$last_ask",
+            "status": "refused",
+            "reason": "venue down"
+          }
         }
       },
       "next"
@@ -342,7 +360,7 @@
         "answer": "commit",
         "outbox": [
           {
-            "to": "door",
+            "to": "venue",
             "block": "1.1a.1"
           }
         ]
@@ -374,7 +392,7 @@
         "answer": "commit",
         "outbox": [
           {
-            "to": "door",
+            "to": "venue",
             "block": "1.1",
             "body": {
               "close": "1.1a",
@@ -391,7 +409,7 @@
         "answer": "commit",
         "outbox": [
           {
-            "to": "door",
+            "to": "venue",
             "block": "1.1",
             "body": {
               "close": "1.1a",
@@ -408,7 +426,7 @@
         "answer": "commit",
         "outbox": [
           {
-            "to": "door",
+            "to": "venue",
             "block": "1.1",
             "body": {
               "close": "1.1a",

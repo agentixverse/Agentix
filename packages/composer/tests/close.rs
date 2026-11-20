@@ -55,13 +55,13 @@ fn call_next() -> Value {
 fn open_trade_then_switch() -> String {
     let loaded: Value = serde_json::from_str(&load(&strategy().to_string(), "")).unwrap();
     assert!(loaded.get("refused").is_none(), "{loaded}");
-    send(json!({ "kind": "mission", "id": "m1", "mission": 1 }));
+    send(json!({ "kind": "connection", "id": "m1", "connection": "mission", "body": { "mission": 1 } }));
     assert_eq!(call_next()["answer"], "commit");
     send(bar("b1", 60_000, 1.0));
     let bought = call_next();
     let buy = bought["outbox"][0]["id"].as_str().unwrap().to_string();
     assert_eq!(bought["outbox"][0]["body"]["order"]["side"], "buy", "{bought}");
-    send(json!({ "kind": "door", "id": "d-buy", "ask": buy, "status": "done", "filled": "1" }));
+    send(json!({ "kind": "connection", "id": "d-buy", "connection": "venue", "body": { "ask": buy, "status": "done", "filled": "1" } }));
     call_next();
     send(bar("b2", 120_000, -1.0));
     let switched = call_next();
@@ -74,19 +74,19 @@ fn open_trade_then_switch() -> String {
 #[test]
 fn a_refused_close_is_asked_again_as_a_new_try_and_reported_after_three() {
     let first = open_trade_then_switch();
-    send(json!({ "kind": "door", "id": "d-c0", "ask": first, "status": "refused", "reason": "venue down" }));
+    send(json!({ "kind": "connection", "id": "d-c0", "connection": "venue", "body": { "ask": first, "status": "refused", "reason": "venue down" } }));
     let retry1 = call_next();
     let second = retry1["outbox"][0]["id"].as_str().unwrap().to_string();
     assert_ne!(second, first, "a retry is a new try, so a new id: {retry1}");
-    send(json!({ "kind": "door", "id": "d-c1", "ask": second, "status": "refused", "reason": "venue down" }));
+    send(json!({ "kind": "connection", "id": "d-c1", "connection": "venue", "body": { "ask": second, "status": "refused", "reason": "venue down" } }));
     let retry2 = call_next();
     let third = retry2["outbox"][0]["id"].as_str().unwrap().to_string();
     assert_ne!(third, second, "{retry2}");
-    send(json!({ "kind": "door", "id": "d-c2", "ask": third, "status": "refused", "reason": "venue down" }));
+    send(json!({ "kind": "connection", "id": "d-c2", "connection": "venue", "body": { "ask": third, "status": "refused", "reason": "venue down" } }));
     let reported = call_next();
     assert_eq!(reported["answer"], "commit", "{reported}");
     // No fourth try: what goes out is the no-stop report (decision 50), never another close.
-    assert!(reported["outbox"].as_array().unwrap().iter().all(|a| a["to"] != "door"), "no fourth try: {reported}");
+    assert!(reported["outbox"].as_array().unwrap().iter().all(|a| a["to"] != "venue"), "no fourth try: {reported}");
     assert_eq!(reported["close_failed"][0]["ask"], third, "{reported}");
     assert_eq!(reported["close_failed"][0]["tries"], 3, "{reported}");
     assert_eq!(reported["close_failed"][0]["block"], "1.1", "{reported}");
@@ -96,7 +96,7 @@ fn a_refused_close_is_asked_again_as_a_new_try_and_reported_after_three() {
 #[test]
 fn a_close_the_door_does_is_done_and_the_new_branch_wakes() {
     let ask = open_trade_then_switch();
-    send(json!({ "kind": "door", "id": "d-c0", "ask": ask, "status": "done", "filled": "1" }));
+    send(json!({ "kind": "connection", "id": "d-c0", "connection": "venue", "body": { "ask": ask, "status": "done", "filled": "1" } }));
     let done = call_next();
     assert_eq!(done["answer"], "commit", "{done}");
     assert!(done.get("close_failed").is_none(), "{done}");

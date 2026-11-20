@@ -76,9 +76,12 @@
     "script": [
       {
         "take": {
-          "kind": "mission",
+          "kind": "connection",
           "id": "m1",
-          "mission": 1
+          "connection": "mission",
+          "body": {
+            "mission": 1
+          }
         }
       },
       "next",
@@ -90,7 +93,7 @@
           "time": 60000,
           "body": [
             {
-              "close": 10.0
+              "close": 10
             }
           ]
         }
@@ -106,7 +109,7 @@
         "answer": "commit",
         "outbox": [
           {
-            "to": "door",
+            "to": "venue",
             "block": "1.1"
           }
         ]

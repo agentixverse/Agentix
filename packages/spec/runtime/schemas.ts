@@ -2706,12 +2706,8 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                 },
                 "to": {
                   "type": "string",
-                  "enum": [
-                    "door",
-                    "scout",
-                    "journal"
-                  ],
-                  "description": "The door for an order; the scout for a note or a question; the journal for a report such as `block.failed`."
+                  "minLength": 1,
+                  "description": "The connection that carries this ask (a trade connection, `scout`, or `journal`)."
                 },
                 "body": {
                   "description": "The order, the message, or the entry."
@@ -3126,12 +3122,8 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
             },
             "to": {
               "type": "string",
-              "enum": [
-                "door",
-                "scout",
-                "journal"
-              ],
-              "description": "The door for an order; the scout for a question or an error; the journal for notes and reports such as `block.failed`."
+              "minLength": 1,
+              "description": "The connection that carries this ask (a trade connection, `scout`, or `journal`)."
             },
             "body": {
               "description": "The order, the message, or the entry."
@@ -3421,53 +3413,63 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
         "properties": {
           "kind": {
             "type": "string",
-            "const": "door",
-            "description": "From the door: the state of an action a block asked for."
+            "const": "connection",
+            "description": "From a connection: a door answer, a scout tool call, or a mission event."
           },
           "id": {
             "type": "string",
             "minLength": 1,
-            "description": "The event's id. An ask's id is made from it (runtime rule 8)."
+            "description": "The event's id."
           },
-          "ask": {
+          "connection": {
             "type": "string",
             "minLength": 1,
-            "description": "The id of the ask this answers."
+            "description": "The connection that carries this message (a trade connection, `scout`, or `mission`)."
           },
-          "status": {
+          "way": {
             "type": "string",
-            "enum": [
-              "refused",
-              "sent",
-              "unknown",
-              "resting",
-              "done",
-              "failed"
+            "const": "in"
+          },
+          "time": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Milliseconds since the epoch."
+          },
+          "body": {
+            "description": "The message body."
+          },
+          "error": {
+            "description": "The thread's error, in place of body.",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "code": {
+                "type": "string"
+              },
+              "ask": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "message"
             ],
-            "description": "The action's state, as the door has it."
-          },
-          "filled": {
-            "description": "How much has filled, in the base's smallest unit.",
-            "type": "string",
-            "pattern": "^[0-9]+$"
-          },
-          "trade": {
-            "description": "The trade's id, once the door gives one.",
-            "type": "string"
-          },
-          "reason": {
-            "description": "Why, when refused or failed.",
-            "type": "string"
+            "additionalProperties": false
           }
         },
         "required": [
           "kind",
           "id",
-          "ask",
-          "status"
+          "connection"
         ],
         "additionalProperties": false,
-        "title": "door"
+        "title": "connection"
       },
       {
         "type": "object",
@@ -3532,49 +3534,6 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
         "properties": {
           "kind": {
             "type": "string",
-            "const": "agent",
-            "description": "From the scout, through one of its four block tools."
-          },
-          "id": {
-            "type": "string",
-            "minLength": 1,
-            "description": "The event's id. An ask's id is made from it (runtime rule 8)."
-          },
-          "mission": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "The mission it acts in."
-          },
-          "tool": {
-            "type": "string",
-            "enum": [
-              "select",
-              "read",
-              "fill",
-              "set"
-            ],
-            "description": "One of the four block tools."
-          },
-          "input": {
-            "description": "The tool's input."
-          }
-        },
-        "required": [
-          "kind",
-          "id",
-          "mission",
-          "tool",
-          "input"
-        ],
-        "additionalProperties": false,
-        "title": "agent"
-      },
-      {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
             "const": "edit",
             "description": "From the user, in the app: the same four tools, by hand."
           },
@@ -3612,34 +3571,6 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
         ],
         "additionalProperties": false,
         "title": "edit"
-      },
-      {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "const": "mission",
-            "description": "From the host, on the strategy's explore schedule: start a mission."
-          },
-          "id": {
-            "type": "string",
-            "minLength": 1,
-            "description": "The event's id. An ask's id is made from it (runtime rule 8)."
-          },
-          "mission": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "The new mission's id, minted by the host."
-          }
-        },
-        "required": [
-          "kind",
-          "id",
-          "mission"
-        ],
-        "additionalProperties": false,
-        "title": "mission"
       }
     ],
     "title": "An event",
@@ -4182,6 +4113,27 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
               "pass",
               "block"
             ]
+          },
+          "modifiers": {
+            "type": "object",
+            "properties": {
+              "in": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "out": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "additionalProperties": false,
+            "description": "CEL formulas run in order on data crossing this connection (`data` is the crossing value)."
           }
         },
         "required": [
@@ -4215,6 +4167,27 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
               "pass",
               "block"
             ]
+          },
+          "modifiers": {
+            "type": "object",
+            "properties": {
+              "in": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "out": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "additionalProperties": false,
+            "description": "CEL formulas run in order on data crossing this connection (`data` is the crossing value)."
           }
         },
         "required": [
@@ -4247,6 +4220,27 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
               "pass",
               "block"
             ]
+          },
+          "modifiers": {
+            "type": "object",
+            "properties": {
+              "in": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "out": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "additionalProperties": false,
+            "description": "CEL formulas run in order on data crossing this connection (`data` is the crossing value)."
           }
         },
         "required": [
@@ -4329,6 +4323,27 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
               "pass",
               "block"
             ]
+          },
+          "modifiers": {
+            "type": "object",
+            "properties": {
+              "in": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "out": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "additionalProperties": false,
+            "description": "CEL formulas run in order on data crossing this connection (`data` is the crossing value)."
           }
         },
         "required": [
@@ -4374,6 +4389,27 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
               "pass",
               "block"
             ]
+          },
+          "modifiers": {
+            "type": "object",
+            "properties": {
+              "in": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "out": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "additionalProperties": false,
+            "description": "CEL formulas run in order on data crossing this connection (`data` is the crossing value)."
           }
         },
         "required": [
@@ -4414,6 +4450,27 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
               "pass",
               "block"
             ]
+          },
+          "modifiers": {
+            "type": "object",
+            "properties": {
+              "in": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "out": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "additionalProperties": false,
+            "description": "CEL formulas run in order on data crossing this connection (`data` is the crossing value)."
           }
         },
         "required": [
@@ -12505,6 +12562,158 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
     ],
     "additionalProperties": false,
     "title": "mission.started"
+  },
+  "journal.order-modified": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "journal.order-modified.schema.json",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "sector_id": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "mission_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The mission it belongs to, or null."
+      },
+      "deployment_id": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The deployment it is about while fitting, or null."
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991,
+        "description": "Its order in its sector."
+      },
+      "at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "visible_at": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "description": "Epoch ms."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "thread",
+              "composer",
+              "scout",
+              "compliance",
+              "door",
+              "policy",
+              "user",
+              "host"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+      },
+      "cause": {
+        "description": "The id of what led to it, or null.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "const": "order.modified"
+      },
+      "content": {
+        "type": "object",
+        "properties": {
+          "block": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The block's number, such as `1.2`."
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The block's stable id."
+          },
+          "connection": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The trade connection whose `out` modifiers changed the order."
+          },
+          "ask": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The ask id sent to the door."
+          },
+          "asked": {
+            "description": "The order the block asked for, before modifiers."
+          },
+          "sent": {
+            "description": "The order sent, after modifiers."
+          }
+        },
+        "required": [
+          "block",
+          "connection",
+          "ask",
+          "asked",
+          "sent"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "sector_id",
+      "mission_id",
+      "deployment_id",
+      "seq",
+      "at",
+      "visible_at",
+      "by",
+      "cause",
+      "type",
+      "content"
+    ],
+    "additionalProperties": false,
+    "title": "order.modified"
   },
   "journal.policy-changed": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -22024,6 +22233,156 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
           },
           "type": {
             "type": "string",
+            "const": "order.modified"
+          },
+          "content": {
+            "type": "object",
+            "properties": {
+              "block": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The block's number, such as `1.2`."
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The block's stable id."
+              },
+              "connection": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The trade connection whose `out` modifiers changed the order."
+              },
+              "ask": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The ask id sent to the door."
+              },
+              "asked": {
+                "description": "The order the block asked for, before modifiers."
+              },
+              "sent": {
+                "description": "The order sent, after modifiers."
+              }
+            },
+            "required": [
+              "block",
+              "connection",
+              "ask",
+              "asked",
+              "sent"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "sector_id",
+          "mission_id",
+          "deployment_id",
+          "seq",
+          "at",
+          "visible_at",
+          "by",
+          "cause",
+          "type",
+          "content"
+        ],
+        "additionalProperties": false,
+        "title": "order.modified"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "sector_id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "mission_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mission it belongs to, or null."
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment it is about while fitting, or null."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Its order in its sector."
+          },
+          "at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "visible_at": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms."
+          },
+          "by": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "thread",
+                  "composer",
+                  "scout",
+                  "compliance",
+                  "door",
+                  "policy",
+                  "user",
+                  "host"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false,
+            "description": "Who wrote it, as `{ kind }`, with `id` for a thread."
+          },
+          "cause": {
+            "description": "The id of what led to it, or null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
             "const": "policy.changed"
           },
           "content": {
@@ -27097,6 +27456,27 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                     "pass",
                     "block"
                   ]
+                },
+                "modifiers": {
+                  "type": "object",
+                  "properties": {
+                    "in": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "out": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "CEL formulas run in order on data crossing this connection (`data` is the crossing value)."
                 }
               },
               "required": [
@@ -27130,6 +27510,27 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                     "pass",
                     "block"
                   ]
+                },
+                "modifiers": {
+                  "type": "object",
+                  "properties": {
+                    "in": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "out": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "CEL formulas run in order on data crossing this connection (`data` is the crossing value)."
                 }
               },
               "required": [
@@ -27162,6 +27563,27 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                     "pass",
                     "block"
                   ]
+                },
+                "modifiers": {
+                  "type": "object",
+                  "properties": {
+                    "in": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "out": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "CEL formulas run in order on data crossing this connection (`data` is the crossing value)."
                 }
               },
               "required": [
@@ -27244,6 +27666,27 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                     "pass",
                     "block"
                   ]
+                },
+                "modifiers": {
+                  "type": "object",
+                  "properties": {
+                    "in": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "out": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "CEL formulas run in order on data crossing this connection (`data` is the crossing value)."
                 }
               },
               "required": [
@@ -27289,6 +27732,27 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                     "pass",
                     "block"
                   ]
+                },
+                "modifiers": {
+                  "type": "object",
+                  "properties": {
+                    "in": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "out": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "CEL formulas run in order on data crossing this connection (`data` is the crossing value)."
                 }
               },
               "required": [
@@ -27329,6 +27793,27 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
                     "pass",
                     "block"
                   ]
+                },
+                "modifiers": {
+                  "type": "object",
+                  "properties": {
+                    "in": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "out": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "CEL formulas run in order on data crossing this connection (`data` is the crossing value)."
                 }
               },
               "required": [

@@ -5,7 +5,7 @@
 use super::{Act, Run, State};
 use crate::file::Refusal;
 use crate::formula::Wants;
-use crate::shapes::{Ask, To};
+use crate::shapes::{Ask, TO_JOURNAL};
 use crate::shell::{BlockShell, CheckCtx, KeepFormula, Settle, SettleInput, ShellHeader, ShellView, Turned};
 use ego_tree::NodeId;
 use serde_json::{json, Value};
@@ -45,7 +45,7 @@ impl BlockShell for ListenShell {
             }
             let key = view.run_block_key(&number);
             let id_ = format!("journal.{}.block.notified.{}.{}", view.event_name(), view.mission_id(), view.run_block_key(&bkey));
-            notes.push(Ask { id: id_, mission: view.mission_id(), block: key, block_id: Some(bkey), to: To::Journal, body: json!({ "type": "block.notified", "content": content }) });
+            notes.push(Ask { id: id_, mission: view.mission_id(), block: key, block_id: Some(bkey), to: TO_JOURNAL.into(), body: json!({ "type": "block.notified", "content": content }) });
         }
         Turned { act: Act::Pass, notes }
     }

@@ -37,7 +37,7 @@ fn an_entry_waits_while_the_price_of_its_stop_cannot_be_worked_out() {
     // proves: composer/overview.12
     let (mission, passed) = pass(&entry_then_stop(), json!({}));
     // No entry goes out; the can't say is journaled (overview rule 11), the one entry in the outbox.
-    assert!(passed.outbox.iter().all(|a| a.to == agentix_composer::shapes::To::Journal), "no entry without a price for its stop: {:?}", passed.outbox);
+    assert!(passed.outbox.iter().all(|a| a.to == agentix_composer::shapes::TO_JOURNAL), "no entry without a price for its stop: {:?}", passed.outbox);
     assert!(passed.outbox.iter().any(|a| a.body["type"] == "block.cant_say"), "the can't say is journaled: {:?}", passed.outbox);
     assert_eq!(mission.state("1.1"), State::Listening, "{:?}", passed.trace);
     assert!(passed.trace.iter().any(|line| line.contains("stop price")), "the hold is traced: {:?}", passed.trace);
@@ -99,7 +99,7 @@ fn pass_with_coins(doc: &Value, coins: Value) -> (Mission, group::Passed) {
 fn a_copy_whose_coin_no_stop_names_is_held_with_a_trace() {
     // proves: composer/overview.12, composer/groups/line.2
     let (_, passed) = pass_with_coins(&copies_and_stops(&["sol"]), sol_and_eth());
-    let sent: Vec<_> = passed.outbox.iter().filter(|a| a.to == agentix_composer::shapes::To::Door).collect();
+    let sent: Vec<_> = passed.outbox.iter().filter(|a| agentix_composer::shapes::is_door_to(&a.to)).collect();
     assert_eq!(sent.len(), 1, "only the SOL copy trades: {:?} {:?}", passed.outbox, passed.trace);
     assert_eq!(sent[0].body.get("coin"), Some(&json!(["binance:SOL", "binance:USDT"])), "{:?}", passed.outbox);
     assert!(passed.trace.iter().any(|line| line.contains("stop on another coin (binance:ETH/binance:USDT)")), "{:?}", passed.trace);
@@ -109,7 +109,7 @@ fn a_copy_whose_coin_no_stop_names_is_held_with_a_trace() {
 fn a_stop_per_coin_sends_a_copy_on_each_coin() {
     // proves: composer/overview.12, composer/groups/line.2
     let (_, passed) = pass_with_coins(&copies_and_stops(&["sol", "eth"]), sol_and_eth());
-    let sent: Vec<_> = passed.outbox.iter().filter(|a| a.to == agentix_composer::shapes::To::Door).collect();
+    let sent: Vec<_> = passed.outbox.iter().filter(|a| agentix_composer::shapes::is_door_to(&a.to)).collect();
     assert_eq!(sent.len(), 2, "{:?} {:?}", passed.outbox, passed.trace);
     assert!(sent.iter().all(|a| a.body.get("coin").is_some()), "{:?}", passed.outbox);
 }

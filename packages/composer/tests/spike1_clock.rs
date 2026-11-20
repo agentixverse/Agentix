@@ -38,7 +38,7 @@ fn spike1_a_deadline_on_clock_1s_is_decided_on_the_first_tick_past_it() {
     // The ask starts at 1 ms, so its deadline is 20,001 ms: one millisecond past a tick.
     tick(1);
     assert_eq!(call_next()["answer"], "idle");
-    assert!(take(&json!({ "kind": "mission", "id": "m1", "mission": 1 }).to_string()).is_empty());
+    assert!(take(&json!({ "kind": "connection", "id": "m1", "connection": "mission", "body": { "mission": 1 } }).to_string()).is_empty());
     let started = call_next();
     assert_eq!(started["outbox"][0]["block"], "1.1", "{started}");
     let deadline = started["save"]["missions"]["1"]["mission"]["blocks"]["t_137"]["out"]["deadline_at"].as_i64().unwrap();

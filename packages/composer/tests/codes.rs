@@ -67,6 +67,7 @@ fn codes_in_src() -> BTreeSet<String> {
                         && !lit.ends_with('.')
                         && !lit.ends_with(".json")
                         && lit != "connection.missed"
+                        && lit != "order.modified"
                     {
                         out.insert(lit.to_string());
                     }

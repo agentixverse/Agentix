@@ -3,11 +3,11 @@ title: "The data plane"
 description: "How data crosses a strategy's edge: always through a connection, in one shape, so each end can read what the other sends."
 ---
 
-<Note>**Decided, not built.** The owner, 2026-11-15 (build plan decision 51). Built in build plan 6.7f. [How to read the spec](/reference/conventions).</Note>
+<Note>**Built.** Build plan 6.7f. [How to read the spec](/reference/conventions).</Note>
 
 A strategy is made of three things: [blocks](/reference/composer/blocks/overview), [connections](/reference/composer/connections) and [modifiers](/reference/composer/modifiers). The data plane is how data crosses between a strategy's blocks and the outside. Agentix specs it for one reason: compatibility, so each end can read what the other sends. It never limits what an author does.
 
-## What is decided
+## Rules
 
 1. **Everything crosses through a connection.** A room's list, a tool's call and answer, an order and the door's answers, the scout's asks and answers, a journal entry and a mission event: each crosses through a connection. The scout, the journal and the mission are connections like any other.
 2. **Each connection has a way out and a way in, each with a JSON Schema.** What crosses fits that schema.

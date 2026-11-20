@@ -21,6 +21,13 @@ export interface ValueWritten {
    * How a block that reads this behaves in a test that can't supply it. Left out, such a test is refused.
    */
   in_test?: "pass" | "block";
+  /**
+   * CEL formulas run in order on data crossing this connection (`data` is the crossing value).
+   */
+  modifiers?: {
+    in?: string[];
+    out?: string[];
+  };
 }
 export interface ValueOpen {
   /**
@@ -37,6 +44,13 @@ export interface ValueOpen {
    * How a block that reads this behaves in a test that can't supply it. Left out, such a test is refused.
    */
   in_test?: "pass" | "block";
+  /**
+   * CEL formulas run in order on data crossing this connection (`data` is the crossing value).
+   */
+  modifiers?: {
+    in?: string[];
+    out?: string[];
+  };
 }
 export interface ValueScout {
   /**
@@ -53,6 +67,13 @@ export interface ValueScout {
    * How a block that reads this behaves in a test that can't supply it. Left out, such a test is refused.
    */
   in_test?: "pass" | "block";
+  /**
+   * CEL formulas run in order on data crossing this connection (`data` is the crossing value).
+   */
+  modifiers?: {
+    in?: string[];
+    out?: string[];
+  };
 }
 export interface Room {
   /**
@@ -91,6 +112,13 @@ export interface Room {
    * How a block that reads this behaves in a test that can't supply it. Left out, such a test is refused.
    */
   in_test?: "pass" | "block";
+  /**
+   * CEL formulas run in order on data crossing this connection (`data` is the crossing value).
+   */
+  modifiers?: {
+    in?: string[];
+    out?: string[];
+  };
 }
 export interface Function {
   /**
@@ -113,6 +141,13 @@ export interface Function {
    * How a block that reads this behaves in a test that can't supply it. Left out, such a test is refused.
    */
   in_test?: "pass" | "block";
+  /**
+   * CEL formulas run in order on data crossing this connection (`data` is the crossing value).
+   */
+  modifiers?: {
+    in?: string[];
+    out?: string[];
+  };
 }
 export interface TradeSpot {
   /**
@@ -134,4 +169,11 @@ export interface TradeSpot {
    * How a block that reads this behaves in a test that can't supply it. Left out, such a test is refused.
    */
   in_test?: "pass" | "block";
+  /**
+   * CEL formulas run in order on data crossing this connection (`data` is the crossing value).
+   */
+  modifiers?: {
+    in?: string[];
+    out?: string[];
+  };
 }

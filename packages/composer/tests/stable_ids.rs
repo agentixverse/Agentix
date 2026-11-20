@@ -60,7 +60,7 @@ fn inserting_a_block_before_two_others_keeps_their_states_and_stores_across_relo
     });
 
     assert!(!load(&doc.to_string(), "").contains("\"refused\""));
-    assert!(take(&json!({ "kind": "mission", "id": "m1", "mission": 1 }).to_string()).is_empty());
+    assert!(take(&json!({ "kind": "connection", "id": "m1", "connection": "mission", "body": { "mission": 1 } }).to_string()).is_empty());
     let ev = json!({ "kind": "data", "id": "d1", "room": "market.binance.SOL-USDT.bar.1h", "time": 1000, "body": [{ "close": 100.0 }] });
     assert!(take(&ev.to_string()).is_empty());
     let commit: Value = serde_json::from_str(&next()).unwrap();

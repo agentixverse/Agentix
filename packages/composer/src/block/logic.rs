@@ -5,7 +5,7 @@
 use super::{Act, Reply, Run, State};
 use crate::file::Refusal;
 use crate::formula::Wants;
-use crate::shapes::To;
+use crate::shapes::TO_SCOUT;
 use crate::shell::{BlockShell, CheckCtx, KeepFormula, Settle, SettleInput, ShellHeader, ShellView, Turned};
 use ego_tree::NodeId;
 use serde_json::{json, Value};
@@ -38,10 +38,10 @@ impl BlockShell for LogicShell {
             if !directions.is_null() {
                 content["directions"] = directions;
             }
-            return Turned { act: Act::Ask(To::Scout, json!({ "type": "block.asked", "content": content })), notes: vec![] };
+            return Turned { act: Act::Ask(TO_SCOUT.into(), json!({ "type": "block.asked", "content": content })), notes: vec![] };
         }
         if block.get("asks_user").is_some() {
-            return Turned { act: Act::Ask(To::Scout, json!({ "asks": "go", "of": "user", "directions": directions })), notes: vec![] };
+            return Turned { act: Act::Ask(TO_SCOUT.into(), json!({ "asks": "go", "of": "user", "directions": directions })), notes: vec![] };
         }
         Turned { act: Act::Pass, notes: vec![] }
     }

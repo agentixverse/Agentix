@@ -802,7 +802,7 @@ impl<'a> Run<'a> {
                     let bkey = self.block_key(&number);
                     let id_ = format!("journal.{}.block.cant_say.{}.{}", self.step.event, self.m.id, self.block_key(&key));
                     let body = json!({ "type": "block.cant_say", "content": { "block": number, "id": key, "formula": formula, "why": cant_say_reason(&why), "code": cant_say_code(&why) } });
-                    self.outbox.push(Ask { id: id_, mission: self.m.id, block: bkey, block_id: Some(key), to: To::Journal, body });
+                    self.outbox.push(Ask { id: id_, mission: self.m.id, block: bkey, block_id: Some(key), to: crate::shapes::TO_JOURNAL.into(), body });
                 }
                 false
             }
@@ -838,9 +838,10 @@ impl<'a> Run<'a> {
         }
         let evidence = self.evidence(id).as_object().cloned().unwrap_or_default().into_iter().collect();
         self.props(&key).evidence = evidence;
-        self.outbox.push(Ask { id: id_.clone(), mission: self.m.id, block: self.block_key(&number), block_id: Some(key.clone()), to, body });
+        self.outbox.push(Ask { id: id_.clone(), mission: self.m.id, block: self.block_key(&number), block_id: Some(key.clone()), to: to.clone(), body });
+        let is_door = crate::shapes::is_door_to(&to);
         self.props(&key).out = Some(Out { id: id_, to, deadline_at });
-        self.moved(&key, State::Waiting, if to == To::Door { "asked the door" } else { "asked the scout" });
+        self.moved(&key, State::Waiting, if is_door { "asked the door" } else { "asked the scout" });
     }
 
     /// It passes: its runs, the event, its store, its sets (writes, applied now: rule 13) and `no_return`.
@@ -852,7 +853,7 @@ impl<'a> Run<'a> {
         p.runs += 1;
         p.passed_at = Some(now);
         // A door answer that stood the order placed it: its ask is kept, so the venue's word about it finds this block (rule 13).
-        if let Some(out) = p.out.take().filter(|o| o.to == To::Door) {
+        if let Some(out) = p.out.take().filter(|o| crate::shapes::is_door_to(&o.to)) {
             p.placed = Some(out.id);
         }
         p.said = None;
@@ -937,11 +938,11 @@ impl<'a> Run<'a> {
         if self.step.scout_down {
             let bkey = self.block_key(&number);
             let id_ = format!("journal.{}.block.failed.{}.{}", self.step.event, self.m.id, self.block_key(&key));
-            self.outbox.push(Ask { id: id_, mission: self.m.id, block: bkey, block_id: Some(key), to: To::Journal, body });
+            self.outbox.push(Ask { id: id_, mission: self.m.id, block: bkey, block_id: Some(key), to: crate::shapes::TO_JOURNAL.into(), body });
             self.trace.push(format!("{} failed: {number} failed up to you: the scout can't take it", above_nums.join(", ")));
         } else {
             let id_ = self.ask_id(&key, tries + 1000);
-            self.outbox.push(Ask { id: id_, mission: self.m.id, block: self.block_key(&number), block_id: Some(key), to: To::Scout, body });
+            self.outbox.push(Ask { id: id_, mission: self.m.id, block: self.block_key(&number), block_id: Some(key), to: crate::shapes::TO_SCOUT.into(), body });
             self.trace.push(format!("{} failed: {number} failed up", above_nums.join(", ")));
         }
     }
@@ -1154,7 +1155,7 @@ pub fn settle(run: &mut Run) {
             State::Waiting => {
                 let Some(out) = &p.out else { continue };
                 if out.deadline_at.is_some_and(|d| now >= d) {
-                    if out.to == To::Scout {
+                    if out.to == crate::shapes::TO_SCOUT {
                         // A late answer from the scout is a no (logic rule 4).
                         run.props(number).out = None;
                         run.moved(number, State::Listening, "the scout didn't answer in time");

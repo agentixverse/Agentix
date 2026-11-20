@@ -10,7 +10,6 @@
 //! docs/reference/composer/missions.mdx rules 6, 8 and 11.
 use crate::block::{Mission, Run, State};
 use crate::formula::Wants;
-use crate::shapes::To;
 use crate::tree::Node;
 use ego_tree::{NodeId, Tree};
 use serde::{Deserialize, Serialize};
@@ -177,7 +176,7 @@ impl Instance {
     /// Whether something of the mission's is at the door and not yet settled (runtime Step, "in_flight"): a block waiting on the
     /// door, or an ask out, sent or unknown.
     pub fn in_flight(&self) -> bool {
-        let waiting = |p: &crate::block::Props| p.state == State::Waiting && p.out.as_ref().is_some_and(|o| o.to == To::Door);
+        let waiting = |p: &crate::block::Props| p.state == State::Waiting && p.out.as_ref().is_some_and(|o| crate::shapes::is_door_to(&o.to));
         self.mission.blocks.values().chain(self.mission.coins.values().flat_map(|coin| coin.blocks.values())).any(|p| waiting(p))
             || self.asks.values().any(|a| a.status.in_flight())
     }
@@ -218,7 +217,7 @@ impl Instance {
     pub fn in_flight_by(&self) -> BTreeMap<String, bool> {
         let mut out: BTreeMap<String, bool> = BTreeMap::new();
         for (word, coin) in &self.mission.coins {
-            let waiting = coin.blocks.values().any(|p| p.state == State::Waiting && p.out.as_ref().is_some_and(|o| o.to == To::Door));
+            let waiting = coin.blocks.values().any(|p| p.state == State::Waiting && p.out.as_ref().is_some_and(|o| crate::shapes::is_door_to(&o.to)));
             out.insert(word.clone(), waiting);
         }
         for a in self.asks.values().filter(|a| !a.coin.is_empty()) {
