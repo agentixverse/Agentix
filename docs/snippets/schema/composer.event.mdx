@@ -85,6 +85,15 @@
     Whether the scout is unavailable; the newest state is read at the start of each cycle.
   </ResponseField>
 </Accordion>
+<Accordion title="deployment">
+  <ResponseField name="kind" type={"\"deployment\""} required>
+  </ResponseField>
+  <ResponseField name="id" type={"string"} required>
+  </ResponseField>
+  <ResponseField name="state" type={"\"deployed\" | \"paused\" | \"winding_down\""} required>
+    The deployment's state; the newest state is read at the start of each cycle.
+  </ResponseField>
+</Accordion>
 <Accordion title="edit">
   <ResponseField name="kind" type={"\"edit\""} required>
     From the user, in the app: the same four tools, by hand.

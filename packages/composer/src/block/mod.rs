@@ -315,6 +315,10 @@ pub struct Step {
     /// The scout can't take a message this cycle: an error that climbs to the top goes to you (overview rule 18).
     #[serde(default)]
     pub scout_down: bool,
+    /// Each block's store schema, typed from the surface the file was checked against (overview rule 18).
+    /// Empty when the file was checked without a surface: then a write is not checked.
+    #[serde(default)]
+    pub stores: BTreeMap<String, Value>,
 }
 
 /// A block's turn: nothing yet, it passes, or it asks.
@@ -958,8 +962,12 @@ impl<'a> Run<'a> {
         }
         p.said = None;
         self.moved(&key, State::Passed, "it passed");
-        // Only its own block writes its store, when it passes (blocks rule 5).
-        crate::instance::keep(self, id);
+        // Only its own block writes its store, when it passes (blocks rule 5). A write that doesn't fit
+        // the store's traced type is the block's error (overview rule 18).
+        if let Some(why) = crate::instance::keep(self, id) {
+            self.catch(id, &why);
+            return;
+        }
         let block = self.json(id);
         let by = self.block_key(&number);
         for set in block.get("on_pass").and_then(Value::as_array).into_iter().flatten() {

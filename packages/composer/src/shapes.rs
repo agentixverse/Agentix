@@ -121,6 +121,21 @@ pub struct ScoutStateEvent {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+pub struct DeploymentEvent {
+    pub id: String,
+    pub state: DeploymentState,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DeploymentState {
+    Deployed,
+    Paused,
+    WindingDown,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct ToolEvent {
     pub id: String,
     pub mission: i64,
@@ -143,6 +158,7 @@ pub enum Event {
     Connection(ConnectionEvent),
     Clock(ClockEvent),
     ScoutState(ScoutStateEvent),
+    Deployment(DeploymentEvent),
     Edit(ToolEvent),
 }
 

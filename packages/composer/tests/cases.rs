@@ -132,6 +132,12 @@ fn event_agrees_with_its_schema() {
         (json!({ "kind": "scout_state", "id": "s2", "scout_down": false }), true),
         (json!({ "kind": "scout_state", "id": "s3" }), false),
         (json!({ "kind": "scout_state", "id": "s4", "scout_down": true, "extra": 1 }), false),
+        (json!({ "kind": "deployment", "id": "d1", "state": "deployed" }), true),
+        (json!({ "kind": "deployment", "id": "d2", "state": "paused" }), true),
+        (json!({ "kind": "deployment", "id": "d3", "state": "winding_down" }), true),
+        (json!({ "kind": "deployment", "id": "d4" }), false),
+        (json!({ "kind": "deployment", "id": "d5", "state": "stopped" }), false),
+        (json!({ "kind": "deployment", "id": "d6", "state": "paused", "extra": 1 }), false),
         (json!({ "kind": "data", "id": "e1", "room": "market.binance.x.bar.1h", "time": 1, "body": [{ "close": 1.0 }] }), true),
         (json!({ "kind": "data", "id": "e1", "room": "r", "error": { "kind": "venue_down", "message": "x" } }), true),
         (json!({ "kind": "connection", "id": "e2", "connection": "venue", "body": { "ask": "a1", "status": "resting" } }), true),
@@ -846,7 +852,7 @@ fn every_runtime_cycle_case() {
             let name = case["name"].as_str().unwrap();
             // A case the file refuses at load: each part it names is in the refusal.
             if let Some(wanted) = case.get("refused_at_load").and_then(Value::as_array) {
-                let loaded: Value = serde_json::from_str(&load(&case["strategy"].to_string(), "")).unwrap();
+                let loaded: Value = serde_json::from_str(&load(&case["strategy"].to_string(), "", "")).unwrap();
                 let text = loaded["refused"].to_string();
                 assert!(loaded.get("refused").is_some(), "{name}: it should be refused at load: {loaded}");
                 for part in wanted {
@@ -873,7 +879,7 @@ fn execute(case: &Value) -> Vec<String> {
     use agentix_composer::{answer, load, next, take};
     let file = case["strategy"].to_string();
     let name = case["name"].as_str().unwrap();
-    let loaded: Value = serde_json::from_str(&load(&file, "")).unwrap();
+    let loaded: Value = serde_json::from_str(&load(&file, "", "")).unwrap();
     assert!(loaded.get("refused").is_none(), "{name}: refused {loaded}");
     let mut answers: Vec<String> = vec![];
     let mut last_save = String::new();
@@ -898,7 +904,7 @@ fn execute(case: &Value) -> Vec<String> {
             answers.push(answer(&calls.to_string()));
         } else if let Some(restart) = op.get("restart") {
             let saved = if restart == "last" { last_save.clone() } else { String::new() };
-            let loaded: Value = serde_json::from_str(&load(&file, &saved)).unwrap();
+            let loaded: Value = serde_json::from_str(&load(&file, &saved, "")).unwrap();
             assert!(loaded.get("refused").is_none(), "{name}: the restart was refused {loaded}");
             continue;
         } else {
@@ -975,7 +981,7 @@ fn expect(name: &str, expected: &[Value], answers: &[String]) {
 fn the_listeners_are_known_at_load() {
     use agentix_composer::cycle::Program;
     let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/runtime-cycle.json")).unwrap()).unwrap();
-    let program = Program::load(&cases[0]["strategy"], &Value::Null).ok().unwrap();
+    let program = Program::load(&cases[0]["strategy"], &Value::Null, &Value::Null).ok().unwrap();
     let listeners = program.listeners();
     assert_eq!(listeners["sol"], std::collections::BTreeSet::from(["n_1_1".to_string()]), "sol is read by block 1.1, and only it");
     assert_eq!(listeners["sma"], std::collections::BTreeSet::from(["n_1_1".to_string()]), "sma is read by block 1.1");
@@ -991,7 +997,7 @@ fn a_door_or_agent_event_is_never_merged_or_dropped() {
     use agentix_composer::{answer, load, next, take};
     let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/runtime-cycle.json")).unwrap()).unwrap();
     let file = cases[0]["strategy"].to_string();
-    assert!(load(&file, "").contains("\"rooms\""));
+    assert!(load(&file, "", "").contains("\"rooms\""));
     let bar = |k: i64| json!({ "time": k * 60_000, "close": 100.0 + k as f64 });
     let list = json!({ "kind": "data", "id": "d5", "room": "market.binance.SOL-USDT.bar.1m", "time": 5 * 60_000, "body": (1..=5).rev().map(bar).collect::<Vec<_>>() });
     assert!(take(&list.to_string()).is_empty());
@@ -1024,13 +1030,13 @@ fn what_a_copy_cannot_run_yet_is_refused_at_load() {
     let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/runtime-cycle.json")).unwrap()).unwrap();
     let coin = cases.iter().find(|c| c["name"].as_str().is_some_and(|n| n.contains("one copy per coin"))).unwrap();
     let codes = |file: &Value| -> Vec<String> {
-        Program::load(file, &Value::Null).err().unwrap_or_default().into_iter().map(|r| r.code).collect()
+        Program::load(file, &Value::Null, &Value::Null).err().unwrap_or_default().into_iter().map(|r| r.code).collect()
     };
-    assert!(Program::load(&coin["strategy"], &Value::Null).is_ok(), "the copies load");
+    assert!(Program::load(&coin["strategy"], &Value::Null, &Value::Null).is_ok(), "the copies load");
     let mut outside = coin["strategy"].clone();
     let per_coin = outside["tree"].clone();
     outside["tree"] = json!({ "id": "t_14", "type": "line", "title": "top", "children": [per_coin, { "id": "t_15", "type": "logic", "title": "all at once", "pass": "coins.body[0].close > 1.0" }] });
-    assert!(Program::load(&outside, &Value::Null).is_ok(), "a block outside a copy sees every coin together (connections rule 8): {:?}", codes(&outside));
+    assert!(Program::load(&outside, &Value::Null, &Value::Null).is_ok(), "a block outside a copy sees every coin together (connections rule 8): {:?}", codes(&outside));
     let mut no_each = coin["strategy"].clone();
     no_each["tree"].as_object_mut().unwrap().remove("each");
     assert!(codes(&no_each).iter().any(|c| c == "connection.needs_each"), "{:?}", codes(&no_each));
@@ -1050,7 +1056,7 @@ fn an_order_in_a_copy_trades_its_own_coin() {
     use agentix_composer::{answer, load, next, take};
     let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/runtime-cycle.json")).unwrap()).unwrap();
     let coin = cases.iter().find(|c| c["name"].as_str().is_some_and(|n| n.contains("one copy per coin"))).unwrap();
-    assert!(load(&coin["strategy"].to_string(), "").contains("\"rooms\""));
+    assert!(load(&coin["strategy"].to_string(), "", "").contains("\"rooms\""));
     let bars = |room: &str| json!({ "kind": "data", "id": format!("d-{room}"), "room": room, "time": 5 * 60_000, "body": (1..=5).rev().map(|k: i64| json!({ "time": k * 60_000, "close": 100.0 + k as f64 })).collect::<Vec<_>>() });
     take(&json!({ "kind": "connection", "id": "m1", "connection": "mission", "body": { "mission": 1 } }).to_string());
     next();
@@ -1108,7 +1114,7 @@ fn a_commit_over_the_write_limit_is_refused_by_name() {
         },
         "tree": { "id": "t_24", "type": "line", "title": "t", "children": [{ "id": "t_25", "type": "logic", "title": "l", "pass": "sma.body > 0.0" }] }
     });
-    let loaded: Value = serde_json::from_str(&load(&file.to_string(), "")).unwrap();
+    let loaded: Value = serde_json::from_str(&load(&file.to_string(), "", "")).unwrap();
     assert!(loaded["refused"].is_null(), "{loaded}");
     let data = json!({ "kind": "data", "id": "d1", "room": "market.x.bar", "time": 100, "body": [{ "close": 1.0 }] });
     assert_eq!(take(&data.to_string()), "");
@@ -1125,7 +1131,7 @@ fn a_commit_over_the_write_limit_is_refused_by_name() {
     assert!(refused.get("save").is_none() && refused.get("outbox").is_none(), "nothing is saved or sent");
     let again: Value = serde_json::from_str(&next()).unwrap();
     assert_eq!(again["answer"], "refused", "the refusal stays: {again:.200}");
-    let fresh: Value = serde_json::from_str(&load(&file.to_string(), "")).unwrap();
+    let fresh: Value = serde_json::from_str(&load(&file.to_string(), "", "")).unwrap();
     assert!(fresh["refused"].is_null());
     let idle: Value = serde_json::from_str(&next()).unwrap();
     assert_eq!(idle["answer"], "idle", "a fresh load runs again: {idle}");
@@ -1135,7 +1141,7 @@ fn a_commit_over_the_write_limit_is_refused_by_name() {
 fn unreadable_saved_state_is_refused() {
     let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/runtime-cycle.json")).unwrap()).unwrap();
     let file = cases[0]["strategy"].to_string();
-    let result: Value = serde_json::from_str(&agentix_composer::load(&file, "{broken")).unwrap();
+    let result: Value = serde_json::from_str(&agentix_composer::load(&file, "{broken", "")).unwrap();
     assert_eq!(result["rooms"], json!([]));
     assert!(result["refused"][0].as_str().unwrap().contains("the saved state isn't readable"), "{result}");
 }
@@ -1263,7 +1269,7 @@ fn load_repeats_file_only_validation_and_rejects_bad_saved_data() {
     use agentix_composer::{load, next};
     let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/runtime-cycle.json")).unwrap()).unwrap();
     let valid = cases[0]["strategy"].clone();
-    let load_json = |file: &str, saved: &str| -> Value { serde_json::from_str(&load(file, saved)).unwrap() };
+    let load_json = |file: &str, saved: &str| -> Value { serde_json::from_str(&load(file, saved, "")).unwrap() };
     assert!(load_json(&valid.to_string(), "").get("refused").is_none());
     let malformed = load_json("{bad", "");
     assert!(malformed["refused"].to_string().contains("isn't JSON"), "{malformed}");
@@ -1286,7 +1292,7 @@ fn mixed_job_results_keep_failed_coin_and_update_successful_coin() {
     use agentix_composer::{answer, load, next, take};
     let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/runtime-cycle.json")).unwrap()).unwrap();
     let case = cases.iter().find(|c| c["name"].as_str().unwrap().starts_with("a missed deadline means")).unwrap();
-    let loaded: Value = serde_json::from_str(&load(&case["strategy"].to_string(), "")).unwrap();
+    let loaded: Value = serde_json::from_str(&load(&case["strategy"].to_string(), "", "")).unwrap();
     assert!(loaded.get("refused").is_none(), "{loaded}");
     assert!(take(&case["script"][0]["take"].to_string()).is_empty());
     next();
@@ -1322,7 +1328,7 @@ fn clock_wakes_and_times_out_an_ask_in_an_each_copy() {
     use agentix_composer::{answer, load, next, take};
     let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/runtime-cycle.json")).unwrap()).unwrap();
     let case = cases.iter().find(|c| c["name"].as_str().is_some_and(|n| n.contains("one copy per coin"))).unwrap();
-    let loaded: Value = serde_json::from_str(&load(&case["strategy"].to_string(), "")).unwrap();
+    let loaded: Value = serde_json::from_str(&load(&case["strategy"].to_string(), "", "")).unwrap();
     assert!(loaded.get("refused").is_none(), "{loaded}");
     take(&case["script"][0]["take"].to_string()); next();
     take(&case["script"][2]["take"].to_string());
@@ -1344,7 +1350,7 @@ fn door_answer_reaches_the_coin_copy_that_asked() {
     use agentix_composer::{answer, load, next, take};
     let cases: Vec<Value> = serde_json::from_str(&fs::read_to_string(spec().join("cases/runtime-cycle.json")).unwrap()).unwrap();
     let case = cases.iter().find(|c| c["name"].as_str().is_some_and(|n| n.contains("one copy per coin"))).unwrap();
-    let loaded: Value = serde_json::from_str(&load(&case["strategy"].to_string(), "")).unwrap();
+    let loaded: Value = serde_json::from_str(&load(&case["strategy"].to_string(), "", "")).unwrap();
     assert!(loaded.get("refused").is_none(), "{loaded}");
     take(&case["script"][0]["take"].to_string()); next();
     take(&case["script"][2]["take"].to_string()); next();
@@ -1377,7 +1383,7 @@ fn a_refused_commit_sends_nothing_from_the_pass() {
             { "id": "t_44", "type": "order", "title": "stop", "via": "venue", "bound": "once", "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "1.0" }, "trigger_price": { "cel": "1.0" } }, "ask": { "deadline": "1h", "catch": "up" } }
         ] }
     });
-    assert!(load(&file.to_string(), "").contains("\"rooms\""));
+    assert!(load(&file.to_string(), "", "").contains("\"rooms\""));
     take(&json!({ "kind": "connection", "id": "m1", "connection": "mission", "body": { "mission": 1 } }).to_string());
     let started: Value = serde_json::from_str(&next()).unwrap();
     assert_eq!(started["answer"], "commit", "{started}");

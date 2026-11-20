@@ -33,7 +33,7 @@ fn tick(time: i64) {
 
 #[test]
 fn spike1_a_deadline_on_clock_1s_is_decided_on_the_first_tick_past_it() {
-    let loaded: Value = serde_json::from_str(&load(&strategy().to_string(), "")).unwrap();
+    let loaded: Value = serde_json::from_str(&load(&strategy().to_string(), "", "")).unwrap();
     assert!(loaded.get("refused").is_none(), "{loaded}");
     // The ask starts at 1 ms, so its deadline is 20,001 ms: one millisecond past a tick.
     tick(1);

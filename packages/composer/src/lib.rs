@@ -80,8 +80,9 @@ thread_local! {
     static PROGRAM: std::cell::RefCell<Option<cycle::Program>> = const { std::cell::RefCell::new(None) };
 }
 
-/// `load(file, saved)`: the rooms to join, or why the file can't run here. Build plan 6.6a.
-pub fn load(file: &str, saved: &str) -> String {
+/// `load(file, saved, surface)`: the rooms to join, or why the file can't run here. The surface is the
+/// stored one the file was checked against; its store schemas type each block's writes (overview rule 18).
+pub fn load(file: &str, saved: &str, surface: &str) -> String {
     let doc: Value = match serde_json::from_str(file) {
         Ok(doc) => doc,
         Err(e) => {
@@ -98,7 +99,16 @@ pub fn load(file: &str, saved: &str) -> String {
             }
         }
     };
-    match cycle::Program::load(&doc, &saved) {
+    let surface: Value = if surface.trim().is_empty() { Value::Null } else {
+        match serde_json::from_str(surface) {
+            Ok(surface) => surface,
+            Err(e) => {
+                PROGRAM.with(|p| *p.borrow_mut() = None);
+                return json!({ "rooms": [], "refused": [format!("the surface isn't readable: {e}")] }).to_string();
+            }
+        }
+    };
+    match cycle::Program::load(&doc, &saved, &surface) {
         Ok(program) => {
             let rooms: Vec<Value> = program.rooms().into_iter().map(|(room, last)| json!({ "room": room, "last": last })).collect();
             PROGRAM.with(|p| *p.borrow_mut() = Some(program));
@@ -220,8 +230,8 @@ pub unsafe extern "C" fn composer_check(file: *const u8, file_len: usize, surfac
 /// # Safety
 /// As `composer_check`.
 #[no_mangle]
-pub unsafe extern "C" fn composer_load(file: *const u8, file_len: usize, saved: *const u8, saved_len: usize) -> u64 {
-    give(load(text(file, file_len), text(saved, saved_len)))
+pub unsafe extern "C" fn composer_load(file: *const u8, file_len: usize, saved: *const u8, saved_len: usize, surface: *const u8, surface_len: usize) -> u64 {
+    give(load(text(file, file_len), text(saved, saved_len), text(surface, surface_len)))
 }
 
 /// # Safety

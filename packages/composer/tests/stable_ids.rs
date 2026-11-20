@@ -59,7 +59,7 @@ fn inserting_a_block_before_two_others_keeps_their_states_and_stores_across_relo
         }
     });
 
-    assert!(!load(&doc.to_string(), "").contains("\"refused\""));
+    assert!(!load(&doc.to_string(), "", "").contains("\"refused\""));
     assert!(take(&json!({ "kind": "connection", "id": "m1", "connection": "mission", "body": { "mission": 1 } }).to_string()).is_empty());
     let ev = json!({ "kind": "data", "id": "d1", "room": "market.binance.SOL-USDT.bar.1h", "time": 1000, "body": [{ "close": 100.0 }] });
     assert!(take(&ev.to_string()).is_empty());
@@ -72,7 +72,7 @@ fn inserting_a_block_before_two_others_keeps_their_states_and_stores_across_relo
     let children = doc["tree"]["children"].as_array_mut().unwrap();
     children.insert(0, json!({ "id": "b_new", "type": "logic", "title": "new", "pass": "false" }));
 
-    assert!(!load(&doc.to_string(), &saved.to_string()).contains("\"refused\""));
+    assert!(!load(&doc.to_string(), &saved.to_string(), "").contains("\"refused\""));
     let ev2 = json!({ "kind": "data", "id": "d2", "room": "market.binance.SOL-USDT.bar.1h", "time": 2000, "body": [{ "close": 101.0 }] });
     assert!(take(&ev2.to_string()).is_empty());
     let commit2: Value = serde_json::from_str(&next()).unwrap();
@@ -141,7 +141,7 @@ fn a_version_1_save_migrates_to_version_2_and_exempts_non_block_asks() {
         ]
     });
 
-    let loaded: Value = serde_json::from_str(&load(&doc.to_string(), &v1_save.to_string())).unwrap();
+    let loaded: Value = serde_json::from_str(&load(&doc.to_string(), &v1_save.to_string(), "")).unwrap();
     assert!(loaded.get("refused").is_none(), "v1 save must load: {loaded}");
 
     let ev = json!({ "kind": "clock", "id": "c1", "room": "clock.1s", "time": 2000 });

@@ -90,7 +90,7 @@ fn start(file: &Value) {
     let mut seen = std::collections::HashSet::new();
     let mut n = 0;
     ensure_unique_ids(&mut file["tree"], &mut seen, &mut n);
-    let l = load(&file.to_string(), "");
+    let l = load(&file.to_string(), "", "");
     assert!(!l.contains("refused"), "load: {l}");
     send(json!({ "kind": "connection", "id": "m1", "connection": "mission", "body": { "mission": 1 } }));
     nx();
@@ -831,7 +831,7 @@ fn a_reload_keeps_the_closed_rounds_time() {
     send(tick(125_000));
     let closed = nx();
     assert_eq!(closed["answer"], "commit");
-    let l = load(&file.to_string(), &closed["save"].to_string());
+    let l = load(&file.to_string(), &closed["save"].to_string(), "");
     assert!(!l.contains("refused"), "{l}");
     // The reload sends its saved outbox again first (runtime "The composer dies between Commit and Send").
     nx();

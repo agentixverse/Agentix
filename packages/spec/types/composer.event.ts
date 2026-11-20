@@ -3,7 +3,7 @@
 /**
  * Everything that can change a strategy, one at a time.
  */
-export type ComposerEvent = Data | Connection | Clock | ScoutState | Edit;
+export type ComposerEvent = Data | Connection | Clock | ScoutState | Deployment | Edit;
 
 export interface Data {
   /**
@@ -92,6 +92,14 @@ export interface ScoutState {
    * Whether the scout is unavailable; the newest state is read at the start of each cycle.
    */
   scout_down: boolean;
+}
+export interface Deployment {
+  kind: "deployment";
+  id: string;
+  /**
+   * The deployment's state; the newest state is read at the start of each cycle.
+   */
+  state: "deployed" | "paused" | "winding_down";
 }
 export interface Edit {
   /**

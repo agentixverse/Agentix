@@ -13,7 +13,7 @@ use std::{env, fs, path::Path};
 const MADE: [&str; 6] = ["strategy", "connection", "block", "group", "composer.check", "composer.rooms"];
 
 fn main() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../spec/schemas");
+    let dir = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join("../spec/schemas");
     let mut out = String::new();
     for id in MADE {
         let path = dir.join(format!("{id}.schema.json"));

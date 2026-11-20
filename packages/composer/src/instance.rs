@@ -23,10 +23,12 @@ pub const VALUE_BYTES: usize = 1024 * 1024;
 
 /// When a block passes: each `keep` formula is run on the pass's snapshot and written to its own store. A
 /// formula that can't say, or a value over 1 MiB, leaves that value as it was, and the trace says why.
-pub fn keep(run: &mut Run, id: NodeId) {
+/// A value that doesn't fit the store's traced type (overview rule 18) is not stored: the block fails.
+pub fn keep(run: &mut Run, id: NodeId) -> Option<String> {
     let bkey = crate::tree::key(run.node(id)).to_string();
     let number = run.node(id).number.clone();
-    let Some(keep) = run.json(id).get("keep").and_then(Value::as_object).cloned() else { return };
+    let keep = run.json(id).get("keep").and_then(Value::as_object).cloned()?;
+    let mut failed: Option<String> = None;
     for (at, (key, f)) in keep.iter().enumerate() {
         if at >= STORE_VALUES {
             run.trace.push(format!("{number} can't keep {key}: a store holds {STORE_VALUES} values"));
@@ -34,8 +36,17 @@ pub fn keep(run: &mut Run, id: NodeId) {
         }
         let Some(text) = f.as_str() else { continue };
         match run.formula(id, text, Wants::Any) {
-            Ok(v) if v.to_string().len() > VALUE_BYTES => run.trace.push(format!("{number} can't keep {key}: {} bytes of JSON, over {VALUE_BYTES}", v.to_string().len())),
+            Ok(v) if v.to_string().len() > VALUE_BYTES => {
+                run.trace.push(format!("{number} can't keep {key}: {} bytes of JSON, over {VALUE_BYTES}", v.to_string().len()));
+            }
             Ok(v) => {
+                if let Some(why) = fitted(run, &number, key, &v) {
+                    run.trace.push(format!("{number} can't keep {key}: {why}"));
+                    if failed.is_none() {
+                        failed = Some(format!("{number} keeps {key}, which doesn't fit its type: {why}"));
+                    }
+                    continue;
+                }
                 let store = &mut run.props(&bkey).store;
                 if !store.is_object() {
                     *store = Value::Object(Default::default());
@@ -45,6 +56,15 @@ pub fn keep(run: &mut Run, id: NodeId) {
             Err(why) => run.trace.push(format!("{number} can't keep {key}: {why}")),
         }
     }
+    failed
+}
+
+/// Whether a kept value fits the store's traced type, or why not. None when the file was checked
+/// without a surface, or the store has no schema for this key: then a write is not checked.
+fn fitted(run: &Run, number: &str, key: &str, value: &Value) -> Option<String> {
+    let store = run.step.stores.get(number)?;
+    let schema = store.get("properties")?.get(key)?;
+    crate::connection::fits(schema, value)
 }
 
 /// What the door has filled for one of the mission's orders, by the ask's id: the order's side, the coin it trades (its copy's

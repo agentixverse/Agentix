@@ -3543,6 +3543,35 @@ export const SCHEMA_JSON: Readonly<Record<string, Record<string, unknown>>> = {
         "properties": {
           "kind": {
             "type": "string",
+            "const": "deployment"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "deployed",
+              "paused",
+              "winding_down"
+            ],
+            "description": "The deployment's state; the newest state is read at the start of each cycle."
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "state"
+        ],
+        "additionalProperties": false,
+        "title": "deployment"
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
             "const": "edit",
             "description": "From the user, in the app: the same four tools, by hand."
           },

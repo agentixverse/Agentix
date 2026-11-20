@@ -65,7 +65,7 @@ fn data_plane_cases_pass() {
         let c: Value = serde_json::from_str(&check(&s.to_string(), &surface().to_string())).unwrap();
         assert_eq!(c["passed"], true, "{}: {c}", case["name"]);
 
-        let l: Value = serde_json::from_str(&load(&s.to_string(), "")).unwrap();
+        let l: Value = serde_json::from_str(&load(&s.to_string(), "", "")).unwrap();
         assert!(l.get("refused").is_none(), "{}: {l}", case["name"]);
         assert!(take(&json!({ "kind": "connection", "id": "m1", "connection": "mission", "body": { "mission": 1 } }).to_string()).is_empty());
         let _ = next();
@@ -115,7 +115,7 @@ fn ten_door_answers_and_unsolicited_fill_and_resend_after_restart() {
             ]
         }
     });
-    let l: Value = serde_json::from_str(&load(&s.to_string(), "")).unwrap();
+    let l: Value = serde_json::from_str(&load(&s.to_string(), "", "")).unwrap();
     assert!(l.get("refused").is_none(), "{l}");
     assert!(take(&json!({ "kind": "connection", "id": "m1", "connection": "mission", "body": { "mission": 1 } }).to_string()).is_empty());
     let _ = next();
@@ -126,7 +126,7 @@ fn ten_door_answers_and_unsolicited_fill_and_resend_after_restart() {
     assert_eq!(sent_price, json!(100.5));
 
     // Resend after restart sends the exact same modified order under the same ask id.
-    let reloaded: Value = serde_json::from_str(&load(&s.to_string(), &first["save"].to_string())).unwrap();
+    let reloaded: Value = serde_json::from_str(&load(&s.to_string(), &first["save"].to_string(), "")).unwrap();
     assert!(reloaded.get("refused").is_none(), "{reloaded}");
     let resent: Value = serde_json::from_str(&next()).unwrap();
     let resent_ask = resent["outbox"].as_array().unwrap().iter().find(|a| a["to"] == "venue").unwrap();
@@ -216,7 +216,7 @@ fn bad_out_modifier_is_error_on_connection_and_in_modifier_reshapes_traced_type(
     });
     let c_run: Value = serde_json::from_str(&check(&bad_runtime.to_string(), &surface().to_string())).unwrap();
     assert_eq!(c_run["passed"], true, "type-valid modifier passes save: {c_run}");
-    let l: Value = serde_json::from_str(&load(&bad_runtime.to_string(), "")).unwrap();
+    let l: Value = serde_json::from_str(&load(&bad_runtime.to_string(), "", "")).unwrap();
     assert!(l.get("refused").is_none(), "{l}");
     assert!(take(&json!({ "kind": "connection", "id": "m1", "connection": "mission", "body": { "mission": 1 } }).to_string()).is_empty());
     let _ = next();
@@ -256,7 +256,7 @@ fn bad_out_modifier_is_error_on_connection_and_in_modifier_reshapes_traced_type(
     let c_bad_in: Value = serde_json::from_str(&check(&bad_in.to_string(), &surface().to_string())).unwrap();
     assert_eq!(c_bad_in["passed"], false, "old shape field must be refused after in-modifier reshape: {c_bad_in}");
 
-    let l_in: Value = serde_json::from_str(&load(&reshaped.to_string(), "")).unwrap();
+    let l_in: Value = serde_json::from_str(&load(&reshaped.to_string(), "", "")).unwrap();
     assert!(l_in.get("refused").is_none(), "{l_in}");
     assert!(take(&json!({ "kind": "connection", "id": "m1", "connection": "mission", "body": { "mission": 1 } }).to_string()).is_empty());
     let _ = next();
@@ -300,7 +300,7 @@ fn commit(event: Value) -> Value {
 }
 
 fn start(s: &Value, missions: &[i64]) {
-    let l: Value = serde_json::from_str(&load(&s.to_string(), "")).unwrap();
+    let l: Value = serde_json::from_str(&load(&s.to_string(), "", "")).unwrap();
     assert!(l.get("refused").is_none(), "{l}");
     for m in missions {
         commit(json!({ "kind": "connection", "id": format!("m{m}"), "connection": "mission", "body": { "mission": m } }));
@@ -526,7 +526,7 @@ fn in_modifiers_run_on_what_the_scout_and_the_mission_send() {
     s["connections"]["mission"] = json!({ "channel": "mission", "modifiers": { "in": ["{'mission': data.mission + 1.0}"] } });
     let c: Value = serde_json::from_str(&check(&s.to_string(), &surface().to_string())).unwrap();
     assert_eq!(c["passed"], true, "{c}");
-    let l: Value = serde_json::from_str(&load(&s.to_string(), "")).unwrap();
+    let l: Value = serde_json::from_str(&load(&s.to_string(), "", "")).unwrap();
     assert!(l.get("refused").is_none(), "{l}");
     let ans = commit(json!({ "kind": "connection", "id": "m7", "connection": "mission", "body": { "mission": 7 } }));
     assert!(ans["save"]["missions"].get("8").is_some() && ans["save"]["missions"].get("7").is_none(), "{ans}");
@@ -534,7 +534,7 @@ fn in_modifiers_run_on_what_the_scout_and_the_mission_send() {
 
     // What doesn't read as the mission's start isn't run, and the error is on the connection.
     s["connections"]["mission"] = json!({ "channel": "mission", "modifiers": { "in": ["{'mission': 'seven'}"] } });
-    let l: Value = serde_json::from_str(&load(&s.to_string(), "")).unwrap();
+    let l: Value = serde_json::from_str(&load(&s.to_string(), "", "")).unwrap();
     assert!(l.get("refused").is_none(), "{l}");
     let ans = commit(json!({ "kind": "connection", "id": "m7", "connection": "mission", "body": { "mission": 7 } }));
     assert_eq!(ans["save"]["missions"], json!({}), "{ans}");

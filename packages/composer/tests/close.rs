@@ -53,7 +53,7 @@ fn call_next() -> Value {
 /// Opens a trade on the buy, then switches the branch with the bar's close: the `if` asks the door to close the trade,
 /// and returns that ask's id.
 fn open_trade_then_switch() -> String {
-    let loaded: Value = serde_json::from_str(&load(&strategy().to_string(), "")).unwrap();
+    let loaded: Value = serde_json::from_str(&load(&strategy().to_string(), "", "")).unwrap();
     assert!(loaded.get("refused").is_none(), "{loaded}");
     send(json!({ "kind": "connection", "id": "m1", "connection": "mission", "body": { "mission": 1 } }));
     assert_eq!(call_next()["answer"], "commit");

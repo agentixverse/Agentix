@@ -234,6 +234,8 @@ struct Cycle {
     agent: Option<ToolEvent>,
     /// Scout availability as held when this cycle started.
     scout_down: bool,
+    /// The deployment's state as held when this cycle started (overview rule 14).
+    deployment: block::Deployment,
 }
 
 impl Cycle {
@@ -241,6 +243,7 @@ impl Cycle {
         Cycle {
             agent: None,
             scout_down: false,
+            deployment: Default::default(),
             event,
             now,
             snapshot,
@@ -301,6 +304,12 @@ pub struct Program {
     /// Whether the scout can't take a message, as the host last said (overview rule 18): held newest-wins, like a clock tick,
     /// and read at the start of each cycle. Not saved: the host says it again.
     scout_down: bool,
+    /// The deployment's state, as the host last said (overview rule 14): held newest-wins, like the scout's state,
+    /// and read at the start of each cycle. Not saved: the host says it again.
+    deployment: block::Deployment,
+    /// Each block's store schema, typed from the surface the file was checked against (overview rule 18).
+    /// Empty when the file was checked without a surface: then a write is not checked.
+    stores: BTreeMap<String, Json>,
 }
 
 /// The `all` rounds (connections "The wake rules"): each connection's open round, and the `time` its last round closed on. An item
@@ -312,9 +321,9 @@ pub struct Rounds {
 }
 
 impl Program {
-    /// Reads the file, and the save of the last commit (`Json::Null` for a program that starts now). Each refusal
-    /// names its part; the file runs nowhere it is refused. `all` is built later (6.6b).
-    pub fn load(file: &Json, saved: &Json) -> Result<Program, Vec<Refusal>> {
+    /// Reads the file, the save of the last commit (`Json::Null` for a program that starts now), and the surface
+    /// it was checked against. Each refusal names its part; the file runs nowhere it is refused.
+    pub fn load(file: &Json, saved: &Json, surface: &Json) -> Result<Program, Vec<Refusal>> {
         // Repeat check's file-only validation. The host must still check the installed surface at deployment (6.8b).
         let checked: Json = serde_json::from_str(&crate::check(&file.to_string(), "{}"))
             .expect("check returns JSON");
@@ -330,7 +339,13 @@ impl Program {
         }
         let tree = tree::read(file).ok_or_else(|| vec![refused("file.schema", "/tree", "the file has no tree".into())])?;
         let connections = connection::read(file);
-        let conn_shells = connection::connection_shells(file, &tree, &Json::Null);
+        let conn_shells = connection::connection_shells(file, &tree, surface);
+        let stores = if connection::has_surface(surface) {
+            let seen = connection::names(&connections, surface);
+            connection::stores(file, &tree, &seen).0
+        } else {
+            BTreeMap::new()
+        };
         let programs = formula::Programs::default();
         let cant_run = refusals(&tree, &conn_shells);
         if !cant_run.is_empty() {
@@ -407,6 +422,8 @@ impl Program {
             refused: None,
             rounds: Rounds { open: BTreeMap::new(), closed: save.closed },
             scout_down: false,
+            deployment: Default::default(),
+            stores,
         })
     }
 
@@ -434,6 +451,13 @@ impl Program {
             Event::Data(d) => crate::profile::span("store", || self.hold_data(d)),
             Event::Clock(c) => self.hold_tick(c),
             Event::ScoutState(s) => self.scout_down = s.scout_down,
+            Event::Deployment(d) => {
+                self.deployment = match d.state {
+                    crate::shapes::DeploymentState::Deployed => block::Deployment::Deployed,
+                    crate::shapes::DeploymentState::Paused => block::Deployment::Paused,
+                    crate::shapes::DeploymentState::WindingDown => block::Deployment::WindingDown,
+                };
+            }
             Event::Connection(c) => self.mailbox.push(Queued::Connection(c)),
             Event::Edit(e) => self.mailbox.push(Queued::Edit(e)),
         }
@@ -471,6 +495,7 @@ impl Program {
             },
         };
         cycle.scout_down = self.scout_down;
+        cycle.deployment = self.deployment;
         crate::profile::span("gather", || self.gather(cycle))
     }
 
@@ -947,7 +972,7 @@ impl Program {
         let mut lines = vec![];
         let mut outbox = vec![];
         let mut close_failed = vec![];
-        let (scout_down, agent) = (cycle.scout_down, cycle.agent.clone());
+        let (scout_down, deployment, agent) = (cycle.scout_down, cycle.deployment, cycle.agent.clone());
         if let Some(call) = agent.as_ref().filter(|call| !self.instances.contains_key(&call.mission)) {
             let tool = crate::channel::name_of(call.tool);
             outbox.push(Ask { id: format!("scout.{}.{tool}.{}", cycle.event, call.mission), mission: call.mission, block: "-".into(), block_id: None, to: TO_SCOUT.into(), body: crate::channel::missing_mission(call) });
@@ -978,10 +1003,11 @@ impl Program {
                 in_flight_by,
                 sat_out: cycle.sat_out.clone(),
                 unknown_opens: inst.unknown_opens(),
-                // The host's composer-side events (6.8a, 6.8b): none until it sends them, so the defaults hold.
-                deployment: Default::default(),
+                // The stops the venue says are gone (6.8a): none until it sends them, so the default holds.
+                deployment,
                 gone: vec![],
                 scout_down,
+                stores: self.stores.clone(),
             };
             // The scout's tool call, in its mission (agent-channel rule 6): made before the pass, so the pass reads its pick or
             // its set, and a reply to a block that waits reaches it. Its answer goes to the scout, and is journaled.
