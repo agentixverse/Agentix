@@ -222,7 +222,7 @@ describe("an outside assistant", () => {
 });
 
 describe("close_failed", () => {
-  // proves: laws/kill-switch registry close_failed; composer/overview.19; reconciliation.1
+  // proves: composer/overview.19, laws/reconciliation.1
   test("raising close_failed on a mission sets reduce on that mission only, opens an issue, isn't lifted by the host, and is lifted by the user", () => {
     const { db, over } = world();
     const k = raiseKill(db, 1, { reason: "close_failed", scope: { kind: "mission", id: 1 }, why: "close failed 3 times" }, HOST);
