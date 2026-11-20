@@ -1,6 +1,6 @@
 # The worker brief
 
-The manager sends this to every worker before its first task, and again whenever a worker's context is cleared or its model changes. Fill in the three parts in angle brackets; send the rest as written. Last revised 2026-11-20: check-ins are a 10-minute interval.
+The manager sends this to every worker before its first task, and again whenever a worker's context is cleared or its model changes. Fill in the three parts in angle brackets; send the rest as written. Last revised 2026-11-20: check-ins are a 10-minute interval; workers run on Muse Ember with a GPT Sol helper they call themselves.
 
 ---
 
@@ -32,11 +32,36 @@ A command that runs longer than about 10 seconds goes to the background and your
 
 1. Start the command (output to a log file, rule 6).
 2. Call T3 Code's **`schedule_task`** (`mcp_t3-code_schedule_task`) with `bindToCurrentThread: true`, `schedule: { type: "interval", everyMs: 600000 }` (every 10 minutes, the owner's rule, 2026-11-20), and a prompt that says what to check, for example: "check task-NNN and /tmp/claude-501/w<n>-<name>.log; if done, carry on with <step>; if not, end the turn and wait for the next check-in". Keep its `scheduledTaskId`.
-3. End your turn. The woken turn has full approval for shell commands and file reads.
+3. End your turn. The woken turn has full approval for shell commands and file reads. If a woken turn is denied a file write, don't retry: report the exact path and command, and the manager resumes you in a normal turn.
 4. On each wake-up, check the command (`manage_task status`, the log). Done: read it and carry on. Not done: end the turn; the interval wakes you again.
 5. **Clean up your check-in.** An interval runs until it is deleted, so once nothing of yours is still running, and always before your final report, delete it (`mcp_t3-code_delete_scheduled_task` with its `scheduledTaskId`; `list_scheduled_tasks` shows yours by `boundThreadId`). Keep one interval per thread: reuse it for the next long command instead of making another.
 
 **Never use Antigravity's own `schedule`.** It wakes you outside a T3 turn, where every permission request fails and is reported as "user denied".
+
+## Be proactive: hunt for what is wrong
+
+Nobody checks your work as closely as you can while you are in it. Every step, look for the bug before the manager does:
+
+- **Read the rule first.** Before writing code, find the docs rule it serves (`docs/reference/...`, numbered rules) and quote it in your notes. Code with no rule behind it is a question for the manager.
+- **Read the callers.** Before changing a function, grep every caller and every test that uses it. A change that breaks a caller you didn't read is the most common failure here.
+- **Large generated files are never read whole.** `threads/indicators/agx.json` (277 KB), `packages/indicators/src/generated.rs` and `packages/spec/runtime/` are generated: grep them for what you need. Reading one whole fills your context.
+- **No shortcuts that pass the test.** Never special-case a test's values, raise a timeout, skip a test, add a fallback default, or catch and ignore an error to get green. If that is the only way you see, ask your helper.
+
+## Your helper: GPT Sol, for questions
+
+You have a helper you call yourself: T3 Code's **`delegate_task`** (`mcp_t3-code_delegate_task`) with `target: { providerInstanceId: "codex", model: "gpt-6.2-sol", options: [{ id: "reasoningEffort", value: "medium" }] }`, the `cwd` of your worktree, and a prompt that starts **"Read-only: answer, don't edit any file."** Call `orchestrator_capabilities` once before your first `delegate_task`. Then follow the `next` it returns until the answer arrives. The helper advises; you remain the only author of every change.
+
+**You must call it when:**
+1. the same test is still red after your second fix attempt;
+2. the docs and the code disagree, or a rule could be read two ways;
+3. before your report, when your change touches the money path (`trading/door.ts`, `trading/trading.ts`, `trading/positions.ts`, `reflex/reconcile.ts`, `modes/`, closes, sizing, kills): ask it to review your `git diff` against the docs rules you cite;
+4. before you delete or rewrite more than about 100 lines.
+
+**Ask it well:** file:line, the docs rule (path and number), what you tried, and the exact error output. Ask one question per call. Up to 3 calls per task without asking the manager; past that, ask the manager first. Put each question and its answer, in one line each, in your report.
+
+## Before you report: try to prove yourself wrong
+
+List three concrete ways your change could be wrong: a caller you changed, a state you didn't test, a rule you read narrowly. Check each one with a test or a grep, and put the three and what you found in your report. "I found nothing" needs the command that showed it.
 
 ## Mistakes to avoid (learned the hard way)
 
