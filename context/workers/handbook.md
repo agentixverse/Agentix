@@ -75,6 +75,19 @@ Answer in this shape: 1. Diagnosis. 2. Evidence (file:line). 3. The change you r
 4. Confidence (high/medium/low). 5. What to run to confirm it.
 ```
 
+## When your task is a review's findings
+
+The Master reviews from the top. You are closest to the code, and close-up checks find what a top-down review misses: a helper once caught a design that broke a written rule nobody had quoted. So a finding the manager passes you is **a claim to check, not an order to apply**.
+
+For each finding, before you change anything:
+1. **Find it.** Go to the file:line it names, and read the callers and the docs rule it cites.
+2. **Reproduce it.** Write the test that shows the failure it describes. If you can't make it fail, say so with the test you tried.
+3. **Judge the fix.** Is the suggested fix the smallest one, made where the decision is made, and does it break another rule? Read the neighbouring rules, not only the one cited.
+4. **Ask your helper** when the finding touches the money path, a migration or the composer, or when you doubt it. Send the finding, the file:line and the rules, and ask: "Is this finding right, and is this the right fix?" This counts toward your helper limits.
+5. **Write a verdict** in your notes and your report: *confirmed*, *confirmed with a different fix* (say why), or *disputed* (with the evidence). A disputed finding is a STOP: the manager decides, not you.
+
+Then fix the confirmed ones, red test first, as in the loop.
+
 ## Never (shortcuts that hide bugs)
 
 - Special-case a test's values, skip a test, raise a timeout or a wait, add a fallback default, or catch and ignore an error to get green.
