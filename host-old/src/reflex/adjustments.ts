@@ -92,7 +92,8 @@ export function syncIssues(d: Database, sectorId: number) {
       open(d, { sector_id: sectorId, orb_id: orbId, mission_id: missionId, key: k.id, kind: k.reason, summary: k.why, blocked: blockedBy(k), byOfficer: k.by === "compliance" });
     }
     for (const i of opened) {
-      if (i.kind !== "review" && !standing.some((k) => k.id === i.key)) resolve(d, i, "what it was blocking on has cleared", HOST);
+      // Issues not opened by a kill (a review, a conversion refusal) are not resolved by a kill clearing.
+      if (i.kind !== "review" && i.kind !== "convert_refused" && !standing.some((k) => k.id === i.key)) resolve(d, i, "what it was blocking on has cleared", HOST);
     }
   }).immediate();
 }

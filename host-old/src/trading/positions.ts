@@ -14,6 +14,8 @@ import { readTrade, type ReadTrade } from "../modes";
 export const MissionRow = z.object({
   id: z.number(),
   sector_id: z.number(),
+  orb_id: z.number(),
+  thread_id: z.number(),
   deployment_id: z.number().nullable(),
   version_id: z.number().nullable().optional(),
   // A mission's coins are its trades' coins; no copies here.

@@ -631,7 +631,7 @@ export function createTrading(deps: {
           }
         }).immediate();
         for (const action of actions) await track(send(action.id));
-        await driveClosing(id, by);
+        await driveClosing(mission.id, by);
       })
     );
   }
@@ -806,10 +806,10 @@ export function createTrading(deps: {
           if (closedTo) throw new Refused("scope", closedTo);
           const row = d
             .query(
-              `INSERT INTO missions (sector_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at)
-               VALUES (?, ?, ?, ?, 'exploring', ?, ?, ?) RETURNING id`
+              `INSERT INTO missions (sector_id, orb_id, thread_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, 'exploring', ?, ?, ?) RETURNING id`
             )
-            .get(orb.sector_id, c.deployment_id ?? null, c.version_id ?? null, by.kind, c.command_id, hash, Date.now()) as { id: number };
+            .get(orb.sector_id, c.orb_id, threadFor(d, c.orb_id, "trade").id, c.deployment_id ?? null, c.version_id ?? null, by.kind, c.command_id, hash, Date.now()) as { id: number };
           missionId = row.id;
           append(d, { sector_id: orb.sector_id, mission_id: row.id, type: "mission.started", by, cause: c.command_id, content: { deployment_id: c.deployment_id ?? 0, version: String(c.version_id ?? "0"), lane: {} } });
         }).immediate();
@@ -942,29 +942,30 @@ export function createTrading(deps: {
     },
 
     /** A stop resting at the venue: `o.qty` of `o.trade`, or as much as the door works out (`admitStop`). */
-    async armStop(missionId: number, triggerPrice: string, by: By = USER, o: { qty?: bigint; trade?: string; ask?: AskRef; price?: string; orbId?: number } = {}) {
+    async armStop(missionId: number, triggerPrice: string, by: By = USER, o: { qty?: bigint; trade?: string; ask?: AskRef; price?: string; coin?: AssetList; orbId?: number } = {}) {
       const d = db();
       const m = getMission(d, missionId);
       if (!m) throw new Refusal(404, `no mission ${missionId}`);
       if (o.ask !== undefined && actionsOfAsk(d, missionId, o.ask.id).length) return getMission(d, missionId)!;
-      const trades = o.trade !== undefined
-        ? tradesOf(d, m.id).filter((a) => a.id === o.trade)
-        : o.orbId !== undefined
-          ? tradesOf(d, m.id).filter((a) => a.orb_id === o.orbId)
-          : tradesOf(d, m.id);
+      let trades = tradesOf(d, m.id);
+      if (o.trade !== undefined) trades = trades.filter((a) => a.id === o.trade);
+      if (o.coin !== undefined) trades = trades.filter((a) => sameAssets(tradeOf(a).ticket.assets, o.coin!));
+      if (o.orbId !== undefined) trades = trades.filter((a) => a.orb_id === o.orbId);
       const coins = new Set(trades.map((a) => coinKey(a)));
       const first = coins.size === 1 ? trades[0] : undefined;
       const assets = first ? tradeOf(first).ticket.assets : [];
-      const instrument = first
-        ? await instrumentOf(first.orb_id, first.thread_id, assets).catch((error) => {
-            if (error instanceof Refused) return null;
-            throw error;
-          })
-        : null;
+      const instrument = o.coin !== undefined
+        ? await instrumentOf(first?.orb_id ?? m.orb_id, first?.thread_id ?? m.thread_id, assets)
+        : first
+          ? await instrumentOf(first.orb_id, first.thread_id, assets).catch((error) => {
+              if (error instanceof Refused) return null;
+              throw error;
+            })
+          : null;
       let action: Action | null = null;
       d.transaction(() => {
         if (o.ask !== undefined && actionsOfAsk(d, missionId, o.ask.id).length) return;
-        action = admitStop(d, missionId, triggerPrice, by, instrument, o.qty, o.trade, o.price, o.orbId);
+        action = admitStop(d, missionId, triggerPrice, by, instrument, o.qty, o.trade, o.price, o.coin, o.orbId);
         stamp(d, o.ask, [action]);
       }).immediate();
       if (action) await track(send((action as Action).id));

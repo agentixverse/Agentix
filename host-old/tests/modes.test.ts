@@ -187,7 +187,7 @@ describe("a trade is its mode's own JSON", () => {
       expect(() => readTrade({ deposit: { assets: ["x:USDC"], amount: USDC, type: "market", side: "buy" } })).toThrow("deposit");
       checkStart(db, { orb_id: 1, assets: ["x:USDC"], mode: "deposit" });
       db.run("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 'user', 'exploring', 'c-m', 'h', ?)", [now]);
-      const entry = admitEntry(db, 1, asked, USER);
+      const entry = admitEntry(db, 1, 1, asked, USER);
       expect(entry.trade).toEqual({ deposit: { assets: ["x:USDC"], amount: USDC, type: "market" } });
       // It fills, in the books and the journal, as the door records a report.
       const seq = append(db, { sector_id: 1, mission_id: 1, type: "fill", by: { kind: "door" }, cause: entry.id, content: { action_id: entry.id, mission_id: 1, assets: ["x:USDC"], trade: entry.trade!, qty: USDC, price: "1", simulated: true } });

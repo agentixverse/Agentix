@@ -424,7 +424,7 @@ describe("mission", () => {
         let trade: ReturnType<typeof readTrade> | null = null;
         try {
           trade = readTrade(m.body.trade);
-          admitEntry(db, m.id, trade, { kind: "user" });
+          admitEntry(db, m.id, m.orb.id, trade, { kind: "user" });
           throw new Error("expected a policy refusal");
         } catch (error) {
           if (!(error instanceof DoorRefused)) throw error;

@@ -172,7 +172,7 @@ describe("host caps and state moves", () => {
     const { admitEntry, journalRefusal, Refused: DoorRefused } = await import("../src/trading/door");
     const { readTrade } = await import("../src/modes");
     let refused: InstanceType<typeof DoorRefused> | null = null;
-    try { admitEntry(h.db, m.body.id, readTrade(tradeJson), { kind: "user" }); } catch (error) { if (!(error instanceof DoorRefused)) throw error; refused = error; journalRefusal(h.db, s.id, m.body.id, "buy", error); }
+    try { admitEntry(h.db, m.body.id, o.id, readTrade(tradeJson), { kind: "user" }); } catch (error) { if (!(error instanceof DoorRefused)) throw error; refused = error; journalRefusal(h.db, s.id, m.body.id, "buy", error); }
     expect(refused?.step).toBe("policy");
     expect((await h.call("GET", `/missions/${m.body.id}`)).body.state).toBe("live");
     const j = (await h.call("GET", `/sectors/${s.id}/journal`)).body as any[];

@@ -168,14 +168,15 @@ export function createDoorBridge(deps: { db: Database; trading: Trading; deploym
     const read = readTrade(asked);
     if (read.mode.openProblem(read.ticket) === null) {
       if (amount === undefined) throw new Unsendable("the order names no qty");
-      return deps.trading.enter(ask.mission, asked, COMPOSER, { id: ask.id, to: ask.to });
+      const missionOrb = (deps.db.query("SELECT orb_id FROM missions WHERE id = ?").get(ask.mission) as { orb_id: number }).orb_id;
+      return deps.trading.enter(ask.mission, missionOrb, asked, COMPOSER, { id: ask.id, to: ask.to });
     }
     // An exit: a stop rests over the trade it guards (`admitStop`); any other type sells what is held, first-in,
     // first-out, placed as asked. Both are the one close path in the door (`closingTrade`).
     const exit = Exit.parse(placed);
     if (exit.type === "stop_loss" || exit.type === "stop_loss_limit") {
       if (exit.trigger_price === undefined) throw new Unsendable("the stop names no trigger_price");
-      await deps.trading.armStop(ask.mission, exit.trigger_price, COMPOSER, { qty: amount, ask: { id: ask.id, to: ask.to }, ...(exit.price !== undefined ? { price: exit.price } : {}) });
+      await deps.trading.armStop(ask.mission, exit.trigger_price, COMPOSER, { qty: amount, ask: { id: ask.id, to: ask.to }, coin: coin.data, ...(exit.price !== undefined ? { price: exit.price } : {}) });
       return deps.trading.actionsOfAsk(ask.mission, ask.id);
     }
     await deps.trading.close(ask.mission, amount === undefined ? undefined : String(amount), COMPOSER, { ask: { id: ask.id, to: ask.to }, coin: coin.data, exit });

@@ -18,7 +18,7 @@ describe("migrate", () => {
       "0019-secrets",
       "0020-revoking",
       "0021-assets",
-      "0022-trade", "0023-no-bus-log", "0024-thread-store", "0025-spot-order-words", "0026-journal-mission", "0027-mission-exploring", "0028-drop-managers", "0029-door-counts-trades", "0030-deployment-file", "0031-action-ask", "0032-ask-sell", "0033-drop-briefs-and-scout-on"]);
+      "0022-trade", "0023-no-bus-log", "0024-thread-store", "0025-spot-order-words", "0026-journal-mission", "0027-mission-exploring", "0028-drop-managers", "0029-door-counts-trades", "0030-deployment-file", "0031-action-ask", "0032-ask-sell", "0033-drop-briefs-and-scout-on", "0034-deployment-lanes"]);
     expect(tables(db)).toContain("boots");
     expect(() => assertChecksMatch(db)).not.toThrow();
   });
@@ -132,6 +132,42 @@ describe("code and database agree on states", () => {
     expect(JSON.parse((db.query("SELECT trade FROM deployments").get() as { trade: string }).trade)).toEqual({ spot: { assets: ["x:ETH", "x:USDC"], side: "buy", qty, type: "market" } });
     expect(db.query("SELECT state FROM missions").get()).toEqual({ state: "live" });
     expect(JSON.parse((db.query("SELECT policy FROM sectors").get() as { policy: string }).policy)).toEqual({ max_open_missions: 2 });
+  });
+
+  test("0034 gives one lane per trade connection on the old orb, and keeps every old column", () => {
+    const db = new Database(":memory:", { strict: true });
+    db.run("PRAGMA foreign_keys = ON");
+    migrate(db, MIGRATIONS.slice(0, MIGRATIONS.findIndex((m) => m.id === "0034-deployment-lanes")));
+    db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, policy, created_at) VALUES (1, 1, 'c', 'S', 'paper', 'active', '{}', 1)");
+    db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'o', 'n', 'o', 'connected', 1)");
+    db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 't', 'h', 'T', 1)");
+    db.run("INSERT INTO template_versions (id, template_id, hash, blocks, created_at) VALUES (1, 1, 'v', '[]', 1)");
+    db.run("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h', 'n', '1', '{}', 'installed', 1)");
+    db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, 'h', 'n', 'network', 'attached', 1)");
+    const strategy = JSON.stringify({
+      agentix: 1,
+      name: "two-trades",
+      connections: {
+        eth: { trade: "binance", mode: "spot", assets: ["paper:eth", "paper:usdc"] },
+        sol: { trade: "binance", mode: "spot", assets: ["paper:sol", "paper:usdc"] },
+        bars: { room: "market.x.bar", last: 1, wake: "each" },
+      },
+    });
+    db.run("INSERT INTO deployments (id, sector_id, orb_id, version_id, trade, interval, state, command_id, command_hash, created_at, file) VALUES (1, 1, 1, 1, '{}', '1m', 'deployed', 'c-d', 'h', 1, ?)", [strategy]);
+    db.run("INSERT INTO deployments (id, sector_id, orb_id, version_id, trade, interval, state, command_id, command_hash, created_at) VALUES (2, 1, 1, 1, '{}', '1m', 'stopped', 'c-e', 'h', 1)");
+    db.run("INSERT INTO missions (sector_id, orb_id, thread_id, deployment_id, version_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 1, 'host', 'exploring', 'c-m', 'h', 1)");
+    migrate(db);
+    const lanes = db.query("SELECT deployment_id, connection, orb_id, stopped_at FROM deployment_lanes ORDER BY deployment_id, connection").all();
+    expect(lanes).toEqual([
+      { deployment_id: 1, connection: "eth", orb_id: 1, stopped_at: null },
+      { deployment_id: 1, connection: "sol", orb_id: 1, stopped_at: null },
+      { deployment_id: 2, connection: "trade", orb_id: 1, stopped_at: 1 },
+    ]);
+    const cols = (t: string) => (db.query(`SELECT name FROM pragma_table_info('${t}')`).all() as { name: string }[]).map((c) => c.name);
+    expect(cols("deployments")).toContain("orb_id");
+    expect(cols("missions")).toContain("orb_id");
+    expect(cols("missions")).toContain("thread_id");
+    db.close();
   });
 });
 

@@ -150,10 +150,11 @@ export const levelOf = (kills: readonly Kill[]): Level | null =>
   kills.reduce<Level | null>((top, k) => (top === null || STRENGTH[k.level] > STRENGTH[top] ? k.level : top), null);
 
 /** The target a mission is on one orb: itself, its strategy, that orb, the releases on it, its sector. */
-export function missionTarget(db: Database, m: { id: number; sector_id: number; deployment_id: number | null }, orbId?: number): Target {
+export function missionTarget(db: Database, m: { id: number; sector_id: number; orb_id?: number; deployment_id: number | null }, orbId?: number): Target {
+  const orb = orbId ?? m.orb_id;
   return {
     sectorId: m.sector_id,
-    ...(orbId !== undefined ? { orbId, releases: releasesOn(db, orbId) } : {}),
+    ...(orb !== undefined ? { orbId: orb, releases: releasesOn(db, orb) } : {}),
     missionId: m.id,
     strategyId: m.deployment_id,
   };

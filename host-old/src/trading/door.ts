@@ -234,15 +234,16 @@ const activeStop = (db: Database, m: Mission, coin?: string, orbId?: number) => 
 });
 
 export function admitEntry(db: Database, missionId: number, orbId: number, trade: ReadTrade, by: By, usd?: UsdMeasure): Action {
+  const caller = by;
   const m = requireOpen(db, missionId);
   const o = orbView(db, orbId);
   if (!o) throw new Refused("scope", `no orb ${orbId}`);
-  refuse(decideEntry({ ...o, usd }, missionView(db, m, orbId, trade.ticket.assets), trade.mode.name, by.kind));
+  refuse(decideEntry({ ...o, usd }, missionView(db, m, orbId, trade.ticket.assets), trade.mode.name, caller.kind));
   const thread = threadFor(db, orbId, "trade");
   requireDeclared(db, thread.id, { mode: trade.mode.name, type: trade.ticket.type, brackets: !!(trade.ticket.stop_loss || trade.ticket.take_profit) });
   return mint(db, {
     sector_id: m.sector_id, orb_id: orbId, mission_id: m.id, thread_id: thread.id, kind: "trade",
-    target_id: null, trade: trade.json, started_by: by.kind,
+    target_id: null, trade: trade.json, started_by: caller.kind,
   }, usd?.trade ?? 0n);
 }
 
@@ -353,12 +354,14 @@ function mintClose(db: Database, m: Mission, entry: Action, qty: bigint, by: By,
 }
 
 /** A stop that rests at the venue, so it holds while Agentix is offline. On the tick when the venue says it. */
-export function admitStop(db: Database, missionId: number, triggerPrice: string, by: By, instrument: Instrument | null = null, requested?: bigint, tradeId?: string, price?: string, orbId?: number): Action {
+export function admitStop(db: Database, missionId: number, triggerPrice: string, by: By, instrument: Instrument | null = null, requested?: bigint, tradeId?: string, price?: string, coin?: AssetList, orbId?: number): Action {
   const m = requireOpen(db, missionId);
   let trades = tradesOf(db, m.id);
+  if (coin !== undefined) trades = trades.filter((a) => sameAssets(tradeOf(a).ticket.assets, coin));
   if (tradeId !== undefined) {
     const target = getAction(db, tradeId);
     if (!target || target.mission_id !== m.id || !isEntry(target) || target.state === "failed") throw new Refused("mission", `trade ${tradeId} is not a trade of mission ${m.id}`);
+    if (coin !== undefined && !sameAssets(tradeOf(target).ticket.assets, coin)) throw new Refused("mission", `trade ${tradeId} is not a trade of mission ${m.id}`);
     trades = [target];
   } else {
     if (orbId !== undefined) trades = trades.filter((a) => a.orb_id === orbId);
