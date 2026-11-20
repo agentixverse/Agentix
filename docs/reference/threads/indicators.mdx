@@ -11,26 +11,27 @@ description: "The indicators data thread: all 237 TA-Lib functions as pure tools
 
 A strategy reads an indicator through a [function connection](/reference/composer/connections#the-four-kinds), gathered before the block tree runs:
 
+Given a room connection `bars` on the hourly bars, with its last 100 items, `sma20` is:
+
+{/* schema: connection.json */}
 ```json
 {
-  "connections": {
-    "bars": {
-      "room": "market.paper-dex.paper:eth-paper:usdc.bar.1h",
-      "last": 100
-    },
-    "sma20": {
-      "function": "indicators.sma",
-      "when": "bars",
-      "deadline": "2s",
-      "input": "{'real': bars.body.map(b, b.close), 'time_period': 20}"
-    },
-    "macd": {
-      "function": "indicators.macd",
-      "when": "bars",
-      "deadline": "2s",
-      "input": "{'real': bars.body.map(b, b.close), 'fast_period': 12, 'slow_period': 26, 'signal_period': 9}"
-    }
-  }
+  "function": "indicators.sma",
+  "when": "bars",
+  "deadline": "2s",
+  "input": "{'real': bars.body.map(b, b.close), 'time_period': 20}"
+}
+```
+
+and `macd` is:
+
+{/* schema: connection.json */}
+```json
+{
+  "function": "indicators.macd",
+  "when": "bars",
+  "deadline": "2s",
+  "input": "{'real': bars.body.map(b, b.close), 'fast_period': 12, 'slow_period': 26, 'signal_period': 9}"
 }
 ```
 

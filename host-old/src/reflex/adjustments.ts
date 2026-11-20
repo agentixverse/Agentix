@@ -52,6 +52,28 @@ function open(d: Database, c: { sector_id: number; orb_id: number | null; missio
   return made.id;
 }
 
+/** Opens an issue once per refused pre-6.8b deployment conversion at boot. */
+export function openConversionIssue(
+  db: Database,
+  dep: { id: number; sector_id: number; orb_id: number; version_id: number },
+  features: string[],
+  templateJson: unknown,
+  openMissions: number
+) {
+  const key = `convert_refused:${dep.id}`;
+  if (db.query("SELECT 1 FROM issues WHERE key = ? AND state = 'open'").get(key)) return;
+  const openWarning =
+    openMissions > 0
+      ? ` ${openMissions} mission(s) remain open; the old engine's auto_exit no longer runs, so decide whether to close them or rely on their resting stops.`
+      : "";
+  const summary = `Deployment #${dep.id} (deployment_id=${dep.id}, version_id=${dep.version_id}) could not be converted. Unsupported: ${features.join("; ")}. Redeploy it as a strategy file.${openWarning} Template: ${JSON.stringify(templateJson)}`;
+  const blocked =
+    openMissions > 0
+      ? "No new entries. Open trades were left alone (reduce); auto_exit no longer runs."
+      : "No new entries; deployment stopped.";
+  open(db, { sector_id: dep.sector_id, orb_id: dep.orb_id, mission_id: null, key, kind: "convert_refused", summary, blocked, byOfficer: false });
+}
+
 function resolve(d: Database, i: Issue, why: string, by: By) {
   move(d, issueMachine, "issues", i.id, "open", "resolved", { closed_at: String(Date.now()) });
   for (const a of rows(AdjustmentRow, d.query("SELECT * FROM adjustments WHERE issue_id = ? AND state = 'proposed'").all(i.id))) move(d, adjustmentMachine, "adjustments", a.id, "proposed", "stale", { decided_at: String(Date.now()) });

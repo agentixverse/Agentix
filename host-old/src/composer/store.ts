@@ -25,3 +25,8 @@ export function deploymentProgram(db: Database, deploymentId: number): Deploymen
 export function writeSave(db: Database, deploymentId: number, save: string): void {
   db.query("UPDATE deployments SET save = ? WHERE id = ?").run(save, deploymentId);
 }
+
+/** Stores a converted strategy file and its checked surface on an existing deployment. */
+export function storeProgram(db: Database, deploymentId: number, file: string, surface: string, surfaceHash: string): void {
+  db.query("UPDATE deployments SET file = ?, surface = ?, surface_hash = ? WHERE id = ?").run(file, surface, surfaceHash, deploymentId);
+}

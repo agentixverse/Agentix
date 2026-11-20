@@ -25,7 +25,10 @@ export function createComposerManager(deps: {
 }) {
   const running = new Map<number, RunningProgram>();
   const starting = new Set<number>();
+  const startingPromises = new Set<Promise<void>>();
+  const stoppingPromises = new Set<Promise<void>>();
   const deliveredMissions = new Set<number>();
+  let stoppedAll = false;
   // One listener per trading: later door answers reach the program of the mission's deployment (order rule 10).
   let listening: { trading: Trading; off: () => void } | null = null;
   function listen(d: Database, tr: Trading) {
@@ -39,7 +42,7 @@ export function createComposerManager(deps: {
   }
 
   async function ensureStarted(dep: z.infer<typeof ActiveDep>) {
-    if (running.has(dep.id) || starting.has(dep.id)) return;
+    if (stoppedAll || running.has(dep.id) || starting.has(dep.id)) return;
     const d = deps.db();
     const tr = deps.trading();
     const rm = deps.rooms();
@@ -65,6 +68,10 @@ export function createComposerManager(deps: {
           running.delete(dep.id);
         },
       });
+      if (stoppedAll) {
+        await prog.stop();
+        return;
+      }
       running.set(dep.id, prog);
       deps.log("composer.started", { deployment: dep.id, rooms: prog.rooms.length });
     } catch (err) {
@@ -75,6 +82,7 @@ export function createComposerManager(deps: {
   }
 
   async function sync() {
+    if (stoppedAll) return;
     const d = deps.db();
     if (!d) return;
     const active = rows(
@@ -85,11 +93,19 @@ export function createComposerManager(deps: {
     for (const [id, prog] of [...running.entries()]) {
       if (!activeIds.has(id)) {
         running.delete(id);
-        await prog.stop();
+        const sp = prog.stop();
+        stoppingPromises.add(sp);
+        void sp.finally(() => stoppingPromises.delete(sp));
+        await sp;
         deps.log("composer.stopped", { deployment: id });
       }
     }
-    for (const dep of active) await ensureStarted(dep);
+    for (const dep of active) {
+      const p = ensureStarted(dep);
+      startingPromises.add(p);
+      void p.finally(() => startingPromises.delete(p));
+      await p;
+    }
   }
 
   async function tick() {
@@ -124,12 +140,15 @@ export function createComposerManager(deps: {
   }
 
   async function stopAll() {
+    stoppedAll = true;
     listening?.off();
     listening = null;
+    await Promise.allSettled([...startingPromises, ...stoppingPromises]);
     for (const [id, prog] of [...running.entries()]) {
       running.delete(id);
       await prog.stop();
     }
+    await Promise.allSettled([...stoppingPromises]);
   }
 
   return { sync, tick, blockTool, stopAll, get: (depId: number) => running.get(depId) };

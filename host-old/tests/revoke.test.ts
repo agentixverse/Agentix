@@ -65,7 +65,6 @@ async function world() {
   cpSync(join(import.meta.dir, "../../threads"), threads, { recursive: true });
   const h = await boot(dir, threads);
   const sector = (await h.call("POST", "/sectors", { command_id: cmd(), name: "S", mode: "paper" })).body;
-  await h.call("PATCH", `/sectors/${sector.id}`, { scout_on: false });
   const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network: "paper-net", extensions: ["paper-dex"], starting: START })).body;
   await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", "connected");
   const release = async (name: string) => (await h.call("GET", "/threads")).body.find((t: any) => t.name === name);

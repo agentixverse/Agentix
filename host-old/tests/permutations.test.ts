@@ -199,7 +199,6 @@ describe("sector", () => {
     "read it": async (st) => (await h.call("GET", `/sectors/${(await sectorIn(st)).id}`)).status,
     "list its orbs": async (st) => (await h.call("GET", `/sectors/${(await sectorIn(st)).id}/orbs`)).status,
     rename: async (st) => (await h.call("PATCH", `/sectors/${(await sectorIn(st)).id}`, { name: "N" })).status,
-    "turn the scout off": async (st) => (await h.call("PATCH", `/sectors/${(await sectorIn(st)).id}`, { scout_on: false })).status,
     "send mode": async (st) => (await h.call("PATCH", `/sectors/${(await sectorIn(st)).id}`, { mode: "live" })).status,
     "create an orb in it": async (st) => (await h.call("POST", "/orbs", orbBody((await sectorIn(st)).id))).status,
     "archive, no orbs": async (st) => (await h.call("POST", `/sectors/${(await sectorIn(st)).id}/archive`)).status,

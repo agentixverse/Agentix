@@ -99,7 +99,6 @@ async function world(env: Record<string, string> = WITH_MODEL, network = "ledger
   cpSync(join(import.meta.dir, "fixtures/parity-threads"), threads, { recursive: true });
   const h = await boot(dir, threads, env);
   const sector = (await h.call("POST", "/sectors", { command_id: cmd(), name: "S", mode: "paper" })).body;
-  await h.call("PATCH", `/sectors/${sector.id}`, { scout_on: false });
   const orb = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Main", network, ...(network === "ledger-net" ? { extensions: ["fault-dex"] } : { extensions: [], starting: [{ amount: "100000000000", asset: "paper:usdc", decimals: 6 }] }) })).body;
   const journal = async () => (await h.call("GET", `/sectors/${sector.id}/journal`)).body as any[];
   await until(async () => (await h.call("GET", `/orbs/${orb.id}`)).body.state === "connected", "connected");
@@ -539,7 +538,7 @@ describe("closing the day, and screening fills", () => {
     const db = new Database(":memory:");
     migrate(db);
     db.exec("PRAGMA foreign_keys = OFF");
-    db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, scout_on, command_id, command_hash, created_at) VALUES (1, 1, 'x', 'live', 'active', '{}', 0, 's', 'h', 1)").run();
+    db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'x', 'live', 'active', '{}', 's', 'h', 1)").run();
     db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 'user', 'live', 'm', 'h', 1)").run();
     return db;
   };

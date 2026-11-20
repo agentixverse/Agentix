@@ -45,7 +45,7 @@ const text = z.string().trim().min(1).max(200);
 const commandId = z.string().min(8).max(200);
 const PutSecret = z.strictObject({ thread: z.string().min(1), value: z.string() });
 const CreateSector = z.strictObject({ command_id: commandId, name: text, mode: z.enum(["paper", "live"]) });
-const UpdateSector = z.strictObject({ name: text.optional(), scout_on: z.boolean().optional() });
+const UpdateSector = z.strictObject({ name: text.optional() });
 const CreateOrb = z.strictObject({
   command_id: commandId,
   sector_id: z.number().int().positive(),

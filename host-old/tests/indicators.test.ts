@@ -1,6 +1,6 @@
 // Build plan 6.9b: indicators data thread (TA-Lib 0.8.3 in wasm) and fill price on the door's answer.
 import { Database } from "bun:sqlite";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -264,4 +264,32 @@ describe("6.9b: indicators thread and fill price on the door's answer", () => {
     expect(save.missions["1"].mission.blocks.t_filled.runs).toBeGreaterThan(0);
     expect(save.missions["1"].mission.blocks.t_filled.state).toBe("passed");
   }, 45_000);
+
+  test("installed manifest is parsed once per release hash across repeated room and tool lookups", () => {
+    const dir = mkdtempSync(join(tmpdir(), "agentix-ind-cache-"));
+    dirs.push(dir);
+    const db = new Database(join(dir, "host.db"));
+    try {
+      migrate(db);
+      const raw = readFileSync(join(THREADS_DIR, "indicators/agx.json"), "utf8");
+      const uniqueHash = `indicators-cache-test-${Date.now()}-${Math.random()}`;
+      db.query(
+        "INSERT INTO thread_registry (hash, name, version, manifest, scan, trusted_by, state, found_at) VALUES (?, 'indicators', '0.1.0', ?, NULL, 'bundled', 'installed', 1)"
+      ).run(uniqueHash, raw);
+
+      const parseSpy = spyOn(JSON, "parse");
+      try {
+        for (let i = 0; i < 10; i++) {
+          declaredRooms(db);
+          expect(declaredTool(db, "indicators.sma")).not.toBeNull();
+        }
+        const manifestParses = parseSpy.mock.calls.filter(([arg]) => arg === raw).length;
+        expect(manifestParses).toBe(1);
+      } finally {
+        parseSpy.mockRestore();
+      }
+    } finally {
+      db.close();
+    }
+  });
 });

@@ -8,6 +8,14 @@ import { migrate } from "../src/infrastructure/database";
 import { issuesList } from "../src/reflex/adjustments";
 import { prepareRestartSave, startProgram, type RunningProgram } from "../src/composer/runtime";
 import { answerLater, createDoorBridge } from "../src/composer/door-bridge";
+import { ConversionRefused, convertOldDeployments, convertTemplate } from "../src/composer/convert";
+import { composerCheck } from "../src/composer/wasm";
+import { installedSurface, surfaceOf } from "../src/composer/surface";
+import { Manifest } from "../src/threads/manifest";
+import { admit } from "../src/threads/releases";
+import { sha256 } from "@agentix/kernel";
+import { stepBar } from "../src/reflex/step";
+import type { Block } from "../src/reflex/blocks";
 import { ThreadUnavailable } from "../src/sandbox/sandboxes";
 import { readMissionJournal } from "../src/trading/journal";
 import { CONTENT } from "@agentix/spec";
@@ -133,7 +141,7 @@ function testDb(strategy: unknown = simpleStrategy(), mode: "paper" | "live" = "
   const db = new Database(":memory:");
   migrate(db);
   db.exec("PRAGMA foreign_keys = OFF");
-  db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, scout_on, command_id, command_hash, created_at) VALUES (1, 1, 'Desk', ?, 'active', '{}', 0, 's1', 'h', 1)").run(mode);
+  db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Desk', ?, 'active', '{}', 's1', 'h', 1)").run(mode);
   db.query("INSERT INTO orbs (id, sector_id, name, network, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Main', 'paper-net', 'connected', '{}', 'o1', 'h', 1)").run();
   db.query("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h', 'paper-dex', '1.0.0', ?, 'installed', 1)").run(manifest);
   db.query("INSERT INTO threads (id, orb_id, name, release_hash, role, state, created_at) VALUES (1, 1, 'paper-dex', 'h', 'network', 'attached', 1)").run();
@@ -473,7 +481,6 @@ describe("the program", () => {
     };
 
     const sector = (await call("POST", "/sectors", { command_id: `s-${Date.now()}`, name: "Desk", mode: "paper" })).body;
-    await call("PATCH", `/sectors/${sector.id}`, { scout_on: false });
     const orb = (await call("POST", "/orbs", { command_id: `o-${Date.now()}`, sector_id: sector.id, name: "Main", network: "fault-net", extensions: ["fault-dex"] })).body;
     await until(async () => (await call("GET", `/orbs/${orb.id}`)).body.state === "connected", "orb connected");
 
@@ -927,4 +934,259 @@ describe("the sell owed after a cancel survives a restart", () => {
     expect((db.query("SELECT ask_id FROM actions WHERE id = ?").get(made[3]!.id) as { ask_id: string }).ask_id).toBe("ask-s");
     expect(await createDoorBridge({ db, trading: after, deploymentId: 1 })({ id: "ask-s", mission: 1, block: "3", to: "venue", body: { via: "venue", order: { side: "sell", type: "market" } } })).toEqual({ ask: "ask-s", status: "done", filled: "1", price: 100, trade: entry!.id });
   });
+});
+
+describe("the template converter", () => {
+  const mkBlock = (kind: Block["kind"], name: string, code: string, warm_up = 1): Block => ({ kind, name, code, hash: `h-${name}`, warm_up });
+  const TRADE = { spot: { assets: ["paper:eth", "paper:usdc"] as [string, string], side: "buy" as const, qty: { amount: "1", asset: "paper:eth", decimals: 0 }, type: "market" as const } };
+
+  test("converts a template with stop, conditions, values, and auto_exit into a valid strategy file", () => {
+    const manifest = Manifest.parse(JSON.parse(MANIFEST));
+    const { surface } = surfaceOf([manifest]);
+    const strategy = convertTemplate({
+      name: "Breakout",
+      version: {
+        blocks: [
+          mkBlock("probe", "p", "close(0) > threshold"),
+          mkBlock("condition", "c", "close(0) > close(1)", 2),
+          mkBlock("auto_exit", "x", "close(0) < 98.0"),
+        ],
+        entry: { stop: "close(0) * 0.9", target: "close(0) * 1.2" },
+        needs: {},
+        defaults: { threshold: 100 },
+      },
+      trade: TRADE,
+      interval: "1m",
+      venue: manifest.name,
+      values: { threshold: 100 },
+    });
+    const checked = composerCheck(JSON.stringify(strategy), surface) as { passed: boolean; refusals?: unknown[] };
+    expect(checked.passed).toBe(true);
+  });
+
+  test("refuses templates with no composer equivalent, naming the feature", () => {
+    const base = { trade: TRADE, interval: "1m", venue: "fault-dex" };
+    expect(() =>
+      convertTemplate({
+        ...base,
+        version: { blocks: [mkBlock("probe", "p", "close(0) > 10.0"), mkBlock("auto_exit", "x", "false")], entry: {}, needs: {}, defaults: {} },
+      })
+    ).toThrow(/no stop/);
+
+    expect(() =>
+      convertTemplate({
+        ...base,
+        version: { blocks: [mkBlock("probe", "p", 'close(0) > sma("close", 20, 0)'), mkBlock("auto_exit", "x", "false")], entry: { stop: "close(0) * 0.9" }, needs: {}, defaults: {} },
+      })
+    ).toThrow(/indicator sma/);
+
+    expect(() =>
+      convertTemplate({
+        ...base,
+        version: { blocks: [mkBlock("probe", "p", "close(0) > 10.0"), mkBlock("auto_exit", "x", "bars_held > 5")], entry: { stop: "close(0) * 0.9" }, needs: {}, defaults: {} },
+      })
+    ).toThrow(/trade variable bars_held/);
+  });
+
+  test("boot conversion stores convertible deployments idempotently and winds down refused ones with an issue", async () => {
+    const db = new Database(":memory:");
+    migrate(db);
+    db.exec("PRAGMA foreign_keys = OFF");
+    const now = Date.now();
+    const manifest = Manifest.parse(JSON.parse(MANIFEST));
+    const hash = sha256("fault-dex-1.0.0");
+    admit(db, manifest, {}, hash, () => {});
+    db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 's1', 'Desk', 'paper', 'active', ?)", [now]);
+    db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'o1', 'paper-net', 'Main', 'connected', ?)", [now]);
+    db.run("INSERT INTO threads (id, orb_id, release_hash, name, role, state, created_at) VALUES (1, 1, ?, 'fault-dex', 'extension', 'attached', ?)", [hash, now]);
+    db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 't1', 'h', 'T', ?)", [now]);
+    // Version 1: convertible
+    db.run(
+      "INSERT INTO template_versions (id, template_id, hash, blocks, entry, defaults, needs, created_at) VALUES (1, 1, 'v1', ?, ?, '{}', '{}', ?)",
+      [JSON.stringify([mkBlock("probe", "p", "close(0) > 100.0"), mkBlock("auto_exit", "x", "close(0) < 98.0")]), JSON.stringify({ stop: "close(0) * 0.9" }), now]
+    );
+    // Version 2: refused (no stop, and trade variable bars_held)
+    db.run(
+      "INSERT INTO template_versions (id, template_id, hash, blocks, entry, defaults, needs, created_at) VALUES (2, 1, 'v2', ?, '{}', '{}', '{}', ?)",
+      [JSON.stringify([mkBlock("probe", "p", "close(0) > 100.0"), mkBlock("auto_exit", "x", "bars_held > 5")]), now]
+    );
+    db.run(
+      "INSERT INTO deployments (id, sector_id, orb_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, ?, '1m', 'deployed', '{}', 'd1', 'h1', ?)",
+      [JSON.stringify(TRADE), now]
+    );
+    db.run(
+      "INSERT INTO deployments (id, sector_id, orb_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at) VALUES (2, 1, 1, 2, ?, '1m', 'deployed', '{}', 'd2', 'h2', ?)",
+      [JSON.stringify(TRADE), now]
+    );
+    db.run(
+      "INSERT INTO deployments (id, sector_id, orb_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at) VALUES (3, 1, 1, 2, ?, '1m', 'deployed', '{}', 'd3', 'h3', ?)",
+      [JSON.stringify(TRADE), now]
+    );
+    // Deployment 3 has an open live mission: must wind down at `reduce` (never flatten) and warn about auto_exit.
+    db.run(
+      "INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (10, 1, 1, 1, 3, 'host', 'live', 'm10', 'h', ?)",
+      [now]
+    );
+
+    let exitScopeCalled = false;
+    await convertOldDeployments(db, { exitScope: async () => { exitScopeCalled = true; } });
+    expect(exitScopeCalled).toBe(false);
+
+    const d1 = db.query("SELECT file, surface_hash, state FROM deployments WHERE id = 1").get() as { file: string | null; surface_hash: string | null; state: string };
+    expect(d1.file).not.toBeNull();
+    expect(d1.surface_hash).toBe(installedSurface(db).surface_hash);
+    expect(d1.state).toBe("deployed");
+
+    const d2 = db.query("SELECT file, state FROM deployments WHERE id = 2").get() as { file: string | null; state: string };
+    expect(d2.file).toBeNull();
+    expect(d2.state).toBe("stopped");
+
+    const d3 = db.query("SELECT file, state FROM deployments WHERE id = 3").get() as { file: string | null; state: string };
+    expect(d3.file).toBeNull();
+    expect(d3.state).toBe("winding_down");
+    const kill = db.query("SELECT type, content FROM journal WHERE sector_id = 1 AND type = 'kill' ORDER BY seq DESC LIMIT 1").get() as { content: string };
+    expect(JSON.parse(kill.content).level).toBe("reduce");
+
+    const issues = db.query("SELECT key, kind, summary FROM issues WHERE sector_id = 1 ORDER BY id").all() as { key: string; kind: string; summary: string }[];
+    expect(issues.length).toBe(2);
+    expect(issues[0]!.kind).toBe("convert_refused");
+    expect(issues[0]!.summary).toContain("no stop");
+    expect(issues[0]!.summary).toContain("trade variable bars_held");
+    expect(issues[0]!.summary).toContain("Redeploy it as a strategy file");
+    expect(issues[1]!.summary).toContain("deployment_id=3");
+    expect(issues[1]!.summary).toContain("version_id=2");
+    expect(issues[1]!.summary).toContain("no stop");
+    expect(issues[1]!.summary).toContain("trade variable bars_held");
+    expect(issues[1]!.summary).toContain("auto_exit no longer runs");
+    expect(issues[1]!.summary).toContain("close(0) > 100.0");
+
+    // Idempotent on second boot
+    await convertOldDeployments(db, null);
+    expect((db.query("SELECT COUNT(*) AS n FROM issues WHERE sector_id = 1").get() as { n: number }).n).toBe(2);
+  });
+
+  test("side-by-side proof: reflex and converted composer produce equal door-call sequences on recorded bars", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "agentix-convert-proof-"));
+    dirs.push(dir);
+    const recordedBars: [number, number, number, number, number, number][] = [
+      [60_000, 94, 96, 93, 95, 100],
+      [120_000, 96, 106, 95, 105, 120],
+      [180_000, 104, 105, 101, 102, 90],
+      [240_000, 101, 102, 96, 97, 110],
+    ];
+    const blocks: Block[] = [
+      mkBlock("probe", "p", "close(0) > 100.0"),
+      mkBlock("condition", "c", "close(0) > close(1)", 2),
+      mkBlock("auto_exit", "x", "close(0) < 98.0"),
+    ];
+    const entry = { stop: "close(0) * 0.9" };
+
+    // 1. Run through the reflex (`stepBar`) and record its door calls.
+    type DoorSeq = { side: string; qty: string; type: string; trigger?: string; bar: number }[];
+    const reflexSeq: DoorSeq = [];
+    let openTrade: { id: number; enteredAt: number; stopArmed: boolean } | null = null;
+    for (let idx = 0; idx < recordedBars.length; idx++) {
+      const bar = recordedBars[idx]!;
+      const seen = recordedBars.slice(0, idx + 1);
+      const evalCode = (code: string, i: number) => {
+        // Evaluate the fixture's expressions on `seen` (newest at end).
+        const close = (k: number) => seen[seen.length - 1 - k]![4];
+        if (code === "close(0) > 100.0") return { outcome: (close(0) > 100 ? "fired" : "quiet") as "fired" | "quiet" };
+        if (code === "close(0) > close(1)") return { outcome: (seen.length >= 2 && close(0) > close(1) ? "fired" : "quiet") as "fired" | "quiet" };
+        if (code === "close(0) < 98.0") return { outcome: (close(0) < 98 ? "fired" : "quiet") as "fired" | "quiet" };
+        if (code === "close(0) * 0.9") return { outcome: "fired" as const, value: close(0) * 0.9 };
+        throw new Error(`unexpected code: ${code}`);
+      };
+      await stepBar(
+        { t: bar[0], close: bar[4], ms: 60_000 },
+        { blocks, entry, entriesOpen: true },
+        async (b) => evalCode(b.code, idx),
+        {
+          open: () => (openTrade ? [{ id: openTrade.id, heldAs: "long", position: 1n, decimals: 0, entryPrice: 105, enteredAt: openTrade.enteredAt, target: null, blocks }] : []),
+          protect: (t) => {
+            if (openTrade && !openTrade.stopArmed) {
+              openTrade.stopArmed = true;
+              reflexSeq.push({ side: "sell", qty: "1", type: "stop_loss", trigger: "94.5", bar: bar[0] });
+            }
+          },
+          close: () => {
+            reflexSeq.push({ side: "sell", qty: "1", type: "market", bar: bar[0] });
+            openTrade = null;
+          },
+          cantSay: () => {},
+          signalled: () => false,
+          signal: () => {},
+          stale: () => null,
+          blocked: () => {},
+          ask: async () => true,
+          start: (levels) => {
+            reflexSeq.push({ side: "buy", qty: "1", type: "market", bar: bar[0] });
+            openTrade = { id: 1, enteredAt: bar[0], stopArmed: false };
+            if (levels.stop) {
+              openTrade.stopArmed = true;
+              reflexSeq.push({ side: "sell", qty: "1", type: "stop_loss", trigger: String(Number(levels.stop)), bar: bar[0] });
+            }
+          },
+        }
+      );
+    }
+
+    const fixtureSeq = JSON.parse(readFileSync(join(import.meta.dir, "fixtures/reflex-door-sequence.json"), "utf8")) as DoorSeq;
+    expect(reflexSeq).toEqual(fixtureSeq);
+
+    // 2. Convert with `convertTemplate` and run the same recorded bars through the composer.
+    const manifest = Manifest.parse(JSON.parse(MANIFEST));
+    const { surface, surface_hash } = surfaceOf([manifest]);
+    const strategy = convertTemplate({
+      name: "proof",
+      version: { blocks, entry, needs: {}, defaults: {} },
+      trade: TRADE,
+      interval: "1m",
+      venue: manifest.name,
+    });
+    const db = testDb(strategy, "paper", MANIFEST);
+    db.query("UPDATE deployments SET surface = ?, surface_hash = ? WHERE id = 1").run(surface, surface_hash);
+    const trading = realTrading(db, { dataDir: dir, qtyDecimals: 0 });
+    const bridge = createDoorBridge({ db, trading, deploymentId: 1 });
+    const composerSeq: DoorSeq = [];
+    let currentBarT = 0;
+
+    const prog = await startProgram({
+      db,
+      deploymentId: 1,
+      sectorId: 1,
+      orbId: 1,
+      dataDir: dir,
+      sendDoorAsk: async (ask) => {
+        const body = ask.body as { order?: { side: string; type: string; qty?: number; trigger_price?: number }; close?: string };
+        if (body.order) {
+          composerSeq.push({
+            side: body.order.side,
+            qty: String(body.order.qty ?? 1),
+            type: body.order.type,
+            ...(body.order.trigger_price !== undefined ? { trigger: String(body.order.trigger_price) } : {}),
+            bar: currentBarT,
+          });
+          if (body.order.type === "stop_loss") return { ask: ask.id, status: "resting", filled: "0" };
+        }
+        return bridge(ask);
+      },
+    });
+    programs.push(prog);
+
+    insertMission(db, 1, "exploring");
+    await prog.deliver({ kind: "connection", id: "m-1", connection: "mission", body: { mission: 1 } });
+    // Room messages are newest-first, so each bar event carries the window newest-first.
+    for (let idx = 0; idx < recordedBars.length; idx++) {
+      const bar = recordedBars[idx]!;
+      currentBarT = bar[0];
+      const window = recordedBars
+        .slice(0, idx + 1)
+        .reverse()
+        .map((b) => ({ time: b[0], open: b[1], high: b[2], low: b[3], close: b[4], volume: b[5] }));
+      await prog.deliver({ kind: "data", id: `b-${idx}`, room: "market.fault-dex.paper:eth-paper:usdc.bar.1m", time: bar[0], body: window });
+    }
+
+    expect(composerSeq).toEqual(fixtureSeq);
+  }, 30_000);
 });

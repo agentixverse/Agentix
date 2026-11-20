@@ -1,0 +1,522 @@
+import type { Database } from "bun:sqlite";
+import { rows } from "@agentix/kernel";
+import { readTrade, type TradeJson } from "../modes";
+import { openConversionIssue } from "../reflex/adjustments";
+import type { Block, Entry, Values } from "../reflex/blocks";
+import { declineDeployment, fittedOf, installedThreads, readVersion } from "../reflex/commands";
+import type { Needs } from "../reflex/needs";
+import { DeploymentRow, type Defaults } from "../reflex/reflex";
+import { openMissionsOf, windDown } from "../reflex/winding";
+import { threadFor } from "../trading/door";
+import { storeProgram } from "./store";
+import { installedSurface } from "./surface";
+import { CheckAnswer, composerCheck } from "./wasm";
+
+export class ConversionRefused extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ConversionRefused";
+  }
+}
+
+export type ConvertInput = {
+  name?: string;
+  version: { blocks: readonly Block[]; entry: Entry; needs: Needs; defaults: Defaults };
+  trade: TradeJson;
+  interval: string;
+  venue: string;
+  values?: Values;
+  dataThreads?: Record<string, string>;
+};
+
+const INDICATORS = new Set(["sma", "ema", "rsi", "atr", "highest", "lowest"]);
+const TRADE_VARS = new Set(["position", "entry_price", "bars_held"]);
+const BAR_FIELDS: Record<string, string> = {
+  close: "close",
+  open: "open",
+  high: "high",
+  low: "low",
+  volume: "volume",
+  bar_t: "time",
+};
+
+/** Formats an integer string and decimal count as an exact CEL decimal string (e.g. "500000000000000000", 18 -> "0.5"). */
+export function formatAmount(amount: string, decimals: number): string {
+  const neg = amount.startsWith("-");
+  const digits = (neg ? amount.slice(1) : amount).replace(/^0+/, "") || "0";
+  if (decimals === 0) return `${neg ? "-" : ""}${digits}.0`;
+  const padded = digits.padStart(decimals + 1, "0");
+  const whole = padded.slice(0, -decimals);
+  const frac = padded.slice(-decimals).replace(/0+$/, "") || "0";
+  return `${neg ? "-" : ""}${whole}.${frac}`;
+}
+
+function sanitizeName(raw?: string): string {
+  const s = (raw ?? "converted").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
+  return s || "converted";
+}
+
+type ScanCtx = {
+  kind: "probe" | "condition" | "auto_exit" | "stop" | "target";
+  defaultInterval: string;
+  values: Values;
+  valueConnName: (k: string) => string;
+  useBars: (interval: string, index: number) => string;
+  useData: (role: string) => string;
+  useQuote: () => string;
+};
+
+/**
+ * Translates an old reflex Go-CEL expression into composer CEL.
+ * Refuses indicators and auto_exit trade variables by name; never approximates.
+ */
+function translateCel(src: string, ctx: ScanCtx): string {
+  let out = "";
+  let i = 0;
+
+  const readString = (quote: string) => {
+    let s = quote;
+    i++;
+    while (i < src.length) {
+      const ch = src[i]!;
+      s += ch;
+      i++;
+      if (ch === "\\" && i < src.length) {
+        s += src[i]!;
+        i++;
+      } else if (ch === quote) {
+        break;
+      }
+    }
+    return s;
+  };
+
+  const skipWs = () => {
+    while (i < src.length && /\s/.test(src[i]!)) i++;
+  };
+
+  while (i < src.length) {
+    const ch = src[i]!;
+
+    if (ch === '"' || ch === "'") {
+      out += readString(ch);
+      continue;
+    }
+
+    // Numbers: convert bare integer literals to decimals so CEL rule 9 (no int+double mixing) holds.
+    if (/[0-9]/.test(ch) && (i === 0 || !/[a-zA-Z0-9_.]/.test(src[i - 1]!))) {
+      let num = "";
+      while (i < src.length && /[0-9]/.test(src[i]!)) {
+        num += src[i]!;
+        i++;
+      }
+      if (src[i] === "." && /[0-9]/.test(src[i + 1] ?? "")) {
+        num += ".";
+        i++;
+        while (i < src.length && /[0-9]/.test(src[i]!)) {
+          num += src[i]!;
+          i++;
+        }
+        out += num;
+      } else {
+        out += `${num}.0`;
+      }
+      continue;
+    }
+
+    // Identifiers and function calls.
+    if (/[a-zA-Z_]/.test(ch) && (i === 0 || src[i - 1] !== ".")) {
+      let ident = "";
+      while (i < src.length && /[a-zA-Z0-9_]/.test(src[i]!)) {
+        ident += src[i]!;
+        i++;
+      }
+      const saved = i;
+      skipWs();
+      const isCall = src[i] === "(";
+
+      if (isCall) {
+        if (INDICATORS.has(ident)) {
+          throw new ConversionRefused(`indicator ${ident} has no composer equivalent`);
+        }
+
+        if (ident in BAR_FIELDS) {
+          i++; // skip '('
+          skipWs();
+          let interval = ctx.defaultInterval;
+          if (src[i] === '"' || src[i] === "'") {
+            const rawIv = readString(src[i]!);
+            interval = rawIv.slice(1, -1);
+            skipWs();
+            if (src[i] !== ",") throw new ConversionRefused(`unsupported ${ident}(...) arguments`);
+            i++; // skip ','
+            skipWs();
+          }
+          let idxStr = "";
+          while (i < src.length && /[0-9]/.test(src[i]!)) {
+            idxStr += src[i]!;
+            i++;
+          }
+          skipWs();
+          if (!idxStr || src[i] !== ")") throw new ConversionRefused(`unsupported ${ident}(...) index`);
+          i++; // skip ')'
+          const idx = Number(idxStr);
+          const conn = ctx.useBars(interval, idx);
+          out += `${conn}.body[${idx}].${BAR_FIELDS[ident]}`;
+          continue;
+        }
+
+        if (ident === "data") {
+          i++; // skip '('
+          skipWs();
+          if (src[i] !== '"' && src[i] !== "'") throw new ConversionRefused("unsupported data(...) role");
+          const role = readString(src[i]!).slice(1, -1);
+          skipWs();
+          if (src[i] !== ",") throw new ConversionRefused("unsupported data(...) arguments");
+          i++;
+          skipWs();
+          if (src[i] !== '"' && src[i] !== "'") throw new ConversionRefused("unsupported data(...) field");
+          const field = readString(src[i]!).slice(1, -1);
+          skipWs();
+          if (src[i] !== ")") throw new ConversionRefused("unsupported data(...) syntax");
+          i++;
+          const conn = ctx.useData(role);
+          out += `${conn}.body[0].${field}`;
+          continue;
+        }
+
+        if (ident === "quote") {
+          i++; // skip '('
+          skipWs();
+          if (src[i] !== '"' && src[i] !== "'") throw new ConversionRefused("unsupported quote(...) side");
+          const side = readString(src[i]!).slice(1, -1);
+          skipWs();
+          if (src[i] !== ")") throw new ConversionRefused("unsupported quote(...) syntax");
+          i++;
+          const conn = ctx.useQuote();
+          out += `${conn}.body[0].${side}`;
+          continue;
+        }
+      } else {
+        i = saved;
+        if (ctx.kind === "auto_exit" && TRADE_VARS.has(ident)) {
+          throw new ConversionRefused(`trade variable ${ident} has no composer equivalent`);
+        }
+        if (Object.hasOwn(ctx.values, ident)) {
+          out += ctx.valueConnName(ident);
+          continue;
+        }
+      }
+
+      out += ident;
+      continue;
+    }
+
+    out += ch;
+    i++;
+  }
+
+  return out;
+}
+
+/**
+ * Converts a pre-6.8b template version + deployment configuration into a composer strategy file
+ * of one `line`. Refuses by name any template feature with no composer equivalent.
+ */
+export function convertTemplate(input: ConvertInput): Record<string, unknown> {
+  const { version, interval, venue } = input;
+  const { blocks, entry, needs, defaults } = version;
+
+  if (!entry.stop) {
+    throw new ConversionRefused("no stop: entry has no stop, which the composer requires");
+  }
+
+  const parsedTrade = readTrade(input.trade);
+  const openErr = parsedTrade.mode.openProblem(parsedTrade.ticket);
+  if (openErr) {
+    throw new ConversionRefused(openErr);
+  }
+  const moved = parsedTrade.mode.moves(parsedTrade.ticket);
+  const closeTicket = parsedTrade.mode.close(parsedTrade.ticket, moved);
+  const ENTRY_SIDE = parsedTrade.ticket.side;
+  const EXIT_SIDE = closeTicket.side;
+  if (!ENTRY_SIDE || !EXIT_SIDE) {
+    throw new ConversionRefused(`trade mode ${parsedTrade.mode.name} has no converter support`);
+  }
+  const qtyCel = formatAmount(moved.amount, moved.decimals);
+
+  // Merge template defaults' named numbers with deployment-fitted values.
+  const values: Values = {};
+  for (const [k, v] of Object.entries(defaults)) {
+    if (typeof v === "number") values[k] = v;
+  }
+  for (const [k, v] of Object.entries(input.values ?? {})) {
+    values[k] = v;
+  }
+
+  const connections: Record<string, unknown> = {};
+  const barMaxIndex = new Map<string, number>();
+
+  const barConnName = (iv: string) => (iv === interval ? "bars" : `bars_${iv.replace(/[^a-z0-9]/g, "_")}`);
+  const useBars = (iv: string, index: number) => {
+    const prev = barMaxIndex.get(iv) ?? -1;
+    if (index > prev) barMaxIndex.set(iv, index);
+    return barConnName(iv);
+  };
+
+  let quoteUsed = false;
+  const useQuote = () => {
+    quoteUsed = true;
+    return "quote";
+  };
+
+  const dataRolesUsed = new Set<string>();
+  const useData = (role: string) => {
+    dataRolesUsed.add(role);
+    return `data_${role}`;
+  };
+
+  const valueConnName = (k: string) => `val_${k.toLowerCase().replace(/[^a-z0-9_]/g, "_")}`;
+
+  const translate = (code: string, kind: ScanCtx["kind"]) =>
+    translateCel(code, { kind, defaultInterval: interval, values, valueConnName, useBars, useData, useQuote });
+
+  const probes = blocks.filter((b) => b.kind === "probe").map((b) => translate(b.code, "probe"));
+  if (!probes.length) {
+    throw new ConversionRefused("template has no probe block");
+  }
+  const conditions = blocks.filter((b) => b.kind === "condition").map((b) => translate(b.code, "condition"));
+  const autoExits = blocks.filter((b) => b.kind === "auto_exit").map((b) => translate(b.code, "auto_exit"));
+
+  const stopCel = translate(entry.stop, "stop");
+  const targetCel = entry.target ? translate(entry.target, "target") : null;
+
+  // Ensure the primary bar room is always present so `bars.body[0].close` is available if needed (e.g. target).
+  if (!barMaxIndex.has(interval)) barMaxIndex.set(interval, 0);
+
+  for (const [iv, maxIdx] of barMaxIndex) {
+    const inTest = Object.values(needs).find((n) => n.bars === iv)?.in_test;
+    connections[barConnName(iv)] = {
+      room: `market.${venue}.{assets}.bar.${iv}`,
+      assets: [parsedTrade.ticket.assets],
+      last: maxIdx + 1,
+      wake: "each",
+      ...(inTest ? { in_test: inTest } : {}),
+    };
+  }
+
+  if (quoteUsed) {
+    const inTest = Object.values(needs).find((n) => n.quotes)?.in_test;
+    connections.quote = {
+      room: `market.${venue}.{assets}.quote`,
+      assets: [parsedTrade.ticket.assets],
+      last: 1,
+      wake: "each",
+      ...(inTest ? { in_test: inTest } : {}),
+    };
+  }
+
+  for (const role of dataRolesUsed) {
+    const need = needs[role];
+    if (!need?.data) throw new ConversionRefused(`data role ${role} has no topic in needs`);
+    const thread = input.dataThreads?.[need.data];
+    if (!thread) throw new ConversionRefused(`data topic ${need.data} has no installed thread`);
+    connections[`data_${role}`] = {
+      room: `data.${thread}.${need.data}`,
+      last: 1,
+      wake: "each",
+      ...(need.in_test ? { in_test: need.in_test } : {}),
+    };
+  }
+
+  for (const [k, v] of Object.entries(values)) {
+    connections[valueConnName(k)] = {
+      value: { type: "number" },
+      set_by: "written",
+      is: v,
+    };
+  }
+
+  connections.venue = {
+    trade: venue,
+    mode: parsedTrade.mode.name,
+    assets: parsedTrade.ticket.assets,
+  };
+
+  const probeExpr = probes.length === 1 ? probes[0]! : probes.map((p) => `(${p})`).join(" || ");
+  const entryExpr = conditions.length === 0 ? probeExpr : `(${probeExpr}) && ${conditions.map((c) => `(${c})`).join(" && ")}`;
+
+  const children: Record<string, unknown>[] = [
+    { id: "t_entry", type: "logic", title: "entry", pass: entryExpr },
+  ];
+
+  if (targetCel) {
+    children.push({
+      id: "t_levels",
+      type: "logic",
+      title: "levels",
+      bound: "once",
+      pass: "true",
+      keep: { target: targetCel },
+    });
+  }
+
+  const buyBlock = {
+    id: "t_buy",
+    type: "order",
+    title: "entry order",
+    via: "venue",
+    bound: "once",
+    fields: { side: ENTRY_SIDE, type: "market", qty: { cel: qtyCel } },
+    ask: { deadline: "30s", catch: { retry: 3 } },
+  };
+
+  const stopBlock = {
+    id: "t_stop",
+    type: "order",
+    title: "stop",
+    via: "venue",
+    bound: "once",
+    fields: {
+      side: EXIT_SIDE,
+      type: "stop_loss",
+      qty: { cel: qtyCel },
+      trigger_price: { cel: stopCel },
+    },
+    ask: { deadline: "30s", catch: { retry: 3 } },
+  };
+
+  const activeAutoExits = autoExits.filter((e) => e !== "false");
+  const exitParts: string[] = [...activeAutoExits];
+  if (targetCel) {
+    exitParts.push('bars.body[0].close >= $("#levels")[0].store.target');
+  }
+
+  const guardChildren: Record<string, unknown>[] = [stopBlock];
+  if (exitParts.length > 0) {
+    const exitExpr = exitParts.length === 1 ? exitParts[0]! : exitParts.map((e) => `(${e})`).join(" || ");
+    guardChildren.push({
+      id: "t_exit_line",
+      type: "line",
+      title: "exit line",
+      children: [
+        { id: "t_exit", type: "logic", title: "exit", pass: exitExpr },
+        {
+          id: "t_sell",
+          type: "order",
+          title: "exit order",
+          via: "venue",
+          bound: "once",
+          fields: { side: EXIT_SIDE, type: "market", qty: { cel: qtyCel } },
+          ask: { deadline: "30s", catch: { retry: 3 } },
+        },
+      ],
+    });
+  }
+
+  children.push(buyBlock, {
+    id: "t_guard",
+    type: "all",
+    title: "guard",
+    children: guardChildren,
+  });
+
+  return {
+    agentix: 1,
+    name: sanitizeName(input.name),
+    directions: "Converted from template.",
+    explore: { every: interval },
+    connections,
+    tree: {
+      id: "t_root",
+      type: "line",
+      title: "top",
+      children,
+    },
+  };
+}
+
+/** Collects all unsupported features in a template version without stopping at the first. */
+function unsupportedFeatures(version: { blocks: readonly Block[]; entry: Entry }): string[] {
+  const features: string[] = [];
+  if (!version.entry.stop) features.push("no stop");
+  for (const b of version.blocks) {
+    for (const ind of INDICATORS) {
+      if (new RegExp(`\\b${ind}\\s*\\(`).test(b.code)) features.push(`indicator ${ind}`);
+    }
+    if (b.kind === "auto_exit") {
+      for (const tv of TRADE_VARS) {
+        if (new RegExp(`\\b${tv}\\b`).test(b.code)) features.push(`trade variable ${tv}`);
+      }
+    }
+  }
+  return [...new Set(features)];
+}
+
+/**
+ * Converts every pre-6.8b deployment (`file IS NULL` and not `stopped`) at boot through the
+ * same check-and-store path as `createDeployment`. Idempotent: already-converted (`file IS NOT NULL`)
+ * and `stopped` deployments are skipped. Refused deployments are wound down at `reduce` (no
+ * flattening) and an issue is opened.
+ */
+export async function convertOldDeployments(
+  db: Database,
+  _trading?: unknown,
+  log?: (event: string, detail?: Record<string, unknown>) => void
+) {
+  const pending = rows(DeploymentRow, db.query("SELECT * FROM deployments WHERE file IS NULL AND state != 'stopped' ORDER BY id").all());
+  if (!pending.length) return;
+
+  const dataThreads: Record<string, string> = {};
+  for (const r of installedThreads(db)) {
+    for (const topic of r.manifest.capabilities.data?.topics ?? []) {
+      dataThreads[topic.name] = r.manifest.name;
+    }
+  }
+
+  for (const dep of pending) {
+    const version = readVersion(db, dep.version_id);
+    try {
+      if (!version) throw new ConversionRefused(`no template version ${dep.version_id}`);
+      const unsupported = unsupportedFeatures(version);
+      if (unsupported.length) throw new ConversionRefused(unsupported.join("; "));
+      let venue: string;
+      try {
+        venue = threadFor(db, dep.orb_id, "trade").name;
+      } catch (err) {
+        throw new ConversionRefused(err instanceof Error ? err.message : String(err));
+      }
+      const fitted = fittedOf(dep);
+      const strategy = convertTemplate({
+        name: `dep-${dep.id}`,
+        version,
+        trade: dep.trade,
+        interval: dep.interval,
+        venue,
+        values: fitted.values,
+        dataThreads,
+      });
+      const file = JSON.stringify(strategy);
+      const { surface, surface_hash } = installedSurface(db);
+      const answer = CheckAnswer.parse(composerCheck(file, surface));
+      if (answer.passed !== true) {
+        throw new ConversionRefused(answer.refusals?.[0]?.reason ?? "the strategy file failed its check");
+      }
+      storeProgram(db, dep.id, file, surface, surface_hash);
+      log?.("deployment.converted", { deployment: dep.id });
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      const features = version ? unsupportedFeatures(version) : [];
+      if (!features.length) features.push(reason);
+      const openCount = openMissionsOf(db, dep.id).length;
+      if (dep.state === "awaiting_approval") {
+        declineDeployment(db, dep.id);
+      } else {
+        const why = `deployment ${dep.id} could not be converted (${reason}). Redeploy it as a strategy file.`;
+        windDown(db, dep.id, "reduce", why, { kind: "user" });
+      }
+      openConversionIssue(db, dep, features, version ?? null, openCount);
+      log?.("deployment.convert_refused", { deployment: dep.id, reason });
+    }
+  }
+}

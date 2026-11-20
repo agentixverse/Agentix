@@ -373,7 +373,6 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
           return false;
         }
       },
-      judge: async () => recorded.get(t) !== false,
       start(levels) {
         const m = apply(book, { kind: "started", assets: b.assets });
         apply(book, { kind: "sent", mission: m.id });

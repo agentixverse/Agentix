@@ -5,11 +5,11 @@ import { append } from "../trading/journal";
 import { Refusal } from "./errors";
 
 export type Mode = "paper" | "live";
-export type Sector = { id: number; name: string; mode: Mode; scout_on: boolean; state: "active" | "archived" };
+export type Sector = { id: number; name: string; mode: Mode; state: "active" | "archived" };
 
-type Row = { id: number; name: string; mode: Mode; scout_on: number; state: Sector["state"] };
-const COLUMNS = "id, name, mode, scout_on, state";
-const decode = (r: Row): Sector => ({ ...r, scout_on: r.scout_on === 1 });
+type Row = { id: number; name: string; mode: Mode; state: Sector["state"] };
+const COLUMNS = "id, name, mode, state";
+const decode = (r: Row): Sector => r;
 
 export const listSectors = (db: Database) =>
   (db.query(`SELECT ${COLUMNS} FROM sectors ORDER BY id`).all() as Row[]).map(decode);
@@ -42,10 +42,9 @@ export function createSector(db: Database, c: { command_id: string; name: string
   }).immediate();
 }
 
-export function updateSector(db: Database, id: number, c: { name?: string; scout_on?: boolean }): Sector {
+export function updateSector(db: Database, id: number, c: { name?: string }): Sector {
   if (getSector(db, id).state === "archived") throw new Refusal(409, `sector ${id} is archived`);
   if (c.name !== undefined) db.query("UPDATE sectors SET name = ? WHERE id = ?").run(c.name, id);
-  if (c.scout_on !== undefined) db.query("UPDATE sectors SET scout_on = ? WHERE id = ?").run(c.scout_on ? 1 : 0, id);
   return getSector(db, id);
 }
 

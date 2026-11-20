@@ -136,107 +136,6 @@ async function setup(env: Record<string, string> = WITH_MODEL) {
   return { dir, threads, h, sector, orb };
 }
 
-const ALWAYS = "true";
-const NEVER = "false";
-async function deploy(h: Host, orb: any, probe = ALWAYS, assets = ["x:ok-ok", "x:USDC"]) {
-  const t = (await h.call("POST", "/templates", { command_id: cmd(), name: "T", blocks: [{ kind: "probe", name: "probe", code: probe }, { kind: "auto_exit", name: "exit", code: NEVER }] })).body;
-  const d = (await h.call("POST", "/deployments", { command_id: cmd(), version_id: t.version_id, orb_id: orb.id, trade: { spot: { assets: assets, side: "buy", qty: QTY } }, interval: "1s" })).body;
-  return (await h.call("POST", `/deployments/${d.id}/approve`, { values_hash: d.values_hash })).body;
-}
-const journal = async (h: Host, sector: any) => (await h.call("GET", `/sectors/${sector.id}/journal`)).body as any[];
-const of = (entries: any[], type: string) => entries.filter((e) => e.type === type);
-const scoutAsks = () => asked.filter((a) => a.who === "scout").length;
-
-describe("the scout", () => {
-  test("with no model set, a scout that is on says no, and says why", async () => {
-    const { h, sector, orb } = await setup({});
-    expect((await h.call("GET", "/ready")).body.parts.agents.status).toBe("absent");
-    await deploy(h, orb);
-    await until(async () => of(await journal(h, sector), "no_go").length > 0, 8000, "a no_go");
-    const e = await journal(h, sector);
-    expect(of(e, "no_go")[0].content.reason).toContain("no model is set");
-    expect(of(e, "mission.started")).toEqual([]);
-  });
-
-  test("a go starts the mission as the scout, citing a stored brief that cites what it read", async () => {
-    const { h, dir, sector, orb } = await setup();
-    await deploy(h, orb);
-    await until(async () => of(await journal(h, sector), "mission.started").length > 0, 8000, "a mission");
-    const e = await journal(h, sector);
-    const decided = of(e, "scout.decided")[0];
-    expect(decided.content.go).toBe(true);
-    expect(of(e, "mission.started")[0].by.kind).toBe("scout");
-    const db = new Database(join(dir, "agentix.db"), { readonly: true });
-    const brief = JSON.parse((db.query("SELECT content FROM briefs WHERE hash = ?").get(decided.content.brief_hash) as { content: string }).content);
-    db.close();
-    expect(brief.signal.fingerprint).toBe(of(e, "signal")[0].content.input.fingerprint);
-    expect(brief.bars.length).toBeGreaterThan(0);
-    expect(asked.find((a) => a.who === "scout")!.body.response_format.type).toBe("json_schema");
-  });
-
-  test("it can read within its deadline, and its reads go under its brief's hash", async () => {
-    script.scout = "reads";
-    const { h, dir, sector, orb } = await setup();
-    await deploy(h, orb);
-    await until(async () => of(await journal(h, sector), "mission.started").length > 0, 8000, "a mission");
-    const e = await journal(h, sector);
-    const decided = of(e, "scout.decided")[0];
-    expect(decided.content.go).toBe(true);
-    const asks = asked.filter((a) => a.who === "scout");
-    expect(asks[0]!.body.tools.map((t: any) => t.function.name)).toContain("fault_dex_status");
-    expect(asks[0]!.body.tools.map((t: any) => t.function.name).some((n: string) => /trade|cancel/.test(n))).toBe(false);
-    const db = new Database(join(dir, "agentix.db"), { readonly: true });
-    const brief = JSON.parse((db.query("SELECT content FROM briefs WHERE hash = ?").get(decided.content.brief_hash) as { content: string }).content);
-    db.close();
-    expect(brief.reads[0]).toMatchObject({ thread: "fault-dex", tool: "status", input: { action_id: "act_nothing" } });
-    expect(brief.reads[0].hash).toBeTruthy();
-    expect(of(e, "agent.read")[0].by.kind).toBe("scout");
-  }, 20_000);
-
-  for (const [mode, says] of [["no", "the bars look thin"], ["slow", "deadline"], ["junk", "scout"], ["error", "scout"]] as const) {
-    test(`a scout that is ${mode} is a no_go, and nothing starts`, async () => {
-      script.scout = mode;
-      const { h, sector, orb } = await setup();
-      await deploy(h, orb);
-      await until(async () => of(await journal(h, sector), "no_go").length > 0, 8000, "a no_go");
-      const e = await journal(h, sector);
-      expect(of(e, "no_go")[0].content.reason).toContain(says);
-      expect(of(e, "mission.started")).toEqual([]);
-    }, 20_000);
-  }
-
-  test("a signal the door would refuse is blocked before anyone asks the scout", async () => {
-    const { h, sector, orb } = await setup();
-    await h.call("POST", `/sectors/${sector.id}/kill`, { scope: { kind: "orb", id: orb.id }, level: "reduce", why: "hands off" });
-    await deploy(h, orb);
-    await until(async () => of(await journal(h, sector), "blocked").length > 0, 8000, "a block");
-    await Bun.sleep(500);
-    expect(scoutAsks()).toBe(0);
-  });
-
-  test("with the scout off, the reflex starts the mission and no model is asked", async () => {
-    const { h, sector, orb } = await setup();
-    await h.call("PATCH", `/sectors/${sector.id}`, { scout_on: false });
-    await deploy(h, orb);
-    await until(async () => of(await journal(h, sector), "mission.started").length > 0, 8000, "a mission");
-    expect(of(await journal(h, sector), "mission.started")[0].by.kind).toBe("host");
-    expect(scoutAsks()).toBe(0);
-  });
-
-  test("a go the host died before acting on is dropped at the next boot (rule 11)", async () => {
-    script.scout = "slow";
-    const { h, dir, threads, sector, orb } = await setup({ ...WITH_MODEL, AGENTIX_SCOUT_MS: "5000" });
-    await deploy(h, orb);
-    await until(async () => of(await journal(h, sector), "signal").length > 0, 8000, "a signal");
-    await h.kill();
-    script.scout = "no";
-    const b = await host(dir, threads, WITH_MODEL);
-    const first = of(await journal(b, sector), "signal")[0];
-    expect(of(await journal(b, sector), "no_go").find((e) => e.cause === first.cause).content.reason).toContain("restarted");
-    expect(of(await journal(b, sector), "mission.started")).toEqual([]);
-  }, 30_000);
-});
-
 describe("mission scouts (6.7b)", () => {
   const start = (h: Host, orb: any, assets = ["x:ok-ok", "x:USDC"]) => h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets, side: "buy", qty: QTY } } });
   const said = async (h: Host, id: number) => {
@@ -341,7 +240,7 @@ describe("6.7b: the scout remembers through its journal", () => {
     const db = new Database(":memory:");
     migrate(db);
     db.exec("PRAGMA foreign_keys = OFF");
-    db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, scout_on, command_id, command_hash, created_at) VALUES (1, 1, 'x', 'live', 'active', '{}', 0, 's', 'h', 1)").run();
+    db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'x', 'live', 'active', '{}', 's', 'h', 1)").run();
     db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 'user', 'closed', 'm', 'h', 1)").run();
     expect(() => append(db, { sector_id: 1, mission_id: 1, type: "agent.read", by: { kind: "scout" }, content: { thread: "t", tool: "quote" } })).toThrow(/closed/);
     expect(() => append(db, { sector_id: 1, mission_id: 1, type: "chat", by: { kind: "user" }, content: { text: "hi" } })).not.toThrow();
@@ -357,7 +256,7 @@ describe("6.7b: the scout remembers through its journal", () => {
     const db = new Database(":memory:");
     migrate(db);
     db.exec("PRAGMA foreign_keys = OFF");
-    db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, scout_on, command_id, command_hash, created_at) VALUES (1, 1, 'x', 'live', 'active', '{}', 0, 's', 'h', 1)").run();
+    db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'x', 'live', 'active', '{}', 's', 'h', 1)").run();
     db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 'user', 'live', 'm', 'h', 1)").run();
     for (let i = 1; i <= 5; i++) {
       append(db, { sector_id: 1, mission_id: 1, type: "chat", by: { kind: "user" }, content: { text: `m${i}` } });
@@ -430,7 +329,7 @@ describe("6.7b: the scout remembers through its journal", () => {
     const db = new Database(":memory:");
     migrate(db);
     db.exec("PRAGMA foreign_keys = OFF;");
-    db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, scout_on, command_id, command_hash, created_at) VALUES (1, 1, 'Desk', 'paper', 'active', '{}', 1, 's1', 'h', 1)").run();
+    db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Desk', 'paper', 'active', '{}', 's1', 'h', 1)").run();
     db.query("INSERT INTO orbs (id, sector_id, name, network, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Main', 'paper-net', 'connected', '{}', 'o1', 'h', 1)").run();
     db.query("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h', 'paper-dex', '1.0.0', ?, 'installed', 1)").run(MANIFEST);
     db.query("INSERT INTO threads (id, orb_id, name, release_hash, role, state, created_at) VALUES (1, 1, 'paper-dex', 'h', 'network', 'attached', 1)").run();
@@ -551,6 +450,146 @@ describe("6.7b: the scout remembers through its journal", () => {
     const scoutAnswered = db.query("SELECT content FROM journal WHERE mission_id = 1 AND type = 'scout.answered'").get() as { content: string } | null;
     expect(scoutAnswered).toBeTruthy();
     expect(JSON.parse(scoutAnswered!.content).tool).toBe("fill");
+
+    await prog.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }, 30_000);
+
+  test("fault 10: with no model, a block that asks the scout gets a no at once, and the journal says why (agents.mdx:44)", async () => {
+    const { mkdtempSync, readFileSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { migrate } = await import("../src/infrastructure/database");
+    const { actionsOf, positionOf } = await import("../src/trading/positions");
+    const { createTrading } = await import("../src/trading/trading");
+    const { createDoorBridge } = await import("../src/composer/door-bridge");
+    const { startProgram } = await import("../src/composer/runtime");
+    const { createMissionScouts } = await import("../src/agents/scout");
+
+    const MANIFEST = readFileSync(join(import.meta.dir, "fixtures/fault-threads/fault-dex/agx.json"), "utf8");
+    const dir = mkdtempSync(join(tmpdir(), "agentix-scout-nomodel-"));
+    const db = new Database(":memory:");
+    migrate(db);
+    db.exec("PRAGMA foreign_keys = OFF;");
+    db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Desk', 'paper', 'active', '{}', 's1', 'h', 1)").run();
+    db.query("INSERT INTO orbs (id, sector_id, name, network, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Main', 'paper-net', 'connected', '{}', 'o1', 'h', 1)").run();
+    db.query("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h', 'paper-dex', '1.0.0', ?, 'installed', 1)").run(MANIFEST);
+    db.query("INSERT INTO threads (id, orb_id, name, release_hash, role, state, created_at) VALUES (1, 1, 'paper-dex', 'h', 'network', 'attached', 1)").run();
+
+    // Strategy: buys 2 ETH, then asks the scout for a go/no-go to close half (1 ETH).
+    const strat = {
+      agentix: 1,
+      name: "scout-close-half",
+      directions: "Buy 2 ETH, then close half when the scout fills the close block.",
+      explore: { every: "1h" },
+      connections: {
+        bars: { room: "market.x.bar", last: 1, wake: "each" },
+        venue: { trade: "binance", mode: "spot", assets: ["paper:eth", "paper:usdc"] },
+      },
+      tree: {
+        id: "t_root",
+        type: "line",
+        title: "top",
+        children: [
+          { id: "t_buy", type: "order", title: "buy", via: "venue", bound: "once", fields: { side: "buy", type: "market", qty: { cel: "2.0" } }, ask: { deadline: "1h", catch: "up" } },
+          { id: "t_ask", type: "logic", title: "pick size", asks_scout: "go", directions: "Close half (1.0 ETH)?", ask: { deadline: "1h", catch: "end_group" } },
+          { id: "t_sell", type: "order", title: "close half", via: "venue", bound: "once", fields: { side: "sell", type: "market", qty: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" } },
+          { id: "t_stop", type: "order", title: "stop", via: "venue", bound: "once", fields: { side: "sell", type: "stop_loss", qty: { cel: "2.0" }, trigger_price: { cel: "1.0" } }, ask: { deadline: "1h", catch: "up" } },
+        ],
+      },
+    };
+    db.query("INSERT INTO deployments (id, sector_id, orb_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at, file, save, surface, surface_hash) VALUES (1, 1, 1, 1, '{}', '1m', 'deployed', '{}', 'd1', 'h', 1, ?, NULL, '{}', 'sh1')").run(JSON.stringify(strat));
+
+    const sandboxes: any = {
+      gateOf: () => null,
+      instrument: async () => ({
+        assets: ["paper:eth", "paper:usdc"],
+        display: "ETH/USDC",
+        kind: "spot",
+        base: "paper:eth",
+        quote: "paper:usdc", quote_decimals: 6,
+        settle: "paper:usdc",
+        price_asset: "paper:usdc",
+        qty_asset: "paper:eth", qty_decimals: 18,
+        contract_size: "1",
+        contract_asset: "paper:eth",
+        lot_step: "0.0001",
+        min_qty: "0.0001",
+        tick_size: "0.01",
+      }),
+      ask: async (_scope: unknown, kind: string) => (kind === "quote" ? { bid: "100", ask: "100", as_of: Date.now() } : {}),
+      statementOf: async () => ({
+        as_of: Date.now(),
+        balances: [],
+        positions: [{ assets: ["paper:eth", "paper:usdc"], side: "long", qty: { amount: "2000000000000000000", asset: "paper:eth", decimals: 18 } }],
+      }),
+      call: async (_scope: unknown, kind: string, input: any) => {
+        if (kind === "trade") {
+          if (input.spot.type === "stop_loss") {
+            return { action_id: input.action_id, state: "resting", side: input.spot.side, simulated: true, at: Date.now() };
+          }
+          return { action_id: input.action_id, state: "filled", filled: input.spot.qty, price: "100", side: input.spot.side, simulated: true, at: Date.now() };
+        }
+        return {};
+      },
+    };
+    const trading = createTrading({
+      db: () => db,
+      sandboxes,
+      log: () => {},
+      drainMs: 100,
+      valuation: {} as any,
+      evaluate: (async () => ({ outcome: "fired" })) as any,
+      dataDir: dir,
+    });
+
+    const prog = await startProgram({
+      db,
+      deploymentId: 1,
+      sectorId: 1,
+      orbId: 1,
+      dataDir: dir,
+      sendDoorAsk: createDoorBridge({ db, trading, deploymentId: 1 }),
+    });
+
+    // Mission 1 starts and opens 2 ETH through the composer + real door.
+    db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, deployment_id, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, 1, 'composer', 'exploring', 'm1', 'h', 1)").run();
+    await prog.deliver({ kind: "connection", id: "m-1", connection: "mission", body: { mission: 1 } });
+    await prog.deliver({ kind: "data", id: "b-1", room: "market.x.bar", time: 60_000, body: [{ close: 100.0 }] });
+    expect(positionOf(db, 1, "paper:eth")).toBe(2_000_000_000_000_000_000n);
+
+    const asked = db.query("SELECT content FROM journal WHERE mission_id = 1 AND type = 'block.asked'").get() as { content: string } | null;
+    expect(asked).toBeTruthy();
+    const deadline = JSON.parse(asked!.content).deadline as number;
+    const stateOf = (id: string) => JSON.parse((db.query("SELECT save FROM deployments WHERE id = 1").get() as { save: string }).save).missions["1"].mission.blocks[id].state;
+    expect(stateOf("t_ask")).toBe("waiting");
+
+    // No model: the scout can't think, so the host answers the ask itself, as a no.
+    const scouts = createMissionScouts({
+      db: () => db,
+      tools: () => null,
+      log: () => {},
+      blockTool: async (missionId, toolName, input) => {
+        await prog.deliver({ kind: "connection", id: `scout-${Date.now()}`, connection: "scout", body: { mission: missionId, tool: toolName, input } });
+        return { ok: true };
+      },
+      runner: { available: () => false, judge: async () => null, run: async () => { throw new Error("no model"); } },
+    });
+    scouts.tick();
+    await scouts.drain();
+
+    // Long before the hour's deadline, the block is back to listening (logic rule 4: a no isn't a failure, so no catch).
+    expect(Date.now()).toBeLessThan(deadline);
+    expect(stateOf("t_ask")).toBe("listening");
+    expect(actionsOf(db, 1).some((a) => (a.trade as any)?.spot?.side === "sell" && (a.trade as any)?.spot?.type === "market")).toBe(false);
+    const answered = db.query("SELECT content FROM journal WHERE mission_id = 1 AND type = 'scout.answered'").get() as { content: string } | null;
+    expect(JSON.parse(answered!.content)).toMatchObject({ tool: "fill", input: { name: "go", value: false } });
+    const why = db.query("SELECT content FROM journal WHERE mission_id = 1 AND type = 'scout.failed'").get() as { content: string } | null;
+    expect(JSON.parse(why!.content).reason).toContain("no model is set");
+    // Answered once: another pass sends nothing more.
+    scouts.tick();
+    await scouts.drain();
+    expect((db.query("SELECT COUNT(*) AS n FROM journal WHERE mission_id = 1 AND type = 'scout.answered'").get() as { n: number }).n).toBe(1);
 
     await prog.stop();
     rmSync(dir, { recursive: true, force: true });
