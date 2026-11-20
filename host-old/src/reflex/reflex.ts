@@ -39,6 +39,9 @@ export const DeploymentRow = z.object({
   sources: z.string(),
   /** What its values make of its blocks. */
   fitted: z.string().nullable().optional(),
+  /** Its strategy file, and the hash of the surface it was checked against (build plan 6.8b). */
+  file: z.string().nullable().optional(),
+  surface_hash: z.string().nullable().optional(),
 }).transform((d) => ({ ...d, assets: readTrade(d.trade).ticket.assets }));
 export type Deployment = z.infer<typeof DeploymentRow>;
 /** What a template states for itself, as a recipe states its quantities. Every value is optional. */

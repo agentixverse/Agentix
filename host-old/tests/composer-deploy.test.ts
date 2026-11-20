@@ -201,3 +201,35 @@ describe("the explore schedule (Q5)", () => {
     expect(db.query("SELECT COUNT(*) AS n FROM actions WHERE mission_id = ?").get(mission.id) as { n: number }).toEqual({ n: 0 });
   });
 });
+
+describe("approval binds the file that runs (strategies, Deploying step 3)", () => {
+  const created = (db: Database, file: string | undefined, commandId: string) =>
+    createDeployment(db, { command_id: commandId, version_id: 1, orb_id: 1, trade: TRADE, interval: "1m", ...(file === undefined ? {} : { file }) }, null).deployment;
+
+  test("a file changed after it was shown can't be approved with the old hash", () => {
+    const db = fileWorld();
+    const d = created(db, strategyFile({ every: "1m" }, ROOM), "c-a1");
+    db.run("UPDATE deployments SET file = ? WHERE id = ?", [strategyFile({ every: "5m" }, ROOM), d.id]);
+    expect(() => approveDeployment(db, d.id, d.values_hash)).toThrow(/isn't what you were shown/);
+  });
+
+  test("a surface changed after it was shown can't be approved with the old hash", () => {
+    const db = fileWorld();
+    const d = created(db, strategyFile({ every: "1m" }, ROOM), "c-a2");
+    db.run("UPDATE deployments SET surface_hash = 'other' WHERE id = ?", [d.id]);
+    expect(() => approveDeployment(db, d.id, d.values_hash)).toThrow(/isn't what you were shown/);
+  });
+
+  test("the same file and surface give the same hash", () => {
+    const db = fileWorld();
+    const file = strategyFile({ every: "1m" }, ROOM);
+    // The same JSON with its keys in another order is the same file.
+    const reordered = JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(file)).reverse()));
+    expect(created(db, reordered, "c-a4").values_hash).toBe(created(db, file, "c-a3").values_hash);
+  });
+
+  test("a deployment with no file keeps the hash it had before files were bound", () => {
+    const db = fileWorld();
+    expect(created(db, undefined, "c-a5").values_hash).toBe("e8cf1475cb7d77f9a3cb56a8d058e3c5a1fbf2196b285b04a3aeaeb091d4e65b");
+  });
+});

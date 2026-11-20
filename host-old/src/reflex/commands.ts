@@ -97,8 +97,15 @@ const FittedShape = z.object({ values: z.record(z.string(), z.number()), warm_up
 export const fittedOf = (d: Pick<Deployment, "fitted">): Fitted => (d.fitted ? FittedShape.parse(JSON.parse(d.fitted)) : { values: {}, warm_up: 0, reads: [] });
 /** The named numbers among a template's values: everything that isn't its assets, an interval or a size. */
 export const namedValues = (d: Defaults): Values => Object.fromEntries(Object.entries(d).filter((e): e is [string, number] => typeof e[1] === "number"));
-/** What you approve: the values, nothing else. If they change, so does this, and the approval is refused. */
-const valuesHash = (d: Deployment) => canonicalHash({ version_id: d.version_id, orb_id: d.orb_id, trade: d.trade, interval: d.interval, values: fittedOf(d).values });
+/**
+ * What you approve: the values, and a strategy file with the surface it was checked against. If any change, so does
+ * this, and the approval is refused. A deployment with no file hashes as it always has.
+ */
+const valuesHash = (d: Deployment) =>
+  canonicalHash({
+    version_id: d.version_id, orb_id: d.orb_id, trade: d.trade, interval: d.interval, values: fittedOf(d).values,
+    ...(d.file == null ? {} : { file: JSON.parse(d.file), surface_hash: d.surface_hash }),
+  });
 export const deploymentView = (d: Deployment) => ({ ...d, from: JSON.parse(d.sources) as Record<string, Source>, values_hash: valuesHash(d) });
 
 function getDeployment(db: Database, id: number): Deployment {
