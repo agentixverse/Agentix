@@ -37,11 +37,11 @@ The sizes are guesses, measured against what already happened: the old host, eve
 
 | Size | Steps in phases 6 to 11 | Each | All of them |
 |---|---|---|---|
-| Small | 2 | up to an hour | about 2 hours |
+| Small | 3 | up to an hour | about 3 hours |
 | Medium | 18 | one to two hours | about 26.5 hours |
 | Large | 26 | two to four hours | about 78 hours |
 
-**Phases 6 to 11, 46 steps, about 106.5 hours, come to about five and a half days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
+**Phases 6 to 11, 47 steps, about 107.5 hours, come to about five and a half days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
 
 When a step finishes, the history records how long it really took, and the guesses for the steps after it are corrected from that.
 
@@ -1571,6 +1571,36 @@ Gone after this step:
 **Waits on you.** Nothing.
 
 **Done when.** A case file in `packages/spec/cases/` holds a bar where both a stop and a take profit are inside its range, with one-minute bars that reach the take profit first, and expects the take profit to fill. The same case with no smaller bars expects the stop and a fidelity gap naming the guess. A limit buy on a paper orb holds its cost and fee until it fills.
+
+#### 9.4c Market buys by spend (`quote_qty`): the door, the paper venue and Binance
+
+**What it is.** A market buy that spends a set amount of the quote coin passes the door, and the paper venue and Binance fill it. The door bounds the order by what it spends, not by a base amount it doesn't know until the fill.
+
+**Size.** small
+
+**Read first.** [order](../docs/reference/composer/blocks/order.mdx), rule 9 · [the spot order](../docs/reference/modes/spot/overview.mdx#the-order) · [the door](../docs/reference/laws/door.mdx) · decisions 28 and 55
+
+**Finished shape.** The Master's ruling (2026-11-20), law B with its refinements:
+- `Mode` says a trade's size explicitly: a base `qty`, or a `spend` in the quote coin with the base coin and its decimals, as a tagged shape that every caller must handle. `moves` never returns an amount of `0` for a spend-sized order, so `askedOf` and `held` can't go negative.
+- While in flight, the caps count the spend: the quote asset, less any quote already spent on partial fills, valued directly. Once filled, the held base coin is measured as usual.
+- The over-fill check in `apply` bounds the quote spent, net of a fee paid in the quote coin: `0 <= quoteSpent <= spend`. A spend-sized fill must report `moved`, or is bounded by `filled × price`. It still checks that `filled` is the trade's base coin and decimals.
+- Spot's `fit`: `quote_qty` must be in the instrument's quote coin and at least its `min_notional`. `lot_step` and `min_qty` don't apply to it.
+- The bridge passes `quote_qty` through. Paper's `paper-core.js` and Binance's `quoteOrderQty` fill it.
+
+Gone after this step: the bridge's `quote_qty` refusal (decision 55).
+
+**Spikes.** None.
+
+**Do.**
+- [ ] `Mode`'s tagged size, and every caller handling a spend.
+- [ ] Caps counting an in-flight spend, and `apply` bounding the quote spent.
+- [ ] Spot's `fit` for `quote_qty`, the bridge passing it, and paper and Binance filling it.
+
+**Waits on you.** Nothing.
+
+**Done when.** A spend-sized buy on a paper orb fills, and its position and books equal the fill. Two in-flight spend buys can't pass `max_position` together. A fill spending more than its spend is a mismatch. A fill that spends less is accepted.
+
+---
 
 #### 9.5 Check-ins you schedule, and a block that asks you
 
