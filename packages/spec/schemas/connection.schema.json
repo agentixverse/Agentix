@@ -28,6 +28,27 @@
             "pass",
             "block"
           ]
+        },
+        "modifiers": {
+          "type": "object",
+          "properties": {
+            "in": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "out": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "additionalProperties": false,
+          "description": "CEL formulas run in order on data crossing this connection (`data` is the crossing value)."
         }
       },
       "required": [
@@ -61,6 +82,27 @@
             "pass",
             "block"
           ]
+        },
+        "modifiers": {
+          "type": "object",
+          "properties": {
+            "in": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "out": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "additionalProperties": false,
+          "description": "CEL formulas run in order on data crossing this connection (`data` is the crossing value)."
         }
       },
       "required": [
@@ -93,6 +135,27 @@
             "pass",
             "block"
           ]
+        },
+        "modifiers": {
+          "type": "object",
+          "properties": {
+            "in": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "out": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "additionalProperties": false,
+          "description": "CEL formulas run in order on data crossing this connection (`data` is the crossing value)."
         }
       },
       "required": [
@@ -175,6 +238,27 @@
             "pass",
             "block"
           ]
+        },
+        "modifiers": {
+          "type": "object",
+          "properties": {
+            "in": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "out": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "additionalProperties": false,
+          "description": "CEL formulas run in order on data crossing this connection (`data` is the crossing value)."
         }
       },
       "required": [
@@ -220,6 +304,27 @@
             "pass",
             "block"
           ]
+        },
+        "modifiers": {
+          "type": "object",
+          "properties": {
+            "in": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "out": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "additionalProperties": false,
+          "description": "CEL formulas run in order on data crossing this connection (`data` is the crossing value)."
         }
       },
       "required": [
@@ -260,6 +365,27 @@
             "pass",
             "block"
           ]
+        },
+        "modifiers": {
+          "type": "object",
+          "properties": {
+            "in": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "out": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "additionalProperties": false,
+          "description": "CEL formulas run in order on data crossing this connection (`data` is the crossing value)."
         }
       },
       "required": [

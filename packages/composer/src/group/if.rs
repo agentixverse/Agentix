@@ -8,7 +8,7 @@ use super::{start, Flow};
 use crate::block::{Close, Reply, Run};
 use crate::file::Refusal;
 use crate::formula::Wants;
-use crate::shapes::{Ask, CloseFailed, DoorStatus, To};
+use crate::shapes::{Ask, CloseFailed, DoorStatus};
 use crate::tree::Node;
 use ego_tree::{NodeId, Tree};
 use serde_json::{json, Value};
@@ -93,7 +93,8 @@ pub fn walk(run: &mut Run, id: NodeId) -> Flow {
                 for (coin, assets) in coins {
                     let key = if several { format!("{ask_base}#{coin}") } else { String::new() };
                     let ask_id = if several { run.close_ask_id(&key, 0) } else { run.ask_id(&group_key, 0) };
-                    run.outbox.push(Ask { id: ask_id.clone(), mission: run.m.id, block: bkey.clone(), block_id: Some(group_key.clone()), to: To::Door, body: close_body(&from_num, &assets) });
+                    let to = trade_for_assets(run.doc, &assets);
+                    run.outbox.push(Ask { id: ask_id.clone(), mission: run.m.id, block: bkey.clone(), block_id: Some(group_key.clone()), to, body: close_body(&from_num, &assets) });
                     let deadline_at = Some(run.step.now + CLOSE_DEADLINE_MS);
                     run.m.closes.insert(ask_id, Close { group: group_key.clone(), from: old.clone(), assets, tries: 0, failed: false, deadline_at, coin, key });
                 }
@@ -161,7 +162,8 @@ pub fn settle_closes(run: &mut Run) {
                 if tries < CLOSE_TRIES {
                     let ask_base = run.block_key(&close.group);
                     let id = run.close_ask_id(if close.key.is_empty() { &ask_base } else { &close.key }, tries);
-                    run.outbox.push(Ask { id: id.clone(), mission: run.m.id, block: group_num.clone(), block_id: Some(close.group.clone()), to: To::Door, body: close_body(&from_num, &close.assets) });
+                    let to = trade_for_assets(run.doc, &close.assets);
+                    run.outbox.push(Ask { id: id.clone(), mission: run.m.id, block: group_num.clone(), block_id: Some(close.group.clone()), to, body: close_body(&from_num, &close.assets) });
                     run.trace.push(format!("{group_num} close of {from_num} was {why}: try {} of {CLOSE_TRIES}", tries + 1));
                     run.m.closes.remove(&ask);
                     run.superseded.push(ask);
@@ -199,6 +201,20 @@ fn held_coins(run: &Run, branch: NodeId) -> Vec<(String, Value)> {
         out.push((String::new(), Value::Null));
     }
     out
+}
+
+fn trade_for_assets(doc: &Value, assets: &Value) -> String {
+    let conns = crate::connection::read(doc);
+    let mut fallback = None;
+    for (name, c) in &conns {
+        if let crate::connection::Kind::Trade { assets: a, .. } = &c.kind {
+            if a.as_ref() == Some(assets) {
+                return name.clone();
+            }
+            fallback.get_or_insert_with(|| name.clone());
+        }
+    }
+    fallback.unwrap_or_else(|| "door".to_string())
 }
 
 /// Whether a branch holds a trade: an order block of it has passed in this mission.

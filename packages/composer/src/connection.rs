@@ -42,12 +42,19 @@ pub enum Kind {
     Trade { trade: String, mode: String, assets: Option<Json> },
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct Modifiers {
+    pub in_mods: Vec<String>,
+    pub out_mods: Vec<String>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Connection {
     pub name: String,
     pub kind: Kind,
     /// How a block that reads it behaves in a test that can't supply it, kept for 6.10a (connections "In a test").
     pub in_test: Option<String>,
+    pub modifiers: Modifiers,
 }
 
 /// Every connection in the file, by name. A file that its schema passed has only these four kinds.
@@ -71,7 +78,18 @@ pub fn read(doc: &Json) -> BTreeMap<String, Connection> {
         } else {
             continue;
         };
-        out.insert(name.clone(), Connection { name: name.clone(), kind, in_test: text("in_test") });
+        let mods = |k: &str| -> Vec<String> {
+            c.get("modifiers")
+                .and_then(|m| m.get(k))
+                .and_then(Json::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Json::as_str)
+                .map(str::to_string)
+                .collect()
+        };
+        let modifiers = Modifiers { in_mods: mods("in"), out_mods: mods("out") };
+        out.insert(name.clone(), Connection { name: name.clone(), kind, in_test: text("in_test"), modifiers });
     }
     out
 }
@@ -213,9 +231,16 @@ pub fn names(connections: &BTreeMap<String, Connection>, surface: &Json) -> BTre
                 let output = surface.get("tools").and_then(|t| t.get(function)).and_then(|t| t.get("output")).map(inline_local_refs).unwrap_or(json!({}));
                 Name { schema: three_names(output), last: Some(1) }
             }
-            Kind::Trade { .. } => continue,
+            Kind::Trade { .. } => {
+                let door_answer: Json = serde_json::from_str(include_str!("../../spec/schemas/composer.door-answer.schema.json")).unwrap_or(json!({}));
+                Name { schema: door_answer, last: None }
+            }
         };
-        out.insert(name.clone(), n);
+        if !c.modifiers.in_mods.is_empty() {
+            out.insert(name.clone(), trace_in_modifiers(&c.modifiers.in_mods, n, &out, surface));
+        } else {
+            out.insert(name.clone(), n);
+        }
     }
     out
 }
@@ -577,7 +602,9 @@ pub fn check(doc: &Json, tree: &Tree<Node>, surface: &Json) -> Vec<Refusal> {
                 }
             }
         }
+        check_modifiers(&connections, surface, &seen, &blocks, &mut out);
     }
+    check_modifier_loops(&connections, &mut out);
 
     // The three checks on a trade connection's list, which JSON Schema can't follow through `each`.
     for n in crate::tree::in_order(tree) {
@@ -871,6 +898,194 @@ pub fn typed_names(doc: &Json, tree: &Tree<Node>, surface: &Json) -> BTreeMap<St
     out
 }
 
+fn raw_in_name(c: &Connection, surface: &Json) -> Name {
+    match &c.kind {
+        Kind::Value { schema, .. } => Name { schema: schema.clone(), last: None },
+        Kind::Room { room, last, .. } => {
+            let item = room_entry(surface, room).and_then(|r| r.get("body")).map(inline_local_refs).unwrap_or(json!({}));
+            Name { schema: three_names(json!({ "type": "array", "items": item })), last: Some(*last) }
+        }
+        Kind::Function { function, .. } => {
+            let output = surface.get("tools").and_then(|t| t.get(function)).and_then(|t| t.get("output")).map(inline_local_refs).unwrap_or(json!({}));
+            Name { schema: three_names(output), last: Some(1) }
+        }
+        Kind::Trade { .. } => {
+            let door_answer: Json = serde_json::from_str(include_str!("../../spec/schemas/composer.door-answer.schema.json")).unwrap_or(json!({}));
+            Name { schema: door_answer, last: None }
+        }
+    }
+}
+
+fn trace_in_modifiers(mods: &[String], initial: Name, other_names: &BTreeMap<String, Name>, _surface: &Json) -> Name {
+    let mut current = initial;
+    let types = std::sync::Arc::new(crate::types::Types::new());
+    let no_blocks = |_: &str| (0, json!({}));
+    for text in mods {
+        let mut seen = other_names.clone();
+        seen.insert("data".into(), current.clone());
+        if let Ok(compiled) = formula::compile(text) {
+            if let Ok(schema) = compiled.output_schema(&seen, &no_blocks, Wants::Any, &types) {
+                current = Name { schema, last: current.last };
+            }
+        }
+    }
+    current
+}
+
+fn check_modifier_loops(connections: &BTreeMap<String, Connection>, out: &mut Vec<Refusal>) {
+    let mut edges: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+    for (name, c) in connections {
+        let mut reads = BTreeSet::new();
+        for text in c.modifiers.in_mods.iter().chain(&c.modifiers.out_mods) {
+            if let Ok(f) = formula::compile(text) {
+                for r in &f.reads {
+                    if r != "data" && connections.contains_key(r) {
+                        reads.insert(r.clone());
+                    }
+                }
+            }
+        }
+        edges.insert(name.as_str(), reads);
+    }
+    fn has_cycle<'a>(
+        node: &'a str,
+        edges: &'a BTreeMap<&'a str, BTreeSet<String>>,
+        visiting: &mut BTreeSet<&'a str>,
+        visited: &mut BTreeSet<&'a str>,
+    ) -> bool {
+        if !visiting.insert(node) {
+            return true;
+        }
+        if let Some(nexts) = edges.get(node) {
+            for next in nexts {
+                if !visited.contains(next.as_str()) && has_cycle(next.as_str(), edges, visiting, visited) {
+                    return true;
+                }
+            }
+        }
+        visiting.remove(node);
+        visited.insert(node);
+        false
+    }
+    let mut visited = BTreeSet::new();
+    for name in connections.keys() {
+        let mut visiting = BTreeSet::new();
+        if !visited.contains(name.as_str()) && has_cycle(name.as_str(), &edges, &mut visiting, &mut visited) {
+            out.push(Refusal {
+                block: None,
+                pointer: format!("/connections/{name}/modifiers"),
+                code: "connection.modifier_loop".into(),
+                reason: format!("{name}'s modifiers form a dependency loop"),
+            });
+        }
+    }
+}
+
+fn check_modifiers(
+    connections: &BTreeMap<String, Connection>,
+    surface: &Json,
+    seen: &BTreeMap<String, Name>,
+    blocks: formula::BlocksAt<'_>,
+    out: &mut Vec<Refusal>,
+) {
+    let types = std::sync::Arc::new(crate::types::Types::new());
+    let order_schema: Json = serde_json::from_str(include_str!("../../spec/schemas/composer.order.schema.json")).unwrap_or(json!({}));
+    for (name, c) in connections {
+        if !c.modifiers.in_mods.is_empty() {
+            let mut data = raw_in_name(c, surface);
+            for (idx, text) in c.modifiers.in_mods.iter().enumerate() {
+                let mut scope = seen.clone();
+                scope.insert("data".into(), data.clone());
+                let pointer = format!("/connections/{name}/modifiers/in/{idx}");
+                if let Some(why) = formula::refused_at(text, &scope, blocks, Wants::Any) {
+                    out.push(Refusal { block: None, pointer, code: formula::code_of_reason(&why).to_string(), reason: format!("the modifier \"{text}\": {why}") });
+                    break;
+                }
+                if let Ok(f) = formula::compile(text) {
+                    if let Ok(schema) = f.output_schema(&scope, &|s| blocks(s, None), Wants::Any, &types) {
+                        data = Name { schema, last: data.last };
+                    }
+                }
+            }
+        }
+        if !c.modifiers.out_mods.is_empty() {
+            let target_schema: Option<Json> = match &c.kind {
+                Kind::Trade { .. } => Some(order_schema.clone()),
+                Kind::Function { function, .. } => Some(inline_local_refs(&surface["tools"][function]["input"])),
+                _ => None,
+            };
+            let mut data = Name { schema: target_schema.clone().unwrap_or(json!({})), last: None };
+            let last_idx = c.modifiers.out_mods.len() - 1;
+            for (idx, text) in c.modifiers.out_mods.iter().enumerate() {
+                let mut scope = seen.clone();
+                scope.insert("data".into(), data.clone());
+                let pointer = format!("/connections/{name}/modifiers/out/{idx}");
+                if let Some(why) = formula::refused_at(text, &scope, blocks, Wants::Any) {
+                    out.push(Refusal { block: None, pointer, code: formula::code_of_reason(&why).to_string(), reason: format!("the modifier \"{text}\": {why}") });
+                    break;
+                }
+                if let Ok(f) = formula::compile(text) {
+                    if idx == last_idx {
+                        if let Some(ref target) = target_schema {
+                            if let Some(why) = f.input_refused_at(&scope, blocks, target) {
+                                out.push(Refusal { block: None, pointer, code: "connection.modifier_mismatch".into(), reason: format!("{name}'s out modifier doesn't fit its schema: {why}") });
+                            }
+                        }
+                    }
+                    if let Ok(schema) = f.output_schema(&scope, &|s| blocks(s, None), Wants::Any, &types) {
+                        data = Name { schema, last: None };
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub struct CelModifier {
+    pub header: crate::shell::ShellHeader,
+    pub formula: String,
+}
+
+impl crate::shell::ModifierShell for CelModifier {
+    fn header(&self) -> &crate::shell::ShellHeader {
+        &self.header
+    }
+
+    fn turn(&self, view: &crate::shell::ShellView<'_>, input: Json) -> Result<Json, String> {
+        let mut names = view.names.cloned().unwrap_or_default();
+        names.insert("data".to_string(), input);
+        let f = view.programs.get(&self.formula)?;
+        f.run(&names, &[], Wants::Any)
+    }
+}
+
+/// Run a list of modifier formulas in order, each receiving the previous output as `data`.
+pub fn apply_modifiers(
+    mods: &[String],
+    view: &crate::shell::ShellView<'_>,
+    initial: Json,
+    notes: &mut Vec<String>,
+    conn_name: &str,
+    way: &str,
+) -> Result<Json, String> {
+    use crate::shell::ModifierShell;
+    let mut current = initial;
+    for (idx, text) in mods.iter().enumerate() {
+        let shell = CelModifier {
+            header: crate::shell::ShellHeader {
+                id: format!("{conn_name}.modifiers.{way}.{idx}"),
+                programs: vec![text.clone()],
+                ..Default::default()
+            },
+            formula: text.clone(),
+        };
+        let next = shell.turn(view, current.clone())?;
+        notes.push(format!("{conn_name} {way}[{idx}]: {current} → {next}"));
+        current = next;
+    }
+    Ok(current)
+}
+
 pub struct ValueShell {
     pub header: crate::shell::ShellHeader,
     pub conn: Connection,
@@ -1135,9 +1350,18 @@ impl crate::shell::ConnectionShell for TradeShell {
         }
         crate::shell::Receive::Unknown
     }
-    fn value(&self, _view: &crate::shell::ShellView<'_>, _coin: Option<&str>) -> Option<Json> {
-        // Trade connections expose no runtime name until 6.7f.
-        None
+    fn value(&self, view: &crate::shell::ShellView<'_>, coin: Option<&str>) -> Option<Json> {
+        let map = view.trade_answers?;
+        let key = match coin {
+            Some(word) => format!("{}@{word}", self.conn.name),
+            None => self.conn.name.clone(),
+        };
+        let (body, as_of) = map.get(&key).or_else(|| map.get(&self.conn.name))?;
+        Some(json!({
+            "body": body,
+            "as_of": *as_of as f64,
+            "age": (view.now - *as_of) as f64,
+        }))
     }
     fn check(&self, ctx: &crate::shell::CheckCtx<'_>) -> Vec<Refusal> {
         check_one(ctx.file, ctx.tree, ctx.surface, &self.conn.name)

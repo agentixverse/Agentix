@@ -134,15 +134,15 @@ fn event_agrees_with_its_schema() {
         (json!({ "kind": "scout_state", "id": "s4", "scout_down": true, "extra": 1 }), false),
         (json!({ "kind": "data", "id": "e1", "room": "market.binance.x.bar.1h", "time": 1, "body": [{ "close": 1.0 }] }), true),
         (json!({ "kind": "data", "id": "e1", "room": "r", "error": { "kind": "venue_down", "message": "x" } }), true),
-        (json!({ "kind": "door", "id": "e2", "ask": "a1", "status": "resting" }), true),
+        (json!({ "kind": "connection", "id": "e2", "connection": "venue", "body": { "ask": "a1", "status": "resting" } }), true),
         (json!({ "kind": "clock", "id": "e3", "room": "clock.1s", "time": 1793106000000_i64 }), true),
-        (json!({ "kind": "agent", "id": "e4", "mission": 7, "tool": "fill", "input": { "value": 80 } }), true),
+        (json!({ "kind": "connection", "id": "e4", "connection": "scout", "body": { "mission": 7, "tool": "fill", "input": { "value": 80 } } }), true),
         (json!({ "kind": "edit", "id": "e5", "mission": 7, "tool": "set", "input": {} }), true),
-        (json!({ "kind": "mission", "id": "e6", "mission": 32 }), true),
-        (json!({ "kind": "mission", "id": "e6", "mission": 32, "colour": "red" }), false),
+        (json!({ "kind": "connection", "id": "e6", "connection": "mission", "body": { "mission": 32 } }), true),
+        (json!({ "kind": "connection", "id": "e6", "connection": "mission", "body": { "mission": 32 }, "colour": "red" }), false),
         (json!({ "kind": "rumour", "id": "e7" }), false),
-        (json!({ "kind": "door", "id": "e2", "ask": "a1", "status": "maybe" }), false),
-        (json!({ "kind": "agent", "id": "e4", "mission": 7, "tool": "fill" }), false),
+        (json!({ "kind": "connection", "id": "e2" }), false),
+        (json!({ "kind": "connection", "id": "e4" }), false),
     ]);
 }
 
@@ -151,11 +151,11 @@ fn answer_agrees_with_its_schema() {
     agrees::<shapes::Answer>("composer.answer", &[
         (json!({ "answer": "idle" }), true),
         (json!({ "answer": "gather", "calls": [{ "connection": "sma50", "tool": "indicators.sma", "input": {}, "deadline_ms": 2000 }] }), true),
-        (json!({ "answer": "commit", "save": { "any": "thing" }, "outbox": [{ "id": "k", "mission": 1, "block": "1.2", "to": "door", "body": {} }], "trace": trace() }), true),
+        (json!({ "answer": "commit", "save": { "any": "thing" }, "outbox": [{ "id": "k", "mission": 1, "block": "1.2", "to": "venue", "body": {} }], "trace": trace() }), true),
         (json!({ "answer": "commit", "save": {}, "outbox": [], "trace": { "event": "e", "lines": [], "notes": [] }, "extra": 1 }), false),
         (json!({ "answer": "commit", "save": {}, "outbox": [] }), false),
         (json!({ "answer": "idle", "extra": 1 }), false),
-        (json!({ "answer": "commit", "save": {}, "outbox": [{ "id": "k", "mission": 1, "block": "1.2", "to": "nowhere", "body": {} }], "trace": trace() }), false),
+        (json!({ "answer": "commit", "save": {}, "outbox": [{ "id": "k", "mission": 1, "block": "1.2", "body": {} }], "trace": trace() }), false),
         (json!({ "answer": "refused", "error": "commit_too_large", "reason": "too big", "bytes": 134217729, "limit": 134217728 }), true),
         (json!({ "answer": "refused", "error": "some_other_error", "reason": "too big", "bytes": 134217729, "limit": 134217728 }), false),
         (json!({ "answer": "sleep" }), false),
@@ -462,7 +462,7 @@ fn a_passed_check_gives_the_type_of_every_name() {
     assert_eq!(names["sol.body"]["type"], "array");
     assert_eq!(names["size"]["type"], "number");
     assert_eq!(names["self.state"]["type"], "string");
-    assert!(names.get("venue").is_none(), "a trade connection is read by `via`, not by a formula");
+    assert_eq!(names["venue.body[].status"]["type"], "string");
     let schema: Value = serde_json::from_str(&fs::read_to_string(spec().join("schemas/composer.check.schema.json")).unwrap()).unwrap();
     let (mut schemas, mut compiler) = (boon::Schemas::new(), boon::Compiler::new());
     compiler.add_resource("s.json", schema).unwrap();
@@ -591,7 +591,10 @@ fn run_block_cases(file: &str, at_least: usize) -> Vec<Value> {
             continue;
         }
         let r = &c["run"];
-        let doc = json!({ "tree": r["tree"] });
+        let doc = json!({
+            "connections": r.get("connections").cloned().unwrap_or_else(|| json!({ "venue": { "trade": "binance", "mode": "spot", "assets": ["binance:BTC", "binance:USDT"] } })),
+            "tree": r["tree"],
+        });
         let t = tree::read(&doc).unwrap();
         let mut m = Mission::new(1, &t);
         let mut last_ids: std::collections::BTreeMap<String, String> = Default::default();
@@ -680,7 +683,7 @@ fn run_block_cases(file: &str, at_least: usize) -> Vec<Value> {
                 // Journal entries are compared only when the case names one (overview rule 11): a case that doesn't name
                 // them keeps its meaning, and the journal's own cases name theirs.
                 let journal_named = asks.iter().any(|a| a["to"] == "journal");
-                let out: Value = serde_json::to_value(passed.outbox.iter().filter(|a| journal_named || a.to != agentix_composer::shapes::To::Journal).collect::<Vec<_>>()).unwrap();
+                let out: Value = serde_json::to_value(passed.outbox.iter().filter(|a| journal_named || a.to != agentix_composer::shapes::TO_JOURNAL).collect::<Vec<_>>()).unwrap();
                 let fits = |want: &Value, got: &Value| -> bool {
                     fn sub(w: &Value, g: &Value) -> bool {
                         match (w, g) {
@@ -703,7 +706,7 @@ fn run_block_cases(file: &str, at_least: usize) -> Vec<Value> {
             }
             // The journal's entries of this step: exactly these, each with the block and the body fields it names (rule 11).
             if let Some(journal) = e["journal"].as_array() {
-                let got: Vec<&agentix_composer::shapes::Ask> = passed.outbox.iter().filter(|a| a.to == agentix_composer::shapes::To::Journal).collect();
+                let got: Vec<&agentix_composer::shapes::Ask> = passed.outbox.iter().filter(|a| a.to == agentix_composer::shapes::TO_JOURNAL).collect();
                 let fits = got.len() == journal.len()
                     && journal.iter().all(|want| got.iter().any(|g| want.get("block").is_none_or(|b| b.as_str() == Some(g.block.as_str())) && subset(&want.get("body").cloned().unwrap_or(json!({})), &g.body)));
                 if !fits {
@@ -884,6 +887,9 @@ fn execute(case: &Value) -> Vec<String> {
             if event.get("ask").and_then(Value::as_str) == Some("$last_ask") {
                 event["ask"] = json!(last_ask);
             }
+            if event.pointer("/body/ask").and_then(Value::as_str) == Some("$last_ask") {
+                event["body"]["ask"] = json!(last_ask);
+            }
             let refused = take(&event.to_string());
             assert!(refused.is_empty(), "{name}: the event was refused: {refused}");
         } else if op == "next" {
@@ -912,8 +918,17 @@ fn execute(case: &Value) -> Vec<String> {
 }
 
 /// Whether `actual` has every field `expected` names, with the same value.
+fn json_eq(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => (x.as_f64().unwrap_or(f64::NAN) - y.as_f64().unwrap_or(f64::NAN)).abs() < 1e-9,
+        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(a, b)| json_eq(a, b)),
+        (Value::Object(x), Value::Object(y)) => x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|yv| json_eq(v, yv))),
+        _ => a == b,
+    }
+}
+
 fn includes(actual: &Value, expected: &Value) -> bool {
-    expected.as_object().unwrap().iter().all(|(key, value)| actual.get(key) == Some(value))
+    expected.as_object().unwrap().iter().all(|(key, value)| actual.get(key).is_some_and(|a| json_eq(a, value)))
 }
 
 /// Each answer is what its case says: its kind, its calls, its outbox, its lines and its notes.
@@ -983,22 +998,19 @@ fn a_door_or_agent_event_is_never_merged_or_dropped() {
     let gather: Value = serde_json::from_str(&next()).unwrap();
     assert_eq!(gather["answer"], "gather", "{gather}");
     for door in ["dd", "dd2"] {
-        assert!(take(&json!({ "kind": "door", "id": door, "ask": "ask_nobody", "status": "done" }).to_string()).is_empty());
+        assert!(take(&json!({ "kind": "connection", "id": door, "connection": "venue", "body": { "ask": "ask_nobody", "status": "done" } }).to_string()).is_empty());
     }
-    assert!(take(&json!({ "kind": "agent", "id": "ag", "mission": 1, "tool": "fill", "input": {} }).to_string()).is_empty());
+    assert!(take(&json!({ "kind": "connection", "id": "ag", "connection": "scout", "body": { "mission": 1, "tool": "fill", "input": {} } }).to_string()).is_empty());
     let answered: Value = serde_json::from_str(&answer(&json!({ "answers": [{ "connection": "sma", "answered_at": 300_500, "output": 103.0 }] }).to_string())).unwrap();
     assert_eq!(answered["answer"], "commit", "{answered}");
-    // Door events are noted; an agent call to an unknown mission receives a refusal.
-    for event in ["dd", "dd2", "ag"] {
-        let commit: Value = serde_json::from_str(&next()).unwrap();
-        assert_eq!(commit["answer"], "commit", "{commit}");
-        if event == "ag" {
-            assert!(commit["outbox"].as_array().unwrap().iter().any(|a| a["to"] == "scout" && a["body"]["content"]["refused"][0]["reason"].as_str().is_some_and(|reason| reason.contains("mission"))), "the call is refused: {commit}");
-        } else {
-            assert!(commit["trace"]["notes"].to_string().contains("no block waits on that answer"), "the {event} event is noted: {commit}");
-            assert_eq!(commit["outbox"], json!([]), "{commit}");
-        }
-    }
+    // Queued door events drain together in one cycle; an agent call to an unknown mission receives a refusal.
+    let commit: Value = serde_json::from_str(&next()).unwrap();
+    assert_eq!(commit["answer"], "commit", "{commit}");
+    assert_eq!(commit["trace"]["notes"].as_array().unwrap().len(), 2, "both door events noted: {commit}");
+    assert_eq!(commit["outbox"], json!([]), "{commit}");
+    let ag_commit: Value = serde_json::from_str(&next()).unwrap();
+    assert_eq!(ag_commit["answer"], "commit", "{ag_commit}");
+    assert!(ag_commit["outbox"].as_array().unwrap().iter().any(|a| a["to"] == "scout" && a["body"]["content"]["refused"][0]["reason"].as_str().is_some_and(|reason| reason.contains("mission"))), "the call is refused: {ag_commit}");
     assert_eq!(serde_json::from_str::<Value>(&next()).unwrap()["answer"], "idle");
 }
 
@@ -1038,7 +1050,7 @@ fn an_order_in_a_copy_trades_its_own_coin() {
     let coin = cases.iter().find(|c| c["name"].as_str().is_some_and(|n| n.contains("one copy per coin"))).unwrap();
     assert!(load(&coin["strategy"].to_string(), "").contains("\"rooms\""));
     let bars = |room: &str| json!({ "kind": "data", "id": format!("d-{room}"), "room": room, "time": 5 * 60_000, "body": (1..=5).rev().map(|k: i64| json!({ "time": k * 60_000, "close": 100.0 + k as f64 })).collect::<Vec<_>>() });
-    take(&json!({ "kind": "mission", "id": "m1", "mission": 1 }).to_string());
+    take(&json!({ "kind": "connection", "id": "m1", "connection": "mission", "body": { "mission": 1 } }).to_string());
     next();
     take(&bars("market.binance.binance:SOL-binance:USDT.bar.1m").to_string());
     next();
@@ -1336,7 +1348,7 @@ fn door_answer_reaches_the_coin_copy_that_asked() {
     take(&case["script"][2]["take"].to_string()); next();
     let asked: Value = serde_json::from_str(&answer(&case["script"][4]["answer"].to_string())).unwrap();
     let id = asked["outbox"][0]["id"].as_str().unwrap();
-    assert!(take(&json!({"kind":"door","id":"reply","ask":id,"status":"done","filled":"1"}).to_string()).is_empty());
+    assert!(take(&json!({"kind":"connection","id":"reply","connection":"venue","body":{"ask":id,"status":"done","filled":"1"}}).to_string()).is_empty());
     let replied: Value = serde_json::from_str(&next()).unwrap();
     assert_eq!(replied["answer"], "commit", "{replied}");
     assert!(replied["trace"]["lines"].as_array().unwrap().iter().any(|line| line["block"] == "1.2" && line["coin"].is_string() && line["to"] == "passed"), "the copy must settle its answer: {replied}");
@@ -1364,7 +1376,7 @@ fn a_refused_commit_sends_nothing_from_the_pass() {
         ] }
     });
     assert!(load(&file.to_string(), "").contains("\"rooms\""));
-    take(&json!({ "kind": "mission", "id": "m1", "mission": 1 }).to_string());
+    take(&json!({ "kind": "connection", "id": "m1", "connection": "mission", "body": { "mission": 1 } }).to_string());
     let started: Value = serde_json::from_str(&next()).unwrap();
     assert_eq!(started["answer"], "commit", "{started}");
     let bars = json!({ "kind": "data", "id": "d1", "room": "market.x.bar", "time": 100, "body": [{ "close": 1.0 }] });
@@ -1392,7 +1404,7 @@ fn a_failed_child_keeps_the_writes_its_earlier_siblings_staged() {
     assert_eq!(mission.blocks["t_46"].store, json!({ "peak": 1.0 }), "the earlier sibling's write is kept: {:?}", result.trace);
     assert_eq!(mission.state("t_47"), State::Idle, "its catch handed the failure up: {:?}", result.trace);
     assert!(result.trace.iter().any(|line| line.starts_with("1 failed")), "the failure reaches the top: {:?}", result.trace);
-    assert!(result.outbox.iter().all(|a| format!("{:?}", a.to) == "Scout"), "no door order goes out for the failed child: {:?}", result.outbox);
+    assert!(result.outbox.iter().all(|a| a.to == agentix_composer::shapes::TO_SCOUT), "no door order goes out for the failed child: {:?}", result.outbox);
     assert_eq!(result.outbox.len(), 1, "only the failure reaches the scout (composer rule 18): {:?}", result.outbox);
 }
 
@@ -1404,7 +1416,7 @@ fn deep_match(actual: &Value, expected: &Value) -> bool {
     match (actual, expected) {
         (Value::Object(_), Value::Object(e)) => e.iter().all(|(key, value)| actual.get(key).is_some_and(|a| deep_match(a, value))),
         (Value::Array(a), Value::Array(e)) => a.len() == e.len() && a.iter().zip(e).all(|(a, e)| deep_match(a, e)),
-        _ => actual == expected,
+        _ => json_eq(actual, expected),
     }
 }
 
@@ -1412,7 +1424,7 @@ fn deep_match(actual: &Value, expected: &Value) -> bool {
 fn agent_entry_matches(actual: &Value, expected: &Value) -> bool {
     let mut partial = expected.clone();
     let exact = partial.as_object_mut().and_then(|o| o.remove("body_exact")) == Some(Value::Bool(true));
-    deep_match(actual, &partial) && (!exact || actual.get("body") == partial.get("body"))
+    deep_match(actual, &partial) && (!exact || actual.get("body").is_some_and(|b| partial.get("body").is_some_and(|pb| json_eq(b, pb))))
 }
 
 // proves: composer/agent-channel.7

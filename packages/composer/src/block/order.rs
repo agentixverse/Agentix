@@ -12,7 +12,7 @@ use super::{Act, Deployment, Reply, Run};
 use crate::connection::{self, Kind};
 use crate::file::Refusal;
 use crate::formula::{self, Wants};
-use crate::shapes::{DoorStatus, To};
+use crate::shapes::DoorStatus;
 use crate::shell::{BlockShell, CheckCtx, KeepFormula, Settle, SettleInput, ShellHeader, ShellView, StopGap, Turned};
 use crate::tree::Node;
 use crate::types::Types;
@@ -70,11 +70,12 @@ impl BlockShell for OrderShell {
         if let Err(why) = validate_resolved(&order) {
             return Turned { act: Act::Fail(why), notes: vec![] };
         }
+        let via_name = block.get("via").and_then(Value::as_str).unwrap_or("door").to_string();
         let mut body = json!({ "via": block.get("via").cloned().unwrap_or(Value::Null), "order": order });
         if let Some(coin) = view.coin_assets() {
             body["coin"] = coin.clone();
         }
-        Turned { act: Act::Ask(To::Door, body), notes: vec![] }
+        Turned { act: Act::Ask(via_name, body), notes: vec![] }
     }
 
     fn settle(&self, view: &ShellView<'_>, input: SettleInput) -> Settle {
@@ -161,7 +162,7 @@ pub fn turn(run: &mut Run, id: NodeId) -> Act {
 /// Validate a temporary door-shaped copy against the canonical spot order schema. Numeric quantities and
 /// prices are already checked positive by `resolve`; the host converts them to Amounts and tick decimals
 /// later, so use shape-only placeholders here and never send those placeholders to the door.
-fn validate_resolved(v: &Value) -> Result<(), String> {
+pub fn validate_resolved(v: &Value) -> Result<(), String> {
     use std::sync::OnceLock;
     static VALIDATOR: OnceLock<(boon::Schemas, boon::SchemaIndex)> = OnceLock::new();
     let (schemas, index) = VALIDATOR.get_or_init(|| {
@@ -274,6 +275,31 @@ pub fn stands(block: &Value, status: DoorStatus, filled: Option<&str>) -> Option
         DoorStatus::Refused | DoorStatus::Failed => Some(false),
         _ => None,
     }
+}
+
+/// Enforce deliberation §3.1: a modifier on an order may change numbers only (`qty`, `quote_qty`, `price`, `trigger_price`).
+pub fn numbers_only_changed(asked: &Value, sent: &Value) -> Result<(), String> {
+    let (Some(a), Some(s)) = (asked.as_object(), sent.as_object()) else {
+        return Err("order modifier must return an object".into());
+    };
+    if a.len() != s.len() {
+        return Err("order modifier may change numbers only, not add or remove fields".into());
+    }
+    for (k, av) in a {
+        let Some(sv) = s.get(k) else {
+            return Err(format!("order modifier removed field {k}"));
+        };
+        if NUMBERS.contains(&k.as_str()) {
+            if !sv.as_f64().is_some_and(|n| n.is_finite() && n > 0.0) {
+                return Err(format!("order modifier set {k} to {sv}, expected a positive number"));
+            }
+        } else if ATTACHMENTS.contains(&k.as_str()) {
+            numbers_only_changed(av, sv)?;
+        } else if av != sv {
+            return Err(format!("order modifier changed {k} from {av} to {sv}: only numbers may change"));
+        }
+    }
+    Ok(())
 }
 
 /// Validate a resolved order (literals + traced CEL types) against `composer.order.schema.json`.

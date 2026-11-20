@@ -1,0 +1,104 @@
+[
+  {
+    "name": "an author modifier puts a stop trigger of 2400.0043 on a 0.01 tick at 2400.01, reading tick from instruments, and journals asked -> sent",
+    "proves": ["composer/data-plane.5", "composer/modifiers.1", "composer/modifiers.2", "composer/modifiers.5"],
+    "strategy": {
+      "agentix": 1,
+      "name": "snap-tick",
+      "directions": "Snap stop trigger to tick.",
+      "explore": { "every": "1h" },
+      "connections": {
+        "bars": { "room": "market.x.bar", "last": 1, "wake": "each" },
+        "instruments": {
+          "value": { "type": "object", "properties": { "tick": { "type": "number" } }, "required": ["tick"], "additionalProperties": false },
+          "set_by": "written",
+          "is": { "tick": 0.01 }
+        },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": ["binance:ETH", "binance:USDT"],
+          "modifiers": {
+            "out": [
+              "data.type == 'stop_loss' ? {'side': data.side, 'type': data.type, 'qty': data.qty, 'trigger_price': double(int(data.trigger_price / instruments.tick + 0.999999999)) * instruments.tick} : data"
+            ]
+          }
+        }
+      },
+      "tree": {
+        "id": "n_1",
+        "type": "line",
+        "title": "top",
+        "children": [
+          { "id": "n_1_1", "type": "logic", "title": "go", "pass": "bars.body[0].close > 0.0" },
+          {
+            "id": "n_1_2",
+            "type": "order",
+            "title": "stop",
+            "via": "venue",
+            "bound": "once",
+            "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "1.0" }, "trigger_price": { "cel": "2400.0043" } },
+            "ask": { "deadline": "1h", "catch": "up" }
+          }
+        ]
+      }
+    },
+    "expect": {
+      "trigger_price": 2400.01,
+      "asked_to_sent": true
+    }
+  },
+  {
+    "name": "two modifiers run in order, each taking the previous one's output as data",
+    "proves": ["composer/modifiers.1"],
+    "strategy": {
+      "agentix": 1,
+      "name": "two-mods",
+      "directions": "Two modifiers in order.",
+      "explore": { "every": "1h" },
+      "connections": {
+        "bars": { "room": "market.x.bar", "last": 1, "wake": "each" },
+        "venue": {
+          "trade": "binance",
+          "mode": "spot",
+          "assets": ["binance:ETH", "binance:USDT"],
+          "modifiers": {
+            "out": [
+              "data.type == 'limit' ? {'side': data.side, 'type': data.type, 'qty': data.qty, 'price': data.price + 1.0} : data",
+              "data.type == 'limit' ? {'side': data.side, 'type': data.type, 'qty': data.qty, 'price': data.price * 2.0} : data"
+            ]
+          }
+        }
+      },
+      "tree": {
+        "id": "n_1",
+        "type": "line",
+        "title": "top",
+        "children": [
+          { "id": "n_1_1", "type": "logic", "title": "go", "pass": "bars.body[0].close > 0.0" },
+          {
+            "id": "n_1_2",
+            "type": "order",
+            "title": "buy",
+            "via": "venue",
+            "bound": "once",
+            "fields": { "side": "buy", "type": "limit", "qty": { "cel": "1.0" }, "price": { "cel": "10.0" } },
+            "ask": { "deadline": "1h", "catch": "up" }
+          },
+          {
+            "id": "n_1_3",
+            "type": "order",
+            "title": "stop",
+            "via": "venue",
+            "bound": "once",
+            "fields": { "side": "sell", "type": "stop_loss", "qty": { "cel": "1.0" }, "trigger_price": { "cel": "9.0" } },
+            "ask": { "deadline": "1h", "catch": "up" }
+          }
+        ]
+      }
+    },
+    "expect": {
+      "price": 22.0
+    }
+  }
+]

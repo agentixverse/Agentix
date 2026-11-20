@@ -3,14 +3,36 @@ title: "Connection modifiers"
 description: "Your own code between blocks and a connection, run on the data crossing it."
 ---
 
-<Note>**Decided, not built.** The owner, 2026-11-15 (build plan decisions 42 and 51). Built in build plan 6.7f; the studio's helper in 9.2e. [How to read the spec](/reference/conventions).</Note>
+<Note>**Built.** Build plan 6.7f; the studio's helper in 9.2e. [How to read the spec](/reference/conventions).</Note>
 
 A modifier is your own code on the [data plane](/reference/composer/data-plane), between a strategy's blocks and one of its connections. It runs on the data crossing that connection, either way, and you do whatever you want with it.
 
-## What is decided
+## The field
 
-1. **Any connection can have modifiers,** listed in order, on the way in or the way out. Each takes the last one's output.
-2. **A modifier is a CEL formula,** and may read other connections as a block's formula does.
-3. **What it gives must fit the connection's schema** for that way, so the other end can read it. That is the only rule: the save checks the type, and the run checks the value. One that doesn't fit is an error on that connection.
-4. **Agentix ships no modifiers, and moves none of your values.** Where a venue has a tick and a lot step, the door refuses a price or size off them; putting them on is your modifier: see [Snap to the tick](/tutorials/snap-to-the-tick). A helper in the app, such as "snap to the tick", only writes a plain modifier for you.
-5. **What a modifier does is seen.** The trace shows its input and output, and an order it changed is journaled as asked → sent.
+Any connection in `connections` can carry `modifiers`:
+
+{/* schema: connection.json */}
+```json
+{
+  "trade": "binance",
+  "mode": "spot",
+  "assets": ["binance:ETH", "binance:USDT"],
+  "modifiers": {
+    "in": ["..."],
+    "out": ["..."]
+  }
+}
+```
+
+- **`in`**: a list of CEL formulas run in order on data arriving from the connection, before blocks read it.
+- **`out`**: a list of CEL formulas run in order on data leaving to the connection, inside the cycle before commit.
+- **`data`**: inside each modifier formula, `data` is the value crossing the connection (each modifier in the list receives the previous modifier's output as `data`). A modifier may also read other connections by name, as a block's formula does.
+
+## Rules
+
+1. **Any connection can have modifiers,** listed in order, on the way in (`in`) or the way out (`out`). Each takes the last one's output.
+2. **A modifier is a CEL formula,** reading `data` and any other connection by name. Modifiers may not form a dependency loop across connections (`connection.modifier_loop`).
+3. **What `out` gives must fit the connection's schema** for that way, so the other end can read it (`connection.modifier_mismatch`). The save checks the type, and the run checks the value. On a trade order, `out` modifiers may change numbers only (`qty`, `quote_qty`, `price`, `trigger_price`).
+4. **On the way `in`, a modifier may reshape freely,** and blocks after it read its traced type.
+5. **Agentix ships no modifiers, and moves none of your values.** Where a venue has a tick and a lot step, the door refuses a price or size off them; putting them on is your modifier: see [Snap to the tick](/tutorials/snap-to-the-tick).
+6. **What a modifier does is seen.** The trace shows each modifier's input and output, and an order changed by `out` modifiers is journaled as `order.modified` (`asked` → `sent`).

@@ -3,7 +3,7 @@
 /**
  * Everything that can change a strategy, one at a time.
  */
-export type ComposerEvent = Data | Door | Clock | ScoutState | Agent | Edit | Mission;
+export type ComposerEvent = Data | Connection | Clock | ScoutState | Edit;
 
 export interface Data {
   /**
@@ -38,35 +38,34 @@ export interface Data {
     message: string;
   };
 }
-export interface Door {
+export interface Connection {
   /**
-   * From the door: the state of an action a block asked for.
+   * From a connection: a door answer, a scout tool call, or a mission event.
    */
-  kind: "door";
+  kind: "connection";
   /**
-   * The event's id. An ask's id is made from it (runtime rule 8).
+   * The event's id.
    */
   id: string;
   /**
-   * The id of the ask this answers.
+   * The connection that carries this message (a trade connection, `scout`, or `mission`).
    */
-  ask: string;
+  connection: string;
+  way?: "in";
   /**
-   * The action's state, as the door has it.
+   * Milliseconds since the epoch.
    */
-  status: "refused" | "sent" | "unknown" | "resting" | "done" | "failed";
+  time?: number;
+  body?: unknown;
   /**
-   * How much has filled, in the base's smallest unit.
+   * The thread's error, in place of body.
    */
-  filled?: string;
-  /**
-   * The trade's id, once the door gives one.
-   */
-  trade?: string;
-  /**
-   * Why, when refused or failed.
-   */
-  reason?: string;
+  error?: {
+    kind: string;
+    message: string;
+    code?: string;
+    ask?: string;
+  };
 }
 export interface Clock {
   /**
@@ -94,25 +93,6 @@ export interface ScoutState {
    */
   scout_down: boolean;
 }
-export interface Agent {
-  /**
-   * From the scout, through one of its four block tools.
-   */
-  kind: "agent";
-  /**
-   * The event's id. An ask's id is made from it (runtime rule 8).
-   */
-  id: string;
-  /**
-   * The mission it acts in.
-   */
-  mission: number;
-  /**
-   * One of the four block tools.
-   */
-  tool: "select" | "read" | "fill" | "set";
-  input: unknown;
-}
 export interface Edit {
   /**
    * From the user, in the app: the same four tools, by hand.
@@ -131,18 +111,4 @@ export interface Edit {
    */
   tool: "select" | "read" | "fill" | "set";
   input: unknown;
-}
-export interface Mission {
-  /**
-   * From the host, on the strategy's explore schedule: start a mission.
-   */
-  kind: "mission";
-  /**
-   * The event's id. An ask's id is made from it (runtime rule 8).
-   */
-  id: string;
-  /**
-   * The new mission's id, minted by the host.
-   */
-  mission: number;
 }

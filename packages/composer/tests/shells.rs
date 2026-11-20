@@ -102,8 +102,8 @@ fn order_and_door_answer_are_checked_at_save_without_runtime_trade_name() {
     });
     let res: Value = serde_json::from_str(&check(&valid.to_string(), &surface().to_string())).unwrap();
     assert_eq!(res["passed"], true, "{res}");
-    // Trade connections expose no runtime name until 6.7f.
-    assert!(res["names"].get("venue").is_none(), "no runtime trade name yet: {}", res["names"]);
+    // Trade connections expose their door-answer name in 6.7f.
+    assert_eq!(res["names"]["venue.body[].status"]["type"], "string", "{}", res["names"]);
 
     // TradeShell carries both compiled schemas on its ports.
     let t = tree::read(&valid).unwrap();

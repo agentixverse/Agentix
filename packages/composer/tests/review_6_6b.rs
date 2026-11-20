@@ -44,14 +44,14 @@ fn nx() -> Value {
     serde_json::from_str(&next()).unwrap()
 }
 fn door(id: &str, ask: &str, status: &str, filled: Option<&str>) -> Value {
-    let mut d = json!({ "kind": "door", "id": id, "ask": ask, "status": status });
+    let mut body = json!({ "ask": ask, "status": status });
     if let Some(f) = filled {
-        d["filled"] = json!(f);
+        body["filled"] = json!(f);
     }
-    d
+    json!({ "kind": "connection", "id": id, "connection": "venue", "body": body })
 }
 fn door_asks(v: &Value) -> Vec<Value> {
-    v["outbox"].as_array().cloned().unwrap_or_default().into_iter().filter(|a| a["to"] == "door").collect()
+    v["outbox"].as_array().cloned().unwrap_or_default().into_iter().filter(|a| a["to"] != "scout" && a["to"] != "journal").collect()
 }
 fn fills(v: &Value) -> Value {
     v["save"]["missions"]["1"]["fills"].clone()
@@ -92,7 +92,7 @@ fn start(file: &Value) {
     ensure_unique_ids(&mut file["tree"], &mut seen, &mut n);
     let l = load(&file.to_string(), "");
     assert!(!l.contains("refused"), "load: {l}");
-    send(json!({ "kind": "mission", "id": "m1", "mission": 1 }));
+    send(json!({ "kind": "connection", "id": "m1", "connection": "mission", "body": { "mission": 1 } }));
     nx();
 }
 

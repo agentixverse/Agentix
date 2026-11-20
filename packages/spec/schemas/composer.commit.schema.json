@@ -34,12 +34,8 @@
           },
           "to": {
             "type": "string",
-            "enum": [
-              "door",
-              "scout",
-              "journal"
-            ],
-            "description": "The door for an order; the scout for a question or an error; the journal for notes and reports such as `block.failed`."
+            "minLength": 1,
+            "description": "The connection that carries this ask (a trade connection, `scout`, or `journal`)."
           },
           "body": {
             "description": "The order, the message, or the entry."

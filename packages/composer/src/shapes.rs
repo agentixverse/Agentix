@@ -56,10 +56,40 @@ pub struct DataEvent {
     pub error: Option<EventError>,
 }
 
+/// An error carried on a connection envelope (threads/errors).
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ConnectionError {
+    pub kind: String,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<String>,
+}
+
+/// One message arriving on a connection (`trade`, `scout`, or `mission`).
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ConnectionEvent {
+    pub id: String,
+    pub connection: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub way: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<ConnectionError>,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct DoorEvent {
+    #[serde(default)]
     pub id: String,
+    #[serde(default)]
     pub ask: String,
     pub status: DoorStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -68,6 +98,10 @@ pub struct DoorEvent {
     pub trade: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coin: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -106,12 +140,10 @@ pub struct MissionEvent {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Event {
     Data(DataEvent),
-    Door(DoorEvent),
+    Connection(ConnectionEvent),
     Clock(ClockEvent),
     ScoutState(ScoutStateEvent),
-    Agent(ToolEvent),
     Edit(ToolEvent),
-    Mission(MissionEvent),
 }
 
 /// A tool call the composer needs answered before it can go on.
@@ -124,13 +156,13 @@ pub struct Call {
     pub deadline_ms: i64,
 }
 
-/// Where an ask goes once its commit is saved.
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum To {
-    Door,
-    Scout,
-    Journal,
+pub type To = String;
+
+pub const TO_SCOUT: &str = "scout";
+pub const TO_JOURNAL: &str = "journal";
+
+pub fn is_door_to(to: &str) -> bool {
+    to != TO_SCOUT && to != TO_JOURNAL
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -141,7 +173,7 @@ pub struct Ask {
     pub block: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub block_id: Option<String>,
-    pub to: To,
+    pub to: String,
     pub body: Value,
 }
 

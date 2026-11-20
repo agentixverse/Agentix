@@ -35,9 +35,9 @@ export interface ComposerCommit {
      */
     block: string;
     /**
-     * The door for an order; the scout for a question or an error; the journal for notes and reports such as `block.failed`.
+     * The connection that carries this ask (a trade connection, `scout`, or `journal`).
      */
-    to: "door" | "scout" | "journal";
+    to: string;
     body: unknown;
     /**
      * The block's stable id, when a block made this entry.

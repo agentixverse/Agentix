@@ -75,6 +75,8 @@ Every refusal at save (`composer.refusal`) and every composer error at run (`blo
 | `connection.wrong_kind` | `via`, `on`, `asks_scout`, or `each` names a missing or wrong-kind connection | Name a connection of the required kind |
 | `connection.each_no_assets` | `each` names a room with no asset lists | Give the room `assets` |
 | `connection.scout_readonly` | `asks_scout` names a value not `set_by: scout` | Use a value with `set_by: "scout"` |
+| `connection.modifier_loop` | A connection's modifiers form a dependency cycle | Remove the cycle between connection modifiers |
+| `connection.modifier_mismatch` | An `out` modifier's output type does not fit its connection's schema | Return a value matching the connection's `out` schema |
 | `trade.missing_assets` | A trade connection has no `assets` and is not under `each` | Set `assets` or place the order under `each` |
 | `trade.duplicate_assets` | A trade connection sets `assets` while under `each` | Remove `assets` when under `each` |
 | `trade.bad_spot_assets` | A spot order under `each` gets an asset list of length other than 2 | Use `[base, quote]` pairs for spot |

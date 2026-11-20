@@ -23,7 +23,7 @@ use crate::formula::{self};
 use crate::group;
 use crate::instance::{AskStatus, Fill, Instance, Instances, OpenAsk};
 use crate::mailbox::{Mailbox, Queued};
-use crate::shapes::{Answer, Answers, Ask, Call, ClockEvent, CloseFailed, Commit, DataEvent, DoorEvent, DoorStatus, Event, Gather, Gathered, Idle, MissionEvent, Refused, RefusedError, To, ToolEvent, Trace};
+use crate::shapes::{Answer, Answers, Ask, Call, ClockEvent, CloseFailed, Commit, ConnectionEvent, DataEvent, DoorEvent, DoorStatus, Event, Gather, Gathered, Idle, MissionEvent, Refused, RefusedError, ToolEvent, Trace, TO_JOURNAL, TO_SCOUT, is_door_to};
 use crate::trace;
 use crate::tree::{self, Node};
 use ego_tree::Tree;
@@ -166,6 +166,9 @@ struct Save {
     outbox: Vec<Ask>,
     #[serde(default)]
     answers: BTreeMap<String, Held>,
+    /// Each trade connection's door answers (newest first, with arrival time), keyed by `conn` or `conn@coin`.
+    #[serde(default)]
+    trade_answers: BTreeMap<String, (Vec<Json>, i64)>,
     /// Each `wake: all` connection's last closed round's `time` (connections rule 9), so a reload doesn't open it again.
     #[serde(default)]
     closed: BTreeMap<String, f64>,
@@ -180,6 +183,7 @@ struct SaveRef<'a> {
     now: i64,
     outbox: &'a [Ask],
     answers: &'a BTreeMap<String, Held>,
+    trade_answers: &'a BTreeMap<String, (Vec<Json>, i64)>,
     closed: &'a BTreeMap<String, f64>,
 }
 
@@ -280,6 +284,8 @@ pub struct Program {
     programs: formula::Programs,
     /// The functions' answers, held per job (rule 5): replaced when a new answer arrives, kept while nothing new comes.
     answers: BTreeMap<String, Held>,
+    /// Each trade connection's door answers (newest first, with arrival time), keyed by `conn` or `conn@coin`.
+    trade_answers: BTreeMap<String, (Vec<Json>, i64)>,
     /// The connections a group runs `each` over: a formula outside a copy reads each of them as every coin together.
     each_over: BTreeSet<String>,
     /// The names a block outside every copy reads: only these are built as every coin together, so a strategy with no
@@ -333,6 +339,11 @@ impl Program {
                 programs.preload(text);
             }
         }
+        for c in connections.values() {
+            for text in c.modifiers.in_mods.iter().chain(&c.modifiers.out_mods) {
+                programs.preload(text);
+            }
+        }
         let mut save: Save = if saved.is_null() {
             Save { version: 2, ..Default::default() }
         } else {
@@ -348,6 +359,13 @@ impl Program {
         for n in tree::in_order(&tree) {
             if block::is_block(n.value()) && !n.ancestors().any(|a| a.value().each.is_some()) {
                 outside_reads.extend(reads.get(tree::key(n.value())).into_iter().flat_map(|r| r.names.iter().cloned()));
+            }
+        }
+        for c in connections.values() {
+            for text in c.modifiers.in_mods.iter().chain(&c.modifiers.out_mods) {
+                if let Ok(f) = programs.get(text) {
+                    outside_reads.extend(f.reads.iter().filter(|r| *r != "data").cloned());
+                }
             }
         }
         let mut listeners: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
@@ -379,6 +397,7 @@ impl Program {
             last_names: BTreeMap::new(),
             programs,
             answers: save.answers,
+            trade_answers: save.trade_answers,
             each_over,
             outside_reads,
             refused: None,
@@ -411,10 +430,8 @@ impl Program {
             Event::Data(d) => crate::profile::span("store", || self.hold_data(d)),
             Event::Clock(c) => self.hold_tick(c),
             Event::ScoutState(s) => self.scout_down = s.scout_down,
-            Event::Door(d) => self.mailbox.push(Queued::Door(d)),
-            Event::Agent(e) => self.mailbox.push(Queued::Agent(e)),
+            Event::Connection(c) => self.mailbox.push(Queued::Connection(c)),
             Event::Edit(e) => self.mailbox.push(Queued::Edit(e)),
-            Event::Mission(m) => self.mailbox.push(Queued::Mission(m)),
         }
     }
 
@@ -433,6 +450,16 @@ impl Program {
             return self.resend_outbox();
         }
         let mut cycle = match self.mailbox.take() {
+            Some(Queued::Connection(c)) => {
+                let mut cycle = self.connection_event(c);
+                // Drain all queued door answers in one cycle, in arrival order, never replacing any.
+                while self.mailbox.peek_is_connection(|next| next.connection != "mission" && next.connection != "scout") {
+                    if let Some(Queued::Connection(more)) = self.mailbox.take() {
+                        self.apply_connection_event(&mut cycle, more);
+                    }
+                }
+                cycle
+            }
             Some(event) => self.queued(event),
             None => match crate::profile::span("triggered", || self.triggered()) {
                 Some(cycle) => cycle,
@@ -577,24 +604,104 @@ impl Program {
     /// no block waits on is journaled. A mission starts once: an id already in use is the same mission.
     fn queued(&mut self, event: Queued) -> Cycle {
         match event {
-            Queued::Door(d) => self.door(d),
-            Queued::Mission(m) => self.mission(m),
-            Queued::Agent(e) => self.agent(e),
+            Queued::Connection(c) => self.connection_event(c),
             Queued::Edit(e) => self.unhandled("edit", e.id),
+        }
+    }
+
+    fn connection_event(&mut self, c: ConnectionEvent) -> Cycle {
+        if let Some(t) = c.time {
+            self.now = self.now.max(t);
+        }
+        let mut cycle = Cycle::new(c.id.clone(), self.now, Rc::clone(&self.rows));
+        self.apply_connection_event(&mut cycle, c);
+        cycle
+    }
+
+    fn apply_connection_event(&mut self, cycle: &mut Cycle, c: ConnectionEvent) {
+        if let Some(t) = c.time {
+            self.now = self.now.max(t);
+            cycle.now = self.now;
+        }
+        if let Some(err) = c.error {
+            cycle.notes.push(format!("{} error ({}): {}", c.connection, err.kind, err.message));
+            return;
+        }
+        match c.connection.as_str() {
+            "mission" => {
+                let mission = c.body.as_ref().and_then(|b| b.get("mission")).and_then(Json::as_i64).unwrap_or(0);
+                *cycle = self.mission(MissionEvent { id: c.id, mission });
+            }
+            "scout" => {
+                let body = c.body.unwrap_or(Json::Null);
+                match serde_json::from_value::<ToolEvent>(json!({
+                    "id": c.id,
+                    "mission": body.get("mission").cloned().unwrap_or(json!(0)),
+                    "tool": body.get("tool").cloned().unwrap_or(json!("read")),
+                    "input": body.get("input").cloned().unwrap_or(json!({})),
+                })) {
+                    Ok(e) => *cycle = self.agent(e),
+                    Err(e) => cycle.notes.push(format!("scout event unreadable: {e}")),
+                }
+            }
+            conn_name => {
+                let Some(body) = c.body else {
+                    cycle.notes.push(format!("{conn_name} event {} had no body", c.id));
+                    return;
+                };
+                match serde_json::from_value::<DoorEvent>(body) {
+                    Ok(mut d) => {
+                        if d.id.is_empty() {
+                            d.id = c.id.clone();
+                        }
+                        self.door_into(cycle, conn_name, d);
+                    }
+                    Err(e) => cycle.notes.push(format!("{conn_name} door body unreadable: {e}")),
+                }
+            }
         }
     }
 
     /// A door answer. It is matched by its ask id against each mission's own record of its asks, whether or not a block still
     /// waits on it, so every fill counts toward the holding of the coin it trades (order rule 10; 6.6a "holdings worked out from
     /// its own door events"). It also goes to the block, or the `if`'s close, that waits on it (overview rule 19).
-    fn door(&mut self, d: DoorEvent) -> Cycle {
-        let mut cycle = Cycle::new(d.id.clone(), self.now, Rc::clone(&self.rows));
-        let recorded = self.instances.iter().find(|(_, inst)| inst.asks.contains_key(&d.ask)).map(|(id, _)| *id);
+    fn door_into(&mut self, cycle: &mut Cycle, conn_name: &str, d: DoorEvent) {
+        // Record the door answer on the trade connection (newest first, up to 64 items) for `TradeShell::value`.
+        let mut item = json!({ "ask": d.ask, "status": d.status });
+        if let Some(f) = &d.filled {
+            item["filled"] = json!(f);
+        }
+        if let Some(r) = &d.reason {
+            item["reason"] = json!(r);
+        }
+        let entry = self.trade_answers.entry(conn_name.to_string()).or_insert_with(|| (vec![], self.now));
+        entry.0.insert(0, item);
+        entry.0.truncate(64);
+        entry.1 = self.now;
+
+        let recorded = (!d.ask.is_empty())
+            .then(|| self.instances.iter().find(|(_, inst)| inst.asks.contains_key(&d.ask)).map(|(id, _)| *id))
+            .flatten();
         // A save from before the record of asks: the block that waits on it, or the `if` whose branch switch asked for this close.
-        let owner = recorded.or_else(|| self.instances.iter().find_map(|(id, inst)| (owning_block(&inst.mission, &d.ask).is_some() || inst.mission.closes.contains_key(&d.ask)).then_some(*id)));
+        let owner = recorded.or_else(|| {
+            (!d.ask.is_empty()).then(|| {
+                self.instances
+                    .iter()
+                    .find_map(|(id, inst)| (owning_block(&inst.mission, &d.ask).is_some() || inst.mission.closes.contains_key(&d.ask)).then_some(*id))
+            }).flatten()
+        });
         let Some(mission) = owner else {
+            // Unsolicited fill (no ask made, carrying coin + side + filled): still changes the holding.
+            if let (Some(filled), Some(coin), Some(side)) = (&d.filled, &d.coin, &d.side) {
+                if let Some((&m_id, inst)) = self.instances.iter_mut().next() {
+                    let fill_id = if d.ask.is_empty() { d.id.clone() } else { d.ask.clone() };
+                    inst.fills.insert(fill_id, Fill { side: side.clone(), filled: filled.clone(), coin: coin.clone(), block: String::new(), block_id: None });
+                    cycle.notes.push(format!("unsolicited fill on {coin} ({side} {filled}) recorded in mission {m_id}"));
+                    return;
+                }
+            }
             cycle.notes.push(format!("{} answered {:?}, and no block waits on that answer: no ask of a mission has that id", d.ask, d.status));
-            return cycle;
+            return;
         };
         let side = match self.instances[&mission].asks.get(&d.ask) {
             Some(open) => open.side.clone(),
@@ -646,7 +753,6 @@ impl Program {
             cycle.notes.push(format!("{} answered {:?}: no block waits on it now; its fill is recorded", d.ask, d.status));
         }
         cycle.replies.push(Reply::Door { ask: d.ask, status: d.status, filled: d.filled, reason: d.reason });
-        cycle
     }
 
     fn mission(&mut self, m: MissionEvent) -> Cycle {
@@ -721,7 +827,7 @@ impl Program {
         let (scout_down, agent) = (cycle.scout_down, cycle.agent.clone());
         if let Some(call) = agent.as_ref().filter(|call| !self.instances.contains_key(&call.mission)) {
             let tool = crate::channel::name_of(call.tool);
-            outbox.push(Ask { id: format!("scout.{}.{tool}.{}", cycle.event, call.mission), mission: call.mission, block: "-".into(), block_id: None, to: To::Scout, body: crate::channel::missing_mission(call) });
+            outbox.push(Ask { id: format!("scout.{}.{tool}.{}", cycle.event, call.mission), mission: call.mission, block: "-".into(), block_id: None, to: TO_SCOUT.into(), body: crate::channel::missing_mission(call) });
         }
         for inst in self.instances.values_mut() {
             let before = crate::profile::span("clone", || inst.mission.clone());
@@ -762,7 +868,7 @@ impl Program {
                     }
                 }
                 let tool = crate::channel::name_of(call.tool);
-                outbox.push(Ask { id: format!("scout.{}.{tool}.{}", cycle.event, inst.mission.id), mission: inst.mission.id, block: "-".into(), block_id: None, to: To::Scout, body: made.body });
+                outbox.push(Ask { id: format!("scout.{}.{tool}.{}", cycle.event, inst.mission.id), mission: inst.mission.id, block: "-".into(), block_id: None, to: TO_SCOUT.into(), body: made.body });
             }
             let passed = crate::profile::span("pass", || group::pass(&self.file, &self.tree, &self.programs, &mut inst.mission, &step));
             let line_start = lines.len();
@@ -808,17 +914,68 @@ impl Program {
                 }
                 let out_block = copy.map_or_else(|| number.clone(), |w| format!("{number}@{w}"));
                 let id = format!("{}.no_stop.{}.{coin}", cycle.event, inst.mission.id);
-                outbox.push(Ask { id: format!("journal.{id}"), mission: inst.mission.id, block: out_block.clone(), block_id: Some(key.to_string()), to: To::Journal, body: body.clone() });
+                outbox.push(Ask { id: format!("journal.{id}"), mission: inst.mission.id, block: out_block.clone(), block_id: Some(key.to_string()), to: TO_JOURNAL.into(), body: body.clone() });
                 if !scout_down {
-                    outbox.push(Ask { id: format!("scout.{id}"), mission: inst.mission.id, block: out_block, block_id: Some(key.to_string()), to: To::Scout, body });
+                    outbox.push(Ask { id: format!("scout.{id}"), mission: inst.mission.id, block: out_block, block_id: Some(key.to_string()), to: TO_SCOUT.into(), body });
                 }
                 cycle.notes.push(message);
             }
             for (i, body) in cycle.missed_rounds.iter().enumerate() {
                 let connection = body["content"]["connection"].as_str().unwrap_or_default().to_string();
-                outbox.push(Ask { id: format!("journal.{}.connection.missed.{}.{connection}.{i}", cycle.event, inst.mission.id), mission: inst.mission.id, block: connection, block_id: None, to: To::Journal, body: body.clone() });
+                outbox.push(Ask { id: format!("journal.{}.connection.missed.{}.{connection}.{i}", cycle.event, inst.mission.id), mission: inst.mission.id, block: connection, block_id: None, to: TO_JOURNAL.into(), body: body.clone() });
             }
-            outbox.extend(passed.outbox);
+            let mut modified_notes = vec![];
+            let mut kept_asks = vec![];
+            for mut ask in passed.outbox {
+                if is_door_to(&ask.to) {
+                    if let Some(conn) = self.connections.get(&ask.to) {
+                        if !conn.modifiers.out_mods.is_empty() {
+                            if let Some(asked) = ask.body.get("order").cloned() {
+                                let mut view = crate::shell::ShellView::for_connection(&self.file, &self.tree, &self.programs, &self.connections, cycle.now);
+                                view.names = Some(&names);
+                                match connection::apply_modifiers(&conn.modifiers.out_mods, &view, asked.clone(), &mut cycle.notes, &ask.to, "out")
+                                    .and_then(|sent| {
+                                        block::order::numbers_only_changed(&asked, &sent)?;
+                                        block::order::validate_composer_order(&sent)?;
+                                        block::order::validate_resolved(&sent)?;
+                                        Ok(sent)
+                                    }) {
+                                    Ok(sent) => {
+                                        if sent != asked {
+                                            ask.body["order"] = sent.clone();
+                                            modified_notes.push(Ask {
+                                                id: format!("journal.{}.order.modified.{}", cycle.event, ask.id),
+                                                mission: ask.mission,
+                                                block: ask.block.clone(),
+                                                block_id: ask.block_id.clone(),
+                                                to: TO_JOURNAL.into(),
+                                                body: json!({
+                                                    "type": "order.modified",
+                                                    "content": {
+                                                        "block": ask.block,
+                                                        "id": ask.block_id,
+                                                        "connection": ask.to,
+                                                        "ask": ask.id,
+                                                        "asked": asked,
+                                                        "sent": sent,
+                                                    }
+                                                }),
+                                            });
+                                        }
+                                    }
+                                    Err(why) => {
+                                        cycle.notes.push(format!("{} out modifier error: {why}", ask.to));
+                                        continue;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                kept_asks.push(ask);
+            }
+            outbox.extend(kept_asks);
+            outbox.extend(modified_notes);
             close_failed.extend(passed.close_failed);
             cycle.notes.extend(passed.trace);
         }
@@ -869,11 +1026,23 @@ impl Program {
         view.snapshot = Some(snapshot);
         view.coins = Some(coins);
         view.answers = Some(&self.answers);
+        view.trade_answers = Some(&self.trade_answers);
         view.missed = Some(missed);
         view.each_over = Some(&self.each_over);
         view.outside_reads = Some(&self.outside_reads);
         for (name, shell) in &self.conn_shells {
-            if let Some(v) = shell.value(&view, None) {
+            if let Some(mut v) = shell.value(&view, None) {
+                if let Some(conn) = self.connections.get(name) {
+                    if !conn.modifiers.in_mods.is_empty() {
+                        let mut mview = crate::shell::ShellView::for_connection(&self.file, &self.tree, &self.programs, &self.connections, now);
+                        mview.names = Some(&out);
+                        if let Ok(modified) = connection::apply_modifiers(&conn.modifiers.in_mods, &mview, v, &mut Vec::new(), name, "in") {
+                            v = modified;
+                        } else {
+                            continue;
+                        }
+                    }
+                }
                 out.insert(name.clone(), v);
             }
         }
@@ -957,7 +1126,7 @@ impl Program {
     }
 
     fn save(&self, outbox: &[Ask]) -> Json {
-        serde_json::to_value(SaveRef { version: 2, missions: &self.instances, posted: &self.posted, now: self.now, outbox, answers: &self.answers, closed: &self.rounds.closed }).expect("serializing the save must succeed; trap rather than overwrite the last good save")
+        serde_json::to_value(SaveRef { version: 2, missions: &self.instances, posted: &self.posted, now: self.now, outbox, answers: &self.answers, trade_answers: &self.trade_answers, closed: &self.rounds.closed }).expect("serializing the save must succeed; trap rather than overwrite the last good save")
     }
 }
 
@@ -1074,7 +1243,7 @@ fn refusals(tree: &Tree<Node>, conn_shells: &BTreeMap<String, Box<dyn crate::she
 /// the coin it trades (its copy's word, after the `@` of the block's key); the asks whose deadline passed are unknown, and the
 /// closes tried again under a new id are superseded. A door answer is matched against this record (order rule 10).
 fn record_asks(inst: &mut Instance, passed: &group::Passed, file: &Json, tree: &Tree<Node>) {
-    for ask in passed.outbox.iter().filter(|a| a.to == To::Door) {
+    for ask in passed.outbox.iter().filter(|a| is_door_to(&a.to)) {
         let side = match ask.body.pointer("/order/side").and_then(Json::as_str) {
             Some(side) => side.to_string(),
             None if ask.body.get("close").is_some() => "sell".to_string(),

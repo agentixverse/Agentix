@@ -67,53 +67,63 @@
       "properties": {
         "kind": {
           "type": "string",
-          "const": "door",
-          "description": "From the door: the state of an action a block asked for."
+          "const": "connection",
+          "description": "From a connection: a door answer, a scout tool call, or a mission event."
         },
         "id": {
           "type": "string",
           "minLength": 1,
-          "description": "The event's id. An ask's id is made from it (runtime rule 8)."
+          "description": "The event's id."
         },
-        "ask": {
+        "connection": {
           "type": "string",
           "minLength": 1,
-          "description": "The id of the ask this answers."
+          "description": "The connection that carries this message (a trade connection, `scout`, or `mission`)."
         },
-        "status": {
+        "way": {
           "type": "string",
-          "enum": [
-            "refused",
-            "sent",
-            "unknown",
-            "resting",
-            "done",
-            "failed"
+          "const": "in"
+        },
+        "time": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Milliseconds since the epoch."
+        },
+        "body": {
+          "description": "The message body."
+        },
+        "error": {
+          "description": "The thread's error, in place of body.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "code": {
+              "type": "string"
+            },
+            "ask": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "message"
           ],
-          "description": "The action's state, as the door has it."
-        },
-        "filled": {
-          "description": "How much has filled, in the base's smallest unit.",
-          "type": "string",
-          "pattern": "^[0-9]+$"
-        },
-        "trade": {
-          "description": "The trade's id, once the door gives one.",
-          "type": "string"
-        },
-        "reason": {
-          "description": "Why, when refused or failed.",
-          "type": "string"
+          "additionalProperties": false
         }
       },
       "required": [
         "kind",
         "id",
-        "ask",
-        "status"
+        "connection"
       ],
       "additionalProperties": false,
-      "title": "door"
+      "title": "connection"
     },
     {
       "type": "object",
@@ -165,49 +175,6 @@
       "properties": {
         "kind": {
           "type": "string",
-          "const": "agent",
-          "description": "From the scout, through one of its four block tools."
-        },
-        "id": {
-          "type": "string",
-          "minLength": 1,
-          "description": "The event's id. An ask's id is made from it (runtime rule 8)."
-        },
-        "mission": {
-          "type": "integer",
-          "minimum": -9007199254740991,
-          "maximum": 9007199254740991,
-          "description": "The mission it acts in."
-        },
-        "tool": {
-          "type": "string",
-          "enum": [
-            "select",
-            "read",
-            "fill",
-            "set"
-          ],
-          "description": "One of the four block tools."
-        },
-        "input": {
-          "description": "The tool's input."
-        }
-      },
-      "required": [
-        "kind",
-        "id",
-        "mission",
-        "tool",
-        "input"
-      ],
-      "additionalProperties": false,
-      "title": "agent"
-    },
-    {
-      "type": "object",
-      "properties": {
-        "kind": {
-          "type": "string",
           "const": "edit",
           "description": "From the user, in the app: the same four tools, by hand."
         },
@@ -245,34 +212,6 @@
       ],
       "additionalProperties": false,
       "title": "edit"
-    },
-    {
-      "type": "object",
-      "properties": {
-        "kind": {
-          "type": "string",
-          "const": "mission",
-          "description": "From the host, on the strategy's explore schedule: start a mission."
-        },
-        "id": {
-          "type": "string",
-          "minLength": 1,
-          "description": "The event's id. An ask's id is made from it (runtime rule 8)."
-        },
-        "mission": {
-          "type": "integer",
-          "minimum": -9007199254740991,
-          "maximum": 9007199254740991,
-          "description": "The new mission's id, minted by the host."
-        }
-      },
-      "required": [
-        "kind",
-        "id",
-        "mission"
-      ],
-      "additionalProperties": false,
-      "title": "mission"
     }
   ],
   "title": "An event",
