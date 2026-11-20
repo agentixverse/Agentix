@@ -6,7 +6,7 @@ import type { Manifest } from "../threads/manifest";
 import { finishWindDown, openMissionsOf, windDown } from "./winding";
 import { Refusal } from "../tradespace/errors";
 import { threadFor } from "../trading/door";
-import { byHash, installedRelease } from "../threads/releases";
+import { byHash, installedRelease, installedReleases } from "../threads/releases";
 import { CheckAnswer, composerCheck } from "../composer/wasm";
 import { installedSurface } from "../composer/surface";
 import { type Cel, DEFAULT_ENTRY, type Block, type Entry, Read, StoredBlock, StoredEntry, type Values } from "./blocks";
@@ -38,7 +38,7 @@ export function readVersion(db: Database, id: number) {
 }
 
 /** Every installed thread's release, which is what a sector can offer a strategy. */
-export const installedThreads = (db: Database) => rows(z.object({ name: z.string() }), db.query("SELECT name FROM thread_registry WHERE state = 'installed'").all()).flatMap((n) => installedRelease(db, n.name) ?? []);
+export const installedThreads = (db: Database) => installedReleases(db);
 
 /** A template must yield an entry and an exit, or there is nothing safe to run. */
 export function createTemplate(db: Database, c: { command_id: string; name: string; blocks: Block[]; entry?: Entry; values?: Defaults; needs?: Needs }) {

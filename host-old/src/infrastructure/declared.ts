@@ -24,8 +24,11 @@ const zodCheck =
 
 const ajv = new Ajv2020({ strict: false, allErrors: false });
 const compiled = new Map<string, ValidateFunction>();
+const checkedByObj = new WeakMap<object, Check>();
 /** A manifest's JSON Schema, as a check. A schema that doesn't compile refuses everything, saying so. */
 export function schemaCheck(schema: object): Check {
+  const hit = checkedByObj.get(schema);
+  if (hit) return hit;
   const key = JSON.stringify(schema);
   let v = compiled.get(key);
   if (!v) {
@@ -33,12 +36,16 @@ export function schemaCheck(schema: object): Check {
       v = ajv.compile(schema);
     } catch (error) {
       const why = `its schema doesn't compile: ${error instanceof Error ? error.message : String(error)}`;
-      return () => why;
+      const fn: Check = () => why;
+      checkedByObj.set(schema, fn);
+      return fn;
     }
     compiled.set(key, v);
   }
   const validate = v;
-  return (value) => (validate(value) ? null : `${validate.errors?.[0]?.instancePath || "/"} ${validate.errors?.[0]?.message ?? "doesn't fit"}`);
+  const fn: Check = (value) => (validate(value) ? null : `${validate.errors?.[0]?.instancePath || "/"} ${validate.errors?.[0]?.message ?? "doesn't fit"}`);
+  checkedByObj.set(schema, fn);
+  return fn;
 }
 
 /** The host's own rooms. */

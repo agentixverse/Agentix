@@ -366,14 +366,27 @@ export function createHost(config: Config, deps: Deps = {}) {
     const t = d.query("SELECT state, setup, version_id FROM tests WHERE id = ?").get(id) as { state: string; setup: string; version_id: number };
     if (t.state !== "queued") return; // delivered twice, or cancelled: nothing to do
     moveTest(d, id, "queued", "running");
-    const cancelled = () => (d.query("SELECT state FROM tests WHERE id = ?").get(id) as { state: string }).state === "cancelled";
+    const cancelled = () => stopRequested || !db || (d.query("SELECT state FROM tests WHERE id = ?").get(id) as { state: string }).state === "cancelled";
     try {
       const setup = readSetup(t.setup);
-      const batch = await prepareBatch(d, sb, cel, setup, readVersion(d, t.version_id)!);
+      let stopWatch: ReturnType<typeof setInterval> | null = null;
+      const untilCancelled = new Promise<never>((_, reject) => {
+        stopWatch = setInterval(() => {
+          if (cancelled()) reject(new Error("cancelled"));
+        }, 100);
+      });
+      untilCancelled.catch(() => {});
+      let batch: Awaited<ReturnType<typeof prepareBatch>>;
+      try {
+        batch = await Promise.race([prepareBatch(d, sb, cel, setup, readVersion(d, t.version_id)!, cancelled), untilCancelled]);
+      } finally {
+        if (stopWatch) clearInterval(stopWatch);
+      }
       if (cancelled()) return;
       const report = await runInSandbox({ id, batch, sandboxes: sb, cel, cancelled });
       if (!cancelled()) moveTest(d, id, "running", "done", { report });
     } catch (error) {
+      if (stopRequested || !db) return;
       const still = (d.query("SELECT state FROM tests WHERE id = ?").get(id) as { state: string }).state;
       if (still === "running") moveTest(d, id, "running", "failed", { reason: (error as Error).message });
     }

@@ -154,13 +154,16 @@ export function measuredCosts(db: Database, thread: string, assets: AssetList): 
 }
 
 /** Everything a test can read, read here, so its sandbox needs no way out. Touches nothing it reads from. */
-export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask" | "instrument" | "statementOf">, cel: Pick<Cel, "checked" | "checkedEntry">, setup: TestSetup, version: { blocks: Block[]; entry: Entry; defaults: Defaults; needs: Needs }): Promise<Batch> {
+export async function prepareBatch(db: Database, sandboxes: Pick<Sandboxes, "ask" | "instrument" | "statementOf">, cel: Pick<Cel, "checked" | "checkedEntry">, setup: TestSetup, version: { blocks: Block[]; entry: Entry; defaults: Defaults; needs: Needs }, cancelled?: () => boolean): Promise<Batch> {
   const manifest = byHash(db, setup.release_hash)?.manifest;
   if (!manifest) throw new Error(`no release ${setup.release_hash}`);
   const opens = readTrade(setup.trade);
   const assets = opens.ticket.assets;
   const scope = { release_hash: setup.release_hash, thread: setup.thread, orb_id: 0, sector_id: 0 };
-  const askThread = (tool: string, input: unknown) => sandboxes.ask(scope, tool, input);
+  const askThread = (tool: string, input: unknown) => {
+    if (cancelled?.()) throw new Error("cancelled");
+    return sandboxes.ask(scope, tool, input);
+  };
 
   // The rules a venue would hold it to. A thread with none can't be tested as a venue.
   if (!manifest.capabilities.instruments) throw new Error(`${setup.thread} declares no instruments, so there are no rules to test against`);

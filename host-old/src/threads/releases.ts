@@ -23,26 +23,41 @@ export type Release = {
   state: ReleaseState;
 };
 
-type Row = Omit<Release, "manifest" | "scan"> & { manifest: string; scan: string | null };
-const COLUMNS = "id, hash, name, version, manifest, scan, trusted_by, state";
-const decode = (r: Row): Release => ({
-  ...r,
-  manifest: parseStored(JSON.parse(r.manifest)),
-  scan: r.scan ? (JSON.parse(r.scan) as ScanReport) : null,
-});
+type MetaRow = Omit<Release, "manifest" | "scan"> & { scan: string | null };
+const META_COLUMNS = "id, hash, name, version, scan, trusted_by, state";
+// A release's hash is its content hash, so its manifest never changes. Caching avoids re-parsing and
+// re-validating large manifests (e.g. indicators' 277 KB agx.json) on every room/tool lookup. The stored
+// text is compared too, so a row whose hash isn't its content (a hand-made one) never reads another's manifest.
+const manifestCache = new Map<string, { raw: string; manifest: Manifest }>();
+function decodeMeta(db: Database, r: MetaRow): Release {
+  const raw = (db.query("SELECT manifest FROM thread_registry WHERE id = ?").get(r.id) as { manifest: string }).manifest;
+  let manifest = manifestCache.get(r.hash)?.raw === raw ? manifestCache.get(r.hash)!.manifest : undefined;
+  if (!manifest) {
+    manifest = parseStored(JSON.parse(raw));
+    manifestCache.set(r.hash, { raw, manifest });
+  }
+  return {
+    ...r,
+    manifest,
+    scan: r.scan ? (JSON.parse(r.scan) as ScanReport) : null,
+  };
+}
 
 export const listReleases = (db: Database) =>
-  (db.query(`SELECT ${COLUMNS} FROM thread_registry ORDER BY name, id`).all() as Row[]).map(decode);
+  (db.query(`SELECT ${META_COLUMNS} FROM thread_registry ORDER BY name, id`).all() as MetaRow[]).map((r) => decodeMeta(db, r));
 
 export function byHash(db: Database, hash: string): Release | null {
-  const r = db.query(`SELECT ${COLUMNS} FROM thread_registry WHERE hash = ?`).get(hash) as Row | null;
-  return r && decode(r);
+  const r = db.query(`SELECT ${META_COLUMNS} FROM thread_registry WHERE hash = ?`).get(hash) as MetaRow | null;
+  return r && decodeMeta(db, r);
 }
 
 export function installedRelease(db: Database, name: string): Release | null {
-  const r = db.query(`SELECT ${COLUMNS} FROM thread_registry WHERE name = ? AND state = 'installed'`).get(name) as Row | null;
-  return r && decode(r);
+  const r = db.query(`SELECT ${META_COLUMNS} FROM thread_registry WHERE name = ? AND state = 'installed'`).get(name) as MetaRow | null;
+  return r && decodeMeta(db, r);
 }
+
+export const installedReleases = (db: Database): Release[] =>
+  (db.query(`SELECT ${META_COLUMNS} FROM thread_registry WHERE state = 'installed'`).all() as MetaRow[]).map((r) => decodeMeta(db, r));
 
 export type Files = Record<string, Uint8Array>;
 export const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
