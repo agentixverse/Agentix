@@ -1,7 +1,7 @@
 # Notes: plan-8.2a   (owner: Worker 5)
 
 ## Now
-Milestone: P1 writing the report. Next action: write context/reports/8.2a.md and report STOP. Uncommitted: this notes file and the report. Open questions: none. Helper not called.
+Milestone: P1 STOP. Next action: wait. Uncommitted: context/reports/8.2a.md, this notes file, the one-line Q6 edit in context/reports/7.2b.md, and the helper line in context/workers/notes/plan-7.2b-7.3.md. Open questions: none.
 
 ## Facts found
 - HEAD `1395b12`. expectations.mdx:71-81 rules 1-11. Measures table :42-48. Host defaults :59-67. Open: resting orders, :115.
