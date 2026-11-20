@@ -763,4 +763,13 @@ export const MIGRATIONS: Migration[] = [
       if (!db.query("SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'mission_closed_stays'").get()) throw new Error("mission_closed_stays is missing");
     },
   },
+  {
+    id: "0028-drop-managers",
+    sql: `DROP TABLE IF EXISTS managers;`,
+    verify(db) {
+      if (db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'managers'").get()) {
+        throw new Error("managers table still exists");
+      }
+    },
+  },
 ];

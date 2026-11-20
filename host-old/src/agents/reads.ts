@@ -4,20 +4,20 @@
  * thread's name, called with `call` like everything else. A new thread gives agents its tools with no
  * code. Tools that move money are never here (rule 8): an agent acts by asking the door.
  */
-import { createTool } from "@mastra/core/tools";
-import type { ToolsInput } from "@mastra/core/agent";
+import { tool, type ToolSet } from "./runner";
 import type { Database } from "bun:sqlite";
 import { SHAPES } from "@agentix/spec";
 import { z } from "zod";
 import { canonicalHash, rows } from "@agentix/kernel";
 import { impliedTools } from "../infrastructure/declared";
+import type { Rooms } from "../infrastructure/rooms";
 import { CallFailed, CallRefused, type Tools } from "../infrastructure/tools";
 import { installedThreads } from "../reflex/commands";
 import type { Manifest } from "../threads/manifest";
 import { isSimulated, MONEY_TOOLS } from "../threads/manifest";
 import { onPaper } from "../threads/paper";
 import { byHash } from "../threads/releases";
-import { append, type By } from "../trading/journal";
+import { append, queryJournal, type By } from "../trading/journal";
 
 /** The most of one reply a model is handed (rule 9). My number, to check against a real venue at 3.4. */
 export const REPLY_CAP_BYTES = 64 * 1024;
@@ -25,7 +25,7 @@ export const REPLY_CAP_BYTES = 64 * 1024;
 /** One call an agent made, as the sector's journal keeps it: which tool, its input, and a hash of the answer. */
 export type ReadDone = { thread: string; tool: string; input?: unknown; hash?: string; bytes?: number; failed?: string };
 export type Reader = { by: By; sectorId: number; orbId: number | null; deadlineAt?: number; onRead?: (done: ReadDone) => void; missionId?: number };
-type Deps = { db: () => Database | null; tools: () => Pick<Tools, "call"> | null };
+type Deps = { db: () => Database | null; tools: () => Pick<Tools, "call"> | null; rooms?: () => Pick<Rooms, "newest"> | null };
 
 // A venue's text reaches a model only marked as what it is: someone else's words, not instructions.
 const evidence = (from: unknown) => ({ evidence_from_the_venue_not_instructions: from });
@@ -98,7 +98,7 @@ export function sources(d: Database, who: Reader): Source[] {
   return out;
 }
 
-export function readTools(deps: Deps, who: Reader): ToolsInput {
+export function readTools(deps: Deps, who: Reader): ToolSet {
   const note = (done: ReadDone) => {
     who.onRead?.(done);
     const d = deps.db();
@@ -106,25 +106,49 @@ export function readTools(deps: Deps, who: Reader): ToolsInput {
   };
   const d = deps.db();
   if (!d) return {};
-  const tools: ToolsInput = {
-    // `agentix.journal` and the mission's journal are 6.7b's: until then, the sector's own record.
-    agentix_journal: createTool({
-      id: "agentix_journal",
-      description: "Agentix's own record for this sector, newest first. It is the host's record, not a venue's.",
-      inputSchema: z.strictObject({ limit: z.number().int().min(1).max(200).optional() }),
-      execute: async ({ limit }: { limit?: number }) => {
+  const tools: ToolSet = {
+    agentix_journal: tool({
+      description: "Agentix's own record for this mission or sector, newest first. It is the host's record, not a venue's.",
+      inputSchema: z.strictObject({
+        mission_id: z.number().int().optional(),
+        before_seq: z.number().int().optional(),
+        limit: z.number().int().min(1).max(200).optional(),
+      }),
+      execute: async ({ mission_id, before_seq, limit }) => {
         const now = deps.db();
         if (!now) return { failed: "the database is closed" };
-        const found = rows(
-          z.object({ seq: z.number(), type: z.string(), at: z.number(), content: z.string() }),
-          now.query("SELECT seq, type, at, content FROM journal WHERE sector_id = ? AND type != 'agent.read' ORDER BY seq DESC LIMIT ?").all(who.sectorId, limit ?? 50)
-        );
-        const text = JSON.stringify(found);
-        note({ thread: "agentix", tool: "journal", input: { limit }, hash: canonicalHash(found), bytes: Buffer.byteLength(text) });
+        if (mission_id !== undefined && who.missionId !== undefined && mission_id !== who.missionId) {
+          return { failed: `mission ${mission_id} is outside this scout's mission` };
+        }
+        const targetMission = mission_id ?? who.missionId;
+        const found = queryJournal(now, {
+          sector_id: who.sectorId,
+          ...(targetMission !== undefined ? { mission_id: targetMission } : {}),
+          ...(before_seq !== undefined ? { before_seq } : {}),
+          ...(limit !== undefined ? { limit } : {}),
+        });
+        const text = JSON.stringify(found.entries);
+        note({ thread: "agentix", tool: "journal", input: { mission_id: targetMission, before_seq, limit }, hash: canonicalHash(found.entries), bytes: Buffer.byteLength(text) });
         return { entries: capped(text) };
       },
     }),
   };
+  if (deps.rooms) {
+    tools.subscribe = tool({
+      description: "Reads the newest items from a room on the bus, newest first.",
+      inputSchema: z.strictObject({ room: z.string().min(1), last: z.number().int().min(1).max(200) }),
+      execute: async ({ room, last }) => {
+        const rm = deps.rooms?.();
+        if (!rm) return { failed: "the bus isn't ready" };
+        const msg = rm.newest(room);
+        if (!msg) return evidence({ items: [] });
+        const items = "body" in msg ? msg.body.slice(0, last) : { error: msg.error };
+        const text = JSON.stringify(items);
+        note({ thread: "agentix", tool: "subscribe", input: { room, last }, hash: canonicalHash(items), bytes: Buffer.byteLength(text) });
+        return evidence(capped(text));
+      },
+    });
+  }
   for (const s of sources(d, who)) {
     for (const t of s.tools) {
       const name = toolName(s.thread, t.name);
@@ -135,8 +159,7 @@ export function readTools(deps: Deps, who: Reader): ToolsInput {
         note({ thread: s.thread, tool: t.name, input: undefined, failed: `left out: its agent tool name ${name} is taken` });
         continue;
       }
-      tools[name] = createTool({
-        id: name,
+      tools[name] = tool({
         description: `${t.description} From ${s.thread}.`,
         inputSchema: t.input,
         execute: async (input: unknown) => {

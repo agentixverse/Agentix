@@ -17,11 +17,10 @@ import { discoverReleases } from "../threads/releases";
 import { createCel, DEFAULT_ENTRY, type Block, type Cel, type Entry } from "../reflex/blocks";
 import { acceptBalances, acceptPosition, markOutsideCare, noticeSilence, statementHeard } from "../reflex/reconcile";
 import { createReflex, type Reflex } from "../reflex/reflex";
-import { createManagers, type Managers } from "../agents/managers";
+import { createMissionScouts, createScout, noModel, type MissionScouts } from "../agents/scout";
 import { toModel } from "../agents/model";
 import { readTools } from "../agents/reads";
 import { intervalMs } from "../reflex/bars";
-import { createScout, noModel } from "../agents/scout";
 import { moveTest, prepareBatch, readSetup, runInSandbox } from "../reflex/studio";
 import { createOfficer, type Officer } from "../agents/compliance";
 import { createRunner } from "../agents/runner";
@@ -103,7 +102,7 @@ export function createHost(config: Config, deps: Deps = {}) {
   let reflex: Reflex | null = null;
   let officer: Officer | null = null;
   let valuation_: Valuation | null = null;
-  let managers: Managers | null = null;
+  let managers: MissionScouts | null = null;
   let bus: Bus | null = null;
   let stopClock: (() => void) | null = null;
   let rooms: Rooms | null = null;
@@ -187,8 +186,8 @@ export function createHost(config: Config, deps: Deps = {}) {
     trading = createTrading({ db: () => db, sandboxes: sb, log, callTimeoutMs: deps.callTimeoutMs, sweepMs: deps.sweepMs, drainMs: config.drainMs, valuation, evaluate, dataDir: config.dataDir });
     const t = trading;
     const model = toModel(config.model);
-    const runner = createRunner({ model, dataDir: config.dataDir, ...(deps.agentBudgetPerHour !== undefined ? { budgetPerHour: deps.agentBudgetPerHour } : {}) });
-    const mg = createManagers({ db: () => db, runner, sandboxes: sb, tools: () => tools, trading: t, log });
+    const runner = createRunner({ model, ...(deps.agentBudgetPerHour !== undefined ? { budgetPerHour: deps.agentBudgetPerHour } : {}) });
+    const mg = createMissionScouts({ db: () => db, runner, tools: () => tools, rooms: () => rooms, log });
     managers = mg;
     const off = createOfficer({ db: () => db, runner, sandboxes: sb, tools: () => tools, valuation, log, ...(deps.reviewEveryMs !== undefined ? { reviewEveryMs: deps.reviewEveryMs } : {}) });
     officer = off;
@@ -199,7 +198,7 @@ export function createHost(config: Config, deps: Deps = {}) {
       evaluate,
       dataDir: config.dataDir,
       log,
-      judge: model ? createScout(model, config.scoutMs, (s, onRead, deadlineAt) => readTools({ db: () => db, tools: () => tools }, { by: { kind: "scout" }, sectorId: s.sector_id, orbId: s.orb_id, deadlineAt, onRead })) : noModel,
+      judge: model ? createScout(model, config.scoutMs, (s, onRead, deadlineAt) => readTools({ db: () => db, tools: () => tools, rooms: () => rooms }, { by: { kind: "scout" }, sectorId: s.sector_id, orbId: s.orb_id, deadlineAt, onRead })) : noModel,
       venueOf: (dep) => threadForOrb(db!, dep.orb_id).name,
       readBars: async (dep, from, to) => {
         const d = db!;
@@ -290,7 +289,6 @@ export function createHost(config: Config, deps: Deps = {}) {
     const recoverers: Recoverer[] = [
       { name: "actions", run: () => t.recover() },
       { name: "signals", run: () => r.recover() },
-      { name: "managers", run: (x: Database) => mg.recover(x) },
       {
         name: "issues",
         // What stood when the host went down still needs you.

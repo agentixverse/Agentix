@@ -10,11 +10,9 @@
     "check": "tsc --noEmit"
   },
   "dependencies": {
+    "@agentix/harness": "workspace:*",
     "@agentix/kernel": "workspace:*",
     "@agentix/spec": "workspace:*",
-    "@mastra/core": "1.78.0",
-    "@mastra/libsql": "1.26.2",
-    "@mastra/memory": "1.38.0",
     "ajv": "8.17.1",
     "bunqueue": "2.9.21",
     "workerd": "1.20260817.1",

@@ -1,10 +1,18 @@
-// Agentix is local-first. Mastra reports usage to a third party unless told not to, so this is
-// set before any agent exists. It is read when an event would be sent, so here is early enough.
-process.env.MASTRA_TELEMETRY_DISABLED = "1";
-
+import type { ModelSpec } from "@agentix/harness";
 import type { ModelConfig } from "../infrastructure/config";
 
-/** The model as Mastra takes it: a router string, or an OpenAI-compatible endpoint. */
-export type Model = string | { id: `${string}/${string}`; url?: string; apiKey?: string };
+export type Model = ModelSpec;
 
-export const toModel = (m: ModelConfig): Model | null => (m === null ? null : m.url || m.apiKey ? m : m.id);
+const OPENAI_URL = "https://api.openai.com/v1";
+
+/** Maps config's `provider/model` into an OpenAI-compatible endpoint spec. */
+export function toModel(m: ModelConfig): Model | null {
+  if (m === null) return null;
+  const url = m.url ?? OPENAI_URL;
+  const id = m.url ? m.id : m.id.slice(m.id.indexOf("/") + 1);
+  return {
+    id,
+    url,
+    ...(m.apiKey ? { apiKey: m.apiKey } : {}),
+  };
+}

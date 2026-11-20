@@ -1,15 +1,14 @@
 import type { Database } from "bun:sqlite";
-import type { ToolsInput } from "@mastra/core/agent";
-import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
 import { rows, singleFlight } from "@agentix/kernel";
 import { COUNTER_ACCOUNTS, fillsToReview, heldFor, type Issue, issueSaid, issueView, openIssues, proposeBalance, proposePosition, raiseFinding, raiseReview, reviewed, saidChat } from "../reflex/adjustments";
 import type { Tools } from "../infrastructure/tools";
 import type { Sandboxes } from "../sandbox/sandboxes";
 import { Refusal } from "../tradespace/errors";
+import { issueWindow } from "../trading/journal";
 import type { Valuation } from "../trading/valuation";
 import { readTools } from "./reads";
-import type { Runner } from "./runner";
+import { tool, type ModelMessage, type Runner, type ToolSet } from "./runner";
 
 // The compliance officer (docs/reference/laws/reconciliation.mdx#the-compliance-officer). It listens: an
 // issue opening, your chat, your rejection, and a batch of fills. It decides what looks wrong, and it
@@ -54,34 +53,30 @@ export function createOfficer(deps: {
   };
 
   const review = (sectorId: number, orbId: number | null) =>
-    createTool({
-      id: "raise_review",
+    tool({
       description: "Tells the owner something looks wrong. It blocks nothing.",
       inputSchema: z.object({ why: z.string().min(1).max(500), mission_id: z.number().optional() }),
       execute: async ({ why, mission_id }) => safe(async () => (raiseReview(db(), sectorId, { orbId, missionId: mission_id ?? null, why }), { raised: true })),
     });
 
-  function toolsFor(i: Issue): ToolsInput {
+  function toolsFor(i: Issue): ToolSet {
     const d = db();
-    const tools: ToolsInput = { raise_review: review(i.sector_id, i.orb_id), ...readTools(deps, { by: { kind: "compliance" }, sectorId: i.sector_id, orbId: i.orb_id }) };
+    const tools: ToolSet = { raise_review: review(i.sector_id, i.orb_id), ...readTools(deps, { by: { kind: "compliance" }, sectorId: i.sector_id, orbId: i.orb_id }) };
     if (i.kind === "unexplained_money") {
-      tools.propose_adjustment = createTool({
-        id: "propose_adjustment",
+      tools.propose_adjustment = tool({
         description: "Proposes an entry that clears one coin's suspense. The amount must be exactly what is in suspense, and it must cite the statement lines that explain it.",
         inputSchema: z.object({ asset: z.string(), amount: z.string().regex(/^-?\d+$/), account: z.enum(Object.keys(COUNTER_ACCOUNTS) as [keyof typeof COUNTER_ACCOUNTS]), explanation: z.string().min(1).max(1000), cites: z.array(z.string()).min(1).max(20) }),
         execute: async (p) => safe(() => proposeBalance(d, deps, i.id, p)),
       });
     }
     if (i.kind === "position_disputed") {
-      tools.propose_correction = createTool({
-        id: "propose_correction",
+      tools.propose_correction = tool({
         description: "Proposes that this trade's position moves to what the venue holds. The owner always decides this one.",
         inputSchema: z.object({ explanation: z.string().min(1).max(1000), cites: z.array(z.string()).min(1).max(20) }),
         execute: async (p) => safe(() => proposePosition(d, deps, i.id, p)),
       });
     }
-    tools.raise_finding = createTool({
-      id: "raise_finding",
+    tools.raise_finding = tool({
       description: "Stops new risk, or freezes, on this orb or sector, because something looks wrong. The owner lifts it. You never can.",
       inputSchema: z.object({ scope: z.enum(["orb", "sector"]), level: z.enum(["reduce", "freeze"]), why: z.string().min(1).max(500) }),
       execute: async (f) => safe(async () => (raiseFinding(d, i.id, f), { raised: true })),
@@ -102,8 +97,25 @@ export function createOfficer(deps: {
       if (e.type === "adjustment.rejected") return `The owner rejected your entry${c.note ? `: ${c.note}` : "."}`;
       return "This case just opened.";
     });
+    const history: ModelMessage[] = issueWindow(d, { sector_id: i.sector_id, issue_id: i.id })
+      .filter((e) => e.seq <= i.seen_seq)
+      .flatMap((e): ModelMessage[] => {
+        if (e.type === "issue.said") {
+          const c = z.object({ text: z.string() }).safeParse(e.content);
+          return c.success ? [{ role: "assistant", content: c.data.text }] : [];
+        }
+        if (e.type === "issue.chat") {
+          const c = z.object({ text: z.string() }).safeParse(e.content);
+          return c.success ? [{ role: "user", content: `The owner wrote: ${c.data.text}` }] : [];
+        }
+        if (e.type === "adjustment.rejected") {
+          const c = z.object({ note: z.string().optional() }).safeParse(e.content);
+          return c.success ? [{ role: "user", content: `The owner rejected your entry${c.data.note ? `: ${c.data.note}` : "."}` }] : [];
+        }
+        return [];
+      });
     const message = [`Case ${i.id}, ${i.kind}: ${i.summary}`, i.blocked ? `It blocks: ${i.blocked}` : "", i.orb_id !== null ? `In suspense on this orb: ${JSON.stringify(heldFor(d, i.orb_id))}` : "", ...words].filter(Boolean).join("\n");
-    const said = await deps.runner.run({ role: "compliance", sectorId: i.sector_id, instructions: INSTRUCTIONS, conversation: `issue-${i.id}`, message, tools: toolsFor(i) });
+    const said = await deps.runner.run({ role: "compliance", sectorId: i.sector_id, instructions: INSTRUCTIONS, messages: [...history, { role: "user", content: message }], tools: toolsFor(i) });
     if (said) issueSaid(d, i, said, through);
   }
 
@@ -112,7 +124,7 @@ export function createOfficer(deps: {
     const d = db();
     const batch = fillsToReview(d, sectorId, reviewEvery);
     if (!batch) return;
-    const said = await deps.runner.run({ role: "compliance", sectorId, instructions: INSTRUCTIONS, conversation: `review-${sectorId}`, message: `Fills since your last review, on this sector. Say if anything looks wrong:\n${JSON.stringify(batch.fills)}`, tools: { raise_review: review(sectorId, null) } });
+    const said = await deps.runner.run({ role: "compliance", sectorId, instructions: INSTRUCTIONS, messages: [{ role: "user", content: `Fills since your last review, on this sector. Say if anything looks wrong:\n${JSON.stringify(batch.fills)}` }], tools: { raise_review: review(sectorId, null) } });
     if (said) reviewed(d, sectorId, batch.through, said);
   }
 

@@ -27,10 +27,10 @@ packages/
                     mcp/         client · read · act
                     blocks/      registry · run
                     ports
-  harness/src/      agents/      scout · manager · compliance
+  harness/src/      agents/      scout · compliance
                     tools/       execution/ (close-mission, arm-stop) · research/ (read-thread)
                                  · compliance/ (propose-adjustment)
-                    config · memory · context · tool-authorization · ports
+                    config · runner · context · tool-authorization · ports
   tradespace/src/   user/        accounts · sectors · orbs · threads · provisioning
                     strategy/    templates · deployments · reflex (+ reflex/cel_wasm, in Go) · studio
                     trading/     engine · door · books · actions · missions · positions · sweep · kill-switch

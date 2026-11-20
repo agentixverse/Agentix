@@ -259,8 +259,8 @@ export async function acceptPosition(d: Database, sandboxes: Pick<Sandboxes, "st
   if (!s.positions) throw new ThreadUnavailable("this venue's statement says nothing about positions");
   d.transaction(() => {
     const gap = stated(d, s, m) - positionOf(d, m.id);
-    if (gap !== 0n) correctPosition(d, m, gap, accounts.platform, { why: "you accepted the venue's size" }, USER);
     liftKill(d, m.sector_id, `position_disputed:mission-${m.id}`, "you accepted the venue's size", USER, "conditionMet");
+    if (gap !== 0n) correctPosition(d, m, gap, accounts.platform, { why: "you accepted the venue's size" }, USER);
   }).immediate();
 }
 

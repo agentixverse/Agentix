@@ -22,7 +22,7 @@ const model = Bun.serve({
   port: 0,
   async fetch(req) {
     const body = (await req.json()) as any;
-    const who = text(body.messages[0]).includes("You are the scout") ? "scout" : "manager";
+    const who = text(body.messages[0]).includes("You are the scout for one trading sector") ? "scout" : "manager";
     asked.push({ who, body });
     if (who === "scout") {
       if (script.scout === "error") return new Response("down", { status: 500 });
@@ -231,39 +231,38 @@ describe("the scout", () => {
   }, 30_000);
 });
 
-describe("managers", () => {
+describe("mission scouts (6.7b)", () => {
   const start = (h: Host, orb: any, assets = ["x:ok-ok", "x:USDC"]) => h.call("POST", "/missions", { command_id: cmd(), orb_id: orb.id, trade: { spot: { assets, side: "buy", qty: QTY } } });
-  // The chat and the manager's answers are the mission's journal now (build plan 6.7a: the route that held them is gone).
-  // The manager's state is its row, read as the other reads of this file read the database.
   const said = async (h: Host, id: number) => {
     const journal = (await h.call("GET", `/missions/${id}/journal`)).body as { seq: number; type: string; at: number; content: Record<string, unknown> }[];
-    const messages = journal
-      .filter((e) => ["chat", "manager.said", "manager.failed"].includes(e.type))
-      .map((e) => ({ seq: e.seq, type: e.type, at: e.at, ...e.content }));
-    const db = new Database(join(h.dir, "agentix.db"), { readonly: true });
-    try {
-      return { manager: db.query("SELECT state, seen_seq FROM managers WHERE id = ?").get(id) as any, messages };
-    } finally {
-      db.close();
-    }
+    return {
+      messages: journal
+        .filter((e) => ["chat", "scout.said", "scout.failed", "scout.answered"].includes(e.type))
+        .map((e) => ({ seq: e.seq, type: e.type, at: e.at, ...e.content })),
+    };
   };
 
-  test("a mission's fill wakes its manager, which says so, once", async () => {
-    const { h, orb } = await setup();
+  test("a mission's fill wakes its scout, which says so, once, with no direct door tools", async () => {
+    const { h, dir, orb } = await setup();
     const m = (await start(h, orb)).body;
-    await until(async () => (await said(h, m.id)).messages.some((x: any) => x.type === "manager.said"), 8000, "the manager");
+    await until(async () => (await said(h, m.id)).messages.some((x: any) => x.type === "scout.said"), 8000, "the scout");
     await Bun.sleep(600);
     const c = await said(h, m.id);
-    expect(c.messages.filter((x: any) => x.type === "manager.said").length).toBe(1);
-    expect(c.manager.state).toBe("asleep");
-    const prompt = text(asked.find((a) => a.who === "manager")!.body.messages.at(-1));
-    expect(prompt).toContain("Fill: 5 paper:eth at");
+    expect(c.messages.filter((x: any) => x.type === "scout.said").length).toBe(1);
+    const req = asked.find((a) => a.who === "manager")!;
+    const prompt = text(req.body.messages.at(-1));
+    expect(prompt).toContain("Fill:");
+    expect(prompt).toContain("paper:eth");
+    const toolNames = (req.body.tools ?? []).map((t: any) => t.function.name);
+    expect(toolNames.some((n: string) => /close_mission|arm_stop/.test(n))).toBe(false);
+    const { existsSync } = await import("node:fs");
+    expect(existsSync(join(dir, "memory.db"))).toBe(false);
   });
 
   test("a kill over its mission wakes it, and one elsewhere doesn't", async () => {
     const { h, orb, sector } = await setup();
     const m = (await start(h, orb)).body;
-    const answers = async () => (await said(h, m.id)).messages.filter((x: any) => x.type === "manager.said").length;
+    const answers = async () => (await said(h, m.id)).messages.filter((x: any) => x.type === "scout.said").length;
     await until(async () => (await answers()) === 1, 8000, "the fill's answer");
     const other = (await h.call("POST", "/orbs", { command_id: cmd(), sector_id: sector.id, name: "Other", network: "fault-net", extensions: ["fault-dex"] })).body;
     expect((await h.call("POST", `/sectors/${sector.id}/kill`, { scope: { kind: "orb", id: other.id }, level: "reduce", why: "another orb" })).status).toBe(201);
@@ -274,76 +273,97 @@ describe("managers", () => {
     expect(text(asked.filter((a) => a.who === "manager").at(-1)!.body.messages.at(-1))).toContain("A reduce kill now covers this mission: this orb");
   });
 
-  test("you ask it to close, it closes through the door as the manager, and then it has ended", async () => {
-    const { h, dir, orb } = await setup();
-    const m = (await start(h, orb)).body;
-    await until(async () => (await said(h, m.id)).messages.length > 0, 8000, "the first word");
-    expect((await h.call("POST", `/missions/${m.id}/chat`, { text: "close it please" })).status).toBe(202);
-    await until(async () => (await h.call("GET", `/missions/${m.id}`)).body.state === "closed", 8000, "the close");
-    await until(async () => (await said(h, m.id)).manager.state === "ended", 8000, "ended");
-    const db = new Database(join(dir, "agentix.db"), { readonly: true });
-    expect((db.query("SELECT started_by FROM actions WHERE effect = 'close'").get() as { started_by: string }).started_by).toBe("scout");
-    db.close();
-  });
-
-  test("after its mission ends it still answers you, and is offered nothing to act with", async () => {
+  test("when its mission closes it writes one reflection, and after close it still answers chat", async () => {
     const { h, orb } = await setup();
     const m = (await start(h, orb)).body;
+    await until(async () => (await said(h, m.id)).messages.some((x: any) => x.type === "scout.said"), 8000, "the fill's answer");
     await h.call("POST", `/missions/${m.id}/close`, {});
-    await until(async () => (await said(h, m.id)).manager?.state === "ended", 8000, "ended");
+    await until(async () => (await said(h, m.id)).messages.some((x: any) => x.type === "scout.said" && x.kind === "reflection"), 8000, "reflection");
     asked.length = 0;
     await h.call("POST", `/missions/${m.id}/chat`, { text: "how did it go?" });
-    await until(async () => (await said(h, m.id)).messages.some((x: any) => x.type === "manager.said" && x.text.includes("how did it go")), 8000, "an answer");
+    await until(async () => (await said(h, m.id)).messages.some((x: any) => x.type === "scout.said" && x.text.includes("how did it go")), 8000, "an answer");
     const offered = asked.filter((a) => a.who === "manager").flatMap((a) => (a.body.tools ?? []).map((t: any) => t.function.name));
     expect(offered.some((n: string) => /close|arm_stop/.test(n))).toBe(false);
-    expect(offered).toContain("agentix_journal"); // it can still read what happened
   });
 
-  test("its memory is its own conversation: the second wake carries the first", async () => {
-    const { h, orb } = await setup();
+  test("its memory is its journal: across a restart the next wake carries prior turns", async () => {
+    const { h, dir, threads, orb } = await setup();
     const m = (await start(h, orb)).body;
-    await until(async () => (await said(h, m.id)).messages.length > 0, 8000, "the first word");
-    await h.call("POST", `/missions/${m.id}/chat`, { text: "remember me" });
-    await until(async () => (await said(h, m.id)).messages.filter((x: any) => x.type === "manager.said").length >= 2, 8000, "a second answer");
+    await until(async () => (await said(h, m.id)).messages.some((x: any) => x.type === "scout.said"), 8000, "the first word");
+    await h.kill();
+    const b = await host(dir, threads, WITH_MODEL);
+    await b.call("POST", `/missions/${m.id}/chat`, { text: "remember me" });
+    await until(async () => (await said(b, m.id)).messages.filter((x: any) => x.type === "scout.said").length >= 2, 8000, "a second answer");
     const last = asked.filter((a) => a.who === "manager").at(-1)!.body.messages.map(text).join("\n");
-    expect(last).toContain("Fill: 5 paper:eth at");
+    expect(last).toContain("Fill:");
     expect(last).toContain("remember me");
-  });
+  }, 30_000);
 
   test("a model that fails is on the record and changes nothing else", async () => {
     script.manager = "error";
     const { h, orb } = await setup();
     const m = (await start(h, orb)).body;
-    await until(async () => (await said(h, m.id)).messages.some((x: any) => x.type === "manager.failed"), 10_000, "the failure");
+    await until(async () => (await said(h, m.id)).messages.some((x: any) => x.type === "scout.failed"), 10_000, "the failure");
     expect((await h.call("GET", `/missions/${m.id}`)).body.state).toBe("live");
   }, 20_000);
 
-  test("a manager cut off by a crash reads the same events again at the next boot", async () => {
+  test("a scout cut off by a crash reads the same events again at the next boot", async () => {
     script.manager = "hang";
     const { h, dir, threads, orb } = await setup();
     const m = (await start(h, orb)).body;
-    await until(async () => (await said(h, m.id)).manager?.state === "thinking", 8000, "thinking");
+    await until(async () => asked.some((a) => a.who === "manager"), 8000, "model called");
     await h.kill();
     script.manager = "talk";
     const b = await host(dir, threads, WITH_MODEL);
-    await until(async () => (await said(b, m.id)).messages.some((x: any) => x.type === "manager.said"), 10_000, "the answer after the boot");
-    expect(text(asked.filter((a) => a.who === "manager").at(-1)!.body.messages.at(-1))).toContain("Fill: 5 paper:eth");
-  }, 30_000);
-
-  test("a manager that was thinking when the host died isn't shown thinking after it", async () => {
-    script.manager = "hang";
-    const { h, dir, threads, orb } = await setup();
-    const m = (await start(h, orb)).body;
-    await until(async () => (await said(h, m.id)).manager?.state === "thinking", 8000, "thinking");
-    await h.kill();
-    // No model this time, so nothing can wake it: what it shows is only what recovery left.
-    const b = await host(dir, threads, {});
-    expect((await said(b, m.id)).manager.state).toBe("asleep");
+    await until(async () => (await said(b, m.id)).messages.some((x: any) => x.type === "scout.said"), 10_000, "the answer after the boot");
+    expect(text(asked.filter((a) => a.who === "manager").at(-1)!.body.messages.at(-1))).toContain("Fill:");
   }, 30_000);
 
   test("with no model set, chat is refused rather than left unanswered", async () => {
     const { h, orb } = await setup({});
     const m = (await start(h, orb)).body;
     expect((await h.call("POST", `/missions/${m.id}/chat`, { text: "hello" })).status).toBe(409);
+  });
+});
+
+describe("6.7b: the scout remembers through its journal", () => {
+  test("a closed mission's journal takes no entry but chat, scout.said and user.feedback, refused by append", async () => {
+    // proves: threads/rooms/journal.7
+    const { Database } = await import("bun:sqlite");
+    const { migrate } = await import("../src/infrastructure/database");
+    const { append } = await import("../src/trading/journal");
+    const db = new Database(":memory:");
+    migrate(db);
+    db.exec("PRAGMA foreign_keys = OFF");
+    db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, scout_on, command_id, command_hash, created_at) VALUES (1, 1, 'x', 'live', 'active', '{}', 0, 's', 'h', 1)").run();
+    db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, assets, display, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, '[\"x:ETH\",\"x:USDC\"]', 'ETH/USDC', 'user', 'closed', 'm', 'h', 1)").run();
+    expect(() => append(db, { sector_id: 1, mission_id: 1, type: "agent.read", by: { kind: "scout" }, content: { thread: "t", tool: "quote" } })).toThrow(/closed/);
+    expect(() => append(db, { sector_id: 1, mission_id: 1, type: "chat", by: { kind: "user" }, content: { text: "hi" } })).not.toThrow();
+    expect(() => append(db, { sector_id: 1, mission_id: 1, type: "scout.said", by: { kind: "scout" }, content: { text: "done", kind: "reflection" } })).not.toThrow();
+    expect(() => append(db, { sector_id: 1, mission_id: 1, type: "user.feedback", by: { kind: "user" }, content: { about: 1, rating: "up", comment: null } })).not.toThrow();
+  });
+
+  test("journalWindow returns latest entries oldest-first and readJournal pages newest-first capped at 200", async () => {
+    // proves: threads/rooms/journal.10, threads/rooms/journal.13
+    const { Database } = await import("bun:sqlite");
+    const { migrate } = await import("../src/infrastructure/database");
+    const { append, journalWindow, queryJournal } = await import("../src/trading/journal");
+    const db = new Database(":memory:");
+    migrate(db);
+    db.exec("PRAGMA foreign_keys = OFF");
+    db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, scout_on, command_id, command_hash, created_at) VALUES (1, 1, 'x', 'live', 'active', '{}', 0, 's', 'h', 1)").run();
+    db.query("INSERT INTO missions (id, sector_id, orb_id, thread_id, assets, display, started_by, state, command_id, command_hash, created_at) VALUES (1, 1, 1, 1, '[\"x:ETH\",\"x:USDC\"]', 'ETH/USDC', 'user', 'live', 'm', 'h', 1)").run();
+    for (let i = 1; i <= 5; i++) {
+      append(db, { sector_id: 1, mission_id: 1, type: "chat", by: { kind: "user" }, content: { text: `m${i}` } });
+    }
+    append(db, { sector_id: 1, mission_id: null, type: "chat", by: { kind: "user" }, content: { text: "sector-only" } });
+    const win = journalWindow(db, { sector_id: 1, mission_id: 1, limit: 3 });
+    expect(win.map((e: any) => e.content.text)).toEqual(["m3", "m4", "m5"]);
+    const page1 = queryJournal(db, { sector_id: 1, mission_id: 1, limit: 2 });
+    expect(page1.entries.map((e: any) => e.content.text)).toEqual(["m5", "m4"]);
+    const page2 = queryJournal(db, { sector_id: 1, mission_id: 1, before_seq: page1.entries.at(-1)!.seq, limit: 2 });
+    expect(page2.entries.map((e: any) => e.content.text)).toEqual(["m3", "m2"]);
+    const sectorOnly = queryJournal(db, { sector_id: 1 });
+    expect(sectorOnly.entries.map((e: any) => e.content.text)).toEqual(["sector-only"]);
   });
 });

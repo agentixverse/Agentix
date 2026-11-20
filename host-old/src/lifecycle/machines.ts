@@ -104,14 +104,6 @@ export const testMachine = machine("test", {
 export type TestState = (typeof testMachine.states)[number];
 export const TEST_CANCELLABLE = testMachine.into("cancelled");
 
-// One per mission. It handles what happened since it last looked, then sleeps again.
-export const managerMachine = machine("manager", {
-  asleep: ["thinking", "ended"],
-  thinking: ["asleep", "thinking"],
-  ended: [],
-});
-export type ManagerState = (typeof managerMachine.states)[number];
-
 export const issueMachine = machine("issue", {
   open: ["resolved"],
   resolved: [],
@@ -151,5 +143,4 @@ export const STORED = [
   { machine: missionMachine, table: "missions", column: "state" },
   { machine: deploymentMachine, table: "deployments", column: "state" },
   { machine: testMachine, table: "tests", column: "state" },
-  { machine: managerMachine, table: "managers", column: "state" },
 ];

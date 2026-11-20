@@ -43,8 +43,6 @@ const SCHEMAS = {
   }), // 6.8b
   no_go: z.strictObject({ key: z.string(), reason: z.string() }), // 6.8b
   "scout.decided": z.strictObject({ key: z.string(), go: z.boolean(), reason: z.string(), brief_hash: z.string(), ms: z.number().int() }), // 6.8b
-  "manager.said": z.strictObject({ mission_id: z.number(), text: z.string(), through_seq: z.number().int() }), // 6.7b
-  "manager.failed": z.strictObject({ mission_id: z.number(), reason: z.string(), through_seq: z.number().int() }), // 6.7b
 } as const;
 
 export type EntryType = keyof typeof SCHEMAS;
@@ -80,8 +78,11 @@ function insert(
     throw new Error(`${e.by.kind} isn't a kind of entry writer: one of ${BY_KINDS.join(", ")}`);
   }
   if (e.mission_id !== null) {
-    const m = db.query("SELECT sector_id FROM missions WHERE id = ?").get(e.mission_id) as { sector_id: number } | null;
+    const m = db.query("SELECT sector_id, state FROM missions WHERE id = ?").get(e.mission_id) as { sector_id: number; state: string } | null;
     if (!m || m.sector_id !== e.sector_id) throw new Error(`mission ${e.mission_id} isn't in sector ${e.sector_id}`);
+    if (m.state === "closed" && e.type !== "chat" && e.type !== "scout.said" && e.type !== "user.feedback" && e.type !== "mission.closed") {
+      throw new Error(`mission ${e.mission_id} is closed: cannot append ${e.type}`);
+    }
   }
   const { seq } = db.query("SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM journal WHERE sector_id = ?").get(e.sector_id) as { seq: number };
   const now = Date.now();
@@ -260,6 +261,56 @@ export function joinJournal(
 
 export const readJournal = (db: Database, sectorId: number, afterSeq = 0, limit = 500) =>
   (db.query("SELECT * FROM journal WHERE sector_id = ? AND seq > ? ORDER BY seq LIMIT ?").all(sectorId, afterSeq, limit) as Row[]).map(decode);
+
+const JournalRowSchema = z.object({
+  id: z.number(),
+  sector_id: z.number(),
+  mission_id: z.number().nullable(),
+  seq: z.number(),
+  type: z.string(),
+  at: z.number(),
+  visible_at: z.number(),
+  by_kind: z.enum(BY_KINDS),
+  by_id: z.string().nullable(),
+  cause: z.string().nullable(),
+  content: z.string(),
+});
+
+/** The mission's latest `limit` entries, oldest first (journal rule 13). */
+export function journalWindow(db: Database, o: { sector_id: number; mission_id: number; limit?: number }): Entry[] {
+  const n = Math.min(Math.max(1, Math.floor(o.limit ?? 200)), 200);
+  return recentIn(db, o.sector_id, o.mission_id, n).reverse();
+}
+
+/** One compliance issue's latest `limit` entries, oldest first (journal rule 13). */
+export function issueWindow(db: Database, o: { sector_id: number; issue_id: number; limit?: number }): Entry[] {
+  const n = Math.min(Math.max(1, Math.floor(o.limit ?? 200)), 200);
+  return rows(
+    JournalRowSchema,
+    db.query("SELECT * FROM journal WHERE sector_id = ? AND cause = ? ORDER BY seq DESC LIMIT ?").all(o.sector_id, `issue:${o.issue_id}`, n)
+  )
+    .map(decode)
+    .reverse();
+}
+
+/** `agentix.journal` tool read: newest first, at most 200 (default 50), excluding `agent.read`. */
+export function queryJournal(db: Database, o: { sector_id: number; mission_id?: number; before_seq?: number; limit?: number }) {
+  const n = Math.min(Math.max(1, Math.floor(o.limit ?? 50)), 200);
+  const missionId = o.mission_id ?? null;
+  const whereMission = missionId === null ? "mission_id IS NULL" : "mission_id = ?";
+  const whereSeq = o.before_seq === undefined ? "" : " AND seq < ?";
+  const args = [
+    o.sector_id,
+    ...(missionId === null ? [] : [missionId]),
+    ...(o.before_seq === undefined ? [] : [o.before_seq]),
+    n,
+  ];
+  const list = rows(
+    JournalRowSchema,
+    db.query(`SELECT * FROM journal WHERE sector_id = ? AND ${whereMission} AND type != 'agent.read'${whereSeq} ORDER BY seq DESC LIMIT ?`).all(...args)
+  );
+  return { entries: list.map((r) => bodyOf(decode(r))) };
+}
 
 /** One mission's entries in `seq` order, at most 500 at a time (journal "Routes"). */
 export const readMissionJournal = (db: Database, missionId: number, afterSeq = 0, limit = 500): Entry[] => {

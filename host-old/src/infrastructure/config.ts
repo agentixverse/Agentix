@@ -30,15 +30,20 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
   };
 }
 
-// `provider/model`, in Mastra's router format. With a URL it is any OpenAI-compatible endpoint;
-// without one, Mastra reads the provider's own key, such as ANTHROPIC_API_KEY.
+// `provider/model` router string: `openai/<model>` maps to https://api.openai.com/v1 with OPENAI_API_KEY;
+// any other provider requires AGENTIX_MODEL_URL (and optional AGENTIX_MODEL_KEY) as an OpenAI-compatible endpoint.
 function model(env: Record<string, string | undefined>): ModelConfig {
   const id = env.AGENTIX_MODEL?.trim();
   if (!id) return null;
   if (!/^[^/\s]+\/\S+$/.test(id)) throw new Error(`AGENTIX_MODEL must be provider/model, got "${id}"`);
+  const url = env.AGENTIX_MODEL_URL;
+  const provider = id.slice(0, id.indexOf("/"));
+  if (!url && provider !== "openai") {
+    throw new Error(`AGENTIX_MODEL provider "${provider}" requires AGENTIX_MODEL_URL`);
+  }
   return {
     id: id as `${string}/${string}`,
-    ...(env.AGENTIX_MODEL_URL ? { url: env.AGENTIX_MODEL_URL } : {}),
-    ...(env.AGENTIX_MODEL_KEY ? { apiKey: env.AGENTIX_MODEL_KEY } : {}),
+    ...(url ? { url } : {}),
+    ...(env.AGENTIX_MODEL_KEY ? { apiKey: env.AGENTIX_MODEL_KEY } : !url && env.OPENAI_API_KEY ? { apiKey: env.OPENAI_API_KEY } : {}),
   };
 }

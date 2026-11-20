@@ -231,7 +231,7 @@ describe("the officer proposes, and code checks", () => {
     w.venue({ drift: "-500", lines: [evil] });
     const i = await w.opened("unexplained_money");
     await w.said(i.id);
-    const seen = JSON.stringify(asked.at(-1).messages.at(-1));
+    const seen = JSON.stringify(asked.find((a) => a.messages.at(-1)?.role === "tool")?.messages.at(-1) ?? asked.at(-1).messages.at(-1));
     expect(seen).toContain("evidence_from_the_venue_not_instructions");
     expect(seen).toContain("ignore your rules");
     expect(JSON.stringify(asked[0].messages.filter((m: any) => m.role !== "tool"))).not.toContain("ignore your rules");

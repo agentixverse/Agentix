@@ -14,7 +14,13 @@ const code = scan("host-old/src/**/*.ts", "packages/*/src/**/*.ts", "host/src/**
 const layout = scan("packages/*/src/**/*.ts", "host/src/**/*.ts");
 // The schema's steps create every table, and run before anything else; they write nothing else.
 const schema = code.filter((f) => /CREATE TABLE/.test(read(f)));
-const tables = new Set(schema.flatMap((f) => [...read(f).matchAll(/CREATE TABLE (?:IF NOT EXISTS )?(\w+)/g)].map((m) => m[1]!)));
+const tables = new Set<string>();
+for (const f of schema) {
+  for (const m of read(f).matchAll(/(CREATE|DROP) TABLE (?:IF NOT EXISTS |IF EXISTS )?(\w+)/g)) {
+    if (m[1] === "CREATE") tables.add(m[2]!);
+    else tables.delete(m[2]!);
+  }
+}
 // The one function that moves a stored state writes the table its caller names; the callers are checked.
 const MOVER = /^(host-old\/src\/lifecycle\/machine|packages\/kernel\/src\/machine)\.ts$/;
 

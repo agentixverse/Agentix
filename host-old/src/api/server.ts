@@ -28,7 +28,7 @@ import { KillScope, readJournal } from "../trading/journal";
 import type { Trading } from "../trading/trading";
 import { SecretRefused, type Secrets } from "../sandbox/secrets";
 import { byHash } from "../threads/releases";
-import type { Managers } from "../agents/managers";
+import type { MissionScouts } from "../agents/scout";
 import { Refusal } from "../tradespace/errors";
 import * as orbs from "../tradespace/orbs";
 import * as sectors from "../tradespace/sectors";
@@ -128,7 +128,7 @@ export type Api = {
   /** The endpoint for outside assistants, with its own token. Null until it exists. */
   secrets: () => Secrets;
   valuation: () => Valuation | null;
-  managers: () => Pick<Managers, "chat">;
+  managers: () => Pick<MissionScouts, "chat">;
   officer: () => Pick<Officer, "chat" | "view">;
   sandboxesForIssues: () => Pick<Sandboxes, "statementOf">;
   studio: () => { dataDir: string; cel: Cel; enqueueTest: (id: number) => Promise<void>; accept: (orb: { id: number; sector_id: number }) => Promise<void>; acceptPosition: (missionId: number) => Promise<void>; outsideCare: (orb: { id: number; sector_id: number }, assets: AssetList) => void; drill: (orbId: number, drill: unknown) => Promise<unknown> } | null;

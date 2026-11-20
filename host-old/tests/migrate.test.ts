@@ -18,7 +18,7 @@ describe("migrate", () => {
       "0019-secrets",
       "0020-revoking",
       "0021-assets",
-      "0022-trade", "0023-no-bus-log", "0024-thread-store", "0025-spot-order-words", "0026-journal-mission", "0027-mission-exploring"]);
+      "0022-trade", "0023-no-bus-log", "0024-thread-store", "0025-spot-order-words", "0026-journal-mission", "0027-mission-exploring", "0028-drop-managers"]);
     expect(tables(db)).toContain("boots");
     expect(() => assertChecksMatch(db)).not.toThrow();
   });
@@ -246,5 +246,15 @@ describe("0027 mission exploring", () => {
     expect(db.query("SELECT mission_id FROM actions WHERE id = 'a1'").get()).toEqual({ mission_id: 1 });
     expect(db.query("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'one_open_mission_per_position'").get()).not.toBeNull();
     expect(db.query("SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'mission_closed_stays'").get()).not.toBeNull();
+  });
+});
+
+describe("0028 drop managers", () => {
+  test("drops the managers table", () => {
+    const db = new Database(":memory:", { strict: true });
+    migrate(db, MIGRATIONS.slice(0, MIGRATIONS.findIndex((m) => m.id === "0027-mission-exploring") + 1));
+    expect(db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'managers'").get()).not.toBeNull();
+    migrate(db);
+    expect(db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'managers'").get()).toBeNull();
   });
 });
