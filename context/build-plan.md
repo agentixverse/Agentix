@@ -37,11 +37,11 @@ The sizes are guesses, measured against what already happened: the old host, eve
 
 | Size | Steps in phases 6 to 11 | Each | All of them |
 |---|---|---|---|
-| Small | 2 | up to an hour | about 2 hours |
-| Medium | 18 | one to two hours | about 26.5 hours |
+| Small | 3 | up to an hour | about 3 hours |
+| Medium | 19 | one to two hours | about 28 hours |
 | Large | 26 | two to four hours | about 78 hours |
 
-**Phases 6 to 11, 46 steps, about 106.5 hours, come to about five and a half days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
+**Phases 6 to 11, 48 steps, about 109 hours, come to about five and a half days of the worker's time.** The steps were split so each holds one finished shape, which made them smaller but more of them; the total is now counted honestly from their sizes. Phase 12 is built only when something needs it, and phase 13, the panels, comes after.
 
 When a step finishes, the history records how long it really took, and the guesses for the steps after it are corrected from that.
 
@@ -792,7 +792,7 @@ Gone after this step:
 
 **Spikes.** None. The fault tests are the first job, not a spike.
 
-**Carried from 6.8b (the manager, 2026-11-20).** The composer's door bridge sends only market and `stop_loss` sells. It refuses `limit`, `take_profit`, `stop_loss_limit` and `oco` sells as not built: this step maps each to its door call, with a test per type. `quote_qty` stays refused here: what bounds a spend-sized fill is door law, and it waits on the Master's ruling for its own step (the manager, 2026-11-20). Also: the sell owed after a cancel is kept in memory per ask (`sellAfterCancel`). A restart before the stop settles leaves the ask `sent` until its deadline, then rule 19 retries it under a new id. Make it durable here, or record why not.
+**Carried from 6.8b (the manager, 2026-11-20).** The composer's door bridge sends only market and `stop_loss` sells. It refuses `limit`, `take_profit`, `stop_loss_limit` and `oco` sells as not built: this step maps each to its door call, with a test per type. `quote_qty` stays refused here: what bounds a spend-sized fill is door law, built in 9.4c (the Master, 2026-11-20). Also: the sell owed after a cancel is kept in memory per ask (`sellAfterCancel`). A restart before the stop settles leaves the ask `sent` until its deadline, then rule 19 retries it under a new id. Make it durable here, or record why not.
 
 **Do.**
 - [ ] The ten fault tests, first.
@@ -848,6 +848,40 @@ Gone after this step:
 **Waits on you.** Nothing.
 
 **Done when.** `bun test host-old/tests/deployments.test.ts host-old/tests/kills.test.ts` proves: a strategy runs on two paper orbs; a kill on one leaves the other trading; a kill on the strategy stops both; archiving one orb with nothing open leaves the strategy running on the other; changing one lane's orb changes `values_hash`, so the deployment needs approving again; a lane whose orb lacks an order type the strategy uses is refused at deploy, by name; reconciliation on each orb sees only that orb's part of a mission.
+
+---
+
+#### 6.9b An indicators data thread from TA-Lib, and the fill price on the door's answer
+
+**What it is.** A data thread wraps TA-Lib's Rust port, the `ta-lib` crate, and serves every one of its 237 functions as a `pure` tool, so a strategy computes an indicator the composer's way (cel rule 4: CEL computes no indicators; a data thread's tool does). The door's answer carries the fill's `price`, so a strategy knows what it paid without a magic variable.
+
+**Size.** medium
+
+**Read first.** [cel](../docs/reference/composer/cel.mdx), rules 4 and 9 · [connections](../docs/reference/composer/connections.mdx), rules 4 to 7 and the example · [tools](../docs/reference/threads/tools/overview.mdx), rule 2 · [the manifest](../docs/reference/threads/manifest.mdx) · decisions 51 to 53 · the crate's `src/ta_func_api.xml` (each function's inputs, options and outputs)
+
+**Finished shape.** The Master's ruling (2026-11-20), with the owner's change of source (2026-11-20):
+- The thread wraps `ta-lib` 0.8.3, pinned exactly: pure Rust, built to WebAssembly with no imports, the same check as the composer's `no-imports.mjs`. The owner chose it over hand-written formulas: it is TA-Lib, verified against the C reference, with 237 functions in place of six.
+- **One tool per function**, generated from `ta_func_api.xml`, never written by hand and never one generic tool: a generic tool's output can't be typed, and the composer checks a connection's `input` and `output` against their schemas at save (connections rule 5). Each tool's input names its series (`close`, or `high`, `low`, `close`, `volume`, as the function reads) and its options, with TA-Lib's minimum, maximum and default; a moving-average type is an `enum`. Its output names TA-Lib's outputs (`macd`, `signal`, `hist` for MACD).
+- **Newest first, in and out.** A composer list is newest first (`body[0]` is the latest), and TA-Lib reads oldest first, so the thread turns the series around both ways: `rsi14.body[0]` is the newest value and `rsi14.body[1]` the one before, so a cross is `macd.body[0].hist > 0.0 && macd.body[1].hist <= 0.0`. An output list states its longest length in its schema (connections rule 7, cel rule 8).
+- **Too few bars is an error, never a number.** When TA-Lib gives no values (the series is shorter than the function's lookback), the tool answers [an error](../docs/reference/threads/errors.mdx), and the block can't say (connections rule 6). No NaN, infinity or zero stands in.
+- **The warm-up is stated.** An average with memory (EMA, RSI, ATR, and the rest TA-Lib calls unstable) depends on how much history it is given. It is still `pure`, since the same bars give the same answer, and a test reads the same room length as live. Each tool's description states its lookback, and the indicators page says to give an average with memory three to five times its period.
+- **RSI and ATR change.** They are Wilder-smoothed, as TA-Lib and every charting tool compute them, not the Go CEL's plain averages. No live strategy reads the old values: 6.8c refuses a template that uses an indicator, and the Go CEL goes in 6.10a.
+- Outputs are JSON numbers, read as decimals (cel rule 9). Money never comes from an indicator.
+- `composer.door-answer` gains optional numeric `price` (and a numeric fill quantity if arithmetic needs one), filled from the report's `price` (`trading.ts`). No trade variables in the composer: `bars_held` is a `keep` counter, `position` comes from fills, `entry_price` comes from this `price`.
+- Comes before 6.10a, so 6.10a has a real `pure` tool to prove a replay recomputes it before the Go CEL goes, and before 7.3's `sma50`/`atr14` test and 11.3's breakout tutorial.
+
+**Spikes.** Done by the manager (2026-11-20): `ta-lib` 0.8.3 builds to `wasm32-unknown-unknown` with no imports, about 33 KB for six functions; on 200 bars at period 14, `sma`, `highest` and `lowest` equal the Go CEL's, `ema` differs by its seed, and `rsi` and `atr` differ by Wilder's smoothing. A thread's sandbox already embeds `.wasm` modules (`host-old/src/sandbox/config.ts`).
+
+**Do.**
+- [ ] The generator: `ta_func_api.xml` to each tool's manifest entry, input and output schemas, and its Rust call.
+- [ ] The indicators thread, its wasm and its JS shell, each of the 237 tools `pure`.
+- [ ] Tests: every tool's schema is valid and its tool answers; values match TA-Lib's reference on fixed bars for at least `sma`, `ema`, `rsi`, `atr`, `macd`, `bbands`, `stoch`, `adx` and one candlestick pattern; too few bars answers an error; newest first both ways.
+- [ ] The indicators reference page under `docs/reference/threads/`, with the warm-up rule.
+- [ ] `price` on the door's answer.
+
+**Waits on you.** Nothing.
+
+**Done when.** A strategy that reads `sma(20)` and `macd` from the indicators thread and its entry's fill `price` from the door's answer passes `check` and runs on a paper orb. Every tool's schemas check, and the named tools give TA-Lib's values.
 
 ---
 
@@ -1571,6 +1605,36 @@ Gone after this step:
 **Waits on you.** Nothing.
 
 **Done when.** A case file in `packages/spec/cases/` holds a bar where both a stop and a take profit are inside its range, with one-minute bars that reach the take profit first, and expects the take profit to fill. The same case with no smaller bars expects the stop and a fidelity gap naming the guess. A limit buy on a paper orb holds its cost and fee until it fills.
+
+#### 9.4c Market buys by spend (`quote_qty`): the door, the paper venue and Binance
+
+**What it is.** A market buy that spends a set amount of the quote coin passes the door, and the paper venue and Binance fill it. The door bounds the order by what it spends, not by a base amount it doesn't know until the fill.
+
+**Size.** small
+
+**Read first.** [order](../docs/reference/composer/blocks/order.mdx), rule 9 · [the spot order](../docs/reference/modes/spot/overview.mdx#the-order) · [the door](../docs/reference/laws/door.mdx) · decisions 28 and 55
+
+**Finished shape.** The Master's ruling (2026-11-20), law B with its refinements:
+- `Mode` says a trade's size explicitly: a base `qty`, or a `spend` in the quote coin with the base coin and its decimals, as a tagged shape that every caller must handle. `moves` never returns an amount of `0` for a spend-sized order, so `askedOf` and `held` can't go negative.
+- While in flight, the caps count the spend: the quote asset, less any quote already spent on partial fills, valued directly. Once filled, the held base coin is measured as usual.
+- The over-fill check in `apply` bounds the quote spent, net of a fee paid in the quote coin: `0 <= quoteSpent <= spend`. A spend-sized fill must report `moved`, or is bounded by `filled × price`. It still checks that `filled` is the trade's base coin and decimals.
+- Spot's `fit`: `quote_qty` must be in the instrument's quote coin and at least its `min_notional`. `lot_step` and `min_qty` don't apply to it.
+- The bridge passes `quote_qty` through. Paper's `paper-core.js` and Binance's `quoteOrderQty` fill it.
+
+Gone after this step: the bridge's `quote_qty` refusal (decision 55).
+
+**Spikes.** None.
+
+**Do.**
+- [ ] `Mode`'s tagged size, and every caller handling a spend.
+- [ ] Caps counting an in-flight spend, and `apply` bounding the quote spent.
+- [ ] Spot's `fit` for `quote_qty`, the bridge passing it, and paper and Binance filling it.
+
+**Waits on you.** Nothing.
+
+**Done when.** A spend-sized buy on a paper orb fills, and its position and books equal the fill. Two in-flight spend buys can't pass `max_position` together. A fill spending more than its spend is a mismatch. A fill that spends less is accepted.
+
+---
 
 #### 9.5 Check-ins you schedule, and a block that asks you
 

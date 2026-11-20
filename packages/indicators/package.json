@@ -1,0 +1,9 @@
+{
+  "name": "@agentix/indicators",
+  "private": true,
+  "description": "TA-Lib indicators thread, a Rust crate built to WebAssembly. Its tests are cargo's.",
+  "scripts": {
+    "gen:indicators": "bun gen.ts",
+    "build:indicators": "RUSTC=$(rustup which rustc --toolchain stable) rustup run stable cargo build --target wasm32-unknown-unknown --release && mkdir -p ../../threads/indicators/logic && cp target/wasm32-unknown-unknown/release/agentix_indicators.wasm ../../threads/indicators/logic/indicators.wasm && bun ../composer/no-imports.mjs ../../threads/indicators/logic/indicators.wasm"
+  }
+}

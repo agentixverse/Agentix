@@ -86,6 +86,7 @@ describe("thread releases", () => {
     const { body } = await h.call("GET", "/threads");
     expect(body.map((t: any) => [t.name, t.state, t.kind, t.trusted_by])).toEqual([
       ["binance-testnet", "installed", "network", "bundled"],
+      ["indicators", "installed", "data", "bundled"],
       ["paper-dex", "installed", "extension", "bundled"],
       ["paper-net", "installed", "network", "bundled"],
     ]);

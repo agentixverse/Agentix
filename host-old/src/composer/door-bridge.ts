@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { Refusal } from "../tradespace/errors";
 import { Refused } from "../trading/door";
-import type { By } from "../trading/journal";
+import { fillsOf, type By } from "../trading/journal";
 import { Exit, readTrade, TradeRefused } from "../modes";
 import { row } from "@agentix/kernel";
 import { AssetList } from "../modes/assets";
@@ -19,7 +19,7 @@ import { deploymentProgram } from "./store";
 const COMPOSER: By = { kind: "composer" };
 
 type Status = "refused" | "sent" | "unknown" | "resting" | "done" | "failed";
-export type DoorReport = { ask: string; status: Status; filled?: string; trade?: string; reason?: string };
+export type DoorReport = { ask: string; status: Status; filled?: string; price?: number; trade?: string; reason?: string };
 export type DoorAsk = { id: string; mission: number; block: string; block_id?: string; to: string; body: unknown };
 
 const Price = z.union([z.number(), z.string()]);
@@ -95,12 +95,27 @@ function reportOf(db: Database, ask: string, made: readonly Action[]): DoorRepor
   const filled = sold.reduce((n, a) => n + filledOf(db, a.id), 0n);
   const decimals = sold[0] ? tradeOf(sold[0]).mode.moves(tradeOf(sold[0]).ticket).decimals : 0;
   const fill = sold.length ? { filled: decimalOf(filled, decimals) } : {};
-  if (states.has("unknown")) return { ask, status: "unknown", ...fill, ...trade };
-  if (states.has("requested") || states.has("sent")) return { ask, status: "sent", ...fill, ...trade };
-  if (states.has("resting")) return { ask, status: "resting", ...fill, ...trade };
-  if (states.has("done")) return { ask, status: "done", ...fill, ...trade };
+  const fills = sold.flatMap((a) => fillsOf(db, a.id));
+  const avgPrice = (() => {
+    let wq = 0;
+    let wp = 0;
+    for (const f of fills) {
+      const q = Number(f.qty.amount);
+      const p = Number(f.price);
+      if (q > 0 && Number.isFinite(p)) {
+        wq += q;
+        wp += q * p;
+      }
+    }
+    return wq > 0 ? wp / wq : undefined;
+  })();
+  const price = avgPrice !== undefined && Number.isFinite(avgPrice) ? { price: avgPrice } : {};
+  if (states.has("unknown")) return { ask, status: "unknown", ...fill, ...price, ...trade };
+  if (states.has("requested") || states.has("sent")) return { ask, status: "sent", ...fill, ...price, ...trade };
+  if (states.has("resting")) return { ask, status: "resting", ...fill, ...price, ...trade };
+  if (states.has("done")) return { ask, status: "done", ...fill, ...price, ...trade };
   const reason = actions.map((a) => a.reason).filter(Boolean).join("; ") || "the venue failed it";
-  return { ask, status: "failed", reason, ...fill, ...trade };
+  return { ask, status: "failed", reason, ...fill, ...price, ...trade };
 }
 
 /** The door bridge for one composer deployment: each door ask in its outbox becomes one call on `trading`. */

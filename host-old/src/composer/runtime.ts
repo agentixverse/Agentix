@@ -23,6 +23,7 @@ const ToolAnswer = z.object({ output: z.unknown(), pure: z.boolean().optional() 
 const DoorReport = z.object({
   status: z.enum(["refused", "sent", "unknown", "resting", "done", "failed"]),
   filled: z.string().optional(),
+  price: z.number().optional(),
   trade: z.string().optional(),
   reason: z.string().optional(),
   coin: z.string().optional(),

@@ -8,6 +8,10 @@ export interface ComposerDoorAnswer {
     ask: string;
     status: "refused" | "sent" | "unknown" | "resting" | "done" | "failed";
     filled?: string;
+    /**
+     * The fill price, when the action has filled.
+     */
+    price?: number;
     reason?: string;
     /**
      * The trade the action belongs to: an entry's own id, or the trade a sell closed. The composer records it (overview rule 6).
