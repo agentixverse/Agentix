@@ -45,9 +45,10 @@ Everything that can change the strategy arrives as one of these.
 | Kind | From | Example |
 |---|---|---|
 | `data` | a room | a list whose newest item is a bar that just closed |
-| `connection` | a trade connection, `scout`, or `mission` | a door answer (`refused`, `sent`, `unknown`, `resting`, `done`, `failed`); a scout tool call; "start mission 32". The host sends a mission start only when none of the strategy's missions is exploring and the policy's caps allow a trade. The runtime makes the mission's block states from the id in the body |
+| `connection` | a trade connection, `scout`, or `mission` | a door answer (`refused`, `sent`, `unknown`, `resting`, `done`, `failed`), carrying `filled` and, once the action has filled, its `price`; a scout tool call; "start mission 32". The host sends a mission start only when none of the strategy's missions is exploring and the policy's caps allow a trade. The runtime makes the mission's block states from the id in the body |
 | `clock` | a clock room, such as `clock.1s` | "1 second passed". `load` always joins `clock.1s` |
 | `scout_state` | the host | `scout_down` true or false. The newest replaces the last, and it does not queue |
+| `deployment` | the host, when the deployment's state changes | "paused: only exits run". The newest state (`deployed`, `paused`, or `winding_down`) is read at the start of each cycle, and it does not queue. While it isn't `deployed`, only exits run |
 | `edit` | the user, in the app | the same four tools, by hand |
 
 Every event carries `kind` and `id`; an ask's id is made from the event's (rule 8). Made from `composer.event.schema.json`:
