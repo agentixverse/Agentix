@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { migrate } from "../src/infrastructure/database";
 import { socketFolderPath } from "../src/sandbox/sandboxes";
+import { stopDeployments } from "../src/reflex/commands";
 import { requireEntriesOpen } from "../src/reflex/winding";
 import { sandboxPids, stopHost } from "./fixtures/stop";
 
@@ -294,6 +295,27 @@ describe("a signal already on its way", () => {
     expect(requireEntriesOpen(db, 2)).toContain("paused");
     expect(requireEntriesOpen(db, 3)).toContain("winding_down");
   });
+});
+
+describe("the ten faults of 2026-11-07 (build plan 6.8c)", () => {
+  test("fault 3: an orb that goes winds its deployment down on the record, with the wound_down kill", () => {
+    const db = new Database(":memory:", { strict: true });
+    migrate(db);
+    db.run("INSERT INTO sectors (id, user_id, command_id, name, mode, state, created_at) VALUES (1, 1, 'c', 'S', 'paper', 'active', 1)");
+    db.run("INSERT INTO orbs (id, sector_id, command_id, network, name, state, created_at) VALUES (1, 1, 'o', 'n', 'o', 'connected', 1)");
+    db.run("INSERT INTO templates (id, command_id, command_hash, name, created_at) VALUES (1, 't', 'h', 'T', 1)");
+    db.run("INSERT INTO template_versions (id, template_id, hash, blocks, created_at) VALUES (1, 1, 'v', '[]', 1)");
+    db.run("INSERT INTO deployments (id, sector_id, orb_id, version_id, command_id, command_hash, trade, interval, state, created_at) VALUES (1, 1, 1, 1, 'd1', 'h', ?, '1s', 'deployed', 1)", [JSON.stringify({ spot: { assets: ["x:A", "x:B"], side: "buy", qty: { amount: "1", asset: "x:A", decimals: 0 }, type: "market" } })]);
+    stopDeployments(db, 1);
+    expect((db.query("SELECT state FROM deployments WHERE id = 1").get() as { state: string }).state).toBe("stopped");
+    // Like undeploying with nothing open: the kill is on the record, and lifted as it stops.
+    const kills = (db.query("SELECT type, content FROM journal WHERE type IN ('kill', 'kill.lifted') ORDER BY seq").all() as { type: string; content: string }[]).map((e) => ({ type: e.type, ...JSON.parse(e.content) }));
+    expect(kills.some((k) => k.type === "kill" && k.reason === "wound_down" && k.scope.kind === "strategy" && k.scope.id === 1)).toBe(true);
+    expect(kills.some((k) => k.type === "kill.lifted")).toBe(true);
+  });
+
+  // Ends in 7.2a, which enters `fitting` when a value or a lane is left open.
+  test.todo("fault 8: a deployment with a value left open enters fitting before it waits for approval (build plan 7.2a)");
 });
 
 describe("what a strategy reads", () => {

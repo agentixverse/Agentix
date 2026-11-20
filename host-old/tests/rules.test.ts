@@ -158,3 +158,16 @@ describe("the ratchet", () => {
     expect(n).toBeLessThanOrEqual(CASTS_AT_MOST);
   });
 });
+
+describe("the ten faults of 2026-11-07 (build plan 6.8c)", () => {
+  // Fault 7: the reflex's boot scans every `signal` ever written (reflex/reflex.ts, `recover`). The composer has no
+  // signal: a restart reads the deployment's save (runtime rule 8), so there is nothing to scan.
+  test("fault 7: nothing on the composer's path writes or reads a signal", () => {
+    const composer = scan("host-old/src/composer/**/*.ts");
+    expect(composer.length).toBeGreaterThan(0);
+    expect(composer.filter((f) => /type:\s*"signal"|type = 'signal'/.test(read(f)))).toEqual([]);
+  });
+
+  // Ends in 6.10a, with the Go CEL (packages/tradespace/src/strategy/reflex/cel_wasm/).
+  test.todo("fault 9: the CEL loader and its notes match the Go source (build plan 6.10a)");
+});

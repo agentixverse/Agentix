@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { canonicalHash, isOneOf, MoneyWire, move, row, rows, sqlList, stateSchema } from "@agentix/kernel";
+import { canonicalHash, isOneOf, MoneyWire, move, row, rows, sqlList } from "@agentix/kernel";
 import { DEPLOYMENT_RUNNING, DEPLOYMENT_WINDABLE, deploymentMachine } from "../lifecycle/machines";
 import type { Manifest } from "../threads/manifest";
 import { finishWindDown, openMissionsOf, windDown } from "./winding";
@@ -66,12 +66,13 @@ export function createTemplate(db: Database, c: { command_id: string; name: stri
   }).immediate();
 }
 
-/** A deployment is a standing intent to trade on its orb. When the orb goes with nothing open, it winds down at once. */
+/**
+ * A deployment is a standing intent to trade on its orb. When the orb goes, it winds down on the record, with its
+ * `wound_down` kill, like undeploying it; with nothing open it stops at once (build plan 6.8c, fault 3).
+ */
 export function stopDeployments(db: Database, orbId: number) {
-  const windable = rows(z.object({ id: z.number(), state: stateSchema(deploymentMachine) }), db.query(`SELECT id, state FROM deployments WHERE orb_id = ? AND state IN ${sqlList(DEPLOYMENT_WINDABLE)}`).all(orbId));
-  for (const d of windable) {
-    move(db, deploymentMachine, "deployments", d.id, d.state, "winding_down");
-  }
+  const windable = rows(z.object({ id: z.number() }), db.query(`SELECT id FROM deployments WHERE orb_id = ? AND state IN ${sqlList(DEPLOYMENT_WINDABLE)}`).all(orbId));
+  for (const d of windable) windDown(db, d.id, "reduce", `its orb ${orbId} is gone`, { kind: "user" });
   for (const { id } of db.query("SELECT id FROM deployments WHERE orb_id = ? AND state = 'winding_down'").all(orbId) as { id: number }[]) finishWindDown(db, id);
   // One still waiting for you will never be approved now.
   for (const { id } of db.query("SELECT id FROM deployments WHERE orb_id = ? AND state = 'awaiting_approval'").all(orbId) as { id: number }[]) {

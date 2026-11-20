@@ -519,6 +519,14 @@ describe("policy and kills", () => {
     expect(types).not.toContain("blocked");
   }, budget(0));
 
+  test("fault 5: the same start twice at once makes one mission, and the repeat answers as not created", async () => {
+    const { h, orb } = await setup();
+    const id = cmd();
+    const [a, b] = await Promise.all([start(h, orb, ["x:ok-ok", "x:USDC"], "10", id), start(h, orb, ["x:ok-ok", "x:USDC"], "10", id)]);
+    expect([a.status, b.status].sort()).toEqual([200, 201]);
+    expect(a.body.id).toBe(b.body.id);
+  }, budget(0));
+
   test("twenty starts on one pair at once: several missions, one coin", async () => {
     // Twenty trades contend for one thread's storage, so one can take longer than the usual 150 ms to answer.
     // Past its budget it would be asked about before the venue wrote it, and fail as never arrived.
@@ -944,6 +952,18 @@ describe("6.8a: the door counts trades", () => {
     trading.reported(1, { action_id: cancels![0]!.id, state: "cancelled" });
     expect((db.query("SELECT state FROM actions WHERE id = ?").get(stop.id) as { state: string }).state).toBe("failed");
     expect((db.query("SELECT state FROM actions WHERE id = ?").get(cancels![0]!.id) as { state: string }).state).toBe("done");
+  });
+
+  test("fault 4: a resting stop the venue rejects moves resting → failed, a move the machine allows", () => {
+    const db = world();
+    mission(db);
+    entry(db, "t-entry", 1, "10");
+    fill(db, "t-entry", 1, "10");
+    const stop = admitStop(db, 1, "1", USER);
+    db.run("UPDATE actions SET state = 'resting' WHERE id = ?", [stop.id]);
+    const trading = createTrading({ db: () => db, sandboxes: {} as any, log: () => {}, drainMs: 0, valuation: {} as any, evaluate: (async () => ({ outcome: "quiet" })) as any, dataDir: "/tmp" });
+    expect(() => trading.reported(1, { action_id: stop.id, state: "rejected", reason: "the venue says no" })).not.toThrow();
+    expect((db.query("SELECT state FROM actions WHERE id = ?").get(stop.id) as { state: string }).state).toBe("failed");
   });
 
   test("an unsolicited fill for a coin two missions hold is journaled at orb scope, naming both", () => {

@@ -733,16 +733,19 @@ export function createTrading(deps: {
       const asked = tradeAsked(c.trade);
       const assets = asked.ticket.assets;
       const hash = canonicalHash({ orb_id: c.orb_id, trade: asked.json });
-      const seen = d.query("SELECT id, command_hash FROM missions WHERE command_id = ?").get(c.command_id) as { id: number; command_hash: string } | null;
-      if (seen) {
-        if (seen.command_hash !== hash) throw new Refusal(409, `command ${c.command_id} already started a different mission`);
-        return { mission: getMission(d, seen.id)!, created: false };
-      }
+      const seenOf = () => {
+        const seen = row(z.object({ id: z.number(), command_hash: z.string() }), d.query("SELECT id, command_hash FROM missions WHERE command_id = ?").get(c.command_id));
+        if (seen && seen.command_hash !== hash) throw new Refusal(409, `command ${c.command_id} already started a different mission`);
+        return seen;
+      };
+      const seen = seenOf();
+      if (seen) return { mission: getMission(d, seen.id)!, created: false };
 
       const sectorRow = d.query("SELECT sector_id FROM orbs WHERE id = ?").get(c.orb_id) as { sector_id: number } | null;
       if (!sectorRow) throw new Refusal(404, `no orb ${c.orb_id}`);
 
       let missionId = 0;
+      let repeat = false;
       let ready: Prepared;
       try {
         // A fact that moved while it was being read means reading again, not trading on a stale answer.
@@ -751,6 +754,14 @@ export function createTrading(deps: {
           if (JSON.stringify(sectorFacts(d, sectorRow.sector_id)) === ready.facts || tries === 2) break;
         }
         d.transaction(() => {
+          // The repeat is read again inside the transaction that inserts, so the same command twice at once makes one
+          // mission, and the second answers as not created (build plan 6.8c, fault 5).
+          const again = seenOf();
+          if (again) {
+            missionId = again.id;
+            repeat = true;
+            return;
+          }
           if (JSON.stringify(sectorFacts(d, sectorRow.sector_id)) !== ready.facts) throw new Refused("policy", "the sector changed while its thresholds were being checked");
           const orb = checkStart(d, { orb_id: c.orb_id, assets, mode: asked.mode.name }, ready.usd);
           const closedTo = c.deployment_id === undefined ? null : requireEntriesOpen(d, c.deployment_id);
@@ -770,6 +781,7 @@ export function createTrading(deps: {
         d.transaction(() => append(d, { sector_id: sectorRow.sector_id, mission_id: null, type: "blocked", by: DOOR, cause: c.command_id, content: { orb_id: c.orb_id, assets, reason: error.message } })).immediate();
         throw new Refusal(409, error.message);
       }
+      if (repeat) return { mission: getMission(d, missionId)!, created: false };
 
       // The door checks everything again. If it says no now, the mission ends with no fills.
       let entry: Action | null = null;
