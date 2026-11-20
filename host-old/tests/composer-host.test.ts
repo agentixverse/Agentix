@@ -129,13 +129,13 @@ async function until(ok: () => boolean, ms = 5_000) {
 }
 
 /** Test DB with migration 0030 (`deployments.{file,save,surface,surface_hash}`). */
-function testDb(strategy: unknown = simpleStrategy()) {
+function testDb(strategy: unknown = simpleStrategy(), mode: "paper" | "live" = "paper", manifest = MANIFEST) {
   const db = new Database(":memory:");
   migrate(db);
   db.exec("PRAGMA foreign_keys = OFF");
-  db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, scout_on, command_id, command_hash, created_at) VALUES (1, 1, 'Desk', 'paper', 'active', '{}', 0, 's1', 'h', 1)").run();
+  db.query("INSERT INTO sectors (id, user_id, name, mode, state, policy, scout_on, command_id, command_hash, created_at) VALUES (1, 1, 'Desk', ?, 'active', '{}', 0, 's1', 'h', 1)").run(mode);
   db.query("INSERT INTO orbs (id, sector_id, name, network, state, policy, command_id, command_hash, created_at) VALUES (1, 1, 'Main', 'paper-net', 'connected', '{}', 'o1', 'h', 1)").run();
-  db.query("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h', 'paper-dex', '1.0.0', ?, 'installed', 1)").run(MANIFEST);
+  db.query("INSERT INTO thread_registry (hash, name, version, manifest, state, found_at) VALUES ('h', 'paper-dex', '1.0.0', ?, 'installed', 1)").run(manifest);
   db.query("INSERT INTO threads (id, orb_id, name, release_hash, role, state, created_at) VALUES (1, 1, 'paper-dex', 'h', 'network', 'attached', 1)").run();
   db.query("INSERT INTO deployments (id, sector_id, orb_id, version_id, trade, interval, state, sources, command_id, command_hash, created_at, file, save, surface, surface_hash) VALUES (1, 1, 1, 1, '{}', '1m', 'deployed', '{}', 'd1', 'h', 1, ?, NULL, '{}', 'sh1')").run(
     JSON.stringify(strategy)
@@ -149,7 +149,7 @@ const insertMission = (db: Database, id = 1, state = "exploring") =>
 const readProg = (db: Database, id = 1) => deploymentProgram(db, id);
 
 /** Real `createTrading` backed by a paper venue responder (fills buys, optional failure on sells). */
-function realTrading(db: Database, opts: { failSells?: boolean; dataDir?: string; qtyDecimals?: number; restStops?: boolean; lateCancel?: boolean; loseBuys?: boolean } = {}) {
+function realTrading(db: Database, opts: { failSells?: boolean; dataDir?: string; qtyDecimals?: number; restStops?: boolean; lateCancel?: boolean; loseBuys?: boolean; stopsGone?: boolean } = {}) {
   const cancelled = new Set<string>();
   const sandboxes: any = {
     gateOf: () => null,
@@ -170,6 +170,7 @@ function realTrading(db: Database, opts: { failSells?: boolean; dataDir?: string
     }),
     ask: async (_scope: unknown, kind: string, input: any) => {
       if (kind === "quote") return { bid: "100", ask: "100", as_of: Date.now() };
+      if (kind === "status" && opts.stopsGone) return { action_id: input.action_id, state: "cancelled", at: Date.now() };
       if (kind === "status" && cancelled.has(input.action_id) && !opts.lateCancel) return { action_id: input.action_id, state: "cancelled", at: Date.now() };
       if (kind === "status") return { action_id: input.action_id, state: "resting", at: Date.now() };
       return {};
@@ -846,4 +847,84 @@ describe("the surface check before load", () => {
     db.query("UPDATE deployments SET surface = ? WHERE id = 1").run(narrow);
     await expect(start(db, dir)).rejects.toThrow("composer check refused deployment 1");
   }, 30_000);
+});
+
+describe("exits of every type, through the one close path", () => {
+  // A live sector, and a thread that declares every spot type: paper simulates only market and stop_loss.
+  const exitsDb = () => {
+    const manifest = JSON.parse(MANIFEST);
+    manifest.capabilities.trade.spot.order_types = ["market", "limit", "stop_loss", "stop_loss_limit", "take_profit", "take_profit_limit", "oco"];
+    const db = testDb(simpleStrategy(), "live", JSON.stringify(manifest));
+    insertMission(db, 1, "exploring");
+    return db;
+  };
+  const door = (db: Database) => createDoorBridge({ db, trading: realTrading(db), deploymentId: 1 });
+  const buy = { id: "ask-buy", mission: 1, block: "1", to: "venue", body: { via: "venue", order: { side: "buy", type: "market", qty: 1 } } };
+  const sell = (order: Record<string, unknown>) => ({ id: "ask-exit", mission: 1, block: "2", to: "venue", body: { via: "venue", order: { side: "sell", ...order } } });
+  const exitOf = (db: Database) => (actionsOf(db, 1)[1]!.trade as { spot: Record<string, unknown> }).spot;
+
+  const cases: [string, Record<string, unknown>, Record<string, unknown>][] = [
+    ["limit", { type: "limit", qty: 1, price: 120 }, { type: "limit", price: "120" }],
+    ["take_profit", { type: "take_profit", qty: 1, trigger_price: 130 }, { type: "take_profit", trigger_price: "130" }],
+    ["take_profit_limit", { type: "take_profit_limit", qty: 1, trigger_price: 130, price: 129.5 }, { type: "take_profit_limit", trigger_price: "130", price: "129.5" }],
+    ["stop_loss_limit", { type: "stop_loss_limit", qty: 1, trigger_price: 90, price: 89.5 }, { type: "stop_loss_limit", trigger_price: "90", price: "89.5" }],
+    ["oco", { type: "oco", qty: 1, stop_loss: { trigger_price: 90 }, take_profit: { trigger_price: 130 } }, { type: "oco", stop_loss: { trigger_price: "90" }, take_profit: { trigger_price: "130" } }],
+  ];
+  for (const [name, order, placed] of cases) {
+    test(`a ${name} sell closes the trade it holds, placed as asked`, async () => {
+      const db = exitsDb();
+      const bridge = door(db);
+      await bridge(buy);
+      const [entry] = actionsOf(db, 1);
+      const answer = await bridge(sell(order));
+      expect(answer.ask).toBe("ask-exit");
+      expect(answer.status).not.toBe("refused");
+      expect(actionsOf(db, 1)[1]!.trade_id).toBe(entry!.id);
+      expect(exitOf(db)).toMatchObject({ side: "sell", qty: { amount: "1000000000000000000", decimals: 18 }, ...placed });
+    });
+  }
+
+  test("an exit's price off the tick is refused, naming it, and never moved", async () => {
+    const db = exitsDb();
+    const bridge = door(db);
+    await bridge(buy);
+    const answer = await bridge(sell({ type: "limit", qty: 1, price: 120.005 }));
+    expect(answer.status).toBe("refused");
+    expect(answer.reason).toContain("120.005");
+    expect(actionsOf(db, 1).length).toBe(1);
+  });
+
+  test("an exit of a type the thread doesn't declare is refused", async () => {
+    const db = testDb();
+    insertMission(db, 1, "exploring");
+    const bridge = door(db);
+    await bridge(buy);
+    const answer = await bridge(sell({ type: "limit", qty: 1, price: 120 }));
+    expect(answer.status).toBe("refused");
+    expect(answer.reason).toContain("limit");
+  });
+});
+
+describe("the sell owed after a cancel survives a restart", () => {
+  test("a restart before the stop settles still sells, under the same ask, at boot", async () => {
+    const db = testDb();
+    insertMission(db, 1, "exploring");
+    const before = createDoorBridge({ db, trading: realTrading(db, { restStops: true, lateCancel: true }), deploymentId: 1 });
+    await before({ id: "ask-a", mission: 1, block: "1", to: "venue", body: { via: "venue", order: { side: "buy", type: "market", qty: 1 } } });
+    await before({ id: "ask-stop", mission: 1, block: "2", to: "venue", body: { via: "venue", order: { side: "sell", type: "stop_loss", qty: 1, trigger_price: 90 } } });
+    const sold = await before({ id: "ask-s", mission: 1, block: "3", to: "venue", body: { via: "venue", order: { side: "sell", type: "market" } } });
+    expect(sold).toEqual({ ask: "ask-s", status: "sent", filled: "0" });
+    expect(actionsOf(db, 1).map((a) => a.kind)).toEqual(["trade", "trade", "cancel"]);
+    expect(JSON.parse((db.query("SELECT ask_sell FROM actions WHERE kind = 'cancel'").get() as { ask_sell: string }).ask_sell)).toEqual({ coin: ["paper:eth", "paper:usdc"], exit: { type: "market" } });
+
+    // The host restarts: a new trading, nothing in memory. At boot it asks about the stop, which is gone now.
+    const after = realTrading(db, { stopsGone: true });
+    await after.recover();
+    const [entry] = actionsOf(db, 1);
+    const made = actionsOf(db, 1);
+    expect(made.map((a) => a.kind)).toEqual(["trade", "trade", "cancel", "trade"]);
+    expect(made[3]!.trade_id).toBe(entry!.id);
+    expect((db.query("SELECT ask_id FROM actions WHERE id = ?").get(made[3]!.id) as { ask_id: string }).ask_id).toBe("ask-s");
+    expect(await createDoorBridge({ db, trading: after, deploymentId: 1 })({ id: "ask-s", mission: 1, block: "3", to: "venue", body: { via: "venue", order: { side: "sell", type: "market" } } })).toEqual({ ask: "ask-s", status: "done", filled: "1", trade: entry!.id });
+  });
 });

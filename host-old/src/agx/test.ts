@@ -441,7 +441,7 @@ async function orders(tools: Pick<Tools, "call">, thread: string, orb: number, a
   if (stops) {
     await check("a cancel takes a resting stop off", async () => {
       const a = id();
-      const placed = Report.parse(await tool("trade", order(a, spot.close(open, qty, "0.000001"))));
+      const placed = Report.parse(await tool("trade", order(a, spot.close(open, qty, { type: "stop_loss", trigger_price: "0.000001" }))));
       if (placed.state !== "resting") return; // it can't rest here, as a sell with nothing held may not
       const cancelled = Report.parse(await tool("cancel", { action_id: id(), target: a }));
       if (cancelled.state !== "filled") return `the cancel answered ${cancelled.state}`;

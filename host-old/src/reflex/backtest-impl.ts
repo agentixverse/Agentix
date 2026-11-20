@@ -150,7 +150,7 @@ async function priced(cel: Reflex, run: string, b: Batch, said: Said, costs: Cos
   let stop = nothing<Ticket>();
   let target = nothing<string>();
   let qty: MoneyWire = mode.moves(ticket);
-  const closing = (held: bigint, trigger?: string) => mode.close(ticket, { ...qty, amount: String(held) }, trigger);
+  const closing = (held: bigint, trigger?: string) => mode.close(ticket, { ...qty, amount: String(held) }, trigger === undefined ? undefined : { type: "stop_loss", trigger_price: trigger });
 
   const fill = (mission: number, opens: boolean, side: "buy" | "sell", units: bigint, price: bigint, at: number, basis: string): { refused?: string } => {
     const s = moneyOf(instrument.kind)({ units, decimals: qty.decimals, price, quoteDecimals: quote.decimals, side, feeBps: costs.fee_bps, feeIn: opens ? b.feeIn : "quote" });

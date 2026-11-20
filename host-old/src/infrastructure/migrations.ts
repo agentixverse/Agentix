@@ -880,4 +880,15 @@ export const MIGRATIONS: Migration[] = [
       hasColumns(db, "actions", ["ask_id", "ask_to"]);
     },
   },
+  {
+    // The sell a composer ask still owes after the cancel of a stop in its way (build plan 6.8c, carried from 6.8b):
+    // kept on the cancel, so a restart before the stop settles still sells, under the same ask.
+    id: "0032-ask-sell",
+    sql: `
+      ALTER TABLE actions ADD COLUMN ask_sell TEXT;
+    `,
+    verify(db) {
+      hasColumns(db, "actions", ["ask_sell"]);
+    },
+  },
 ];

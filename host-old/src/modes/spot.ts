@@ -6,7 +6,7 @@ import { z } from "zod";
 import { AssetList } from "./assets";
 import { DECIMAL, places, scaled, times, type Instrument } from "../threads/market";
 import { Refused } from "../trading/engine";
-import type { Mode } from "./index";
+import type { Exit, Mode } from "./index";
 
 const DecimalString = z.string().regex(/^\d+(\.\d+)?$/);
 const Attachment = z.strictObject({ trigger_price: DecimalString, price: DecimalString.optional() });
@@ -91,10 +91,11 @@ export const spot: Mode<SpotTrade> = {
   moves: (t) => t.qty,
   fit(t, i, venue, as, asked = false) {
     const strict = as === "open" || asked;
-    if (as === "stop") return { ...t, qty: onLot(i, t.qty, false, strict), trigger_price: strict ? requireTick(i, t.trigger_price!) : onTick(i, t.trigger_price!, t.side) };
+    if (as === "stop") return { ...t, qty: onLot(i, t.qty, false, strict), trigger_price: strict ? requireTick(i, t.trigger_price!) : onTick(i, t.trigger_price!, t.side), ...(t.price !== undefined ? { price: requireTick(i, t.price) } : {}) };
     const qty = onLot(i, t.qty, as === "open", strict);
     t = { ...t, qty };
-    if (as === "open") {
+    // A price the asker wrote sits on the tick or is refused, never moved: an entry's, and an exit's it asked for.
+    if (strict) {
       const fitted = { ...t };
       if (fitted.price !== undefined) fitted.price = requireTick(i, fitted.price);
       if (fitted.trigger_price !== undefined) fitted.trigger_price = requireTick(i, fitted.trigger_price);
@@ -119,11 +120,18 @@ export const spot: Mode<SpotTrade> = {
     const size = times(BigInt(held.amount), held.decimals, i.contract_size);
     return Money.of(size.amount, i.base, size.decimals);
   },
-  close: (open, held, trigger) => ({
+  // An exit is the other side of what opened, for what is held, with the asker's own type and prices. An `oco` is only
+  // ever this: a sell guarding a holding (oco rule 3).
+  close: (open, held, exit: Exit = { type: "market" }) => ({
     assets: open.assets,
     side: open.side === "buy" ? "sell" : "buy",
     qty: held,
-    ...(trigger === undefined ? { type: "market" as const } : { type: "stop_loss" as const, trigger_price: trigger }),
+    type: exit.type,
+    ...(exit.price !== undefined ? { price: exit.price } : {}),
+    ...(exit.trigger_price !== undefined ? { trigger_price: exit.trigger_price } : {}),
+    ...(exit.time_in_force !== undefined ? { time_in_force: exit.time_in_force } : {}),
+    ...(exit.stop_loss ? { stop_loss: exit.stop_loss } : {}),
+    ...(exit.take_profit ? { take_profit: exit.take_profit } : {}),
   }),
   matches: (t, said) => (said.side !== undefined && said.side !== t.side ? `the report says ${said.side}` : null),
   heldAs: (open) => (open.side === "buy" ? "long" : "short"),

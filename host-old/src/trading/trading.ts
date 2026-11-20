@@ -1,12 +1,12 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { Report as SpecReport } from "@agentix/spec";
+import { BY_KINDS, Report as SpecReport } from "@agentix/spec";
 import { BrokenRule, canonicalHash, isOneOf, move, row, rows, sqlList, stopIfBroken } from "@agentix/kernel";
 import { ACTION_ASKED_ABOUT, ACTION_FINAL, ACTION_UNANSWERED, actionMachine, MISSION_CLOSABLE } from "../lifecycle/machines";
 import { ThreadSaysNo, ThreadUnavailable, type ErrorKind, type Sandboxes, type Scope } from "../sandbox/sandboxes";
 import { Refusal } from "../tradespace/errors";
 import { atRisk, assetRules, doorQuestion, withBuffer } from "./instruments";
-import { asJson, readTrade, type ReadTrade, TradeRefused } from "../modes";
+import { asJson, Exit, readTrade, type ReadTrade, TradeRefused } from "../modes";
 import { AssetList, assetsKey, assetsText, sameAssets } from "../modes/assets";
 import { Instrument, Quote } from "../threads/market";
 import type { Evaluate } from "../reflex/blocks";
@@ -16,7 +16,7 @@ import type { UsdMeasure } from "./engine";
 import { byHash } from "../threads/releases";
 import { onPaper } from "../threads/paper";
 import { isSimulated } from "../threads/manifest";
-import { OrbPolicy, Refused, SectorPolicy, admitBranchClose, admitClose, admitEntry, admitStop, checkStart, committedByMission, journalRefusal, sectorFacts, threadFor } from "./door";
+import { OrbPolicy, Refused, SectorPolicy, admitBranchClose, admitClose, admitEntry, admitStop, checkStart, committedByMission, journalRefusal, type Placed, sectorFacts, threadFor } from "./door";
 import { accounts } from "./books";
 import { requireEntriesOpen } from "../reflex/winding";
 import { finishRevoking } from "./revoking";
@@ -236,8 +236,26 @@ export function createTrading(deps: {
   // that come later are door events). `record` is the one place that happens, so it is the one place that tells.
   type AskRef = { id: string; to: string };
   const askListeners = new Set<(missionId: number, ask: AskRef) => void>();
-  /** A sell of everything, or a branch close, that met a resting stop: what to sell once the stop is gone. */
-  const afterCancel = new Map<string, { missionId: number; ask: AskRef; by: By; sell: { qty?: bigint; coin?: AssetList } | { trades: readonly string[] } }>();
+  /**
+   * A sell of everything, or a branch close, that met a resting stop: what to sell once the stop is gone. It is kept on
+   * the cancel (`actions.ask_sell`), written with it, so a restart before the stop settles still owes it.
+   */
+  const SellOwed = z.union([
+    z.object({ trades: z.array(z.string()) }),
+    z.object({ qty: z.string().optional(), coin: AssetList.optional(), exit: Exit.optional() }),
+  ]);
+  type SellOwed = z.infer<typeof SellOwed>;
+  function owe(d: Database, ask: AskRef | undefined, made: readonly Action[], sell: SellOwed) {
+    if (ask === undefined || !made.length || made.some((a) => a.kind !== "cancel")) return;
+    for (const c of made) d.query("UPDATE actions SET ask_sell = ? WHERE id = ?").run(JSON.stringify(sell), c.id);
+  }
+  /** The cancels that still owe their ask's sell: one per ask, with what it owes and who asked. */
+  const owing = (d: Database, where: string, ...args: (string | number)[]) =>
+    rows(
+      z.object({ mission_id: z.number(), ask_id: z.string(), ask_to: z.string(), started_by: z.enum(BY_KINDS), ask_sell: z.string() }),
+      d.query(`SELECT mission_id, ask_id, ask_to, started_by, ask_sell FROM actions c WHERE kind = 'cancel' AND ask_sell IS NOT NULL AND ${where}
+        AND NOT EXISTS (SELECT 1 FROM actions s WHERE s.mission_id = c.mission_id AND s.ask_id = c.ask_id AND s.kind != 'cancel') GROUP BY mission_id, ask_id`).all(...args)
+    );
 
   function recorded(d: Database, a: Action) {
     const stamped = row(z.object({ ask_id: z.string().nullable(), ask_to: z.string().nullable() }), d.query("SELECT ask_id, ask_to FROM actions WHERE id = ?").get(a.id));
@@ -245,8 +263,7 @@ export function createTrading(deps: {
       for (const listen of askListeners) listen(a.mission_id, { id: stamped.ask_id, to: stamped.ask_to });
     }
     // A stop a sell's cancel was waiting on has settled: the sell goes now, under its ask.
-    const waiting = rows(z.object({ ask_id: z.string() }), d.query("SELECT DISTINCT ask_id FROM actions WHERE kind = 'cancel' AND target_id = ? AND ask_id IS NOT NULL").all(a.id));
-    for (const w of waiting) if (afterCancel.has(w.ask_id)) void sellAfterCancel(w.ask_id).catch((error) => deps.log("sell-after-cancel-failed", { ask: w.ask_id, reason: error instanceof Error ? error.message : String(error) }));
+    for (const w of owing(d, "target_id = ?", a.id)) void sellAfterCancel(w.mission_id, w.ask_id).catch((error) => deps.log("sell-after-cancel-failed", { ask: w.ask_id, reason: error instanceof Error ? error.message : String(error) }));
   }
 
   /**
@@ -254,10 +271,11 @@ export function createTrading(deps: {
    * (the only way to learn a resting order is gone), then minted under the same ask. One function for the first call
    * and for a stop that settles later.
    */
-  async function sellAfterCancel(askId: string): Promise<void> {
-    const want = afterCancel.get(askId);
-    if (!want) return;
+  async function sellAfterCancel(missionId: number, askId: string): Promise<void> {
     const d = db();
+    const owed = owing(d, "mission_id = ? AND ask_id = ?", missionId, askId)[0];
+    if (!owed) return;
+    const want = { missionId, ask: { id: askId, to: owed.ask_to }, by: { kind: owed.started_by }, sell: SellOwed.parse(JSON.parse(owed.ask_sell)) };
     const sold = () => actionsOfAsk(d, want.missionId, askId).some((a) => a.kind !== "cancel");
     const cancels = actionsOfAsk(d, want.missionId, askId).filter((a) => a.kind === "cancel");
     if (cancels.some((c) => c.state !== "done")) return;
@@ -266,19 +284,21 @@ export function createTrading(deps: {
       if (stop && isInFlight(stop)) await ask(stop).catch(() => {});
     }
     if (cancels.some((c) => { const stop = c.target_id === null ? null : getAction(d, c.target_id); return !!stop && isInFlight(stop); })) return;
-    if (sold()) return void afterCancel.delete(askId);
-    const fits = "trades" in want.sell ? null : await closeFits(getMission(d, want.missionId)!);
+    if (sold()) return;
+    const sell = want.sell;
+    const fits = "trades" in sell ? null : await closeFits(getMission(d, want.missionId)!);
+    const placed = "trades" in sell ? undefined : await placedOf(getMission(d, want.missionId)!, sell.exit, sell.coin);
     let made: Action[] = [];
     d.transaction(() => {
       if (sold()) return;
-      made = "trades" in want.sell
-        ? admitBranchClose(d, want.missionId, want.by, [...want.sell.trades])
-        : sendCloses(want.missionId, want.by, fits!, want.sell.qty, want.sell.coin);
+      made = "trades" in sell
+        ? admitBranchClose(d, want.missionId, want.by, [...sell.trades])
+        : sendCloses(want.missionId, want.by, fits!, sell.qty === undefined ? undefined : BigInt(sell.qty), sell.coin, placed);
       stamp(d, want.ask, made);
+      owe(d, want.ask, made, sell);
     }).immediate();
-    if (made.some((a) => a.kind !== "cancel")) afterCancel.delete(askId);
     for (const action of made) await track(send(action.id));
-    if (made.length && made.every((a) => a.kind === "cancel")) await sellAfterCancel(askId);
+    if (made.length && made.every((a) => a.kind === "cancel")) await sellAfterCancel(missionId, askId);
   }
 
   function liftResolved(d: Database, sectorId: number, orbId: number, actionId: string) {
@@ -508,7 +528,7 @@ export function createTrading(deps: {
    * A sell of `partial` names no trade, so it is split first-in, first-out over the trades on its coin, the oldest
    * first (door, Fields): each trade gives what it holds until the sell is used up. `coin` keeps it to one coin.
    */
-  function sendCloses(missionId: number, by: By, fits: Map<string, CoinFit>, partial?: bigint, coin?: AssetList): Action[] {
+  function sendCloses(missionId: number, by: By, fits: Map<string, CoinFit>, partial?: bigint, coin?: AssetList, placed?: Placed): Action[] {
     const d = db();
     const out: Action[] = [];
     const caps = new Map([...fits].map(([key, fit]) => [key, fit.cap]));
@@ -519,7 +539,7 @@ export function createTrading(deps: {
       if (coin && !sameAssets(tradeOf(entry).ticket.assets, coin)) continue;
       const wanted = partial === undefined ? undefined : (left.get(key) ?? partial);
       if (wanted !== undefined && wanted <= 0n) continue;
-      const made = admitClose(d, missionId, by, wanted, caps.get(key), entry.id) ?? [];
+      const made = admitClose(d, missionId, by, wanted, caps.get(key), entry.id, placed) ?? [];
       out.push(...made);
       if (made.some((a) => a.kind === "cancel")) return out;
       const sold = made.reduce((n, a) => n + askedOf(a), 0n);
@@ -528,6 +548,15 @@ export function createTrading(deps: {
       if (wanted !== undefined) left.set(key, wanted - sold);
     }
     return out;
+  }
+
+  /** An exit placed as asked, with the rules of the coin it sells; a sell at market needs neither. */
+  async function placedOf(m: Mission, exit: Exit | undefined, coin: AssetList | undefined): Promise<Placed | undefined> {
+    if (!exit || exit.type === "market") return undefined;
+    const first = tradesOf(db(), m.id).find((a) => !coin || sameAssets(tradeOf(a).ticket.assets, coin));
+    const assets = coin ?? (first ? tradeOf(first).ticket.assets : undefined);
+    if (!assets) throw new Refused("mission", `mission ${m.id} has no trade to close`);
+    return { exit, instrument: await instrumentOf(m.orb_id, m.thread_id, assets), asked: true };
   }
 
   /** The actions a composer ask made (runtime rule 8). One ask can make several: a sell split over trades. */
@@ -684,6 +713,8 @@ export function createTrading(deps: {
           deps.log("orb-fenced", { orb: a.orb_id, reason });
         }
       }
+      // A sell an ask still owes after its stop's cancel: the boot asks above may have settled the stop, so it goes now.
+      for (const w of owing(d, "1 = 1")) await sellAfterCancel(w.mission_id, w.ask_id).catch((error) => deps.log("sell-after-cancel-failed", { ask: w.ask_id, reason: error instanceof Error ? error.message : String(error) }));
       // D5 (context/reports/6.7c.md:57): close explorations with nothing in flight after the boot asks.
       d.transaction(() => {
         for (const m of rows(MissionRow, d.query("SELECT * FROM missions WHERE state = 'exploring'").all())) {
@@ -858,7 +889,7 @@ export function createTrading(deps: {
       const m = getMission(d, missionId);
       if (!m) throw new Refusal(404, `no mission ${missionId}`);
       if (ask !== undefined && actionsOfAsk(d, missionId, ask.id).length) {
-        await sellAfterCancel(ask.id);
+        await sellAfterCancel(missionId, ask.id);
         return actionsOfAsk(d, missionId, ask.id);
       }
       let actions: Action[] = [];
@@ -866,10 +897,10 @@ export function createTrading(deps: {
         if (ask !== undefined && actionsOfAsk(d, missionId, ask.id).length) return;
         actions = admitBranchClose(d, missionId, by, [...tradeIds]);
         stamp(d, ask, actions);
-        if (ask !== undefined && actions.length && actions.every((a) => a.kind === "cancel")) afterCancel.set(ask.id, { missionId, ask, by, sell: { trades: [...tradeIds] } });
+        owe(d, ask, actions, { trades: [...tradeIds] });
       }).immediate();
       for (const action of actions) await track(send(action.id));
-      if (ask !== undefined) await sellAfterCancel(ask.id);
+      if (ask !== undefined) await sellAfterCancel(missionId, ask.id);
       return ask !== undefined ? actionsOfAsk(d, missionId, ask.id) : actions.map((a) => getAction(d, a.id)!);
     },
 
@@ -878,33 +909,34 @@ export function createTrading(deps: {
      * stop in the way is cancelled first; the sell follows under the same ask once it is gone (`sellAfterCancel`), so
      * the ask is answered by the sell and never by the cancel.
      */
-    async close(missionId: number, qty?: string, by: By = USER, o: { ask?: AskRef; coin?: AssetList } = {}) {
+    async close(missionId: number, qty?: string, by: By = USER, o: { ask?: AskRef; coin?: AssetList; exit?: Exit } = {}) {
       const d = db();
       const m = getMission(d, missionId);
       if (!m) throw new Refusal(404, `no mission ${missionId}`);
       const ask = o.ask;
       if (ask !== undefined && actionsOfAsk(d, missionId, ask.id).length) {
-        await sellAfterCancel(ask.id);
+        await sellAfterCancel(missionId, ask.id);
         return getMission(d, missionId)!;
       }
       let actions: Action[] = [];
       const fits = await closeFits(m);
+      const placed = await placedOf(m, o.exit, o.coin);
       const partial = qty === undefined ? undefined : BigInt(qty);
       d.transaction(() => {
         if (ask !== undefined && actionsOfAsk(d, missionId, ask.id).length) return;
-        actions = sendCloses(missionId, by, fits, partial, o.coin);
+        actions = sendCloses(missionId, by, fits, partial, o.coin, placed);
         stamp(d, ask, actions);
-        if (ask !== undefined && actions.length && actions.every((a) => a.kind === "cancel")) afterCancel.set(ask.id, { missionId, ask, by, sell: { qty: partial, coin: o.coin } });
+        owe(d, ask, actions, { ...(qty !== undefined ? { qty } : {}), ...(o.coin ? { coin: o.coin } : {}), ...(o.exit ? { exit: o.exit } : {}) });
       }).immediate();
       for (const action of actions) await track(send(action.id));
-      if (ask !== undefined) await sellAfterCancel(ask.id);
+      if (ask !== undefined) await sellAfterCancel(missionId, ask.id);
       if (!actions.length) await driveClosing(missionId, by);
       await driveClosing(missionId, by);
       return getMission(d, missionId)!;
     },
 
     /** A stop resting at the venue: `o.qty` of `o.trade`, or as much as the door works out (`admitStop`). */
-    async armStop(missionId: number, triggerPrice: string, by: By = USER, o: { qty?: bigint; trade?: string; ask?: AskRef } = {}) {
+    async armStop(missionId: number, triggerPrice: string, by: By = USER, o: { qty?: bigint; trade?: string; ask?: AskRef; price?: string } = {}) {
       const d = db();
       const m = getMission(d, missionId);
       if (!m) throw new Refusal(404, `no mission ${missionId}`);
@@ -919,7 +951,7 @@ export function createTrading(deps: {
       let action: Action | null = null;
       d.transaction(() => {
         if (o.ask !== undefined && actionsOfAsk(d, missionId, o.ask.id).length) return;
-        action = admitStop(d, missionId, triggerPrice, by, instrument, o.qty, o.trade);
+        action = admitStop(d, missionId, triggerPrice, by, instrument, o.qty, o.trade, o.price);
         stamp(d, o.ask, [action]);
       }).immediate();
       if (action) await track(send((action as Action).id));

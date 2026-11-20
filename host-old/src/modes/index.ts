@@ -16,6 +16,21 @@ export type OrderType = z.infer<typeof OrderType>;
 /** What every mode's trade shares: the list it trades, and how its order is placed. The rest is the mode's. */
 export type Ticket = { assets: AssetList; type: OrderType; side?: string; stop_loss?: { trigger_price: string; price?: string }; take_profit?: { trigger_price: string; price?: string } };
 
+/**
+ * How an exit is placed, as asked: its type and the asker's own prices (order rule 4: getting out is an order like any
+ * other). Left out, it is a sell at market. The size is what is held, given separately.
+ */
+const Bracket = z.object({ trigger_price: z.string(), price: z.string().optional() });
+export const Exit = z.object({
+  type: OrderType,
+  price: z.string().optional(),
+  trigger_price: z.string().optional(),
+  time_in_force: z.string().optional(),
+  stop_loss: Bracket.optional(),
+  take_profit: Bracket.optional(),
+});
+export type Exit = z.infer<typeof Exit>;
+
 export type Mode<T extends Ticket = Ticket> = {
   name: string;
   /** What each place in one position's list means (docs/modes/assets.mdx). */
@@ -36,8 +51,8 @@ export type Mode<T extends Ticket = Ticket> = {
   fit(t: T, i: Instrument, venue: Quote | null, as: "open" | "close" | "stop", asked?: boolean): T;
   /** The most a position this size can lose, in the asset to value it in. */
   atRisk(i: Instrument, held: MoneyWire, venue: Quote | null): Money;
-  /** The trade that closes what this opened, for what is held: at market, or resting at a trigger. */
-  close(open: T, held: MoneyWire, trigger?: string): T;
+  /** The trade that closes what this opened, for what is held, placed as the exit asks: at market when none is given. */
+  close(open: T, held: MoneyWire, exit?: Exit): T;
   /** Why a venue's report doesn't describe this trade, beyond the list and the size, or null. */
   matches(t: T, said: { side?: string | undefined }): string | null;
   /** How a statement shows what this opened: `long` or `short`, in the statement's own words. */
