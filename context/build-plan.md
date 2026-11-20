@@ -188,6 +188,7 @@ The docs are already written on the answer shown, so no step waits for your answ
 | 52 | What are a strategy's parts, made of? | **Decided 2026-11-19 (you):** each connection, modifier and block is a shell: its id, given once when it is added and kept in the file; the types it takes and gives; its own compiled CEL; a view of the store under the visibility rules (a line's later blocks see earlier writes, a copy sees its coin); and its kind's Rust code. Shells pass JSON to each other. The runtime holds the store, every shell's state as JSON, and walks `line`, `if` and `all` over the shells. CEL computes and returns a value; the shell acts on it, so no formula sends anything. A block kind is solid Rust, and an order block is one per mode | 6.7f, 6.7i, 6.7j |
 | 53 | How is every value typed? | **Decided 2026-11-19 (you):** only sources declare a type: a room's item, a tool's input and answer, a value, an order. Everything else is traced from them. A value that passes through unchanged keeps its source's schema exactly; a value a formula builds gets the type of what it builds. The types are number, text, true or false, a list of one type, a record of named fields, an optional field, and a tagged choice (several records told apart by one field with a different fixed value in each). An optional field is read only after `has()`, a field one shape has only after its tag is checked, both inside the same formula (`&&`, `\|\|`, a ternary); a `filter` by the tag gives a list of that shape. `null` means optional. Refused: an untagged union, a mixed list, keys with no schema, a schema with no type. A schema's limits are checked on the values that arrive. A stored JSON value is checked against its type, never read back to make one. The tutorial stub is `docs/tutorials/shape-your-data.mdx` | 6.7g |
 | 54 | Should every refusal and error carry a stable code beside its words? | yes: `cel.parse` and `cel.type` for CEL's own errors, families such as `type.unguarded`, `type.untagged`, `type.mixed_list` and `stop.none` for ours, the same code at save and at run where the cause is the same, all listed on one reference page | 6.7h |
+| 55 | Where does a plain `qty`'s decimals come from, when the composer's number becomes the door's integer? | **Decided 2026-11-20 (the master):** from the instrument, which gains required `qty_decimals` and `quote_decimals`. The statement drops zero balances and paper seeds only the quote coin, so a first buy would have nothing to read. The lot step is a trading filter, not accounting decimals. The bridge converts with exact decimal-string math and refuses a value with more places. If the books already hold the asset at other decimals, it refuses before the door. `quote_qty` is refused at the bridge until `modes/spot.ts` takes it | 6.8b |
 
 ## The composer's shape
 
@@ -743,7 +744,7 @@ Gone after this step: nothing yet. Today's deployments still run on the old engi
 - [ ] The surface checked before deployment and restart, and its hash kept per deployment.
 - [ ] `load` takes the surface, and a store's value is checked against its traced type (6.7g) when its block writes it; one that doesn't fit is the block's error (overview.18).
 
-**Waits on you.** Decisions 9, 26 and 30.
+**Waits on you.** Decisions 9, 26, 30 and 55.
 
 **Done when.**
 - `bun test host-old/tests/composer-host.test.ts` (new) proves: a strategy file deployed now runs on the composer and opens a trade on a paper orb; the schedule starts nothing while a mission is still exploring (missions.2); a program restarted between Commit and Send sends its outbox once; a close that fails three times raises `close_failed` and opens an issue; a thread update that changes a room's body leaves the deployment on the old shape and waiting for you; a file with an invalid installed room or tool is refused before load, including on restart.
@@ -791,7 +792,7 @@ Gone after this step:
 
 **Spikes.** None. The fault tests are the first job, not a spike.
 
-**Carried from 6.8b (the manager, 2026-11-20).** The composer's door bridge sends only market and `stop_loss` sells. It refuses `limit`, `take_profit`, `stop_loss_limit` and `oco` sells as not built, and refuses `quote_qty` until `modes/spot.ts` takes it (decision 55). Both are this step's: each sell type is mapped to its door call, with a test per type.
+**Carried from 6.8b (the manager, 2026-11-20).** The composer's door bridge sends only market and `stop_loss` sells. It refuses `limit`, `take_profit`, `stop_loss_limit` and `oco` sells as not built, and refuses `quote_qty` until `modes/spot.ts` takes it (decision 55). Both are this step's: each sell type is mapped to its door call, with a test per type. Also: the sell owed after a cancel is kept in memory per ask (`sellAfterCancel`). A restart before the stop settles leaves the ask `sent` until its deadline, then rule 19 retries it under a new id. Make it durable here, or record why not.
 
 **Do.**
 - [ ] The ten fault tests, first.
