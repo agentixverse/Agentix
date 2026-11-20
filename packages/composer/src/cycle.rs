@@ -734,6 +734,9 @@ impl Program {
         if let Some(f) = &d.filled {
             item["filled"] = json!(f);
         }
+        if let Some(p) = d.price {
+            item["price"] = json!(p);
+        }
         if let Some(r) = &d.reason {
             item["reason"] = json!(r);
         }
