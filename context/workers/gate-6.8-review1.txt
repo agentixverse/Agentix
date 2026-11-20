@@ -5,3 +5,5 @@ tests/books.test.ts:  11 pass  0 fail
 tests/bus.test.ts:  35 pass  0 fail 
 tests/capabilities.test.ts:  36 pass  0 fail 
 tests/capped.test.ts:  8 pass  0 fail 
+tests/compliance.test.ts:  33 pass  0 fail 
+tests/composer-deploy.test.ts:  16 pass  0 fail 
