@@ -1,9 +1,10 @@
 /* Made by packages/spec/build.ts from schemas/connection.schema.json. Don't edit: run `bun run build` there. */
 
 /**
- * A named source the blocks read: a value, a room, a tool's answer, or the thread its orders go to.
+ * A named source the blocks read: a value, a room, a tool's answer, or the thread its orders go to; or the scout, the journal or the mission, under their fixed names.
  */
-export type Connection = ValueWritten | ValueOpen | ValueScout | Room | Function | TradeSpot;
+export type Connection =
+  ValueWritten | ValueOpen | ValueScout | Room | Function | TradeSpot | Scout | Journal | Mission;
 
 export interface ValueWritten {
   /**
@@ -175,5 +176,42 @@ export interface TradeSpot {
   modifiers?: {
     in?: string[];
     out?: string[];
+  };
+}
+export interface Scout {
+  /**
+   * The scout's connection, under its fixed name: a block's question leaves by it, and the scout's tool calls arrive by it.
+   */
+  channel: "scout";
+  /**
+   * CEL formulas run in order on data crossing this connection (`data` is the crossing value).
+   */
+  modifiers?: {
+    in?: string[];
+    out?: string[];
+  };
+}
+export interface Journal {
+  /**
+   * The journal's connection, under its fixed name: a block's note leaves by it.
+   */
+  channel: "journal";
+  /**
+   * CEL formulas run in order on data crossing this connection (`data` is the crossing value).
+   */
+  modifiers?: {
+    out?: string[];
+  };
+}
+export interface Mission {
+  /**
+   * The mission's connection, under its fixed name: a mission's start arrives by it.
+   */
+  channel: "mission";
+  /**
+   * CEL formulas run in order on data crossing this connection (`data` is the crossing value).
+   */
+  modifiers?: {
+    in?: string[];
   };
 }

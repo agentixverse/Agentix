@@ -15,13 +15,13 @@ fn answer(doc: &Value, surface: &Value) -> Value {
     serde_json::from_str(&check(&doc.to_string(), &surface.to_string())).unwrap()
 }
 
-fn refused(a: &Value, because: &str) -> bool {
-    a["passed"] == false && a["refusals"].as_array().unwrap().iter().any(|r| r["reason"].as_str().unwrap().contains(because))
+fn refused(a: &Value, code: &str) -> bool {
+    a["passed"] == false && a["refusals"].as_array().unwrap().iter().any(|r| r["code"].as_str() == Some(code))
 }
 
 #[track_caller]
-fn assert_refused(a: &Value, because: &str) {
-    assert!(refused(a, because), "wants a refusal saying {because:?}: {a}");
+fn assert_refused(a: &Value, code: &str) {
+    assert!(refused(a, code), "wants a refusal with code {code:?}: {a}");
 }
 
 #[test]
@@ -36,7 +36,7 @@ fn issue_6_3c_an_input_is_checked_by_its_full_type() {
     ] {
         let (mut doc, surface) = example();
         doc["connections"]["sma50"]["input"] = json!(input);
-        assert_refused(&answer(&doc, &surface), "sma50's input");
+        assert_refused(&answer(&doc, &surface), "type.input_mismatch");
     }
     let (mut doc, surface) = example();
     doc["connections"]["sma50"]["input"] = json!("{'values': sol.body.map(b, b.close), 'period': 50}");
@@ -59,7 +59,7 @@ fn note_6_3c_a_store_that_reads_only_itself_is_refused() {
     let (mut doc, surface) = example();
     for keep in ["self.store.a == self.store.a", "self.store.a", "[self.store.a][0]"] {
         doc["tree"]["children"][0]["keep"] = json!({ "a": keep });
-        assert_refused(&answer(&doc, &surface), "reads only itself, so it never holds a value");
+        assert_refused(&answer(&doc, &surface), "store.unanchored_cycle");
     }
     doc["tree"]["children"][0]["keep"] = json!({ "n": "has(self.store.n) ? self.store.n + 1.0 : 0.0" });
     assert_eq!(answer(&doc, &surface)["passed"], true);
@@ -71,7 +71,7 @@ fn note_6_3_each_over_a_room_with_no_lists() {
     let (mut doc, surface) = example();
     doc["tree"]["children"][3]["each"] = json!("news");
     let a = answer(&doc, &surface);
-    assert_refused(&a, "each names news, which has no asset lists to copy over");
+    assert_refused(&a, "connection.each_no_assets");
     assert_eq!(a["refusals"].as_array().unwrap().len(), 1, "{a}");
 }
 
@@ -80,5 +80,5 @@ fn note_6_3_asks_scout_names_a_value_the_scout_sets() {
     // proves: composer/connections.14
     let (mut doc, surface) = example();
     doc["connections"]["size"] = json!({ "value": { "type": "number" }, "set_by": "written", "is": 100 });
-    assert_refused(&answer(&doc, &surface), "asks_scout names size, which is written");
+    assert_refused(&answer(&doc, &surface), "connection.scout_readonly");
 }

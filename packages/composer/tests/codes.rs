@@ -41,7 +41,7 @@ fn codes_in_docs() -> BTreeSet<String> {
 fn codes_in_src() -> BTreeSet<String> {
     let families = [
         "file.", "tree.", "expect.", "on_pass.", "ask.", "stop.", "selector.", "cel.", "type.",
-        "connection.", "trade.", "value.", "store.", "order.",
+        "connection.", "trade.", "value.", "store.", "order.", "surface.", "save.",
     ];
     let mut files = vec![];
     collect_rs(&root().join("packages/composer/src"), &mut files);
@@ -77,6 +77,24 @@ fn codes_in_src() -> BTreeSet<String> {
         }
     }
     out
+}
+
+/// A refusal built as JSON text (`json!({ "pointer": …, "reason": … })`) rather than as a `Refusal` carries a `code` too: the
+/// struct makes the field required, `json!` doesn't, which is how one site escaped 6.7h (the master's review of 6.7f, 5).
+#[test]
+fn every_refusal_built_with_json_carries_a_code() {
+    let mut files = vec![];
+    collect_rs(&root().join("packages/composer/src"), &mut files);
+    let mut missing = vec![];
+    for file in files {
+        let text = fs::read_to_string(&file).unwrap();
+        for (i, line) in text.lines().enumerate() {
+            if line.contains("json!") && line.contains("\"pointer\"") && line.contains("\"reason\"") && !line.contains("\"code\"") {
+                missing.push(format!("{}:{}", file.display(), i + 1));
+            }
+        }
+    }
+    assert!(missing.is_empty(), "refusals built with json! and no code: {missing:?}");
 }
 
 #[test]

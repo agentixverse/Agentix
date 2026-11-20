@@ -32,7 +32,7 @@ Any connection in `connections` can carry `modifiers`:
 
 1. **Any connection can have modifiers,** listed in order, on the way in (`in`) or the way out (`out`). Each takes the last one's output.
 2. **A modifier is a CEL formula,** reading `data` and any other connection by name. Modifiers may not form a dependency loop across connections (`connection.modifier_loop`).
-3. **What `out` gives must fit the connection's schema** for that way, so the other end can read it (`connection.modifier_mismatch`). The save checks the type, and the run checks the value. On a trade order, `out` modifiers may change numbers only (`qty`, `quote_qty`, `price`, `trigger_price`).
+3. **What `out` gives must fit the connection's schema** for that way, so the other end can read it (`connection.modifier_mismatch`). The save checks the type, and the run checks the value. That is the only rule on `out`: a modifier may reshape any field freely so long as what the last one gives fits the receiver's schema.
 4. **On the way `in`, a modifier may reshape freely,** and blocks after it read its traced type.
 5. **Agentix ships no modifiers, and moves none of your values.** Where a venue has a tick and a lot step, the door refuses a price or size off them; putting them on is your modifier: see [Snap to the tick](/tutorials/snap-to-the-tick).
 6. **What a modifier does is seen.** The trace shows each modifier's input and output, and an order changed by `out` modifiers is journaled as `order.modified` (`asked` → `sent`).

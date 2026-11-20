@@ -64,9 +64,9 @@ pub fn check(text: &str) -> Vec<Refusal> {
 }
 
 /// The kinds a connection is told apart by: the key it has, and for a value its `set_by`.
-const CONNECTION_KINDS: [&str; 4] = ["value", "room", "function", "trade"];
+const CONNECTION_KINDS: [&str; 5] = ["value", "room", "function", "trade", "channel"];
 
-/// The kind of the connection a pointer is at or in: `room`, `function`, `trade`, or `value` with its `set_by`.
+/// The kind of the connection a pointer is at or in: `room`, `function`, `trade`, `channel`, or `value` with its `set_by`.
 fn connection_kind(doc: &Value, pointer: &str) -> Option<String> {
     let name = pointer.strip_prefix("/connections/")?.split('/').next()?;
     let c = doc.get("connections")?.get(name)?;
@@ -87,7 +87,7 @@ fn other_connection_kind(e: &boon::ValidationError, at: &str) -> bool {
     if here == at && (reason.starts_with("missing properties") || reason.starts_with("additionalProperties")) && names_kind {
         return true;
     }
-    if here == format!("{at}/set_by") && reason.starts_with("value must be") {
+    if (here == format!("{at}/set_by") || here == format!("{at}/channel")) && reason.starts_with("value must be") {
         return true;
     }
     e.causes.iter().any(|c| other_connection_kind(c, at))
@@ -104,7 +104,7 @@ fn flatten(e: &boon::ValidationError, out: &mut Vec<(String, String)>) {
         K::AnyOf | K::OneOf(None) if pointer.split('/').count() == 3 && pointer.starts_with("/connections/") => {
             let mine: Vec<_> = e.causes.iter().filter(|b| !other_connection_kind(b, &pointer)).collect();
             if mine.is_empty() {
-                out.push((pointer, "it is none of the four kinds: give exactly one of value, room, function or trade".into()));
+                out.push((pointer, "it is none of the kinds: give exactly one of value, room, function, trade or channel".into()));
             }
             mine.into_iter().for_each(|b| flatten(b, out));
         }

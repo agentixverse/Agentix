@@ -139,4 +139,42 @@
     </Expandable>
   </ResponseField>
 </Accordion>
+<Accordion title="scout">
+  <ResponseField name="channel" type={"\"scout\""} required>
+    The scout's connection, under its fixed name: a block's question leaves by it, and the scout's tool calls arrive by it.
+  </ResponseField>
+  <ResponseField name="modifiers" type={"object"}>
+    CEL formulas run in order on data crossing this connection (`data` is the crossing value).
+    <Expandable title="fields">
+      <ResponseField name="in" type={"string[]"}>
+      </ResponseField>
+      <ResponseField name="out" type={"string[]"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+<Accordion title="journal">
+  <ResponseField name="channel" type={"\"journal\""} required>
+    The journal's connection, under its fixed name: a block's note leaves by it.
+  </ResponseField>
+  <ResponseField name="modifiers" type={"object"}>
+    CEL formulas run in order on data crossing this connection (`data` is the crossing value).
+    <Expandable title="fields">
+      <ResponseField name="out" type={"string[]"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
+<Accordion title="mission">
+  <ResponseField name="channel" type={"\"mission\""} required>
+    The mission's connection, under its fixed name: a mission's start arrives by it.
+  </ResponseField>
+  <ResponseField name="modifiers" type={"object"}>
+    CEL formulas run in order on data crossing this connection (`data` is the crossing value).
+    <Expandable title="fields">
+      <ResponseField name="in" type={"string[]"}>
+      </ResponseField>
+    </Expandable>
+  </ResponseField>
+</Accordion>
 </AccordionGroup>

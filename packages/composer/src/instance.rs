@@ -123,6 +123,11 @@ pub struct Instance {
     pub asks: BTreeMap<String, OpenAsk>,
     #[serde(default)]
     pub no_stop: NoStop,
+    /// Each trade connection's door answers to this mission (newest first, at most 64, with when the newest arrived), keyed
+    /// by the connection, or `connection@word` for a copy's coin: what its blocks read as the connection's `body` (data-plane
+    /// rule 3; missions rule 8).
+    #[serde(default)]
+    pub answers: BTreeMap<String, (Vec<Value>, i64)>,
 }
 
 /// Every mission of a program, by its id. The ids come from the host's `mission` events, so the order they
@@ -132,7 +137,7 @@ pub type Instances = BTreeMap<i64, Instance>;
 impl Instance {
     /// A mission that has started: every block idle, nothing filled.
     pub fn new(id: i64, tree: &Tree<Node>) -> Self {
-        Instance { mission: Mission::new(id, tree), fills: BTreeMap::new(), asks: BTreeMap::new(), no_stop: NoStop::default() }
+        Instance { mission: Mission::new(id, tree), fills: BTreeMap::new(), asks: BTreeMap::new(), no_stop: NoStop::default(), answers: BTreeMap::new() }
     }
 
     /// Whether one coin's fills show a holding (its copy's word, or empty outside a copy). Each coin is its own: one coin's
@@ -145,6 +150,14 @@ impl Instance {
             net = net.checked_add(delta).ok_or("fill total overflow")?;
         }
         Ok(net > 0)
+    }
+
+    /// A door answer to this mission, newest first, under its connection or its copy's coin.
+    pub fn answered(&mut self, key: String, item: Value, now: i64) {
+        let entry = self.answers.entry(key).or_insert_with(|| (vec![], now));
+        entry.0.insert(0, item);
+        entry.0.truncate(64);
+        entry.1 = now;
     }
 
     /// Forgets an ask the mission no longer stands behind: a gone stop placed again under a new id (overview rule 13).

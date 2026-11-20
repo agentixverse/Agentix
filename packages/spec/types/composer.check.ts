@@ -18,6 +18,12 @@ export interface Passed {
       [k: string]: unknown;
     };
   };
+  /**
+   * The file as it is saved: as given, with the scout, the journal and the mission written into `connections` under their fixed names where it didn't have them ([the data plane](/reference/composer/data-plane#rules), rule 1).
+   */
+  file: {
+    [k: string]: unknown;
+  };
 }
 export interface Refused {
   /**
